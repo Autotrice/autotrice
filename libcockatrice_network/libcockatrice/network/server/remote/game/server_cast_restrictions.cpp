@@ -438,13 +438,25 @@ QString castTimingRefusal(Server_Game *game,
         return why;
     }
     // CAST-SVAR: "Cast this spell only if ..." (CheckSVar$ / SVarCompare$ on the SP line) is measured when the spell
-    // is cast, like an activated ability's activation gate (server_abilities). A gate the board can't judge now
-    // (Unknown) lets the cast through: the players resolve it by hand.
+    // is cast, like an activated ability's activation gate (server_abilities). Only that pair is the cast gate: the
+    // line's other conditions (Condition$, IsPresent$, ...) are judged when the spell resolves, so they never refuse
+    // the cast (#1919), the same split script_support makes. A gate the board can't judge now (Unknown) refuses
+    // rather than guess: the players cast it by hand.
     for (const rules::ScriptAbility &line : face->abilities) {
         if (line.kind != QLatin1String("SP")) {
             continue;
         }
-        const rules::StaticCondition gate = rules::StaticCondition::parseParams(line);
+        rules::ScriptAbility gateOnly = line;
+        gateOnly.params.clear();
+        for (const auto &pair : line.params) {
+            if (pair.first == QLatin1String("CheckSVar") || pair.first == QLatin1String("SVarCompare")) {
+                gateOnly.params.append(pair);
+            }
+        }
+        if (gateOnly.params.isEmpty()) {
+            continue;
+        }
+        const rules::StaticCondition gate = rules::StaticCondition::parseParams(gateOnly);
         if (!gate.conditional || !gate.isSupported()) {
             continue;
         }
@@ -456,8 +468,13 @@ QString castTimingRefusal(Server_Game *game,
         const QList<Server_Player *> players = serverrules::livePlayers(game);
         const rules::BoardView board = serverrules::buildBoard(players, library, caster, spell,
                                                                serverrules::anyTypeChangingStatic(players, library));
-        if (gate.evaluate(gate.measure(board, face->svars)) == rules::Match::No) {
+        const rules::Match verdict = gate.evaluate(gate.measure(board, face->svars));
+        if (verdict == rules::Match::No) {
             return QStringLiteral("%1 can't be cast now (its condition is not met)").arg(spell->getName());
+        }
+        if (verdict == rules::Match::Unknown) {
+            return QStringLiteral("Can't tell whether %1's cast condition is met; cast it by hand")
+                .arg(spell->getName());
         }
         break;
     }

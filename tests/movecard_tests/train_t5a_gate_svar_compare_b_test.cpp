@@ -91,7 +91,14 @@ const char *kScripts[][2] = {
     {"gate", "Name:Test Gate\nManaCost:no cost\nTypes:Instant\n"
              "A:SP$ GainLife | LifeAmount$ 2 | CheckSVar$ X | SVarCompare$ GE1\n"
              "SVar:X:Count$Valid Creature.YouCtrl\n"},
-    // A count the board cannot work out: the cast is not refused, the players resolve it by hand.
+    // #1919: only the SVar pair is the cast gate; the IsPresent$ beside it is judged when the spell resolves.
+    {"mixed", "Name:Test Mixed\nManaCost:no cost\nTypes:Instant\n"
+              "A:SP$ GainLife | LifeAmount$ 2 | CheckSVar$ X | SVarCompare$ GE1 | IsPresent$ Artifact.YouCtrl\n"
+              "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    // A resolution-time condition alone is never a cast gate.
+    {"present", "Name:Test Present\nManaCost:no cost\nTypes:Instant\n"
+                "A:SP$ GainLife | LifeAmount$ 2 | IsPresent$ Artifact.YouCtrl\n"},
+    // A count the board cannot work out: the cast is refused with a reason; the players cast it by hand.
     {"foggy", "Name:Test Foggy\nManaCost:no cost\nTypes:Instant\n"
               "A:SP$ GainLife | LifeAmount$ 2 | CheckSVar$ X\n"
               "SVar:X:Count$NoSuchThing\n"},
@@ -103,7 +110,7 @@ std::string makeDeck()
     for (int i = 0; i < 24; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Gate", "Test Foggy"}) {
+    for (const char *name : {"Test Gate", "Test Foggy", "Test Mixed", "Test Present"}) {
         for (int i = 0; i < 2; ++i) {
             deck.addCard(name, "main");
         }
@@ -231,19 +238,38 @@ TEST_F(CastSVarGateTest, SpellCastSVarGateIsMeasuredAtThePayStep)
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), gate).isEmpty());
 }
 
-TEST_F(CastSVarGateTest, AGateTheBoardCannotJudgeNeverRefuses)
+TEST_F(CastSVarGateTest, AGateTheBoardCannotJudgeRefusesWithAReason)
 {
+    // #1919: Unknown refuses rather than guess; the players cast it by hand.
     startGame();
     Server_Player *p = players[0];
     game->setActivePlayer(p->getPlayerId());
     Server_Card *foggy = put(p, "Test Foggy", ZoneNames::STACK);
     ASSERT_NE(foggy, nullptr);
-    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), foggy).isEmpty());
+    const QString why = serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), foggy);
+    EXPECT_TRUE(why.contains(QLatin1String("Can't tell"))) << why.toStdString();
     Command_PayCost pay;
     pay.set_card_id(foggy->getId());
     ResponseContainer rc(0);
     GameEventStorage ges;
-    EXPECT_NE(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
+    EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
+}
+
+TEST_F(CastSVarGateTest, OnlyTheSVarPairGatesTheCast)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePlayer(p->getPlayerId());
+    Server_Card *mixed = put(p, "Test Mixed", ZoneNames::STACK);
+    Server_Card *present = put(p, "Test Present", ZoneNames::STACK);
+    ASSERT_NE(mixed, nullptr);
+    ASSERT_NE(present, nullptr);
+    // No artifact: IsPresent$ is false, but it is a resolution condition, so it never refuses the cast.
+    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), present).isEmpty());
+    // The SVar pair still gates: no creature refuses, one creature lets it through with no artifact around.
+    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), mixed).isEmpty());
+    ASSERT_NE(put(p, "Test Bear"), nullptr);
+    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), mixed).isEmpty());
 }
 
 } // namespace
