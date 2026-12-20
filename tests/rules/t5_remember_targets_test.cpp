@@ -16,7 +16,8 @@ namespace
 
 FaceSupport supportOf(const QString &ability, const QString &extra = {})
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nA:SP$ ") + ability + QLatin1Char('\n') + extra;
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nA:SP$ ") + ability + QLatin1Char('\n') + extra;
     return checkSupport(CardScript::parse(text).faces[0]);
 }
 
@@ -80,8 +81,9 @@ TEST(T5RememberTargets, ALaterLinkReadsTheRememberedTargets)
 {
     expectSupported(QStringLiteral("Destroy | ValidTgts$ Creature | RememberTargets$ True | SubAbility$ DB"),
                     QStringLiteral("SVar:DB:DB$ Pump | Defined$ Remembered | NumAtt$ +1\n"));
-    expectSupported(QStringLiteral("Tap | ValidTgts$ Creature | RememberTargets$ True | SubAbility$ DB"),
-                    QStringLiteral("SVar:DB:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"));
+    expectSupported(
+        QStringLiteral("Tap | ValidTgts$ Creature | RememberTargets$ True | SubAbility$ DB"),
+        QStringLiteral("SVar:DB:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"));
 }
 
 // Without the producer the later read is still refused: the flag, not the target alone, is what remembers.
@@ -89,8 +91,7 @@ TEST(T5RememberTargets, NoProducerStillRefusesTheRead)
 {
     const QStringList why = reasonsOf(QStringLiteral("Destroy | ValidTgts$ Creature | SubAbility$ DB"),
                                       QStringLiteral("SVar:DB:DB$ Pump | Defined$ Remembered | NumAtt$ +1\n"));
-    EXPECT_TRUE(named(why, QStringLiteral("defined:Pump.Remembered-without-producer")))
-        << why.join(", ").toStdString();
+    EXPECT_TRUE(named(why, QStringLiteral("defined:Pump.Remembered-without-producer"))) << why.join(", ").toStdString();
 }
 
 // Only the True flag, and only on a link that has a target of its own, is read.
@@ -100,8 +101,8 @@ TEST(T5RememberTargets, ValueAndTargetAreRead)
                       QStringLiteral("param:Destroy.RememberTargets")));
     EXPECT_TRUE(named(reasonsOf(QStringLiteral("Destroy | Defined$ Self | RememberTargets$ True")),
                       QStringLiteral("param:Destroy.RememberTargets")));
-    EXPECT_TRUE(named(reasonsOf(QStringLiteral("Tap | RememberTargets$ True")),
-                      QStringLiteral("param:Tap.RememberTargets")));
+    EXPECT_TRUE(
+        named(reasonsOf(QStringLiteral("Tap | RememberTargets$ True")), QStringLiteral("param:Tap.RememberTargets")));
 }
 
 // A family with its own RememberTargets reader keeps its own judgment.
@@ -110,7 +111,6 @@ TEST(T5RememberTargets, FamiliesKeepTheirOwnChecks)
     const QStringList move = reasonsOf(QStringLiteral("ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | "
                                                       "Destination$ Exile | RememberTargets$ False"));
     EXPECT_TRUE(named(move, QStringLiteral("param:ChangeZone.RememberTargets"))) << move.join(", ").toStdString();
-    const QStringList only =
-        reasonsOf(QStringLiteral("TargetOnly | ValidTgts$ Creature | RememberTargets$ Sometimes"));
+    const QStringList only = reasonsOf(QStringLiteral("TargetOnly | ValidTgts$ Creature | RememberTargets$ Sometimes"));
     EXPECT_TRUE(named(only, QStringLiteral("param:TargetOnly.RememberTargets"))) << only.join(", ").toStdString();
 }
