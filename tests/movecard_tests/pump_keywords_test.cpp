@@ -437,8 +437,9 @@ QStringList kwReasons(const char *kw)
 
 TEST_F(PumpKeywordsTest, SupportCheckAcceptsTheCombatKeywordsAndKeepsTheParameter)
 {
-    for (const char *kw : {"Landwalk:Forest", "Landwalk:Island", "Landwalk:Swamp", "Landwalk:Mountain",
-                           "Landwalk:Plains", "Infect", "Wither", "Toxic:1", "Toxic:2", "Flying & Infect"}) {
+    for (const char *kw :
+         {"Landwalk:Forest", "Landwalk:Island", "Landwalk:Swamp", "Landwalk:Mountain", "Landwalk:Plains",
+          "Landwalk:Snow", "Landwalk:Legendary", "Infect", "Wither", "Toxic:1", "Toxic:2", "Flying & Infect"}) {
         EXPECT_TRUE(kwReasons(kw).isEmpty()) << kw;
     }
     EXPECT_EQ(rules::pumpKeywords(QStringLiteral("Toxic:1")), QStringList{QStringLiteral("Toxic:1")});
@@ -451,9 +452,8 @@ TEST_F(PumpKeywordsTest, SupportCheckAcceptsTheCombatKeywordsAndKeepsTheParamete
 
 TEST_F(PumpKeywordsTest, SupportCheckRefusesWhatCombatDoesNotUnderstand)
 {
-    for (const char *kw :
-         {"Landwalk:Snow", "Landwalk:Legendary", "Landwalk:", "Landwalk", "Toxic", "Toxic:x", "Toxic:0", "Toxic:-1",
-          "Melee", "Suspend", "Infect:1", "Protection from everything", "Protection from red and from blue"}) {
+    for (const char *kw : {"Landwalk:", "Toxic", "Toxic:x", "Toxic:0", "Toxic:-1", "Suspend", "Infect:1",
+                           "Protection from everything", "Protection from red and from blue"}) {
         EXPECT_FALSE(kwReasons(kw).isEmpty()) << kw;
     }
 }

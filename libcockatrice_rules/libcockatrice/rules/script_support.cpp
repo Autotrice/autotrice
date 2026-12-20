@@ -4590,6 +4590,43 @@ static bool combatParamKeyword(const QString &keyword)
     return false;
 }
 
+/// PUMP-SIMPLE-KW: the markers a plain `can't ...` Pump text stands for, or empty. Forge writes the HIDDEN restrictions
+/// with or without the prefix; combat reads the markers like printed restrictions
+/// (server_combat_restrictions.cpp). A damage-redirection shield has no reader, so it is shown as written.
+static QStringList pumpRestrictionKeywords(const QString &text)
+{
+    if (text == QLatin1String("CARDNAME can't attack or block.")) {
+        return {QString::fromLatin1(kPumpCantBlock), QString::fromLatin1(kPumpCantAttack)};
+    }
+    if (text == QLatin1String("CARDNAME can't block.")) {
+        return {QString::fromLatin1(kPumpCantBlock)};
+    }
+    if (text == QLatin1String("CARDNAME can't attack.")) {
+        return {QString::fromLatin1(kPumpCantAttack)};
+    }
+    if (text == QLatin1String("Damage that would be dealt to CARDNAME can't be redirected.")) {
+        return {text};
+    }
+    return {};
+}
+
+/// PUMP-PARAM-KW: a parameterised keyword a Pump may grant, kept as written so every reader sees the line a printed
+/// keyword gives it. Protection keeps any quality (ProtectionSpec answers Unknown for one it can't read, so a target is
+/// never refused on a guess). Landwalk keeps its type text (the combat advisory matches it against the defender's lands
+/// and resolves ChosenType from the attacker's choice). A fixed Ward is offered and paid like a printed one. The
+/// numbered families have no reader: the card shows them and their triggers stay with the players.
+static bool pumpParamKeyword(const QString &keyword)
+{
+    const QString family = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+    const QString parameter = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
+    if (family == QLatin1String("Protection") || family == QLatin1String("Landwalk")) {
+        return keyword == family || !parameter.isEmpty();
+    }
+    static const QRegularExpression numbered(
+        QStringLiteral(R"(^(Annihilator|Firebending|Mobilize|Rampage):[1-9]\d*$)"));
+    return numbered.match(keyword).hasMatch() || isFixedWard(keyword);
+}
+
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
 {
     static const QSet<QString> simple = {"Flying", "Trample", "Deathtouch", "Lifelink", "First Strike", "Double Strike",
@@ -4617,15 +4654,26 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
                                          "Prevent all damage that would be dealt to and dealt by CARDNAME.",
                                          "Prevent all combat damage that would be dealt to CARDNAME.",
                                          "Prevent all combat damage that would be dealt by CARDNAME.",
-                                         "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
+                                         "Prevent all combat damage that would be dealt to and dealt by CARDNAME.",
+                                         // PUMP-SIMPLE-KW: plain keywords with no server reader of their own; the
+                                         // pumped card shows them and the trigger each stands for stays with the
+                                         // players, exactly as when printed.
+                                         "Double team", "Battle cry", "Melee", "Exalted", "Flanking", "Prowess",
+                                         // The attack check reads Defender from the effective keyword list
+                                         // (server_combat.cpp).
+                                         "Defender",
+                                         // A pile marker a script keeps in KW$ for the card's own follow-up;
+                                         // nothing else reads it.
+                                         "\"Left\" pile", "\"Right\" pile"};
     QStringList result;
     for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();
-        if (keyword == QLatin1String("HIDDEN CARDNAME can't attack or block.")) {
-            // PUMP-CANT-ATTACK: one text, two keywords (hiddenPumpKeyword names one, so it stays out of there).
-            for (const char *name : {kPumpCantBlock, kPumpCantAttack}) {
-                if (!result.contains(QString::fromLatin1(name))) {
-                    result.append(QString::fromLatin1(name));
+        // PUMP-SIMPLE-KW: a can't-attack/block text, HIDDEN or not, and the redirection shield.
+        const QString text = keyword.startsWith(QLatin1String("HIDDEN ")) ? keyword.mid(7).trimmed() : keyword;
+        if (const QStringList markers = pumpRestrictionKeywords(text); !markers.isEmpty()) {
+            for (const QString &marker : markers) {
+                if (!result.contains(marker)) {
+                    result.append(marker);
                 }
             }
             continue;
@@ -4634,7 +4682,8 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
             if (!result.contains(hidden)) {
                 result.append(hidden);
             }
-        } else if (simple.contains(keyword) || combatParamKeyword(keyword) || qualifiedKeyword(keyword)) {
+        } else if (simple.contains(keyword) || combatParamKeyword(keyword) || pumpParamKeyword(keyword) ||
+                   qualifiedKeyword(keyword)) {
             // PUMP-QUALITY-KW: `Hexproof:Black` keeps its quality so targeting reads it (hexproof from black).
             if (!result.contains(keyword)) {
                 result.append(keyword);
