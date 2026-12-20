@@ -290,6 +290,19 @@ public:
             // STACK-OBJECTS: the ability that spawned this link is the spell or copy now resolving.
             originals.append(ctx.spell);
             copiesParent = true;
+        } else if (spec.defined == QLatin1String("Targeted")) {
+            // COPY-PARENT-TARGET: what the latest targeted link of the chain targeted (Odds, Wild Ricochet).
+            for (const EffectTarget &parent : ctx.parentTargets) {
+                if (!parent.card || !parent.card->getZone() ||
+                    parent.card->getZone()->getName() != ZoneNames::STACK) {
+                    return QStringLiteral("the spell or ability an earlier part targeted is no longer on the stack; "
+                                          "copy by hand");
+                }
+                originals.append(parent.card);
+            }
+            if (originals.isEmpty()) {
+                return QStringLiteral("this copy needs a spell or ability as its target");
+            }
         } else if (spec.defined == QLatin1String("Remembered")) {
             // STACK-OBJECTS: the cards an earlier link or the source's stored memory remembered. A remembered card
             // that left the stack (a countered spell, an imprinted one) is still copied, but only a stack object or
