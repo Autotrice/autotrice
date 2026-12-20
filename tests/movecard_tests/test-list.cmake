@@ -635,6 +635,7 @@ set(MOVECARD_STANDARD_TESTS
   t5_reblame_dotless_params_test
   t5_repeat_until_loop_test
   t5_repl_count_events_test
+  t5_repl_dmg_body_a_test
   t5_sel_reblame_trigger_valid_test
   taken_card_enters_test
   tap_anynumber_explore_test

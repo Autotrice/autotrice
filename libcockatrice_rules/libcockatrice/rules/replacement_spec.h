@@ -479,7 +479,12 @@ struct ReplacementSpec
             PutCounter, ///< `DB$ PutCounter | Defined$ Self`: counters on the holder (Force Bubble, Nine Lives style)
             /// S2b: `DB$ ReplaceEffect | VarName$ Affected | VarValue$ <where> | VarType$ Card|Player` or
             /// `DB$ ReplaceSplitDamage | DamageTarget$ <where>`: the damage is dealt to `redirectTo` instead.
-            Redirect
+            Redirect,
+            /// t5b: an ordinary handler chain (PutCounter/GainLife/Draw/Token/Dig/Mill links, followed through
+            /// `SubAbility$`) run by planReplacementBody. Its `ReplaceCount$DamageAmount` amounts are bound to the
+            /// damage it replaces, and `Defined$ ReplacedTarget` / `ReplacedSourceController` name the damaged
+            /// player / the controller of the damage's source.
+            Chain
         };
         enum Who
         {
