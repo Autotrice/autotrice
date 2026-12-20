@@ -36,7 +36,7 @@ struct BlockRestrict
                 continue;
             }
             if (key != QLatin1String("EffectZone")) {
-                result.reasons.append(QStringLiteral("param:") + key);
+                result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
             } else if (value.trimmed() != QLatin1String("Battlefield") && value.trimmed() != QLatin1String("Command")) {
                 result.reasons.append(QStringLiteral("zone:") + value.trimmed());
             }

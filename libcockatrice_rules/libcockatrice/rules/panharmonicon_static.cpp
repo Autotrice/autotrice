@@ -78,7 +78,7 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
         if (key == QLatin1String("Secondary") && value.trimmed() == QLatin1String("True")) {
             continue;
         }
-        result.reasons.append(QStringLiteral("param:") + key);
+        result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
     }
 
     const QString validMode = ability.param(QStringLiteral("ValidMode")).trimmed();
@@ -88,7 +88,7 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
     // ValidZone$: the trigger's host must sit there; a battlefield permanent is all the offer path sources.
     const QString validZone = ability.param(QStringLiteral("ValidZone")).trimmed();
     if (!validZone.isEmpty() && validZone != QLatin1String("Battlefield")) {
-        result.reasons.append(QStringLiteral("param:ValidZone"));
+        result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidZone")));
     }
 
     auto readZones = [&](const QString &key, QStringList &out) {
@@ -130,7 +130,8 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
         result.cause = Cause::None;
         for (const char *key : {"ValidCause", "ValidPlayer", "ValidActivator", "Origin", "Destination"}) {
             if (ability.has(QLatin1String(key))) {
-                result.reasons.append(QStringLiteral("param:") + QLatin1String(key));
+                result.reasons.append(
+                    attributedParamReason(ability.api, QStringLiteral("param:") + QLatin1String(key)));
             }
         }
     } else {
@@ -150,7 +151,8 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
         if (result.cause != Cause::Moved) {
             for (const char *key : {"Origin", "Destination"}) {
                 if (ability.has(QLatin1String(key))) {
-                    result.reasons.append(QStringLiteral("param:") + QLatin1String(key));
+                    result.reasons.append(
+                        attributedParamReason(ability.api, QStringLiteral("param:") + QLatin1String(key)));
                 }
             }
         }
@@ -172,14 +174,14 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
     if (!player.isEmpty()) {
         result.validPlayer = ValidSelector::parsePlayerWord(player);
         if (result.cause != Cause::Player || result.validPlayer == ValidSelector::PlayerWord::None) {
-            result.reasons.append(QStringLiteral("param:ValidPlayer"));
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidPlayer")));
         }
     }
     const QString activator = ability.param(QStringLiteral("ValidActivator")).trimmed();
     if (!activator.isEmpty()) {
         result.validActivator = ValidSelector::parsePlayerWord(activator);
         if (result.cause != Cause::Spell || result.validActivator == ValidSelector::PlayerWord::None) {
-            result.reasons.append(QStringLiteral("param:ValidActivator"));
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidActivator")));
         }
     }
 

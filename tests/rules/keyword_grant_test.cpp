@@ -128,7 +128,7 @@ TEST(KeywordGrant, OtherConditionsKeepItManual)
                                  "Condition$ TestNeverSupported | Description$ x");
     EXPECT_TRUE(g.present);
     EXPECT_FALSE(g.supported());
-    EXPECT_TRUE(g.unsupported.contains("param:Condition"));
+    EXPECT_TRUE(g.unsupported.contains("param:Continuous.Condition"));
     const KeywordGrant compare = grant("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | "
                                        "IsPresent$ Dragon.YouCtrl | PresentCompare$ XX1");
     EXPECT_FALSE(compare.supported());

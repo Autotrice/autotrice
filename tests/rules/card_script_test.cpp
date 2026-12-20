@@ -1127,7 +1127,7 @@ TEST(TokenEffectParse, TargetedPlayerOwnerReadsValidTgts)
     // ValidTgts alone, with the tokens made for the caster, is still not read.
     const TokenEffect stray =
         TokenEffect::parse(ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit"));
-    EXPECT_TRUE(stray.unsupported.contains(QStringLiteral("token-param:ValidTgts")));
+    EXPECT_TRUE(stray.unsupported.contains(QStringLiteral("token-param:Token.ValidTgts")));
 }
 
 TEST(TokenEffectParse, ConditionParamsAreLeftToTheResolveLoop)
@@ -1185,8 +1185,8 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
 {
     auto reasons = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text)).unsupported; };
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ X"),
-              QStringList{"token-param:RememberTokens"});
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | AtEOT$ Library"), QStringList{"token-param:AtEOT"});
+              QStringList{"token-param:Token.RememberTokens"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | AtEOT$ Library"), QStringList{"token-param:Token.AtEOT"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ BogusOwner"), QStringList{"token-owner:BogusOwner"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});
@@ -1194,9 +1194,9 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a b!"), QStringList{"token-script:a b!"});
     // EXPR-COUNT-2: integer power and toughness parse; one without the other, or a computed one without SVars, doesn't.
     EXPECT_TRUE(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3").isEmpty());
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3"), QStringList{"token-param:TokenToughness"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3"), QStringList{"token-param:Token.TokenToughness"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ X | TokenToughness$ X"),
-              (QStringList{"token-param:TokenPower", "token-param:TokenToughness"}));
+              (QStringList{"token-param:Token.TokenPower", "token-param:Token.TokenToughness"}));
 }
 
 TEST(TokenEffectParse, ComputedPowerAndToughness)
@@ -1211,7 +1211,7 @@ TEST(TokenEffectParse, ComputedPowerAndToughness)
     EXPECT_EQ(xx.powerExpr, QStringLiteral("X"));
     EXPECT_EQ(xx.toughnessExpr, QStringLiteral("X"));
     EXPECT_EQ(parse("SP$ Token | TokenPower$ Y | TokenToughness$ X | TokenScript$ a").unsupported,
-              QStringList{"token-param:TokenPower"});
+              QStringList{"token-param:Token.TokenPower"});
     // S4b1: a count of the target parses (one amount for every token); support checks an earlier link took a target.
     EXPECT_TRUE(
         parse("SP$ Token | TokenPower$ Targeted$CardPower | TokenToughness$ 1 | TokenScript$ a").unsupported.isEmpty());
@@ -1257,7 +1257,7 @@ TEST(ScriptSupport, TokenSpellIsSupportedAloneAndAfterDraw)
     const FaceSupport s = checkSupport(face);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
-    EXPECT_EQ(s.abilities[2].reasons, QStringList{"token-param:TokenAttacking"});
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"token-param:Token.TokenAttacking"});
 }
 
 TEST(ScriptSupport, TokenAttackingFormsAreParsed)
@@ -2595,9 +2595,9 @@ TEST(CardScriptParse, LandTypeRemovalAloneRunsWithoutAddedTypes)
     EXPECT_TRUE(TypeGrant::isOn(face.statics[0]));
     EXPECT_TRUE(TypeGrant::removesLandTypesOf(face.statics[0]));
     TypeGrant types = TypeGrant::parse(face.statics[0], face.svars);
-    EXPECT_TRUE(types.unsupported.contains(QStringLiteral("param:RemoveLandTypes")))
+    EXPECT_TRUE(types.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes")))
         << types.unsupported.join(',').toStdString();
-    types.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));
+    types.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
     EXPECT_TRUE(types.unsupported.isEmpty()) << types.unsupported.join(',').toStdString();
     EXPECT_FALSE(types.supported()); // nothing for TypeGrant itself: the removal rides the server's flag
     const AbilityGrant grant = AbilityGrant::parse(face.statics[0], face);

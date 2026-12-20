@@ -424,7 +424,7 @@ TEST(ManaSubParseTest, RidersTheResolverRunsAreSupportedAndTheRestKeepRefusing)
             if (QString::fromLatin1(text).startsWith(QStringLiteral("Name:%1\n").arg(QLatin1String(name)))) {
                 const rules::ManaAbility ability = one(text);
                 EXPECT_FALSE(ability.isSupported()) << name;
-                EXPECT_TRUE(ability.unsupported.contains(QStringLiteral("param:SubAbility"))) << name;
+                EXPECT_TRUE(ability.unsupported.contains(QStringLiteral("param:Mana.SubAbility"))) << name;
             }
         }
     }

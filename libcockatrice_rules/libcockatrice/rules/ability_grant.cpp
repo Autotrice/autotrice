@@ -113,7 +113,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
             continue;
         }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
-            result.unsupported.append(QStringLiteral("param:") + param.first);
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
     result.condition = StaticCondition::parse(ability);
@@ -124,7 +124,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         }
     }
     if (!effectZonesWalked(ability)) {
-        result.unsupported.append(QStringLiteral("param:EffectZone"));
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:EffectZone")));
     }
     const QString selector = continuousAffectedSelector(ability, result.unsupported);
     if (!selector.isEmpty()) {
@@ -327,7 +327,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first)) {
-            result.unsupported.append(QStringLiteral("param:") + param.first);
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
     result.condition = StaticCondition::parse(ability);
@@ -339,7 +339,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     }
     // EffectZone$ is where the line is hosted; the walk reads it from any zone it hosts statics in.
     if (!effectZonesWalked(ability)) {
-        result.unsupported.append(QStringLiteral("param:EffectZone"));
+        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:EffectZone")));
     }
     result.affected = ValidSelector::parse(continuousAffectedSelector(ability, result.unsupported));
     const QString from = ability.param(QStringLiteral("GainsAbilitiesOf")).trimmed();
