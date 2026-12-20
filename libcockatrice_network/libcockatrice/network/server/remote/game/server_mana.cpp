@@ -4433,6 +4433,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    bool awakenChosen = false; ///< the alternative cost the payer chose is the Awaken cost
     std::optional<rules::AltCostPick> altPickSpec;
     QList<int> altChosen;
     CostPayResult::AltPickNeeded altNeeded;
@@ -4524,6 +4525,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         sneakChosen = chosen->sneak;
         result.evokeCharged = chosen->evoke;
         result.overloadCharged = chosen->overload;
+        awakenChosen = chosen->awaken;
         {
             QStringList written;
             for (const rules::ManaShard &shard : chosen->cost.mana.shards) {
@@ -4970,6 +4972,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             } else {
                 costProblems << QStringLiteral("cost:kicker");
             }
+        }
+    }
+    if (spellFace && !spell->isOfferedAbility() && costProblems.isEmpty() && !request.hasCost && !result.kickCharged) {
+        // KW-AWAKEN: the Awaken cost is an alternative cost; the spell's awakened rider reads it as `Condition$
+        // Kicked`, so a cast of such a spell records 1 when it was paid and 0 when it was not.
+        const QList<rules::AlternativeCostStatic> alts = rules::AlternativeCostStatic::forSpell(*spellFace);
+        if (std::any_of(alts.cbegin(), alts.cend(),
+                        [](const rules::AlternativeCostStatic &alt) { return alt.awaken; })) {
+            result.kickCharged = true;
+            result.kicksValue = awakenChosen ? 1 : 0;
         }
     }
     if (spell->getCastFromZone() == QLatin1String(ZoneNames::COMMAND)) {
