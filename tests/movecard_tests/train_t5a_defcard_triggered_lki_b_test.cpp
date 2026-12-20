@@ -107,6 +107,12 @@ const char *kScripts[][2] = {
     {"isshin", "Name:Test Isshin\nManaCost:2 R W\nTypes:Legendary Creature Human\nPT:3/4\n"
                "S:Mode$ Panharmonicon | ValidMode$ Attacks,AttackersDeclared,AttackersDeclaredOneTarget | "
                "ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Description$ Attack triggers trigger again.\n"},
+    // #1995: AttackedTarget$ also limits ValidAttackersAmount$ and TriggerObjectsAttackers$.
+    {"amount_watch", "Name:Test Amount Watch\nManaCost:2\nTypes:Artifact\n"
+                     "T:Mode$ AttackersDeclared | AttackedTarget$ You | ValidAttackers$ Creature | "
+                     "ValidAttackersAmount$ EQ1 | TriggerZones$ Battlefield | Execute$ TrigGain\n"
+                     "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
+                     "SVar:X:TriggerObjectsAttackers$Amount\n"},
     // DamageDoneOnce: a counter on each creature that dealt combat damage (TriggeredSources).
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ DamageDoneOnce | ValidSource$ Creature.YouCtrl | ValidTarget$ Player | CombatDamage$ True | "
@@ -200,7 +206,8 @@ std::string makeDeck()
          {"Test Captain",    "Test Banner",         "Test Thorn Wall",   "Test Weaver",      "Test Warden",
           "Test Caster",     "Test Single Watcher", "Test One Target",   "Test Two Targets", "Test Pyromancer",
           "Test Life Watch", "Test Bear Banner",    "Test Target Watch", "Test Bear Weaver", "Test Brute",
-          "Test Sweeper",    "Test Reaper",         "Test Tally",        "Test SA Watch",    "Test Strategist"}) {
+          "Test Sweeper",    "Test Reaper",         "Test Tally",        "Test SA Watch",    "Test Strategist",
+          "Test Isshin",     "Test Amount Watch"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -492,7 +499,9 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, ADoubledAttackedTargetTriggerNamesTheSame
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
-    ASSERT_EQ(offers(players[1]).size(), 2);
+    // The two identical triggers share one stack token; its members take its place one resolve at a time.
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    ASSERT_EQ(offers(players[1]).first()->getOfferCount(), 2);
     ASSERT_EQ(resolveCmd(players[1], offers(players[1]).first()), Response::RespOk);
     ASSERT_EQ(offers(players[1]).size(), 1);
     ASSERT_EQ(resolveCmd(players[1], offers(players[1]).first()), Response::RespOk);
@@ -510,6 +519,24 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackedTargetYouIgnoresAttacksOnOthers)
     ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
     EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+// #1995: AttackedTarget$ You also limits ValidAttackersAmount$ and TriggerObjectsAttackers$: of two attackers,
+// only the one attacking the watcher's controller counts (EQ1 matches, and the amount is 1).
+TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackedTargetLimitsValidAttackersAmount)
+{
+    startGame();
+    place(players[1], "Test Amount Watch", ZoneNames::TABLE);
+    Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    const int life = players[1]->getLifeTotal();
+    ASSERT_EQ(resolveCmd(players[1], offers(players[1]).first()), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), life + 1) << "only the attacker at You is counted";
 }
 
 // DamageDoneOnce: TriggeredSources puts a counter on each creature that dealt combat damage, once.
