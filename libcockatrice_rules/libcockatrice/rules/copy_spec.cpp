@@ -244,12 +244,8 @@ struct Parser
     {
         const bool hasGain = line.has(QStringLiteral("GainThisAbility"));
         const bool hasSvars = line.has(QStringLiteral("AddSVars"));
-        if (!hasGain && !hasSvars) {
-            return;
-        }
         if (!hasGain) {
-            refuse(QStringLiteral("param:%1.AddSVars").arg(api));
-            return;
+            return; // a bare AddSVars$ is judged by grantedModifiers()
         }
         const QString value = line.param(QStringLiteral("GainThisAbility")).trimmed();
         // A line some SVar holds is run by a trigger or another ability of the host (`Execute$` / `SubAbility$`), not
@@ -294,6 +290,79 @@ struct Parser
             encoded.append(QStringLiteral("SVar:%1:%2").arg(selfSvar, svars.value(selfSvar)));
         }
         spec.grantedAbility = encoded.join(QLatin1Char('\n'));
+    }
+
+    /// Copy `AddTriggers$ A,B`, `AddAbilities$ A` and `AddSVars$ A,B`: the copy keeps those lines of the host face.
+    /// They are encoded in `grantedAbility` as what the server merges into the copy's face (server_rules_support.cpp
+    /// withGrantedAbility): `T:<trigger>` for a trigger, the ability line itself for an activated ability, and
+    /// `SVar:<name>:<text>` for each SVar the granted lines run. A name the face does not define, a non-trigger under
+    /// AddTriggers$, a non-activated line under AddAbilities$, or AddSVars$ with nothing granted that runs them, stays
+    /// manual.
+    void grantedModifiers(const ScriptAbility &line, const QMap<QString, QString> &svars)
+    {
+        if (spec.api == CopySpec::Api::CopySpellAbility) {
+            return; // a copied spell has no face to grant lines to
+        }
+        static const QRegularExpression name(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+        const auto list = [](const QString &value) {
+            QStringList out;
+            for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                out.append(part.trimmed());
+            }
+            return out;
+        };
+        const QStringList triggers = list(line.param(QStringLiteral("AddTriggers")));
+        const QStringList abilities = list(line.param(QStringLiteral("AddAbilities")));
+        const QStringList addSvars = list(line.param(QStringLiteral("AddSVars")));
+        if (triggers.isEmpty() && abilities.isEmpty()) {
+            if (!addSvars.isEmpty() && !spec.gainThisAbility) {
+                refuse(QStringLiteral("param:%1.AddSVars").arg(api));
+            }
+            return;
+        }
+        QStringList granted;
+        for (const QString &trigger : triggers) {
+            QString text = svars.value(trigger).trimmed();
+            if (text.startsWith(QLatin1String("T:"))) {
+                text = text.mid(2).trimmed();
+            }
+            const ScriptAbility parsed = ScriptAbility::parse(text);
+            const bool isTrigger =
+                (parsed.kind == QLatin1String("Mode") && parsed.api != QLatin1String("Continuous")) ||
+                parsed.kind == QLatin1String("Event");
+            if (!name.match(trigger).hasMatch() || !svars.contains(trigger) || text.contains(QLatin1Char('\n')) ||
+                !isTrigger) {
+                refuse(QStringLiteral("value:%1.AddTriggers").arg(api));
+                continue;
+            }
+            granted.append(QStringLiteral("T:") + text);
+        }
+        for (const QString &ability : abilities) {
+            const QString text = svars.value(ability).trimmed();
+            if (!name.match(ability).hasMatch() || !svars.contains(ability) || text.contains(QLatin1Char('\n')) ||
+                ScriptAbility::parse(text).kind != QLatin1String("AB")) {
+                refuse(QStringLiteral("value:%1.AddAbilities").arg(api));
+                continue;
+            }
+            granted.append(text);
+        }
+        for (const QString &svar : addSvars) {
+            const QString text = svars.value(svar);
+            if (!name.match(svar).hasMatch() || !svars.contains(svar) || text.contains(QLatin1Char('\n'))) {
+                refuse(QStringLiteral("value:%1.AddSVars").arg(api));
+                continue;
+            }
+            granted.append(QStringLiteral("SVar:%1:%2").arg(svar, text));
+        }
+        // Never grant a line twice: the same SVar may be named by AddTriggers$ and AddSVars$ (or already by
+        // GainThisAbility$).
+        QStringList lines = spec.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        for (const QString &entry : granted) {
+            if (!lines.contains(entry)) {
+                lines.append(entry);
+            }
+        }
+        spec.grantedAbility = lines.join(QLatin1Char('\n'));
     }
 
     static QString lineText(const ScriptAbility &line)
@@ -622,8 +691,11 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         if (isIgnoredParam(key) || isAbilityLevel(key)) {
             continue;
         }
-        if (key == QLatin1String("GainThisAbility") || (key == QLatin1String("AddSVars") && out.api == Api::Clone)) {
-            continue; // read by Parser::gainThisAbility once every parameter is known
+        if (key == QLatin1String("GainThisAbility") ||
+            ((key == QLatin1String("AddSVars") || key == QLatin1String("AddTriggers") ||
+              key == QLatin1String("AddAbilities")) &&
+             out.api != Api::CopySpellAbility)) {
+            continue; // read by Parser::gainThisAbility / grantedModifiers once every parameter is known
         }
         // A Branch's two sides arrive as links carrying ConditionCheckSVar$; the resolver's generic gate (a registered
         // family, see hasRegisteredCondition) runs it before the copy is planned, so the copy itself ignores it.
@@ -638,6 +710,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         p.one(key, value);
     }
     p.gainThisAbility(line, svars);
+    p.grantedModifiers(line, svars);
     p.targets();
     p.controller();
     if (out.rememberTokens) {
