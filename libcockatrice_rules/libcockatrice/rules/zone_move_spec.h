@@ -154,6 +154,16 @@ struct ZoneMoveSpec
     static bool zoneFromName(const QString &name, Zone &out);
 };
 
+/// T5A-REVEAL-VISIBILITY: why the visibility parameters of a `ChangeZone` / `ChangeZoneAll` can't be honoured, as
+/// `param:<api>.<key>` reasons. They change who is shown the moved cards, never which cards move:
+/// - `Reveal$ True` shows the moved cards, `Reveal$ False` keeps them private (`All` and other values are not read);
+/// - `NoReveal$ True` keeps them private (it can't say so beside `Reveal$ True`);
+/// - `AlreadyRevealed$ True`: an earlier link already showed them;
+/// - `NoLooking$ True`: the mover already knows the cards and is not shown them again.
+/// `Hidden$` is judged by each shape: a pick needs `Hidden$ True`, a named move reads both values.
+/// Empty when every given value is one the server can read.
+QStringList checkVisibilityParams(const ScriptAbility &ability);
+
 } // namespace rules
 
 #endif

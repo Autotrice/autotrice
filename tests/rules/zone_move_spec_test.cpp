@@ -374,6 +374,9 @@ TEST(ZoneMoveJ4d, HandPickNoRevealAndExiledWithGainControlAreAutomated)
         {"A:SP$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Hidden$ True | ChangeType$ "
          "Creature.ExiledWithSource | GainControl$ True | Mandatory$ True | ChangeNum$ 1\n",
          ""},
+        // T5A-REVEAL-VISIBILITY: a pick from a graveyard shows nothing to the table either, so NoReveal$ True is
+        // already what happens.
+        {"A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card | NoReveal$ True\n", ""},
     };
     for (const auto &c : supported) {
         EXPECT_TRUE(chainReasons(c.script).isEmpty())
@@ -381,7 +384,6 @@ TEST(ZoneMoveJ4d, HandPickNoRevealAndExiledWithGainControlAreAutomated)
     }
     const J4dCase refused[] = {
         {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Library | ChangeType$ Card | NoReveal$ False\n", "NoReveal"},
-        {"A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card | NoReveal$ True\n", "NoReveal"},
         {"A:SP$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Hidden$ True | ChangeType$ Creature | "
          "GainControl$ True\n",
          "GainControl"},

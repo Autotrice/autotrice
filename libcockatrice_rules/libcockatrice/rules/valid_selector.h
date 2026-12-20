@@ -343,6 +343,26 @@ struct CardFacts
     /// is false when no script could be read (a token, a face-down card).
     bool adventureCardKnown = false;
     bool adventureCard = false;
+    /// `DoubleFaced`: the card is a double-faced card (its script has two faces with their own names: transform,
+    /// modal or flip cards). doubleFacedKnown is false when no script could be read (a token, a face-down card).
+    bool doubleFacedKnown = false;
+    bool doubleFaced = false;
+    /// `Transformed`: the permanent shows a face other than its front one (`Server_Card::getActiveFace`). Known only
+    /// for a card whose script was read; a card that left the battlefield has no active face, so it is not transformed.
+    bool transformedKnown = false;
+    bool transformed = false;
+    /// `NoAbilities`: the card's face has no abilities at all: no spell, activated, triggered, static or replacement
+    /// ability and no keyword. noAbilitiesKnown is false when no script could be read or a keyword grant could not
+    /// (keywordsIncomplete), which may have added one.
+    bool noAbilitiesKnown = false;
+    bool noAbilities = false;
+    /// `IsRenowned`: the creature is renowned (CR 702.111, a designation the server keeps on the card).
+    bool renownedKnown = false;
+    bool renowned = false;
+    /// `milledThisTurn`: the card moved from a library to a graveyard this turn and is still in that graveyard. Read
+    /// from the turn history; known is false where the history is not kept or was truncated.
+    bool milledThisTurnKnown = false;
+    bool milledThisTurn = false;
     /// `ThisTurnEnteredYourHand`: the card entered the resolving player's hand this turn. Known only while it is in
     /// that hand: the turn history records moves by card and owner, not by the hand they went to.
     bool enteredYourHandKnown = false;
