@@ -109,7 +109,8 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                                           "Valid",           "ValidZone",          "ValidSA",          "Amount",
                                           "SuspendCast",     "ForgetPlayed",       "ReplaceGraveyard", "ValidTgts",
                                           "TgtZone",         "RememberPlayed",     "Destination",      "PlayCost",
-                                          "ShowCards",       "CopyFromChosenName", "Mandatory"};
+                                          "ShowCards",       "CopyFromChosenName", "Mandatory",        "ImprintPlayed",
+                                          "ForgetRemembered"};
     // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
     // NOTED-PLAY: `Defined$ RememberedLKI | CopyCard$ True` copies the cards this chain remembered, or the card noted
     // on the source permanent, wherever the original is now (so ZoneRegardless$ says nothing more).
@@ -211,6 +212,16 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     if (ability.has(QStringLiteral("ForgetPlayed")) &&
         ability.param(QStringLiteral("ForgetPlayed")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Play.ForgetPlayed"));
+    }
+    // FORGET-REMEMBERED: the cast card leaves Remembered as well (the same drop under its other name).
+    if (ability.has(QStringLiteral("ForgetRemembered")) &&
+        ability.param(QStringLiteral("ForgetRemembered")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:Play.ForgetRemembered"));
+    }
+    // PLAY-IMPRINTED: the cast cards are kept on the source for a later Defined$ Imprinted or condition gate.
+    if (ability.has(QStringLiteral("ImprintPlayed")) &&
+        ability.param(QStringLiteral("ImprintPlayed")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:Play.ImprintPlayed"));
     }
     // PLAY-REMEMBER: `RememberPlayed$ True` leaves the cast cards in Remembered for the later links (an empty list
     // when nothing was cast). The cards must come from somewhere other than Remembered itself (a Remembered pool
