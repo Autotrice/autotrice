@@ -130,6 +130,12 @@ const char *kScripts[][2] = {
                      "T:Mode$ Countered | ValidCause$ SpellAbility.YouCtrl | ValidSA$ Spell | "
                      "TriggerZones$ Battlefield | Execute$ TrigLife\n"
                      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // Connives: the ability connives this creature; the trigger watches creatures you control connive.
+    {"conniver", "Name:Test Conniver\nManaCost:2 U\nTypes:Creature Rogue\nPT:1/1\n"
+                 "T:Mode$ Connives | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"connivespell", "Name:Test Connive Spell\nManaCost:1 U\nTypes:Sorcery\n"
+                     "A:SP$ Connive | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select target creature you control\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -137,7 +143,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Host", "Test Brawler", "Test Leaver", "Test Phaser", "Test Sticker", "Test Fighty",
-                             "Test Inquisitor", "Test Counterspell", "Test Plain Spell", "Test Counter Watch"}) {
+                             "Test Inquisitor", "Test Counterspell", "Test Plain Spell", "Test Counter Watch", "Test Conniver", "Test Connive Spell"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -391,6 +397,48 @@ TEST_F(TriggerModesHandlerEventsTest, UnattachedOffersWhenTheHostLeaves)
     ASSERT_EQ(attachCmd(players[0], sticker, host), Response::RespOk);
     ASSERT_EQ(sticker->getParentCard(), host);
     ASSERT_EQ(moveCmd(players[0], host, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(TriggerModesHandlerEventsTest, UnattachedOffersWhenTheAttachmentItselfLeaves)
+{
+    startGame();
+    Server_Card *host = place(players[0], "Test Host", ZoneNames::TABLE);
+    Server_Card *sticker = place(players[0], "Test Sticker", ZoneNames::TABLE);
+    ASSERT_NE(host, nullptr);
+    ASSERT_NE(sticker, nullptr);
+    ASSERT_EQ(attachCmd(players[0], sticker, host), Response::RespOk);
+    ASSERT_EQ(sticker->getParentCard(), host);
+    ASSERT_EQ(moveCmd(players[0], sticker, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the Equipment that left sees itself become unattached, once";
+}
+
+TEST_F(TriggerModesHandlerEventsTest, ConnivesOffersWhenAConniveStopsForTheDiscard)
+{
+    startGame();
+    Server_Card *conniver = place(players[0], "Test Conniver", ZoneNames::TABLE);
+    ASSERT_NE(conniver, nullptr);
+    Server_Card *spell = place(players[0], "Test Connive Spell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    // An empty hand: the connive draws one card and discards it without asking, but it still takes the paused path.
+    for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::EXILE), 0, 0),
+                  Response::RespOk);
+    }
+    ASSERT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().isEmpty());
+    GameCommand arrow;
+    auto *create = arrow.MutableExtension(Command_CreateArrow::ext);
+    create->set_start_player_id(players[0]->getPlayerId());
+    create->set_start_zone(ZoneNames::STACK);
+    create->set_start_card_id(spell->getId());
+    create->set_target_player_id(players[0]->getPlayerId());
+    create->set_target_zone(ZoneNames::TABLE);
+    create->set_target_card_id(conniver->getId());
+    ASSERT_EQ(send(players[0], arrow), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
 

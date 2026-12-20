@@ -934,14 +934,16 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     yCoord = resolveTableRow(game, card, targetzone, yCoord);
 
     bool sourceBeingLookedAt;
+    // Mode$ Unattached: an attachment that leaves its host is unattached while it is still in its zone, so the
+    // event (noted by setParentCard, which needs the card on a battlefield) names a card that is still there.
+    const bool zoneChanging = startzone->getName() != targetzone->getName();
+    if (zoneChanging && card->getParentCard()) {
+        card->setParentCard(nullptr);
+    }
     int position = startzone->removeCard(card, sourceBeingLookedAt);
 
     // Attachment relationships can be retained when moving a card onto the opponent's table
-    if (startzone->getName() != targetzone->getName()) {
-        // Delete all attachment relationships
-        if (card->getParentCard()) {
-            card->setParentCard(nullptr);
-        }
+    if (zoneChanging) {
 
         // Make a copy of the list because the original one gets modified during the loop
         QList<Server_Card *> attachedCards = card->getAttachedCards();
