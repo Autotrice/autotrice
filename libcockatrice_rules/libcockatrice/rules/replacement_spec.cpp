@@ -2830,6 +2830,26 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
         return false;
     }
     out.validCard = ValidSelector::parse(subject);
+    // The plain presence count the untap-effect walk still reads (it has no StaticCondition of its own).
+    if (r.has(QStringLiteral("IsPresent"))) {
+        const QString present = r.param(QStringLiteral("IsPresent")).trimmed();
+        out.hasPresent = true;
+        out.present = ValidSelector::parse(present);
+        if (!out.present.isSupported() || present.contains(QLatin1String("Remembered")) ||
+            present.contains(QLatin1String("Chosen"))) {
+            return false;
+        }
+        const QString compare = r.param(QStringLiteral("PresentCompare"), QStringLiteral("GE1")).trimmed();
+        static const QRegularExpression shape(QStringLiteral("^(LE|LT|GE|GT|EQ)(\\d+)$"));
+        const QRegularExpressionMatch m = shape.match(compare);
+        if (!m.hasMatch()) {
+            return false;
+        }
+        out.presentOp = m.captured(1);
+        out.presentN = m.captured(2).toInt();
+    } else if (r.has(QStringLiteral("PresentCompare"))) {
+        return false;
+    }
     out.condition = StaticCondition::parseParams(r);
     if (out.condition.conditional && !out.condition.isSupported()) {
         return false;
