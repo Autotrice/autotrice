@@ -1212,6 +1212,149 @@ ValidSelector::PlayerTerm ValidSelector::parsePlayerTerm(const QString &text)
     return term;
 }
 
+/// CONTROLLER-REFS: `<reference>Ctrl` / `<reference>Own` are Forge's shorthands for `ControlledBy <reference>` /
+/// `OwnedBy <reference>`. Forge matches the reference word by prefix and reads only the Ctrl/Own suffix, so a
+/// script's `EnchantedPlayerCtr` still means the Ctrl form. A few reference words are spelled differently as a
+/// property than as a player spec.
+QString expandPlayerRefProp(const QString &prop)
+{
+    const bool negated = prop.startsWith(QLatin1Char('!'));
+    const QString body = negated ? prop.mid(1) : prop;
+    QString head;
+    QString field;
+    if (body.endsWith(QLatin1String("Ctrl"))) {
+        head = QStringLiteral("ControlledBy ");
+        field = body.chopped(4);
+    } else if (body.endsWith(QLatin1String("Ctr"))) {
+        head = QStringLiteral("ControlledBy ");
+        field = body.chopped(3);
+    } else if (body.endsWith(QLatin1String("Own"))) {
+        head = QStringLiteral("OwnedBy ");
+        field = body.chopped(3);
+    } else {
+        return prop;
+    }
+    // Only the reference words these shorthands are written for: `YouCtrl` and the other plain properties keep
+    // their own meaning.
+    static const QSet<QString> references = {QStringLiteral("EnchantedPlayer"),
+                                             QStringLiteral("EnchantedController"),
+                                             QStringLiteral("RememberedPlayer"),
+                                             QStringLiteral("TargetedPlayer"),
+                                             QStringLiteral("ActivePlayer"),
+                                             QStringLiteral("DefendingPlayer"),
+                                             QStringLiteral("ChosenPlayer"),
+                                             QStringLiteral("TriggeredPlayer"),
+                                             QStringLiteral("TriggeredTarget"),
+                                             QStringLiteral("TriggeredDefendingPlayer"),
+                                             QStringLiteral("TriggeredCardController"),
+                                             QStringLiteral("TriggeredTargetController"),
+                                             QStringLiteral("TriggeredSourceSAController"),
+                                             QStringLiteral("Remembered")};
+    if (!references.contains(field)) {
+        return prop;
+    }
+    static const QMap<QString, QString> aliases = {
+        {QStringLiteral("DefendingPlayer"), QStringLiteral("TriggeredDefendingPlayer")},
+        // Forge reads RememberedPlayer as the source's remembered players, the form `Remembered` names.
+        {QStringLiteral("RememberedPlayer"), QStringLiteral("Remembered")},
+    };
+    return (negated ? QStringLiteral("!") : QString()) + head + aliases.value(field, field);
+}
+
+/// CONTROLLER-REFS: the player spec of a `ControlledBy` property, reading Forge's alternate spellings as the form
+/// the facts know. Unsupported stays Unsupported.
+PlayerSpec controllerSpec(const QString &text)
+{
+    const QString who = text.trimmed();
+    // The controller of the parent target is the same player `ParentTarget` reads.
+    static const QMap<QString, QString> aliases = {
+        {QStringLiteral("ParentTargetedController"), QStringLiteral("ParentTarget")}};
+    const PlayerSpec spec = PlayerSpec::parse(aliases.value(who, who));
+    if (spec.kind != PlayerSpec::Kind::Unsupported) {
+        return spec;
+    }
+    // `Player.<property>` is the bare property with the every-player base; some properties are only written bare.
+    if (who.startsWith(QLatin1String("Player."))) {
+        return PlayerSpec::parse(who.mid(7));
+    }
+    return spec;
+}
+
+/// Whether @p spec carries a qualifier the id-reading helpers below would drop: a `Spawner>` prefix (the kind is the
+/// inner Triggered* kind, which reads the trigger's own ids, not its spawner's) or a property form's base and
+/// negation (`Opponent.Chosen`, `Opponent.!IsRemembered`). Such a form is refused rather than read as the plain kind.
+bool hasDroppedQualifier(const PlayerSpec &spec, bool spawnerOk)
+{
+    if (spec.negated || spec.base != PlayerSpec::Kind::Each) {
+        return true;
+    }
+    if (!spec.form.startsWith(QLatin1String("Spawner>"))) {
+        return false;
+    }
+    if (!spawnerOk) {
+        return true;
+    }
+    // Only these have spawner facts (spawnerTargetKnown, spawnerDefenderKnown, spawnerPlayerKnown).
+    return spec.kind != PlayerSpec::Kind::TriggeredTarget && spec.kind != PlayerSpec::Kind::TriggeredDefendingPlayer &&
+           spec.kind != PlayerSpec::Kind::TriggeredPlayer;
+}
+
+/// CONTROLLER-REFS: whether @p spec names players a `ControlledBy` property can resolve from the card facts.
+bool namesController(const PlayerSpec &spec)
+{
+    if (hasDroppedQualifier(spec, true)) {
+        return false;
+    }
+    switch (spec.kind) {
+        case PlayerSpec::Kind::You:
+        case PlayerSpec::Kind::Each:
+        case PlayerSpec::Kind::Opponents:
+        case PlayerSpec::Kind::ChosenPlayer:
+        case PlayerSpec::Kind::TargetedPlayer:
+        case PlayerSpec::Kind::TargetedController:
+        case PlayerSpec::Kind::TargetedOrController:
+        case PlayerSpec::Kind::TriggeredPlayer:
+        case PlayerSpec::Kind::TriggeredTarget:
+        case PlayerSpec::Kind::TriggeredDefendingPlayer:
+        case PlayerSpec::Kind::TriggeredCardController:
+        case PlayerSpec::Kind::TriggeredTargetController:
+        case PlayerSpec::Kind::TriggeredSourceController:
+        case PlayerSpec::Kind::RememberedPlayers:
+        case PlayerSpec::Kind::RememberedPlayer:
+        case PlayerSpec::Kind::ActivePlayer:
+        case PlayerSpec::Kind::EnchantedPlayer:
+        case PlayerSpec::Kind::EnchantedController:
+            return true;
+        default:
+            return spec.form == QLatin1String("ParentTarget");
+    }
+}
+
+/// ENTERED-UNDER: whether @p spec names players an `EnteredUnder` property can resolve from the card facts.
+bool namesEnteredUnder(const PlayerSpec &spec)
+{
+    if (hasDroppedQualifier(spec, false)) {
+        return false;
+    }
+    switch (spec.kind) {
+        case PlayerSpec::Kind::You:
+        case PlayerSpec::Kind::Each:
+        case PlayerSpec::Kind::Opponents:
+        case PlayerSpec::Kind::ChosenPlayer:
+        case PlayerSpec::Kind::TargetedPlayer:
+        case PlayerSpec::Kind::TriggeredPlayer:
+        case PlayerSpec::Kind::TriggeredTarget:
+        case PlayerSpec::Kind::TriggeredDefendingPlayer:
+        case PlayerSpec::Kind::RememberedPlayers:
+        case PlayerSpec::Kind::RememberedPlayer:
+        case PlayerSpec::Kind::EnchantedPlayer:
+        case PlayerSpec::Kind::EnchantedController:
+            return true;
+        default:
+            return spec.form == QLatin1String("ParentTarget");
+    }
+}
+
 /// OWNED-BY: `OwnedBy <player spec>` / `!OwnedBy <player spec>`: the card's owner is one of the players the spec
 /// names. @p who is the spec text and @p negated is true for the `!` form. Only the forms the facts can answer are
 /// accepted; anything else stays unsupported so the ability stays manual.
@@ -1227,7 +1370,205 @@ bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
         return false;
     }
     who = rest.mid(name.size()).trimmed();
-    return !who.isEmpty() && PlayerSpec::parse(who).namesOwner();
+    if (who.isEmpty()) {
+        return false;
+    }
+    const PlayerSpec spec = PlayerSpec::parse(who);
+    if (hasDroppedQualifier(spec, false)) {
+        return false;
+    }
+    return spec.namesOwner() || spec.kind == PlayerSpec::Kind::RememberedPlayer ||
+           spec.kind == PlayerSpec::Kind::RememberedPlayers || spec.kind == PlayerSpec::Kind::EnchantedPlayer;
+}
+
+/// CONTROLLER-REFS: `ControlledBy <player spec>` / `!ControlledBy <player spec>`: the card's controller is one of
+/// the players the spec names. @p who is the spec text and @p negated is true for the `!` form.
+bool parseControlledByProp(const QString &prop, QString &who, bool &negated)
+{
+    static const QString name = QStringLiteral("ControlledBy");
+    QString rest = prop;
+    negated = rest.startsWith(QLatin1Char('!'));
+    if (negated) {
+        rest = rest.mid(1);
+    }
+    if (!rest.startsWith(name) || rest.size() <= name.size() || rest[name.size()] != QLatin1Char(' ')) {
+        return false;
+    }
+    who = rest.mid(name.size()).trimmed();
+    return !who.isEmpty() && namesController(controllerSpec(who));
+}
+
+/// ENTERED-UNDER: `EnteredUnder <player spec>` / `!EnteredUnder <player spec>`: the card entered its current zone
+/// under one of the players the spec names.
+bool parseEnteredUnderProp(const QString &prop, QString &who, bool &negated)
+{
+    static const QString name = QStringLiteral("EnteredUnder");
+    QString rest = prop;
+    negated = rest.startsWith(QLatin1Char('!'));
+    if (negated) {
+        rest = rest.mid(1);
+    }
+    if (!rest.startsWith(name) || rest.size() <= name.size() || rest[name.size()] != QLatin1Char(' ')) {
+        return false;
+    }
+    who = rest.mid(name.size()).trimmed();
+    return !who.isEmpty() && namesEnteredUnder(PlayerSpec::parse(who));
+}
+
+/// CONTROLLER-REFS: the one player @p spec names from the ids the facts carry, or -1 when they don't name it.
+int singlePlayerId(const PlayerSpec &spec, const CardFacts &facts)
+{
+    switch (spec.kind) {
+        case PlayerSpec::Kind::ChosenPlayer:
+            return facts.ownedBy.chosen;
+        case PlayerSpec::Kind::TargetedPlayer:
+            return facts.ownedBy.targeted;
+        case PlayerSpec::Kind::TriggeredPlayer:
+            return facts.ownedBy.triggered;
+        case PlayerSpec::Kind::TriggeredTarget:
+            return facts.ownedBy.triggeredTarget;
+        case PlayerSpec::Kind::TriggeredDefendingPlayer:
+            return facts.ownedBy.triggeredDefender;
+        case PlayerSpec::Kind::RememberedPlayer:
+        case PlayerSpec::Kind::RememberedPlayers:
+            return facts.rememberedPlayerIds.size() == 1 ? facts.rememberedPlayerIds.first() : -1;
+        case PlayerSpec::Kind::EnchantedPlayer:
+            return facts.sourceEnchantedPlayerId;
+        case PlayerSpec::Kind::EnchantedController:
+            return facts.sourceHostControllerId;
+        case PlayerSpec::Kind::TriggeredCardController:
+            return facts.triggeredCardControllerId;
+        case PlayerSpec::Kind::TriggeredTargetController:
+            return facts.triggeredTargetControllerId;
+        case PlayerSpec::Kind::TriggeredSourceController:
+            return facts.triggeredSourceControllerId;
+        default:
+            return spec.form == QLatin1String("ParentTarget") ? facts.ownedBy.parentTarget : -1;
+    }
+}
+
+/// CONTROLLER-REFS: whether the card's controller is one of the players @p spec names.
+Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
+{
+    auto known = [](bool isKnown, bool holds) { return !isKnown ? Match::Unknown : holds ? Match::Yes : Match::No; };
+    auto byId = [&facts](int id) {
+        if (id < 0 || facts.controllerId < 0) {
+            return Match::Unknown;
+        }
+        return facts.controllerId == id ? Match::Yes : Match::No;
+    };
+    const bool spawner = spec.form.startsWith(QLatin1String("Spawner>"));
+    switch (spec.kind) {
+        case PlayerSpec::Kind::You:
+            return facts.youControl ? Match::Yes : Match::No;
+        case PlayerSpec::Kind::Opponents:
+            return facts.youControl ? Match::No : Match::Yes;
+        case PlayerSpec::Kind::Each:
+            return (facts.youControl || facts.controllerId >= 0) ? Match::Yes : Match::Unknown;
+        case PlayerSpec::Kind::ChosenPlayer:
+            return known(facts.chosenPlayerKnown, facts.controlledByChosenPlayer);
+        case PlayerSpec::Kind::TargetedPlayer:
+            return known(facts.targetPlayerKnown, facts.controlledByTarget);
+        case PlayerSpec::Kind::TargetedController:
+            return known(facts.targetedControllerKnown, facts.controlledByTargetedController);
+        case PlayerSpec::Kind::TargetedOrController:
+            return known(facts.targetedOrControllerKnown, facts.controlledByTargetedOrController);
+        case PlayerSpec::Kind::TriggeredPlayer:
+            return spawner ? known(facts.spawnerPlayerKnown, facts.controlledBySpawnerPlayer)
+                           : known(facts.triggeredPlayerKnown, facts.controlledByTriggeredPlayer);
+        case PlayerSpec::Kind::TriggeredTarget:
+            return spawner ? known(facts.spawnerTargetKnown, facts.controlledBySpawnerTarget)
+                           : known(facts.triggeredTargetKnown, facts.controlledByTriggeredTarget);
+        case PlayerSpec::Kind::TriggeredDefendingPlayer:
+            if (spawner) {
+                return known(facts.spawnerDefenderKnown, facts.controlledBySpawnerDefender);
+            }
+            // The trigger's attacked player and a combat restriction's defending player are the same player.
+            return facts.triggeredDefenderKnown ? known(true, facts.controlledByTriggeredDefender)
+                                                : known(facts.defenderKnown, facts.defenderCtrl);
+        case PlayerSpec::Kind::TriggeredCardController:
+            return byId(facts.triggeredCardControllerId);
+        case PlayerSpec::Kind::TriggeredTargetController:
+            return byId(facts.triggeredTargetControllerId);
+        case PlayerSpec::Kind::TriggeredSourceController:
+            return byId(facts.triggeredSourceControllerId);
+        case PlayerSpec::Kind::RememberedPlayers:
+        case PlayerSpec::Kind::RememberedPlayer:
+            return known(facts.rememberedPlayerKnown, facts.controlledByRememberedPlayer);
+        case PlayerSpec::Kind::ActivePlayer:
+            return known(facts.activePlayerKnown, facts.controlledByActivePlayer);
+        case PlayerSpec::Kind::EnchantedPlayer:
+            if (!facts.sourceKnown) {
+                return Match::Unknown;
+            }
+            return facts.sourceEnchantedPlayerId < 0 ? Match::No : byId(facts.sourceEnchantedPlayerId);
+        case PlayerSpec::Kind::EnchantedController:
+            if (!facts.sourceKnown) {
+                return Match::Unknown;
+            }
+            return facts.sourceHostControllerId < 0 ? Match::No : byId(facts.sourceHostControllerId);
+        default:
+            return spec.form == QLatin1String("ParentTarget")
+                       ? known(facts.parentTargetKnown, facts.controlledByParentTarget)
+                       : Match::Unknown;
+    }
+}
+
+/// OWNED-BY: whether the card's owner is one of the players @p spec names, extended with the references the
+/// shorthand properties (`RememberedPlayerOwn`, `EnchantedPlayerOwn`) read.
+Match ownedByMatch(const PlayerSpec &spec, const CardFacts &facts)
+{
+    auto single = [&facts](int id) {
+        return (!facts.ownerKnown || facts.ownerId < 0 || id < 0) ? Match::Unknown
+               : facts.ownerId == id                              ? Match::Yes
+                                                                  : Match::No;
+    };
+    switch (spec.kind) {
+        case PlayerSpec::Kind::EnchantedPlayer:
+            return single(facts.sourceEnchantedPlayerId);
+        case PlayerSpec::Kind::RememberedPlayer:
+        case PlayerSpec::Kind::RememberedPlayers:
+            if (!facts.ownerKnown || facts.ownerId < 0 || facts.rememberedPlayerIds.isEmpty()) {
+                return Match::Unknown;
+            }
+            return facts.rememberedPlayerIds.contains(facts.ownerId) ? Match::Yes : Match::No;
+        case PlayerSpec::Kind::TargetedPlayer:
+            // The older callers set only the boolean pair; the generic id is preferred where it was resolved.
+            if (facts.ownedBy.targeted >= 0) {
+                return spec.matchesOwner(facts);
+            }
+            return !facts.ownedByTargetKnown ? Match::Unknown : facts.ownedByTarget ? Match::Yes : Match::No;
+        default:
+            return spec.matchesOwner(facts);
+    }
+}
+
+/// ENTERED-UNDER: whether the card entered its current zone under one of the players @p spec names.
+Match enteredUnderMatch(const PlayerSpec &spec, const CardFacts &facts)
+{
+    auto byId = [&facts](int id) {
+        if (id < 0 || facts.enteredUnderId < 0) {
+            return Match::Unknown;
+        }
+        return facts.enteredUnderId == id ? Match::Yes : Match::No;
+    };
+    // The player the facts speak for: the source's controller, or the viewer of a history count.
+    const int youId = facts.sourceControllerId >= 0
+                          ? facts.sourceControllerId
+                          : (facts.youControl && facts.controllerId >= 0 ? facts.controllerId : -1);
+    switch (spec.kind) {
+        case PlayerSpec::Kind::You:
+            return youId < 0 ? Match::Unknown : byId(youId);
+        case PlayerSpec::Kind::Opponents:
+            if (youId < 0 || facts.enteredUnderId < 0) {
+                return Match::Unknown;
+            }
+            return facts.enteredUnderId == youId ? Match::No : Match::Yes;
+        case PlayerSpec::Kind::Each:
+            return facts.enteredUnderId < 0 ? Match::Unknown : Match::Yes;
+        default:
+            return byId(singlePlayerId(spec, facts));
+    }
 }
 
 /// COMBAT-REFS: `attacking <player spec>` / `!attacking <player spec>`: the attacker is attacking a player the spec
@@ -1388,7 +1729,6 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "unblocked",
                                         "blocked",
                                         "DefenderCtrl",
-                                        "ActivePlayerCtrl",
                                         "nonToken",
                                         "!token",
                                         "token",
@@ -1442,30 +1782,14 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "!ExiledWithSource",
                                         "StrictlyOther",
                                         "inZoneStack",
-                                        "TargetedPlayerCtrl",
-                                        "ControlledBy Targeted",
-                                        "ControlledBy TargetedPlayer",
                                         "hasABasicLandType",
                                         "Historic",
                                         "Outlaw",
                                         "nonOutlaw",
                                         "Permanent",
                                         "nonPermanent",
-                                        "ControlledBy TargetedController",
-                                        "ControlledBy TargetedOrController",
                                         "NotDefinedTargeted",
                                         "targetedBy",
-                                        "TargetedPlayerOwn",
-                                        "ControlledBy ChosenPlayer",
-                                        "ControlledBy ParentTarget",
-                                        "ControlledBy TriggeredTarget",
-                                        "ControlledBy TriggeredDefendingPlayer",
-                                        "ControlledBy TriggeredPlayer",
-                                        "ControlledBy Spawner>TriggeredTarget",
-                                        "ControlledBy Spawner>TriggeredDefendingPlayer",
-                                        "ControlledBy Spawner>TriggeredPlayer",
-                                        "ControlledBy Remembered",
-                                        "RememberedPlayerCtrl",
                                         "modified",
                                         "!modified",
                                         "IsMonstrous",
@@ -1538,23 +1862,22 @@ ValidSelector ValidSelector::parse(const QString &text,
             bare == QLatin1String("FortifiedBy") || bare == QLatin1String("CanEnchantSource") ||
             bare == QLatin1String("CanBeEnchantedBy") || bare == QLatin1String("CanEnchantEquippedBy") ||
             bare == QLatin1String("EquippedByEnchanted");
-        const int dot = bareAttachment ? -1 : part.indexOf(QLatin1Char('.'));
-        term.base = dot < 0 ? part : part.left(dot);
-        if (bareAttachment) {
-            term.base = QStringLiteral("Card");
+        // A bare player-reference property may itself carry a dot (`ControlledBy Player.TriggeredTarget`): read it
+        // as Card.<property> before the base split.
+        const bool barePlayerRef =
+            !bareAttachment && (parseOwnedByProp(part, who, negated) || parseControlledByProp(part, who, negated) ||
+                                parseEnteredUnderProp(part, who, negated));
+        const int dot = (bareAttachment || barePlayerRef) ? -1 : part.indexOf(QLatin1Char('.'));
+        term.base = (bareAttachment || barePlayerRef) ? QStringLiteral("Card") : dot < 0 ? part : part.left(dot);
+        // STACK-OBJECTS: an ability token on a stack, for a ValidStack-style caller.
+        term.stackAbility = !bareAttachment && !barePlayerRef && allowStackAbilityBase &&
+                            (term.base == QLatin1String("Ability") || term.base == QLatin1String("Activated") ||
+                             term.base == QLatin1String("Triggered"));
+        if (bareAttachment || barePlayerRef) {
+            // `OwnedBy <spec>` / `ControlledBy <spec>` / `EnteredUnder <spec>` with no base reads as `Card.<prop>`.
             term.props = {part};
-        } else {
-            // STACK-OBJECTS: an ability token on a stack, for a ValidStack-style caller.
-            term.stackAbility = allowStackAbilityBase &&
-                                (term.base == QLatin1String("Ability") || term.base == QLatin1String("Activated") ||
-                                 term.base == QLatin1String("Triggered"));
-            if (dot >= 0) {
-                term.props = part.mid(dot + 1).split(QLatin1Char('+'));
-            } else if (parseOwnedByProp(part, who, negated)) {
-                // `OwnedBy <spec>` with no base reads as `Card.OwnedBy <spec>`: the property implies a card.
-                term.base = QStringLiteral("Card");
-                term.props = {part};
-            }
+        } else if (dot >= 0) {
+            term.props = part.mid(dot + 1).split(QLatin1Char('+'));
         }
         // MEMORY-REFS: Forge's `<reference>.<attr>` words compare the candidate with the reference card:
         // `Remembered.sameName` is "shares a name with a remembered card", `Triggered.sameName` is "shares a name with
@@ -1592,7 +1915,9 @@ ValidSelector ValidSelector::parse(const QString &text,
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
         // A property the server can answer on its own; @p xOk lets an `X` numeric test count.
-        auto known = [&](const QString &p, bool xOk) {
+        auto known = [&](const QString &raw, bool xOk) {
+            // CONTROLLER-REFS: `EnchantedPlayerCtrl` and kin are read as the `ControlledBy` / `OwnedBy` property.
+            const QString p = expandPlayerRefProp(raw);
             QString s, k, o, ck, ef;
             bool f = false;
             bool ix = false;
@@ -1605,6 +1930,10 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString mode;
             QString ownedWho;
             bool ownedNegated = false;
+            QString controlledWho;
+            bool controlledNegated = false;
+            QString enteredUnderWho;
+            bool enteredUnderNegated = false;
             QString attachKeyword;
             QString attachNested;
             QString bottomZone;
@@ -1615,10 +1944,13 @@ ValidSelector ValidSelector::parse(const QString &text,
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                 allowSpellBase)) ||
-                   parseOwnedByProp(p, ownedWho, ownedNegated) || isColorProp(p) || typeProps().contains(p) ||
-                   subtypeProps().contains(p) || parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
-                   parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
-                   parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
+                   parseOwnedByProp(p, ownedWho, ownedNegated) ||
+                   parseControlledByProp(p, controlledWho, controlledNegated) ||
+                   parseEnteredUnderProp(p, enteredUnderWho, enteredUnderNegated) || isColorProp(p) ||
+                   typeProps().contains(p) || subtypeProps().contains(p) || parseCounterProp(p, o, n, ck) ||
+                   parsePowerVsToughness(p, o) || parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) ||
+                   parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
+                   parseSharesProp(p, sk, sref);
         };
         // Forge also separates properties with dots (`Aura.Other.YouOwn`): a compound the server does not know as a
         // whole is read as its parts when every part is a property it knows. A card name after `named` may hold a dot
@@ -1914,14 +2246,20 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
     return result;
 }
 
-static Match matchProp(const QString &prop, const CardFacts &card, const std::optional<int> &boundX)
+static Match matchProp(const QString &rawProp, const CardFacts &card, const std::optional<int> &boundX)
 {
+    // CONTROLLER-REFS: read the `XPlayerCtrl` / `XPlayerOwn` shorthands as the generic property they spell out.
+    const QString prop = expandPlayerRefProp(rawProp);
     {
         Match m = Match::Yes;
         bool enteredNegated = false;
         QString chosenMode;
         QString attackingWho;
         bool attackingNegated = false;
+        QString controlledWho;
+        bool controlledNegated = false;
+        QString enteredUnderWho;
+        bool enteredUnderNegated = false;
         // Games here have no teams: your team is you (Forge's `YourTeamCtrl`).
         if (prop.startsWith(QLatin1String("greatestPower"))) {
             m = greatestPowerProp(prop, card);
@@ -1947,54 +2285,25 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             // Owned by someone else; unanswerable where the server doesn't know the owner (a battlefield permanent
             // can have changed hands, and its owner is not tracked there).
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
-        } else if (prop == QLatin1String("TargetedPlayerCtrl") || prop == QLatin1String("ControlledBy Targeted") ||
-                   prop == QLatin1String("ControlledBy TargetedPlayer")) {
-            // Controlled by the player the effect targets; unanswerable when the effect has no player target.
-            m = !card.targetPlayerKnown ? Match::Unknown : card.controlledByTarget ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("ControlledBy TargetedController")) {
-            m = !card.targetedControllerKnown         ? Match::Unknown
-                : card.controlledByTargetedController ? Match::Yes
-                                                      : Match::No;
-        } else if (prop == QLatin1String("ControlledBy TargetedOrController")) {
-            m = !card.targetedOrControllerKnown         ? Match::Unknown
-                : card.controlledByTargetedOrController ? Match::Yes
-                                                        : Match::No;
         } else if (prop == QLatin1String("NotDefinedTargeted")) {
             m = !card.targetedCardKnown ? Match::Unknown : card.isTargetedCard ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("targetedBy")) {
             m = !card.targetedCardKnown ? Match::Unknown : card.isTargetedCard ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("TargetedPlayerOwn")) {
-            m = !card.ownedByTargetKnown ? Match::Unknown : card.ownedByTarget ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("ControlledBy ChosenPlayer")) {
-            m = !card.chosenPlayerKnown ? Match::Unknown : card.controlledByChosenPlayer ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("ControlledBy ParentTarget")) {
-            m = !card.parentTargetKnown ? Match::Unknown : card.controlledByParentTarget ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("ControlledBy TriggeredTarget")) {
-            // Controlled by the player a DamageDone trigger's damage went to; unanswerable anywhere else.
-            m = !card.triggeredTargetKnown ? Match::Unknown : card.controlledByTriggeredTarget ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("ControlledBy TriggeredPlayer")) {
-            // Controlled by an offered trigger's event player; unanswerable outside a trigger's resolve.
-            m = !card.triggeredPlayerKnown ? Match::Unknown : card.controlledByTriggeredPlayer ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("ControlledBy Spawner>TriggeredTarget")) {
-            // The damaged player of the trigger that spawned this reflexive one; unanswerable anywhere else.
-            m = !card.spawnerTargetKnown ? Match::Unknown : card.controlledBySpawnerTarget ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("ControlledBy Spawner>TriggeredDefendingPlayer")) {
-            m = !card.spawnerDefenderKnown ? Match::Unknown : card.controlledBySpawnerDefender ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("ControlledBy Spawner>TriggeredPlayer")) {
-            m = !card.spawnerPlayerKnown ? Match::Unknown : card.controlledBySpawnerPlayer ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("ControlledBy Remembered") || prop == QLatin1String("RememberedPlayerCtrl")) {
-            // Controlled by a player an Effect remembered (RememberObjects$ TriggeredPlayer); unanswerable outside
-            // that effect's own static being judged.
-            m = !card.rememberedPlayerKnown         ? Match::Unknown
-                : card.controlledByRememberedPlayer ? Match::Yes
-                                                    : Match::No;
         } else if (prop == QLatin1String("OppOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
         } else if (prop.startsWith(QLatin1String("OwnedBy ")) || prop.startsWith(QLatin1String("!OwnedBy "))) {
             // OWNED-BY: the owner is one of the players the spec names; parse() accepted only the forms facts carry.
             const bool negated = prop.startsWith(QLatin1Char('!'));
-            const Match owned = PlayerSpec::parse(prop.mid(negated ? 9 : 8).trimmed()).matchesOwner(card);
+            const Match owned = ownedByMatch(PlayerSpec::parse(prop.mid(negated ? 9 : 8).trimmed()), card);
             m = negated ? notType(owned) : owned;
+        } else if (parseControlledByProp(prop, controlledWho, controlledNegated)) {
+            // CONTROLLER-REFS: the controller is one of the players the spec names.
+            const Match controlled = controllerMatch(controllerSpec(controlledWho), card);
+            m = controlledNegated ? notType(controlled) : controlled;
+        } else if (parseEnteredUnderProp(prop, enteredUnderWho, enteredUnderNegated)) {
+            // ENTERED-UNDER: the player it entered under is one of the players the spec names.
+            const Match enteredUnder = enteredUnderMatch(PlayerSpec::parse(enteredUnderWho), card);
+            m = enteredUnderNegated ? notType(enteredUnder) : enteredUnder;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
             m = card.isSource ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("otherAbility")) {

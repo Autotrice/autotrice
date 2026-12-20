@@ -301,6 +301,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     }
                     if (remembered.playersProduced) {
                         facts.rememberedPlayerKnown = true;
+                        for (const Server_Player *rememberedPlayer : remembered.players) {
+                            if (rememberedPlayer) {
+                                facts.rememberedPlayerIds.append(rememberedPlayer->getPlayerId());
+                            }
+                        }
                         facts.controlledByRememberedPlayer = remembered.players.contains(p);
                     }
                     effectsupport::applySpellChosenType(facts, &remembered);

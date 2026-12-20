@@ -107,6 +107,7 @@ void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, c
     if (source.remembersPlayer) {
         const Server_CardZone *zone = card ? card->getZone() : nullptr;
         facts.rememberedPlayerKnown = true;
+        facts.rememberedPlayerIds = source.rememberedPlayers;
         facts.controlledByRememberedPlayer =
             zone && zone->getPlayer() && source.rememberedPlayers.contains(zone->getPlayer()->getPlayerId());
     }
