@@ -3047,6 +3047,23 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         if (newHostId != -1) {
             hostId = newHostId;
             sendGameEventContainer(prepareGameEvent(Event_GameHostChanged(), hostId));
+            // The event lobby's host follows the game's, or its host commands would stop working.
+            // Queued: this runs under the game's locks and the event takes its own.
+            if ((prereleaseEvent || draftEvent) && participants.value(newHostId)) {
+                const QString newHostName =
+                    QString::fromStdString(participants.value(newHostId)->getUserInfo()->name());
+                QMetaObject::invokeMethod(
+                    room,
+                    [room = room, id = gameId, newHostName] {
+                        if (QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(id)) {
+                            event->setHostName(newHostName);
+                        }
+                        if (QSharedPointer<Server_DraftEvent> draftEvent = room->getDraftEvent(id)) {
+                            draftEvent->setHostName(newHostName);
+                        }
+                    },
+                    Qt::QueuedConnection);
+            }
         } else {
             gameClosed = true;
             deleteLater();
