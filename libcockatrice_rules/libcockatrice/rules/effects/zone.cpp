@@ -642,8 +642,8 @@ bool originIs(const ScriptAbility &ability, QStringList zones)
 }
 
 /// The untargeted hand-origin move: one card of a hand (the caster's, or DefinedPlayer$'s), picked by it or by
-/// Chooser$, to the battlefield, the library (top or bottom), exile or the graveyard. `Optional$ You` and `Mandatory$`
-/// only decide whether the caster may decline.
+/// Chooser$, to the battlefield, the library (top or bottom) or exile. `Optional$ You` and `Mandatory$` only decide
+/// whether the caster may decline.
 QStringList
 checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
@@ -727,7 +727,7 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
     reasons.append(checkChangeType(ability, svars));
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library") &&
-        destination != QLatin1String("Exile") && destination != QLatin1String("Graveyard")) {
+        destination != QLatin1String("Exile")) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     // Q2c: a card exiled from the hand goes face down (known to its owner alone). Only exile reads it.

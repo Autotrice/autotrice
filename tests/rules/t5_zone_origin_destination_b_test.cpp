@@ -40,13 +40,6 @@ TEST(T5ZoneOriginDestinationB, CounterToTopOrBottomOfLibraryIsSupported)
         supported("Counter | TargetType$ Spell | ValidTgts$ Card | Destination$ Library | LibraryPosition$ -1"));
 }
 
-TEST(T5ZoneOriginDestinationB, HandPickToGraveyardIsSupported)
-{
-    // Song of Seasons puts one of the sought cards from your hand into your graveyard.
-    EXPECT_TRUE(supported("ChangeZone | Origin$ Hand | Destination$ Graveyard | ChangeType$ Land.IsRemembered | "
-                          "ChangeNum$ 1 | Mandatory$ True | SelectPrompt$ Select a card to put onto the graveyard"));
-}
-
 TEST(T5ZoneOriginDestinationB, CounterToBattlefieldStaysManual)
 {
     // Desertion puts the countered artifact or creature onto the battlefield. That needs the countered spell to enter
