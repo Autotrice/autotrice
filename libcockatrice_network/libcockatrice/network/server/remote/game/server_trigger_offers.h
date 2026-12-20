@@ -67,6 +67,8 @@ struct TriggerEvent
     int rollSides = 0;      ///< RolledDie events: sides of the die
     int eventAmount = -1;   ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it
                             ///< was (1 = first); -1 when not applicable
+    int firstCardInDrawStep =
+        -1; ///< Drawn events: 1 for the first card drawn in the draw step, 0 for another, -1 unknown
     ///< SpellCast: the spells every player cast this turn before this one (TriggerCount$CurrentStormCount); -1 unknown
     QPointer<QObject> abilityToken; ///< AbilityActivated: the ability on the stack (TriggeredSpellAbility)
     rules::CardFacts facts;         ///< last-known facts (for watchers, later slices)

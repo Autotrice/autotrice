@@ -133,6 +133,10 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
                              const TriggerScope &triggerScope = {},
                              bool hasTarget = false);
 
+/// True for a parameter whose value is prompt/title text or an advisory marker: the resolver never reads it, so a
+/// value that mentions Remembered/Imprinted there changes no rule.
+bool isIgnoredParam(const QString &key);
+
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
 bool changesTypes(const ScriptAbility &ability);

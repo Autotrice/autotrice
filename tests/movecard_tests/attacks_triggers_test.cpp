@@ -40,6 +40,7 @@
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
@@ -56,6 +57,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -142,6 +144,16 @@ const char *kScripts[][2] = {
     {"guard", "Name:Test Guard Post\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ Attacks | ValidCard$ Creature.OppCtrl | Attacked$ You | TriggerZones$ Battlefield | "
               "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // P5f: Attacked$ property forms, judged from what the server knows about the attacked player.
+    {"crown_guard", "Name:Test Crown Guard\nManaCost:2\nTypes:Artifact\n"
+                    "T:Mode$ Attacks | ValidCard$ Creature | Attacked$ Player.isMonarch | TriggerZones$ Battlefield | "
+                    "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"most_guard", "Name:Test Most Guard\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ Attacks | ValidCard$ Creature | Attacked$ Player.withMostLife | TriggerZones$ Battlefield "
+                   "| Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"rich_guard", "Name:Test Rich Guard\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ Attacks | ValidCard$ Creature | Attacked$ Player.hasMoreLifeThanYou | TriggerZones$ "
+                   "Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"batch", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ AttackersDeclared | AttackingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
               "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -181,7 +193,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Scout", "Test Herald", "Test Lone Wolf", "Test Walker Hunter", "Test Guard Post", "Test Banner",
           "Test Odd Scout", "Test Swarm Leader", "Test Bear", "Test Walker", "Test Pinger", "Test Samurai",
-          "Test Clasher"}) {
+          "Test Clasher", "Test Crown Guard", "Test Most Guard", "Test Rich Guard"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -301,8 +313,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p card from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to,
-                                   int faceDown = -1)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to, int faceDown = -1)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -339,6 +351,15 @@ protected:
             }
         }
         return result;
+    }
+
+    static int offeredNamed(const QList<Server_Card *> &list, const char *name)
+    {
+        int n = 0;
+        for (const Server_Card *card : list) {
+            n += card->getName() == name ? 1 : 0;
+        }
+        return n;
     }
 
     int noticeCount(Event_GameLogNotice::NoticeType type) const
@@ -453,6 +474,50 @@ TEST_F(AttacksTriggersTest, AttackedFilterSeparatesPlayersFromPlaneswalkers)
     EXPECT_EQ(offers(players[2]).size(), 1) << "a planeswalker was attacked";
 }
 
+// P5f: Attacked$ property forms are judged from what the server knows about the attacked player.
+TEST_F(AttacksTriggersTest, AttackedMonarchFormJudgesTheDefender)
+{
+    startGame();
+    place(players[0], "Test Crown Guard", ZoneNames::TABLE);
+    GameEventStorage ges;
+    game->setDesignationHolder(Command_SetDesignation::MONARCH, players[1]->getPlayerId(), ges);
+    ges.sendToGame(game);
+    game->setActivePhase(kDeclareAttackers);
+    attacker("Test Bear", 1);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    EXPECT_EQ(offeredNamed(offers(players[0]), "Test Crown Guard"), 1) << "player 1 is the monarch";
+
+    ASSERT_EQ(confirm(players[0], true), Response::RespOk);
+    Server_Card *bear = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(declare(players[0], bear, 2), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    EXPECT_EQ(offeredNamed(offers(players[0]), "Test Crown Guard"), 0) << "player 2 is not";
+}
+
+TEST_F(AttacksTriggersTest, AttackedLifeFormsJudgeTheDefender)
+{
+    startGame();
+    place(players[0], "Test Most Guard", ZoneNames::TABLE);
+    place(players[0], "Test Rich Guard", ZoneNames::TABLE);
+    GameEventStorage ges;
+    players[1]->changeLife(-20, ges); // 20: neither the most life nor more than yours
+    ges.sendToGame(game);
+    game->setActivePhase(kDeclareAttackers);
+    attacker("Test Bear", 1);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    EXPECT_EQ(offeredNamed(offers(players[0]), "Test Most Guard"), 0) << "players 0 and 2 still have 40";
+    EXPECT_EQ(offeredNamed(offers(players[0]), "Test Rich Guard"), 0) << "20 is not more than your 40";
+
+    ASSERT_EQ(confirm(players[0], true), Response::RespOk);
+    Server_Card *bear = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(declare(players[0], bear, 2), Response::RespOk);
+    players[2]->changeLife(10, ges); // 50: the most, and more than yours
+    ges.sendToGame(game);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    EXPECT_EQ(offeredNamed(offers(players[0]), "Test Most Guard"), 1);
+    EXPECT_EQ(offeredNamed(offers(players[0]), "Test Rich Guard"), 1);
+}
+
 TEST_F(AttacksTriggersTest, UnconfirmingRemovesTheOffersAndConfirmingAgainOffersAgain)
 {
     startGame();
@@ -482,7 +547,8 @@ TEST_F(AttacksTriggersTest, AResolvedOfferIsNotTouchedByUnconfirming)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-// PLAYER-SUBJECTS S2: Defined$ TriggeredDefendingPlayer is the attacked player, and undo of the resolve keeps the record.
+// PLAYER-SUBJECTS S2: Defined$ TriggeredDefendingPlayer is the attacked player, and undo of the resolve keeps the
+// record.
 TEST_F(AttacksTriggersTest, TriggeredDefendingPlayerTakesTheDamageForTheAttackedPlayerOnly)
 {
     startGame();
@@ -512,7 +578,8 @@ TEST_F(AttacksTriggersTest, UnsupportedTriggersOfferNothing)
     game->setActivePhase(kDeclareAttackers);
     attacker("Test Odd Scout");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    EXPECT_TRUE(offers(players[0]).isEmpty()) << "an unknown parameter stays manual (AttackersDeclared: combat_triggers_test)";
+    EXPECT_TRUE(offers(players[0]).isEmpty())
+        << "an unknown parameter stays manual (AttackersDeclared: combat_triggers_test)";
 }
 
 TEST_F(AttacksTriggersTest, NothingIsDeclaredWithoutDeclaringAttackers)

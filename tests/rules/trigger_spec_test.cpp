@@ -85,10 +85,13 @@ TEST(TriggerSpec, WatcherShapesTheServerCannotJudgeNameTheirReason)
                     .unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | Execute$ X").unsupported,
               QStringList{"valid:(none)"});
+    EXPECT_TRUE(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "
+                       "TriggerZones$ Exile | Execute$ X")
+                    .unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "
-                     "TriggerZones$ Exile | Execute$ X")
+                     "TriggerZones$ Hand | Execute$ X")
                   .unsupported,
-              QStringList{"trigger-zone:TriggerZones.Exile"});
+              QStringList{"trigger-zone:TriggerZones.Hand"});
     // A graveyard or command-zone watcher is judged (TRIGGER-PARAMS-REST); the zone list says where it may sit.
     const TriggerSpec grave = specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "
                                      "TriggerZones$ Graveyard | NoResolvingCheck$ True | Execute$ X");
@@ -482,7 +485,8 @@ TEST(TriggerModeTable, CycledReadsItsParametersAndKeepsLimitsManual)
     const TriggerSpec first = specOf("Mode$ Cycled | ValidCard$ Card | FirstTime$ True | Execute$ X");
     EXPECT_TRUE(first.unsupported.isEmpty());
     EXPECT_EQ(first.activationLimit, 1);
-    EXPECT_FALSE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported.isEmpty());
+    EXPECT_TRUE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ Cycled | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").unsupported.isEmpty());
 }
 
 TEST(AltCastSpecTypeCycling, SearchLinkIsSupported)
@@ -630,7 +634,8 @@ TEST(TriggerModeTable, DiscardedReadsCardAndPlayerAndKeepsCauseManual)
     EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | Execute$ X").supported());
     EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | ValidCause$ Spell | Execute$ X").supported());
     EXPECT_FALSE(specOf("Mode$ Discarded | ValidPlayer$ Player.Other | ValidCard$ Card | Execute$ X").supported());
-    EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").supported());
+    EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").supported());
+    EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").supported());
 }
 
 TEST(TriggerSpecGate, EveryModeReadsTheSharedInterveningIf)

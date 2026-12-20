@@ -111,6 +111,9 @@ struct DelayedTriggerSpec
     TriggeredObject triggeredObject = TriggeredObject::None;
     bool thisTurn = false; ///< `ThisTurn$ True`: lapses at the end of this turn if it has not fired
     bool nextTurn = false; ///< `NextTurn$ True`: does not fire before the next turn
+    /// `DelayedTriggerDefinedPlayer$ You` / `Targeted`: whose turn the delayed Phase trigger waits for (yours, or
+    /// the player the link targeted). Empty when absent: any player's phase.
+    QString definedPlayer;
     /// `RememberNumber$ True`: the number the chain remembered so far (`Count$RememberedNumber`) travels with the
     /// trigger. Only a Phase trigger carries it.
     bool rememberNumber = false;
