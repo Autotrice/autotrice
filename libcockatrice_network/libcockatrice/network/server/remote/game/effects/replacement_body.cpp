@@ -18,8 +18,8 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
-#include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -358,6 +358,43 @@ private:
     int amount;
 };
 
+/// t5b: a RemoveCounter link of a DamageDone replacement body. It takes counters off @p card through the ordinary
+/// counter command, so the change is undone like any other counter step.
+class RemoveCounterBodyEffect : public PlannedEffect
+{
+public:
+    RemoveCounterBodyEffect(Server_Card *_card, QString _counterType, int _amount)
+        : card(_card), counterType(std::move(_counterType)), amount(_amount)
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *zone = card ? card->getZone() : nullptr;
+        auto *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+            return;
+        }
+        const QString kind = Server_Card::normalizeCounterType(counterType);
+        const int counterId = card->counterIdForType(kind);
+        const int before = counterId < 0 ? 0 : card->getCounter(counterId);
+        const int take = qMin(before, amount);
+        if (take <= 0) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::CardCounter;
+        step.playerId = controller->getPlayerId();
+        if (mutators::setCardCounterByType(ges, controller->getPlayerId(), zone, card, kind, before - take, &step)) {
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Card *card;
+    QString counterType;
+    int amount;
+};
+
 /// S2b: deals the damage a redirect body (`ReplaceEffect | VarName$ Affected` or `ReplaceSplitDamage`) sent
 /// elsewhere. It uses the ordinary life/damage primitives, so undo takes it back like any other damage step.
 class RedirectDamageEffect : public PlannedEffect
@@ -535,6 +572,43 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
             request.outer.game,
             std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library, request.controller,
                                                    cards.first().card, type, amount)));
+        return {};
+    }
+    if (link.api == QLatin1String("DealDamage")) {
+        // t5b: the reflected damage goes to a player the body names; a creature's damage keeps its own path.
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        const QList<Server_Player *> named = ctx.definedPlayers ? ctx.definedPlayers(who) : QList<Server_Player *>();
+        if (named.size() != 1) {
+            return QStringLiteral("this reflected damage names no single player; deal it by hand");
+        }
+        int amount = 0;
+        if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), ctx, &amount) || amount <= 0) {
+            return QStringLiteral("this reflected damage has an amount the server can't work out; deal it by hand");
+        }
+        out.append(std::make_shared<BodyEffect>(request.outer.game,
+                                                std::make_shared<RedirectDamageEffect>(named.first(), amount)));
+        return {};
+    }
+    if (link.api == QLatin1String("RemoveCounter")) {
+        const QString type = link.param(QStringLiteral("CounterType")).trimmed();
+        int amount = 0;
+        if (type.isEmpty() ||
+            !effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &amount, QStringLiteral("1")) ||
+            amount <= 0) {
+            return QStringLiteral("this counter removal has an amount the server can't work out; do it by hand");
+        }
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        QList<EffectTarget> cards;
+        if (const QString reason = definedresolver::resolveCards(
+                rules::DefinedSpec::parse(who.isEmpty() ? QStringLiteral("Self") : who), ctx, ZoneNames::TABLE, cards);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (cards.size() != 1) {
+            return QStringLiteral("this removes counters from %1 cards; do it by hand").arg(cards.size());
+        }
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game, std::make_shared<RemoveCounterBodyEffect>(cards.first().card, type, amount)));
         return {};
     }
     if (link.api != QLatin1String("GainLife") && link.api != QLatin1String("Mill") &&
@@ -769,7 +843,8 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             }
         } else if (const EffectHandler *plain = EffectHandlerRegistry::instance().find(link.api);
                    (link.api == QLatin1String("Mill") || link.api == QLatin1String("GainLife") ||
-                    link.api == QLatin1String("Draw") || link.api == QLatin1String("PutCounter")) &&
+                    link.api == QLatin1String("Draw") || link.api == QLatin1String("PutCounter") ||
+                    link.api == QLatin1String("RemoveCounter") || link.api == QLatin1String("DealDamage")) &&
                    (!plain || !plain->handles(link))) {
             // t5b: the links the resolver runs itself have no handler family to plan them.
             if (const QString reason = planDamageChainLink(request, link, ctx, planned); !reason.isEmpty()) {
