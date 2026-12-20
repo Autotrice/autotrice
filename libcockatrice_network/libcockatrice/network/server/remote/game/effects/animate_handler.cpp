@@ -300,8 +300,10 @@ public:
                 }
             } else if (spec.defineTriggered) {
                 // DR2d: the permanent whose entering or tap for mana set the trigger off, from the offer's record.
-                if (const QString reason = definedresolver::resolveCards(
-                        rules::DefinedSpec::parse(QStringLiteral("TriggeredCard")), ctx, ZoneNames::TABLE, subjects);
+                const QString form =
+                    spec.defineTriggeredForm.isEmpty() ? QStringLiteral("TriggeredCard") : spec.defineTriggeredForm;
+                if (const QString reason =
+                        definedresolver::resolveCards(rules::DefinedSpec::parse(form), ctx, ZoneNames::TABLE, subjects);
                     !reason.isEmpty()) {
                     return reason;
                 }

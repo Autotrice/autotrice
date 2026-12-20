@@ -30,7 +30,9 @@ namespace rules
  *
  *  - `TriggeredCard`, `TriggeredCardLKICopy`, `TriggeredNewCard`, `TriggeredNewCardLKICopy` (TRIG-CTX-b: for an
  * entering permanent the card in its new zone is the card itself): the permanent whose entering set the trigger off,
- * while it is still on the battlefield (DEFINED-MORE).
+ * while it is still on the battlefield (DEFINED-MORE). The `LKICopy` spelling names the same object: the live card
+ * while it is still there, its last-known information otherwise (LKI-TRIGGERED). `Triggered<...>LKICopy.<selector>`
+ * keeps only the named cards matching the selector.
  *  - `TriggeredCards`: the batch of a `ChangesZoneAll` trigger.
  *  - `A & B`: every card the parts name, in order, without duplicates (DEFINED-MORE). A part may be a player
  *    (`You`, `Player`, `Opponent`) for Pump only: it names no cards, and the server tracks no keyword on a player.
@@ -79,7 +81,8 @@ struct DefinedSpec
         /// PutCounter reads it, gated by the trigger's scope in script_support; isSupported() keeps it from the rest.
         TriggeredSource,
         /// TriggeredBlocker / TriggeredBlockerLKICopy: the creature whose block set this AttackerBlockedByCreature
-        /// trigger off. Only Destroy, Pump and PutCounter read it (reasons() refuses the rest).
+        /// trigger off. Destroy, Pump and PutCounter read it; reasons() refuses the rest for the plain spelling (the
+        /// LKICopy one reads the offer's record for any API).
         TriggeredBlocker,
         /// ZO1: the top card of the source controller's library when the line resolves (none if empty). Only
         /// `ChangeZone | Origin$ Library` reads it (checkChangeZone); reasons() refuses it for every other API.
@@ -125,6 +128,9 @@ struct DefinedSpec
     StackRef stackRef = StackRef::TriggeredSpellAbility;
     /// `EffectSource`: the effect's source object, even when it has left the battlefield.
     bool effectSource = false;
+    /// LKI-TRIGGERED: the form was written `<base>LKICopy`. It names the same object as the base form: the live card
+    /// while it is still there, its last-known information otherwise, so no API's own live-object reader is required.
+    bool lkiCopy = false;
 
     /// A Combined value that names players as well as cards (`You & Valid Permanent.YouCtrl`).
     [[nodiscard]] bool hasPlayerPart() const
@@ -141,11 +147,11 @@ struct DefinedSpec
 
     /// Whether the server can read the form (a ValidCards selector must be fully understood). A StackObject form is
     /// read only by the two stack APIs, each of which judges it in its own check, so it is not "supported" here.
+    /// LKI-TRIGGERED: the LKICopy spelling of TriggeredSource reads the offer's record, so it is supported.
     [[nodiscard]] bool isSupported() const
     {
-        return kind != Unsupported && kind != StackObject && kind != TriggeredSource && kind != TopOfLibrary &&
-               ((kind != ValidCards && kind != ValidGraveyard && kind != Remembered && kind != Targeted) ||
-                selectorErrors.isEmpty());
+        return kind != Unsupported && kind != StackObject && (kind != TriggeredSource || lkiCopy) &&
+               kind != TopOfLibrary && (!readsSelector() || selectorErrors.isEmpty());
     }
     /// Reads the chain's one target, so an earlier link must have drawn an arrow.
     [[nodiscard]] bool needsTarget() const
@@ -190,6 +196,11 @@ struct DefinedSpec
     {
         return kind == TriggeredTarget || anyPart(&DefinedSpec::usesTriggeredTargetCard);
     }
+    /// Reads the damage source (TriggeredSource*), so the trigger's event must hand one over.
+    [[nodiscard]] bool usesTriggeredSource() const
+    {
+        return kind == TriggeredSource || anyPart(&DefinedSpec::usesTriggeredSource);
+    }
     /// Reads a ChangesZoneAll trigger's batch (`TriggeredCards`).
     [[nodiscard]] bool usesTriggeredCards() const
     {
@@ -206,6 +217,13 @@ struct DefinedSpec
     [[nodiscard]] QStringList reasons(const QString &api, bool allowValid) const;
 
 private:
+    /// The kinds whose selector filters the cards they name (a selector error keeps the form manual).
+    [[nodiscard]] bool readsSelector() const
+    {
+        return kind == ValidCards || kind == ValidGraveyard || kind == Remembered || kind == Targeted ||
+               kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker || kind == TriggeredBlocker ||
+               kind == TriggeredTarget || kind == TriggeredSource;
+    }
     [[nodiscard]] bool anyPart(bool (DefinedSpec::*test)() const) const
     {
         for (const DefinedSpec &part : parts) {
