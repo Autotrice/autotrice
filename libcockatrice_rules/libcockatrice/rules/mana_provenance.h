@@ -25,6 +25,7 @@ struct ManaOrigin
         Desert = 32,
     };
     static constexpr int FactCount = 6;
+    static constexpr int SnowIndex = 3; ///< bit position of Snow, the one fact read per mana type
     static int bitOf(int index)
     {
         return 1 << index;
@@ -68,10 +69,17 @@ struct SpentProvenance
     bool known = false;
     int low[ManaOrigin::FactCount] = {0, 0, 0, 0, 0, 0};
     int high[ManaOrigin::FactCount] = {0, 0, 0, 0, 0, 0};
+    /// Snow mana spent per type (index in ManaPool, WUBRGC), as a low/high range like the fact counts: a spell's
+    /// colour-specific "was {S} of this colour spent" (`SnowSpentForCardsColor$`) needs the colour of the snow mana,
+    /// which the fact totals above lose.
+    int snowLow[6] = {0, 0, 0, 0, 0, 0};
+    int snowHigh[6] = {0, 0, 0, 0, 0, 0};
     QList<Source> sources; ///< per tapped permanent
     int unknownHigh = 0;   ///< most unknown-origin mana that may be in the spend
     /// Is at least @p atLeast mana of @p fact (ManaOrigin::Fact) spent: Yes at both ends, No at neither, else Unknown.
     [[nodiscard]] Match atLeastFrom(int fact, int atLeast) const;
+    /// Is at least @p atLeast snow mana of @p type (a ManaPool index, WUBRGC) spent: Yes, No or Unknown as above.
+    [[nodiscard]] Match atLeastSnowOf(int type, int atLeast) const;
     /// The same for the mana of permanent (@p id, @p zoneChanges).
     [[nodiscard]] Match atLeastFromSource(int id, int zoneChanges, int atLeast) const;
 };

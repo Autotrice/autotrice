@@ -20,6 +20,32 @@ void parseFilter(DefinedSpec &spec, const QString &value)
         spec.selectorErrors = spec.selector.unsupported;
     }
 }
+
+/// LKI-TRIGGERED: the kind a `Triggered<...>` form names, with or without the `LKICopy` spelling and a `.selector`
+/// filter. @p lkiCopy says the LKICopy spelling was used (the live card while it is there, its LKI otherwise).
+DefinedSpec::Kind triggeredKind(const QString &value, bool &lkiCopy)
+{
+    static const QList<QPair<QString, DefinedSpec::Kind>> bases = {
+        {QStringLiteral("TriggeredCard"), DefinedSpec::Triggered},
+        {QStringLiteral("TriggeredNewCard"), DefinedSpec::TriggeredNew},
+        {QStringLiteral("TriggeredAttacker"), DefinedSpec::TriggeredAttacker},
+        {QStringLiteral("TriggeredBlocker"), DefinedSpec::TriggeredBlocker},
+        {QStringLiteral("TriggeredTarget"), DefinedSpec::TriggeredTarget},
+        {QStringLiteral("TriggeredSource"), DefinedSpec::TriggeredSource},
+    };
+    lkiCopy = false;
+    const QString head = value.section(QLatin1Char('.'), 0, 0);
+    for (const auto &[base, kind] : bases) {
+        if (head == base) {
+            return kind;
+        }
+        if (head == base + QLatin1String("LKICopy")) {
+            lkiCopy = true;
+            return kind;
+        }
+    }
+    return DefinedSpec::Unsupported;
+}
 } // namespace
 
 DefinedSpec DefinedSpec::parse(const QString &value)
@@ -78,20 +104,13 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             spec.selector = ValidSelector::parse(rest);
             spec.selectorErrors = spec.selector.unsupported;
         }
-    } else if (v == QLatin1String("TriggeredCard") || v == QLatin1String("TriggeredCardLKICopy")) {
-        spec.kind = Triggered;
     } else if (v == QLatin1String("TriggeredCards")) {
         spec.kind = TriggeredCards;
-    } else if (v == QLatin1String("TriggeredNewCard") || v == QLatin1String("TriggeredNewCardLKICopy")) {
-        spec.kind = TriggeredNew;
-    } else if (v == QLatin1String("TriggeredAttacker") || v == QLatin1String("TriggeredAttackerLKICopy")) {
-        spec.kind = TriggeredAttacker;
-    } else if (v == QLatin1String("TriggeredBlocker") || v == QLatin1String("TriggeredBlockerLKICopy")) {
-        spec.kind = TriggeredBlocker;
-    } else if (v == QLatin1String("TriggeredTarget") || v == QLatin1String("TriggeredTargetLKICopy")) {
-        spec.kind = TriggeredTarget;
-    } else if (v == QLatin1String("TriggeredSource") || v == QLatin1String("TriggeredSourceLKICopy")) {
-        spec.kind = TriggeredSource;
+    } else if (const Kind triggered = triggeredKind(v, spec.lkiCopy); triggered != Unsupported) {
+        // TriggeredCard / TriggeredNewCard / TriggeredAttacker / TriggeredBlocker / TriggeredTarget / TriggeredSource,
+        // each with or without the LKICopy spelling and a trailing `.selector` filter.
+        spec.kind = triggered;
+        parseFilter(spec, v);
     } else if (v == QLatin1String("TriggeredSpellAbility")) {
         spec.kind = StackObject;
         spec.stackRef = StackRef::TriggeredSpellAbility;
@@ -187,6 +206,16 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         }
         return out;
     }
+    if ((kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker || kind == TriggeredBlocker ||
+         kind == TriggeredTarget || kind == TriggeredSource) &&
+        !selectorErrors.isEmpty()) {
+        // A filtered trigger subject (`TriggeredCardLKICopy.Spider`): the selector must be fully understood.
+        QStringList out;
+        for (const QString &part : selectorErrors) {
+            out.append(QStringLiteral("valid:") + part);
+        }
+        return out;
+    }
     if (kind == ValidGraveyard) {
         QStringList out;
         if (api != QLatin1String("ChangeZone")) {
@@ -213,15 +242,17 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // EXILED-WITH: only ChangeZone reads the record
     }
     // The blocker is read only by Destroy, Pump, PutCounter, Phases, DealDamage and Sacrifice (the server's resolvers
-    // for those name it).
-    if (usesTriggeredBlocker() && api != QLatin1String("Destroy") && api != QLatin1String("Pump") &&
+    // for those name it). LKI-TRIGGERED: the LKICopy spelling reads the offer's record, which keeps the object (or its
+    // last-known information), so no API's own live-object reader is required for it.
+    if (!lkiCopy && usesTriggeredBlocker() && api != QLatin1String("Destroy") && api != QLatin1String("Pump") &&
         api != QLatin1String("PutCounter") && api != QLatin1String("Phases") && api != QLatin1String("DealDamage") &&
         api != QLatin1String("Sacrifice")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
-    // TriggeredSource is accepted only by script_support's scoped PutCounter branch, never here.
+    // TriggeredSource is accepted only by script_support's scoped PutCounter branch, never here; the LKICopy spelling
+    // reads the offer's damage-source record like any other object.
     // TopOfLibrary is read by Play (the top card of the caster's library is cast).
-    if (kind == Unsupported || kind == ValidCards || kind == PlayerPart || kind == TriggeredSource ||
+    if (kind == Unsupported || kind == ValidCards || kind == PlayerPart || (kind == TriggeredSource && !lkiCopy) ||
         (kind == TopOfLibrary && api != QLatin1String("Play"))) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }

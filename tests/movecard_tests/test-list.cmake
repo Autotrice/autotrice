@@ -685,6 +685,7 @@ set(MOVECARD_STANDARD_TESTS
   train_q6a_changezone_targets_none_changetype_test
   train_t5a_choices_pick_params_test
   train_t5a_defcard_stack_objects_test
+  train_t5a_defcard_triggered_lki_a_test
   train_t5a_defplayer_remembered_test
   train_t5a_gate_linkgate_condition_test
   train_t5a_gate_svar_compare_b_test
@@ -694,6 +695,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_remember_zone_move_producers_b_test
   train_t5a_tgt_constraints_b_test
   train_t5a_repeateach_remembered_values_b_test
+  train_t5b_trig_spell_params_spell_cast_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test
