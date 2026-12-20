@@ -158,10 +158,13 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     const QString targetKey = spec.declaredBatch ? QStringLiteral("AttackedTarget") : QStringLiteral("Attacked");
 
     static const QSet<QString> common = {"Execute", "OptionalDecider", "TriggerZones", "Alone"};
+    // Mode$ Attacks only: what the declaration looked like (the batch modes have no single attacker to judge).
+    static const QSet<QString> attackOnly = {"FirstAttack", "AttackDifferentPlayers", "DefendingPlayerPoisoned"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
             common.contains(key) || key == validKey || key == targetKey ||
+            (!spec.declaredBatch && attackOnly.contains(key)) ||
             (spec.declaredBatch &&
              (key == QLatin1String("AttackingPlayer") || key == QLatin1String("ValidAttackersAmount")))) {
             continue;
@@ -221,6 +224,23 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
         } else {
             spec.unsupported.append(prefix + QStringLiteral("Alone"));
         }
+    }
+    if (!spec.declaredBatch) {
+        // Only a literal True/False is answered; any other value (or none) stays manual.
+        auto readFlag = [&](const QString &key, bool &out) {
+            if (!trigger.has(key)) {
+                return;
+            }
+            const QString value = trigger.param(key).trimmed();
+            if (value == QLatin1String("True")) {
+                out = true;
+            } else if (value != QLatin1String("False")) {
+                spec.unsupported.append(prefix + key);
+            }
+        };
+        readFlag(QStringLiteral("FirstAttack"), spec.firstAttack);
+        readFlag(QStringLiteral("AttackDifferentPlayers"), spec.attackDifferentPlayers);
+        readFlag(QStringLiteral("DefendingPlayerPoisoned"), spec.defendingPlayerPoisoned);
     }
     if (trigger.has(QStringLiteral("OptionalDecider"))) {
         if (trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You")) {
