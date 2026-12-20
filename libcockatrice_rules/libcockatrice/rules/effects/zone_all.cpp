@@ -115,8 +115,15 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "ForgetOtherRemembered",
                                           "ForgetChanged",
                                           "RememberLKI",
-                                          "Imprint"};
+                                          "Imprint",
+                                          "Hidden"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
+    // nothing. Any other value would name them to the table.
+    if (ability.has(QStringLiteral("Hidden")) &&
+        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.Hidden"));
+    }
     // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
     // Q2a: the player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
     // players (TriggeredCardOwner / TriggeredCardController / TriggeredDefendingPlayer) are read at resolve;

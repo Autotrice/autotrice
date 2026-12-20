@@ -53,6 +53,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -109,8 +110,14 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
-    {"foreteller", "Name:Test Foreteller\nManaCost:2 R R\nTypes:Instant\nK:Foretell:R\nA:SP$ GainLife | Cost$ 2 R R | Defined$ You | LifeAmount$ 2\n"},
-    {"plainspell", "Name:Test Plain Spell\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
+    {"foreteller", "Name:Test Foreteller\nManaCost:2 R R\nTypes:Instant\nK:Foretell:R\nA:SP$ GainLife | Cost$ 2 R R | "
+                   "Defined$ You | LifeAmount$ 2\n"},
+    {"plainspell",
+     "Name:Test Plain Spell\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
+    // Cosmos Charger-like: foretelling may be done on any turn and costs {1} less.
+    {"charger", "Name:Test Charger\nManaCost:1 U\nTypes:Creature Horror\nPT:2/2\n"
+                "S:Mode$ ForetellAnyTurn | ValidPlayer$ You\n"
+                "S:Mode$ ReduceCost | ValidSpell$ Static.Foretelling | Activator$ You | Amount$ 1\n"},
 };
 
 /// The real script of @p file ("s/saw_it_coming.txt") from FORGE_CARDSFOLDER, or an empty string.
@@ -129,7 +136,7 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Foreteller", "Test Plain Spell", "Saw It Coming", "Doomskar"}) {
+    for (const char *name : {"Test Foreteller", "Test Plain Spell", "Saw It Coming", "Doomskar", "Test Charger"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -653,6 +660,33 @@ TEST(ForetellSpec, ForetellKeywordIsRecognisedWithItsCost)
     EXPECT_EQ(spec.kind, rules::AltCastSpec::Foretell);
     EXPECT_TRUE(spec.isSupported());
     EXPECT_FALSE(rules::AltCastSpec::parse(QStringLiteral("Foretell")).isSupported());
+}
+
+// FORETELL-COST: a ReduceCost static naming Static.Foretelling (Cosmos Charger) makes foretelling cost {1}.
+TEST_F(ForetellTest, AForetellCostChangerPricesTheCost)
+{
+    startGame();
+    ASSERT_NE(put(players[0], QStringLiteral("Test Charger")), nullptr);
+    setPool(players[0], "x", 2);
+    GameEventStorage ges;
+    Server_Card *card = foretellWith(QStringLiteral("Test Foreteller"), ges);
+    ASSERT_NE(card, nullptr);
+    EXPECT_EQ(card->getForetoldEpoch(), game->getTurnEpoch());
+    EXPECT_EQ(totalPool(players[0]), 1) << "the ReduceCost static took {1} off the {2}";
+    ASSERT_EQ(noticesOf(ges, Event_GameLogNotice::COST_PAID).size(), 1);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::COST_PAID).first().value(), 1);
+}
+
+// FORETELL-ANY-TURN: a ForetellAnyTurn static (Cosmos Charger) lets its controller foretell on another turn.
+TEST_F(ForetellTest, ForetellAnyTurnAllowsForetellingOnAnotherTurn)
+{
+    startGame();
+    ASSERT_NE(put(players[0], QStringLiteral("Test Charger")), nullptr);
+    game->setActivePlayer(1);
+    Server_Card *card = foretell();
+    ASSERT_NE(card, nullptr);
+    EXPECT_TRUE(card->getFaceDown());
+    EXPECT_EQ(card->getForetoldEpoch(), game->getTurnEpoch());
 }
 
 } // namespace
