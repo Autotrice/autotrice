@@ -7,7 +7,9 @@ Work here = Forge-script rules automation for Servatrice; the web client is the 
 ## Read only what the task needs
 - Principles + slice checklist: `docs/rules-design-approach.md` (short; read before a new slice).
 - Rules status/plan: `docs/forge-rules.md` — grep the heading or API you need, don't read all 470 lines.
-- What to build next: `docs/forge-coverage.md` "Sole blockers" tables (generated; never hand-edit).
+- What to build next: open issues by priority label first (`p0:urgent` drops everything; see `docs/labels.md`,
+  which also says how to label untagged issues), then `docs/forge-coverage.md` "Sole blockers" tables (generated;
+  never hand-edit).
 - Protocol numbers: `docs/proto-registry.md`; `proto_numbers_test` enforces no collisions.
 
 ## Code map

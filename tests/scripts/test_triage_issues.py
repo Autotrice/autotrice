@@ -138,7 +138,7 @@ class TriageIssuesTests(unittest.TestCase):
         self.assertEqual(len(creates), 1)
         args = creates[0]
         self.assertIn("Aura fails to attach", args)
-        self.assertEqual([args[i + 1] for i, x in enumerate(args) if x == "--label"], ["bug", "player-report", "needs-triage"])
+        self.assertEqual([args[i + 1] for i, x in enumerate(args) if x == "--label"], ["bug", "player-report", "needs-triage", "p2:medium"])
         body = args[args.index("--body") + 1]
         self.assertIn(ti.marker("issue-1"), body)
         self.assertNotIn("<!-- submission-id: fake -->", body)

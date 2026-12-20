@@ -2733,6 +2733,67 @@ TEST(CountExprTail, YourTurnsReadsTheTurnCount)
     EXPECT_EQ(CountExpr::parseAmount("Count$YourTurns/Twice", {}).evaluate(board), 12);
 }
 
+// T5A-COUNT-GAME-STATE-MISC: the operands that read the running game's cast record and RNG.
+TEST(CountExprGameState, RandomRollsBetweenItsTwoOperands)
+{
+    BoardView board;
+    const CountExpr roll = CountExpr::parseAmount("Count$Random.0.4", {});
+    ASSERT_TRUE(roll.isSupported()) << roll.unsupported.join(',').toStdString();
+    EXPECT_EQ(roll.evaluate(board), std::nullopt) << "no game RNG: the amount stays manual";
+
+    int low = -1;
+    int high = -1;
+    board.randomBetween = [&](int min, int max) {
+        low = min;
+        high = max;
+        return 3;
+    };
+    EXPECT_EQ(roll.evaluate(board), 3);
+    EXPECT_EQ(low, 0);
+    EXPECT_EQ(high, 4);
+
+    // The operands are expressions themselves: an SVar may read X.
+    board.xPaid = 7;
+    const CountExpr dynamic = CountExpr::parseAmount("Count$Random.0.X", {{"X", "Count$xPaid"}});
+    ASSERT_TRUE(dynamic.isSupported()) << dynamic.unsupported.join(',').toStdString();
+    EXPECT_EQ(dynamic.evaluate(board), 3);
+    EXPECT_EQ(low, 0);
+    EXPECT_EQ(high, 7);
+
+    // A suffix applies to the rolled number.
+    EXPECT_EQ(CountExpr::parseAmount("Count$Random.0.4/Twice", {}).evaluate(board), 6);
+
+    // A backwards range is no roll, and never reaches the RNG.
+    low = high = -1;
+    const CountExpr backwards = CountExpr::parseAmount("Count$Random.4.0", {});
+    ASSERT_TRUE(backwards.isSupported()) << backwards.unsupported.join(',').toStdString();
+    EXPECT_EQ(backwards.evaluate(board), std::nullopt);
+    EXPECT_EQ(low, -1);
+
+    // A wrong arity keeps the named reason.
+    const CountExpr bad = CountExpr::parseAmount("Count$Random.0", {});
+    EXPECT_FALSE(bad.isSupported());
+    EXPECT_EQ(bad.unsupported, QStringList{"count:Random"});
+}
+
+TEST(CountExprGameState, MadnessPicksItsResultFromTheCastRecord)
+{
+    BoardView board;
+    board.xPaid = 5;
+    const CountExpr madness = CountExpr::parseAmount("Count$Madness.X.2", {{"X", "Count$xPaid"}});
+    ASSERT_TRUE(madness.isSupported()) << madness.unsupported.join(',').toStdString();
+    EXPECT_EQ(madness.evaluate(board), std::nullopt) << "the cast record has not said";
+    board.madnessCast = true;
+    EXPECT_EQ(madness.evaluate(board), 5);
+    board.madnessCast = false;
+    EXPECT_EQ(madness.evaluate(board), 2);
+
+    // A wrong arity keeps the named reason.
+    const CountExpr bad = CountExpr::parseAmount("Count$Madness.X", {{"X", "Count$xPaid"}});
+    EXPECT_FALSE(bad.isSupported());
+    EXPECT_EQ(bad.unsupported, QStringList{"count:Madness"});
+}
+
 namespace
 {
 CardFacts triggeredCard(int power, int toughness, int cmc, const QStringList &types = {})
@@ -2966,6 +3027,9 @@ TEST(ScriptSupport, BuiltinAmountsFromSupportedCountsAreAccepted)
     }
     // Monstrosity's amount is an SVar the counter family can read.
     EXPECT_TRUE(faceReasons("SP$ PutCounter | Monstrosity$ X", {"X:Count$xPaid"}).isEmpty());
+    // T5A-COUNT-GAME-STATE-MISC: turn-history and game-state operands are counts the server evaluates.
+    EXPECT_TRUE(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Madness.1.3"}).isEmpty());
+    EXPECT_TRUE(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Random.0.4"}).isEmpty());
 }
 
 TEST(ScriptSupport, BuiltinAmountBlockersAreAttributedToTheCountReader)
@@ -2973,7 +3037,7 @@ TEST(ScriptSupport, BuiltinAmountBlockersAreAttributedToTheCountReader)
     // Token reads TokenAmount through the same amountOf as the others: an unread count head is the blocker.
     EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Emerged.T.1"}),
               QStringList{"count:Emerged"});
-    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Madness.X.3"}),
+    EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Madness.X"}),
               QStringList{"count:Madness"});
     EXPECT_EQ(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X",
                           {"X:Count$ValidExile Creature.IsRemembered$GreatestCardPower"}),

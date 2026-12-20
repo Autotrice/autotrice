@@ -17,8 +17,10 @@ namespace rules
  * game/defined_resolver.h.
  *
  *  - `Self`, `EffectSource`: the effect's own permanent (an activated ability's or trigger's source).
- *  - `Targeted`, `ThisTargetedCard`: the one target of the chain's targeted link.
- *  - `ParentTarget`: the one target of the targeted link just before this one (`parent`).
+ *  - `Targeted`, `ThisTargetedCard`, `TargetedCard`: the targets the chain chose (the link's own included).
+ *    `Targeted.<selector>` / `ThisTargetedCard.<selector>` keep only the ones matching the selector.
+ *  - `ParentTarget`: the targets of the targeted link just before this one (`parent`); `ParentTarget.<selector>`
+ *    filters them.
  *  - `Enchanted`, `Equipped`: the permanent the source is attached to.
  *  - `Remembered`, `RememberedCard`, `Remembered.<selector>`: the cards an earlier link of the same resolve
  *    remembered (the selector filters them).
@@ -96,8 +98,8 @@ struct DefinedSpec
 
     Kind kind = Unsupported;
     QString form;               ///< the value as written
-    ValidSelector selector;     ///< for ValidCards, ValidGraveyard and a filtered Remembered
-    QStringList selectorErrors; ///< what ValidSelector could not read, for ValidCards
+    ValidSelector selector;     ///< for ValidCards, ValidGraveyard, a filtered Remembered and a filtered target form
+    QStringList selectorErrors; ///< what ValidSelector could not read, for ValidCards and the filtered forms
     QList<DefinedSpec> parts;   ///< for Combined: the supported parts, in order
     PlayerSpec player;          ///< for PlayerPart
     /// `ParentTarget`: the target of the targeted link just before this one, not this link's own target.
@@ -122,7 +124,8 @@ struct DefinedSpec
     [[nodiscard]] bool isSupported() const
     {
         return kind != Unsupported && kind != TriggeredSource && kind != TopOfLibrary &&
-               ((kind != ValidCards && kind != ValidGraveyard && kind != Remembered) || selectorErrors.isEmpty());
+               ((kind != ValidCards && kind != ValidGraveyard && kind != Remembered && kind != Targeted) ||
+                selectorErrors.isEmpty());
     }
     /// Reads the chain's one target, so an earlier link must have drawn an arrow.
     [[nodiscard]] bool needsTarget() const
