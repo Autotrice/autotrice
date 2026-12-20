@@ -58,6 +58,9 @@ struct AttackTargets
 
     /// Whether anything attacked passes one alternative with every fact it names.
     [[nodiscard]] bool accepts(const Facts &facts) const;
+    /// Parses a comma-separated list of the same alternatives; false when one is not a shape the server can answer.
+    /// `Attacked$` / `AttackedTarget$` and an AttackerUnblocked's `ValidDefender$` share it.
+    static bool parse(const QString &text, AttackTargets &out);
     /// The bare kind and whose it is, with no property facts.
     [[nodiscard]] bool accepts(Kind kind, bool controlledByYou) const
     {

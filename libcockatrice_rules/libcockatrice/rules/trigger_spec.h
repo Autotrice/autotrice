@@ -271,7 +271,14 @@ struct TriggerSpec
                                 ///< chain asks nothing is staticTriggerRuns; the server then lifts staticCleanup.
     ValidSelector
         validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
-    ValidSelector validBlocked; ///< Blocks: `ValidBlocked$`, judged against the attacker the creature blocks
+    ValidSelector validBlocked; ///< Blocks / AttackerBlockedByCreature: `ValidBlocked$`, judged against the blocked
+                                ///< attacker
+    /// AttackerBlocked: `ValidBlockerAmount$` (a literal `GE2`-style compare) against how many of the attacker's
+    /// blockers pass `ValidBlocker$`.
+    bool hasBlockerAmount = false;
+    ConditionCompare blockerAmount;
+    /// AttackerUnblocked: `ValidDefender$`, the attacked player or planeswalker, with the words `Attacked$` uses.
+    AttackTargets validDefender;
     bool staticMana =
         false; ///< TapsForMana: `Static$ True`, a triggered mana ability the mana path resolves at once (never offered)
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
