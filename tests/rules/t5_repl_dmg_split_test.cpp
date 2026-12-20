@@ -84,7 +84,7 @@ TEST(DamageSplitSpec, EffectSourceVictimIsParsedButTheEffectStaysManual)
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
     EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Controller);
     const EffectStaticSpec effect = effectOf(svars, "DB$ Effect | ReplacementEffects$ RedirectDamage | "
-                                                   "Duration$ UntilHostLeavesPlayOrEOT");
+                                                    "Duration$ UntilHostLeavesPlayOrEOT");
     EXPECT_FALSE(effect.supported());
 }
 
@@ -109,8 +109,7 @@ TEST(DamageSplitSpec, CardVictimToEffectSourceIsParsedButTheEffectStaysManual)
 TEST(DamageSplitSpec, VarNameLiteralSetsTheSplit)
 {
     const QMap<QString, QString> svars{
-        {"DamageEvent",
-         "Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Send | DamageTarget$ Remembered"},
+        {"DamageEvent", "Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Send | DamageTarget$ Remembered"},
         {"Send", "DB$ ReplaceSplitDamage | DamageTarget$ Remembered | VarName$ X"},
         {"X", "Number$3"}};
     const ReplacementSpec spec = specOfEffect(svars, "DamageEvent");
@@ -125,8 +124,7 @@ TEST(DamageSplitSpec, VarNameLiteralSetsTheSplit)
 TEST(DamageSplitSpec, VarNameStoredAtResolveStaysManual)
 {
     const QMap<QString, QString> svars{
-        {"DamageEvent",
-         "Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Send | DamageTarget$ Remembered"},
+        {"DamageEvent", "Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Send | DamageTarget$ Remembered"},
         {"Send", "DB$ ReplaceSplitDamage | DamageTarget$ Remembered | VarName$ ShieldAmount"},
         {"ShieldAmount", "Number$0"}};
     EXPECT_EQ(specOfEffect(svars, "DamageEvent").kind, ReplacementSpec::Unsupported);
@@ -139,8 +137,7 @@ TEST(DamageSplitSpec, VarNameStoredAtResolveStaysManual)
 TEST(DamageSplitSpec, DivideShieldIsRead)
 {
     const QMap<QString, QString> svars{
-        {"DamageEvent",
-         "Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Send | DamageTarget$ Remembered"},
+        {"DamageEvent", "Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Send | DamageTarget$ Remembered"},
         {"Send", "DB$ ReplaceSplitDamage | DamageTarget$ Remembered | VarName$ X | DivideShield$ True"},
         {"X", "Number$2"}};
     const ReplacementSpec spec = specOfEffect(svars, "DamageEvent");
@@ -166,9 +163,8 @@ TEST(DamageSplitSpec, ImprintedDestinationStaysManual)
 TEST(DamageSplitSpec, ChosenSourceStaysManual)
 {
     const QMap<QString, QString> svars{
-        {"SplitDamage",
-         "Event$ DamageDone | ActiveZones$ Command | ValidTarget$ You,Creature.YouCtrl | ValidSource$ "
-         "Card.ChosenCardStrict,Emblem.ChosenCard | ReplaceWith$ Send | DamageTarget$ Remembered"},
+        {"SplitDamage", "Event$ DamageDone | ActiveZones$ Command | ValidTarget$ You,Creature.YouCtrl | ValidSource$ "
+                        "Card.ChosenCardStrict,Emblem.ChosenCard | ReplaceWith$ Send | DamageTarget$ Remembered"},
         {"Send", "DB$ ReplaceSplitDamage | DamageTarget$ Remembered | VarName$ X | DivideShield$ True"},
         {"X", "Number$2"}};
     EXPECT_EQ(specOfEffect(svars, "SplitDamage").kind, ReplacementSpec::Unsupported);
