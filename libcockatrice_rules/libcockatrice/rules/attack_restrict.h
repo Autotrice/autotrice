@@ -10,8 +10,9 @@
 namespace rules
 {
 
-/// `Mode$ AttackRestrict | MaxAttackers$ N [| ValidDefender$ You|Card.Self]`: at most N creatures can attack each combat
-/// (or attack the controller / this permanent). Pure parse; the server reports excess attackers as advisory issues.
+/// `Mode$ AttackRestrict | MaxAttackers$ N [| ValidDefender$ You|Card.Self]`: at most N creatures can attack each
+/// combat (or attack the controller / this permanent). Pure parse; the server reports excess attackers as advisory
+/// issues.
 struct AttackRestrict
 {
     enum Defender
@@ -56,7 +57,7 @@ struct AttackRestrict
                     result.reasons.append(QStringLiteral("ValidDefender:") + value.trimmed());
                 }
             } else {
-                result.reasons.append(QStringLiteral("param:") + key);
+                result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         }
         return result;

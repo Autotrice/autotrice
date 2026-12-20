@@ -164,7 +164,7 @@ TEST(StaticCondition, NamedConditionIsUnsupportedAndUnknown)
         parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ TestNeverSupported");
     EXPECT_TRUE(c.conditional);
     EXPECT_FALSE(c.isSupported());
-    EXPECT_TRUE(c.reasons.contains("param:Condition"));
+    EXPECT_TRUE(c.reasons.contains("param:Continuous.Condition"));
     StaticConditionCounts counts;
     counts.svar = 1;
     counts.present = 1;
@@ -176,10 +176,12 @@ TEST(StaticCondition, UnsupportedShapesReportReasons)
     EXPECT_TRUE(parse("Mode$ Continuous | CheckSVar$ X | SVarCompare$ ZZ3").reasons.contains("compare:ZZ3"));
     EXPECT_TRUE(parse("Mode$ Continuous | CheckSVar$ X | SVarCompare$ GE").reasons.contains("compare:GE"));
     EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Stack").reasons.contains("zone:Stack"));
-    EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | IsPresent3$ Card").reasons.contains("param:IsPresent3"));
-    EXPECT_TRUE(parse("Mode$ Continuous | ThirdSVarCompare$ GE2").reasons.contains("param:ThirdSVarCompare"));
-    EXPECT_TRUE(parse("Mode$ Continuous | SVarCompare$ GE2").reasons.contains("param:SVarCompare"));
-    EXPECT_TRUE(parse("Mode$ Continuous | PresentCompare$ GE2").reasons.contains("param:PresentCompare"));
+    EXPECT_TRUE(
+        parse("Mode$ Continuous | IsPresent$ Card | IsPresent3$ Card").reasons.contains("param:Continuous.IsPresent3"));
+    EXPECT_TRUE(
+        parse("Mode$ Continuous | ThirdSVarCompare$ GE2").reasons.contains("param:Continuous.ThirdSVarCompare"));
+    EXPECT_TRUE(parse("Mode$ Continuous | SVarCompare$ GE2").reasons.contains("param:Continuous.SVarCompare"));
+    EXPECT_TRUE(parse("Mode$ Continuous | PresentCompare$ GE2").reasons.contains("param:Continuous.PresentCompare"));
 }
 
 TEST(StaticCondition, SecondSVarIsAndedWithTheFirst)
@@ -199,7 +201,8 @@ TEST(StaticCondition, SecondSVarIsAndedWithTheFirst)
     counts.svar = 1;
     counts.secondSvar.reset();
     EXPECT_EQ(c.evaluate(counts), Match::Unknown);
-    EXPECT_TRUE(parse("Mode$ Continuous | SecondSVarCompare$ GE2").reasons.contains("param:SecondSVarCompare"));
+    EXPECT_TRUE(
+        parse("Mode$ Continuous | SecondSVarCompare$ GE2").reasons.contains("param:Continuous.SecondSVarCompare"));
 }
 
 TEST(StaticCondition, CompareHelper)
@@ -612,7 +615,8 @@ TEST(StaticCondition, ThirdSVarIsAndedWithTheOthers)
     EXPECT_EQ(c.evaluate(counts), Match::No);
     counts.thirdSvar.reset();
     EXPECT_EQ(c.evaluate(counts), Match::Unknown);
-    EXPECT_TRUE(parse("Mode$ Continuous | ThirdSVarCompare$ GE2").reasons.contains("param:ThirdSVarCompare"));
+    EXPECT_TRUE(
+        parse("Mode$ Continuous | ThirdSVarCompare$ GE2").reasons.contains("param:Continuous.ThirdSVarCompare"));
 }
 
 TEST(StaticCondition, CombatReferencesInIsPresentAreRead)

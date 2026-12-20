@@ -256,6 +256,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_remove_up_to_test
   counter_removed_test
   counter_targeting_test
+  craft_keyword_test
   crew_test
   crime_trigger_test
   cumulative_upkeep_test
@@ -627,6 +628,7 @@ set(MOVECARD_STANDARD_TESTS
   suspend_x_test
   swflash_test
   t5_flow_condition_after_test
+  t5_reblame_dotless_params_test
   t5_sel_reblame_trigger_valid_test
   taken_card_enters_test
   tap_anynumber_explore_test

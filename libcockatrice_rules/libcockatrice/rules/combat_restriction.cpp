@@ -216,14 +216,15 @@ DeclaresCombat DeclaresCombat::parse(const ScriptAbility &ability)
     static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AffectedZone", "EffectZone"};
     for (const auto &[key, value] : rest.params) {
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key) ||
-            StaticCondition::isGateKey(key) || result.condition.reasons.contains(QStringLiteral("param:") + key)) {
+            StaticCondition::isGateKey(key) ||
+            result.condition.reasons.contains(attributedParamReason(ability.api, QStringLiteral("param:") + key))) {
             continue;
         }
-        result.reasons.append(QStringLiteral("param:") + key);
+        result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
     }
     const QString affectedZone = rest.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")).trimmed();
     if (affectedZone != QLatin1String("Battlefield")) {
-        result.reasons.append(QStringLiteral("param:AffectedZone"));
+        result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:AffectedZone")));
     }
     const QString zone = rest.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
     if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
@@ -283,18 +284,19 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         for (const auto &[key, value] : ability.params) {
             if (!isIgnoredParam(key) && key != QLatin1String("Secondary") && !allowed.contains(key) &&
                 !StaticCondition::isGateKey(key) &&
-                !result.condition.reasons.contains(QStringLiteral("param:") + key)) {
+                !result.condition.reasons.contains(
+                    attributedParamReason(ability.api, QStringLiteral("param:") + key))) {
                 if ((key == QLatin1String("AddKeyword") && keywordGranted) ||
                     (key == QLatin1String("Goad") && goadGranted)) {
                     continue;
                 }
-                result.reasons.append(QStringLiteral("param:") + key);
+                result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         }
         const QString affectedZone =
             ability.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")).trimmed();
         if (affectedZone != QLatin1String("Battlefield")) {
-            result.reasons.append(QStringLiteral("param:AffectedZone"));
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:AffectedZone")));
         }
         const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
         if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
@@ -411,7 +413,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
                 result.relativeOp = match.captured(2);
                 result.relativeVar = match.captured(3);
             } else {
-                result.reasons.append(QStringLiteral("param:ValidAttackerRelative"));
+                result.reasons.append(
+                    attributedParamReason(ability.api, QStringLiteral("param:ValidAttackerRelative")));
             }
         }
     }
@@ -442,10 +445,11 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key)) {
             continue;
         }
-        if (result.condition.conditional && result.condition.reasons.contains(QStringLiteral("param:") + key)) {
+        if (result.condition.conditional &&
+            result.condition.reasons.contains(attributedParamReason(ability.api, QStringLiteral("param:") + key))) {
             continue; // already named by the condition
         }
-        result.reasons.append(QStringLiteral("param:") + key);
+        result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
     }
     if (ability.has(QStringLiteral("UnlessDefender")) && result.kind == CantAttack) {
         const QStringList parts =

@@ -124,9 +124,11 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     const bool sawValidTgts = ability.has(QStringLiteral("ValidTgts"));
     QSet<QString> seen;
     auto refuse = [&](const QString &reason) {
-        if (!seen.contains(reason)) {
-            seen.insert(reason);
-            effect.unsupported.append(reason);
+        // REBLAME: name the API in each tag (`token-param:Token.<key>`) so the coverage dump can blame it.
+        const QString named = attributedParamReason(ability.api, reason);
+        if (!seen.contains(named)) {
+            seen.insert(named);
+            effect.unsupported.append(named);
         }
     };
 
