@@ -2158,7 +2158,17 @@ void moveSpellOffStack(Server_Game *game,
         exiled.set_card_id(spellId);
         exiled.set_card_name(name.toStdString());
         exiled.set_zone_name(ZoneNames::EXILE);
-        exiled.set_reason("flashback");
+        // The notice names the keyword that exiled it: Harmonize when the card has it and no Flashback.
+        QString reason = QStringLiteral("flashback");
+        const rules::CardFace *exiledFace = serverrules::faceOf(library, card);
+        if (exiledFace &&
+            rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Flashback).kind ==
+                rules::AltCastSpec::None &&
+            rules::AltCastSpec::firstSupported(*exiledFace, rules::AltCastSpec::Harmonize).kind !=
+                rules::AltCastSpec::None) {
+            reason = QStringLiteral("harmonize");
+        }
+        exiled.set_reason(reason.toStdString());
         ges.enqueueGameEvent(exiled, caster->getPlayerId());
     } else if (adventureExile) {
         const QString name = nameOf(card);
@@ -8910,13 +8920,14 @@ QString runResolveSegment(SegmentContext &seg,
                                               : nullptr) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
         }
-        // ALT-S2: a spell cast from the graveyard with Flashback is exiled instead of going to the graveyard. A
-        // redirect to exile that already applies stays the one that is announced.
+        // ALT-S2: a spell cast from the graveyard with Flashback or Harmonize is exiled instead of going to the
+        // graveyard. A redirect to exile that already applies stays the one that is announced.
         // PLAY-REPLACE-GRAVEYARD: a spell cast by a Play with `ReplaceGraveyard$ Exile` takes the same exile.
-        const bool flashbackCast =
+        const bool graveyardKeywordCast =
             card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !card->getFaceDown() &&
-            rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None;
-        if (!spellPlaced && (flashbackCast || card->getExileInsteadOfGrave()) &&
+            (rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
+             rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None);
+        if (!spellPlaced && (graveyardKeywordCast || card->getExileInsteadOfGrave()) &&
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::EXILE;
@@ -10144,11 +10155,13 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
         spellVerdict =
             moveVerdict(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
                         QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, false, planSpellFollowUp);
-        const bool flashbackCast = st && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) &&
-                                   !spell->getFaceDown() &&
-                                   rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Flashback).kind !=
-                                       rules::AltCastSpec::None;
-        if ((flashbackCast || spell->getExileInsteadOfGrave()) &&
+        const bool graveyardKeywordCast =
+            st && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !spell->getFaceDown() &&
+            (rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Flashback).kind !=
+                 rules::AltCastSpec::None ||
+             rules::AltCastSpec::firstSupported(st->face, rules::AltCastSpec::Harmonize).kind !=
+                 rules::AltCastSpec::None);
+        if ((graveyardKeywordCast || spell->getExileInsteadOfGrave()) &&
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::EXILE;
