@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -271,6 +272,12 @@ TEST_F(EffectStaticProhibitATest, EffectHostedCantRegenerateStopsTheShield)
     castAndResolve(players[0], "Test Doom", bear);
     EXPECT_EQ(bear->getZone()->getName(), QString::fromLatin1(ZoneNames::GRAVE))
         << "the Effect's CantRegenerate covers the remembered creature";
+    // The destroy is one undo unit: the creature comes back.
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+    EXPECT_EQ(bear->getZone()->getName(), QString::fromLatin1(ZoneNames::TABLE));
 }
 
 TEST_F(EffectStaticProhibitATest, EffectHostedCantBeActivatedRefusesTheActivation)
