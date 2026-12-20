@@ -691,6 +691,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_random_picks_test
   train_t5a_remember_other_producers_a_test
   train_t5a_remember_zone_move_producers_a_test
+  train_t5a_remember_zone_move_producers_b_test
   train_t5a_tgt_constraints_b_test
   train_t5a_repeateach_remembered_values_b_test
   trigger_attacker_dig_test

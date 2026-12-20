@@ -1006,6 +1006,23 @@ public:
                 }
             }
         }
+        if (ctx.remembered && link.api == QLatin1String("SacrificeAll") &&
+            link.param(QStringLiteral("ImprintSacrificed")).trimmed() == QLatin1String("True")) {
+            // ImprintSacrificed$: the sacrificed cards stay readable as `Imprinted` (on the source permanent when it
+            // is still there, else in this resolve's memory).
+            QList<Server_Card *> imprinted;
+            for (const Move &m : moves) {
+                imprinted.append(m.card);
+                if (!ctx.remembered->imprinted.contains(m.card)) {
+                    ctx.remembered->imprinted.append(m.card);
+                }
+            }
+            const bool sourceOnTable = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+                                       ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+            if (!imprinted.isEmpty() && sourceOnTable) {
+                out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, imprinted));
+            }
+        }
         if (bottomRandom) {
             std::shuffle(moves.begin(), moves.end(), *QRandomGenerator::global());
         } else if (orderedLibrary) {
