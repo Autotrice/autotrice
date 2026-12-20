@@ -4,6 +4,7 @@
 #include "server_logger.h"
 #include "settingscache.h"
 
+#include <QMetaObject>
 #include <QSocketNotifier>
 #include <QThread>
 #include <QtGlobal>
@@ -110,7 +111,8 @@ void SignalHandler::internalSigHupHandler()
     std::cerr << "Received SIGHUP" << std::endl;
 #endif
     logger->logMessage("Received SIGHUP, rotating logs and reloading configuration", this);
-    logger->rotateLogs();
+    // The logger lives in its own thread: rotate there, where its file handles are used.
+    QMetaObject::invokeMethod(logger, [logger = logger] { logger->rotateLogs(); }, Qt::QueuedConnection);
 
     settingsCache->sync();
     logger->reloadConfig(settingsCache->value("server/writelog", 1).toBool(),

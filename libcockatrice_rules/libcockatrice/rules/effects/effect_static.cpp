@@ -1027,10 +1027,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         } else if (!selector.isSupported()) {
             spec.reasons.append(QStringLiteral("param:Effect.ForgetOnCast"));
         } else if (link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("RememberObjects")) ||
-                   link.has(QStringLiteral("ImprintCards")) || link.has(QStringLiteral("Duration")) ||
+                   link.has(QStringLiteral("ImprintCards")) ||
+                   (link.has(QStringLiteral("Duration")) &&
+                    link.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) ||
                    link.has(QStringLiteral("Triggers")) || link.has(QStringLiteral("ReplacementEffects"))) {
             // The binding reads the effect's controller and statics only; a remembered set or a longer life stays
-            // manual.
+            // manual. `Duration$ Permanent` is the same life the effect has until its spell binds (the entry is
+            // dropped once that spell resolves), so it is accepted.
             spec.reasons.append(QStringLiteral("param:Effect.ForgetOnCast.shape"));
         } else {
             spec.forgetOnCast = selectorText;

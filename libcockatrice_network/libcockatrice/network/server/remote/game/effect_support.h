@@ -633,6 +633,16 @@ void withdrawOffers(Server_Game *game,
 /// " xN" while it holds more than one, and has no count once it holds one.
 void refreshOfferGroupText(Server_AbstractPlayer *owner, Server_Card *offer, GameEventStorage &ges);
 
+/// Merge (issue #1748): takes every other offer of the same trigger of the same script off @p owner's stack and
+/// into @p survivor's group, after its own members, in stack order. An offer with a per-watcher limit only merges with
+/// offers from the same watcher; Ward, state, static-run, effect and ability offers never merge. Offers that would take
+/// the group past @p memberLimit stay as they are. Returns how many tokens were taken in.
+int mergeOffers(Server_Player *owner,
+                Server_Card *survivor,
+                const rules::CardScriptLibrary &library,
+                int memberLimit,
+                GameEventStorage &ges);
+
 /// Library cards whose characteristics the server can't read (no Forge script for the name) don't refuse a search,
 /// look or dig: they are offered by hand, marked unchecked. A search refuses only when more than a quarter of the
 /// cards it looks through are unchecked: then the list is mostly guesswork and the checked picks would mislead.

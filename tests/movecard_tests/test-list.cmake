@@ -50,6 +50,7 @@ set(MOVECARD_STANDARD_TESTS
   attached_damage_source_test
   attached_to_monstrous_test
   attack_restrict_test
+  attacked_target_list_test
   attackers_declared_aura_test
   attacks_player_test
   attacks_triggers_test
@@ -686,7 +687,6 @@ set(MOVECARD_STANDARD_TESTS
   token_row_test
   token_unread_test
   train_t5b_trig_modes_batch_test
-  turn_after_leave_test
   train_j5a_valid_targeted_test
   train_q6a_changezone_targets_none_changetype_test
   train_t5a_choices_pick_params_test
@@ -724,6 +724,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_gates_3_test
   trigger_event_phase_server_test
   trigger_gates_test
+  trigger_group_merge_test
   trigger_group_test
   trigger_life_turn_gate_resolve_test
   trigger_modes_3_test
@@ -741,6 +742,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_mana_spent_test
   triggered_player_poison_test
   triggered_source_counter_test
+  turn_after_leave_test
   turn_autoadvance_test
   turn_face_down_test
   turn_face_up_effect_test
