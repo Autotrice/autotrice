@@ -119,8 +119,10 @@ TEST(ControlSpecGain, UnsupportedParamsGetReasons)
                     .reasons.contains("param:GainControl.RememberControlled"));
     EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | UnlessCost$ 2 | UnlessPayer$ You"))
                     .reasons.contains("param:GainControl.UnlessCost"));
-    EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | ConditionCheckSVar$ X"))
-                    .reasons.contains("param:GainControl.ConditionCheckSVar"));
+    // The resolver's generic gate reads ConditionCheckSVar$ on the link (t5a-gate-svar-compare-a), so the spec does
+    // not refuse it.
+    EXPECT_FALSE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | ConditionCheckSVar$ X"))
+                     .reasons.contains("param:GainControl.ConditionCheckSVar"));
     EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | Optional$ True"))
                     .reasons.contains("param:GainControl.Optional"));
 }
