@@ -122,6 +122,10 @@ struct CardFace
 /// when it could take more (TargetMax$, a second targeted step, modes) or the script does not settle it.
 bool spellTakesOneTarget(const CardFace &face);
 
+/// The same for activated ability @p abilityIndex of @p face (an `A:` line and its SubAbility chain): whether it can
+/// have one target at most, so the first target chosen is its only one.
+bool abilityTakesOneTarget(const CardFace &face, int abilityIndex);
+
 struct CardScript
 {
     QList<CardFace> faces;

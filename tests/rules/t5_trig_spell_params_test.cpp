@@ -26,6 +26,11 @@ const TriggerEventRule *spellRule()
     return TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::SpellCast);
 }
 
+const TriggerEventRule *activationRule()
+{
+    return TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AbilityActivated);
+}
+
 SpellFacts spell(const QStringList &types, const QStringList &colors = {}, bool youControl = true)
 {
     SpellFacts facts;
@@ -168,6 +173,74 @@ TEST(TrigSpellParams, ActivatorThisTurnCastEachCountsAlternativesSeparately)
               (QStringList{"trigger-param:SpellCast.ActivatorThisTurnCastEach"}));
     EXPECT_EQ(reasonsOf("Mode$ SpellCast | ValidCard$ Card | ActivatorThisTurnCastEach$ EQX | Execute$ X"),
               (QStringList{"trigger-param:SpellCast.ActivatorThisTurnCastEach"}));
+}
+
+TEST(TrigSpellParams, AbilityCastValidSAonCardJudgesTheCardsController)
+{
+    // Avalanche of Sector 7: the ability's activator is an opponent of the watcher, but controls the artifact the
+    // ability is on. `You` in ValidSAonCard$ is that card's controller, not the watcher's.
+    const TriggerSpec s = specOf("Mode$ AbilityCast | ValidSA$ SpellAbility.!ManaAbility+OppCtrl | "
+                                 "ValidSAonCard$ Activated.YouCtrl | Execute$ X");
+    EXPECT_EQ(s.unsupported, QStringList{});
+    EXPECT_EQ(s.activationSourceController, 1);
+    const TriggerEventRule *rule = activationRule();
+    ASSERT_NE(rule, nullptr);
+    TriggerContext ctx;
+    ctx.facts.youControl = false; // the activator is not the watcher's controller
+    ctx.activatorIsSourceController = true;
+    EXPECT_TRUE(rule->matches(s, ctx));
+    ctx.activatorIsSourceController = false;
+    EXPECT_FALSE(rule->matches(s, ctx)) << "the activator does not control the card";
+
+    const TriggerSpec opp = specOf("Mode$ AbilityCast | ValidSA$ SpellAbility.!ManaAbility+YouCtrl | "
+                                   "ValidSAonCard$ Activated.OppCtrl | Execute$ X");
+    EXPECT_EQ(opp.unsupported, QStringList{});
+    EXPECT_EQ(opp.activationSourceController, -1);
+    ctx.facts.youControl = true;
+    ctx.activatorIsSourceController = false;
+    EXPECT_TRUE(rule->matches(opp, ctx));
+    ctx.activatorIsSourceController = true;
+    EXPECT_FALSE(rule->matches(opp, ctx));
+
+    // Only the Activated shape with a control word is read.
+    EXPECT_EQ(reasonsOf("Mode$ AbilityCast | ValidSA$ SpellAbility.!ManaAbility | ValidSAonCard$ Spell | Execute$ X"),
+              (QStringList{"trigger-param:AbilityCast.ValidSAonCard"}));
+}
+
+TEST(TrigSpellParams, AbilityCastXCostAndTargetsWaitForATargetEvent)
+{
+    const TriggerSpec s = specOf("Mode$ AbilityCast | ValidSA$ SpellAbility.!ManaAbility | HasXManaCost$ True | "
+                                 "TargetsValid$ Card.Self | IsSingleTarget$ True | Execute$ X");
+    EXPECT_EQ(s.unsupported, QStringList{});
+    EXPECT_TRUE(s.requiresXCost);
+    EXPECT_TRUE(s.hasTargetsValid);
+    EXPECT_TRUE(s.singleTarget);
+    const TriggerEventRule *rule = activationRule();
+    ASSERT_NE(rule, nullptr);
+    TriggerContext ctx;
+    ctx.facts.youControl = true;
+    ctx.activationKinds = {QStringLiteral("XCost")};
+    EXPECT_FALSE(rule->matches(s, ctx)) << "activating the ability is not a target event";
+    ctx.spellTargetEvent = true;
+    ctx.spellOnlyTarget = true;
+    ctx.spellTarget.card.isSource = true;
+    EXPECT_TRUE(rule->matches(s, ctx));
+    ctx.activationKinds.clear();
+    EXPECT_FALSE(rule->matches(s, ctx)) << "no {X} in the cost";
+    ctx.activationKinds = {QStringLiteral("XCost")};
+    ctx.priorTargets = {ctx.spellTarget};
+    EXPECT_FALSE(rule->matches(s, ctx)) << "an earlier target already matched";
+    ctx.priorTargets.clear();
+    ctx.spellOnlyTarget = false;
+    EXPECT_FALSE(rule->matches(s, ctx)) << "the ability may take another target";
+    ctx.spellOnlyTarget = true;
+    ctx.spellTarget.card.isSource = false;
+    EXPECT_FALSE(rule->matches(s, ctx)) << "not the watcher itself";
+
+    EXPECT_EQ(reasonsOf("Mode$ AbilityCast | ValidSA$ SpellAbility.!ManaAbility | HasXManaCost$ False | Execute$ X"),
+              (QStringList{"trigger-param:AbilityCast.HasXManaCost"}));
+    EXPECT_EQ(reasonsOf("Mode$ AbilityCast | ValidSA$ SpellAbility.!ManaAbility | IsSingleTarget$ False | Execute$ X"),
+              (QStringList{"trigger-param:AbilityCast.IsSingleTarget"}));
 }
 
 TEST(TrigSpellParams, SpellAbilityCastKeepsTheXCostShape)
