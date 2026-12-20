@@ -8,4 +8,8 @@ message Command_UndoResolve {
     extend GameCommand {
         optional Command_UndoResolve ext = 1302;
     }
+
+    // Absent: undo the latest resolve. Present: undo every resolve with id >= this, newest first
+    // (ids come from ServerInfo_ResolveHistoryEntry). An unknown id changes nothing.
+    optional sint32 to_record_id = 1;
 }

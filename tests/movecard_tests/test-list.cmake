@@ -746,6 +746,7 @@ set(MOVECARD_STANDARD_TESTS
   two_piles_zones_test
   undauntedkw_test
   undo_fidelity_test
+  undo_to_point_test
   unearth_timing_test
   unless_nonmana_test
   unless_pays_test

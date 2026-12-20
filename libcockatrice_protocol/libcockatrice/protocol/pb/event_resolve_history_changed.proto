@@ -1,0 +1,28 @@
+syntax = "proto2";
+import "game_event.proto";
+
+// One undoable resolve in the game's resolve history (Command_UndoResolve.to_record_id takes one of these ids).
+// A resolve-N / resolve-all that the server folded into one unit is one entry.
+message ServerInfo_ResolveHistoryEntry {
+    enum Kind {
+        SPELL = 0;        // a spell or ability resolved
+        COMBAT_DAMAGE = 1;
+        STATE_BASED = 2;  // a state-based action the server did (no spell involved)
+    }
+    optional sint32 id = 1 [default = -1];
+    optional string label = 2;               // spell name, or "Combat damage"
+    optional Kind kind = 3 [default = SPELL];
+    optional sint32 controller_player_id = 4 [default = -1]; // the caster (or the first creature's controller)
+    optional sint32 turn = 5;                // turn number the resolve happened in
+    optional sint32 phase = 6 [default = -1]; // phase the resolve happened in
+}
+
+// The resolve history changed. Carries the complete list, oldest first, so applying it is idempotent;
+// an empty list means nothing is left to undo. At most the 50 most recent entries.
+message Event_ResolveHistoryChanged {
+    extend GameEvent {
+        optional Event_ResolveHistoryChanged ext = 2041;
+    }
+
+    repeated ServerInfo_ResolveHistoryEntry entries = 1;
+}
