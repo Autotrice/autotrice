@@ -325,22 +325,21 @@ void Server::removeClient(Server_ProtocolHandler *client)
     // A session that never completed login (for example one that still owes a password change)
     // has no session id: it was never announced as joined, so it must not be announced as leaving.
     if (data && data->has_session_id()) {
-        Event_UserLeft event;
-        event.set_name(data->name());
-        SessionEvent *se = Server_ProtocolHandler::prepareSessionEvent(event);
-        for (auto &_client : clients) {
-            if (_client->getAcceptsUserListChanges()) {
-                _client->sendProtocolItem(*se);
-            }
-        }
-        sendIsl_SessionEvent(*se);
-        delete se;
-
-        // A newer session may already have taken this name (login elsewhere): only drop the
-        // mapping if it still belongs to this client.
+        // A newer session may already have taken this name (login elsewhere, #2006): the old session then leaves
+        // quietly, so the user stays online in every list here and on ISL peers, and keeps their name mapping.
         const QString userName = QString::fromStdString(data->name());
         if (users.value(userName) == client) {
             users.remove(userName);
+            Event_UserLeft event;
+            event.set_name(data->name());
+            SessionEvent *se = Server_ProtocolHandler::prepareSessionEvent(event);
+            for (auto &_client : clients) {
+                if (_client->getAcceptsUserListChanges()) {
+                    _client->sendProtocolItem(*se);
+                }
+            }
+            sendIsl_SessionEvent(*se);
+            delete se;
         }
         qDebug() << "Server::removeClient: name=" << userName;
 

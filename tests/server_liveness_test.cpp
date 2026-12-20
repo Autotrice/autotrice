@@ -14,6 +14,7 @@
 #include <libcockatrice/protocol/get_pb_extension.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/server_message.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/protocol/pb/session_commands.pb.h>
 #include <libcockatrice/protocol/pb/session_event.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -69,6 +70,16 @@ public:
     int maxPlayerInactivitySeconds = 60;
     int idleClientTimeoutSeconds = 0;
     int clientKeepAliveSeconds = 1;
+
+    /// The name map entry login keeps for @p name.
+    void claimName(const QString &name, Server_ProtocolHandler *client)
+    {
+        users.insert(name, client);
+    }
+    Server_ProtocolHandler *owner(const QString &name) const
+    {
+        return users.value(name);
+    }
 };
 
 class TestHandler : public Server_ProtocolHandler
@@ -89,6 +100,17 @@ public:
     }
 
     int idleWarnings = 0;
+    int usersLeft = 0;
+
+    /// Logged in as @p name with session @p sessionId, watching the user list.
+    void logIn(const QString &name, qint64 sessionId)
+    {
+        ServerInfo_User info;
+        info.set_name(name.toStdString());
+        info.set_session_id(sessionId);
+        setUserInfo(info);
+        acceptsUserListChanges = true;
+    }
 
 protected:
     void transmitProtocolItem(const ServerMessage &item) override
@@ -96,6 +118,10 @@ protected:
         if (item.message_type() == ServerMessage::SESSION_EVENT &&
             getPbExtension(item.session_event()) == SessionEvent::NOTIFY_USER) {
             ++idleWarnings;
+        }
+        if (item.message_type() == ServerMessage::SESSION_EVENT &&
+            getPbExtension(item.session_event()) == SessionEvent::USER_LEFT) {
+            ++usersLeft;
         }
     }
 };
@@ -212,3 +238,28 @@ TEST_F(ServerLivenessTest, LastCommandTimeReportsRealSeconds)
 }
 
 } // namespace
+
+// #2006: logging in again elsewhere removes the old session after the new one took the name. The old session leaves
+// quietly: no UserLeft for a user who is still online, and the name stays with the new session.
+TEST_F(ServerLivenessTest, ASupersededSessionLeavesWithoutAnnouncingTheUserLeft)
+{
+    auto *oldSession = new TestHandler(server.get(), clock.get());
+    auto *newSession = new TestHandler(server.get(), clock.get());
+    server->addClient(oldSession);
+    server->addClient(newSession);
+    oldSession->logIn(QStringLiteral("alice"), 101);
+    newSession->logIn(QStringLiteral("alice"), 102);
+    handler->logIn(QStringLiteral("bob"), 103);
+    server->claimName(QStringLiteral("alice"), newSession);
+
+    server->removeClient(oldSession);
+    EXPECT_EQ(handler->usersLeft, 0) << "alice is still online";
+    EXPECT_EQ(newSession->usersLeft, 0);
+    EXPECT_EQ(server->owner(QStringLiteral("alice")), newSession);
+
+    server->removeClient(newSession);
+    EXPECT_EQ(handler->usersLeft, 1) << "the session holding the name announces the leave";
+    EXPECT_EQ(server->owner(QStringLiteral("alice")), nullptr);
+    delete oldSession;
+    delete newSession;
+}
