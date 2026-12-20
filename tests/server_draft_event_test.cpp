@@ -512,10 +512,11 @@ TEST_F(DraftEventTest, TheClockAndACustomCubeAreAnnounced)
     EXPECT_EQ(players[0]->started.first().cube_size(), 2);
     EXPECT_EQ(players[0]->started.first().pack_size(), 2);
 
-    // A cube draft's packs are exactly pack_size cards.
+    // A cube draft's packs are exactly pack_size cards, all of them from the cube.
     EXPECT_EQ(submit(*players[0], gameId, {pack({"c1"})}), Response::RespContextError);
-    EXPECT_EQ(submit(*players[0], gameId, {pack({"c1", "c2"})}), Response::RespOk);
-    EXPECT_EQ(submit(*players[1], gameId, {pack({"c3", "c4"})}), Response::RespOk);
+    EXPECT_EQ(submit(*players[0], gameId, {pack({"Cube A", "not in the cube"})}), Response::RespContextError);
+    EXPECT_EQ(submit(*players[0], gameId, {pack({"Cube A", "Cube B"})}), Response::RespOk);
+    EXPECT_EQ(submit(*players[1], gameId, {pack({"Cube B", "Cube A"})}), Response::RespOk);
     ASSERT_FALSE(players[0]->states.isEmpty());
     EXPECT_LE(players[0]->states.last().seconds_left(), 60);
 }
