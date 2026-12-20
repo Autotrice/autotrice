@@ -334,6 +334,9 @@ static bool triggerScopeHasObject(const TriggerScope &scope, const QString &obje
     if (object == QLatin1String("TriggerObjectsCards")) {
         return scope.hasTriggeredCards;
     }
+    if (object == QLatin1String("TriggeredObject")) {
+        return scope.hasTriggeredCard || scope.hasTriggeredCardFacts; // the event card it reads
+    }
     // The stack is always listed, so a count of the spells on it needs nothing from the event.
     return object == QLatin1String("TriggerObjectsCurrentCastSpells");
 }

@@ -1240,7 +1240,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 if (board.triggerRememberedCards) {
                     value = listProp(*board.triggerRememberedCards, node);
                 }
-            } else if (node.listName == QLatin1String("TriggeredCard")) {
+            } else if (node.listName == QLatin1String("TriggeredCard") ||
+                       node.listName == QLatin1String("TriggeredObject")) {
+                // TriggeredObject$ is Forge's generic event object; the server records it as the event card.
                 if (board.triggeredCard) {
                     value = listProp(QList<CardFacts>{*board.triggeredCard}, node);
                 }
@@ -1290,7 +1292,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 if (board.parentTargetedCard) {
                     value = listProp(QList<CardFacts>{*board.parentTargetedCard}, node);
                 }
-            } else if (board.targetedCard) {
+            } else if (node.listName == QLatin1String("Targeted") && board.targetedCard) {
                 value = listProp(QList<CardFacts>{*board.targetedCard}, node);
             }
             break;
@@ -4127,7 +4129,8 @@ QStringList CountExpr::usesTriggeredObjects() const
         }
         static const QStringList reported = {"TriggeredBlocker",    "TriggeredSource",
                                              "TriggeredActivator",  "TriggeredCardController",
-                                             "TriggerObjectsCards", "TriggerObjectsCurrentCastSpells"};
+                                             "TriggerObjectsCards", "TriggerObjectsCurrentCastSpells",
+                                             "TriggeredObject"};
         if (reported.contains(object) && !objects.contains(object)) {
             objects.append(object);
         }

@@ -2796,10 +2796,32 @@ TEST(CountExprTriggeredOperands, LastKnownAndSpellObjectsShareTheEventCard)
     ASSERT_TRUE(spellPower.isSupported()) << spellPower.unsupported.join(',').toStdString();
     ASSERT_TRUE(objectColors.isSupported()) << objectColors.unsupported.join(',').toStdString();
     EXPECT_TRUE(spellPower.usesTriggeredSpell());
+    EXPECT_TRUE(objectColors.usesTriggeredObjects().contains("TriggeredObject"));
     EXPECT_EQ(lkiCmc.evaluate(board), 6);
     EXPECT_EQ(spellPower.evaluate(board), 4);
-    board.triggeredCard->typesKnown = false;
-    EXPECT_EQ(objectColors.evaluate(board), std::nullopt); // colours unknown
+    board.triggeredCard->colorsKnown = true;
+    board.triggeredCard->colors = QStringList{"R"};
+    EXPECT_EQ(objectColors.evaluate(board), 1); // the event card
+    board.targetedCard = triggeredCard(4, 5, 6);
+    board.triggeredCard.reset();
+    EXPECT_EQ(objectColors.evaluate(board), std::nullopt); // never the targeted card
+}
+
+TEST(CountExprTriggeredOperands, TriggeredObjectNeedsAnEventCard)
+{
+    CardFace counter;
+    counter.triggers.append(ScriptAbility::parse("Mode$ CounterPlayerAddedAll | ValidObject$ Creature | "
+                                                 "ValidSource$ You | TriggerZones$ Battlefield | Execute$ TrigPump"));
+    counter.svars.insert("TrigPump", "DB$ Pump | Defined$ Self | NumAtt$ X");
+    counter.svars.insert("X", "TriggeredObject$Valid Creature");
+    EXPECT_TRUE(checkSupport(counter).abilities[0].supported)
+        << checkSupport(counter).abilities[0].reasons.join(',').toStdString();
+
+    CardFace phase;
+    phase.triggers.append(ScriptAbility::parse("Mode$ Phase | Phase$ Upkeep | Execute$ TrigPump"));
+    phase.svars.insert("TrigPump", "DB$ Pump | Defined$ Self | NumAtt$ X");
+    phase.svars.insert("X", "TriggeredObject$Valid Creature");
+    EXPECT_FALSE(checkSupport(phase).abilities[0].supported); // a phase event carries no card
 }
 
 TEST(CountExprTriggeredOperands, BatchCardsReadTypesAndGreatestManaCost)
