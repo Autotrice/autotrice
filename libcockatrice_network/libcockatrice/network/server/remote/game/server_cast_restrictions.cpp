@@ -437,16 +437,29 @@ QString castTimingRefusal(Server_Game *game,
     if (const QString why = spellPhaseRefusal(game, *face, spell->getName()); !why.isEmpty()) {
         return why;
     }
-    // CAST-SVAR: "Cast this spell only if ..." (CheckSVar$ / SVarCompare$ on the SP line) is measured when the spell
-    // is cast, like an activated ability's activation gate (server_abilities). A gate the board can't judge now
-    // (Unknown) lets the cast through: the players resolve it by hand.
+    // CAST-SVAR: "Cast this spell only if ..." (CheckSVar$ / SVarCompare$, IsPresent$ / PresentCompare$ ... on the SP
+    // line) is measured when the spell is cast, like an activated ability's activation gate (server_abilities).
+    // `Condition$` (Kicked, Delirium, OptionalCost ...) is not: it is judged when the spell resolves, so it never
+    // refuses the cast (#1919). A measurable gate the board can't judge now (Unknown), or one it can't read, refuses
+    // rather than guess: the players cast it by hand.
     for (const rules::ScriptAbility &line : face->abilities) {
         if (line.kind != QLatin1String("SP")) {
             continue;
         }
-        const rules::StaticCondition gate = rules::StaticCondition::parseParams(line);
-        if (!gate.conditional || !gate.isSupported()) {
+        rules::ScriptAbility gateOnly = line;
+        gateOnly.params.clear();
+        for (const auto &pair : line.params) {
+            if (pair.first != QLatin1String("Condition")) {
+                gateOnly.params.append(pair);
+            }
+        }
+        const rules::StaticCondition gate = rules::StaticCondition::parseParams(gateOnly);
+        if (!gate.conditional) {
             continue;
+        }
+        if (!gate.isSupported()) {
+            // A cast restriction the server can't read is never let through silently.
+            return QStringLiteral("Can't read %1's cast condition; cast it by hand").arg(spell->getName());
         }
         Server_Player *caster =
             spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : nullptr;
@@ -456,8 +469,15 @@ QString castTimingRefusal(Server_Game *game,
         const QList<Server_Player *> players = serverrules::livePlayers(game);
         const rules::BoardView board = serverrules::buildBoard(players, library, caster, spell,
                                                                serverrules::anyTypeChangingStatic(players, library));
-        if (gate.evaluate(gate.measure(board, face->svars)) == rules::Match::No) {
+        const rules::Match verdict = gate.evaluate(gate.measure(board, face->svars));
+        if (verdict == rules::Match::No) {
             return QStringLiteral("%1 can't be cast now (its condition is not met)").arg(spell->getName());
+        }
+        // A gate whose count the rules can't measure at all is already a manual reason on the card (script_support),
+        // so the players judge it; only a measurable gate the board can't answer now refuses.
+        if (verdict == rules::Match::Unknown && gate.unmeasurable(face->svars).isEmpty()) {
+            return QStringLiteral("Can't tell whether %1's cast condition is met; cast it by hand")
+                .arg(spell->getName());
         }
         break;
     }
