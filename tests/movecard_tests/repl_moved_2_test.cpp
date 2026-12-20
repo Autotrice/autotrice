@@ -140,6 +140,10 @@ const char *kScripts[][2] = {
     {"stasis", "Name:Test Stasis\nManaCost:2 U\nTypes:Enchantment\n"
                "R:Event$ BeginPhase | ActiveZones$ Battlefield | Phase$ Untap | Skip$ True | "
                "Description$ Players skip their untap steps.\n"},
+    {"slayer", "Name:Test Slayer\nManaCost:2\nTypes:Artifact\n"
+               "R:Event$ Moved | ValidLKI$ Creature.DamagedBy | Destination$ Graveyard | ActiveZones$ Battlefield | "
+               "ReplaceWith$ DBExile\n"
+               "SVar:DBExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Battlefield | Destination$ Exile\n"},
     {"booster", "Name:Test Booster\nManaCost:2\nTypes:Enchantment\n"
                 "R:Event$ Moved | ValidCard$ Creature.IsRemembered | Destination$ Battlefield | "
                 "ReplaceWith$ DBPutP1P1 | ReplacementResult$ Updated\n"
@@ -152,7 +156,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Rock", "Test Kismet", "Test Orb", "Test Cause",
-                             "Test Stunner", "Test Slow", "Test Hub", "Test Stasis"}) {
+                             "Test Stunner", "Test Slow", "Test Hub", "Test Stasis", "Test Slayer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -436,6 +440,43 @@ TEST_F(ReplaceMoved2Test, AnUntapStepSkipLeavesPermanentsTapped)
     game->setActivePlayer(1);
     game->setActivePlayer(0);
     EXPECT_TRUE(bear->getTapped());
+}
+
+// T5B: `Creature.DamagedBy` is read from this turn's damage record when the card would die.
+TEST_F(ReplaceMoved2Test, ADyingCreatureDamagedByTheHolderIsExiled)
+{
+    startGame();
+    Server_Card *slayer = put(players[0], "Test Slayer");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(slayer, nullptr);
+    ASSERT_NE(bear, nullptr);
+    const QList<Server_Player *> all = {players[0], players[1]};
+    const auto verdict = [&]() {
+        return effectsupport::moveVerdict(server.library, all, bear, players[1], players[1],
+                                          QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+    };
+    EXPECT_TRUE(verdict().zone.isEmpty()); // no damage this turn: nothing replaces the move
+    game->noteDamagedBy({quintptr(bear), bear->getZoneChanges()}, {quintptr(slayer), slayer->getZoneChanges()});
+    const effectsupport::MoveVerdict redirected = verdict();
+    EXPECT_EQ(redirected.blocker, nullptr);
+    EXPECT_EQ(redirected.zone, QString(ZoneNames::EXILE));
+}
+
+TEST_F(ReplaceMoved2Test, ADyingCreatureDamagedByAnotherSourceIsNotExiled)
+{
+    startGame();
+    Server_Card *slayer = put(players[0], "Test Slayer");
+    Server_Card *other = put(players[0], "Test Rock");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(slayer, nullptr);
+    ASSERT_NE(other, nullptr);
+    ASSERT_NE(bear, nullptr);
+    game->noteDamagedBy({quintptr(bear), bear->getZoneChanges()}, {quintptr(other), other->getZoneChanges()});
+    const effectsupport::MoveVerdict verdict =
+        effectsupport::moveVerdict(server.library, {players[0], players[1]}, bear, players[1], players[1],
+                                   QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+    EXPECT_EQ(verdict.blocker, nullptr);
+    EXPECT_TRUE(verdict.zone.isEmpty());
 }
 
 // The two forms below are backlog (8 cards each by body, under the ten that earns a slice): they must stay refused.

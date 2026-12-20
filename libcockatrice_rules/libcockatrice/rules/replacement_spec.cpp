@@ -475,13 +475,34 @@ void readMovedSubject(const ScriptAbility &r,
                       ValidSelector &validCard,
                       bool &excludeHolder,
                       bool &ownerFilterOpponent,
-                      QStringList &reasons)
+                      QStringList &reasons,
+                      ReplacementSpec::DamagedByFilter &damagedBy)
 {
     const bool lki = r.has(QStringLiteral("ValidLKI"));
     if (lki && r.has(QStringLiteral("ValidCard"))) {
         reasons.append(QStringLiteral("param.ValidLKI"));
     }
     QString subject = r.param(lki ? QStringLiteral("ValidLKI") : QStringLiteral("ValidCard")).trimmed();
+    // T5B: `DamagedBy` / `DamagedBy Remembered` is this turn's damage history, which ValidSelector cannot judge:
+    // lift it out (for a single alternative) and let the server check it against the damage record.
+    if (!subject.contains(QLatin1Char(','))) {
+        const int dot = subject.indexOf(QLatin1Char('.'));
+        if (dot >= 0) {
+            QStringList props = subject.mid(dot + 1).split(QLatin1Char('+'));
+            for (int i = 0; i < props.size(); ++i) {
+                if (props[i] == QLatin1String("DamagedBy")) {
+                    damagedBy.present = true;
+                    damagedBy.byHolder = true;
+                    props.removeAt(i--);
+                } else if (props[i] == QLatin1String("DamagedBy Remembered")) {
+                    damagedBy.present = true;
+                    damagedBy.byRemembered = true;
+                    props.removeAt(i--);
+                }
+            }
+            subject = props.isEmpty() ? subject.left(dot) : subject.left(dot + 1) + props.join(QLatin1Char('+'));
+        }
+    }
     // A single alternative carrying the `Other` property ("another creature") is the global line minus the permanent
     // holding it; the server knows the holder, so it skips the holder itself. Several alternatives stay manual.
     if (subject.contains(QLatin1String("Other")) && !subject.contains(QLatin1Char(','))) {
@@ -512,13 +533,50 @@ void readMovedSubject(const ScriptAbility &r,
     }
 }
 
+/// T5B: `Event$ Moved | [ActiveZones$ Battlefield] | [Origin$ ...] | [Destination$ ...] | ValidCard$/ValidLKI$
+/// <selector> | Prevent$ True | Layer$ CantHappen`: the move can't happen (Grafdigger's Cage, Kunoros, Worms of the
+/// Earth). `Layer$ CantHappen` without `Prevent$ True` is not this shape.
+bool parseMovePrevention(const ScriptAbility &r, ReplacementSpec::MovePrevention &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved") ||
+        r.param(QStringLiteral("Prevent")).trimmed() != QLatin1String("True") ||
+        r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen") ||
+        r.has(QStringLiteral("ReplaceWith"))) {
+        return false;
+    }
+    static const QSet<QString> keys = {"Event",     "ActiveZones", "Origin",  "Destination",
+                                       "ValidCard", "ValidLKI",    "Prevent", "Layer"};
+    if (!onlyKeys(r, keys)) {
+        return false;
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
+        return false;
+    }
+    ReplacementSpec::DamagedByFilter damagedBy;
+    bool ownerFilterOpponent = false;
+    QStringList reasons;
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, ownerFilterOpponent, reasons, damagedBy);
+    if (!reasons.isEmpty() || damagedBy.present || !out.validCard.isSupported()) {
+        return false;
+    }
+    out.present = true;
+    return true;
+}
+
 /// Describes `Event$ Moved | Destination$ Graveyard` lines whose ReplaceWith$ SVar is a
 /// `DB$ ChangeZone | Defined$ ReplacedCard` with a fixed destination. Description only.
 ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbility &r)
 {
     ReplacementSpec::Redirect out;
+    // DISCARD-LIBRARY: a discard replacement (Library of Leng) names no Destination$; it only concerns a card
+    // discarded into the graveyard, which matchesMove narrows it to.
+    const QString lineDestination = r.param(QStringLiteral("Destination")).trimmed();
+    const bool discardOnly = r.param(QStringLiteral("Discard")).trimmed() == QLatin1String("True") &&
+                             r.param(QStringLiteral("EffectOnly")).trimmed() == QLatin1String("True");
     if (r.api != QLatin1String("Moved") ||
-        r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Graveyard")) {
+        (!lineDestination.isEmpty() && lineDestination != QLatin1String("Graveyard")) ||
+        (lineDestination.isEmpty() && !discardOnly)) {
         return out;
     }
     const QString body = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
@@ -595,7 +653,8 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
 
     // REPLACE-MOVED: `ValidLKI$` (the card as it last existed on the battlefield) names the dying card like ValidCard$
     // does; the server judges the card before it leaves, so the two read the same. Both on one line stay manual.
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons);
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons,
+                     out.damagedBy);
     return out;
 }
 
@@ -647,7 +706,8 @@ QString moveBodyFollowUps(const CardFace &face, const ScriptAbility &change, QSt
 }
 
 /// S2a1: see ReplacementSpec::MoveBody. `Event$ Moved` lines whose body is a single `DB$ ChangeZone` to Exile or
-/// Library. Lines that would take a card to the battlefield stay with parseEnterRedirect(): the enter path is separate.
+/// Library. A line about a card entering (`Destination$ Battlefield`) is read too when its body sends the card
+/// elsewhere: the move verdict applies it where it can (a spell resolving) and refuses it elsewhere.
 bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec::MoveBody &out)
 {
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
@@ -682,13 +742,6 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     if (r.has(QStringLiteral("ExcludeDestination")) &&
         r.param(QStringLiteral("ExcludeDestination")).trimmed() != QLatin1String("Exile")) {
         return false;
-    }
-    const QStringList lineDestinations =
-        r.param(QStringLiteral("Destination")).split(QLatin1Char(','), Qt::SkipEmptyParts);
-    for (const QString &zone : lineDestinations) {
-        if (zone.trimmed() == QLatin1String("Battlefield")) {
-            return false; // a card that would enter: parseEnterRedirect reads that shape
-        }
     }
     const ScriptAbility change =
         ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
@@ -741,7 +794,8 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     if (!followReason.isEmpty()) {
         out.reasons.append(followReason);
     }
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons);
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons,
+                     out.damagedBy);
     out.present = true;
     return true;
 }
@@ -2552,6 +2606,10 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         spec.origins = zones(QStringLiteral("Origin"));
         spec.destinations = zones(QStringLiteral("Destination"));
         spec.activeZones = zones(QStringLiteral("ActiveZones"));
+        if (parseMovePrevention(line, spec.movePrevention)) {
+            spec.kind = MovePreventionLine;
+            return spec;
+        }
     }
 
     if (line.api == QLatin1String("ProduceMana")) {
@@ -2936,6 +2994,11 @@ bool ReplacementSpec::matchesMove(const QString &origin, const QString &destinat
 {
     if (event != QLatin1String("Moved")) {
         return true;
+    }
+    // DISCARD-LIBRARY: a discard replacement names no Destination$; it only concerns a card discarded into the
+    // graveyard (the only move its "instead of into your graveyard" can replace).
+    if (redirect.effectDiscardOnly && destinations.isEmpty()) {
+        return origin == QLatin1String("Hand") && destination == QLatin1String("Graveyard");
     }
     auto ok = [](const QStringList &wanted, const QString &actual) {
         return wanted.isEmpty() || actual.isEmpty() || wanted.contains(actual) ||
