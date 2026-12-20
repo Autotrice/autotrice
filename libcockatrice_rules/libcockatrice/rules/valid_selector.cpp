@@ -1786,7 +1786,12 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "Paired",
                                         "PairedWith"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
-    static const QSet<QString> stateProps = {"wasDealtDamageThisTurn",
+    static const QSet<QString> stateProps = {"madness",
+                                             "PromisedGift",
+                                             "IsUnearthed",
+                                             "ThisTurnCast",
+                                             "activated",
+                                             "wasDealtDamageThisTurn",
                                              "dealtDamageThisTurn",
                                              "dealtDamagetoAny",
                                              "Damaged",
@@ -2726,6 +2731,16 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
     } else if (prop == QLatin1String("kicked")) {
         m = !card.kickedKnown ? Match::Unknown : card.kicked ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("madness")) {
+        m = !card.madnessKnown ? Match::Unknown : card.madness ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("PromisedGift")) {
+        m = !card.promisedGiftKnown ? Match::Unknown : card.promisedGift ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("IsUnearthed")) {
+        m = !card.unearthedKnown ? Match::Unknown : card.unearthed ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("ThisTurnCast")) {
+        m = !card.castThisTurnKnown ? Match::Unknown : card.castThisTurn ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("activated")) {
+        m = !card.activatedKnown ? Match::Unknown : card.activatedThisTurn ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("evoked")) {
         m = !card.evokedKnown ? Match::Unknown : card.evoked ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("wasCastFromHand")) {
