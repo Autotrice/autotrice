@@ -52,6 +52,24 @@ struct CardFacts
         int triggeredDefender = -1; ///< the player an attacker is attacking
     };
     OwnedByIds ownedBy;
+    /// CONTROLLER-REFS: the players a `ControlledBy <player spec>` / `OwnedBy <player spec>` /
+    /// `EnteredUnder <player spec>` property names beyond OwnedByIds. Empty / -1 means the caller did not resolve
+    /// that player, which answers Unknown, never No.
+    QList<int> rememberedPlayerIds; ///< the players an Effect remembered (`RememberedPlayerCtrl` / `...Own`)
+    /// ENCHANTED-PLAYER: sourceKnown says the facts were built with a source, so an Aura attached to nothing is a
+    /// firm No. sourceEnchantedPlayerId is the player the source is attached to; sourceHostControllerId is the
+    /// controller of the permanent it is attached to (Forge's EnchantedController reads only a permanent host).
+    bool sourceKnown = false;
+    int sourceEnchantedPlayerId = -1;
+    int sourceHostControllerId = -1;
+    /// ENTERED-UNDER: the player who controlled the card when it entered its current zone (Forge's turnInController:
+    /// for a permanent, the player whose battlefield it entered). -1 where the server did not read it.
+    int enteredUnderId = -1;
+    /// TRIGGERED-CONTROLLER: the controller of the trigger's card, of the thing its effect was aimed at, and of the
+    /// triggering spell or ability; -1 outside a trigger that supplies them.
+    int triggeredCardControllerId = -1;
+    int triggeredTargetControllerId = -1;
+    int triggeredSourceControllerId = -1;
     bool isSource = false; ///< the card whose effect is resolving
     /// The card is counted from a zone that is not the battlefield (graveyard, hand): `Permanent` then means a card
     /// with a permanent type, not any card (an instant in a graveyard is not a permanent card).

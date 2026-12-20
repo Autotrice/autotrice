@@ -2120,6 +2120,18 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
     }
+    // CONTROLLER-REFS: the source-relative players an `EnchantedPlayerCtrl` / `EnchantedControllerCtrl` (or their
+    // `ControlledBy <spec>` spellings) can name, and the player a permanent entered the battlefield under.
+    facts.sourceKnown = source != nullptr;
+    if (source) {
+        facts.sourceEnchantedPlayerId = source->getEnchantedPlayerId();
+        if (const Server_Card *host = source->getParentCard(); host && host->getZone()) {
+            if (auto *hostPlayer = qobject_cast<Server_Player *>(host->getZone()->getPlayer())) {
+                facts.sourceHostControllerId = hostPlayer->getPlayerId();
+            }
+        }
+    }
+    facts.enteredUnderId = card->getDefaultControllerId();
     // OWNED-BY: a card outside the battlefield and the stack sits in its owner's zone, so the owner is that zone's
     // player. The battlefield's owner is not tracked (a control change moves the card between battlefields) and a
     // spell on the stack is in its caster's zone: both stay unknown unless a caller resolves the owner.

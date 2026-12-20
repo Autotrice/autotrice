@@ -3694,6 +3694,19 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
 
 void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer, int controllerId)
 {
+    if (offer && offer->isOfferedTrigger()) {
+        const TriggerEventRecord &event = offer->getOfferedEvent();
+        // CONTROLLER-REFS: the controllers `ControlledBy TriggeredCardController` / `TriggeredTargetController` /
+        // `TriggeredSourceSAController` name. -1 stays unknown, never a guessed player.
+        facts.triggeredCardControllerId = event.cardController;
+        facts.triggeredSourceControllerId = event.damageSourceController;
+        if (event.damagedPlayer >= 0) {
+            facts.triggeredTargetControllerId = event.damagedPlayer;
+        } else if (Server_Card *damaged = event.damagedCardPtr();
+                   damaged && damaged->getZone() && damaged->getZone()->getPlayer()) {
+            facts.triggeredTargetControllerId = damaged->getZone()->getPlayer()->getPlayerId();
+        }
+    }
     if (offer && offer->isOfferedTrigger() && offer->getOfferedEvent().damagedPlayer >= 0) {
         facts.triggeredTargetKnown = true;
         facts.controlledByTriggeredTarget = offer->getOfferedEvent().damagedPlayer == controllerId;
