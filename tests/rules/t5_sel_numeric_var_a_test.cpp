@@ -100,12 +100,22 @@ TEST(T5SelNumericVarA, SacValidReadsTheSVarScope)
     EXPECT_TRUE(reasonsOf(sacrifice).contains(QStringLiteral("valid:cmcEQX")));
 }
 
-TEST(T5SelNumericVarA, GroupValidCardsReadsTheSVarScope)
+TEST(T5SelNumericVarA, GroupValidCardsStaysManualWithoutABinding)
 {
+    // PumpAll (like TapAll / DamageAll / PutCounterAll / ProtectionAll) parses its selector without X and never
+    // binds it, so an SVar-valued filter is still reported manual even when the SVar is readable.
     const char *pump = "A:SP$ PumpAll | ValidCards$ Creature.YouCtrl+powerLTX | NumAtt$ +1";
-    EXPECT_TRUE(supported(pump, "SVar:X:Count$ChosenNumber"));
-    EXPECT_FALSE(supported(pump));
-    EXPECT_TRUE(reasonsOf(pump).contains(QStringLiteral("valid:powerLTX")));
+    EXPECT_FALSE(supported(pump, "SVar:X:Count$ChosenNumber"));
+    EXPECT_TRUE(reasonsOf(pump, "SVar:X:Count$ChosenNumber").contains(QStringLiteral("valid:powerLTX")));
+}
+
+TEST(T5SelNumericVarA, DestroyAllReadsTheSVarScope)
+{
+    // DestroyAll does bind the selector's SVar at resolve, so it accepts the same filter.
+    const char *destroy = "A:SP$ DestroyAll | ValidCards$ Creature.cmcEQX";
+    EXPECT_TRUE(supported(destroy, "SVar:X:Count$ChosenNumber"));
+    EXPECT_FALSE(supported(destroy));
+    EXPECT_TRUE(reasonsOf(destroy).contains(QStringLiteral("valid:cmcEQX")));
 }
 
 TEST(T5SelNumericVarA, TotalPowerAndToughnessCompares)

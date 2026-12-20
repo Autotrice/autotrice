@@ -2093,12 +2093,17 @@ void checkParams(const ScriptAbility &ability,
         if ((key == QLatin1String("ValidCards") || key == QLatin1String("DiscardValid") ||
              key == QLatin1String("SacValid")) &&
             allowed.contains(key)) {
-            // VALID-TAIL: these group parameters read SVar X for `cmcEQX` style tests when the server can compute
-            // it (the resolve binds X for the handler that picks the cards).
+            // VALID-TAIL: these group parameters may read SVar X for `cmcEQX` style tests, but only when the resolve
+            // binds X: DestroyAll (server_card_effects), Discard and Sacrifice (discard_sacrifice_arm) do; the other
+            // group handlers (PumpAll, TapAll, UntapAll, DamageAll, PutCounterAll, ProtectionAll, ...) parse the
+            // selector without X and never bind it, so their stat tests stay manual until they do.
             // D4: a named SVar (`cmcLEFoo`) works the same when the count parser reads it.
             // J5c: DestroyAll fills `blockingSource` / `blockedBySource` for every permanent it scans.
             // Q3c: a NameCard filter names cards, not permanents; ChooseSpec judges it (nameFilterSupported*).
             const bool nameFilter = ability.api == QLatin1String("NameCard");
+            const bool bindsX = (key == QLatin1String("ValidCards") && ability.api == QLatin1String("DestroyAll")) ||
+                                (key == QLatin1String("DiscardValid") && ability.api == QLatin1String("Discard")) ||
+                                (key == QLatin1String("SacValid") && ability.api == QLatin1String("Sacrifice"));
             // Q1c: these group APIs fill the combat relations for every permanent they scan (the server resolve calls
             // fillCombatRelations and refuses an Unknown answer). A cost that sacrifices the source leaves no combat
             // entry to read at resolve, so that keeps the refusal.
@@ -2108,8 +2113,9 @@ void checkParams(const ScriptAbility &ability,
                 allCost.contains(QStringLiteral("Sac<")) && allCost.contains(QStringLiteral("CARDNAME"));
             const bool groupCombat = combatGroups.contains(ability.api) && !allSacSource;
             const bool combatRefs = groupCombat || ability.api == QLatin1String("DestroyAll");
-            const QStringList badParts =
-                nameFilter ? QStringList() : ValidSelector::unsupportedWithSVars(value, svars, combatRefs);
+            const QStringList badParts = nameFilter ? QStringList()
+                                         : bindsX   ? ValidSelector::unsupportedWithSVars(value, svars, combatRefs)
+                                                    : ValidSelector::parse(value, false, false, combatRefs).unsupported;
             for (const QString &part : badParts) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
