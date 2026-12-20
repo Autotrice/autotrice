@@ -244,6 +244,23 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         !ability.has(QStringLiteral("CharacteristicDefining")) && !ability.has(QStringLiteral("AdjustLandPlays"));
     const AddColorSpec addColor = standaloneAddColor ? parseAddColor(ability, face.svars) : AddColorSpec{};
     const bool addColorOk = addColor.supported();
+    // GATE-OWNERSHIP: the gate parameters (Condition$, CheckSVar$/SVarCompare$, IsPresent$/PresentCompare$/
+    // PresentZone$) belong to StaticCondition. A reader that applies the line also evaluates its gate, so when the
+    // condition is measurable and one of those readers is on the line, the gate is not the line's blocker: the
+    // reader's other reasons are. Without such a reader the gate stays named, because nothing would enforce it.
+    const StaticCondition condition = StaticCondition::parse(ability);
+    const bool conditionOk =
+        !condition.conditional || (condition.isSupported() && condition.unmeasurable(face.svars).isEmpty());
+    // The granted-abilities walk reads a gate on any Add* line, whatever zone hosts it (the granted mana / activated
+    // / static / replacement readers call walk.gate); AbilityGrant itself only takes battlefield-hosted ones.
+    const bool grantedAbilities =
+        ability.has(QStringLiteral("AddAbility")) || ability.has(QStringLiteral("AddTrigger")) ||
+        ability.has(QStringLiteral("AddStaticAbility")) || ability.has(QStringLiteral("AddReplacementEffect")) ||
+        ability.has(QStringLiteral("AddReplacementEffects"));
+    const bool gateReader = pt.kind != PtStatic::None || color.present || grant.present ||
+                            (zoneGrant.present && zoneGrant.stack) || grantedAbilities || goad.present ||
+                            loseAbilities.present || typeGrant.present || hold.present || block.present ||
+                            addColor.present;
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
     // The generic AffectedDefined / AddKeyword reasons only stand when nothing more specific explains the refusal:
     // a readable AffectedDefined or a keyword grant that fails for another key is that key's problem.
@@ -492,7 +509,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (pt.defining && cdaKeys.contains(key)) {
             continue; // judged below, by whether the amounts parse
         } else if ((StaticCondition::isGateKey(key) || key == QLatin1String("Station")) &&
-                   ((cda && pt.condition.isSupported()) || (colorOk && pt.kind == PtStatic::None) || addColorOk ||
+                   ((gateReader && conditionOk) || (cda && pt.condition.isSupported()) ||
+                    (colorOk && pt.kind == PtStatic::None) || addColorOk ||
                     (!pt.defining &&
                      (grantOk || (zoneGrant.supported() && zoneGrant.stack) || abilityGrantRuns || goad.supported() ||
                       loseAbilities.supported() || (ptOnOthers && pt.condition.isSupported()) ||
