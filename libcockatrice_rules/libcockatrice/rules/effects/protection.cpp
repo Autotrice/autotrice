@@ -21,10 +21,15 @@ const QStringList kCardTypes = {"Artifact", "Battle", "Creature",     "Enchantme
 /// parseProtectionChoices); Duration$ and Defined$ stay manual.
 QStringList checkProtection(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Gains", "Choices", "Defined"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Gains", "Choices", "Defined", "Choser"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen, svars);
+    // CHOOSER-PLAYER-PARAMS-A: `Choser$ Controller` asks the protected permanent's controller for the colour.
+    if (ability.has(QStringLiteral("Choser")) &&
+        ability.param(QStringLiteral("Choser")).trimmed() != QLatin1String("Controller")) {
+        reasons.append(QStringLiteral("param:Protection.Choser"));
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         if (ability.has(QStringLiteral("Defined"))) {
             reasons.append(QStringLiteral("targets:Protection.defined"));

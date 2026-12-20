@@ -126,6 +126,9 @@ const char *kScripts[][2] = {
     {"forcereveal", "Name:Test Dig Force Reveal\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | ValidTgts$ Opponent | "
                     "DigNum$ 2 | ChangeNum$ 1 | Choser$ Targeted | DestinationZone$ Hand | DestinationZone2$ "
                     "Graveyard | NoReveal$ True | ForceRevealToController$ True\n"},
+    {"digopp", "Name:Test Dig Opponent\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | "
+               "Choser$ Opponent | DestinationZone$ Exile | DestinationZone2$ Library | LibraryPosition2$ -1 | "
+               "SkipReorder$ True | NoReveal$ True\n"},
     {"digtapped", "Name:Test Dig Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | "
                   "DestinationZone$ Battlefield | "
                   "Tapped$ True | DestinationZone2$ Graveyard\n"},
@@ -142,7 +145,8 @@ std::string makeDeck()
     for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Surveil X",
                              "Test Surveil Zero", "Test Sleight", "Test Dig Exile", "Test Dig Imprint",
                              "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped", "Test Dig May Look",
-                             "Test Dig May Look Target", "Test Dig Force Reveal", "Test Dig Targeted"}) {
+                             "Test Dig May Look Target", "Test Dig Force Reveal", "Test Dig Targeted",
+                             "Test Dig Opponent"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -820,6 +824,31 @@ TEST_F(LibraryLookTest, DigTappedPutsThePickOntoTheBattlefieldTappedAndUndoes)
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(library(players[0]), before);
     EXPECT_TRUE(table->getCards().isEmpty());
+}
+
+TEST_F(LibraryLookTest, DigChoserOpponentAsksOneOpponentToPickAndUndoes)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Opponent");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // Two opponents: the caster first picks which one makes the choice.
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_NE(ask.prompt().prompt_id(), 0u);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {0}, second), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(second);
+    ASSERT_NE(pick.prompt().prompt_id(), 0u);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], pick.prompt().prompt_id(), {0}, done), Response::RespOk);
+    // The opponent's pick left the caster's library and went to the caster's exile.
+    EXPECT_EQ(library(players[0]).size(), before.size() - 1);
+    Server_CardZone *exile = players[0]->getZones().value(ZoneNames::EXILE);
+    ASSERT_EQ(exile->getCards().size(), 1);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+    EXPECT_TRUE(exile->getCards().isEmpty());
 }
 
 } // namespace
