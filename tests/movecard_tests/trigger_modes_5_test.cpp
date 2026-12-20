@@ -170,6 +170,9 @@ const char *kScripts[][2] = {
     {"dawnyou", "Name:Test Dawn You\nManaCost:2\nTypes:Artifact\n"
                 "T:Mode$ TurnBegin | ValidPlayer$ You | Execute$ TrigLife | TriggerZones$ Battlefield\n"
                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"dawnopp", "Name:Test Dawn Opp\nManaCost:2\nTypes:Artifact\n"
+                "T:Mode$ TurnBegin | ValidPlayer$ Opponent | Execute$ TrigLife | TriggerZones$ Battlefield\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"shuffler", "Name:Test Shuffler\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ Shuffled | ValidPlayer$ You | Execute$ TrigLife | TriggerZones$ Battlefield\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -217,11 +220,12 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Wolf",     "Test Wolf Watcher", "Test Lobby",           "Test Grower",
-                             "Test Planner",  "Test Sourced",      "Test Oddsourced",      "Test Sprouter",
-                             "Test Bear",     "Test Granter",      "Blightreaper Thallid", "Test Dawn",
-                             "Test Dawn You", "Test Shuffler",     "Test Daywatch",        "Test Watched",
-                             "Test Stealer",  "Test Loser",        "Test Dilemma",         "Test Dilemma Watch"}) {
+    for (const char *name : {"Test Wolf",         "Test Wolf Watcher", "Test Lobby",           "Test Grower",
+                             "Test Planner",      "Test Sourced",      "Test Oddsourced",      "Test Sprouter",
+                             "Test Bear",         "Test Granter",      "Blightreaper Thallid", "Test Dawn",
+                             "Test Dawn You",     "Test Dawn Opp",     "Test Shuffler",        "Test Daywatch",
+                             "Test Watched",      "Test Stealer",      "Test Loser",           "Test Dilemma",
+                             "Test Dilemma Watch"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Daybreak", "main"); // a second copy proves an unchanged day offers nothing again
@@ -704,12 +708,30 @@ TEST_F(TriggerModes5Test, TurnBeginOffersForAnyTurnPlayer)
     EXPECT_EQ(offers(players[0]).size(), 1) << "the turn of players[1] began";
 }
 
-TEST_F(TriggerModes5Test, TurnBeginYouOnlyOnYourOwnTurn)
+TEST_F(TriggerModes5Test, TurnBeginValidPlayerNamesWhoseTurnItIs)
 {
     startGame();
     place(players[0], "Test Dawn You", ZoneNames::TABLE);
+    place(players[0], "Test Dawn Opp", ZoneNames::TABLE);
+
+    // players[1]'s turn: only the Opponent watcher offers.
     ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
-    EXPECT_TRUE(offers(players[0]).isEmpty()) << "players[1]'s turn is not yours";
+    QList<Server_Card *> opponentTurn = offers(players[0]);
+    ASSERT_EQ(opponentTurn.size(), 1);
+    EXPECT_EQ(opponentTurn[0]->getName(), "Test Dawn Opp");
+    ASSERT_EQ(resolveCmd(players[0], opponentTurn[0]), Response::RespOk);
+
+    // players[2]'s turn is an opponent's too: clear its offer before moving on.
+    ASSERT_EQ(nextTurnCmd(players[1]), Response::RespOk);
+    for (Server_Card *offer : offers(players[0])) {
+        ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    }
+
+    // players[0]'s own turn: only the You watcher offers.
+    ASSERT_EQ(nextTurnCmd(players[2]), Response::RespOk);
+    QList<Server_Card *> ownTurn = offers(players[0]);
+    ASSERT_EQ(ownTurn.size(), 1);
+    EXPECT_EQ(ownTurn[0]->getName(), "Test Dawn You");
 }
 
 // P5e: Mode$ Shuffled is offered for the player who shuffles.

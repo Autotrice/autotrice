@@ -665,7 +665,7 @@ void registerTurnBeginTrigger(TriggerModeRegistry &registry)
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::TurnBegin;
     rule.matches = playerSubjectMatches;
-    rule.subjectless = true;
+    rule.subjectIsPlayer = true; // the turn player is the subject, so ValidPlayer$ can name whose turn it is
     rule.defaultText = QStringLiteral("At the beginning of each turn.");
     mode.events.append(rule);
     registry.add(mode);
