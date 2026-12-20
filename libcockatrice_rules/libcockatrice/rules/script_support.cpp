@@ -131,12 +131,15 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
         {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
-        {"Charm", {"Choices", "CharmNum", "MinCharmNum", "ChoiceRestriction", "CanRepeatModes", "Pawprint"}},
+        {"Charm",
+         {"Choices", "CharmNum", "MinCharmNum", "ChoiceRestriction", "CanRepeatModes", "Pawprint", "Random",
+          "RandomCompareSVar", "RandomCompare"}},
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
+        // RANDOM-PICKS: AtRandom$ True makes that pick with the server's RNG.
         {"GenericChoice",
          {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode", "ValidTgts", "TempRemember",
-          "FallbackAbility", "Secretly"}},
-        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly"}},
+          "FallbackAbility", "Secretly", "AtRandom"}},
+        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secret, card and player votes stay
@@ -158,7 +161,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "RememberDiscarded", "RememberDiscardingPlayers", "RevealNumber"}},
         // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
         {"Sacrifice",
-         {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed", "Exploit"}},
+         {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed", "Exploit",
+          "Random"}},
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
         {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
@@ -1566,6 +1570,13 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("Random") && ability.api == QLatin1String("ChoosePlayer")) {
+            // RANDOM-PICKS: True picks one of the choosable players with the server's RNG instead of asking.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:ChoosePlayer.Random"));
+            }
+            continue;
+        }
         // The permanent whose entering set a trigger off is read by the counter branch below, not by DefinedSpec.
         const bool triggeredCounterForm = isCounterApi(ability.api) && ability.api == QLatin1String("PutCounter") &&
                                           triggerScope.hasTriggeredCard &&
@@ -1649,6 +1660,14 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("AtRandom")) {
+            // RANDOM-PICKS: True picks one Choices$ SVar per chooser with the server's RNG; a named logic
+            // (`AtRandom$ Urza`) is not read.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:GenericChoice.AtRandom"));
+            }
+            continue;
+        }
         if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("Defined")) {
             // DR2e: the chooser may also be the player the trigger names (TriggeredPlayer, TriggeredTarget, ...), read
             // by the resolver from the offer's record, or the target this link or an earlier one took (the choice is
@@ -1714,6 +1733,30 @@ void checkParams(const ScriptAbility &ability,
         }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("Charm")) {
             continue; // the mode SVars are checked as chains
+        }
+        if (ability.api == QLatin1String("Charm") &&
+            (key == QLatin1String("Random") || key == QLatin1String("RandomCompareSVar") ||
+             key == QLatin1String("RandomCompare"))) {
+            // RANDOM-PICKS: Random$ True picks the modes with the server's RNG; Random$ Compare does so only when
+            // RandomCompareSVar$ compares true to RandomCompare$ (LT1, EQ0, ...), and asks otherwise.
+            const QString random = ability.param(QStringLiteral("Random")).trimmed();
+            bool ok = random == QLatin1String("True") || random == QLatin1String("Compare");
+            if (key != QLatin1String("Random")) {
+                ok = ok && random == QLatin1String("Compare");
+            }
+            if (ok && random == QLatin1String("Compare")) {
+                ConditionCompare cmp;
+                const QString compareSVar = ability.param(QStringLiteral("RandomCompareSVar")).trimmed();
+                const CountExpr measured =
+                    svars && !compareSVar.isEmpty() ? CountExpr::parseAmount(compareSVar, *svars) : CountExpr();
+                ok = !compareSVar.isEmpty() &&
+                     ConditionCompare::parse(ability.param(QStringLiteral("RandomCompare")), cmp) &&
+                     (cmp.operandSVar.isEmpty() || (measured.isSupported() && !measured.usesTarget()));
+            }
+            if (!ok) {
+                reasons.append(QStringLiteral("param:Charm.Random"));
+            }
+            continue;
         }
         if (key == QLatin1String("ChoiceRestriction") && ability.api == QLatin1String("Charm")) {
             // CHARM-CHOICE-TAIL: "choose one that hasn't been chosen" remembered on the source
@@ -2330,6 +2373,11 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
          (ability.has(QStringLiteral("Defined")) &&
           ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")))) {
         reasons.append(QStringLiteral("param:Sacrifice.SacValid-missing"));
+    }
+    if (api == QLatin1String("Sacrifice") && ability.has(QStringLiteral("Random")) &&
+        ability.param(QStringLiteral("Random")).trimmed() != QLatin1String("True")) {
+        // RANDOM-PICKS: the sacrificed permanents are picked with the server's RNG instead of by the player.
+        reasons.append(QStringLiteral("param:Sacrifice.Random"));
     }
     if (api == QLatin1String("Discard") && !ability.has(QStringLiteral("Mode"))) {
         reasons.append(QStringLiteral("param:Discard.Mode"));
@@ -4200,6 +4248,28 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             appendRootCauses(reasons, x.unsupported, QStringLiteral("param:%1.ConditionPresent").arg(ability.api));
         }
     }
+    // T5A: the second presence and the life comparison read their own operands the same way.
+    if (linkGate.present && linkGate.hasSecondPresence) {
+        if (!linkGate.compare2.operandSVar.isEmpty()) {
+            const CountExpr rhs = svars ? CountExpr::parseAmount(linkGate.compare2.operandSVar, *svars) : CountExpr();
+            if (!rhs.isSupported() || !triggerValuesAvailable(rhs, triggerScope) || (rhs.usesTarget() && !hasTarget)) {
+                appendRootCauses(reasons, rhs.unsupported,
+                                 QStringLiteral("param:%1.ConditionCompare2").arg(ability.api));
+            }
+        }
+        if (linkGate.selector2.usesX()) {
+            const CountExpr x = svars ? CountExpr::parseAmount(linkGate.selector2.xVar, *svars) : CountExpr();
+            if (!x.isSupported() || !triggerValuesAvailable(x, triggerScope) || (x.usesTarget() && !hasTarget)) {
+                appendRootCauses(reasons, x.unsupported, QStringLiteral("param:%1.ConditionPresent2").arg(ability.api));
+            }
+        }
+    }
+    if (linkGate.present && !linkGate.lifeAmount.operandSVar.isEmpty()) {
+        const CountExpr rhs = svars ? CountExpr::parseAmount(linkGate.lifeAmount.operandSVar, *svars) : CountExpr();
+        if (!rhs.isSupported() || !triggerValuesAvailable(rhs, triggerScope) || (rhs.usesTarget() && !hasTarget)) {
+            appendRootCauses(reasons, rhs.unsupported, QStringLiteral("param:%1.ConditionLifeAmount").arg(ability.api));
+        }
+    }
     // A leave trigger's TriggeredCard is the card that left; off the battlefield the gate reads what it keeps
     // (types, colours, names), not state it lost, as for Defined$ in the ChangeZone case below.
     const bool leftCardGate = linkGate.defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredNewCard &&
@@ -4616,6 +4686,71 @@ static bool combatParamKeyword(const QString &keyword)
     return false;
 }
 
+/// PUMP-COST-KW: a keyword that carries a cost or a cast permission (`Suspend`, `Flashback:2 R G`, `Unearth:5`,
+/// `Equip:1`, ...). A Pump only grants the keyword: the permission, the extra cost or the triggered/activated ability
+/// it stands for is the player's to apply by hand, like Persist's trigger, so the keyword is shown on the card and,
+/// where a reader exists, read from the granted list (Flash on a card in hand). The family is matched before its
+/// first ':' and the rest is read by the parser the printed keyword uses (AltCastSpec for a graveyard cast, Cost for
+/// the paid ones), so a malformed shape stays manual. `CardManaCost` is the pumped card's own mana cost; the
+/// graveyard readers make the same substitution.
+static bool costBearingPumpKeyword(const QString &keyword)
+{
+    QString text = keyword.trimmed();
+    text.replace(QLatin1String("CardManaCost"), QLatin1String("1"));
+    const QString family = text.section(QLatin1Char(':'), 0, 0).trimmed();
+    const QString fields = text.mid(family.size()).trimmed(); // ":...", empty for the bare keyword
+    if (!fields.isEmpty() && !fields.startsWith(QLatin1Char(':'))) {
+        return false; // "Flash 2" is not a shape any keyword has
+    }
+    const bool noParam = fields.isEmpty();
+    const QStringList parts = noParam ? QStringList() : fields.mid(1).split(QLatin1Char(':'));
+    const QString rest = parts.join(QLatin1Char(':')).trimmed();
+    const auto numbered = [&] {
+        bool ok = false;
+        const int n = parts.size() == 1 ? rest.toInt(&ok) : 0;
+        return ok && n >= 1;
+    };
+    const auto costed = [&] { return parts.size() == 1 && !rest.isEmpty() && Cost::parse(rest).isSupported(); };
+
+    if (family == QLatin1String("Suspend")) {
+        // `Suspend` alone (an exiled card gains it), or `Suspend:<N>:<cost>` / `Suspend:X:<cost>`: the time counters
+        // and the cast cost are the player's to work through.
+        if (noParam) {
+            return true;
+        }
+        bool isInt = false;
+        const int time = parts.size() == 2 ? parts[0].trimmed().toInt(&isInt) : 0;
+        const bool xTime = parts.size() == 2 && parts[0].trimmed() == QLatin1String("X");
+        return parts.size() == 2 && (xTime || (isInt && time >= 1)) && !parts[1].trimmed().isEmpty() &&
+               Cost::parse(parts[1]).isSupported();
+    }
+    if (family == QLatin1String("Rebound") || family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
+        family == QLatin1String("Jump-start") || family == QLatin1String("Storm")) {
+        return noParam; // these have no parameter of their own
+    }
+    if (family == QLatin1String("Vanishing")) {
+        return noParam || numbered();
+    }
+    if (family == QLatin1String("Afterlife") || family == QLatin1String("Casualty")) {
+        return numbered();
+    }
+    if (family == QLatin1String("Cumulative upkeep") || family == QLatin1String("Embalm") ||
+        family == QLatin1String("Encore") || family == QLatin1String("Equip") || family == QLatin1String("Offspring") ||
+        family == QLatin1String("Warp")) {
+        return costed();
+    }
+    if (family == QLatin1String("Blitz")) {
+        // Blitz:<cost>:<what it may be cast as>; the selector only describes the permission.
+        return parts.size() == 2 && Cost::parse(parts[0]).isSupported() && !parts[1].trimmed().isEmpty();
+    }
+    if (family == QLatin1String("Flashback") || family == QLatin1String("Unearth") ||
+        family == QLatin1String("Escape") || family == QLatin1String("Harmonize")) {
+        const AltCastSpec spec = AltCastSpec::parse(text);
+        return noParam || (spec.kind != AltCastSpec::None && spec.isSupported());
+    }
+    return false;
+}
+
 /// PUMP-SIMPLE-KW: the markers a plain `can't ...` Pump text stands for, or empty. Forge writes the HIDDEN restrictions
 /// with or without the prefix; combat reads the markers like printed restrictions
 /// (server_combat_restrictions.cpp). A damage-redirection shield has no reader, so it is shown as written.
@@ -4709,8 +4844,9 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
                 result.append(hidden);
             }
         } else if (simple.contains(keyword) || combatParamKeyword(keyword) || pumpParamKeyword(keyword) ||
-                   qualifiedKeyword(keyword)) {
+                   qualifiedKeyword(keyword) || costBearingPumpKeyword(keyword)) {
             // PUMP-QUALITY-KW: `Hexproof:Black` keeps its quality so targeting reads it (hexproof from black).
+            // PUMP-COST-KW: a cost or permission keyword is granted as written; its own rules stay with the player.
             if (!result.contains(keyword)) {
                 result.append(keyword);
             }
