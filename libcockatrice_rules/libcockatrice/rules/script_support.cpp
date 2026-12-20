@@ -4248,6 +4248,28 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             appendRootCauses(reasons, x.unsupported, QStringLiteral("param:%1.ConditionPresent").arg(ability.api));
         }
     }
+    // T5A: the second presence and the life comparison read their own operands the same way.
+    if (linkGate.present && linkGate.hasSecondPresence) {
+        if (!linkGate.compare2.operandSVar.isEmpty()) {
+            const CountExpr rhs = svars ? CountExpr::parseAmount(linkGate.compare2.operandSVar, *svars) : CountExpr();
+            if (!rhs.isSupported() || !triggerValuesAvailable(rhs, triggerScope) || (rhs.usesTarget() && !hasTarget)) {
+                appendRootCauses(reasons, rhs.unsupported,
+                                 QStringLiteral("param:%1.ConditionCompare2").arg(ability.api));
+            }
+        }
+        if (linkGate.selector2.usesX()) {
+            const CountExpr x = svars ? CountExpr::parseAmount(linkGate.selector2.xVar, *svars) : CountExpr();
+            if (!x.isSupported() || !triggerValuesAvailable(x, triggerScope) || (x.usesTarget() && !hasTarget)) {
+                appendRootCauses(reasons, x.unsupported, QStringLiteral("param:%1.ConditionPresent2").arg(ability.api));
+            }
+        }
+    }
+    if (linkGate.present && !linkGate.lifeAmount.operandSVar.isEmpty()) {
+        const CountExpr rhs = svars ? CountExpr::parseAmount(linkGate.lifeAmount.operandSVar, *svars) : CountExpr();
+        if (!rhs.isSupported() || !triggerValuesAvailable(rhs, triggerScope) || (rhs.usesTarget() && !hasTarget)) {
+            appendRootCauses(reasons, rhs.unsupported, QStringLiteral("param:%1.ConditionLifeAmount").arg(ability.api));
+        }
+    }
     // A leave trigger's TriggeredCard is the card that left; off the battlefield the gate reads what it keeps
     // (types, colours, names), not state it lost, as for Defined$ in the ChangeZone case below.
     const bool leftCardGate = linkGate.defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredNewCard &&
@@ -4664,6 +4686,71 @@ static bool combatParamKeyword(const QString &keyword)
     return false;
 }
 
+/// PUMP-COST-KW: a keyword that carries a cost or a cast permission (`Suspend`, `Flashback:2 R G`, `Unearth:5`,
+/// `Equip:1`, ...). A Pump only grants the keyword: the permission, the extra cost or the triggered/activated ability
+/// it stands for is the player's to apply by hand, like Persist's trigger, so the keyword is shown on the card and,
+/// where a reader exists, read from the granted list (Flash on a card in hand). The family is matched before its
+/// first ':' and the rest is read by the parser the printed keyword uses (AltCastSpec for a graveyard cast, Cost for
+/// the paid ones), so a malformed shape stays manual. `CardManaCost` is the pumped card's own mana cost; the
+/// graveyard readers make the same substitution.
+static bool costBearingPumpKeyword(const QString &keyword)
+{
+    QString text = keyword.trimmed();
+    text.replace(QLatin1String("CardManaCost"), QLatin1String("1"));
+    const QString family = text.section(QLatin1Char(':'), 0, 0).trimmed();
+    const QString fields = text.mid(family.size()).trimmed(); // ":...", empty for the bare keyword
+    if (!fields.isEmpty() && !fields.startsWith(QLatin1Char(':'))) {
+        return false; // "Flash 2" is not a shape any keyword has
+    }
+    const bool noParam = fields.isEmpty();
+    const QStringList parts = noParam ? QStringList() : fields.mid(1).split(QLatin1Char(':'));
+    const QString rest = parts.join(QLatin1Char(':')).trimmed();
+    const auto numbered = [&] {
+        bool ok = false;
+        const int n = parts.size() == 1 ? rest.toInt(&ok) : 0;
+        return ok && n >= 1;
+    };
+    const auto costed = [&] { return parts.size() == 1 && !rest.isEmpty() && Cost::parse(rest).isSupported(); };
+
+    if (family == QLatin1String("Suspend")) {
+        // `Suspend` alone (an exiled card gains it), or `Suspend:<N>:<cost>` / `Suspend:X:<cost>`: the time counters
+        // and the cast cost are the player's to work through.
+        if (noParam) {
+            return true;
+        }
+        bool isInt = false;
+        const int time = parts.size() == 2 ? parts[0].trimmed().toInt(&isInt) : 0;
+        const bool xTime = parts.size() == 2 && parts[0].trimmed() == QLatin1String("X");
+        return parts.size() == 2 && (xTime || (isInt && time >= 1)) && !parts[1].trimmed().isEmpty() &&
+               Cost::parse(parts[1]).isSupported();
+    }
+    if (family == QLatin1String("Rebound") || family == QLatin1String("Decayed") || family == QLatin1String("Flash") ||
+        family == QLatin1String("Jump-start") || family == QLatin1String("Storm")) {
+        return noParam; // these have no parameter of their own
+    }
+    if (family == QLatin1String("Vanishing")) {
+        return noParam || numbered();
+    }
+    if (family == QLatin1String("Afterlife") || family == QLatin1String("Casualty")) {
+        return numbered();
+    }
+    if (family == QLatin1String("Cumulative upkeep") || family == QLatin1String("Embalm") ||
+        family == QLatin1String("Encore") || family == QLatin1String("Equip") || family == QLatin1String("Offspring") ||
+        family == QLatin1String("Warp")) {
+        return costed();
+    }
+    if (family == QLatin1String("Blitz")) {
+        // Blitz:<cost>:<what it may be cast as>; the selector only describes the permission.
+        return parts.size() == 2 && Cost::parse(parts[0]).isSupported() && !parts[1].trimmed().isEmpty();
+    }
+    if (family == QLatin1String("Flashback") || family == QLatin1String("Unearth") ||
+        family == QLatin1String("Escape") || family == QLatin1String("Harmonize")) {
+        const AltCastSpec spec = AltCastSpec::parse(text);
+        return noParam || (spec.kind != AltCastSpec::None && spec.isSupported());
+    }
+    return false;
+}
+
 /// PUMP-SIMPLE-KW: the markers a plain `can't ...` Pump text stands for, or empty. Forge writes the HIDDEN restrictions
 /// with or without the prefix; combat reads the markers like printed restrictions
 /// (server_combat_restrictions.cpp). A damage-redirection shield has no reader, so it is shown as written.
@@ -4757,8 +4844,9 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
                 result.append(hidden);
             }
         } else if (simple.contains(keyword) || combatParamKeyword(keyword) || pumpParamKeyword(keyword) ||
-                   qualifiedKeyword(keyword)) {
+                   qualifiedKeyword(keyword) || costBearingPumpKeyword(keyword)) {
             // PUMP-QUALITY-KW: `Hexproof:Black` keeps its quality so targeting reads it (hexproof from black).
+            // PUMP-COST-KW: a cost or permission keyword is granted as written; its own rules stay with the player.
             if (!result.contains(keyword)) {
                 result.append(keyword);
             }
