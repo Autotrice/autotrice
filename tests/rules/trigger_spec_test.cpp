@@ -280,10 +280,20 @@ TEST(TriggerSpecBlocks, BlockModesParseTheirEventsAndFilters)
         specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ X");
     EXPECT_TRUE(unblocked.supported());
     EXPECT_EQ(unblocked.event, TriggerSpec::Event::AttackerUnblocked);
-    EXPECT_TRUE(specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | ValidDefender$ Player | Execute$ X")
-                    .unsupported.contains("trigger-param:AttackerUnblocked.ValidDefender"));
-    EXPECT_TRUE(specOf("Mode$ AttackerBlocked | ValidCard$ Card.Self | ValidBlockerAmount$ GE2 | Execute$ X")
-                    .unsupported.contains("trigger-param:AttackerBlocked.ValidBlockerAmount"));
+    const TriggerSpec defender =
+        specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | ValidDefender$ Player | Execute$ X");
+    EXPECT_TRUE(defender.supported());
+    EXPECT_TRUE(defender.validDefender.accepts(AttackTargets::Kind::Player, false));
+    const TriggerSpec amount =
+        specOf("Mode$ AttackerBlocked | ValidCard$ Card.Self | ValidBlockerAmount$ GE2 | Execute$ X");
+    EXPECT_TRUE(amount.supported());
+    EXPECT_TRUE(amount.hasBlockerAmount);
+    EXPECT_EQ(amount.blockerAmount.op, ConditionCompare::GE);
+    EXPECT_EQ(amount.blockerAmount.value, 2);
+    const TriggerSpec pairBlocked =
+        specOf("Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | ValidBlocked$ Creature | Execute$ X");
+    EXPECT_TRUE(pairBlocked.supported());
+    EXPECT_EQ(pairBlocked.validBlocked.source, QStringLiteral("Creature"));
 }
 
 TEST(TriggerModeTable, ListsEachModeAndEventOnce)

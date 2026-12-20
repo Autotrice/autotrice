@@ -1,12 +1,13 @@
 // Mode$ BecomesTarget: a permanent became the target of a spell or ability on a stack (an arrow from a stack card).
 // ValidTarget$ is judged against the permanent; ValidSource$ only for who controls the source (SpellAbility.YouCtrl
-// or .OppCtrl); ValidSource$ Spell[.YouCtrl|.OppCtrl] also requires the source be a spell, not an ability. A player as
-// target (`You`, `Opponent`, `Player`, alone or with a card selector) is judged by who it is (TriggerContext::
-// targetIsPlayer); `inZoneBattlefield` is dropped because the permanent is judged live on the battlefield.
-// Spell.Aura / Spell.Self sources, a FirstTime$ other than True and any Valiant$ other than True keep the trigger
-// manual. Valiant$ True (first time each turn it is targeted by a spell or ability you control; FirstTime$ True is the
-// same for any source) is a once-a-turn limit, counted per offer like ActivationLimit$ 1 (a declined offer gives its
-// use back, a small deviation).
+// or .OppCtrl), whether it is a spell (Spell[.YouCtrl|.OppCtrl]) and, for `Ability[.YouCtrl|.OppCtrl]`, that it is an
+// ability rather than a spell. A player as target (`You`, `Opponent`, `Player`, alone or with a card selector) is
+// judged by who it is (TriggerContext::targetIsPlayer); `inZoneBattlefield` is dropped because the permanent is
+// judged live on the battlefield. A FirstTime$ other than True and any Valiant$ other than True keep the trigger
+// manual. Valiant$ True (first time each turn it is targeted by a spell or ability you control; FirstTime$ True is
+// the same for any source) is a once-a-turn limit, counted per offer like ActivationLimit$ 1 (a declined offer gives
+// its use back, a small deviation). Any other ValidSource$ form (an Aura spell, a source card's type or name, an
+// ability's target count or keyword) is not in the facts an offer carries: it stays manual.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -79,9 +80,26 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec)
     } else if (source == QLatin1String("Spell.OppCtrl")) {
         spec.activator = Filter::Opponent;
         spec.sourceSpellOnly = true;
+    } else if (source == QLatin1String("Ability") || source == QLatin1String("Ability.YouCtrl") ||
+               source == QLatin1String("Ability.OppCtrl")) {
+        // An ability, judged by who controls it. validSource / anyAttachedSource are the spec's source-card filter
+        // (Attached reads them too; one spec is one mode, so the two never share one).
+        spec.anyAttachedSource = false;
+        spec.validSource = ValidSelector::parse(source, false, false, false, false, false, true);
     } else {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + source);
     }
+}
+
+/// The targeting stack object as far as an offer describes it: the `Spell` / `Ability` bases and the controller.
+/// Its card's types and name are not carried, so a selector reading them answers Unknown (no offer).
+CardFacts sourceFacts(const TriggerContext &context)
+{
+    CardFacts source;
+    source.onStackZone = true;
+    source.abilityOnStack = !context.sourceIsSpell;
+    source.youControl = context.sourceIsController;
+    return source;
 }
 
 bool targetMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -92,6 +110,10 @@ bool targetMatches(const TriggerSpec &spec, const TriggerContext &context)
     }
     if (spec.activator != Filter::Any &&
         (!context.sourceKnown || (spec.activator == Filter::You) != context.sourceIsController)) {
+        return false;
+    }
+    // `Ability[.YouCtrl|.OppCtrl]`: an ability (not a spell) controlled by the named player.
+    if (!spec.anyAttachedSource && spec.validSource.matches(sourceFacts(context)) != Match::Yes) {
         return false;
     }
     if (context.targetIsPlayer) {

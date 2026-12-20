@@ -144,6 +144,11 @@ bool parseTargets(const QString &text, AttackTargets &out)
 
 } // namespace
 
+bool AttackTargets::parse(const QString &text, AttackTargets &out)
+{
+    return parseTargets(text, out);
+}
+
 bool AttacksSpec::amountHolds(int count) const
 {
     return !hasAmount || (amountOp == QLatin1String("EQ")   ? count == amountN

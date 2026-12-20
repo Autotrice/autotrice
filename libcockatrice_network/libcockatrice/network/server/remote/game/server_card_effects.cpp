@@ -10126,6 +10126,24 @@ QString runResolveSegment(SegmentContext &seg,
                 if (!holderStack || !destZone) {
                     break;
                 }
+                // Mode$ Countered: the spell or ability is countered. Noted while it is still on the stack, so its
+                // facts and caster are the ones the trigger judges; the countering player is the resolving caster.
+                if (game->getAutomateCardEffects()) {
+                    TriggerEvent counteredEvent;
+                    counteredEvent.kind = rules::TriggerSpec::Event::Countered;
+                    counteredEvent.subject = countered;
+                    counteredEvent.subjectZoneChanges = countered->getZoneChanges();
+                    counteredEvent.name = nameOf(countered);
+                    counteredEvent.activeFace = countered->getActiveFace();
+                    counteredEvent.providerId = countered->getProviderId();
+                    counteredEvent.faceDown = countered->getFaceDown();
+                    counteredEvent.controllerId = step.controller->getPlayerId();
+                    counteredEvent.sourceControllerId = caster->getPlayerId();
+                    counteredEvent.turnPlayerId = game->getActivePlayer();
+                    counteredEvent.spell = serverrules::spellFactsOf(library, countered, true);
+                    counteredEvent.facts = counteredEvent.spell.card;
+                    game->noteTriggerEvent(counteredEvent);
+                }
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::CounterSpell;
                 undoStep.playerId = holder->getPlayerId();
