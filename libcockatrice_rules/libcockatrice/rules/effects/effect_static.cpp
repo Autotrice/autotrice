@@ -1582,7 +1582,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         parsed.kind != ReplacementSpec::EntersTappedLine &&
                         parsed.kind != ReplacementSpec::EntersUntappedLine &&
                         parsed.kind != ReplacementSpec::GameLossShieldLine &&
-                        parsed.kind != ReplacementSpec::LifeReducedLine && !rememberedRedirect) ||
+                        parsed.kind != ReplacementSpec::LifeReducedLine &&
+                        parsed.kind != ReplacementSpec::DamageAmountLine && !rememberedRedirect) ||
                        (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
                        (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {
                 spec.reasons.append(parsed.reason());
