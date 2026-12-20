@@ -882,6 +882,14 @@ void offerTriggers(Server_Game *game,
         if (event.kind == rules::TriggerSpec::Event::ZoneChanged && event.originZone != ZoneNames::TABLE) {
             continue; // only a card that left a battlefield can watch as a leaver
         }
+        if (event.kind == rules::TriggerSpec::Event::Unattached) {
+            // An attachment still on a battlefield is an ordinary board watcher; only one that left is a leaver.
+            const auto *attachment = qobject_cast<const Server_Card *>(event.subject.data());
+            const Server_CardZone *where = attachment ? attachment->getZone() : nullptr;
+            if (where && where->getName() == QLatin1String(ZoneNames::TABLE)) {
+                continue;
+            }
+        }
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         if (player && !player->getConceded()) {
             Watcher leaver{nullptr, e, event.name, event.providerId, event.activeFace, player};

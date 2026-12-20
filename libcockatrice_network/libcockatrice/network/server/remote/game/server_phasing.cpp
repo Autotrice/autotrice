@@ -97,9 +97,9 @@ void notePhaseOutAll(const QList<Server_Card *> &changed)
     if (changed.isEmpty()) {
         return;
     }
-    Server_CardZone *zone = changed.first()->getZone();
-    auto *player = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-    Server_Game *game = player ? player->getGame() : nullptr;
+    Server_CardZone *firstZone = changed.first()->getZone();
+    auto *firstPlayer = firstZone ? qobject_cast<Server_Player *>(firstZone->getPlayer()) : nullptr;
+    Server_Game *game = firstPlayer ? firstPlayer->getGame() : nullptr;
     if (!game || !game->getAutomateCardEffects()) {
         return;
     }
@@ -108,8 +108,12 @@ void notePhaseOutAll(const QList<Server_Card *> &changed)
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::PhaseOutAll;
     for (Server_Card *card : changed) {
+        // Each card is attributed to the player whose battlefield it is on (an opponent's Aura phased out with a host).
+        Server_CardZone *zone = card->getZone();
+        auto *player = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : firstPlayer;
         ZoneBatchCard entry;
         entry.card = card;
+        entry.leftBattlefield = true; // phased out: a watcher of its own, as it is no longer seen by the board scan
         entry.cardKey = quintptr(card);
         entry.name = card->getName();
         entry.activeFace = card->getActiveFace();
