@@ -165,6 +165,24 @@ TEST_F(PackCollationTest, RejectsMalformedRecipes)
     EXPECT_FALSE(other.loadFile(QDir(bad.path()).filePath(QStringLiteral("missing.json")), &message));
 }
 
+TEST_F(PackCollationTest, AFailedDirectoryLoadKeepsTheLoadedSets)
+{
+    Server_PackRecipes loaded;
+    QString message;
+    ASSERT_TRUE(loaded.loadDirectory(directory->path(), &message)) << message.toStdString();
+    const int before = loaded.setCount();
+
+    QTemporaryDir bad;
+    ASSERT_TRUE(bad.isValid());
+    QFile file(QDir(bad.path()).filePath(QStringLiteral("BAD.json")));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("{\"code\":\"BAD\"}");
+    file.close();
+
+    EXPECT_FALSE(loaded.loadDirectory(bad.path(), &message));
+    EXPECT_EQ(loaded.setCount(), before);
+}
+
 TEST_F(PackCollationTest, KitIsSixPacksPlusThePromo)
 {
     QString message;
@@ -285,6 +303,25 @@ TEST(PackRecipeDataTest, EveryCommanderBoosterVariantIsTwentyCards)
         }
     }
     EXPECT_GT(variants, 0);
+#else
+    GTEST_SKIP() << "COCKATRICE_SOURCE_DIR is not defined";
+#endif
+}
+// The shipped recipes must also load through the real loader: sheet weights are print-run
+// numbers and some sheets (FIN wildcard, MSH foil) run past 32 bits.
+TEST(PackRecipeDataTest, TheShippedRecipesLoadAndOpen)
+{
+#ifdef COCKATRICE_SOURCE_DIR
+    const QDir directory(QDir(QString::fromUtf8(COCKATRICE_SOURCE_DIR))
+                             .absoluteFilePath(QStringLiteral("servatrice/data/pack-recipes")));
+    Server_PackRecipes shipped;
+    QString message;
+    ASSERT_TRUE(shipped.loadDirectory(directory.path(), &message)) << message.toStdString();
+    ASSERT_GT(shipped.setCount(), 0);
+    const Server_PackCollation shippedCollation(shipped);
+    for (const QString &code : shipped.setCodes()) {
+        EXPECT_FALSE(shippedCollation.openKit(code, 1).isEmpty()) << code.toStdString();
+    }
 #else
     GTEST_SKIP() << "COCKATRICE_SOURCE_DIR is not defined";
 #endif
