@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -146,13 +147,24 @@ const char *kScripts[][2] = {
               "SVar:Hit:DB$ Mill | Defined$ Opponent | NumCards$ X | SubAbility$ Next\n"
               "SVar:X:ReplaceCount$DamageAmount\nSVar:Next:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
+    // A card that would go to a graveyard is exiled instead (Rest in Peace's shape).
+    {"voidstone",
+     "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Exiled\n"
+     "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    // A card that would go to a graveyard goes to the bottom of its owner's library instead.
+    {"sunstone",
+     "Name:Test Sunstone\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Moved\n"
+     "SVar:Moved:DB$ ChangeZone | Origin$ All | Destination$ Library | LibraryPosition$ -1 | Defined$ ReplacedCard\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gainer", "Test Miller", "Test Drawer", "Test Bubble", "Test Szadek",
-                             "Test Hostility", "Test Digger", "Test Chain", "Test Bolt", "Test Bolt"}) {
+    for (const char *name :
+         {"Test Gainer", "Test Miller", "Test Drawer", "Test Bubble", "Test Szadek", "Test Hostility", "Test Digger",
+          "Test Chain", "Test Voidstone", "Test Sunstone", "Test Bolt", "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -353,6 +365,16 @@ int size(Server_Player *p, const char *name)
     return int(p->getZones().value(name)->getCards().size());
 }
 
+QList<int> topOfLibrary(Server_Player *p, int n)
+{
+    QList<int> ids;
+    const Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+    for (int i = 0; deck && i < qMin(n, int(deck->getCards().size())); ++i) {
+        ids.append(deck->getCards().at(i)->getId());
+    }
+    return ids;
+}
+
 int countersOn(Server_Card *card, const QString &type)
 {
     return card->getCounter(card->counterIdForType(type));
@@ -390,6 +412,45 @@ TEST_F(DamageRunChainTest, MillBodyMillsTheDamagedPlayerAndUndoes)
     EXPECT_EQ(size(players[1], ZoneNames::GRAVE), 0);
 }
 
+TEST_F(DamageRunChainTest, MillLinkInAChainFollowsAGraveyardRedirectAndUndoes)
+{
+    startGame();
+    Server_Card *szadek = put(players[0], "Test Szadek"); // counters, then mill the damaged player
+    szadek->setPT("2/2");
+    put(players[1], "Test Voidstone"); // graveyard moves become exiles
+    const int deck1 = size(players[1], ZoneNames::DECK);
+    const int grave1 = size(players[1], ZoneNames::GRAVE);
+    const int exile1 = size(players[1], ZoneNames::EXILE);
+    GameEventStorage ges;
+    ASSERT_EQ(fight(game, players[0], players[1], {szadek}, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(size(players[1], ZoneNames::DECK), deck1 - 2);
+    EXPECT_EQ(size(players[1], ZoneNames::GRAVE), grave1);
+    EXPECT_EQ(size(players[1], ZoneNames::EXILE), exile1 + 2);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::DECK), deck1);
+    EXPECT_EQ(size(players[1], ZoneNames::GRAVE), grave1);
+    EXPECT_EQ(size(players[1], ZoneNames::EXILE), exile1);
+}
+
+TEST_F(DamageRunChainTest, MillLinkInAChainFollowsALibraryRedirectAndUndoes)
+{
+    startGame();
+    Server_Card *szadek = put(players[0], "Test Szadek");
+    szadek->setPT("2/2");
+    put(players[1], "Test Sunstone"); // graveyard moves go to the library's bottom
+    const int deck1 = size(players[1], ZoneNames::DECK);
+    const int grave1 = size(players[1], ZoneNames::GRAVE);
+    const QList<int> top = topOfLibrary(players[1], 3);
+    GameEventStorage ges;
+    ASSERT_EQ(fight(game, players[0], players[1], {szadek}, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(size(players[1], ZoneNames::DECK), deck1);
+    EXPECT_EQ(size(players[1], ZoneNames::GRAVE), grave1);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(topOfLibrary(players[1], 3), top);
+}
+
 TEST_F(DamageRunChainTest, DrawBodyDrawsForTheSourceControllerAndUndoes)
 {
     startGame();
@@ -405,6 +466,11 @@ TEST_F(DamageRunChainTest, DrawBodyDrawsForTheSourceControllerAndUndoes)
     GameEventStorage undone;
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand0);
+    // The undo forgets the drawn cards: a manual Undo Draw has nothing left to take.
+    Command_UndoDraw cmd;
+    ResponseContainer rc(0);
+    GameEventStorage after;
+    EXPECT_EQ(players[0]->cmdUndoDraw(cmd, rc, after), Response::RespContextError);
 }
 
 TEST_F(DamageRunChainTest, PutCounterBodyPutsThatManyOnTheHolderAndUndoes)

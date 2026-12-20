@@ -1,5 +1,6 @@
 #include "replacement_body.h"
 
+#include "../../server_response_containers.h"
 #include "../defined_resolver.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -16,6 +17,7 @@
 
 #include <QSet>
 #include <algorithm>
+#include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -171,11 +173,16 @@ private:
     int amount;
 };
 
-/// t5b: a Mill link of a DamageDone replacement body.
+/// t5b: a Mill link of a DamageDone replacement body. Like Step::Mill, each card goes through the graveyard
+/// replacements: a redirect changes where it goes and is recorded as MillExile with that zone, so undo finds it.
 class MillBodyEffect : public PlannedEffect
 {
 public:
-    MillBodyEffect(QList<Server_Player *> _players, int _amount) : players(std::move(_players)), amount(_amount)
+    MillBodyEffect(QList<Server_Player *> _players,
+                   int _amount,
+                   const rules::CardScriptLibrary *_library,
+                   QList<Server_Player *> _allPlayers)
+        : players(std::move(_players)), amount(_amount), library(_library), allPlayers(std::move(_allPlayers))
     {
     }
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
@@ -187,19 +194,65 @@ public:
                 continue;
             }
             ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Mill;
             step.playerId = p->getPlayerId();
+            bool shuffleLibrary = false;
             for (int c = 0; c < amount && !deck->getCards().isEmpty(); ++c) {
-                const int milledId = deck->getCards().at(0)->getId();
+                Server_Card *milled = deck->getCards().at(0);
+                // Judged against the board as it is now, card by card.
+                const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                    *library, allPlayers, milled, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
+                // A blocker that turned up since planning, or a library-top redirect: to the graveyard.
+                const bool toLibrary = verdict.zone == QLatin1String(ZoneNames::DECK);
+                Server_CardZone *to = nullptr;
+                if (!verdict.blocker && verdict.redirector &&
+                    (!toLibrary || verdict.libraryPosition == -1 || verdict.shuffle)) {
+                    to = p->getZones().value(verdict.zone);
+                }
+                const bool isRedirected = to != nullptr;
+                shuffleLibrary = shuffleLibrary || (isRedirected && verdict.shuffle);
                 CardToMove top;
                 top.set_card_id(0); // the library is addressed by position, not card id
-                if (mutators::moveCard(p, ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
-                    break;
+                if (mutators::moveCard(p, ges, deck, {&top}, isRedirected ? to : grave,
+                                       isRedirected && toLibrary && !verdict.shuffle ? -1 : 0, 0) != Response::RespOk) {
+                    break; // record only the cards that actually moved
                 }
-                step.milledCardIds.append(milledId);
+                // One undo step per run of cards with the same destination, so undoing them in reverse order
+                // rebuilds the library as it was.
+                const ResolveUndoStep::Kind kind = isRedirected ? ResolveUndoStep::MillExile : ResolveUndoStep::Mill;
+                const QString zoneName = isRedirected ? verdict.zone : QString();
+                if ((step.kind != kind || step.data.value(QStringLiteral("zone")).toString() != zoneName) &&
+                    !step.milledCardIds.isEmpty()) {
+                    undoSteps.append(step);
+                    step.milledCardIds.clear();
+                    step.data.clear();
+                }
+                step.kind = kind;
+                if (isRedirected) {
+                    step.data.insert(QStringLiteral("zone"), zoneName);
+                }
+                step.milledCardIds.append(milled->getId());
             }
             if (!step.milledCardIds.isEmpty()) {
                 undoSteps.append(step);
+            }
+            if (shuffleLibrary) {
+                // The shuffle handler's undo keeps the order from before it, so the mill undo can put the cards
+                // back on top afterwards.
+                Server_CardZone *millDeck = p->getZones().value(ZoneNames::DECK);
+                QVariantList order;
+                for (const Server_Card *card : millDeck ? millDeck->getCards() : QList<Server_Card *>()) {
+                    order.append(card->getId());
+                }
+                Command_Shuffle shuffleCmd;
+                shuffleCmd.set_zone_name(ZoneNames::DECK);
+                ResponseContainer shuffleRc(0);
+                p->cmdShuffle(shuffleCmd, shuffleRc, ges);
+                ResolveUndoStep shuffleStep;
+                shuffleStep.kind = ResolveUndoStep::Handler;
+                shuffleStep.handler = QStringLiteral("Shuffle");
+                shuffleStep.playerId = p->getPlayerId();
+                shuffleStep.data.insert(QStringLiteral("order"), order);
+                undoSteps.append(shuffleStep);
             }
         }
     }
@@ -207,6 +260,8 @@ public:
 private:
     QList<Server_Player *> players;
     int amount;
+    const rules::CardScriptLibrary *library;
+    QList<Server_Player *> allPlayers;
 };
 
 /// t5b: a Draw link of a DamageDone replacement body.
@@ -502,7 +557,8 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         out.append(
             std::make_shared<BodyEffect>(request.outer.game, std::make_shared<GainLifeBodyEffect>(named, amount)));
     } else if (link.api == QLatin1String("Mill")) {
-        out.append(std::make_shared<BodyEffect>(request.outer.game, std::make_shared<MillBodyEffect>(named, amount)));
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game, std::make_shared<MillBodyEffect>(named, amount, ctx.library, request.outer.players)));
     } else {
         out.append(std::make_shared<BodyEffect>(request.outer.game, std::make_shared<DrawBodyEffect>(named, amount)));
     }
