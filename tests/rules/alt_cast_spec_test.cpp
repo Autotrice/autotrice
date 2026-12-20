@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 #include <iostream>
 #include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
 
@@ -187,6 +188,55 @@ TEST(AltCastSpec, HarmonizeIsAnAltCastKeyword)
     EXPECT_TRUE(nonMana.reasons.contains("harmonize:cost:Sac"));
     EXPECT_TRUE(parse("Harmonize:1 G:ReduceCost$ X").reasons.contains("field:extra"));
     EXPECT_TRUE(parse("Harmonize:X G G").isSupported()) << "X is a mana cost";
+}
+
+TEST(AltCastSpec, SneakIsAnAltCastKeyword)
+{
+    const AltCastSpec s = parse("Sneak:2 G");
+    EXPECT_EQ(s.kind, AltCastSpec::Sneak);
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_EQ(s.cost.mana.manaValue(), 3);
+    EXPECT_FALSE(parse("Sneak").isSupported()) << "no cost";
+    EXPECT_TRUE(parse("Sneak").reasons.contains("field:cost"));
+    const AltCastSpec nonMana = parse("Sneak:Sac<1/Creature>");
+    EXPECT_EQ(nonMana.kind, AltCastSpec::Sneak);
+    EXPECT_FALSE(nonMana.isSupported()) << "a non-mana cost stays manual";
+    EXPECT_TRUE(nonMana.reasons.contains("sneak:cost:Sac"));
+    EXPECT_TRUE(parse("Sneak:1 U:ReduceCost$ X").reasons.contains("field:extra"));
+    EXPECT_TRUE(parse("Sneak:WB").isSupported()) << "hybrid is mana";
+}
+
+TEST(AltCastSpec, SneakForSpellAddsTheAttackerReturn)
+{
+    const CardFace face =
+        CardScript::parse(QStringLiteral("Name:Test\nManaCost:3 U\nTypes:Creature Ninja\nPT:2/2\nK:Sneak:1 U\n"))
+            .faces[0];
+    const QList<AlternativeCostStatic> alts = AlternativeCostStatic::forSpell(face);
+    ASSERT_EQ(alts.size(), 1);
+    EXPECT_TRUE(alts[0].sneak);
+    EXPECT_TRUE(alts[0].isSupported()) << alts[0].reasons.join(", ").toStdString();
+    EXPECT_EQ(alts[0].effectZone, QStringLiteral("All")) << "an alternative cost applies from any zone";
+    ASSERT_EQ(alts[0].picks.size(), 1);
+    EXPECT_EQ(alts[0].picks[0].kind, AltCostPick::ReturnToHand);
+    EXPECT_TRUE(alts[0].cost.parts.isEmpty()) << "the pick leaves the cost the pool pays";
+    EXPECT_EQ(alts[0].cost.mana.manaValue(), 2);
+}
+
+TEST(AltCastSpec, SneakKeywordIsRecognised)
+{
+    const CardFace face =
+        CardScript::parse(QStringLiteral("Name:Test\nManaCost:3 U\nTypes:Creature Ninja\nPT:2/2\nK:Sneak:1 U\n"))
+            .faces[0];
+    const FaceSupport s = checkSupport(face);
+    ASSERT_EQ(s.keywordLines.size(), 1);
+    EXPECT_TRUE(s.keywordLines[0].recognised);
+    EXPECT_TRUE(s.keywordLines[0].reasons.isEmpty()) << s.keywordLines[0].reasons.join(", ").toStdString();
+    const FaceSupport bad =
+        checkSupport(CardScript::parse(QStringLiteral("Name:Test\nManaCost:3 U\nTypes:Creature Ninja\nPT:2/2\n"
+                                                      "K:Sneak:Sac<1/Creature>\n"))
+                         .faces[0]);
+    ASSERT_EQ(bad.keywordLines.size(), 1);
+    EXPECT_FALSE(bad.keywordLines[0].reasons.isEmpty()) << "a non-mana Sneak cost stays manual";
 }
 
 TEST(AltCastSpec, MultikickerAndBuyback)
