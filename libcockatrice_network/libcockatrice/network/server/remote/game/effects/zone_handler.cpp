@@ -51,6 +51,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/craft_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -1389,7 +1390,7 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("ChangeZone")};
+        return {QStringLiteral("ChangeZone"), QStringLiteral("Craft")};
     }
 
     /// A graveyard card can be the target. Battlefield-origin links answer the valid-target query themselves
@@ -1660,8 +1661,150 @@ public:
         return {};
     }
 
+    /// KW-CRAFT (CR 702.167): the synthetic `AB$ Craft` of a `K:Craft` keyword. The mana cost is paid when the
+    /// ability is activated; resolving it asks for each material (permanents the caster controls and/or cards in
+    /// their graveyard matching the selector, at least the script's minimum), exiles them with the source recorded
+    /// as their exiled-with source, then turns the source to its back face in place through SetState, so the back
+    /// face's `ExiledWith` reads work. The permanent never leaves the battlefield, so its enters-the-battlefield
+    /// replacements do not run; those are left to the player.
+    static QString planCraft(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        Server_Card *source = ctx.sourcePermanent;
+        Server_CardZone *sourceZone = source ? source->getZone() : nullptr;
+        if (!source || !sourceZone || sourceZone->getName() != QLatin1String(ZoneNames::TABLE) ||
+            sourceZone->getPlayer() != ctx.caster) {
+            return QStringLiteral("only a permanent on your battlefield can be crafted by the server");
+        }
+        if (!ctx.library || source->getFaceDown()) {
+            return QStringLiteral("a face-down permanent is crafted by hand");
+        }
+        const rules::CraftSpec spec = rules::CraftSpec::parse(link.param(QStringLiteral("Craft")));
+        if (!spec.present || !spec.isSupported()) {
+            return QStringLiteral("this Craft shape is not read by the server; craft by hand");
+        }
+        const auto lookup = ctx.library->find(source->getName());
+        const rules::FaceLayout layout = lookup ? rules::FaceLayout::of(*lookup.script) : rules::FaceLayout();
+        if (!layout.doubleFaced) {
+            return QStringLiteral("%1 has no back face to craft into").arg(nameOf(source));
+        }
+        Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
+        Server_CardZone *grave = ctx.caster->getZones().value(ZoneNames::GRAVE);
+        if (!table || !grave) {
+            return QStringLiteral("your zones are unavailable");
+        }
+        QSet<int> taken;
+        QList<Server_Card *> chosen;
+        for (const rules::CraftSpec::Material &material : spec.materials) {
+            QList<Server_Card *> candidates;
+            auto consider = [&](Server_Card *card, const rules::CardFacts &facts) {
+                const rules::Match match = material.selector.matches(facts);
+                if (match == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is a %2; craft by hand")
+                        .arg(nameOf(card), material.selectorText);
+                }
+                if (match == rules::Match::Yes) {
+                    candidates.append(card);
+                }
+                return QString();
+            };
+            for (Server_Card *card : table->getCards()) {
+                if (taken.contains(card->getId()) || card->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(card))) {
+                    continue;
+                }
+                const QString reason = consider(card, serverrules::factsOf(*ctx.library, card, true, card == source));
+                if (!reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            for (Server_Card *card : grave->getCards()) {
+                if (taken.contains(card->getId())) {
+                    continue;
+                }
+                rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, false, false);
+                facts.offBattlefield = true; // a graveyard card is not a permanent
+                facts.ownerKnown = true;
+                facts.ownerId = ctx.caster->getPlayerId();
+                facts.youOwn = true;
+                const QString reason = consider(card, facts);
+                if (!reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            const int least = material.amountIsX ? material.xMin : material.amount;
+            const int most = material.amountIsX ? int(candidates.size()) : material.amount;
+            if (int(candidates.size()) < least) {
+                return QStringLiteral("not enough materials for Craft; craft by hand");
+            }
+            if (candidates.size() > 100) {
+                return QStringLiteral("too many materials to list; craft by hand");
+            }
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickCards;
+            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.min = least;
+            prompt.max = most;
+            prompt.text = QStringLiteral("Craft: exile %1").arg(material.selectorText);
+            for (Server_Card *card : candidates) {
+                PromptOption option;
+                option.key = QStringLiteral("c%1").arg(card->getId());
+                option.label = nameOf(card);
+                option.playerId = card->getZone()->getPlayer()->getPlayerId();
+                option.zoneName = card->getZone()->getName();
+                option.cardId = card->getId();
+                prompt.options.append(option);
+            }
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the resolver reports the question, or why the stored answer no longer fits
+            }
+            if (keys.size() < least || keys.size() > most) {
+                return QStringLiteral("the Craft material answer no longer fits; craft by hand");
+            }
+            for (const QString &key : keys) {
+                for (Server_Card *card : candidates) {
+                    if (card->getId() == key.mid(1).toInt() && !chosen.contains(card)) {
+                        chosen.append(card);
+                        taken.insert(card->getId());
+                    }
+                }
+            }
+        }
+        // Exile the materials (their undo steps are LeaveBattlefield / this family's), then record them as exiled
+        // with the source.
+        const auto before = std::make_shared<QList<Server_Card *>>();
+        out.effects.append(std::make_shared<ExileSnapshotEffect>(ctx.game, before));
+        for (Server_Card *card : chosen) {
+            Server_CardZone *from = card->getZone();
+            if (!from || !from->getPlayer()) {
+                continue;
+            }
+            auto *holder = qobject_cast<Server_Player *>(from->getPlayer());
+            Server_Player *owner = holder;
+            if (from->getName() == QLatin1String(ZoneNames::TABLE)) {
+                if (const QString reason = findOwner(ctx.game, card, holder, owner); !reason.isEmpty()) {
+                    return reason;
+                }
+                out.effects.append(
+                    std::make_shared<LeaveBattlefieldEffect>(card, holder, owner, QString(ZoneNames::EXILE), 0));
+            } else {
+                out.effects.append(
+                    std::make_shared<LeaveGraveyardEffect>(ctx.game, card, owner, QString(ZoneNames::EXILE), 0));
+            }
+        }
+        out.effects.append(std::make_shared<ExiledWithRecordEffect>(ctx.game, source, ctx.caster, before));
+        const EffectHandler *setState = EffectHandlerRegistry::instance().find(QStringLiteral("SetState"));
+        if (!setState) {
+            return QStringLiteral("turning the card over is not available; craft by hand");
+        }
+        return setState->plan(
+            rules::ScriptAbility::parse(QStringLiteral("DB$ SetState | Mode$ Transform | Defined$ Self")), ctx, out);
+    }
+
     static QString planMove(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
+        if (link.api == QLatin1String("Craft")) {
+            return planCraft(link, ctx, out);
+        }
         rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
         // CHANGEZONE-V8: `LibraryPosition$ X` (an amount: the paid X, a board count) is worked out once, here, so
         // every path below reads it as a plain number. A position that can't be worked out stays manual.

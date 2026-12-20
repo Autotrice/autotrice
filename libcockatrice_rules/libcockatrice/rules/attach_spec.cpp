@@ -1,5 +1,7 @@
 #include "attach_spec.h"
 
+#include "craft_spec.h"
+
 namespace rules
 {
 
@@ -296,6 +298,14 @@ bool AttachSpec::activatedAbility(const CardFace &face, int index, ScriptAbility
             return true;
         }
     }
+    // KW-CRAFT: the Craft keywords follow the Saddle ones.
+    for (const QString &keyword : face.keywords) {
+        const CraftSpec craft = CraftSpec::parse(keyword);
+        if (craft.present && n-- == 0) {
+            out = craft.asAbility();
+            return true;
+        }
+    }
     return false;
 }
 
@@ -317,6 +327,9 @@ int AttachSpec::activatedAbilityCount(const CardFace &face)
     for (const QString &keyword : face.keywords) {
         int power = 0;
         count += parseSaddle(keyword, power) ? 1 : 0;
+    }
+    for (const QString &keyword : face.keywords) {
+        count += CraftSpec::parse(keyword).present ? 1 : 0;
     }
     return count;
 }
