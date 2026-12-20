@@ -158,7 +158,17 @@ bool takesCountAmount(const QString &api, const QString &key)
            (api == QLatin1String("SetLife") && key == QLatin1String("LifeAmount")) ||
            (api == QLatin1String("DealDamage") && key == QLatin1String("NumDmg")) ||
            (api == QLatin1String("Sacrifice") && key == QLatin1String("Amount")) ||
-           (api == QLatin1String("Token") && key == QLatin1String("TokenAmount"));
+           (api == QLatin1String("Token") && key == QLatin1String("TokenAmount")) ||
+           // T5A-REPEATEACH-AMOUNTS: the same per-iteration count, read as a plain whole number by these links too
+           (api == QLatin1String("Draw") && key == QLatin1String("NumCards")) ||
+           (api == QLatin1String("Mill") && key == QLatin1String("NumCards")) ||
+           (api == QLatin1String("Discard") && key == QLatin1String("NumCards")) ||
+           (api == QLatin1String("DamageAll") && key == QLatin1String("NumDmg")) ||
+           (api == QLatin1String("PutCounter") && key == QLatin1String("CounterNum")) ||
+           (api == QLatin1String("Dig") && key == QLatin1String("DigNum")) ||
+           (api == QLatin1String("Mana") && key == QLatin1String("Amount")) ||
+           (api == QLatin1String("PeekAndReveal") && key == QLatin1String("PeekAmount")) ||
+           (api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum"));
 }
 
 /// REPEAT-REMEMBERED-AMOUNT: an amount that the resolver works out from the remembered set while it plans the link
@@ -620,7 +630,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 if (!parseAmount(svars.value(value.trimmed()), amount) &&
                     !(takesCountAmount(sub.api, key) && parseCountAmount(svars.value(value.trimmed()), amount))) {
                     r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
-                } else if (linkIndex != 0) {
+                } else if (linkIndex != 0 && !amount.count) {
+                    // A count is checked against every link of the iteration below (.after-iteration), so it may sit
+                    // on any link; a player stat (life, hand size) is read before the iteration and must lead.
                     r << QStringLiteral("repeat:%1.%2.after-effect").arg(sub.api, key);
                 } else {
                     amount.link = linkIndex;
