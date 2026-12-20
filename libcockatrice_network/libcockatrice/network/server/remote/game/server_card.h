@@ -554,6 +554,9 @@ struct OfferedMember
     TriggerEventRecord event;
     QPointer<Server_ArrowTarget> source; ///< a Server_Card; null for a watcher that left (its face is found by name)
     int xPaid = -1;
+    /// The id the offer token had when it made this member, once another token took it in (a merge); -1 for a member
+    /// that has always been on the token that holds it. Lets an undo of what made the offer find the member again.
+    int originId = -1;
 };
 
 class Server_Card : public Server_ArrowTarget
@@ -618,6 +621,8 @@ private:
     /// the order they resolve. Empty for every other token. Z: the token (gone with it, so declining declines the
     /// group); R: no (the count is offer_count in the card info); U: yes (the resolve record names the member it took).
     QList<OfferedMember> offeredQueue;
+    /// The origin of the current member (see OfferedMember::originId); -1 while it is this token's own.
+    int offeredOriginId = -1;
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
@@ -1642,7 +1647,7 @@ public:
     /// The member the token stands for now (offeredEvent and its source).
     OfferedMember currentOfferedMember() const
     {
-        return {offeredEvent, offeredTriggerSource, rules.xPaid};
+        return {offeredEvent, offeredTriggerSource, rules.xPaid, offeredOriginId};
     }
     /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
     bool advanceOfferedMember()
@@ -1654,6 +1659,7 @@ public:
         offeredEvent = next.event;
         offeredTriggerSource = next.source;
         rules.xPaid = next.xPaid;
+        offeredOriginId = next.originId;
         return true;
     }
     /// Undo of advanceOfferedMember: the current member goes back to the front of the queue and @p member is current.
@@ -1663,6 +1669,53 @@ public:
         offeredEvent = member.event;
         offeredTriggerSource = member.source;
         rules.xPaid = member.xPaid;
+        offeredOriginId = member.originId;
+    }
+    /// Merge: takes every member of @p other (its current one first, then its queue) after this token's own; each one
+    /// remembers the id of the token it came from. @p other is left as it was (the caller removes it).
+    void absorbOfferedMembers(const Server_Card &other)
+    {
+        OfferedMember current = other.currentOfferedMember();
+        if (current.originId < 0) {
+            current.originId = other.id;
+        }
+        offeredQueue.append(current);
+        for (OfferedMember member : other.offeredQueue) {
+            if (member.originId < 0) {
+                member.originId = other.id;
+            }
+            offeredQueue.append(member);
+        }
+    }
+    /// True when some member came from another token (a merge).
+    bool hasMergedOfferMembers() const
+    {
+        if (offeredOriginId >= 0) {
+            return true;
+        }
+        for (const OfferedMember &member : offeredQueue) {
+            if (member.originId >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /// Undo of a merge or of what made the offers: removes every member that came from the token @p originId (a
+    /// member with no origin came from this token's own id). Appends them to @p removed. Returns false when that
+    /// leaves the token with no member (the caller removes it); otherwise another member is current.
+    bool dropOfferedMembersOf(int originId, QList<OfferedMember> &removed)
+    {
+        const auto originOf = [this](int origin) { return origin < 0 ? id : origin; };
+        QList<OfferedMember> kept;
+        for (const OfferedMember &member : offeredQueue) {
+            (originOf(member.originId) == originId ? removed : kept).append(member);
+        }
+        offeredQueue = kept;
+        if (originOf(offeredOriginId) == originId) {
+            removed.prepend(currentOfferedMember());
+            return advanceOfferedMember();
+        }
+        return true;
     }
     // Per-field views of offeredEvent, kept so existing readers need no change.
     int getOfferedEventPlayer() const

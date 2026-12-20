@@ -2078,6 +2078,9 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         }
         game->closePrompt(Event_PromptClosed::SUPERSEDED, QStringLiteral("replaced by a new resolve"), ges);
     }
+    if (cmd.merge()) {
+        return mergeOfferGroup(card, *library, ges);
+    }
     const QString faceName = nameFromStdString(cmd.face_name());
     const quint32 count = cmd.has_count() ? cmd.count() : 1;
     if (count == 1) {
@@ -2176,6 +2179,38 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         ges.enqueueGameEvent(event, playerId);
     }
     return resolved > 0 ? Response::RespOk : first;
+}
+
+Response::ResponseCode
+Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary &library, GameEventStorage &ges)
+{
+    // #1748: a player asks for the repeated offers on their stack to become one group; nothing merges on its own.
+    const auto refuse = [&](const QString &reason) {
+        Event_GameLogNotice event;
+        event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason(reason.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    };
+    if (!card->isOfferedTrigger() || card->isOfferedAbility()) {
+        return refuse(QStringLiteral("only a trigger offer merges with other offers"));
+    }
+    const QString name = card->getName();
+    const int tokenId = card->getId();
+    const int merged = effectsupport::mergeOffers(this, card, library,
+                                                  game->getRoom()->getServer()->getTriggerOfferMemberLimit(), ges);
+    if (merged == 0) {
+        return refuse(QStringLiteral("there is no other offer of this trigger to merge"));
+    }
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::OFFERS_MERGED);
+    event.set_card_id(tokenId);
+    event.set_card_name(name.toStdString());
+    event.set_value(merged);
+    event.set_remaining(card->getOfferCount());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
 }
 
 void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)

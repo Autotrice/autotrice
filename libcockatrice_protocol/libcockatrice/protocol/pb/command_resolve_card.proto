@@ -16,4 +16,10 @@ message Command_ResolveCard {
     // a prompt, or a new offer on any stack (OFFER_GROUP_STOPPED); the rest stays grouped. One Command_UndoResolve
     // takes them all back. Any value other than 1 on a card that is not a trigger offer is refused.
     optional uint32 count = 3;
+    // A trigger offer: instead of resolving, take every other offer of the same trigger of the same script on the
+    // sender's stack into this token's group (its members follow this token's own, in stack order), so Resolve all
+    // resolves them in one command. Offers with a per-watcher limit only merge with the same watcher; Ward, state,
+    // static-run and ability offers never merge; nothing merges past the server's member limit. Nothing merges unless
+    // the player asks. Sends OFFERS_MERGED, or RESOLVE_REFUSED when there is nothing to merge. count is ignored.
+    optional bool merge = 4;
 }
