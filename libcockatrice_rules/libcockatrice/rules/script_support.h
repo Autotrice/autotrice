@@ -209,6 +209,9 @@ struct ActivationRestriction
     bool oncePerGame = false;
     QSet<int> phases; ///< server phase numbers (1 = upkeep .. 10 = end step) it may be activated in; empty = any
     bool firstCombat = false;
+    /// `ActivationAfterBlockers$ True`: only during combat after blockers are declared, so only in a combat that has
+    /// attackers, from the declare blockers step to the end of combat (the server's phaseRefusal checks it).
+    bool afterBlockers = false;
     /// I6: who may activate it, from `Activator$`. Effects read "you" as the player who activated, so the form only
     /// decides permission; the cost and the effect are the activator's.
     enum class Activator

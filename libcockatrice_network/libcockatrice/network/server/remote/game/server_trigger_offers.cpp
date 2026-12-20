@@ -7,6 +7,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -1388,6 +1389,34 @@ void offerTriggers(Server_Game *game,
                         seen.isSource = watcher.card && watcher.card.data() == other.card.data();
                         seen.attacking = true;
                         context.declared.append(seen);
+                    }
+                    if (event.kind == rules::TriggerSpec::Event::Attacks) {
+                        // FirstAttack$: the turn history counts every declaration of this attacker, this one included.
+                        const auto *attackerCard = qobject_cast<const Server_Card *>(event.subject.data());
+                        const QPair<quintptr, int> attackerKey{quintptr(attackerCard),
+                                                               attackerCard ? attackerCard->getZoneChanges() : 0};
+                        context.firstAttack =
+                            attackerCard && game->getTurnHistory()->attacksDeclaredBySource.value(attackerKey, 0) == 1;
+                        // AttackDifferentPlayers$: another declared attacker of this declaration attacks another
+                        // player.
+                        context.attackDifferentPlayers = false;
+                        const CombatAttack *mine =
+                            game->getCombat().findAttack(event.controllerId, attackerCard ? attackerCard->getId() : -1);
+                        if (mine) {
+                            for (const CombatAttack &other : game->getCombat().getAttacks()) {
+                                if (&other == mine || other.enteredAttacking) {
+                                    continue;
+                                }
+                                if (other.defenderPlayerId != mine->defenderPlayerId) {
+                                    context.attackDifferentPlayers = true;
+                                    break;
+                                }
+                            }
+                        }
+                        // DefendingPlayerPoisoned$: the attacked player (or the attacked permanent's controller) is.
+                        const Server_Counter *poison =
+                            defender ? defender->getCounters().value(defender->getPoisonCounterId(), nullptr) : nullptr;
+                        context.defendingPlayerPoisoned = poison && poison->getCount() > 0;
                     }
                 }
                 if (rule->subjectHasBlocker) {
