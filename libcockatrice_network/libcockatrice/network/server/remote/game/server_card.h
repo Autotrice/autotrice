@@ -69,6 +69,9 @@ struct TriggerEventRecord
     QPointer<Server_ArrowTarget> card;
     /// The spell a SpellCast trigger is about (Defined$ TriggeredSpellAbility), while it is on a stack. A Server_Card.
     QPointer<Server_ArrowTarget> spell;
+    /// STACK-OBJECTS: the source spell ability of the event (Defined$ TriggeredSourceSA): the spell cast or copied, the
+    /// targeting spell or ability, or the activated ability, while it is on a stack. A Server_Card.
+    QPointer<Server_ArrowTarget> sourceSa;
     // PLAYER-SUBJECTS S2: one field per Triggered* player name, so each reads only what its trigger mode supplies.
     /// Who cast the spell (SpellCast) or tapped the permanent for mana (TapsForMana): Defined$ TriggeredActivator.
     int activator = -1;
@@ -130,6 +133,8 @@ struct TriggerEventRecord
 
     [[nodiscard]] Server_Card *cardPtr() const;
     [[nodiscard]] Server_Card *spellPtr() const;
+    /// STACK-OBJECTS: the source spell ability of the event, or null (it left, or the event has none).
+    [[nodiscard]] Server_Card *sourceSaPtr() const;
     [[nodiscard]] Server_Card *newCardPtr() const;
     [[nodiscard]] Server_Card *attackerPtr() const;
     [[nodiscard]] Server_Card *blockerPtr() const;
@@ -1667,6 +1672,15 @@ public:
     {
         offeredEvent.spell = card;
     }
+    /// STACK-OBJECTS: the source spell ability of the event (Defined$ TriggeredSourceSA).
+    Server_Card *getOfferedEventSourceSa() const
+    {
+        return offeredEvent.sourceSaPtr();
+    }
+    void setOfferedEventSourceSa(Server_Card *card)
+    {
+        offeredEvent.sourceSa = card;
+    }
     void setOfferedTrigger(int index, Server_Card *source)
     {
         offeredTrigger = index;
@@ -1802,6 +1816,11 @@ inline Server_Card *TriggerEventRecord::damagedCardPtr() const
 inline Server_Card *TriggerEventRecord::spellPtr() const
 {
     return static_cast<Server_Card *>(spell.data());
+}
+
+inline Server_Card *TriggerEventRecord::sourceSaPtr() const
+{
+    return static_cast<Server_Card *>(sourceSa.data());
 }
 
 inline QList<Server_Card *> TriggerEventRecord::batchPtrs() const

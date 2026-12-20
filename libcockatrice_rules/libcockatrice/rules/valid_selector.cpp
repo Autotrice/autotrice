@@ -1044,7 +1044,8 @@ ValidSelector ValidSelector::parse(const QString &text,
                                    bool allowY,
                                    bool allowCombatRefs,
                                    bool allowNamedVar,
-                                   bool allowSpellBase)
+                                   bool allowSpellBase,
+                                   bool allowStackAbilityBase)
 {
     static const QSet<QString> props = {"YouCtrl",
                                         "YourTeamCtrl",
@@ -1056,6 +1057,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "greatestPowerControlledByRemembered",
                                         "greatestPowerControlledByCardController",
                                         "Other",
+                                        "otherAbility",
                                         "Self",
                                         "tapped",
                                         "untapped",
@@ -1200,6 +1202,10 @@ ValidSelector ValidSelector::parse(const QString &text,
         Term term;
         const int dot = part.indexOf(QLatin1Char('.'));
         term.base = dot < 0 ? part : part.left(dot);
+        // STACK-OBJECTS: an ability token on a stack, for a ValidStack-style caller.
+        term.stackAbility = allowStackAbilityBase &&
+                            (term.base == QLatin1String("Ability") || term.base == QLatin1String("Activated") ||
+                             term.base == QLatin1String("Triggered"));
         if (dot >= 0) {
             term.props = part.mid(dot + 1).split(QLatin1Char('+'));
         } else {
@@ -1212,7 +1218,7 @@ ValidSelector ValidSelector::parse(const QString &text,
             }
         }
         if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isAnyBase(term.base) &&
-            !(allowSpellBase && isSpellBase(term.base)) && !isTypeWord(term.base)) {
+            !term.stackAbility && !(allowSpellBase && isSpellBase(term.base)) && !isTypeWord(term.base)) {
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
         for (const QString &prop : term.props) {
@@ -1396,6 +1402,12 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         result = (!card.isEmblem && card.onStackZone && !card.abilityOnStack) ? Match::Yes : Match::No;
     } else if (isAnyBase(term.base)) {
         result = card.isEmblem ? Match::No : Match::Yes;
+    } else if (term.stackAbility) {
+        // STACK-OBJECTS: an ability token on a stack; Activated and Triggered narrow which kind.
+        result = !card.abilityOnStack                      ? Match::No
+                 : term.base == QLatin1String("Activated") ? (card.activatedAbilityOnStack ? Match::Yes : Match::No)
+                 : term.base == QLatin1String("Triggered") ? (card.activatedAbilityOnStack ? Match::No : Match::Yes)
+                                                           : Match::Yes; // Ability
     } else if (const TriggerObject object = triggerObjectOf(term.base); object != TriggerObject::None) {
         // Q1b: `TriggeredAttacker.Creature`: the card is the trigger's attacker, then the other props apply.
         result = matchTriggerObject(card, object);
@@ -1501,6 +1513,9 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             const Match owned = PlayerSpec::parse(prop.mid(negated ? 9 : 8).trimmed()).matchesOwner(card);
             m = negated ? notType(owned) : owned;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
+            m = card.isSource ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("otherAbility")) {
+            // STACK-OBJECTS: another ability than the one resolving.
             m = card.isSource ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("inZoneStack")) {
             m = card.onStackZone ? Match::Yes : Match::No; // I-009

@@ -118,6 +118,8 @@ struct Parser
         static const QSet<QString> permanent = {"Self",           "Targeted",  "TriggeredCard", "TriggeredCardLKICopy",
                                                 "TriggeredCards", "Remembered"};
         static const QSet<QString> spell = {"TriggeredSpellAbility", "Targeted"};
+        // STACK-OBJECTS: another spell or ability on a stack, a remembering, or the ability that spawned this link.
+        static const QSet<QString> stack = {"TriggeredSourceSA", "Parent", "Remembered"};
         // Q5a: a Clone names the card it copies from more places than a CopyPermanent does (cards an earlier link
         // remembered, imprinted or chose), and never a batch (`TriggeredCards`).
         static const QSet<QString> clone = {"Self",       "Targeted",      "TriggeredCard", "TriggeredCardLKICopy",
@@ -126,9 +128,15 @@ struct Parser
         // selector's own unsupported parts are reported by the check).
         const bool validForm =
             spec.api == CopySpec::Api::CopyPermanent && DefinedSpec::parse(value).kind == DefinedSpec::ValidCards;
-        const bool ok = spec.api == CopySpec::Api::CopySpellAbility ? spell.contains(value)
-                        : spec.api == CopySpec::Api::Clone          ? clone.contains(value)
-                                                                    : (permanent.contains(value) || validForm);
+        // STACK-OBJECTS: `ValidStack <selector>` names stack objects; the selector is judged by the resolve.
+        const DefinedSpec stackForm = DefinedSpec::parse(value);
+        const bool validStackForm =
+            spec.api == CopySpec::Api::CopySpellAbility && stackForm.kind == DefinedSpec::StackObject &&
+            stackForm.stackRef == DefinedSpec::StackRef::ValidStack && stackForm.selectorErrors.isEmpty();
+        const bool ok = spec.api == CopySpec::Api::CopySpellAbility
+                            ? (spell.contains(value) || stack.contains(value) || validStackForm)
+                        : spec.api == CopySpec::Api::Clone ? clone.contains(value)
+                                                           : (permanent.contains(value) || validForm);
         if (!ok) {
             refuse(QStringLiteral("defined:%1.%2").arg(api, value));
         }
