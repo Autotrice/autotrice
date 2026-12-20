@@ -19,6 +19,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_restriction.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -435,6 +436,30 @@ QString castTimingRefusal(Server_Game *game,
     // ACTIVATION-PHASES: "Cast this spell only during ..." holds for instants too.
     if (const QString why = spellPhaseRefusal(game, *face, spell->getName()); !why.isEmpty()) {
         return why;
+    }
+    // CAST-SVAR: "Cast this spell only if ..." (CheckSVar$ / SVarCompare$ on the SP line) is measured when the spell
+    // is cast, like an activated ability's activation gate (server_abilities). A gate the board can't judge now
+    // (Unknown) lets the cast through: the players resolve it by hand.
+    for (const rules::ScriptAbility &line : face->abilities) {
+        if (line.kind != QLatin1String("SP")) {
+            continue;
+        }
+        const rules::StaticCondition gate = rules::StaticCondition::parseParams(line);
+        if (!gate.conditional || !gate.isSupported()) {
+            continue;
+        }
+        Server_Player *caster =
+            spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : nullptr;
+        if (!caster) {
+            break;
+        }
+        const QList<Server_Player *> players = serverrules::livePlayers(game);
+        const rules::BoardView board = serverrules::buildBoard(players, library, caster, spell,
+                                                               serverrules::anyTypeChangingStatic(players, library));
+        if (gate.evaluate(gate.measure(board, face->svars)) == rules::Match::No) {
+            return QStringLiteral("%1 can't be cast now (its condition is not met)").arg(spell->getName());
+        }
+        break;
     }
     const QStringList types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     if (types.contains(QLatin1String("Instant"))) {
