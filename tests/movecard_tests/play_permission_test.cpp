@@ -160,15 +160,16 @@ const char *kScripts[][2] = {
     {"exilerememberlook", "Name:Test Exile Remember Look\nManaCost:2\nTypes:Enchantment\n"
                           "S:Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | MayLookAt$ You | "
                           "MayPlay$ True\n"},
+    {"bothpass", "Name:Both Pass\nManaCost:2\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard,Exile | MayPlay$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Bear", "Yard Pass", "Free Pass", "Gate Pass", "Alt Pass", "Cost Pass", "Test Sorcery",
-          "Perm Pass", "Owner Pass", "Turn Pass", "Flash Pass", "Test Top Combo", "Test Exile Look",
-          "Test Exile Owner Look", "Test Exile Remember Look"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Yard Pass", "Free Pass", "Gate Pass", "Alt Pass", "Cost Pass",
+                             "Test Sorcery", "Perm Pass", "Owner Pass", "Turn Pass", "Flash Pass", "Test Top Combo",
+                             "Test Exile Look", "Test Exile Owner Look", "Test Exile Remember Look", "Both Pass"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -491,6 +492,24 @@ TEST_F(PlayPermissionTest, StaticMayPlayListsGraveyardLandsAndCountsTheirPlay)
     place(players[1 - id], "Forest", ZoneNames::DECK, ZoneNames::GRAVE);
     EXPECT_TRUE(permissions(id).isEmpty());
     place(p, "Yard Pass", ZoneNames::TABLE, ZoneNames::GRAVE); // no second source; nothing changes
+}
+
+// AffectedZone$ may name a list: one permission over the graveyard and another over exile.
+TEST_F(PlayPermissionTest, AStaticOverTwoZonesListsACardFromEach)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *inGrave = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    Server_Card *inExile = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::EXILE);
+    place(p, "Both Pass", ZoneNames::DECK, ZoneNames::TABLE);
+    bool sawGrave = false;
+    bool sawExile = false;
+    for (const serverrules::PlayPermission &perm : permissions(p->getPlayerId())) {
+        sawGrave = sawGrave || (perm.cardId == inGrave->getId() && perm.zone == QString(ZoneNames::GRAVE));
+        sawExile = sawExile || (perm.cardId == inExile->getId() && perm.zone == QString(ZoneNames::EXILE));
+    }
+    EXPECT_TRUE(sawGrave);
+    EXPECT_TRUE(sawExile);
 }
 
 TEST_F(PlayPermissionTest, PermissionEndsWhenItsSourceLeaves)
