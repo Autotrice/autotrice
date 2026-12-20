@@ -100,6 +100,9 @@ const char *kScripts[][2] = {
     {"slime", "Name:Test Slime\nManaCost:U\nTypes:Instant\nA:SP$ ChangeText | ValidTgts$ Card | "
               "TgtZone$ Stack,Battlefield | TgtPrompt$ Choose target spell or permanent | Duration$ Permanent | "
               "ChangeTypeWord$ ChooseCreatureType ChooseCreatureType\n"},
+    {"spray", "Name:Test Spray\nManaCost:2 U\nTypes:Instant\nA:SP$ GenericChoice | ValidTgts$ Creature | "
+              "Choices$ ChangeColor\nSVar:ChangeColor:DB$ ChangeText | Defined$ ParentTarget | ChangeColorWord$ "
+              "Choose Choose | Duration$ Permanent | SpellDescription$ Change color\n"},
 };
 
 std::string makeDeck()
@@ -110,6 +113,7 @@ std::string makeDeck()
         deck.addCard("Test Sleight", "main");
         deck.addCard("Test Hack", "main");
         deck.addCard("Test Slime", "main");
+        deck.addCard("Test Spray", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -331,6 +335,29 @@ TEST_F(ChangetextTest, BasicLandTypeSwapAddsToAnExistingNote)
     GameEventStorage undone;
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(bear->getAnnotation(), QStringLiteral("mine"));
+}
+
+TEST_F(ChangetextTest, ParentTargetBehindAGenericChoiceAsksBothWordsAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Spray", ZoneNames::STACK);
+    ASSERT_EQ(arrowTo(players[0], spell, bear), Response::RespOk);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // The mode prompt first, then the two word prompts of the ChangeText sub-link.
+    GameEventStorage mode;
+    ASSERT_TRUE(answer(players[0], ges, "Change color", mode));
+    GameEventStorage first;
+    ASSERT_TRUE(answer(players[0], mode, "black", first));
+    GameEventStorage second;
+    ASSERT_TRUE(answer(players[0], first, "blue", second));
+    EXPECT_EQ(bear->getAnnotation(), QStringLiteral("Text change: black -> blue"));
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_TRUE(bear->getAnnotation().isEmpty());
 }
 
 TEST_F(ChangetextTest, TargetsASpellOnTheStack)

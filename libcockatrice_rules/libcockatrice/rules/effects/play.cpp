@@ -105,12 +105,19 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
 
 QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"WithoutManaCost", "Controller",         "CopyCard",         "Defined",
-                                          "Valid",           "ValidZone",          "ValidSA",          "Amount",
-                                          "SuspendCast",     "ForgetPlayed",       "ReplaceGraveyard", "ValidTgts",
-                                          "TgtZone",         "RememberPlayed",     "Destination",      "PlayCost",
-                                          "ShowCards",       "CopyFromChosenName", "Mandatory",        "ImprintPlayed",
-                                          "ForgetRemembered"};
+    // T5A-VALIDTGTS-CARRIED: a targeted Play draws one arrow for the card it casts, so its count is the link's
+    // own ("target card in a graveyard" is TargetMin$ 1 / TargetMax$ 1 by default).
+    QSet<QString> allowed = {"WithoutManaCost", "Controller",         "CopyCard",         "Defined",
+                             "Valid",           "ValidZone",          "ValidSA",          "Amount",
+                             "SuspendCast",     "ForgetPlayed",       "ReplaceGraveyard", "ValidTgts",
+                             "TgtZone",         "RememberPlayed",     "Destination",      "PlayCost",
+                             "ShowCards",       "CopyFromChosenName", "Mandatory",        "ImprintPlayed",
+                             "ForgetRemembered"};
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        allowed.insert(QStringLiteral("TargetMin"));
+        allowed.insert(QStringLiteral("TargetMax"));
+        allowed.insert(QStringLiteral("TgtPrompt"));
+    }
     // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
     // NOTED-PLAY: `Defined$ RememberedLKI | CopyCard$ True` copies the cards this chain remembered, or the card noted
     // on the source permanent, wherever the original is now (so ZoneRegardless$ says nothing more).
