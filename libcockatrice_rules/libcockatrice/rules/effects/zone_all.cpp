@@ -87,13 +87,13 @@ void checkChangeTypeAlternative(const QString &alt, bool playerTargeted, bool xR
 }
 
 /// ChangeZoneAll from the battlefield, one graveyard, exile, hand or library to the battlefield, a graveyard, exile,
-/// hand or library, chosen by ChangeType$ at resolve. A library is entered shuffled (Shuffle$ True), on the bottom in a
-/// random order (LibraryPosition$ -1 with RandomOrder$ True), or ordered at top (0) / bottom (-1). `UseAllOriginZones$
-/// True` with 2-3 origins among Hand/Graveyard/Battlefield shuffles all into the library. Library origins may also
-/// shuffle afterward (Shuffle$ True). Other library positions, Defined$ (beyond You/Opponent/Player) and ChangeNum$
-/// keep the link manual.
-/// STAPLES-1 / W24-8: `ValidTgts$ Player` / `Opponent` acts on the targeted player's graveyard/hand/library, or on
-/// permanents controlled (or owned, with `TargetedPlayerOwn`) by that player on the battlefield.
+/// hand, library or the command zone, chosen by ChangeType$ at resolve. A library is entered shuffled (Shuffle$ True),
+/// on the bottom in a random order (LibraryPosition$ -1 with RandomOrder$ True), or ordered at top (0) / bottom (-1).
+/// `UseAllOriginZones$ True` with 2-3 origins among Hand/Graveyard/Battlefield shuffles all into the library. Library
+/// origins may also shuffle afterward (Shuffle$ True). Other library positions, Defined$ (beyond You/Opponent/Player)
+/// and ChangeNum$ keep the link manual. STAPLES-1 / W24-8: `ValidTgts$ Player` / `Opponent` acts on the targeted
+/// player's graveyard/hand/library, or on permanents controlled (or owned, with `TargetedPlayerOwn`) by that player on
+/// the battlefield.
 QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ChangeType",
@@ -271,7 +271,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                ((shuffleTrue && !ability.has(QStringLiteral("RandomOrder"))) || bottomRandom ||
                                 (!hasShuffle && orderedLibPos && shuffleChainSafe(ability, svars)));
         const bool ok = to == ZoneMoveSpec::Zone::Graveyard || to == ZoneMoveSpec::Zone::Exile ||
-                        to == ZoneMoveSpec::Zone::Hand || toBattlefield || libDestOk;
+                        to == ZoneMoveSpec::Zone::Hand || toBattlefield || libDestOk ||
+                        to == ZoneMoveSpec::Zone::Command;
         const bool same = to == spec.origins.first() && to != ZoneMoveSpec::Zone::Library;
         if (!ok || same) {
             reasons.append(QStringLiteral("zone:ChangeZoneAll.Destination.") +
