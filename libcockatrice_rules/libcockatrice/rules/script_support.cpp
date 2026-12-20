@@ -830,8 +830,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
     scope.hasTriggeredAttacker = event == TriggerSpec::Event::Attacks || event == TriggerSpec::Event::AttackerBlocked ||
                                  event == TriggerSpec::Event::AttackerBlockedByCreature ||
                                  event == TriggerSpec::Event::AttackerUnblocked || event == TriggerSpec::Event::Blocks;
-    // TRIGGERED-BLOCKER: only the once-per-blocker mode names one blocker (AttackerBlocked is offered once for all).
-    scope.hasTriggeredBlocker = event == TriggerSpec::Event::AttackerBlockedByCreature;
+    // TRIGGERED-BLOCKER: AttackerBlockedByCreature names the one blocker; a Blocks event's subject is the blocker.
+    scope.hasTriggeredBlocker =
+        event == TriggerSpec::Event::AttackerBlockedByCreature || event == TriggerSpec::Event::Blocks;
     return scope;
 }
 
@@ -1757,11 +1758,18 @@ void checkParams(const ScriptAbility &ability,
         }
         // DR2d: the permanent whose entering (or tapping for mana) set the trigger off. The four effects read it from
         // the offer's record through definedresolver, so only a trigger whose event fills that record names it.
-        if (key == QLatin1String("Defined") && allowed.contains(key) &&
-            DefinedSpec::parse(value).kind == DefinedSpec::Triggered &&
+        const DefinedSpec triggerSubject = DefinedSpec::parse(value);
+        const bool triggerObjectForm = triggerSubject.kind == DefinedSpec::Triggered ||
+                                       triggerSubject.kind == DefinedSpec::TriggeredAttacker ||
+                                       triggerSubject.kind == DefinedSpec::TriggeredBlocker;
+        if (key == QLatin1String("Defined") && allowed.contains(key) && triggerObjectForm &&
             (ability.api == QLatin1String("Animate") || ability.api == QLatin1String("GainControl") ||
              ability.api == QLatin1String("Connive") || ability.api == QLatin1String("Endure"))) {
-            if (!triggerScope.hasTriggeredCard) {
+            const bool filled = triggerSubject.kind == DefinedSpec::Triggered ? triggerScope.hasTriggeredCard
+                                : triggerSubject.kind == DefinedSpec::TriggeredAttacker
+                                    ? triggerScope.hasTriggeredAttacker
+                                    : triggerScope.hasTriggeredBlocker;
+            if (!filled) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             } else if (ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
@@ -1913,25 +1921,25 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("Defined") && allowed.contains(key) && isCounterApi(ability.api)) {
             // Counters go on cards, so only the effect's own permanent can be named without a target.
             const QString who = value.trimmed();
-            const bool triggeredCard =
-                (who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) &&
-                triggerScope.hasTriggeredCard && ability.api == QLatin1String("PutCounter");
+            const DefinedSpec defined = DefinedSpec::parse(who);
+            const DefinedSpec::Kind named = defined.kind;
+            // LKI-TRIGGERED: each triggered subject is read from the offer's record; the event must supply it.
+            const bool triggeredForm = (named == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
+                                       (named == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
+                                       (named == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
+                                       (named == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
+                                       (named == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource);
             // A1: PutCounter/RemoveCounter also read the untargeted card forms the Defined resolver answers exactly:
             // an earlier link's target (`Targeted`) and the permanents an earlier link remembered (`Remembered`);
             // checkChain wants the earlier link that supplies them.
-            const DefinedSpec::Kind named = DefinedSpec::parse(who).kind;
             const bool resolverForm =
                 (ability.api == QLatin1String("PutCounter") || ability.api == QLatin1String("RemoveCounter")) &&
                 (named == DefinedSpec::Targeted || named == DefinedSpec::Remembered);
-            // DR2b: the permanent a DamageDone / BecomesTarget trigger is about, from the offer's record.
-            const bool triggeredTargetForm = ability.api == QLatin1String("PutCounter") &&
-                                             named == DefinedSpec::TriggeredTarget &&
-                                             triggerScope.hasTriggeredTargetCard;
             // CHOICES-PICK: ChosenCard is the set a Choices$ pick chose, not a separate subject.
             const bool pickedForm = ability.api == QLatin1String("PutCounter") && who == QLatin1String("ChosenCard") &&
                                     ability.has(QStringLiteral("Choices"));
-            if (who != QLatin1String("Self") && !triggeredCard && !triggeredSourceForm && !resolverForm &&
-                !triggeredTargetForm && !pickedForm) {
+            if (who != QLatin1String("Self") && !triggeredForm && !triggeredSourceForm && !resolverForm &&
+                !pickedForm) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
@@ -1954,8 +1962,11 @@ void checkParams(const ScriptAbility &ability,
                 defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
                 defined.kind == DefinedSpec::ChosenCard || defined.usesParentTarget() ||
                 (defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
+                (defined.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
                 (defined.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
-                (defined.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker);
+                (defined.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
+                (defined.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
+                (defined.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource);
             if (cardForm && ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("defined:DealDamage.with-ValidTgts"));
             } else if (!cardForm && !playerSupported(value.trimmed())) {
@@ -2316,9 +2327,19 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             // CT-TARGET-FORMS: the player forms the trigger's record or the chain's target supplies, read the same
             // way for every family (definedresolver::resolvePlayers). A form the card-defined APIs read as a card
             // (TriggeredTarget: the damaged permanent, not the damaged player) is left to their own judgment.
-            const bool cardForm = DefinedSpec::parse(what).isSupported() && takesDefinedCards(ability.api);
+            const DefinedSpec named = DefinedSpec::parse(what);
+            const bool cardForm = named.isSupported() && takesDefinedCards(ability.api);
             if (!cardForm) {
-                settled = definedPlayerSupported(what, triggerScope) ||
+                // LKI-TRIGGERED: the family checked the link without the trigger; the offer's record supplies the
+                // object the form names (the LKICopy spelling reads it like the plain one).
+                const bool supplied =
+                    (named.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
+                    (named.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
+                    (named.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
+                    (named.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
+                    (named.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
+                    (named.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource);
+                settled = supplied || definedPlayerSupported(what, triggerScope) ||
                           chainTargetPlayerSupported(ability, what, hasTarget) ||
                           parentTargetPlayerSupported(what, hasTarget, ownTarget, loneParentTarget);
             }
@@ -4003,12 +4024,14 @@ bool staticChainAsksNothing(const CardFace &face,
             // Defined$ names who or what is acted on; only the printed player words are decided without asking.
             if (param.first == QLatin1String("Defined")) {
                 const QString v = param.second.trimmed();
+                const DefinedSpec named = DefinedSpec::parse(v);
+                const bool triggerForm =
+                    named.kind == DefinedSpec::Triggered || named.kind == DefinedSpec::TriggeredNew ||
+                    named.kind == DefinedSpec::TriggeredAttacker || named.kind == DefinedSpec::TriggeredBlocker ||
+                    named.kind == DefinedSpec::TriggeredTarget || named.kind == DefinedSpec::TriggeredSource;
                 const bool kept = remembers && v == QLatin1String("Remembered");
-                if (!kept && v != QLatin1String("You") && v != QLatin1String("Self") &&
-                    v != QLatin1String("TriggeredCard") && v != QLatin1String("TriggeredCardLKICopy") &&
-                    v != QLatin1String("TriggeredSource") && v != QLatin1String("TriggeredSourceLKICopy") &&
-                    v != QLatin1String("TriggeredPlayer") && v != QLatin1String("TriggeredTarget") &&
-                    v != QLatin1String("Player")) {
+                if (!kept && !triggerForm && v != QLatin1String("You") && v != QLatin1String("Self") &&
+                    v != QLatin1String("TriggeredPlayer") && v != QLatin1String("Player")) {
                     return false;
                 }
                 continue;
@@ -4509,9 +4532,19 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                                !triggerScope.hasTriggeredNewCard &&
                                (triggerScope.hasTriggeredCardController || triggerScope.hasTriggeredActivator) &&
                                !linkGate.stateDependent;
-    if (linkGate.present && !linkGate.onBattlefield && linkGate.defined.usesTriggered() &&
-        !triggerScope.hasTriggeredCard && !leftCardGate && !lastKnownGate) {
-        reasons.append(QStringLiteral("param:%1.ConditionDefined").arg(ability.api));
+    if (linkGate.present && !linkGate.onBattlefield) {
+        const DefinedSpec &named = linkGate.defined;
+        const bool missingCard =
+            named.usesTriggered() && !triggerScope.hasTriggeredCard && !leftCardGate && !lastKnownGate;
+        // LKI-TRIGGERED: the other triggered objects come from the same offer record; the event must fill each one.
+        const bool missingOther = (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
+                                  (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker) ||
+                                  (named.usesTriggeredBlocker() && !triggerScope.hasTriggeredBlocker) ||
+                                  (named.usesTriggeredSource() && !triggerScope.hasTriggeredSource) ||
+                                  (named.usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard);
+        if (missingCard || missingOther) {
+            reasons.append(QStringLiteral("param:%1.ConditionDefined").arg(ability.api));
+        }
     }
     // DEFINED-MORE: the triggering card exists only where the trigger's event hands one over.
     QStringList triggeredReasons;
@@ -4522,10 +4555,15 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         const bool newCardForm = ability.api == QLatin1String("ChangeZone") && named.usesTriggered() &&
                                  triggerScope.hasTriggeredNewCard &&
                                  ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
-        if ((named.usesTriggered() && !triggerScope.hasTriggeredCard && !newCardForm) ||
+        // A spell-cast trigger's TriggeredCard is the spell on the stack, which a ChangeZone from the stack reads.
+        const bool spellForm = ability.api == QLatin1String("ChangeZone") && named.usesTriggered() &&
+                               triggerScope.hasTriggeredSpell &&
+                               ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Stack");
+        if ((named.usesTriggered() && !triggerScope.hasTriggeredCard && !newCardForm && !spellForm) ||
             (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
             (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker) ||
             (named.usesTriggeredBlocker() && !triggerScope.hasTriggeredBlocker) ||
+            (named.usesTriggeredSource() && !triggerScope.hasTriggeredSource) ||
             (named.usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard) ||
             (named.usesTriggeredCards() && !triggerScope.hasTriggeredCards)) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));

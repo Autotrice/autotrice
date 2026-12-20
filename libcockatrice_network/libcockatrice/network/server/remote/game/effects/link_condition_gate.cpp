@@ -74,9 +74,20 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             }
             return one(ctx.triggeredCard);
         case Kind::TriggeredNew:
+            return one(ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr()
+                                                                  : nullptr);
         case Kind::TriggeredAttacker:
+            return one(ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().attackerPtr()
+                                                                  : nullptr);
+        case Kind::TriggeredBlocker:
+            return one(ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().blockerPtr()
+                                                                  : nullptr);
+        case Kind::TriggeredSource:
+            return one(ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().damageSourcePtr()
+                                                                  : nullptr);
         case Kind::TriggeredTarget:
-            return manual; // not a ConditionDefined form the rules side accepts
+            return one(ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().damagedCardPtr()
+                                                                  : nullptr);
         case Kind::Remembered:
             if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) {
                 return manual;
