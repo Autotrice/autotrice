@@ -685,7 +685,6 @@ set(MOVECARD_STANDARD_TESTS
   token_pump_test
   token_row_test
   token_unread_test
-  turn_after_leave_test
   train_j5a_valid_targeted_test
   train_q6a_changezone_targets_none_changetype_test
   train_t5a_choices_pick_params_test
@@ -741,6 +740,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_mana_spent_test
   triggered_player_poison_test
   triggered_source_counter_test
+  turn_after_leave_test
   turn_autoadvance_test
   turn_face_down_test
   turn_face_up_effect_test
