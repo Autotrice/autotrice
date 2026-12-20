@@ -138,13 +138,17 @@ const char *kScripts[][2] = {
                  "R:Event$ Moved | ValidCard$ Permanent | Destination$ Battlefield | IsPresent$ Card.Self+untapped | "
                  "ReplaceWith$ ETBUntapped | ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
                  "SVar:ETBUntapped:DB$ Untap | ETB$ True | Defined$ ReplacedCard\n"},
+    {"opaque", "Name:Test Opaque\nManaCost:1 B G U\nTypes:Creature Turtle\nPT:2/4\n"
+               "R:Event$ Moved | ValidCard$ Permanent | Destination$ Battlefield | IsPresent$ Card.Self+flipped | "
+               "ReplaceWith$ ETBUntapped | ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
+               "SVar:ETBUntapped:DB$ Untap | ETB$ True | Defined$ ReplacedCard\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Tapland", "Test Tapland", "Test Vivid",
-                             "Test Shock", "Test Untapper", "Test Opp Untapper", "Test Creature Untapper", "Test Kismet", "Test Archelos"}) {
+                             "Test Shock", "Test Untapper", "Test Opp Untapper", "Test Creature Untapper", "Test Kismet", "Test Archelos", "Test Opaque"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -354,12 +358,12 @@ TEST_F(EntersUntappedTest, PayLifeLandStillAsksWithoutTheUntappedLine)
 TEST_F(EntersUntappedTest, AnUnreadableConditionStaysManual)
 {
     startGame();
-    // The untapped line depends on `IsPresent$ Card.Self+untapped`, which the parser cannot judge.
-    const auto lookup = server.library.find(QStringLiteral("Test Archelos"));
+    // The untapped line depends on `IsPresent$ Card.Self+flipped`: parseEntersTappedLine only reads +tapped / +untapped.
+    const auto lookup = server.library.find(QStringLiteral("Test Opaque"));
     ASSERT_TRUE(lookup);
     const rules::CardFace &face = lookup.script->faces.at(0);
     EXPECT_EQ(rules::ReplacementSpec::parse(face, face.replacements.first()).kind, rules::ReplacementSpec::Unsupported);
-    put(players[0], "Test Archelos");
+    put(players[0], "Test Opaque");
     // The server can't tell whether the land would be untapped, so it neither taps it nor asks.
     EXPECT_FALSE(put(players[0], "Test Tapland")->getTapped());
     put(players[0], "Test Untapper");
@@ -369,7 +373,7 @@ TEST_F(EntersUntappedTest, AnUnreadableConditionStaysManual)
 TEST_F(EntersUntappedTest, AnotherPermanentsTapIsLeftAloneAndRecordedOnce)
 {
     startGame();
-    put(players[0], "Test Archelos"); // unreadable untapped line
+    put(players[0], "Test Opaque"); // unreadable untapped line
     put(players[1], "Test Kismet");   // would tap player 0's lands and creatures
     Server_Card *land = put(players[0], "Forest");
     EXPECT_FALSE(land->getTapped());
@@ -380,6 +384,18 @@ TEST_F(EntersUntappedTest, AnotherPermanentsTapIsLeftAloneAndRecordedOnce)
         }
     }
     EXPECT_EQ(hits, 1);
+}
+
+TEST_F(EntersUntappedTest, ASupportedSelfUntappedConditionOverridesAnotherPermanentsTap)
+{
+    startGame();
+    put(players[0], "Test Archelos"); // `IsPresent$ Card.Self+untapped` is a supported holder-state condition
+    put(players[1], "Test Kismet");   // would tap player 0's lands and creatures
+    Server_Card *land = put(players[0], "Forest");
+    EXPECT_FALSE(land->getTapped());
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        EXPECT_NE(gap.code, QLatin1String("refused:enters-untapped")) << "nothing is left to do by hand";
+    }
 }
 
 TEST_F(EntersUntappedTest, ATokenUnderATappedLineAndAnUntappedLineEntersUntapped)
