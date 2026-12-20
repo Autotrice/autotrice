@@ -696,6 +696,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_gate_svar_compare_b_test
   train_t5a_random_picks_test
   train_t5a_remember_other_producers_a_test
+  train_t5a_remember_other_producers_b_test
   train_t5a_remember_zone_move_producers_a_test
   train_t5a_remember_zone_move_producers_b_test
   train_t5a_sel_combat_refs_test

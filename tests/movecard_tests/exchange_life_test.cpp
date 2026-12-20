@@ -40,6 +40,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -289,7 +290,8 @@ TEST_F(ExchangeLifeTest, SupportCheck)
     EXPECT_FALSE(link("DB$ ExchangeLife").isEmpty());
     EXPECT_FALSE(link("DB$ ExchangeLife | ValidTgts$ Player | TargetMin$ 1 | TargetMax$ 2").isEmpty());
     EXPECT_FALSE(link("DB$ ExchangeLife | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 3").isEmpty());
-    EXPECT_FALSE(link("DB$ ExchangeLife | ValidTgts$ Player | RememberOwnLoss$ True").isEmpty());
+    // The remembered numbers are flags the handler fills (REMEMBER-LIFE).
+    EXPECT_EQ(link("DB$ ExchangeLife | ValidTgts$ Player | RememberOwnLoss$ True"), QStringList{});
     EXPECT_FALSE(link("DB$ ExchangeLifeVariant | Defined$ You | Mode$ Power").isEmpty());
 }
 

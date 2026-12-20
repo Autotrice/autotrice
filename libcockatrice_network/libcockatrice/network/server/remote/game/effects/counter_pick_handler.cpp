@@ -529,6 +529,14 @@ public:
             }
         }
         if (link.api == QLatin1String("AddOrRemoveCounter")) {
+            // RememberRemovedCards$: the memory this link produces is the cards counters were removed from. It is
+            // answered on every path of the branch (an add, a prevented add, no counter at all): with nothing
+            // removed it is a known empty list, never the source's stored cards from an earlier resolve.
+            const bool rememberRemovedCards =
+                link.param(QStringLiteral("RememberRemovedCards")).trimmed() == QLatin1String("True");
+            if (rememberRemovedCards && ctx.remembered) {
+                ctx.remembered->produced = true;
+            }
             // The player picks the kind (when none is fixed) and then whether to put counters on or take them off.
             QString kind;
             if (!wanted.isEmpty() && wanted != QLatin1String("Any")) {
@@ -597,6 +605,9 @@ public:
             }
             out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, nullptr, nullptr,
                                                                    QMap<QString, int>{{kind, delta}}));
+            if (remove && rememberRemovedCards && ctx.remembered && !ctx.remembered->cards.contains(from.card)) {
+                ctx.remembered->cards.append(from.card); // the permanent the counters were taken from
+            }
             return {};
         }
         if (!move && rememberPut && !anyNum && !allNum) {
