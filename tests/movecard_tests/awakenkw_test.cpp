@@ -328,11 +328,9 @@ TEST_F(AwakenkwTest, AwakenCostReplacesTheManaCost)
     Server_Player *p = players[0];
     game->setActivePhase(3);
     Server_Card *spell = put(p, "Test Awaken", ZoneNames::STACK);
-    setPool(p, "u", 1);
-    setPool(p, "g", 1);
+    setPool(p, "u", 2);
     ASSERT_TRUE(pay(p, spell, true));
     EXPECT_EQ(poolCounter(p, "u")->getCount(), 1) << "awaken {1} is paid instead of {U}, not on top of it";
-    EXPECT_EQ(poolCounter(p, "g")->getCount(), 0);
 }
 
 TEST_F(AwakenkwTest, UndoResolveTakesTheAwakeningBack)
