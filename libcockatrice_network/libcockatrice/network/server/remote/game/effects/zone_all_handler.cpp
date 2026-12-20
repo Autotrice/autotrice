@@ -564,12 +564,23 @@ public:
     /// `Defined$ Targeted`, ChangeZoneAll `Defined$ Targeted / TargetedPlayer / TargetedController`.
     static bool namesTarget(const rules::ScriptAbility &link)
     {
-        if (!link.has(QStringLiteral("Defined")) || link.has(QStringLiteral("ValidTgts"))) {
+        if (!link.has(QStringLiteral("Defined"))) {
             return false;
         }
         const QString who = link.param(QStringLiteral("Defined")).trimmed();
         if (link.api == QLatin1String("SacrificeAll")) {
-            return rules::DefinedSpec::parse(who).kind == rules::DefinedSpec::Targeted;
+            if (rules::DefinedSpec::parse(who).kind != rules::DefinedSpec::Targeted) {
+                return false;
+            }
+            // Its own card ValidTgts$ names the same permanent; a player target names no card to sacrifice.
+            if (!link.has(QStringLiteral("ValidTgts"))) {
+                return true;
+            }
+            const rules::TargetSpec target = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+            return target.players == rules::TargetSpec::None && target.isSupported();
+        }
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            return false;
         }
         using Kind = rules::PlayerSpec::Kind;
         const Kind kind = rules::PlayerSpec::parse(who).kind;

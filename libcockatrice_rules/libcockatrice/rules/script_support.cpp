@@ -273,7 +273,7 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
            api == QLatin1String("AddOrRemoveCounter") || api == QLatin1String("MoveCounter") ||
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
-           api == QLatin1String("Manifest") || api == QLatin1String("Effect");
+           api == QLatin1String("Manifest") || api == QLatin1String("Effect") || api == QLatin1String("ChangeText");
 }
 
 /// `Defined$` forms that name exactly this link's own targets: `Targeted` / `ThisTargetedCard` / `TargetedCard` with

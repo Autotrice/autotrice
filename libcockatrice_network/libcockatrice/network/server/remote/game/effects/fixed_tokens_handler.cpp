@@ -86,13 +86,19 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::FixedTokenMaker *maker = rules::fixedTokenMaker(link.api);
-        if (!maker || ctx.targeted) {
-            return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
+        if (!maker) {
+            return QStringLiteral("%1 is not resolved by the server yet").arg(link.api);
         }
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         // DR2c: Defined$ Targeted / ParentTarget / TargetedController names the player who makes the tokens.
+        // ValidTgts$ names that player directly ("target player investigates").
         Server_Player *tokenMaker = ctx.caster;
-        if (!defined.isEmpty() && defined != QLatin1String("You")) {
+        if (ctx.targeted) {
+            if (!ctx.targetPlayer || ctx.targetCard) {
+                return QStringLiteral("%1 needs one targeted player; resolve it by hand").arg(link.api);
+            }
+            tokenMaker = ctx.targetPlayer;
+        } else if (!defined.isEmpty() && defined != QLatin1String("You")) {
             if (!ctx.definedPlayers ||
                 (defined != QLatin1String("Targeted") && defined != QLatin1String("ParentTarget") &&
                  defined != QLatin1String("TargetedController"))) {
