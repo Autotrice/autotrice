@@ -488,13 +488,17 @@ struct ReplacementSpec
             Minus,          ///< `ReplaceCount$DamageAmount/Minus.N` as a new amount (not prevention); never below 0
             HalfUp,         ///< `ReplaceDamage` prevention of half, rounded up (the damage left is rounded down)
             PreventAllButN, ///< `ReplaceDamage` prevention of `Minus.N` of it: all but `amount` is prevented
+            HalfDown,       ///< `ReplaceCount$DamageAmount/HalfDown`: half, rounded down, is dealt (half rounded up
+                            ///< is prevented)
+            SetTo,          ///< `VarValue$ <n>`: the damage becomes n
         };
         Mode mode = Double;
-        int amount = 0;      ///< PreventN: how much of the damage is prevented; Plus: how much is added;
-                             ///< Minus: how much is taken off; PreventAllButN: how much still gets through
-        QString counterType; ///< ToCounters: `+1/+1` or `-1/-1`
-        /// PreventN: a count (`Amount$ X` with `SVar:X:Count$...`) the server evaluates from the holder's side each
-        /// time instead of `amount`; empty for a literal. A count that can't be worked out prevents nothing.
+        bool present = false; ///< set when the line's body is an understood damage amount
+        int amount = 0;       ///< PreventN: how much of the damage is prevented; Plus: how much is added;
+                              ///< Minus: how much is taken off; PreventAllButN: how much still gets through
+        QString counterType;  ///< ToCounters: `+1/+1` or `-1/-1`
+        /// PreventN or Plus: a count (`Amount$ X` with `SVar:X:Count$...`) the server evaluates from the holder's
+        /// side each time instead of `amount`; empty for a literal. A count that can't be worked out applies nothing.
         QString amountVar;
         Prevention filter; ///< `filter.condition` holds an `IsPresent$` / `CheckSVar$` gate, measured by the server
     } damageAmount;
@@ -779,10 +783,10 @@ struct ReplacementSpec
         bool unreadable = false;   ///< a parameter or value the server does not read
         QStringList activeZones;   ///< ActiveZones$; empty = the line works where its card is on the battlefield
         /// MANA-PRODUCE-REPLACE: the `ReplaceWith$` body, read so the tap path can apply it instead of refusing.
-        bool bodyRead = false; ///< the body is a `ReplaceMana` the server read
-        int type = -1;         ///< ReplaceType$/ReplaceMana$: WUBRGC index every produced mana becomes, -1 none
-        int color = -1;        ///< ReplaceColor$: WUBRGC index every coloured mana becomes, -1 none
-        int only = -1;         ///< ReplaceOnly$: only produced mana of this type is replaced, -1 every type
+        bool bodyRead = false;    ///< the body is a `ReplaceMana` the server read
+        int type = -1;            ///< ReplaceType$/ReplaceMana$: WUBRGC index every produced mana becomes, -1 none
+        int color = -1;           ///< ReplaceColor$: WUBRGC index every coloured mana becomes, -1 none
+        int only = -1;            ///< ReplaceOnly$: only produced mana of this type is replaced, -1 every type
         int amountMultiplier = 1; ///< ReplaceAmount$: the produced amount is multiplied by this
         bool needsChoice = false; ///< ReplaceType$ Any / ReplaceColor$ Chosen: a colour the server does not pick
         /// True when the server can apply this line to a tap: a body it read that changes something and needs no
@@ -790,8 +794,9 @@ struct ReplacementSpec
         [[nodiscard]] bool replacesMana() const
         {
             // A line active only somewhere else (a graveyard) never sees the mana a mana ability makes.
-            const bool activeWhereManaIsMade = activeZones.isEmpty() || activeZones.contains(QStringLiteral("Battlefield")) ||
-                                              activeZones.contains(QStringLiteral("Command"));
+            const bool activeWhereManaIsMade = activeZones.isEmpty() ||
+                                               activeZones.contains(QStringLiteral("Battlefield")) ||
+                                               activeZones.contains(QStringLiteral("Command"));
             return present && bodyRead && !unreadable && !needsChoice && activeWhereManaIsMade &&
                    (type >= 0 || color >= 0 || amountMultiplier > 1);
         }
