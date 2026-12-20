@@ -78,11 +78,16 @@ TEST(DefinedKeyOnApisA, AddOrRemoveCounterReadsACardDefined)
 
 TEST(DefinedKeyOnApisA, AssimilateReadsACardDefined)
 {
-    // The handler rewrites the link to the graveyard-to-battlefield move, which resolves Defined$ cards.
+    // The handler rewrites the link to the graveyard-to-battlefield move, which applies its animation and counter to
+    // the card itself or a triggered card.
+    const QStringList self = reasonsFor(QStringLiteral("A:SP$ Assimilate | Defined$ Self"));
+    EXPECT_TRUE(self.isEmpty()) << joined(self).toStdString();
+    // A chosen or remembered card is moved by hand: the animation and the counter don't apply to it.
     const QStringList chosen = reasonsFor(QStringLiteral("A:SP$ Assimilate | Defined$ ChosenCard"));
-    EXPECT_TRUE(chosen.isEmpty()) << joined(chosen).toStdString();
+    EXPECT_TRUE(chosen.contains(QStringLiteral("param:Assimilate.Defined"))) << joined(chosen).toStdString();
     const QStringList remembered = reasonsFor(QStringLiteral("A:SP$ Assimilate | Defined$ Remembered"));
-    EXPECT_TRUE(remembered.isEmpty()) << joined(remembered).toStdString();
+    EXPECT_TRUE(remembered.contains(QStringLiteral("param:Assimilate.Defined")))
+        << joined(remembered).toStdString();
     // A player is not a card to assimilate, and the targeted form still needs its own arrow.
     const QStringList player = reasonsFor(QStringLiteral("A:SP$ Assimilate | Defined$ You"));
     EXPECT_FALSE(player.isEmpty()) << joined(player).toStdString();

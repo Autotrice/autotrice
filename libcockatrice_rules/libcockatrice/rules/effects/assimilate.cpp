@@ -4,9 +4,10 @@
 // +1/+1 counter; it is a Borg artifact creature and loses its other creature types. That is a graveyard-to-battlefield
 // `ChangeZone | GainControl$ True | WithCountersType$ P1P1 | StaticEffect$ <permanent animation>`, so the link is
 // rewritten to that and checked (and, on the server, resolved) as one. The targeted graveyard form
-// (`TgtZone$ Graveyard | ValidTgts$ <creature selector>` with a plain target count) and the `Defined$` card forms the
-// ChangeZone rewrite reads (a chosen or remembered card) are supported; a battlefield target, both a target and
-// Defined$, and `TargetsForEachPlayer$` stay manual.
+// (`TgtZone$ Graveyard | ValidTgts$ <creature selector>` with a plain target count) and the `Defined$` forms the
+// ChangeZone rewrite applies its animation and counter to (the card itself or a triggered card) are supported; a
+// battlefield target, a chosen or remembered card, both a target and Defined$, and `TargetsForEachPlayer$` stay
+// manual.
 
 #include "../defined_spec.h"
 #include "../effect_registry.h"
@@ -63,12 +64,15 @@ QStringList checkAssimilate(const ScriptAbility &ability, bool playerChosen, con
     }
     const bool defined = ability.has(QStringLiteral("Defined"));
     if (defined) {
-        // The defined card form names its card instead of an arrow; the rewritten ChangeZone reads it.
-        if (ability.has(QStringLiteral("ValidTgts"))) {
+        // The defined card form names its card instead of an arrow. The rewritten ChangeZone
+        // applies the Borg animation and the +1/+1 counter only to the card itself or to a
+        // triggered card (Defined$ Self / TriggeredCard / TriggeredNewCard...); a chosen or
+        // remembered card, a target or an attached permanent is moved without them.
+        const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+        if (ability.has(QStringLiteral("ValidTgts")) || !spec.isSupported() ||
+            (spec.kind != DefinedSpec::Self && spec.kind != DefinedSpec::Triggered &&
+             spec.kind != DefinedSpec::TriggeredNew)) {
             reasons.append(QStringLiteral("param:Assimilate.Defined"));
-        }
-        if (!DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).isSupported()) {
-            reasons.append(QStringLiteral("param:Assimilate.Defined")); // a player or a form the move can't find
         }
     } else {
         if (!ability.has(QStringLiteral("ValidTgts"))) {
@@ -89,12 +93,6 @@ QStringList checkAssimilate(const ScriptAbility &ability, bool playerChosen, con
     const QMap<QString, QString> extended = assimilateSvars(svars);
     reasons = zone->checkWithSvars ? zone->checkWithSvars(rewritten, playerChosen, &extended)
                                    : zone->check(rewritten, playerChosen);
-    if (defined) {
-        // The rewrite's Borg animation (StaticEffect) and its +1/+1 counter are fixed, not the script's: the
-        // zone check refuses both on every Defined$ move, which says nothing about this one.
-        reasons.removeAll(QStringLiteral("param:ChangeZone.StaticEffect"));
-        reasons.removeAll(QStringLiteral("param:ChangeZone.WithCounters"));
-    }
     for (QString &reason : reasons) {
         reason.replace(QStringLiteral("ChangeZone"), QStringLiteral("Assimilate"));
     }
