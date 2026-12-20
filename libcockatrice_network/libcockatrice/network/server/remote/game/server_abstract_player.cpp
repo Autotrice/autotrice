@@ -2151,6 +2151,8 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     card->setFaceDown(faceDown);
     if (!faceDown) {
         card->setPtOverride(false);
+    } else {
+        card->setCloaked(false); // #1986: turned face down by hand, it is not cloaked (no ward {2}, CR 701.58)
     }
     card->setManualPtDelta(0, 0); // #1212: a hand adjustment belonged to the face that was showing
 

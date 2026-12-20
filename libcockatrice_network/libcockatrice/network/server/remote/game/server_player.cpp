@@ -1109,7 +1109,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     Event_GameLogNotice notice;
                     notice.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
                     notice.set_card_id(card->getId());
-                    notice.set_card_name(card->getName().toStdString());
+                    if (!card->getFaceDown()) { // #1986: a face-down spell's name stays hidden
+                        notice.set_card_name(card->getName().toStdString());
+                    }
                     notice.set_reason(why.toStdString());
                     ges.enqueueGameEvent(notice, playerId);
                 }
@@ -3642,7 +3644,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             Event_GameLogNotice refusal;
             refusal.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
             refusal.set_card_id(spell->getId());
-            refusal.set_card_name(spell->getName().toStdString());
+            if (!spell->getFaceDown()) { // #1986: a face-down spell's name stays hidden
+                refusal.set_card_name(spell->getName().toStdString());
+            }
             refusal.set_reason(why.toStdString());
             ges.enqueueGameEvent(refusal, playerId);
             return Response::RespContextError;
