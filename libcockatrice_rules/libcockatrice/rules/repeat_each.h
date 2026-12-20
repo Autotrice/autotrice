@@ -42,7 +42,8 @@ int rememberedPlayerId(const QString &defined);
  * <sel>.RememberedPlayerCtrl` (that player's graveyard), with literal math suffixes. Every count is read before
  * anything runs, so one that an earlier link or an earlier iteration may change is refused (link_facts.h).
  *
- * REPEAT-CARDS: `RepeatCards$ <valid>` (with `Zone$ Battlefield | Graveyard | Hand`, default Battlefield) and
+ * REPEAT-CARDS: `RepeatCards$ <valid>` (with `Zone$ Battlefield | Graveyard | Hand | Exile | Library`, default
+ * Battlefield) and
  * `DefinedCards$ Self` run the chain once for each card, in the listed order or, with `ChooseOrder$ True`, in the order
  * the caster picks. The card the iteration is on stands in for `Remembered`, but only through
  * `Defined$ RememberedController` (the card's controller, as a player) and `DamageSource$ Remembered` (see
@@ -82,7 +83,7 @@ struct RepeatEachPlan
     Who who = Who::Players;
     Over over = Over::Players;
     QString cardsValid; ///< `RepeatCards$` selector, Over::Cards
-    QString zone;       ///< `Zone$` as a server zone name (`table`, `grave`, `hand`), Over::Cards
+    QString zone;       ///< `Zone$` as a server zone name (`table`, `grave`, `hand`, `rfg`, `deck`), Over::Cards
     /// `StartingWith$` over players: `You` or `Opponent` (the next opponent) goes first and the others follow in turn
     /// order. Empty when the script doesn't say.
     QString startingWith;
