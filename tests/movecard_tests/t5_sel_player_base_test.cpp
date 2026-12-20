@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -223,6 +224,13 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
     void setLife(Server_Player *player, int life)
     {
         GameEventStorage ges;
@@ -249,6 +257,10 @@ TEST_F(PlayerBaseTest, ChoosePlayerOffersTheMostLifePlayer)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 47);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    // One resolve is one undo unit: the picked player's life gain goes back with it.
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 45);
 }
 
 TEST_F(PlayerBaseTest, ChoosePlayerKeepsTheOpponentBase)
