@@ -172,9 +172,9 @@ TEST(TrigGatesNonPhase, LifeGateTakesTheSecondExpressionSlot)
     EXPECT_FALSE(hasModeReason(spec, QStringLiteral("LifeTotal")));
 }
 
-TEST(TrigGatesNonPhase, AliasesNeverReplaceAModeOwnGateParameter)
+TEST(TrigGatesNonPhase, CheckOnTriggeredCardBesideAGateStaysManual)
 {
-    // One condition per kind: a mode that already writes CheckSVar$ keeps CheckOnTriggeredCard manual.
+    // The mode's own CheckSVar$ is read; CheckOnTriggeredCard keeps its reason, so the trigger stays manual.
     const TriggerSpec spec = specOf(QStringLiteral(
         "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | CheckSVar$ Y | "
         "SVarCompare$ EQ1 | CheckOnTriggeredCard$ X GE4 | Execute$ Z"));
@@ -201,12 +201,16 @@ TEST(TrigGatesNonPhase, EffectConditionWordsOnATriggerStayManual)
         "Mode$ SpellCast | ValidCard$ Card | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0 | Execute$ Y"));
     EXPECT_FALSE(svar.gate.hasSVarCheck);
     EXPECT_TRUE(hasModeReason(svar, QStringLiteral("ConditionCheckSVar")));
+    EXPECT_TRUE(hasModeReason(svar, QStringLiteral("ConditionSVarCompare")));
 
     const TriggerSpec present = specOf(
         QStringLiteral("Mode$ Phase | Phase$ End of Turn | ConditionPresent$ Card.YouOwn | ConditionZone$ Graveyard | "
                        "ConditionCompare$ GE7 | Execute$ X"));
     EXPECT_FALSE(present.gate.hasPresence);
     EXPECT_TRUE(hasModeReason(present, QStringLiteral("ConditionPresent")));
+    EXPECT_TRUE(hasModeReason(present, QStringLiteral("ConditionZone")));
+    EXPECT_TRUE(hasModeReason(present, QStringLiteral("ConditionCompare")));
+    EXPECT_FALSE(present.unsupported.isEmpty());
 }
 
 TEST(TrigGatesNonPhase, YouCastThisTurnStaysManual)
