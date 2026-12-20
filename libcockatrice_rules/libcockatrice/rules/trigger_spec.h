@@ -320,7 +320,14 @@ struct TriggerSpec
     /// SpellCast triggers: `ActivatorThisTurnCast$` (`EQ2`, `EQ1`, `GT1`, ...), tested against how many spells
     /// matching `spellFilter` the activator has cast this turn (including the spell being cast).
     bool hasCastCount = false;
+    /// `ActivatorThisTurnCastEach$`: each comma alternative of `ValidCard$` is counted on its own and the compare
+    /// must hold for one of them (Alania: "the first instant, the first sorcery or the first Otter").
+    bool castCountEach = false;
     ConditionCompare castCountCompare;
+    /// SpellCast triggers: `NoColoredMana$ True`, judged once the cost is paid (SpellFacts::coloredManaSpent).
+    bool noColoredMana = false;
+    /// SpellCast triggers: `SnowSpentForCardsColor$ True`, snow mana of one of the spell's colours was spent.
+    bool snowSpentForCardsColor = false;
     bool optional = false;        ///< SpellCast triggers: `OptionalDecider$ You`
     QString execute;              ///< SpellCast triggers: the `Execute$` SVar name
     ScriptAbility executeAbility; ///< SpellCast triggers: that SVar parsed, set by parseSpellCastTrigger
