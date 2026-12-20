@@ -179,8 +179,8 @@ inline int replacedLifeLoss(const rules::CardScriptLibrary &library,
     bool prevented = false;
     const Server_Card *unknown = nullptr;
     // Each line applies once and all of them limit the same loss, so the highest floor is the result (the order the
-    // player picks cannot change it). A doubling line multiplies the loss; the player picks the order that keeps the
-    // most life, so every doubling is applied before the floor.
+    // player picks cannot change it). A doubling line multiplies the loss; the affected player picks the order of the
+    // replacements (CR 616.1), and the one that keeps the most life is every doubling before the floor.
     const auto consider = [&](const rules::CardFace &face, const rules::ScriptAbility &r, const Server_Player *holder,
                               const Server_Card *card) {
         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, r);
@@ -194,6 +194,16 @@ inline int replacedLifeLoss(const rules::CardScriptLibrary &library,
                  (!game || game->getDesignationHolder(Command_SetDesignation::MONARCH) != holder->getPlayerId()))) {
                 return;
             }
+            // #1976: a gated line (IsPresent$, CheckSVar$ ...) applies only while its gate holds.
+            const rules::Match condition =
+                lifeReplacementCondition(spec.lifeReduced.condition, face, players, holder, card, library);
+            if (condition == rules::Match::Unknown) {
+                unknown = unknown ? unknown : card;
+                return;
+            }
+            if (condition != rules::Match::Yes) {
+                return;
+            }
             prevented = true;
             return;
         }
@@ -202,6 +212,15 @@ inline int replacedLifeLoss(const rules::CardScriptLibrary &library,
             const Server_Game *game = loser->getGame();
             if (holder == loser ||
                 (spec.lifeReduced.yourTurn && (!game || game->getActivePlayer() != holder->getPlayerId()))) {
+                return;
+            }
+            const rules::Match condition =
+                lifeReplacementCondition(spec.lifeReduced.condition, face, players, holder, card, library);
+            if (condition == rules::Match::Unknown) {
+                unknown = unknown ? unknown : card;
+                return;
+            }
+            if (condition != rules::Match::Yes) {
                 return;
             }
             ++doublers;

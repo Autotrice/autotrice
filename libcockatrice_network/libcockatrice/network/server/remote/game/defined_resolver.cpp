@@ -166,9 +166,16 @@ rules::Match filterMatch(const rules::DefinedSpec &spec, const EffectPlanContext
     }
     Server_CardZone *cardZone = card ? card->getZone() : nullptr;
     auto *cardHolder = cardZone ? qobject_cast<Server_Player *>(cardZone->getPlayer()) : nullptr;
-    return spec.selector.matches(serverrules::factsOf(
-        *ctx.library, card, cardHolder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
-        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card));
+    rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, cardHolder == ctx.caster,
+                                                  ctx.sourcePermanent && card == ctx.sourcePermanent,
+                                                  ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+    // A selector naming the effect's target (`Targeted.Aura`): the target card is known; any other card is left
+    // unknown rather than answering No (the chain may have more than the one target kept here).
+    if (ctx.targetCard && card == ctx.targetCard) {
+        facts.targetedCardKnown = true;
+        facts.isTargetedCard = true;
+    }
+    return spec.selector.matches(facts);
 }
 
 QString resolveCardsIn(const rules::DefinedSpec &spec,
@@ -309,12 +316,24 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             return add(deck->getCards().first());
         }
+        case Kind::AttachedTo:
         case Kind::Enchanted:
         case Kind::Equipped: {
+            // The permanent the source is attached to. `AttachedTo <selector>` keeps it only when it matches.
             Server_Card *host = ctx.sourcePermanent ? ctx.sourcePermanent->getParentCard() : nullptr;
             if (!host) {
                 return QStringLiteral("%1 is not attached to anything; resolve it by hand")
                     .arg(ctx.sourcePermanent ? nameOf(ctx.sourcePermanent) : QStringLiteral("this card"));
+            }
+            if (!spec.selector.source.isEmpty() && ctx.library) {
+                const rules::Match m = filterMatch(spec, ctx, host);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(host), spec.form);
+                }
+                if (m == rules::Match::No) {
+                    return {};
+                }
             }
             return add(host);
         }
@@ -1174,8 +1193,11 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                         return QStringLiteral("Defined$ %1 needs the card scripts; resolve it by hand").arg(spec.form);
                     }
                     for (Server_Card *card : serverrules::permanentsOf(p)) {
-                        const rules::CardFacts facts = serverrules::factsOf(
+                        rules::CardFacts facts = serverrules::factsOf(
                             *ctx.library, card, true, card == ctx.sourcePermanent, false, ctx.sourcePermanent);
+                        // COMBAT-SELECTOR-PROPS: `attacking <player spec>` and kin read the current combat.
+                        serverrules::fillCombatRelations(facts, card, ctx.sourcePermanent, nullptr,
+                                                         ctx.game->getCombat(), ctx.caster, nullptr);
                         if (spec.kind == Kind::ControlsCreature && !facts.types.contains(QLatin1String("Creature"))) {
                             continue;
                         }

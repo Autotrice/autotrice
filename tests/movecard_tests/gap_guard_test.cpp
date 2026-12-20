@@ -143,8 +143,8 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
          QStringLiteral("checkAbility reason, recorded as code by activate wrapper")},
         {QStringLiteral("server_player.cpp|event.set_reason(result.reason.toStdString());"),
          QStringLiteral("activate result, recorded by activate wrapper")},
-        {QStringLiteral(
-             "server_player.cpp|notice.set_reason(QStringLiteral(\"the alternative cost was not paid: %1\")"),
+        {QStringLiteral("server_player.cpp|notice.set_reason(QStringLiteral(\"the alternative cost was not paid: "
+                        "%1\").arg(notPaid).toStdString());"),
          QStringLiteral("player declined to pay; not a gap")},
         {QStringLiteral("server_player.cpp|event.set_reason(\"choose the crew for the Crew cost first (or cancel the "
                         "activation)\");"),

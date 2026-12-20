@@ -87,9 +87,9 @@ public:
         const int counterId = army->counterIdForType(type);
         const int before = army->getCounter(counterId);
         // COUNTER-WRITERS: the counter lines of the battlefield change how many counters really land.
-        const int counters = library ? effectsupport::replacedCounterCount(*library, players, army, caster, type,
-                                                                           amount, caster)
-                                     : amount;
+        const int counters =
+            library ? effectsupport::replacedCounterCount(*library, players, army, caster, type, amount, caster)
+                    : amount;
         if (counters > 0) { // "amass 0" still makes or types the Army, with no counters
             Command_SetCardCounter cmd;
             cmd.set_zone(ZoneNames::TABLE);
@@ -213,8 +213,12 @@ public:
     QString planBlight(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
         const QString who = link.param(QStringLiteral("Defined")).trimmed();
-        if (ctx.targeted || !ctx.library || !ctx.caster || !ctx.definedPlayers ||
-            (who != QLatin1String("You") && who != QLatin1String("Opponent") && !rules::isRememberedPlayer(who))) {
+        // ValidTgts$ names one player ("target opponent blights 2"): that player picks the creature.
+        const bool playerTarget = ctx.targeted;
+        if (!ctx.library || !ctx.caster || !ctx.definedPlayers ||
+            (playerTarget ? (!ctx.targetPlayer || ctx.targetCard)
+                          : (who != QLatin1String("You") && who != QLatin1String("Opponent") &&
+                             !rules::isRememberedPlayer(who)))) {
             return QStringLiteral("this Blight is not resolved by the server yet; blight by hand");
         }
         int amount = 0;
@@ -233,7 +237,8 @@ public:
                     .arg(nameOf(replacer));
             }
         }
-        const QList<Server_Player *> players = ctx.definedPlayers(who);
+        const QList<Server_Player *> players =
+            playerTarget ? QList<Server_Player *>{ctx.targetPlayer} : ctx.definedPlayers(who);
         QList<BlightEffect::Pick> picks;
         for (Server_Player *player : players) {
             Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
@@ -343,14 +348,15 @@ public:
             }
         }
         if (armies.isEmpty()) {
-            QString script = QStringLiteral("b_0_0_%1_army").arg(type.toLower().replace(QLatin1Char(' '), QLatin1Char('_')));
+            QString script =
+                QStringLiteral("b_0_0_%1_army").arg(type.toLower().replace(QLatin1Char(' '), QLatin1Char('_')));
             QString addType;
             if (!ctx.library->findToken(script)) {
                 script = QStringLiteral("b_0_0_army");
                 addType = type;
             }
-            const rules::ScriptAbility token = rules::ScriptAbility::parse(
-                QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ 1").arg(script));
+            const rules::ScriptAbility token =
+                rules::ScriptAbility::parse(QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ 1").arg(script));
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
             if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
@@ -360,13 +366,14 @@ public:
             {
                 int replaced = 1;
                 QString why;
-                if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, ctx.caster,
-                                                       effectsupport::plannedTokenFacts(*ctx.library, script, true, false), 1,
-                                                       &replaced, &why)) {
+                if (!effectsupport::replacedTokenCount(
+                        *ctx.library, ctx.players, ctx.caster,
+                        effectsupport::plannedTokenFacts(*ctx.library, script, true, false), 1, &replaced, &why)) {
                     return why;
                 }
                 if (replaced != 1) {
-                    return QStringLiteral("a replacement effect changes how many Army tokens amass creates; amass by hand");
+                    return QStringLiteral(
+                        "a replacement effect changes how many Army tokens amass creates; amass by hand");
                 }
             }
             if (ctx.tokensPlanned) {

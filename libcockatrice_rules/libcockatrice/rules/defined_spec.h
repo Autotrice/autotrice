@@ -16,15 +16,21 @@ namespace rules
  * card effects share (Pump, Destroy, ChangeZone); the server side reads the same spec in
  * game/defined_resolver.h.
  *
- *  - `Self`, `EffectSource`: the effect's own permanent (an activated ability's or trigger's source).
+ *  - `Self`, `EffectSource`, `CorrectedSelf`, `Effect.Self`: the effect's own permanent (an activated ability's or
+ *    trigger's source); `EffectSource` / `Effect.Self` also name it after it left the battlefield.
  *  - `Targeted`, `ThisTargetedCard`, `TargetedCard`: the targets the chain chose (the link's own included).
  *    `Targeted.<selector>` / `ThisTargetedCard.<selector>` keep only the ones matching the selector.
  *  - `ParentTarget`: the targets of the targeted link just before this one (`parent`); `ParentTarget.<selector>`
  *    filters them.
- *  - `Enchanted`, `Equipped`: the permanent the source is attached to.
- *  - `Remembered`, `RememberedCard`, `Remembered.<selector>`: the cards an earlier link of the same resolve
- *    remembered (the selector filters them).
- *  - `Sacrificed`: the cards an activated ability's cost sacrificed, or an earlier `RememberSacrificed$` link.
+ *  - `Enchanted`, `Equipped`, `AttachedTo`: the permanent the source is attached to. `AttachedTo <selector>`
+ *    keeps it only when the host matches the selector.
+ *  - `Remembered`, `RememberedCard`, `RememberedLKI`, `DelayTriggerRemembered` / `DelayTriggerRememberedLKI`,
+ *    `Remembered.<selector>`: the cards an earlier link of the same resolve remembered (the selector filters them);
+ *    the `LKI` spellings read the same set, a remembered object whose card has left the battlefield included.
+ *  - `Sacrificed` / `SacrificedCards`: the cards an activated ability's cost sacrificed, or an earlier
+ *    `RememberSacrificed$` link.
+ *  - `Discarded` / `DiscardedCards`: the cards an activated ability's discard cost paid, as the objects they
+ *    became (COST-PAID-LKI). Only ChangeZone reads them.
  *  - `Valid <selector>`: every battlefield permanent matching the selector (only where the caller allows it).
  *  - `ValidGraveyard <selector>`: every card in a graveyard matching the selector (ChangeZone from a graveyard only).
  *  - `ValidExile` / `ValidHand` / `ValidLibrary <selector>`: every card in that zone matching the selector;
@@ -42,8 +48,8 @@ namespace rules
  *  - `ChosenCard`: the cards a `ChooseCard` link of the same resolve chose, else the ones the source permanent keeps
  *    from an earlier resolve (CHOSEN-STATE).
  *  - `Imprinted`: the cards imprinted on the source permanent (`Imprint$ True` moves, `ImprintChosen$`; CHOSEN-STATE).
- *  - `DiscardedCards`: the cards an activated ability's discard cost paid, as the objects they became
- *    (COST-PAID-LKI). Only ChangeZone reads it.
+ *  - `ExiledWith` / `ExiledWithSource`: the cards the source exiled that are still in exile (ChangeZone reads
+ *    them).
  *
  *  - `TriggeredSpellAbility`, `TriggeredSourceSA`, `Parent`, `ValidStack <selector>`: a spell or ability on a
  *    stack, not a card in a zone (STACK-OBJECTS). Only Counter and CopySpellAbility read these; `Parent` is the
@@ -61,6 +67,9 @@ struct DefinedSpec
         Targeted,
         Enchanted,
         Equipped,
+        /// `AttachedTo` / `AttachedTo <selector>`: the permanent the source is attached to, kept only when the
+        /// selector (if any) matches it.
+        AttachedTo,
         Remembered,
         ValidCards,
         Triggered,  ///< TriggeredCard / TriggeredCardLKICopy: the permanent whose entering set the trigger off
@@ -232,7 +241,7 @@ private:
     {
         return kind == ValidCards || kind == ValidGraveyard || kind == ValidZone || kind == Remembered ||
                kind == Targeted || kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker ||
-               kind == TriggeredBlocker || kind == TriggeredTarget || kind == TriggeredSource;
+               kind == TriggeredBlocker || kind == TriggeredTarget || kind == TriggeredSource || kind == AttachedTo;
     }
     [[nodiscard]] bool anyPart(bool (DefinedSpec::*test)() const) const
     {

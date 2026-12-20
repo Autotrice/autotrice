@@ -100,9 +100,12 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         parseZoneForm(spec, v, QStringLiteral("ValidLibrary "), QStringLiteral("Library"))) {
         return spec;
     }
-    if (v == QLatin1String("Self") || v == QLatin1String("EffectSource")) {
+    if (v == QLatin1String("Self") || v == QLatin1String("EffectSource") || v == QLatin1String("CorrectedSelf") ||
+        v == QLatin1String("Effect.Self")) {
+        // CorrectedSelf is the source with its controller corrected to the effect's controller; the server reads
+        // the source itself. Effect.Self names the source even after it left the battlefield.
         spec.kind = Self;
-        spec.effectSource = v == QLatin1String("EffectSource");
+        spec.effectSource = v == QLatin1String("EffectSource") || v == QLatin1String("Effect.Self");
     } else if (v == QLatin1String("Targeted") || v == QLatin1String("ThisTargetedCard") ||
                v == QLatin1String("TargetedCard") || v.startsWith(QLatin1String("Targeted.")) ||
                v.startsWith(QLatin1String("ThisTargetedCard.")) || v.startsWith(QLatin1String("TargetedCard."))) {
@@ -117,7 +120,18 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = Enchanted;
     } else if (v == QLatin1String("Equipped")) {
         spec.kind = Equipped;
-    } else if (v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard")) {
+    } else if (v == QLatin1String("AttachedTo") || v.startsWith(QLatin1String("AttachedTo "))) {
+        // The host the source is attached to; a trailing selector (`AttachedTo Targeted.Aura`) filters the host.
+        spec.kind = AttachedTo;
+        const QString rest = v.mid(10).trimmed(); // past "AttachedTo"
+        if (!rest.isEmpty()) {
+            spec.selector = ValidSelector::parse(rest);
+            spec.selectorErrors = spec.selector.unsupported;
+        }
+    } else if (v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard") ||
+               v == QLatin1String("RememberedLKI") || v == QLatin1String("DelayTriggerRemembered") ||
+               v == QLatin1String("DelayTriggerRememberedLKI")) {
+        // The same remembered set; the LKI spellings keep a remembered object readable after its card left.
         spec.kind = Remembered;
     } else if (v.startsWith(QLatin1String("Remembered."))) {
         // A filtered remembering (`Remembered.Creature`): every remembered card matching the selector.
@@ -155,17 +169,18 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         }
     } else if (v == QLatin1String("ChosenCard")) {
         spec.kind = ChosenCard;
-    } else if (v == QLatin1String("ExiledWith")) {
+    } else if (v == QLatin1String("ExiledWith") || v == QLatin1String("ExiledWithSource")) {
+        // ExiledWithSource is the same record: the cards the source exiled that are still in exile.
         spec.kind = ExiledWith;
     } else if (v == QLatin1String("TopOfLibrary")) {
         spec.kind = TopOfLibrary;
     } else if (v == QLatin1String("Imprinted")) {
         spec.kind = Imprinted;
-    } else if (v == QLatin1String("DiscardedCards")) {
+    } else if (v == QLatin1String("DiscardedCards") || v == QLatin1String("Discarded")) {
         spec.kind = DiscardedCards;
     } else if (v == QLatin1String("OriginalHost")) {
         spec.kind = OriginalHost;
-    } else if (v == QLatin1String("Sacrificed")) {
+    } else if (v == QLatin1String("Sacrificed") || v == QLatin1String("SacrificedCards")) {
         spec.kind = Sacrificed;
     } else if (v.startsWith(QLatin1String("Valid "))) {
         const QString rest = v.mid(6).trimmed();
@@ -244,8 +259,9 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         }
         return out;
     }
-    if (kind == Targeted && !selectorErrors.isEmpty()) {
-        // A filtered target list (`Targeted.Creature`): the selector must be fully understood.
+    if ((kind == Targeted || kind == AttachedTo) && !selectorErrors.isEmpty()) {
+        // A filtered target list (`Targeted.Creature`) or attachment host (`AttachedTo Targeted.Aura`): the
+        // selector must be fully understood.
         QStringList out;
         for (const QString &part : selectorErrors) {
             out.append(QStringLiteral("valid:") + part);

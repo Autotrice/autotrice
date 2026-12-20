@@ -129,6 +129,10 @@ const char *kScripts[][2] = {
     {"lose_black", "Name:Test Lose Black\nManaCost:2\nTypes:Artifact\n"
                    "R:Event$ LoseMana | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ ToB\n"
                    "SVar:ToB:DB$ ReplaceMana | ReplaceType$ B\n"},
+    {"bloodletter", "Name:Test Bloodletter\nManaCost:2 B\nTypes:Enchantment\n"
+                    "R:Event$ LifeReduced | ValidPlayer$ Opponent | PlayerTurn$ True | ReplaceWith$ LoseTwice | "
+                    "ActiveZones$ Battlefield | Description$ x\n"
+                    "SVar:LoseTwice:DB$ ReplaceEffect | VarName$ Amount | VarValue$ ReplaceCount$Amount/Twice\n"},
 };
 
 std::string makeDeck()
@@ -143,7 +147,7 @@ std::string makeDeck()
                              "Test Keep Conditional", "Test Keep Opponent", "Test Lose Colorless", "Test Lose Black"}) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Test Burn", "Test Burn Bad"}) {
+    for (const char *name : {"Test Burn", "Test Burn Bad", "Test Bloodletter"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -625,6 +629,25 @@ TEST_F(EmptyManaPoolsStepTest, ManaBurnLifeLossUndoesWithPoolEmptied)
     ASSERT_EQ(undoMana(players[1], undoGes), Response::RespOk);
     EXPECT_EQ(pool(players[1], "g"), 2);
     EXPECT_EQ(pool(players[1], "r"), 1);
+    EXPECT_EQ(players[1]->getLifeTotal(), before);
+}
+
+TEST_F(EmptyManaPoolsStepTest, DoubledManaBurnUndoesInFull)
+{
+    // #1976: the burn record keeps what the loss really took, so a doubler's extra is given back too.
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(put(players[0], "Test Burn"), nullptr);
+    ASSERT_NE(put(players[0], "Test Bloodletter"), nullptr);
+    game->setActivePlayer(players[0]->getPlayerId());
+    ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
+    const int before = players[1]->getLifeTotal();
+    game->setActivePhase(4);
+    ASSERT_EQ(players[1]->getLifeTotal(), before - 4); // 2 mana burned, doubled
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(players[1], undoGes), Response::RespOk);
+    EXPECT_EQ(pool(players[1], "g"), 2);
     EXPECT_EQ(players[1]->getLifeTotal(), before);
 }
 
