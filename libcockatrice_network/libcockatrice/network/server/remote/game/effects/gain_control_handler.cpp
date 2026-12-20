@@ -404,6 +404,15 @@ public:
                                                                QStringList(), sourceName));
         out.effects.append(std::make_shared<GainControlEffect>(ctx.game, holders[0], holders[1], cards[1], false, false,
                                                                QStringList(), sourceName));
+        if (spec.rememberExchanged && ctx.remembered) {
+            // RememberExchanged$: both permanents that swapped controllers are the chain's Remembered cards.
+            ctx.remembered->produced = true;
+            for (Server_Card *each : {cards[0], cards[1]}) {
+                if (!ctx.remembered->cards.contains(each)) {
+                    ctx.remembered->cards.append(each);
+                }
+            }
+        }
         return {};
     }
 
@@ -529,6 +538,11 @@ public:
                 changes[i]->addReattachedChild(reinterpret_cast<quintptr>(child));
             }
             out.effects.append(changes[i]);
+            if (spec.rememberControlled && ctx.remembered && !ctx.remembered->cards.contains(changed[i])) {
+                // RememberControlled$: every permanent whose controller the mass change moved.
+                ctx.remembered->produced = true;
+                ctx.remembered->cards.append(const_cast<Server_Card *>(changed[i]));
+            }
         }
         for (const auto &effect : own) {
             out.effects.append(effect);
@@ -662,6 +676,11 @@ public:
                 }
             }
             out.effects.append(effect);
+            if (spec.rememberControlled && ctx.remembered && !ctx.remembered->cards.contains(card)) {
+                // RememberControlled$: the permanent the control change took is the chain's Remembered card.
+                ctx.remembered->produced = true;
+                ctx.remembered->cards.append(card);
+            }
         }
         return {};
     }

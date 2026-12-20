@@ -124,8 +124,9 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         return out;
     }
     const bool move = ability.api == QLatin1String("MoveCounter");
-    static const QSet<QString> removeAllowed = {"CounterType", "CounterNum", "Defined",         "ValidTgts",
-                                                "TargetMin",   "TargetMax",  "RememberRemoved", "UpTo"};
+    static const QSet<QString> removeAllowed = {"CounterType",     "CounterNum",     "Defined",
+                                                "ValidTgts",       "TargetMin",      "TargetMax",
+                                                "RememberRemoved", "RememberAmount", "UpTo"};
     static const QSet<QString> moveAllowed = {
         "CounterType", "CounterNum", "Defined",     "Source",         "ValidTgts",    "TargetMin",
         "TargetMax",   "NonZero",    "RememberPut", "RememberAmount", "TargetUnique", "TargetsWithSameController",
@@ -187,6 +188,17 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         } else if (v == QLatin1String("True") &&
                    ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
             reasons.append(QStringLiteral("param:RemoveCounter.RememberRemoved-with-Optional"));
+        }
+    }
+    if (!move && ability.has(QStringLiteral("RememberAmount"))) {
+        // Forge's generic "remember how much this did" on a removal: the count taken off, like RememberRemoved.
+        const QString v = ability.param(QStringLiteral("RememberAmount")).trimmed();
+        if (v != QLatin1String("True") && v != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:RemoveCounter.RememberAmount"));
+        } else if (v == QLatin1String("True") &&
+                   ability.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True")) {
+            // One remembered number: two producers would overwrite each other instead of adding up.
+            reasons.append(QStringLiteral("param:RemoveCounter.RememberAmount"));
         }
     }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
@@ -270,7 +282,9 @@ void registerCounterPickChecks(EffectRegistry &registry)
                removesPlayerCounters(ability) || isAnyKind(ability) || isWordNum(ability) || upToTrue(ability) ||
                // True is ours; `False` stays with the built-in table; any other value is refused here with a reason.
                (ability.has(QStringLiteral("RememberRemoved")) &&
-                ability.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("False"));
+                ability.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("False")) ||
+               (ability.api == QLatin1String("RemoveCounter") && ability.has(QStringLiteral("RememberAmount")) &&
+                ability.param(QStringLiteral("RememberAmount")).trimmed() != QLatin1String("False"));
     };
     registry.add(QStringLiteral("RemoveCounter"), check);
     registry.add(QStringLiteral("MoveCounter"), check);

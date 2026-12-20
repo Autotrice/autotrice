@@ -120,12 +120,14 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "Subtract"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
-        {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards", "ValidTgts"}},
+        {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards", "ValidTgts", "RememberAmount"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT",
-          "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield"}},
-        {"PumpAll", {"ValidCards", "ValidTgts", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice"}},
+          "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped"}},
+        {"PumpAll",
+         {"ValidCards", "ValidTgts", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice",
+          "RememberPumped"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
@@ -1605,6 +1607,13 @@ void checkParams(const ScriptAbility &ability,
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             continue;
         }
+        // A flag that only turns the remembering on: True remembers, False (or absent) does not.
+        if ((key == QLatin1String("RememberPumped") || key == QLatin1String("RememberAmount")) &&
+            allowed.contains(key) && value.trimmed() != QLatin1String("True") &&
+            value.trimmed() != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            continue;
+        }
         if (key == QLatin1String("Optional") && value.trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:%1.Optional").arg(ability.api));
             continue;
@@ -2660,9 +2669,10 @@ struct ChainFlow
 static bool plansRememberedCards(const ScriptAbility &ability)
 {
     static const QSet<QString> planned = {
-        QStringLiteral("RememberChanged"),    QStringLiteral("RememberChosen"), QStringLiteral("RememberDestroyed"),
-        QStringLiteral("RememberDiscarded"),  QStringLiteral("RememberDrawn"),  QStringLiteral("RememberFound"),
-        QStringLiteral("RememberMilled"),     QStringLiteral("RememberPeeked"), QStringLiteral("RememberRevealed"),
+        QStringLiteral("RememberChanged"),    QStringLiteral("RememberChosen"),    QStringLiteral("RememberControlled"),
+        QStringLiteral("RememberDestroyed"),  QStringLiteral("RememberDiscarded"), QStringLiteral("RememberDrawn"),
+        QStringLiteral("RememberExchanged"),  QStringLiteral("RememberFound"),     QStringLiteral("RememberMilled"),
+        QStringLiteral("RememberPeeked"),     QStringLiteral("RememberRevealed"),  QStringLiteral("RememberPumped"),
         QStringLiteral("RememberSacrificed"), QStringLiteral("RememberTargets")};
     bool remembers = false;
     for (const auto &[key, value] : ability.params) {
@@ -4038,8 +4048,7 @@ void checkTrigger(const CardFace &face,
     // F3-10: a Phase trigger on `Player.IsRemembered` is judged by an Effect's own watcher (it alone knows the player).
     // A delayed trigger with `DelayedTriggerDefinedPlayer$ Targeted` carries that player, so it counts as remembering
     // one even when it carries no cards.
-    if (spec.event == TriggerSpec::Event::Phase && spec.player == TriggerSpec::PlayerFilter::Remembered &&
-        !remembers &&
+    if (spec.event == TriggerSpec::Event::Phase && spec.player == TriggerSpec::PlayerFilter::Remembered && !remembers &&
         trigger.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed() != QLatin1String("Targeted")) {
         reasons.append(QStringLiteral("trigger:remembered"));
     }
