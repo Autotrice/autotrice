@@ -96,11 +96,26 @@ void checkChangeTypeAlternative(const QString &alt, bool playerTargeted, bool xR
 /// permanents controlled (or owned, with `TargetedPlayerOwn`) by that player on the battlefield.
 QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {
-        "ChangeType", "Origin",          "Destination",     "GainControl", "ValidTgts",
-        "Shuffle",    "RememberChanged", "LibraryPosition", "RandomOrder", "UseAllOriginZones",
-        "Tapped",     "Defined",         "TargetMin",       "TargetMax",   "Duration",
-        "AtEOT",      "ForgetOtherRemembered", "ForgetChanged", "RememberLKI", "Imprint"};
+    static const QSet<QString> allowed = {"ChangeType",
+                                          "Origin",
+                                          "Destination",
+                                          "GainControl",
+                                          "ValidTgts",
+                                          "Shuffle",
+                                          "RememberChanged",
+                                          "LibraryPosition",
+                                          "RandomOrder",
+                                          "UseAllOriginZones",
+                                          "Tapped",
+                                          "Defined",
+                                          "TargetMin",
+                                          "TargetMax",
+                                          "Duration",
+                                          "AtEOT",
+                                          "ForgetOtherRemembered",
+                                          "ForgetChanged",
+                                          "RememberLKI",
+                                          "Imprint"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
     // Q2a: the player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's

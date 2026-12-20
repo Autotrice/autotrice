@@ -19,10 +19,10 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -109,11 +109,10 @@ const char *kScripts[][2] = {
      "ForgetChanged$ True | SubAbility$ DBReturn\n"
      "SVar:DBReturn:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Exile | Destination$ Hand\n"},
     // RememberLKI on a battlefield pick: the picked permanents are remembered.
-    {"arch",
-     "Name:Test Arch\nManaCost:2\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Hidden$ True | "
-     "ChangeType$ Creature.YouCtrl | ChangeNum$ 2 | Mandatory$ True | RememberLKI$ True | SubAbility$ DBGain\n"
-     "SVar:DBGain:DB$ GainLife | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
+    {"arch", "Name:Test Arch\nManaCost:2\nTypes:Sorcery\n"
+             "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Hidden$ True | "
+             "ChangeType$ Creature.YouCtrl | ChangeNum$ 2 | Mandatory$ True | RememberLKI$ True | SubAbility$ DBGain\n"
+             "SVar:DBGain:DB$ GainLife | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
     // RememberLKI on a remembered move.
     {"returner",
      "Name:Test Returner\nManaCost:2 U\nTypes:Sorcery\n"

@@ -4188,7 +4188,8 @@ private:
                                   "resolve it by hand");
         }
         forgetOthers(spec, ctx);
-        if ((spec.rememberChanged || spec.rememberTargets) && ctx.remembered) { // the moved cards are (again) the remembered ones
+        if ((spec.rememberChanged || spec.rememberTargets) &&
+            ctx.remembered) { // the moved cards are (again) the remembered ones
             for (Server_Card *card : cards) {
                 if (!ctx.remembered->cards.contains(card)) {
                     ctx.remembered->cards.append(card);

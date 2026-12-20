@@ -1121,10 +1121,9 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
 QStringList
 checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Origin",         "Destination",   "LibraryPosition", "ChangeNum",
-                                          "ChangeType",     "Mandatory",     "Hidden",          "SelectPrompt",
-                                          "ChangeTypeDesc", "DefinedPlayer", "RememberChanged", "RememberLKI",
-                                          "Optional"};
+    static const QSet<QString> allowed = {
+        "Origin",       "Destination",    "LibraryPosition", "ChangeNum",       "ChangeType",  "Mandatory", "Hidden",
+        "SelectPrompt", "ChangeTypeDesc", "DefinedPlayer",   "RememberChanged", "RememberLKI", "Optional"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     // Q6b: the picked permanents are remembered for the later links of the resolve ("return it to your hand, then
     // draw a card for each card returned this way").
@@ -1170,12 +1169,24 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
                                       bool playerChosen,
                                       const QMap<QString, QString> *svars = nullptr)
 {
-    static const QSet<QString> allowed = {"ForgetOtherRemembered", "Origin",      "Destination",
-                                          "LibraryPosition",       "Defined",     "Tapped",
-                                          "Transformed",           "GainControl", "WithCountersType",
-                                          "WithCountersAmount",    "Attacking",   "RememberChanged",
-                                          "RememberLKI",           "ForgetChanged", "Imprint",     "AttachedTo",
-                                          "AttachedToPlayer",      "Shuffle"};
+    static const QSet<QString> allowed = {"ForgetOtherRemembered",
+                                          "Origin",
+                                          "Destination",
+                                          "LibraryPosition",
+                                          "Defined",
+                                          "Tapped",
+                                          "Transformed",
+                                          "GainControl",
+                                          "WithCountersType",
+                                          "WithCountersAmount",
+                                          "Attacking",
+                                          "RememberChanged",
+                                          "RememberLKI",
+                                          "ForgetChanged",
+                                          "Imprint",
+                                          "AttachedTo",
+                                          "AttachedToPlayer",
+                                          "Shuffle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("RememberChanged")) &&
         ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {

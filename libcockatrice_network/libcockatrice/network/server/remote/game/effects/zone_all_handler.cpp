@@ -996,7 +996,7 @@ public:
             }
             if (!imprinted.isEmpty()) {
                 const bool sourceOnTable = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
-                                          ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+                                           ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
                 if (ctx.sourcePermanent && !sourceOnTable) {
                     return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
                 }
