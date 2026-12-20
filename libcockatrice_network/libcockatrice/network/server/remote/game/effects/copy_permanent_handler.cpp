@@ -145,15 +145,15 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
 /// COPY-PARENT-TARGET: `Defined$ Targeted` with no `ValidTgts$` of its own copies what an earlier link targeted.
 bool inheritsTarget(const rules::CopySpec &spec)
 {
-    return spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Targeted") &&
-           spec.validTgts.isEmpty();
+    return (spec.api == rules::CopySpec::Api::CopyPermanent || spec.api == rules::CopySpec::Api::Clone) &&
+           spec.defined == QLatin1String("Targeted") && spec.validTgts.isEmpty();
 }
 
 /// `PumpKeywords$` on tokens that leave at the next end step: applied as keywords on the tokens.
 bool pumpIsKeywords(const rules::CopySpec &spec)
 {
     return spec.api == rules::CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
-           ((spec.atEot != rules::TokenEffect::EndStep::None && !spec.populate) || spec.pumpIsHasteUntilEot());
+           (spec.atEot != rules::TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot());
 }
 
 /// @p card's facts for a copy link, with the type, colour or name an earlier ChooseType / ChooseColor / NameCard link
@@ -786,6 +786,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     }
     rules::CardFacts copyFacts = serverrules::factsOf(*ctx.library, copied, true);
     copyFacts.tapped = spec.tapped;
+    const CardRulesState::CopyMods mods = modsOf(spec);
     int numCopies = spec.numCopies;
     QString why;
     if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, ctx.caster, copyFacts, spec.numCopies, &numCopies,
@@ -808,15 +809,16 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         appendTokens(spec, ctx, out,
                      std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), QString(), copied->getColor(),
                                                         look.pt, numCopies, spec.tapped, look.row,
-                                                        copied->getTokenScript(), QString(), look.annotation));
+                                                        copied->getTokenScript(), QString(), look.annotation, mods));
     } else {
         int p = 0;
         int t = 0;
         const QString pt = rules::parsePT(face->pt, p, t) ? face->pt : QString();
         appendTokens(spec, ctx, out,
-                     std::make_shared<CopyTokensEffect>(
-                         ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies,
-                         spec.tapped, rules::tableGridRow(copyFacts.types), QString(), copied->getCopyOf()));
+                     std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), copied->getProviderId(),
+                                                        copied->getColor(), pt, numCopies, spec.tapped,
+                                                        rules::tableGridRow(copyFacts.types), QString(),
+                                                        copied->getCopyOf(), QString(), mods));
     }
     return {};
 }
@@ -1700,6 +1702,19 @@ public:
                     onTable ? copyBlock(*ctx.library, copied) : publicZoneCopyBlock(*ctx.library, copied);
                 !reason.isEmpty()) {
                 return reason;
+            }
+        }
+        if (spec.optional && !spec.clonesDefinedCard()) {
+            // "You may have it become a copy": ask before changing the permanent. A defined-card clone asked already.
+            PromptSpec may;
+            may.kind = PromptSpec::Confirm;
+            may.responderId = controller->getPlayerId();
+            may.text = QStringLiteral("Do you want %1 to become a copy of %2?").arg(nameOf(source), nameOf(copied));
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                           {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList keys;
+            if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
+                return {};
             }
         }
         out.effects.append(std::make_shared<CloneEffect>(source, controller, copied->getName(), spec));
