@@ -637,6 +637,7 @@ set(MOVECARD_STANDARD_TESTS
   t5_repeat_until_loop_test
   t5_repl_count_events_test
   t5_repl_dmg_body_a_test
+  t5_repl_etb_prompts_test
   t5_repl_draw_bodies_test
   t5_repl_mana_test
   t5_sel_reblame_trigger_valid_test
