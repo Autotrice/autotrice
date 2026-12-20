@@ -1009,6 +1009,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // The offered trigger's player; the server refuses when the link is not run from an offered trigger.
                 ownerWordOk = plainLength && !hasTarget;
                 break;
+            case Kind::RememberedPlayer:
+                // A RepeatEach iteration's player (`RepeatEachPlayer[:id]`, rewritten from `Remembered`): the effect
+                // belongs to that player, one entry per iteration.
+                ownerWordOk = plainLength && !hasTarget;
+                break;
             default:
                 break;
         }

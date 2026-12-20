@@ -685,6 +685,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_gate_linkgate_condition_test
   train_t5a_gate_svar_compare_b_test
   train_t5a_random_picks_test
+  train_t5a_repeateach_remembered_values_b_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test
