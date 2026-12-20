@@ -1977,7 +1977,10 @@ void checkParams(const ScriptAbility &ability,
             const bool cardSet = ability.api == QLatin1String("Discard") &&
                                  ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined") &&
                                  DefinedSpec::parse(discardDefinedSet(value)).isSupported();
-            if (!cardSet) {
+            // CLOAK-TOP: Cloak names the top of the library, a card, not a player (its handler takes it there).
+            const bool cloakTop = ability.api == QLatin1String("Cloak") &&
+                                  value.trimmed() == QLatin1String("TopOfLibrary");
+            if (!cardSet && !cloakTop) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
@@ -3892,6 +3895,22 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
             if (key != QLatin1String("Mode") && key != QLatin1String("Secondary") &&
                 !key.startsWith(QLatin1String("AI")) && !key.endsWith(QLatin1String("Description"))) {
                 reasons.append(QStringLiteral("static:ManaBurn:") + key);
+            }
+        }
+        return;
+    }
+    if (ability.api == QLatin1String("ForetellAnyTurn")) {
+        // KW-FORETELL: "you may foretell cards from your hand on any player's turn". The server reads it when it
+        // prices a foretell (Server_Player::onCardBeingMoved): ValidPlayer$ You is the static's controller, and an
+        // absent one covers every player. Any other player form or parameter stays manual.
+        for (const auto &[key, value] : ability.params) {
+            if (key == QLatin1String("ValidPlayer")) {
+                if (value != QLatin1String("You") && value != QLatin1String("Player")) {
+                    reasons.append(QStringLiteral("static:ForetellAnyTurn:ValidPlayer$ ") + value);
+                }
+            } else if (key != QLatin1String("Mode") && key != QLatin1String("Secondary") &&
+                       !key.startsWith(QLatin1String("AI")) && !key.endsWith(QLatin1String("Description"))) {
+                reasons.append(QStringLiteral("static:ForetellAnyTurn:") + key);
             }
         }
         return;

@@ -2034,6 +2034,10 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             m = (holds && op == QLatin1String("GE")) ? Match::Yes
                 : card.countersKnown                 ? (holds ? Match::Yes : Match::No)
                                                      : Match::Unknown;
+        } else if (prop == QLatin1String("Adventure")) {
+            // `Card.Adventure`: the spell is the Adventure half of an adventurer card (never a permanent). Not a
+            // subtype test: the word is only ever on the Adventure face's type line.
+            m = !card.adventureSpellKnown ? Match::Unknown : card.adventureSpell ? Match::Yes : Match::No;
         } else if (typeProps().contains(prop) || subtypeProps().contains(prop)) {
             m = hasType(card, prop);
         } else if (prop.startsWith(QLatin1String("non")) &&

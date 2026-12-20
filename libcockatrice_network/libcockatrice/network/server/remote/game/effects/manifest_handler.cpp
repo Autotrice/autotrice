@@ -1,4 +1,9 @@
-// Manifest, ManifestDread and Incubate: the resolve side. The support side is libcockatrice/rules/effects/manifest.cpp.
+// Manifest, ManifestDread, Incubate and Cloak: the resolve side. The support side is
+// libcockatrice/rules/effects/manifest.cpp.
+//
+// Cloak N (CR 701.58) is manifest with two differences the server models: the face-down card is marked cloaked (so
+// the keyword reader can give it ward {2}) and a cloaked creature card may be turned face up for its mana cost
+// (server_morph.cpp). `RememberCloaked$ True` remembers the cards for a later link like RememberManifested.
 //
 // Manifest N (CR 701.40a): the top N cards of the caster's library go onto the battlefield face down. The face-down
 // machinery Morph uses does the rest: a face-down permanent is a 2/2 with no name, text or types (CR 708.2a) in every
@@ -98,13 +103,18 @@ int moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, Se
     return target->getCard(card->getId()) ? card->getId() : -1;
 }
 
-/// One manifest: @p looked is the top of the library when planned (top first); @p manifested and @p graveyard split it.
+/// One manifest (or cloak): @p looked is the top of the library when planned (top first); @p manifested and
+/// @p graveyard split it. A cloaked card is also marked as such (ward {2} while face down, CR 701.58).
 class ManifestEffect : public PlannedEffect
 {
 public:
-    ManifestEffect(Server_Player *_player, QList<int> _looked, QList<int> _manifested, QList<int> _graveyard)
+    ManifestEffect(Server_Player *_player,
+                   QList<int> _looked,
+                   QList<int> _manifested,
+                   QList<int> _graveyard,
+                   bool _cloaked = false)
         : player(_player), looked(std::move(_looked)), manifested(std::move(_manifested)),
-          graveyard(std::move(_graveyard))
+          graveyard(std::move(_graveyard)), cloaked(_cloaked)
     {
     }
 
@@ -124,6 +134,11 @@ public:
             if (manifested.contains(id)) {
                 now = moveFromLibrary(player, ges, id, table, true);
                 where = QStringLiteral("t");
+                if (now >= 0 && cloaked) {
+                    if (Server_Card *card = table->getCard(now)) {
+                        card->setCloaked(true);
+                    }
+                }
             } else if (graveyard.contains(id)) {
                 now = moveFromLibrary(player, ges, id, grave, false);
                 where = QStringLiteral("g");
@@ -148,6 +163,7 @@ private:
     QList<int> looked;
     QList<int> manifested;
     QList<int> graveyard;
+    bool cloaked;
 };
 
 /// MANIFEST-DEFINED: manifests cards taken from the Remembered set. Each card leaves the zone it is in (usually exile
@@ -156,8 +172,8 @@ private:
 class ManifestRememberedEffect : public PlannedEffect
 {
 public:
-    ManifestRememberedEffect(Server_Player *_player, QList<Server_Card *> _cards)
-        : player(_player), cards(std::move(_cards))
+    ManifestRememberedEffect(Server_Player *_player, QList<Server_Card *> _cards, bool _cloaked = false)
+        : player(_player), cards(std::move(_cards)), cloaked(_cloaked)
     {
     }
 
@@ -184,8 +200,12 @@ public:
                 continue;
             }
             // A face-down move gives the card a new id in the zone it landed in.
-            if (!table->getCard(card->getId())) {
+            Server_Card *entered = table->getCard(card->getId());
+            if (!entered) {
                 continue;
+            }
+            if (cloaked) {
+                entered->setCloaked(true);
             }
             ResolveUndoStep step;
             step.kind = ResolveUndoStep::Handler;
@@ -204,6 +224,7 @@ public:
 private:
     Server_Player *player;
     QList<Server_Card *> cards;
+    bool cloaked;
 };
 
 class IncubateEffect : public PlannedEffect
@@ -266,7 +287,7 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Manifest"), QStringLiteral("ManifestDread")};
+        return {QStringLiteral("Manifest"), QStringLiteral("ManifestDread"), QStringLiteral("Cloak")};
     }
 
     /// Manifest with several target players: plan() manifests for each in turn.
@@ -317,15 +338,18 @@ public:
         } else if (!who.isEmpty() && who != QLatin1String("You")) {
             return QStringLiteral("%1 for another player is not resolved by the server yet").arg(link.api);
         }
-        const bool remember = link.param(QStringLiteral("RememberManifested")).trimmed() == QLatin1String("True");
+        const bool cloak = link.api == QLatin1String("Cloak");
+        const bool remember = link.param(QStringLiteral("RememberManifested")).trimmed() == QLatin1String("True") ||
+                              link.param(QStringLiteral("RememberCloaked")).trimmed() == QLatin1String("True");
         if (remember && !ctx.remembered) {
             return QStringLiteral("%1 can't remember its cards here yet").arg(link.api);
         }
         const bool dread = link.api == QLatin1String("ManifestDread");
         // MANIFEST-DEFINED: `Defined$ Remembered` manifests the cards an earlier link remembered instead of the top
-        // of the library, `Amount$` limiting how many (all of them without it).
+        // of the library, `Amount$` limiting how many (all of them without it). Cloak's default source is the top of
+        // the library, which it may name (`Defined$ TopOfLibrary`).
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
-        if (!defined.isEmpty()) {
+        if (!defined.isEmpty() && !(cloak && defined == QLatin1String("TopOfLibrary"))) {
             if (defined != QLatin1String("Remembered")) {
                 return QStringLiteral("%1 can't manifest %2 yet").arg(link.api, defined);
             }
@@ -344,7 +368,7 @@ public:
                  limit < 0)) {
                 return QStringLiteral("Manifest with a computed amount is not resolved by the server yet");
             }
-            return planRemembered(ctx, out, manifesters.first(), limit, remember);
+            return planRemembered(ctx, out, manifesters.first(), limit, remember, cloak);
         }
         int amount = 1;
         if (!dread && (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
@@ -358,7 +382,7 @@ public:
             if (!player || player->getConceded()) {
                 continue;
             }
-            const QString why = planOne(link, ctx, out, player, dread, amount, remember);
+            const QString why = planOne(link, ctx, out, player, dread, amount, remember, cloak);
             if (!why.isEmpty()) {
                 return why;
             }
@@ -368,8 +392,12 @@ public:
 
     /// MANIFEST-DEFINED: plans the face-down entry of up to @p limit cards of the Remembered set (@p limit below 0:
     /// all of them) under @p player's control.
-    QString
-    planRemembered(const EffectPlanContext &ctx, EffectPlan &out, Server_Player *player, int limit, bool remember) const
+    QString planRemembered(const EffectPlanContext &ctx,
+                           EffectPlan &out,
+                           Server_Player *player,
+                           int limit,
+                           bool remember,
+                           bool cloak) const
     {
         QList<Server_Card *> picked;
         for (Server_Card *card : ctx.remembered->cards) {
@@ -393,7 +421,7 @@ public:
                 ctx.remembered->enteringBattlefield.insert(card, player);
             }
         }
-        out.effects.append(std::make_shared<ManifestRememberedEffect>(player, picked));
+        out.effects.append(std::make_shared<ManifestRememberedEffect>(player, picked, cloak));
         return {};
     }
 
@@ -403,7 +431,8 @@ public:
                     Server_Player *player,
                     bool dread,
                     int amount,
-                    bool remember) const
+                    bool remember,
+                    bool cloak) const
     {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
         if (!deck) {
@@ -460,7 +489,7 @@ public:
                 }
             }
         }
-        out.effects.append(std::make_shared<ManifestEffect>(player, looked, manifested, graveyard));
+        out.effects.append(std::make_shared<ManifestEffect>(player, looked, manifested, graveyard, cloak));
         return {};
     }
 

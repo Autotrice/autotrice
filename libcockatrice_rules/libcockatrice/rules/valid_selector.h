@@ -317,6 +317,10 @@ struct CardFacts
     /// is false when no script could be read (a token, a face-down card).
     bool adventureCardKnown = false;
     bool adventureCard = false;
+    /// `Card.Adventure`: the showing face is an Adventure half (an Adventure spell, never a permanent). Known when a
+    /// face could be read; a face-down card or one with no script is unknown.
+    bool adventureSpellKnown = false;
+    bool adventureSpell = false;
     /// `ThisTurnEnteredYourHand`: the card entered the resolving player's hand this turn. Known only while it is in
     /// that hand: the turn history records moves by card and owner, not by the hand they went to.
     bool enteredYourHandKnown = false;

@@ -33,14 +33,27 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     static const QSet<QString> base = {"Amount",    "DefinedPlayer", "RememberManifested",
                                        "ValidTgts", "TargetMin",     "TargetMax"};
     QSet<QString> allowed = base;
-    // MANIFEST-DEFINED: `Defined$ Remembered` manifests the cards an earlier link remembered instead of the top of
-    // the library (the chain check in script_support.cpp insists a Remembered read has a producer). Only plain
-    // Manifest reads it: dread, Incubate, filtered rememberings and every other form stay manual.
+    const bool cloak = ability.api == QLatin1String("Cloak");
+    // CLOAK-REMEMBER: a Cloak remembers the cards it cloaked (`RememberCloaked$ True`) for a later link, like
+    // RememberManifested.
+    if (cloak) {
+        allowed.insert(QStringLiteral("RememberCloaked"));
+    }
+    // MANIFEST-DEFINED: `Defined$ Remembered` manifests (or cloaks) the cards an earlier link remembered instead of
+    // the top of the library (the chain check in script_support.cpp insists a Remembered read has a producer). Only
+    // plain Manifest and Cloak read it: dread, Incubate, filtered rememberings and every other form stay manual.
+    // Cloak also names its default source (`Defined$ TopOfLibrary`), which is the same as no Defined$.
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-    if (ability.api == QLatin1String("Manifest") && defined == QLatin1String("Remembered")) {
+    if ((ability.api == QLatin1String("Manifest") || cloak) && defined == QLatin1String("Remembered")) {
+        allowed.insert(QStringLiteral("Defined"));
+    } else if (cloak && defined == QLatin1String("TopOfLibrary")) {
         allowed.insert(QStringLiteral("Defined"));
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // RememberManifested is Manifest's and RememberCloaked is Cloak's: each stays manual on the other.
+    if (cloak && ability.has(QStringLiteral("RememberManifested"))) {
+        reasons.append(QStringLiteral("param:Cloak.RememberManifested"));
+    }
     // MANIFEST-PLAYER: `DefinedPlayer$` is the caster (You), the opponents or every player, or the controller of an
     // earlier link's single target (TargetedController; the chain check in script_support.cpp insists that target
     // exists). Others stay manual.
@@ -96,8 +109,8 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
 
 void registerManifestChecks(EffectRegistry &registry)
 {
-    for (const QString &api :
-         {QStringLiteral("Manifest"), QStringLiteral("ManifestDread"), QStringLiteral("Incubate")}) {
+    for (const QString &api : {QStringLiteral("Manifest"), QStringLiteral("ManifestDread"),
+                               QStringLiteral("Incubate"), QStringLiteral("Cloak")}) {
         EffectCheck check;
         check.check = [](const ScriptAbility &ability, bool playerChosen) {
             return checkAmountOnly(ability, playerChosen, nullptr);
