@@ -126,7 +126,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "Subtract"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
-        {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards", "ValidTgts", "RememberAmount"}},
+        {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards", "ValidTgts", "RememberAmount", "RememberPut"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT",
@@ -1673,7 +1673,8 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         // A flag that only turns the remembering on: True remembers, False (or absent) does not.
-        if ((key == QLatin1String("RememberPumped") || key == QLatin1String("RememberAmount")) &&
+        if ((key == QLatin1String("RememberPumped") || key == QLatin1String("RememberAmount") ||
+             key == QLatin1String("RememberPut")) &&
             allowed.contains(key) && value.trimmed() != QLatin1String("True") &&
             value.trimmed() != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
@@ -2788,21 +2789,26 @@ struct ChainFlow
 /// T5b: whether the cards @p ability remembers are planned as the cards themselves, so a later guard can read them
 /// wherever they are (RememberedCards in game/effect_handler.h). Only the remember forms whose handler plans the
 /// card list are listed, mirroring the server: a move, dig, mill, reveal, destroy, sacrifice, discard, draw, choose or
-/// counter of cards. Everything else stays manual: Token remembers the token groups it makes (they only exist once
-/// the plan runs), RememberPut/RememberRemoved/RememberAmount remember a number, MakeCard's RememberMade has no card
-/// yet, and RememberObjects on an Effect belongs to that effect's own static, not to this chain.
+/// counter of cards, a PutCounter's RememberPut, a Goad's RememberGoaded, an AddOrRemoveCounter's
+/// RememberRemovedCards, and a Surveil's RememberMoved/RememberKept. Everything else stays manual: Token remembers
+/// the token groups it makes (they only exist once the plan runs), RememberRemoved/RememberAmount remember a number,
+/// MakeCard's RememberMade has no card yet, and RememberObjects on an Effect belongs to that effect's own static,
+/// not to this chain.
 static bool plansRememberedCards(const ScriptAbility &ability)
 {
-    static const QSet<QString> planned = {QStringLiteral("RememberChanged"),    QStringLiteral("RememberChosen"),
-                                          QStringLiteral("RememberControlled"), QStringLiteral("RememberDestroyed"),
-                                          QStringLiteral("RememberDiscarded"),  QStringLiteral("RememberDrawn"),
-                                          QStringLiteral("RememberExchanged"),  QStringLiteral("RememberFound"),
-                                          QStringLiteral("RememberMilled"),     QStringLiteral("RememberPeeked"),
-                                          QStringLiteral("RememberRevealed"),   QStringLiteral("RememberPumped"),
-                                          QStringLiteral("RememberSacrificed"), QStringLiteral("RememberTargets"),
+    static const QSet<QString> planned = {QStringLiteral("RememberAllObjects"), QStringLiteral("RememberChanged"),
+                                          QStringLiteral("RememberChosen"),     QStringLiteral("RememberControlled"),
                                           QStringLiteral("RememberCountered"),  QStringLiteral("RememberCounteredSA"),
-                                          QStringLiteral("RememberForCounter"), QStringLiteral("RememberLKI"),
-                                          QStringLiteral("RememberAllObjects"), QStringLiteral("RememberMovedToZone")};
+                                          QStringLiteral("RememberDestroyed"),  QStringLiteral("RememberDiscarded"),
+                                          QStringLiteral("RememberDrawn"),      QStringLiteral("RememberExchanged"),
+                                          QStringLiteral("RememberForCounter"), QStringLiteral("RememberFound"),
+                                          QStringLiteral("RememberGoaded"),     QStringLiteral("RememberKept"),
+                                          QStringLiteral("RememberLKI"),        QStringLiteral("RememberMilled"),
+                                          QStringLiteral("RememberMoved"),      QStringLiteral("RememberMovedToZone"),
+                                          QStringLiteral("RememberPeeked"),     QStringLiteral("RememberPumped"),
+                                          QStringLiteral("RememberPut"),        QStringLiteral("RememberRemovedCards"),
+                                          QStringLiteral("RememberRevealed"),   QStringLiteral("RememberSacrificed"),
+                                          QStringLiteral("RememberTargets")};
     bool remembers = false;
     for (const auto &[key, value] : ability.params) {
         if (!key.startsWith(QLatin1String("Remember")) || value.trimmed() == QLatin1String("False")) {
@@ -3523,6 +3529,9 @@ void checkChain(const CardFace &face,
             ChainFlow refFlow;
             refFlow.plain = false; // F1-6: the resolver never pauses an immediate trigger
             refFlow.hasRememberedCmc = carriesSpellCmc && flow.insideSpellCast;
+            // RememberSVarAmount$: the carried number is the reflex chain's remembered amount
+            // (`Count$TriggerRememberAmount`).
+            refFlow.remembers = ability.has(QStringLiteral("RememberSVarAmount"));
             // The reflexive trigger carries the remembered cards themselves (checkImmediateTrigger vets the chain).
             // DR2j: so does the parent link's target (Targeted), the attacker that set the trigger off, the card
             // chosen earlier (ChosenCard), the sacrificed / discarded cards and the named players; each needs the

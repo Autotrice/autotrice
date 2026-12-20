@@ -17,7 +17,9 @@
 // as the effect runs; how many tokens a doubler makes is worked out when it is planned. The tokens are a CreateTokens
 // undo step recorded after the discard, so the resolver undoes them first. Other players recruiting stay manual.
 
+#include "../../server.h"
 #include "../../server_response_containers.h"
+#include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -29,6 +31,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_offers.h"
 #include "replacement_body.h"
 #include "resolve_arms.h"
 #include "token_replace.h"
@@ -71,15 +74,39 @@ public:
                   int _drawCount,
                   int _loseLife,
                   int _tokens = 0,
-                  rules::TokenAppearance _look = rules::TokenAppearance())
+                  rules::TokenAppearance _look = rules::TokenAppearance(),
+                  bool _announce = true)
         : library(_library), controller(_controller), subject(_subject), discardIds(std::move(_discardIds)),
           drawnDiscards(_drawnDiscards), counters(_counters), drawCount(_drawCount), loseLife(_loseLife),
-          tokens(_tokens), look(std::move(_look))
+          tokens(_tokens), look(std::move(_look)), announce(_announce)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        // Mode$ Connives: the creature connived. The continuation links of one connive (its draw and discard stages)
+        // do not announce it again.
+        if (announce && subject) {
+            Server_Game *game = controller->getGame();
+            const rules::CardScriptLibrary *scripts =
+                game && game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+            if (game && game->getAutomateCardEffects()) {
+                TriggerEvent connived;
+                connived.kind = rules::TriggerSpec::Event::Connives;
+                connived.subject = subject;
+                connived.subjectZoneChanges = subject->getZoneChanges();
+                connived.name = subject->getName();
+                connived.activeFace = subject->getActiveFace();
+                connived.providerId = subject->getProviderId();
+                connived.faceDown = subject->getFaceDown();
+                connived.controllerId = controller->getPlayerId();
+                connived.turnPlayerId = game->getActivePlayer();
+                if (scripts) {
+                    connived.facts = serverrules::factsOf(*scripts, subject, true);
+                }
+                game->noteTriggerEvent(connived);
+            }
+        }
         Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         if (!hand) {
@@ -223,6 +250,7 @@ private:
     int loseLife;
     int tokens;
     rules::TokenAppearance look;
+    bool announce;
 };
 
 class ConniveHandler : public EffectHandler
@@ -427,8 +455,8 @@ public:
             }
             discardIds.append(id);
         }
-        out.effects.append(
-            std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardIds, 0, counters, 0, 0));
+        out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardIds, 0, counters, 0,
+                                                           0, 0, rules::TokenAppearance(), false));
         return {};
     }
 

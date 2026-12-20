@@ -58,6 +58,10 @@ struct TriggerEventRecord
     int owner = -1;
     /// Numeric magnitude of the event (life gained or lost: TriggerCount$LifeAmount).
     int amount = -1;
+    /// ImmediateTrigger RememberSVarAmount$: the number the SVar held, read by the reflex chain as a remembered
+    /// number (`Count$TriggerRememberAmount`); -1 when the link carries none. Kept apart from amount, which only
+    /// TriggerAmount$ fills (TriggerCount$Amount).
+    int rememberedAmount = -1;
     /// AttackersDeclared: the distinct players (or planeswalker controllers) the trigger's controller attacked in this
     /// declaration (PlayerCountPropertyYou$OpponentsAttackedThisCombat); -1 outside that event.
     int opponentsAttacked = -1;
@@ -1692,6 +1696,15 @@ public:
     void setOfferedEventAmount(int amount)
     {
         offeredEvent.amount = amount;
+    }
+    /// ImmediateTrigger RememberSVarAmount$: the carried remembered number (-1 when none).
+    int getOfferedEventRememberedAmount() const
+    {
+        return offeredEvent.rememberedAmount;
+    }
+    void setOfferedEventRememberedAmount(int amount)
+    {
+        offeredEvent.rememberedAmount = amount;
     }
     int getOfferedEventOpponentsAttacked() const
     {

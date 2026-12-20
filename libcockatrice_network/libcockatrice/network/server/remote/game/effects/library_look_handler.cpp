@@ -1078,6 +1078,20 @@ public:
                         ctx.remembered->movedFromLibrary.insert(c);
                     }
                 }
+                // SURVEIL-REMEMBER: the cards the surveil put into the graveyard (`RememberMoved`) or left on top
+                // (`RememberKept`), for the next links of this resolve.
+                if (api == QLatin1String("Surveil")) {
+                    const bool moved = link.param(QStringLiteral("RememberMoved")).trimmed() == QLatin1String("True");
+                    const bool kept = link.param(QStringLiteral("RememberKept")).trimmed() == QLatin1String("True");
+                    if (moved || kept) {
+                        for (Server_Card *c : moved ? chosen : ordered) {
+                            if (!ctx.remembered->cards.contains(c)) {
+                                ctx.remembered->cards.append(c);
+                            }
+                        }
+                        ctx.remembered->produced = true;
+                    }
+                }
             }
             result.api = api;
             result.tapped = tapped;

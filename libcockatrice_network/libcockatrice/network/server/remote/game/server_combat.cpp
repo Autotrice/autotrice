@@ -1130,6 +1130,29 @@ static void withdrawBlockOffers(Server_Game *game, GameEventStorage &ges)
     state.setBlockOffers({});
 }
 
+/// Names what an attack hit on a trigger event: the player, or the planeswalker / battle card on their battlefield.
+/// `Attacked$` words and AttackerUnblocked's `ValidDefender$` read the kind.
+static void noteDefender(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         TriggerEvent &event,
+                         const CombatAttack &attack)
+{
+    event.defenderPlayerId = attack.defenderPlayerId;
+    event.defenderCardId = attack.defenderCardId;
+    if (attack.defenderCardId == -1) {
+        return;
+    }
+    Server_Player *defender = findLivePlayer(game, attack.defenderPlayerId);
+    Server_CardZone *defenderTable = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
+    const Server_Card *target = defenderTable ? defenderTable->getCard(attack.defenderCardId) : nullptr;
+    const rules::CardFacts facts = target ? serverrules::factsOf(library, target, false) : rules::CardFacts();
+    if (facts.typesKnown && facts.types.contains(QStringLiteral("Planeswalker"))) {
+        event.defenderIsPlaneswalker = true;
+    } else {
+        event.defenderIsBattle = true;
+    }
+}
+
 /// Mode$ Attacks triggers: one event per declared attacker, offered once the attackers are confirmed. Offers only;
 /// attackers noted any other way (tapping by hand) are not in the combat state and offer nothing.
 static void offerAttackTriggers(Server_Game *game,
@@ -1168,25 +1191,13 @@ static void offerAttackTriggers(Server_Game *game,
         event.activeFace = card->getActiveFace();
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
-        event.defenderPlayerId = attack.defenderPlayerId;
-        event.defenderCardId = attack.defenderCardId;
+        noteDefender(game, library, event, attack);
         event.facts = serverrules::factsOf(library, card, true); // EVENT-CARD-AMOUNTS: the attacker as declared
         int declaredAttackers = 0;
         for (const CombatAttack &other : state.getAttacks()) {
             declaredAttackers += other.enteredAttacking ? 0 : 1;
         }
         event.attackAlone = declaredAttackers == 1;
-        if (attack.defenderCardId != -1) {
-            Server_Player *defender = findLivePlayer(game, attack.defenderPlayerId);
-            Server_CardZone *defenderTable = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
-            const Server_Card *target = defenderTable ? defenderTable->getCard(attack.defenderCardId) : nullptr;
-            const rules::CardFacts facts = target ? serverrules::factsOf(library, target, false) : rules::CardFacts();
-            if (facts.typesKnown && facts.types.contains(QStringLiteral("Planeswalker"))) {
-                event.defenderIsPlaneswalker = true;
-            } else {
-                event.defenderIsBattle = true;
-            }
-        }
         events.append(event);
         event.declared = declared;
         event.kind = rules::TriggerSpec::Event::AttackersDeclared; // the batch trigger offers once per watcher
@@ -1242,13 +1253,16 @@ static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary
         event.activeFace = card->getActiveFace();
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
-        event.defenderPlayerId = attack.defenderPlayerId;
+        noteDefender(game, library, event, attack);
         event.facts = serverrules::factsOf(library, card, true); // EVENT-CARD-AMOUNTS: the attacker as it was blocked
         if (!attack.blocked && attack.blockers.isEmpty()) {
             event.kind = rules::TriggerSpec::Event::AttackerUnblocked;
             events.append(event);
             continue;
         }
+        // Every live blocker of the attacker, for ValidBlockerAmount$: the offers below are one per (attacker,
+        // blocker).
+        QList<TriggerEvent::BlockerRecord> blockers;
         for (const auto &entry : attack.blockers) {
             Server_Player *owner = findLivePlayer(game, entry.first);
             Server_CardZone *ownerTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -1256,11 +1270,23 @@ static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary
             if (!blocker) {
                 continue;
             }
+            TriggerEvent::BlockerRecord record;
+            record.card = blocker;
+            record.controllerId = entry.first;
+            record.facts = serverrules::factsOf(library, blocker, true);
+            record.facts.blockingKnown = true;
+            record.facts.blocking = true;
+            blockers.append(record);
+        }
+        event.blockers = blockers;
+        for (const TriggerEvent::BlockerRecord &record : blockers) {
+            Server_Card *blocker = qobject_cast<Server_Card *>(record.card.data());
+            if (!blocker) {
+                continue;
+            }
             event.blockerCard = blocker;
-            event.blockerControllerId = entry.first;
-            event.blockerFacts = serverrules::factsOf(library, blocker, true);
-            event.blockerFacts.blockingKnown = true;
-            event.blockerFacts.blocking = true;
+            event.blockerControllerId = record.controllerId;
+            event.blockerFacts = record.facts;
             event.kind = rules::TriggerSpec::Event::AttackerBlocked;
             events.append(event);
             event.kind = rules::TriggerSpec::Event::AttackerBlockedByCreature;
@@ -1273,7 +1299,7 @@ static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary
                 blocks.name = blocker->getName();
                 blocks.activeFace = blocker->getActiveFace();
                 blocks.providerId = blocker->getProviderId();
-                blocks.controllerId = entry.first;
+                blocks.controllerId = record.controllerId;
                 blocks.blockerCard = card;
                 blocks.blockerControllerId = attack.attackerPlayerId;
                 blocks.facts = serverrules::factsOf(library, blocker, true); // EVENT-CARD-AMOUNTS: the blocker
