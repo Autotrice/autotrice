@@ -346,6 +346,7 @@ struct ReplacementSpec
         bool effectOnly =
             false; ///< `EffectOnly$ True`: informational, every token the server makes comes from an effect
         bool playerYou = false; ///< `ValidPlayer$ You`: only tokens created under the holder's controller's control
+        bool playerOpponent = false; ///< `ValidPlayer$ Opponent`: only tokens created by the holder's opponents
         /// `Type$ AddToken` (Chatterfang, Peregrin Took, Xorn): the creation also makes @c addAmount tokens of this
         /// script and the count does not change (factor 1). Empty for a multiplying line.
         QString addScript;
@@ -520,11 +521,19 @@ struct ReplacementSpec
     } damageRemoval;
 
     /// LIFE-GAIN-REPLACE: a `LifeGainAmountLine` makes the life gained `gained * multiplier + add`
-    /// (`Twice`: multiplier 2; `Plus.N`: add N). The line is the gainer's own (`ValidPlayer$ You`).
+    /// (`Twice`: multiplier 2; `Plus.N`: add N). `ValidPlayer$ You` names the holder's own gain, `Opponent` an
+    /// opponent's, and no player filter every gain. A `Prevent$ True` line (Sulfuric Vortex) makes the gain 0
+    /// instead, and a `CheckSVar$`/`SVarCompare$` gate (Phial of Galadriel, on your life total) is measured by the
+    /// server before the line applies.
     struct LifeGainAmount
     {
         int add = 0;
         int multiplier = 1;
+        bool you = false;      ///< `ValidPlayer$ You`
+        bool opponent = false; ///< `ValidPlayer$ Opponent`
+        bool prevent = false;  ///< `Prevent$ True`: the gain becomes 0
+        /// A gate the server measures (`CheckSVar$`/`SVarCompare$`); unconditional when not conditional.
+        StaticCondition condition;
     } lifeGain;
 
     /// F2-8: a `DrawAmountLine` replaces a single draw of its controller with `numCards` draws (and `loseLife` life
@@ -638,6 +647,19 @@ struct ReplacementSpec
         int minLife = 0;
         /// `IsDamage$ True`: only damage causes the loss (every ReduceLoss line names it).
         bool damageOnly = true;
+        /// A gate the server measures before the line applies (`IsPresent$ Creature.YouCtrl` on Worship and Serra
+        /// the Benevolent); unconditional when not conditional.
+        StaticCondition condition;
+        /// `ValidPlayer$ Opponent` (Bloodletter of Aclazotz): an opponent's loss, not the holder's.
+        bool opponent = false;
+        /// `PlayerTurn$ True`: only during the holder's turn.
+        bool yourTurn = false;
+        /// `ReplaceCount$Amount/Twice`: the loss is doubled instead of limited.
+        bool doubles = false;
+        /// `Monarch$ True | Layer$ CantHappen` (Archon of Coronation): damage doesn't cause the holder to lose life.
+        bool monarchOnly = false;
+        /// The loss is prevented entirely (`preventAll`, while @ref monarchOnly holds).
+        bool preventAll = false;
     } lifeReduced;
 
     /// C1-9: a body that is itself `DB$ Draw | Defined$ <You / ReplacedPlayer / both> | NumCards$ <N or
