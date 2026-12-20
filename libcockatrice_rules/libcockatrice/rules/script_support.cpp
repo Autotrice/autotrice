@@ -361,6 +361,61 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
     }
 }
 
+/// ACTOR-PARAMS: parameters that name who performs an action rather than what is acted on (the placer of a counter,
+/// the tapper, the flipper, the sacrificer, the decider, the player a delayed trigger is defined for).
+const QSet<QString> &actorParams()
+{
+    static const QSet<QString> params = {"Placer",     "Tapper",  "Flipper",
+                                         "Sacrificer", "Decider", "DelayedTriggerDefinedPlayer"};
+    return params;
+}
+
+/// ACTOR-PARAMS: the actor params whose action is attributed to the named player. The server attributes a counter
+/// placement, a sacrifice, a decision and a delayed trigger to the link's controller, so only the controller word
+/// is read for them.
+static bool actorIsAttributed(const QString &key)
+{
+    return key == QLatin1String("Placer") || key == QLatin1String("Sacrificer") || key == QLatin1String("Decider") ||
+           key == QLatin1String("DelayedTriggerDefinedPlayer");
+}
+
+/// ACTOR-PARAMS: whether a parameter naming the acting player is read. The server performs the action itself, as
+/// the link's controller, so `You` (and Forge's `Controller` word) is the default. A tap or a coin flip carries no
+/// actor to attribute, so one other player the context already names (a trigger's player, an earlier target, a
+/// chosen player) is the same action; a counter's placer is attributed, so it takes only the controller.
+static bool actorParamSupported(const ScriptAbility &ability,
+                                const QString &key,
+                                const QString &value,
+                                bool playerChosen,
+                                const TriggerScope &triggerScope,
+                                bool hasTarget)
+{
+    const QString who = value.trimmed();
+    if (who.isEmpty() || who == QLatin1String("You") || who == QLatin1String("Controller")) {
+        return true;
+    }
+    if (actorIsAttributed(key)) {
+        return false;
+    }
+    const PlayerSpec spec = PlayerSpec::parse(who);
+    // Several players (each player taps/flips their own) or a remembered set (the chain must have produced it) is
+    // not the one actor the server acts as.
+    if (spec.kind == PlayerSpec::Kind::Each || spec.kind == PlayerSpec::Kind::Opponents ||
+        spec.kind == PlayerSpec::Kind::RememberedPlayers || isRememberedPlayer(who)) {
+        return false;
+    }
+    if (definedPlayerSupported(who, triggerScope)) {
+        return true;
+    }
+    if (spec.kind == PlayerSpec::Kind::ChosenPlayer) {
+        return playerChosen;
+    }
+    const bool targeted = spec.kind == PlayerSpec::Kind::TargetedPlayer ||
+                          spec.kind == PlayerSpec::Kind::TargetedController ||
+                          spec.kind == PlayerSpec::Kind::TargetedOwner;
+    return targeted && (hasTarget || ability.has(QStringLiteral("ValidTgts")));
+}
+
 /// CT-TARGET-FORMS: the player-valued `Defined$` forms definedresolver::resolvePlayers reads from a target - this
 /// link's own or an earlier link's, which the resolve context keeps as the latest target: the player itself
 /// (`Targeted`, `TargetedPlayer`, `ThisTargetedPlayer`), its controller, the owner of its card, `TargetedAndYou` (the
@@ -2097,6 +2152,13 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("TgtZone") && targetZonesSupported(ability)) {
             continue; // L6c: the shared TgtZone$ reader (target_spec.cpp); the server reads the same zones
         }
+        if (actorParams().contains(key)) {
+            // ACTOR-PARAMS: who performs the action, judged like a player-valued Defined$ (see actorParamSupported).
+            if (!actorParamSupported(ability, key, value, playerChosen, triggerScope, hasTarget)) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
         // Divided among the targets, or among the cards a PutCounter's Choices$ picked (the counter pick plans
         // the split over them).
         const bool pickedCounterSplit =
@@ -2210,6 +2272,10 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             QStringList gateReasons;
             checkParams(gateOnly, allowed, gateReasons, playerChosen, svars, triggerScope, hasTarget);
             settled = gateReasons.isEmpty();
+        } else if (kind == QLatin1String("param") && actorParams().contains(what)) {
+            // ACTOR-PARAMS: a family that reads its own parameter loop (dice, delayed triggers) leaves the acting
+            // player to the shared reader, which judges it with the chain's context (see actorParamSupported).
+            settled = actorParamSupported(ability, what, ability.param(what), playerChosen, triggerScope, hasTarget);
         }
         if (settled) {
             reasons.removeAt(i);
