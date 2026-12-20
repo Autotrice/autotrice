@@ -44,7 +44,8 @@ TEST(T5StaticMayplayTest, CombinedLibraryLookReadsTypedTopSelectors)
         "EffectZone$ Battlefield | MayPlay$ True | MayLookAt$ You",
         "Mode$ Continuous | Affected$ Faerie.TopLibrary+YouOwn,Instant.TopLibrary+YouOwn | AffectedZone$ Library | "
         "EffectZone$ Battlefield | MayPlay$ True | MayLookAt$ You",
-        "Mode$ Continuous | Affected$ Land.TopLibrary+YouCtrl,Creature.TopLibrary+YouCtrl,Enchantment.TopLibrary+YouCtrl "
+        "Mode$ Continuous | Affected$ "
+        "Land.TopLibrary+YouCtrl,Creature.TopLibrary+YouCtrl,Enchantment.TopLibrary+YouCtrl "
         "| AffectedZone$ Library | EffectZone$ Battlefield | MayPlay$ True | MayLookAt$ You",
     };
     for (const char *line : lines) {
@@ -124,6 +125,24 @@ TEST(T5StaticMayplayTest, StandaloneLookStillNamesATypedTopSelector)
     const LookTopStatic topCard =
         lookOf("Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | MayLookAt$ You");
     EXPECT_TRUE(topCard.isSupported()) << joined(topCard.reasons).toStdString();
+}
+
+// A comma list of zones is one permission over each of them (`you may play it from your graveyard or
+// exile`), and the host may sit in any zone the EffectZone$ list names.
+TEST(T5StaticMayplayTest, ZoneAndEffectZoneListsAreRead)
+{
+    const PlayPermissionStatic both = playOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Exile,Graveyard | "
+                                             "EffectZone$ Exile,Graveyard | MayPlay$ True");
+    EXPECT_TRUE(both.isSupported()) << joined(both.reasons).toStdString();
+    EXPECT_TRUE(both.coversZone(QStringLiteral("Exile")));
+    EXPECT_TRUE(both.coversZone(QStringLiteral("Graveyard")));
+    EXPECT_FALSE(both.coversZone(QStringLiteral("Library")));
+
+    // One zone the server has no place for keeps its own reason; the readable one beside it is still read.
+    const PlayPermissionStatic sideboard =
+        playOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Sideboard,Graveyard | MayPlay$ True");
+    EXPECT_TRUE(names(sideboard.reasons, "mayplay:zone.Sideboard")) << joined(sideboard.reasons).toStdString();
+    EXPECT_FALSE(names(sideboard.reasons, "mayplay:zone.Graveyard")) << joined(sideboard.reasons).toStdString();
 }
 
 // A ValidSA$ naming a cast mode (mutate, bestow, blitz, warp) is a different seam: the server does not

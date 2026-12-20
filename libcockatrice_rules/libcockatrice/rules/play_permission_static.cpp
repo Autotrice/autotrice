@@ -5,6 +5,7 @@
 
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -75,6 +76,16 @@ PlayPermissionStatic parseFlashbackStatic(const ScriptAbility &ability)
 }
 
 } // namespace
+
+bool PlayPermissionStatic::coversZone(const QString &zoneWord) const
+{
+    for (const QString &word : zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        if (word.trimmed() == zoneWord) {
+            return true;
+        }
+    }
+    return false;
+}
 
 PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
 {
@@ -201,23 +212,41 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     if (result.zone == QLatin1String("Exile,Stack")) {
         result.zone = QStringLiteral("Exile");
     }
+    QStringList zoneWords = result.zone.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (QString &word : zoneWords) {
+        word = word.trimmed();
+    }
     // A flash grant on a price-only line has no permission to carry it (the card is cast from a zone it can already
     // be cast from, and the cast-timing check reads only listed permissions): it stays manual.
     // A hand-only line over the player's own cards grants nothing: a card in your own hand is already castable, so
     // only the price changes (paid by hand). It is judged against the selector below.
-    const bool ownHand = !result.costOnly && result.zone == QLatin1String("Hand");
-    if (!result.costOnly && !ownHand && result.zone != QLatin1String("Graveyard") &&
-        result.zone != QLatin1String("Exile") && result.zone != QLatin1String("Library")) {
-        result.reasons.append(QStringLiteral("mayplay:zone.") +
-                              (result.zone.isEmpty() ? QStringLiteral("none") : result.zone));
+    const bool ownHand = !result.costOnly && zoneWords == QStringList{QStringLiteral("Hand")};
+    // A `Graveyard,Exile` list (a card may be played from either) is read from both zones.
+    const bool graveExileList =
+        zoneWords.size() > 1 && std::all_of(zoneWords.cbegin(), zoneWords.cend(), [](const QString &word) {
+            return word == QLatin1String("Graveyard") || word == QLatin1String("Exile");
+        });
+    if (!result.costOnly && !ownHand && !graveExileList) {
+        if (zoneWords.isEmpty()) {
+            result.reasons.append(QStringLiteral("mayplay:zone.none"));
+        }
+        for (const QString &word : zoneWords) {
+            if (word != QLatin1String("Graveyard") && word != QLatin1String("Exile") &&
+                word != QLatin1String("Library")) {
+                result.reasons.append(QStringLiteral("mayplay:zone.") + word);
+            }
+        }
     }
-    if (result.withFlash && (result.costOnly || result.zone == QLatin1String("Hand"))) {
+    if (result.withFlash && (result.costOnly || zoneWords == QStringList{QStringLiteral("Hand")})) {
         result.reasons.append(QStringLiteral("mayplay:flash-cost-only"));
     }
     result.effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (result.effectZone != QLatin1String("Battlefield") && result.effectZone != QLatin1String("Graveyard") &&
-        result.effectZone != QLatin1String("Exile") && result.effectZone != QLatin1String("All")) {
-        result.reasons.append(QStringLiteral("mayplay:effect-zone.") + result.effectZone);
+    for (const QString &word : result.effectZone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString effectZone = word.trimmed();
+        if (effectZone != QLatin1String("Battlefield") && effectZone != QLatin1String("Graveyard") &&
+            effectZone != QLatin1String("Exile") && effectZone != QLatin1String("All")) {
+            result.reasons.append(QStringLiteral("mayplay:effect-zone.") + effectZone);
+        }
     }
 
     QString selector = ability.param(QStringLiteral("Affected")).trimmed();
@@ -258,7 +287,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     if (withTop > 0 && !result.topOnly) {
         result.reasons.append(QStringLiteral("mayplay:top-library-mixed"));
     }
-    if (!result.costOnly && result.zone == QLatin1String("Library") && !result.topOnly) {
+    if (!result.costOnly && zoneWords.contains(QStringLiteral("Library")) && !result.topOnly) {
         result.reasons.append(QStringLiteral("mayplay:library-not-top"));
     }
     // `Card.Permanent+YouOwn`: "permanent card" is a selector base here, not a property of Card; in a hidden or
@@ -377,8 +406,7 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
         // A selector naming an owner word (or the host itself) is about one player's library; one without any
         // could be every player's, and a private look there cannot be shown.
         result.allLibraries = !selector.contains(QLatin1String("YouCtrl")) &&
-                              !selector.contains(QLatin1String("YouOwn")) &&
-                              !selector.contains(QLatin1String("Self"));
+                              !selector.contains(QLatin1String("YouOwn")) && !selector.contains(QLatin1String("Self"));
         if (result.allLibraries && result.show == Show::Look) {
             result.reasons.append(QStringLiteral("maylookat:look-other-library"));
         }
