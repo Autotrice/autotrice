@@ -125,8 +125,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
         {"GenericChoice",
          {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode", "ValidTgts", "TempRemember",
-          "FallbackAbility"}},
-        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
+          "FallbackAbility", "Secretly"}},
+        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secret, card and player votes stay
@@ -1312,6 +1312,17 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if ((ability.api == QLatin1String("GenericChoice") || ability.api == QLatin1String("ChooseNumber")) &&
+            key == QLatin1String("Secretly")) {
+            // CHOOSER-PLAYER-PARAMS-A: the choice is hidden from the other players. The server's prompt is private
+            // to the chooser, so it changes nothing when the caster alone chooses; several players choosing
+            // secretly do not reveal together (their Defined$ form is refused above or by its own spec).
+            const QString chooser = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+            if (value.trimmed() != QLatin1String("True") || chooser != QLatin1String("You")) {
+                reasons.append(QStringLiteral("param:%1.Secretly").arg(ability.api));
+            }
+            continue;
+        }
         if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("FallbackAbility")) {
             // DR2h: the fallback runs for the remembered chooser when no choice can be done; it is checked as a chain
             // where the choices are (checkChain), and needs the chooser to be remembered.
@@ -1487,6 +1498,14 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("Defined") && ability.api == QLatin1String("ChoosePlayer")) {
             if (value.trimmed() != QLatin1String("You")) {
                 reasons.append(QStringLiteral("defined:ChoosePlayer.") + value.trimmed());
+            }
+            continue;
+        }
+        if (key == QLatin1String("Secretly") && ability.api == QLatin1String("ChoosePlayer")) {
+            // CHOOSER-PLAYER-PARAMS-A: the pick is hidden from the other players. The server's prompt is private
+            // to the chooser (Defined$ You), so it changes nothing.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:ChoosePlayer.Secretly"));
             }
             continue;
         }
