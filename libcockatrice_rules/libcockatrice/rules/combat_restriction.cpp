@@ -113,6 +113,44 @@ bool CombatRestriction::ZoneGate::holds(int count) const
                                        : count < value;
 }
 
+AttackRequirement AttackRequirement::parse(const ScriptAbility &ability)
+{
+    AttackRequirement result;
+    if (ability.api != QLatin1String("AttackRequirement")) {
+        return result;
+    }
+    // The gate ("as long as ...", a count of creatures) is judged when attackers are declared.
+    result.condition = StaticCondition::parseParams(ability);
+    if (result.condition.conditional) {
+        result.reasons.append(result.condition.reasons);
+    }
+    for (const auto &[key, value] : ability.params) {
+        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || StaticCondition::isGateKey(key)) {
+            continue;
+        }
+        if (key == QLatin1String("EffectZone")) {
+            // An emblem or effect static is as active as a battlefield one.
+            if (value.trimmed() != QLatin1String("Battlefield") && value.trimmed() != QLatin1String("Command")) {
+                result.reasons.append(QStringLiteral("zone:") + value.trimmed());
+            }
+        } else if (key != QLatin1String("ValidCard") && key != QLatin1String("ValidAttacker")) {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+        }
+    }
+    for (const QString &key : {QStringLiteral("ValidCard"), QStringLiteral("ValidAttacker")}) {
+        if (!ability.has(key)) {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            continue;
+        }
+        const ValidSelector selector = ValidSelector::parse(ability.param(key).trimmed());
+        for (const QString &part : selector.unsupported) {
+            result.reasons.append(QStringLiteral("selector:") + part);
+        }
+        (key == QLatin1String("ValidCard") ? result.ifAttacks : result.mustAttack) = selector;
+    }
+    return result;
+}
+
 CombatRestriction CombatRestriction::fromHiddenKeyword(const QString &keywordText, const ValidSelector &affected)
 {
     CombatRestriction result;
