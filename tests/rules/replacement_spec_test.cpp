@@ -600,7 +600,7 @@ TEST(ReplacementUntapPrevent, ConditionalUntapAndRelationalSourceFilters)
     EXPECT_EQ(held.kind, ReplacementSpec::UntapPrevention);
     EXPECT_TRUE(held.untapBlock.condition.hasPresence);
     EXPECT_EQ(held.untapBlock.condition.presentCompare.value, 2);
-    EXPECT_EQ(parse(face(untap + " | PresentCompare$ GEX")).kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse(face(untap + " | PresentCompare$ Foo")).kind, ReplacementSpec::Unsupported);
 
     const QString prevent = "Event$ DamageDone | Prevent$ True | ValidSource$ ";
     const ReplacementSpec wall = parse(face(prevent + "Creature.blockedBySource | ValidTarget$ Creature.Self"));
