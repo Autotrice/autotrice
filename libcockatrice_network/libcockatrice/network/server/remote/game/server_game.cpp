@@ -3682,6 +3682,22 @@ void Server_Game::setActivePlayer(int _activePlayer)
     // attackedYouTheirLastTurn: the outgoing player's attacks are now their last turn's; every other player keeps
     // what their own last turn left.
     rules->turnHistory->attackedPlayersLastTurn = rules->lastTurnHistory->attackedPlayersLastTurn;
+    // attackedLastTurn: the outgoing player's attackers are now their last turn's; every other player keeps what their
+    // own last turn left.
+    rules->turnHistory->attackersLastTurnByController = rules->lastTurnHistory->attackersLastTurnByController;
+    rules->turnHistory->attackersLastTurnTruncated = rules->lastTurnHistory->attackersLastTurnTruncated;
+    if (rules->turnChange.outgoingPlayer >= 0) {
+        QSet<QPair<quintptr, int>> attackedWith;
+        for (const rules::TurnAttacker &attacker : rules->lastTurnHistory->attackers) {
+            if (attacker.controllerId == rules->turnChange.outgoingPlayer) {
+                attackedWith.insert(attacker.card);
+            }
+        }
+        rules->turnHistory->attackersLastTurnByController[rules->turnChange.outgoingPlayer] = attackedWith;
+        if (rules->lastTurnHistory->attackersTruncated) {
+            rules->turnHistory->attackersLastTurnTruncated = true;
+        }
+    }
     if (rules->turnChange.outgoingPlayer >= 0) {
         QSet<int> defenders;
         const auto &byDefender =

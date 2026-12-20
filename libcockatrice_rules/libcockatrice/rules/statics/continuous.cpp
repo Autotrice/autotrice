@@ -244,6 +244,23 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         !ability.has(QStringLiteral("CharacteristicDefining")) && !ability.has(QStringLiteral("AdjustLandPlays"));
     const AddColorSpec addColor = standaloneAddColor ? parseAddColor(ability, face.svars) : AddColorSpec{};
     const bool addColorOk = addColor.supported();
+    // GATE-OWNERSHIP: the gate parameters (Condition$, CheckSVar$/SVarCompare$, IsPresent$/PresentCompare$/
+    // PresentZone$) belong to StaticCondition. A reader that applies the line also evaluates its gate, so when the
+    // condition is measurable and one of those readers is on the line, the gate is not the line's blocker: the
+    // reader's other reasons are. Without such a reader the gate stays named, because nothing would enforce it.
+    const StaticCondition condition = StaticCondition::parse(ability);
+    const bool conditionOk =
+        !condition.conditional || (condition.isSupported() && condition.unmeasurable(face.svars).isEmpty());
+    // The granted-abilities walk reads a gate on any Add* line, whatever zone hosts it (the granted mana / activated
+    // / static / replacement readers call walk.gate); AbilityGrant itself only takes battlefield-hosted ones.
+    const bool grantedAbilities =
+        ability.has(QStringLiteral("AddAbility")) || ability.has(QStringLiteral("AddTrigger")) ||
+        ability.has(QStringLiteral("AddStaticAbility")) || ability.has(QStringLiteral("AddReplacementEffect")) ||
+        ability.has(QStringLiteral("AddReplacementEffects"));
+    const bool gateReader = pt.kind != PtStatic::None || color.present || grant.present ||
+                            (zoneGrant.present && zoneGrant.stack) || grantedAbilities || goad.present ||
+                            loseAbilities.present || typeGrant.present || hold.present || block.present ||
+                            addColor.present;
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
     // The generic AffectedDefined / AddKeyword reasons only stand when nothing more specific explains the refusal:
     // a readable AffectedDefined or a keyword grant that fails for another key is that key's problem.
@@ -424,6 +441,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                     key == QLatin1String("AddReplacementEffect") || key == QLatin1String("AddReplacementEffects"))) {
             continue; // AbilityGrant has checked these
         } else if (key == QLatin1String("AddAbility")) {
+            if (abilityGrant.abilitiesRun) {
+                continue; // T5b-CONT-ADDABILITY: each granted line is run; the reasons above are the other keys'
+            }
             // The server does not run abilities a static grants: name the granted ability's kind.
             const QString name = ability.param(QStringLiteral("AddAbility")).trimmed();
             const ScriptAbility granted = ScriptAbility::parse(face.svars.value(name));
@@ -432,15 +452,53 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("AddKeyword")) {
             genericAddKeyword = true; // a refused grant: grant.unsupported or the other keys say why
         } else if (key == QLatin1String("AffectedZone")) {
-            // ZONE-SET: All and comma lists are read by the cross-zone readers (types) and the battlefield readers
-            // that name Battlefield (keywords, colours). A lone other zone keeps its dedicated reader or stays manual.
+            // ZONE-CLAIM: this reason names only the zones no reader on the line walks. A reader that owns a zone is
+            // judged by its own reasons (an unread keyword, a parameter it cannot take), so it claims its zone even
+            // when it refuses the line; the tag is left for zones with no reader at all.
             const AffectedZones zones = AffectedZones::parse(ability);
-            const bool readerInZone = crossZoneType || grant.present || color.present || hasAddColor;
-            const bool multiZone = zones.all || zones.words.size() > 1;
-            const bool singleOffZone = !zones.names(QStringLiteral("Battlefield")) && !multiZone;
-            if (!zones.isSupported() ||
-                (!zones.battlefieldOnly() && (!readerInZone || (singleOffZone && !crossZoneType)))) {
-                reasons.append(QStringLiteral("zone:Continuous.AffectedZone.") + value.trimmed());
+            if (!zones.isSupported()) {
+                reasons.append(QStringLiteral("zone:Continuous.AffectedZone.") + zones.text());
+            } else {
+                bool everyZone = crossZoneType; // the cross-zone type reader works on a card in any named zone
+                // The default zone is never the blocker: a line is applied on the battlefield by its readers.
+                QSet<QString> claimed = {QStringLiteral("Battlefield")};
+                if (zoneGrant.present) {
+                    // The zone keyword reader takes Hand / Stack / Graveyard lines; a keyword it cannot run is
+                    // already its own `zone-keyword:<K>` reason.
+                    const bool keywordsOnly =
+                        std::all_of(zoneGrant.unsupported.cbegin(), zoneGrant.unsupported.cend(),
+                                    [](const QString &why) { return why.startsWith(QLatin1String("zone-keyword:")); });
+                    if (keywordsOnly) {
+                        claimed.unite({QStringLiteral("Hand"), QStringLiteral("Stack"), QStringLiteral("Graveyard")});
+                    }
+                }
+                // A colour line is applied in every zone it names (the colour walk judges the card's own zone), but
+                // P/T is not: a line that also changes P/T keeps the non-battlefield zones refused.
+                const bool ptKeys =
+                    ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")) ||
+                    ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness"));
+                if (!ptKeys && (color.present || hasAddColor) && zones.names(QStringLiteral("Battlefield"))) {
+                    everyZone = true;
+                }
+                if (zones.all) {
+                    // `All` is read by the cross-zone type reader and the colour walk, and a keyword grant is
+                    // applied by the server's keyword walk in every zone it names.
+                    if (!everyZone && !grant.present) {
+                        reasons.append(QStringLiteral("zone:Continuous.AffectedZone.All"));
+                    }
+                } else {
+                    QStringList unclaimed;
+                    for (const QString &word : zones.words) {
+                        if (!everyZone && !claimed.contains(word)) {
+                            unclaimed.append(word);
+                        }
+                    }
+                    const QString reason =
+                        QStringLiteral("zone:Continuous.AffectedZone.") + unclaimed.join(QLatin1Char(','));
+                    if (!unclaimed.isEmpty() && !reasons.contains(reason)) {
+                        reasons.append(reason);
+                    }
+                }
             }
         } else if (pt.defining && key == QLatin1String("EffectZone")) {
             if (value.trimmed() != QLatin1String("All") && value.trimmed() != QLatin1String("Battlefield")) {
@@ -454,7 +512,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (pt.defining && cdaKeys.contains(key)) {
             continue; // judged below, by whether the amounts parse
         } else if ((StaticCondition::isGateKey(key) || key == QLatin1String("Station")) &&
-                   ((cda && pt.condition.isSupported()) || (colorOk && pt.kind == PtStatic::None) || addColorOk ||
+                   ((gateReader && conditionOk) || (cda && pt.condition.isSupported()) ||
+                    (colorOk && pt.kind == PtStatic::None) || addColorOk ||
                     (!pt.defining &&
                      (grantOk || (zoneGrant.supported() && zoneGrant.stack) || abilityGrantRuns || goad.supported() ||
                       loseAbilities.supported() || (ptOnOthers && pt.condition.isSupported()) ||
@@ -495,10 +554,12 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             reasons.append(why);
         }
     }
-    // R2a2: a keyword the server cannot run already names itself (`keyword:<text>`); the generic AffectedDefined /
-    // AddKeyword reasons would only repeat that refusal, so the card's sole blocker stays the specific keyword.
-    const bool keywordNamed = std::any_of(reasons.cbegin(), reasons.cend(),
-                                          [](const QString &why) { return why.startsWith(QLatin1String("keyword:")); });
+    // R2a2: a keyword the server cannot run already names itself (`keyword:<text>` or `zone-keyword:<text>`); the
+    // generic AffectedDefined / AddKeyword reasons would only repeat that refusal, so the card's sole blocker stays
+    // the specific keyword.
+    const bool keywordNamed = std::any_of(reasons.cbegin(), reasons.cend(), [](const QString &why) {
+        return why.startsWith(QLatin1String("keyword:")) || why.startsWith(QLatin1String("zone-keyword:"));
+    });
     if (reasons.size() == reasonsBefore && !keywordNamed) {
         if (genericAffectedDefined) {
             reasons.append(QStringLiteral("static-param:Continuous.AffectedDefined"));

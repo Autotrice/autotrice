@@ -1754,6 +1754,15 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.evoked = card->isEvoked();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
         facts.castFromZone = card->getCastFromZone();
+        // CAST-RECORD: flags the card keeps from the cast. madness is 2 only while the spell on the stack was cast
+        // that way; the gift is -2 until a cast records the promise (a manual cast never does); Unearth is a card
+        // designation.
+        facts.madnessKnown = true;
+        facts.madness = card->getMadness() == 2;
+        facts.promisedGiftKnown = card->getGiftPromisedTo() != -2;
+        facts.promisedGift = card->getGiftPromisedTo() >= 0;
+        facts.unearthedKnown = true;
+        facts.unearthed = card->isUnearthed();
         facts.manaSpent = card->getManaSpent();
         facts.commanderKnown = true;
         facts.isCommander = card->isCommander();
@@ -1810,12 +1819,42 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                        facts.enteredFromZone == QLatin1String(ZoneNames::DECK) && zone &&
                                        zone->getName() == ZoneNames::GRAVE;
             }
+            // CAST-RECORD `ThisTurnCast`: the card appears in the turn's cast history (keyed by identity, which a
+            // card keeps across the stack). A truncated history may have lost the cast, so it answers nothing then.
+            if (history && !history->castsTruncated) {
+                facts.castThisTurnKnown = true;
+                for (const rules::TurnCast &cast : history->casts) {
+                    if (cast.card == reinterpret_cast<quintptr>(card)) {
+                        facts.castThisTurn = true;
+                        break;
+                    }
+                }
+            }
+            // CAST-RECORD `activated`: a planeswalker's activated abilities are its loyalty abilities, recorded per
+            // turn epoch.
+            if (facts.typesKnown && facts.types.contains(QStringLiteral("Planeswalker"))) {
+                facts.activatedKnown = true;
+                facts.activatedThisTurn =
+                    card->getLoyaltyPaidEpoch() >= 0 &&
+                    card->getLoyaltyPaidEpoch() == card->getZone()->getPlayer()->getGame()->getTurnEpoch();
+            }
             // ATTACKED-THIS-TURN: it has a declared attack on record this turn (undeclared attacks leave an empty set).
             facts.attackedKnown = true;
             if (history) {
                 facts.attackedThisTurn =
                     !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()))
                          .isEmpty();
+            }
+            // ATTACKED-LAST-TURN: it attacked during its controller's own last turn (kept when that turn ended).
+            facts.attackedLastTurnKnown = false;
+            if (history && !history->attackersLastTurnTruncated) {
+                if (const Server_CardZone *zone = card->getZone();
+                    zone && qobject_cast<Server_Player *>(zone->getPlayer())) {
+                    const int controllerId = zone->getPlayer()->getPlayerId();
+                    facts.attackedLastTurnKnown = true;
+                    facts.attackedLastTurn = history->attackersLastTurnByController.value(controllerId)
+                                                 .contains(qMakePair(quintptr(card), card->getZoneChanges()));
+                }
             }
             // `dealtDamageThisTurn` (damage the card dealt): the history's per-object damage record, keyed like the
             // attack record. A truncated history may have lost entries, so it answers nothing then.

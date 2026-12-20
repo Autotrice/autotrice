@@ -367,8 +367,9 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
         }
         result.affected = ValidSelector::parse(QStringLiteral("Card.Self"));
     } else {
-        if (ability.has(QStringLiteral("EffectZone")) &&
-            ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        // The host-zone walk reads Battlefield, Graveyard, Exile, Command, Stack and All; only a zone it never walks
+        // (Hand, Library) stays manual.
+        if (!effectZonesWalked(ability)) {
             result.unsupported.append(QStringLiteral("zone:Continuous.EffectZone.") +
                                       ability.param(QStringLiteral("EffectZone")).trimmed());
         }
