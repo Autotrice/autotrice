@@ -6,10 +6,13 @@
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
+#include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/static_condition.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace effectsupport
@@ -76,12 +79,157 @@ bool hasRepeatStop(const rules::ScriptAbility &link)
            link.has(QStringLiteral("RepeatPresent"));
 }
 
+namespace
+{
+
+/// The zone a `Valid<Zone>` count reads: `Count$Valid` counts the battlefield, `Count$ValidExile` exile, and so on.
+/// Empty when the suffix names no zone. Parity with rules/effects/repeat.cpp.
+QString countedZone(const QString &validSuffix)
+{
+    static const QSet<QString> zones = {"Exile", "Hand", "Graveyard", "Library", "Command", "Stack"};
+    if (validSuffix.isEmpty() || validSuffix == QLatin1String("Battlefield")) {
+        return QStringLiteral("Battlefield");
+    }
+    return zones.contains(validSuffix) ? validSuffix : QString();
+}
+
+/// Where a planned set goes after @p zone: a disagreement is "?" (it can match no count zone).
+QString mergeZone(const QString &known, const QString &zone)
+{
+    if (zone.isEmpty()) {
+        return known;
+    }
+    if (known.isEmpty()) {
+        return zone;
+    }
+    return known == zone ? known : QStringLiteral("?");
+}
+
+/// Where the pass leaves its planned Remembered and Imprinted sets, as far as its links say: the destination of the
+/// links that move them (kept through links that only add to them), starting over after a Cleanup clears them. Empty
+/// when no link says where they go, "?" when the links disagree. Parity with rules/effects/repeat.cpp.
+QPair<QString, QString> plannedSetZones(const QList<rules::ScriptAbility> &pass)
+{
+    QString remembered;
+    QString imprinted;
+    bool clearedRemembered = false;
+    bool clearedImprinted = false;
+    static const QStringList rememberKeys = {
+        QStringLiteral("RememberChanged"),    QStringLiteral("RememberMilled"),    QStringLiteral("RememberFound"),
+        QStringLiteral("RememberTargets"),    QStringLiteral("RememberLKI"),       QStringLiteral("Remember"),
+        QStringLiteral("RememberSacrificed"), QStringLiteral("RememberDiscarded"), QStringLiteral("RememberDestroyed")};
+    const auto destination = [](const rules::ScriptAbility &link) {
+        for (const char *key : {"DestinationZone", "Destination"}) {
+            const QStringList zones = link.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts);
+            QString one;
+            for (const QString &zone : zones) {
+                const QString trimmed = zone.trimmed();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                if (!one.isEmpty() && one != trimmed) {
+                    return QString();
+                }
+                one = trimmed;
+            }
+            if (!one.isEmpty()) {
+                return one;
+            }
+        }
+        return QString();
+    };
+    for (const rules::ScriptAbility &link : pass) {
+        if (link.api == QLatin1String("Cleanup")) {
+            if (link.param(QStringLiteral("ClearRemembered"))
+                    .trimmed()
+                    .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+                remembered.clear();
+                clearedRemembered = true;
+            }
+            if (link.param(QStringLiteral("ClearImprinted"))
+                    .trimmed()
+                    .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+                imprinted.clear();
+                clearedImprinted = true;
+            }
+            continue;
+        }
+        const QString to = destination(link);
+        if (link.has(QStringLiteral("ImprintCards"))) {
+            imprinted = mergeZone(imprinted, remembered);
+        }
+        bool remembers = false;
+        for (const QString &key : rememberKeys) {
+            remembers = remembers || link.has(key);
+        }
+        if (remembers) {
+            remembered = mergeZone(remembered, to);
+        }
+        if (link.has(QStringLiteral("Imprint")) || link.has(QStringLiteral("ImprintFound"))) {
+            imprinted = mergeZone(imprinted, to);
+        }
+    }
+    // only a set the pass cleared is the pass's own: the cards already there before it are not modelled
+    return {clearedRemembered ? remembered : QStringLiteral("?"), clearedImprinted ? imprinted : QStringLiteral("?")};
+}
+
+/// Counts the planned Remembered or Imprinted set in the zone a `Count$Valid<Zone> ...Is(Remembered|Imprinted)`
+/// check names, when the pass puts the set there (the same model the support check reads). @p zone is the match of
+/// that form against the check's SVar body.
+bool countPlannedSetInZone(const QRegularExpressionMatch &zone,
+                           const QList<rules::ScriptAbility> &pass,
+                           const EffectPlanContext &ctx,
+                           int *out)
+{
+    if (!ctx.remembered || !ctx.library) {
+        return false;
+    }
+    const QString counted = countedZone(zone.captured(1));
+    const bool imprinted = zone.captured(2) == QLatin1String("Imprinted");
+    const QPair<QString, QString> zones = plannedSetZones(pass);
+    if (counted.isEmpty() || (imprinted ? zones.second : zones.first) != counted) {
+        return false;
+    }
+    QString filter = zone.captured(0);
+    filter.remove(QRegularExpression(QStringLiteral("\\.?Is(?:Remembered|Imprinted)")));
+    const QString selector = filter.mid(filter.indexOf(QLatin1Char(' ')) + 1).trimmed();
+    const rules::ValidSelector valid = rules::ValidSelector::parse(selector);
+    if (!valid.isSupported()) {
+        return false;
+    }
+    int count = 0;
+    for (const Server_Card *card : imprinted ? ctx.remembered->imprinted : ctx.remembered->cards) {
+        if (!card || !card->getZone()) {
+            return false;
+        }
+        const bool mine = card->getZone()->getPlayer() == ctx.caster;
+        const rules::Match match = valid.matches(serverrules::factsOf(*ctx.library, card, mine));
+        if (match == rules::Match::Unknown) {
+            return false;
+        }
+        count += match == rules::Match::Yes ? 1 : 0;
+    }
+    *out = count;
+    return true;
+}
+
+} // namespace
+
 RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why)
 {
     const QString head = marker.param(QStringLiteral("RepeatSubAbility")).trimmed();
     if (!ctx.svars || !rules::ScriptAbility::parse(ctx.svars->value(head)).isValid()) {
         *why = QStringLiteral("repeat:Repeat.unspliced");
         return RepeatVerdict::Refuse;
+    }
+    QList<rules::ScriptAbility> passLinks;
+    for (QString key = head; !key.isEmpty() && passLinks.size() <= 8;) {
+        const rules::ScriptAbility one = rules::ScriptAbility::parse(ctx.svars->value(key));
+        if (!one.isValid()) {
+            break;
+        }
+        passLinks.append(one);
+        key = one.param(QStringLiteral("SubAbility")).trimmed();
     }
     if (marker.has(QStringLiteral("MaxRepeat"))) {
         int max = 0;
@@ -109,7 +257,15 @@ RepeatVerdict repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContex
     bool ok = true;
     RememberedCards view;
     if (!svarKey.isEmpty()) {
-        ok = amountOf(marker, QStringLiteral("RepeatCheckSVar"), ctx, &left);
+        static const QRegularExpression zoneSet(QStringLiteral("^Count\\$Valid(\\w*) .*Is(Remembered|Imprinted)"));
+        const QRegularExpressionMatch zone =
+            ctx.svars ? zoneSet.match(ctx.svars->value(svarKey).trimmed()) : QRegularExpressionMatch();
+        if (zone.hasMatch()) {
+            // the planned set reaches the zone the check counts: read the set, not the cards' live zones
+            ok = countPlannedSetInZone(zone, passLinks, ctx, &left);
+        } else {
+            ok = amountOf(marker, QStringLiteral("RepeatCheckSVar"), ctx, &left);
+        }
     } else if (!defined.isEmpty()) {
         if (!ctx.remembered || (defined != QLatin1String("Remembered") && defined != QLatin1String("Imprinted"))) {
             ok = false;

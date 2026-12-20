@@ -1,0 +1,110 @@
+// t5a-repeat-until-loop: Repeat (until) loops: spliced-pass, check shapes, MaxRepeat, RepeatOptional
+// Scripts are made-up cards.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
+
+using namespace rules;
+
+namespace
+{
+QStringList reasonsOf(const char *ability, const QString &extra = {})
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
+                         QLatin1Char('\n') + extra;
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    return s.abilities.isEmpty() ? QStringList() : s.abilities[0].reasons;
+}
+
+bool supported(const char *ability, const QString &extra = {})
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
+                         QLatin1Char('\n') + extra;
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    return s.abilities.size() == 1 && s.abilities[0].supported;
+}
+
+const QString kLosePass = QStringLiteral("SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n");
+} // namespace
+
+TEST(RepeatUntilLoopSpec, LiteralNumberWrapperIsRead)
+{
+    // Forge writes a literal SVar as `Number$ 1` (with a space); it is a value, not an unreadable count.
+    const char *ability = "Repeat | RepeatSubAbility$ DBLose | RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1";
+    const QString extra = kLosePass + QStringLiteral("SVar:Z:Number$ 1\n");
+    EXPECT_TRUE(supported(ability, extra)) << reasonsOf(ability, extra).join(',').toStdString();
+}
+
+TEST(RepeatUntilLoopSpec, CompositeSVarExpressionReadsItsTerms)
+{
+    const char *ability = "Repeat | RepeatSubAbility$ DBLose | RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1";
+    const QString extra = kLosePass + QStringLiteral("SVar:Z:SVar$W/LimitMin.L\n"
+                                                     "SVar:W:Count$Valid Creature.YouCtrl\n"
+                                                     "SVar:L:Count$Valid Land.YouCtrl\n");
+    EXPECT_TRUE(supported(ability, extra)) << reasonsOf(ability, extra).join(',').toStdString();
+}
+
+TEST(RepeatUntilLoopSpec, CompositeSVarExpressionIsMeasuredAgainstThePass)
+{
+    // One term counts your hand, which the pass draws into: the whole expression is measured after the pass.
+    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBDraw | RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1",
+                                    QStringLiteral("SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"
+                                                   "SVar:Z:SVar$H/Plus.1\nSVar:H:Count$InYourHand\n"));
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:after-pass"))) << r.join(',').toStdString();
+}
+
+TEST(RepeatUntilLoopSpec, RememberedSizeIsAPlannedSetOperand)
+{
+    // Scalpelexis: compare how many different names were remembered with how many cards were.
+    const char *ability = "Repeat | RepeatSubAbility$ DBDig | RepeatCheckSVar$ X | RepeatSVarCompare$ LTY";
+    const QString extra = QStringLiteral("SVar:DBDig:DB$ Dig | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Exile | "
+                                         "RememberChanged$ True\n"
+                                         "SVar:X:Remembered$DifferentCardNames\nSVar:Y:Count$RememberedSize\n");
+    EXPECT_TRUE(supported(ability, extra)) << reasonsOf(ability, extra).join(',').toStdString();
+}
+
+TEST(RepeatUntilLoopSpec, PlannedSetReachingTheCountedZoneIsRead)
+{
+    // Rally the Horde: the imprinted card is exiled, and the check counts imprinted lands in exile.
+    const char *ability = "Repeat | RepeatSubAbility$ DBClean | RepeatCheckSVar$ X | RepeatSVarCompare$ EQ0";
+    const QString extra = QStringLiteral("SVar:DBClean:DB$ Cleanup | ClearImprinted$ True | SubAbility$ DBDig\n"
+                                         "SVar:DBDig:DB$ Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
+                                         "Imprint$ True\n"
+                                         "SVar:X:Count$ValidExile Land.IsImprinted\n");
+    EXPECT_TRUE(supported(ability, extra)) << reasonsOf(ability, extra).join(',').toStdString();
+}
+
+TEST(RepeatUntilLoopSpec, PlannedSetInAnotherZoneStaysRefused)
+{
+    // The same check when the imprinted card goes to hand: it hasn't reached exile while the pass is planned.
+    const QStringList r =
+        reasonsOf("Repeat | RepeatSubAbility$ DBClean | RepeatCheckSVar$ X | RepeatSVarCompare$ EQ0",
+                  QStringLiteral("SVar:DBClean:DB$ Cleanup | ClearImprinted$ True | SubAbility$ DBDig\n"
+                                 "SVar:DBDig:DB$ Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Hand | "
+                                 "Imprint$ True\n"
+                                 "SVar:X:Count$ValidExile Land.IsImprinted\n"));
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:zone-set"))) << r.join(',').toStdString();
+}
+
+TEST(RepeatUntilLoopSpec, SplicedPassStaysRefused)
+{
+    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBFlip | RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1",
+                                    "SVar:DBFlip:DB$ FlipCoin | Defined$ You\nSVar:Z:Count$Valid Creature.YouCtrl\n");
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:until.spliced-pass"))) << r.join(',').toStdString();
+}
+
+TEST(RepeatUntilLoopSpec, RepeatOptionalStaysRefused)
+{
+    const QStringList r =
+        reasonsOf("Repeat | RepeatSubAbility$ DBLose | RepeatOptional$ True | MaxRepeat$ 2", kLosePass);
+    EXPECT_TRUE(r.contains(QStringLiteral("param:Repeat.RepeatOptional"))) << r.join(',').toStdString();
+}
+
+TEST(RepeatUntilLoopSpec, RepeatOptionalDeciderStaysRefused)
+{
+    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBLose | RepeatOptional$ True | MaxRepeat$ 2 | "
+                                    "RepeatOptionalDecider$ You",
+                                    kLosePass);
+    EXPECT_TRUE(r.contains(QStringLiteral("param:Repeat.RepeatOptionalDecider"))) << r.join(',').toStdString();
+}
