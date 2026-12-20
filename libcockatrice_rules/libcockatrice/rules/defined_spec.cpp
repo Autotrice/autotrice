@@ -5,6 +5,23 @@
 namespace rules
 {
 
+namespace
+{
+/// Parses the `<base>.<filter>` tail of a Defined$ form into @p spec's selector.
+void parseFilter(DefinedSpec &spec, const QString &value)
+{
+    const int dot = value.indexOf(QLatin1Char('.'));
+    if (dot < 0) {
+        return;
+    }
+    const QString rest = value.mid(dot + 1).trimmed();
+    if (!rest.isEmpty()) {
+        spec.selector = ValidSelector::parse(rest);
+        spec.selectorErrors = spec.selector.unsupported;
+    }
+}
+} // namespace
+
 DefinedSpec DefinedSpec::parse(const QString &value)
 {
     DefinedSpec spec;
@@ -37,11 +54,16 @@ DefinedSpec DefinedSpec::parse(const QString &value)
     if (v == QLatin1String("Self") || v == QLatin1String("EffectSource")) {
         spec.kind = Self;
         spec.effectSource = v == QLatin1String("EffectSource");
-    } else if (v == QLatin1String("Targeted") || v == QLatin1String("ThisTargetedCard")) {
+    } else if (v == QLatin1String("Targeted") || v == QLatin1String("ThisTargetedCard") ||
+               v == QLatin1String("TargetedCard") || v.startsWith(QLatin1String("Targeted.")) ||
+               v.startsWith(QLatin1String("ThisTargetedCard.")) || v.startsWith(QLatin1String("TargetedCard."))) {
+        // The chain's targets, the link's own included; a trailing filter keeps only the matching cards.
         spec.kind = Targeted;
-    } else if (v == QLatin1String("ParentTarget")) {
+        parseFilter(spec, v);
+    } else if (v == QLatin1String("ParentTarget") || v.startsWith(QLatin1String("ParentTarget."))) {
         spec.kind = Targeted;
         spec.parent = true;
+        parseFilter(spec, v);
     } else if (v == QLatin1String("Enchanted")) {
         spec.kind = Enchanted;
     } else if (v == QLatin1String("Equipped")) {
@@ -117,6 +139,14 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     }
     if (kind == Remembered && !selectorErrors.isEmpty()) {
         // A filtered remembering (`Remembered.Creature`): the selector must be fully understood.
+        QStringList out;
+        for (const QString &part : selectorErrors) {
+            out.append(QStringLiteral("valid:") + part);
+        }
+        return out;
+    }
+    if (kind == Targeted && !selectorErrors.isEmpty()) {
+        // A filtered target list (`Targeted.Creature`): the selector must be fully understood.
         QStringList out;
         for (const QString &part : selectorErrors) {
             out.append(QStringLiteral("valid:") + part);

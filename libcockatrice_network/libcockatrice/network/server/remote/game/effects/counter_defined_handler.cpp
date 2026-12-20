@@ -19,6 +19,7 @@
 #include "../server_sba.h"
 #include "server_response_containers.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -321,6 +322,7 @@ public:
                link.has(QStringLiteral("Bolster")) || link.has(QStringLiteral("Choices")) ||
                link.has(QStringLiteral("CounterTypes")) || link.has(QStringLiteral("EachFromSource")) ||
                link.has(QStringLiteral("RememberCards")) || link.has(QStringLiteral("RememberPut")) ||
+               link.has(QStringLiteral("UpTo")) || link.has(QStringLiteral("MaxFromEffect")) ||
                link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
 
@@ -636,16 +638,20 @@ public:
                 ctx.remembered->produced = true;
             }
         };
+        const bool upToLink = link.has(QStringLiteral("UpTo")) && !bolster;
         if (count <= 0) {
-            if (bolster) {
+            if (bolster || upToLink) {
                 markProduced();
-                return {}; // bolster 0 (an X that is 0): nothing to put on
+                return {}; // bolster 0 or "up to 0" (an X that is 0): nothing to put on
             }
             return QStringLiteral("this effect has no counter amount the server can read");
         }
 
         // The subject: a picked permanent, the arrows' permanents, or Defined$ (Self when absent).
         QList<Subject> subjects;
+        // CHOICES-PICK: the per-subject counter split of a divided pick (splitChosen says shares holds it).
+        QList<int> shares;
+        bool splitChosen = false;
         if (bolster) {
             bool asked = false;
             if (const QString reason = planBolster(ctx, subjects, asked); !reason.isEmpty() || subjects.isEmpty()) {
@@ -694,15 +700,90 @@ public:
             if (prompt.options.size() > kMaxChoices) {
                 return QStringLiteral("too many permanents to choose from; put the counters on by hand");
             }
-            if (prompt.options.size() == 1) {
-                subjects.append(byKey.value(prompt.options.first().key));
-            } else if (prompt.options.size() > 1) {
-                QStringList keys;
-                if (!ctx.ask || !ctx.ask(prompt, keys)) {
+            // CHOICES-PICK: ChoiceAmount$ caps the pick (each picked permanent gets counters), MinChoiceAmount$
+            // is the least each gets when DividedAsYouChoose$ splits a total, and ChoiceOptional$ lets the player
+            // decline.
+            const bool divided = link.has(QStringLiteral("DividedAsYouChoose"));
+            splitChosen = divided;
+            int total = 0;
+            if (divided && !effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), ctx, &total,
+                                                    QStringLiteral("0"))) {
+                return QStringLiteral("this effect has no divided amount the server can read");
+            }
+            int splitMin = 1;
+            if (link.has(QStringLiteral("MinChoiceAmount")) &&
+                !effectsupport::amountOf(link, QStringLiteral("MinChoiceAmount"), ctx, &splitMin,
+                                         QStringLiteral("0"))) {
+                return QStringLiteral("this effect has no minimum the server can read");
+            }
+            int most = divided ? int(prompt.options.size()) : 1;
+            if (link.has(QStringLiteral("ChoiceAmount")) &&
+                !effectsupport::amountOf(link, QStringLiteral("ChoiceAmount"), ctx, &most, QStringLiteral("1"))) {
+                return QStringLiteral("this effect has no pick amount the server can read");
+            }
+            most = qMin(most, int(prompt.options.size()));
+            if (divided && splitMin > 0) {
+                most = qMin(most, total / splitMin);
+            }
+            const bool optional = link.param(QStringLiteral("ChoiceOptional")).trimmed() == QLatin1String("True");
+            int least = 1;
+            if (divided) {
+                least = splitMin > 0 ? 1 : 0;
+            } else if (optional || link.param(QStringLiteral("MinChoiceAmount")).trimmed() == QLatin1String("0")) {
+                least = 0;
+            }
+            least = qMin(least, most);
+            prompt.min = least;
+            prompt.max = most;
+            QList<Subject> picked;
+            if (most > 0) {
+                if (prompt.options.size() == 1 && least == 1 && most == 1) {
+                    picked.append(byKey.value(prompt.options.first().key));
+                } else {
+                    QStringList keys;
+                    if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                        return {}; // asked: the resolver reports the question
+                    }
+                    for (const QString &key : keys) {
+                        const Subject subject = byKey.value(key);
+                        const bool seen = std::any_of(picked.cbegin(), picked.cend(),
+                                                      [&](const Subject &s) { return s.card == subject.card; });
+                        if (subject.card && !seen) {
+                            picked.append(subject);
+                        }
+                    }
+                }
+            }
+            if (divided && !picked.isEmpty() && total > 0) {
+                // The split: one amount per picked permanent, each at least splitMin, together the total.
+                PromptSpec divide;
+                divide.kind = PromptSpec::Divide;
+                divide.responderId = ctx.caster->getPlayerId();
+                divide.total = total;
+                divide.min = splitMin;
+                divide.text = QStringLiteral("Divide %1 counters among the chosen permanents").arg(total);
+                for (const Subject &subject : picked) {
+                    PromptOption o;
+                    o.key = QStringLiteral("c%1:%2").arg(subject.controller->getPlayerId()).arg(subject.card->getId());
+                    o.label = nameOf(subject.card);
+                    o.playerId = subject.controller->getPlayerId();
+                    o.zoneName = ZoneNames::TABLE;
+                    o.cardId = subject.card->getId();
+                    divide.options.append(o);
+                }
+                QStringList amounts;
+                if (!ctx.ask || !ctx.ask(divide, amounts)) {
                     return {}; // asked: the resolver reports the question
                 }
-                subjects.append(byKey.value(keys.value(0)));
+                for (int i = 0; i < picked.size(); ++i) {
+                    shares.append(amounts.value(i).toInt());
+                }
+            } else if (divided) {
+                for (int i = 0; i < picked.size(); ++i) {
+                    shares.append(0);
+                }
             }
+            subjects = picked;
         } else if (ctx.targeted) {
             QList<EffectTarget> named = ctx.targets;
             if (named.isEmpty() && ctx.targetCard) {
@@ -729,6 +810,62 @@ public:
             }
             for (const EffectTarget &each : named) {
                 subjects.append({each.card, each.controller});
+            }
+        }
+
+        // CHOICES-PICK: UpTo$ True asks how many counters to put, from zero to CounterNum$, never past MaxFromEffect$
+        // counters of the kind in total on the permanent.
+        if (upToLink) {
+            const QStringList kinds = link.param(QStringLiteral("CounterType")).split(QLatin1Char(','));
+            const QString kind = kinds.size() == 1 ? kinds.first().trimmed() : QString();
+            if (subjects.size() != 1 || kind.isEmpty() || kind == QLatin1String("Any") ||
+                kind == QLatin1String("All")) {
+                return QStringLiteral(
+                    "this \"up to\" counter effect is not resolved by the server here; put the counters on by hand");
+            }
+            Subject &only = subjects.first();
+            const int counterId = only.card->counterIdForType(kind);
+            if (counterId < 0) {
+                return QStringLiteral("%1 can't hold another kind of counter (%2); put the counters on by hand")
+                    .arg(nameOf(only.card), kind);
+            }
+            int cap = count;
+            if (link.has(QStringLiteral("MaxFromEffect"))) {
+                int most = 0;
+                if (!effectsupport::amountOf(link, QStringLiteral("MaxFromEffect"), ctx, &most, QStringLiteral("0")) ||
+                    most < 0) {
+                    return QStringLiteral("this effect's maximum is not a number the server can read");
+                }
+                cap = qMin(cap, most - only.card->getCounter(counterId));
+            }
+            if (cap <= 0) {
+                markProduced();
+                return {}; // already at the maximum
+            }
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickAmounts;
+            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.min = 0;
+            prompt.max = cap;
+            prompt.text = QStringLiteral("Choose how many %1 counters to put on %2 (up to %3)")
+                              .arg(kind, nameOf(only.card))
+                              .arg(cap);
+            PromptOption o;
+            o.key = QStringLiteral("c%1:%2").arg(only.controller->getPlayerId()).arg(only.card->getId());
+            o.label = nameOf(only.card);
+            o.playerId = only.controller->getPlayerId();
+            o.zoneName = ZoneNames::TABLE;
+            o.cardId = only.card->getId();
+            o.max = cap;
+            prompt.options.append(o);
+            QStringList amounts;
+            if (!ctx.ask || !ctx.ask(prompt, amounts)) {
+                return {}; // asked: the resolver reports the question
+            }
+            count = amounts.value(0).toInt();
+            if (count <= 0) {
+                markProduced();
+                return {}; // the player chose none
             }
         }
 
@@ -802,12 +939,15 @@ public:
             }
         }
         for (auto it = placed.cbegin(); it != placed.cend(); ++it) {
-            for (Subject &subject : subjects) {
+            for (int i = 0; i < subjects.size(); ++i) {
+                Subject &subject = subjects[i];
+                // CHOICES-PICK: a divided pick gives each chosen permanent its own share of the total.
+                const int base = splitChosen ? shares.value(i, 0) : it.value();
                 // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
-                subject.count = ctx.library ? effectsupport::replacedCounterCount(*ctx.library, ctx.players,
-                                                                                  subject.card, subject.controller,
-                                                                                  it.key(), it.value(), ctx.caster)
-                                            : it.value();
+                subject.count =
+                    ctx.library ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject.card,
+                                                                      subject.controller, it.key(), base, ctx.caster)
+                                : base;
             }
             out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, it.key(), adapt, monstrosity, count));
             // RememberCards$ remembers every subject; RememberPut$ those this kind of counter lands on (a counter
