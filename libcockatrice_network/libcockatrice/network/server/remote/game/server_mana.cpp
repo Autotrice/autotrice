@@ -4053,6 +4053,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     rules::Cost cost;
     QStringList costProblems;
     std::optional<rules::AltCostPick> escapePick; ///< Escape: the graveyard cards the payer exiles with it
+    int harmonizeTapId = -1;     ///< KW-HARMONIZE: the creature tapped to reduce the cost (its power is in the plan)
+    bool harmonizeAsked = false; ///< KW-HARMONIZE: the tap-a-creature question was set up for the cost prompt
     const rules::CardFace *spellFace = nullptr;
     rules::ScriptAbility spellAbility;
     CostChanges changes;
@@ -4269,11 +4271,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         const QList<rules::AlternativeCostStatic> alts = rules::AlternativeCostStatic::forSpell(*spellFace);
         const QString castFrom = spell->getCastFromZone();
         const bool fromGraveyard = castFrom == QLatin1String(ZoneNames::GRAVE);
-        // KW-MAYHEM: a card in a graveyard may be cast for its Mayhem cost. The other alternative costs were priced
-        // before this (Flashback, Escape), so they are not combined with a graveyard cast.
-        const bool mayhemOffered =
-            std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) { return alt.mayhem; });
-        if (fromGraveyard && !mayhemOffered) {
+        // KW-MAYHEM / KW-HARMONIZE: a card in a graveyard may be cast for one of those costs. The other alternative
+        // costs were priced before this (Flashback, Escape), so they are not combined with a graveyard cast.
+        const bool graveyardAltOffered =
+            std::any_of(alts.cbegin(), alts.cend(),
+                        [](const rules::AlternativeCostStatic &alt) { return alt.mayhem || alt.harmonize; });
+        if (fromGraveyard && !graveyardAltOffered) {
             return refusedPayment(result, QStringLiteral("alt-cost: not combined with a graveyard cast: pay by hand"));
         }
         if (alts.isEmpty()) {
@@ -4282,8 +4285,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         QStringList unavailable;
         const rules::AlternativeCostStatic *chosen = nullptr;
         for (const rules::AlternativeCostStatic &alt : alts) {
-            if (fromGraveyard && !alt.mayhem) {
-                continue; // only Mayhem works from a graveyard here
+            if (fromGraveyard && !alt.mayhem && !alt.harmonize) {
+                continue; // only Mayhem and Harmonize work from a graveyard here
             }
             if (!alt.isSupported()) {
                 unavailable << QStringLiteral("alt-cost:unreadable: %1; pay by hand")
@@ -4433,6 +4436,74 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     result.xValue = facts.cmc;
                     result.xCharged = true;
                 }
+            }
+        }
+        // KW-HARMONIZE: while casting it you may tap a creature you control to reduce that cost by its power. The
+        // pick goes through the cost prompt (an optional one: none is a valid answer, which the prompt machinery
+        // knows as its `convoke` shape), the reduction is a generic CostModifier, and the tap is recorded with the
+        // payment so undo untaps it. A spell with a printed Convoke is left alone: the prompt would be its own.
+        bool printedConvoke = false;
+        for (const QString &line : spellFace->keywords) {
+            printedConvoke = printedConvoke || line.trimmed() == QLatin1String("Convoke");
+        }
+        if (chosen->harmonize && library && !printedConvoke) {
+            Server_CardZone *harmonizeTable = player->getZones().value(ZoneNames::TABLE, nullptr);
+            QList<Server_Card *> candidates;
+            for (Server_Card *card : harmonizeTable ? harmonizeTable->getCards() : QList<Server_Card *>()) {
+                if (card == spell || card->getTapped() || !serverrules::exists(card)) {
+                    continue;
+                }
+                const rules::CardFacts facts = serverrules::factsOf(*library, card, true);
+                if (facts.typesKnown && facts.types.contains(QStringLiteral("Creature")) && facts.powerKnown) {
+                    candidates.append(card);
+                }
+            }
+            if (request.convokeAnswered) {
+                if (!request.convokePicks.isEmpty()) {
+                    harmonizeTapId = request.convokePicks.first();
+                    bool known = false;
+                    for (const Server_Card *card : candidates) {
+                        known = known || card->getId() == harmonizeTapId;
+                    }
+                    if (!known) {
+                        return refusedPayment(
+                            result, QStringLiteral("harmonize: that creature can't be tapped for it: pay by hand"));
+                    }
+                    for (const CostPayRequest::Tap &tap : request.taps) {
+                        if (tap.cardId == harmonizeTapId) {
+                            return refusedPayment(result,
+                                                  QStringLiteral("harmonize: that creature is also tapped for mana: "
+                                                                 "pay by hand"));
+                        }
+                    }
+                    tappedForCost.insert(harmonizeTapId); // not offered again as a mana source
+                }
+            } else if (!request.preview && !request.hasPayment && !candidates.isEmpty()) {
+                altNeeded.needed = true;
+                altNeeded.convoke = true; // optional: none may be picked
+                altNeeded.count = 1;
+                altNeeded.text = QStringLiteral("Tap a creature to reduce the harmonize cost of %1 by its power?")
+                                     .arg(result.cardName);
+                for (const Server_Card *card : candidates) {
+                    const int power = serverrules::factsOf(*library, card, true).power;
+                    altNeeded.options.append({card->getId(),
+                                              QStringLiteral("%1 (power %2)").arg(card->getName()).arg(power),
+                                              player->getPlayerId(), QString(ZoneNames::TABLE)});
+                }
+                harmonizeAsked = true;
+            }
+            if (harmonizeTapId >= 0) {
+                const Server_Card *tapped = harmonizeTable ? harmonizeTable->getCard(harmonizeTapId) : nullptr;
+                if (!tapped) {
+                    return refusedPayment(result,
+                                          QStringLiteral("harmonize: the creature is no longer there: pay by hand"));
+                }
+                const int power = serverrules::factsOf(*library, tapped, true).power;
+                changes.modifiers.append(rules::CostModifier::fromHarmonizeTap(power));
+                changes.adjustments.append({harmonizeTapId, tapped->getName(), false});
+                result.issues << QStringLiteral("harmonize: %1 taps, the cost is %2 less")
+                                     .arg(tapped->getName())
+                                     .arg(qMax(0, power));
             }
         }
     }
@@ -4851,11 +4922,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         return result;
     };
     QList<CostPayRequest::Tap> requestedTaps = request.taps;
-    for (const int id : request.convokePicks) {
-        CostPayRequest::Tap pick;
-        pick.cardId = id;
-        pick.abilityIndex = CostPayRequest::kConvokeAbilityIndex;
-        requestedTaps.append(pick);
+    if (hasConvoke) {
+        // KW-CONVOKE: the creatures chosen for convoke are tapped for mana. A harmonize tap also arrives in
+        // convokePicks (an optional answer), but it is no mana tap: it is handled with the payment itself.
+        for (const int id : request.convokePicks) {
+            CostPayRequest::Tap pick;
+            pick.cardId = id;
+            pick.abilityIndex = CostPayRequest::kConvokeAbilityIndex;
+            requestedTaps.append(pick);
+        }
     }
     int convokeCount = 0;
     QString convokeNeeds; // coloured pips the cost still needs after the pool (one letter each), for the server's pick
@@ -5189,6 +5264,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.issues << loyaltyProblem + QStringLiteral("; adjust the counters by hand");
         payNow = false;
     }
+    if (harmonizeAsked) {
+        // KW-HARMONIZE: the tap question is asked even when the pool alone can't pay the cost (the tap is what may
+        // make it affordable), so it does not wait for a ready plan as the alternative-cost picks do.
+        result.altPick = altNeeded;
+        result.issues << QStringLiteral("choose the creature to tap for harmonize (none is fine)");
+        payNow = false;
+    }
     // GIFT (CR 702.174): "as you cast this spell, you may promise an opponent a gift". Asked once, through the same
     // opponent pick an alternative cost uses; option -1 is "no gift". A spell whose alt cost already asks a pick stays
     // manual.
@@ -5414,6 +5496,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         applyAltPicks(game, player, *library, fromHand, handIds, *ges, record, result.issues);
         applyAltPicks(game, player, *library, fromTable, tableIds, *ges, record, result.issues, nullptr, -1, true);
+    }
+    if (harmonizeTapId >= 0 && table) {
+        // KW-HARMONIZE: the creature tapped for the reduction is part of this payment; undo untaps it with the rest.
+        if (Server_Card *creature = table->getCard(harmonizeTapId)) {
+            if (mutators::setCardTapped(player, *ges, creature, true, true)) {
+                record.tappedIds << harmonizeTapId;
+                record.tappedNames << creature->getName();
+            }
+        }
     }
     if (!request.hasCost) {
         game->noteSpellCostPaid(spell); // Spell.ManaSpent / Spell.Kicked cast triggers are judged now

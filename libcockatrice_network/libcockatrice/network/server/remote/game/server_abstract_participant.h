@@ -25,6 +25,7 @@ class Command_LeaveGame;
 class Command_GameSay;
 class Command_Shuffle;
 class Command_Mulligan;
+class Command_CommanderParty;
 class Command_RollDie;
 class Command_DrawCards;
 class Command_UndoDraw;
@@ -157,6 +158,8 @@ public:
     cmdSetSideboardLock(const Command_SetSideboardLock &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdSetDesignation(const Command_SetDesignation &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdCommanderParty(const Command_CommanderParty &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode

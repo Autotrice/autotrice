@@ -49,6 +49,7 @@ struct GameConfig
     QString prereleaseCode;
     /// The Commander limited rules of the event (sealed Commander).
     CommanderLimitedConfig commanderLimited;
+    QString commanderPartyRuleset; ///< a ruleset id from libcockatrice_rules/commander_party.h; empty is off
 };
 
 #endif

@@ -157,6 +157,7 @@ add_library(
   game/server_card.cpp
   game/server_card_effects.cpp
   game/server_effect_statics.cpp
+  game/server_commander_party.cpp
   game/server_combat.cpp
   game/server_phasing.cpp
   game/server_combat_restrictions.cpp

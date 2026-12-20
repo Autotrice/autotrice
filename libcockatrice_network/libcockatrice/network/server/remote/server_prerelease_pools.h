@@ -31,8 +31,8 @@ public:
         WindowClosed,
     };
 
-    /** Upper bound on the copies in one pool: six packs of up to 15 cards plus promos, with ample room. */
-    static constexpr int kMaxPoolCopies = 300;
+    /** Upper bound on the copies in one pool: a Play Booster box (Commander Box League) and promos, with room. */
+    static constexpr int kMaxPoolCopies = 1000;
 
     void registerEvent(int eventId, const QString &hostName, const QString &code = {});
     void unregisterEvent(int eventId);
