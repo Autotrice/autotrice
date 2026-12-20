@@ -2616,6 +2616,102 @@ void attachPowerExtremes(const rules::CardScriptLibrary &library, rules::CardFac
         buildBoardShared(players, library, nullptr, nullptr, anyTypeChangingStatic(players, library), false);
     facts.powerExtremes = board->powerExtremes;
 }
+
+/// The player "you" for one facts build: the card's controller when it is yours, else the source's controller.
+int youPlayerIdOf(const rules::CardFacts &facts, bool youControl)
+{
+    if (youControl && facts.controllerId >= 0) {
+        return facts.controllerId;
+    }
+    return facts.sourceControllerId;
+}
+
+bool controlledByPlayer(int playerId, const Server_Card *card, bool &known)
+{
+    known = false;
+    if (playerId < 0 || !card || !card->getZone() || !card->getZone()->getPlayer()) {
+        return false;
+    }
+    known = true;
+    return card->getZone()->getPlayer()->getPlayerId() == playerId;
+}
+
+/// The facts of one related card (a host, an attachment or the source), built without reading its own host: a pair
+/// of permanents attached to each other must not recurse.
+rules::CardFacts relatedFacts(const rules::CardScriptLibrary &library,
+                              const Server_Card *card,
+                              int youId,
+                              bool isSource,
+                              bool sourceAttachedTo)
+{
+    bool youKnown = false;
+    const bool you = controlledByPlayer(youId, card, youKnown);
+    rules::CardFacts facts = buildFacts(library, card, you, isSource, sourceAttachedTo, nullptr, false, nullptr, false);
+    facts.youControlKnown = youKnown;
+    return facts;
+}
+
+/// Fills the nested attachment facts `AttachedTo <sel>` / `EnchantedBy <sel>` / ... and the source-relative ones
+/// (`CanEnchantSource`, ...) read. Done in factsOf, outside buildFacts, so the base-facts caches never carry them
+/// across different "you"/source contexts.
+void attachNestedFacts(const rules::CardScriptLibrary &library,
+                       rules::CardFacts &facts,
+                       const Server_Card *card,
+                       const Server_Card *source,
+                       bool youControl)
+{
+    if (grantingTypes || fillingPowerExtremes || keywordWalkActive() || abilityLossWalkActive()) {
+        return; // a grant's, the board's or a keyword walk's own selector read: keep it shallow
+    }
+    const int youId = youPlayerIdOf(facts, youControl);
+    // The host of this attachment.
+    if (const Server_Card *host = card->getParentCard()) {
+        facts.attachedToFacts = std::make_shared<rules::CardFacts>(
+            relatedFacts(library, host, youId, host == source, source && source->getParentCard() == host));
+    }
+    // The cards attached to this card.
+    facts.attachedCardsKnown = true;
+    for (const Server_Card *attached : card->getAttachedCards()) {
+        facts.attachedCardFacts.append(std::make_shared<rules::CardFacts>(
+            relatedFacts(library, attached, youId, attached == source, source && source->getParentCard() == attached)));
+    }
+    // A Curse is attached to a player, not a permanent.
+    if (const int hostPlayerId = card->getEnchantedPlayerId(); hostPlayerId >= 0) {
+        facts.attachedToPlayerKnown = true;
+        facts.attachedToPlayerId = hostPlayerId;
+        facts.attachedToPlayerIsYou = youId >= 0 && hostPlayerId == youId;
+        facts.attachedToPlayerEnchantedBySource = source && source->getEnchantedPlayerId() == hostPlayerId;
+    }
+    // The source's own facts, for the source-relative attachment properties. Only built when something on either
+    // side could read them (an Enchant/Equip restriction, or a source attached to a host).
+    bool needsSource = false;
+    for (const QString &keyword : facts.keywords) {
+        if (keyword.startsWith(QLatin1String("Enchant:")) || keyword.startsWith(QLatin1String("Equip:"))) {
+            needsSource = true;
+            break;
+        }
+    }
+    if (!needsSource && source) {
+        if (const rules::CardFace *face = printedFaceOf(library, source)) {
+            for (const QString &keyword : face->keywords) {
+                if (keyword.startsWith(QLatin1String("Enchant:")) || keyword.startsWith(QLatin1String("Equip:"))) {
+                    needsSource = true;
+                    break;
+                }
+            }
+        }
+        needsSource = needsSource || source->getParentCard() != nullptr;
+    }
+    if (source && needsSource) {
+        std::shared_ptr<rules::CardFacts> sourceFacts =
+            std::make_shared<rules::CardFacts>(relatedFacts(library, source, youId, true, false));
+        if (const Server_Card *sourceHost = source->getParentCard()) {
+            sourceFacts->attachedToFacts =
+                std::make_shared<rules::CardFacts>(relatedFacts(library, sourceHost, youId, sourceHost == card, false));
+        }
+        facts.sourceFacts = std::move(sourceFacts);
+    }
+}
 } // namespace
 
 rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
@@ -2629,6 +2725,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
     rules::CardFacts facts =
         buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
+    attachNestedFacts(library, facts, card, source, youControl);
     attachPowerExtremes(library, facts, card);
     return facts;
 }
