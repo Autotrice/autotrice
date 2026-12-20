@@ -136,23 +136,32 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
 
     // AddAbility$: each name is an SVar holding an `AB$` / `SP$`-style line; checked with its whole SubAbility$ chain.
     result.abilities = namesOf(ability, QStringLiteral("AddAbility"));
+    QStringList abilityReasons; // the AddAbility$ lines' own reasons, kept apart from the outer line's
     for (const QString &name : result.abilities) {
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         bool bad = !line.isValid();
         QStringList inner;
         if (!bad) {
-            inner = checkAbilityChain(grantorFace, line);
+            // T5b-CONT-ADDABILITY: a granted mana ability is run by the mana path, so that reader judges it: the
+            // generic chain check refuses forms only the mana path reads (and misses the ones it refuses).
+            if (line.kind == QLatin1String("AB") &&
+                (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected"))) {
+                inner = parseGrantedMana(grantorFace, line, name).unsupported;
+            } else {
+                inner = checkAbilityChain(grantorFace, line);
+            }
             bad = !inner.isEmpty();
         }
         if (bad) {
-            result.unsupported.append(QStringLiteral("static-param:Continuous.AddAbility") +
-                                      (line.isValid() ? QStringLiteral(".") + line.api : QString()));
+            abilityReasons.append(QStringLiteral("static-param:Continuous.AddAbility") +
+                                  (line.isValid() ? QStringLiteral(".") + line.api : QString()));
             // AG1: the reasons the granted line itself fails with, so coverage names the real blocker.
             for (const QString &why : inner) {
-                result.unsupported.append(QStringLiteral("granted:") + why);
+                abilityReasons.append(QStringLiteral("granted:") + why);
             }
         }
     }
+    result.unsupported.append(abilityReasons);
     // AddTrigger$: each name is an SVar holding a `Mode$ ...` trigger line whose Execute$ is on the grantor's face.
     result.triggers = namesOf(ability, QStringLiteral("AddTrigger"));
     for (const QString &name : result.triggers) {
@@ -232,6 +241,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     }
     const bool clean = result.present && result.unsupported.isEmpty();
     const bool everyAbility = result.manaAbilities.size() + result.activatedAbilities.size() == result.abilities.size();
+    result.abilitiesRun = result.present && !result.abilities.isEmpty() && everyAbility && abilityReasons.isEmpty();
     result.hintOnly = clean && result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty() &&
                       result.replacements.isEmpty() && !result.addSvars.isEmpty();
     result.stationStatics = result.stationStatics && clean;

@@ -637,6 +637,7 @@ set(MOVECARD_STANDARD_TESTS
   t5_repeat_until_loop_test
   t5_repl_count_events_test
   t5_repl_dmg_body_a_test
+  t5_repl_dmg_body_b_test
   t5_repl_etb_prompts_test
   t5_repl_draw_bodies_test
   t5_repl_mana_test
@@ -689,6 +690,7 @@ set(MOVECARD_STANDARD_TESTS
   token_row_test
   token_unread_test
   train_t5b_grants_animate_test
+  train_t5b_repl_dmg_redirect_test
   train_t5b_trig_modes_batch_test
   train_j5a_valid_targeted_test
   train_q6a_changezone_targets_none_changetype_test
@@ -711,6 +713,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_tgt_constraints_a_test
   train_t5a_tgt_constraints_b_test
   train_t5a_repeateach_remembered_values_b_test
+  train_t5b_repl_etb_tapped_counters_test
   train_t5a_token_params_test
   train_t5b_trig_combat_params_damage_done_test
   train_t5b_trig_modes_handler_events_test
