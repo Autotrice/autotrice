@@ -1811,6 +1811,8 @@ ValidSelector ValidSelector::parse(const QString &text,
                                              "!IsRingbearer",
                                              "attackedThisTurn",
                                              "!attackedThisTurn",
+                                             "attackedLastTurn",
+                                             "!attackedLastTurn",
                                              "attackingYou",
                                              "!attackingYou",
                                              "faceDown",
@@ -2331,6 +2333,11 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         } else if (prop == QLatin1String("attackedThisTurn") || prop == QLatin1String("!attackedThisTurn")) {
             m = !card.attackedKnown                                                      ? Match::Unknown
                 : (card.attackedThisTurn == (prop == QLatin1String("attackedThisTurn"))) ? Match::Yes
+                                                                                         : Match::No;
+        } else if (prop == QLatin1String("attackedLastTurn") || prop == QLatin1String("!attackedLastTurn")) {
+            // ATTACKED-LAST-TURN: it attacked during its controller's own last turn, as the turn history kept it.
+            m = !card.attackedLastTurnKnown                                              ? Match::Unknown
+                : (card.attackedLastTurn == (prop == QLatin1String("attackedLastTurn"))) ? Match::Yes
                                                                                          : Match::No;
         } else if (prop == QLatin1String("faceDown") || prop == QLatin1String("!faceDown")) {
             // FACEDOWN-SELECTOR: the permanent (or last-known card) is face down; unknown where the server didn't read
