@@ -853,10 +853,10 @@ struct ReplacementSpec
     struct UntapBlock
     {
         ValidSelector validCard;
-        bool hasPresent = false; ///< `IsPresent$`: the line works only while enough permanents match `present`
-        ValidSelector present;
-        QString presentOp = QStringLiteral("GE"); ///< `PresentCompare$`: LE, LT, GE, GT or EQ
-        int presentN = 1;
+        /// The line's gate (`CheckSVar$`/`SVarCompare$`, `IsPresent$`/`PresentCompare$`/`PresentZone$`,
+        /// `Condition$`...): the permanent doesn't untap only while it holds. The untap walks judge it from the
+        /// holder's side, as the shared StaticCondition reader does everywhere else.
+        StaticCondition condition;
         /// True when the line names `ValidStepTurnToController$ You` (only the untap step is held). False for a bare
         /// `Layer$ CantHappen` line: the permanent also can't become untapped from an untap effect.
         bool stepOnly = true;

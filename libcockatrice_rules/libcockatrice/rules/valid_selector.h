@@ -364,6 +364,10 @@ struct CardFacts
     /// TurnHistory::attackedPlayersBySource). attackedKnown is false where the history is not read.
     bool attackedKnown = false;
     bool attackedThisTurn = false;
+    /// ATTACKED-LAST-TURN: `attackedLastTurn`: the card attacked during its controller's own last turn (read from
+    /// TurnHistory::attackersLastTurnByController). attackedLastTurnKnown is false where the history is not read.
+    bool attackedLastTurnKnown = false;
+    bool attackedLastTurn = false;
     /// FACEDOWN-SELECTOR: `faceDown`: the card is face down (Server_Card::getFaceDown). faceDownKnown is false where
     /// the server doesn't read it.
     bool faceDownKnown = false;
