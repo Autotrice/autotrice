@@ -188,8 +188,8 @@ bool cardMatches(const rules::CardScriptLibrary &library,
     if (!p.spec.hasCard) {
         return true;
     }
-    rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(),
-                                     card == p.card, p.card->getParentCard() == card, p.card);
+    rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(), card == p.card,
+                                     p.card->getParentCard() == card, p.card);
     if (p.effect) {
         markRemembered(facts, *p.effect, card); // `Card.IsRemembered`: the set the hosting Effect holds
     }

@@ -1684,8 +1684,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // R3a1: `Caster$ Player.IsRemembered` on a CantBeCast (or `Activator$ Player.IsRemembered` on a
         // CantBeActivated) reads the players this link remembered.
         const CastRestrictionStatic castReader = CastRestrictionStatic::parse(ability);
-        const bool readsRememberedPlayer = spec.remembersPlayer && castReader.rememberedCaster &&
-                                           staticSvar.count(QLatin1String("IsRemembered")) == 1;
+        const bool readsRememberedPlayer =
+            spec.remembersPlayer && castReader.rememberedCaster && staticSvar.count(QLatin1String("IsRemembered")) == 1;
         if ((staticSvar.contains(QLatin1String("IsRemembered")) ||
              staticSvar.contains(QLatin1String("ExiledWithSource"))) &&
             !readsRememberedPlayer && (spec.rememberObjects.isEmpty() || spec.remembersPlayer)) {
@@ -1793,8 +1793,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         if (ability.api == QLatin1String("CantRegenerate")) {
             const CantRegenerateStatic regenerate = CantRegenerateStatic::parse(ability);
             if (regenerate.isSupported() &&
-                (!regenerate.condition.conditional ||
-                 gateReadsTableOnly(ability, regenerate.condition, svars))) {
+                (!regenerate.condition.conditional || gateReadsTableOnly(ability, regenerate.condition, svars))) {
                 usable = true;
             } else {
                 for (const QString &why : regenerate.reasons) {
@@ -1877,8 +1876,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (manualModes.contains(QLatin1String("CantBeActivated"))) {
                 const CastRestrictionStatic activation = CastRestrictionStatic::forEffect(ability);
                 if (activation.kind == CastRestrictionStatic::CantBeActivated && activation.isSupported() &&
-                    !activation.everyZone && !activation.commandZone &&
-                    !ability.has(QStringLiteral("EffectZone"))) {
+                    !activation.everyZone && !activation.commandZone && !ability.has(QStringLiteral("EffectZone"))) {
                     manualModes.removeAll(QLatin1String("CantBeActivated"));
                 }
             }

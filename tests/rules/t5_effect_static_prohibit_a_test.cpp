@@ -49,17 +49,18 @@ TEST(T5EffectStaticProhibitA, CantRegenerateOnARememberedCardIsSupported)
     EXPECT_FALSE(unheld.supported());
     EXPECT_TRUE(unheld.reasons.contains(QStringLiteral("static:remembered"))) << joined(unheld).toStdString();
     // A parameter the printed reader can't take keeps its own reason, not the generic mode one.
-    const EffectStaticSpec odd = parseOne(
-        QStringLiteral("Mode$ CantRegenerate | ValidCard$ Card.IsRemembered | Bogus$ 1"),
-        QStringLiteral("RememberObjects$ Targeted"));
+    const EffectStaticSpec odd =
+        parseOne(QStringLiteral("Mode$ CantRegenerate | ValidCard$ Card.IsRemembered | Bogus$ 1"),
+                 QStringLiteral("RememberObjects$ Targeted"));
     EXPECT_FALSE(odd.supported());
     EXPECT_TRUE(hasPrefix(odd.reasons, QStringLiteral("static:CantRegenerate:"))) << joined(odd).toStdString();
     // A gate that reads the Effect's source can't be judged later from the table.
-    const EffectStaticSpec gated = parseOne(
-        QStringLiteral("Mode$ CantRegenerate | ValidCard$ Card.IsRemembered | IsPresent$ Creature.Self"),
-        QStringLiteral("RememberObjects$ Targeted"));
+    const EffectStaticSpec gated =
+        parseOne(QStringLiteral("Mode$ CantRegenerate | ValidCard$ Card.IsRemembered | IsPresent$ Creature.Self"),
+                 QStringLiteral("RememberObjects$ Targeted"));
     EXPECT_FALSE(gated.supported());
-    EXPECT_TRUE(gated.reasons.contains(QStringLiteral("static:CantRegenerate:condition"))) << joined(gated).toStdString();
+    EXPECT_TRUE(gated.reasons.contains(QStringLiteral("static:CantRegenerate:condition")))
+        << joined(gated).toStdString();
 }
 
 TEST(T5EffectStaticProhibitA, CantBeActivatedIsSupported)
@@ -70,9 +71,9 @@ TEST(T5EffectStaticProhibitA, CantBeActivatedIsSupported)
         QStringLiteral("RememberObjects$ Targeted"));
     EXPECT_TRUE(plain.supported()) << joined(plain).toStdString();
     // Activator$ Player.IsRemembered reads the players the link remembered (a targeted player).
-    const EffectStaticSpec activator = parseOne(
-        QStringLiteral("Mode$ CantBeActivated | ValidCard$ Card | Activator$ Player.IsRemembered"),
-        QStringLiteral("ValidTgts$ Player | RememberObjects$ Targeted"));
+    const EffectStaticSpec activator =
+        parseOne(QStringLiteral("Mode$ CantBeActivated | ValidCard$ Card | Activator$ Player.IsRemembered"),
+                 QStringLiteral("ValidTgts$ Player | RememberObjects$ Targeted"));
     EXPECT_TRUE(activator.supported()) << joined(activator).toStdString();
     const EffectStaticSpec noPlayer =
         parseOne(QStringLiteral("Mode$ CantBeActivated | ValidCard$ Card | Activator$ Player.IsRemembered"));
@@ -88,14 +89,14 @@ TEST(T5EffectStaticProhibitA, CantBeActivatedIsSupported)
 TEST(T5EffectStaticProhibitA, CombinedCombatAndActivationLineDropsTheActivationPart)
 {
     // The combat part is applied by server_combat_restrictions; the CantBeActivated part by activationRefusal.
-    const EffectStaticSpec both = parseOne(
-        QStringLiteral("Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Card.IsRemembered"),
-        QStringLiteral("RememberObjects$ Targeted"));
+    const EffectStaticSpec both =
+        parseOne(QStringLiteral("Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Card.IsRemembered"),
+                 QStringLiteral("RememberObjects$ Targeted"));
     EXPECT_TRUE(both.supported()) << joined(both).toStdString();
     // CantCrew has no server reader yet: it stays manual.
-    const EffectStaticSpec crew = parseOne(
-        QStringLiteral("Mode$ CantAttack,CantBlock,CantCrew | ValidCard$ Card.IsRemembered"),
-        QStringLiteral("RememberObjects$ Targeted"));
+    const EffectStaticSpec crew =
+        parseOne(QStringLiteral("Mode$ CantAttack,CantBlock,CantCrew | ValidCard$ Card.IsRemembered"),
+                 QStringLiteral("RememberObjects$ Targeted"));
     EXPECT_FALSE(crew.supported());
     EXPECT_TRUE(crew.reasons.contains(QStringLiteral("static:mode.CantCrew"))) << joined(crew).toStdString();
 }

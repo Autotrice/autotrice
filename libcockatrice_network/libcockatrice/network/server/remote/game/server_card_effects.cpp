@@ -371,16 +371,14 @@ bool cantBeRegenerated(Server_Game *game,
 {
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     const auto covers = [&](const rules::ScriptAbility &line, const rules::CardFace *face, Server_Player *controller,
-                            const Server_Card *source,
-                            const serverrules::EffectStaticSource *effect = nullptr) {
+                            const Server_Card *source, const serverrules::EffectStaticSource *effect = nullptr) {
         const rules::CantRegenerateStatic spec = rules::CantRegenerateStatic::parse(line);
         if (!spec.isSupported()) {
             return false;
         }
         if (spec.hasCard) {
-            rules::CardFacts facts =
-                serverrules::factsOf(library, card, cardController && cardController == controller, card == source,
-                                     source->getParentCard() == card, source);
+            rules::CardFacts facts = serverrules::factsOf(library, card, cardController && cardController == controller,
+                                                          card == source, source->getParentCard() == card, source);
             if (effect) {
                 serverrules::markRemembered(facts, *effect, card); // `Card.IsRemembered`: the Effect's held set
             }
