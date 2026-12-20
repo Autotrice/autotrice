@@ -313,7 +313,7 @@ TEST(CopySpellAbilitySpec, AmountExprAndReasons)
     EXPECT_TRUE(x.isSupported());
     const CopySpec other = parseLine("DB$ CopySpellAbility | Defined$ Parent | Controller$ You | UnlessCost$ 2 | "
                                      "TargetType$ Everything");
-    EXPECT_EQ(other.unsupported, (QStringList{"defined:CopySpellAbility.Parent", "param:CopySpellAbility.Controller",
+    EXPECT_EQ(other.unsupported, (QStringList{"param:CopySpellAbility.Controller",
                                               "param:CopySpellAbility.UnlessCost", "targettype:Everything"}));
     // NumCopies is the CopyPermanent spelling.
     const CopySpec wrongKey = parseLine("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | NumCopies$ 2");

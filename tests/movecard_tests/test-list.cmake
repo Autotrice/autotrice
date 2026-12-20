@@ -163,6 +163,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_once_prevent_body_test
   effect_once_shield_test
   effect_owner_test
+  effect_remember_objects_defined_test
   effect_remember_valid_test
   emblem_card_test
   endturn_test
@@ -683,6 +684,7 @@ set(MOVECARD_STANDARD_TESTS
   train_j5a_valid_targeted_test
   train_q6a_changezone_targets_none_changetype_test
   train_t5a_choices_pick_params_test
+  train_t5a_defcard_stack_objects_test
   train_t5a_gate_linkgate_condition_test
   train_t5a_gate_svar_compare_b_test
   train_t5a_random_picks_test
