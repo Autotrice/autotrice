@@ -254,7 +254,11 @@ TEST(T5CountDefinedListProps, OnlyTheTargetedListReadsTheDamageRecord)
                              "Sacrificed$TotalDamageReceivedThisTurn"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
-    EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Targeted$TotalDamageReceivedThisTurn"), {}).isSupported());
+    EXPECT_FALSE(CountExpr::parseAmount(QStringLiteral("Enchanted$TotalDamageReceivedThisTurn"), {}).isSupported());
+    // The Targeted list still reads the damage record.
+    BoardView board;
+    board.targetedDamageReceivedThisTurn = 4;
+    EXPECT_EQ(eval("Targeted$TotalDamageReceivedThisTurn", board), 4);
 }
 
 TEST(T5CountDefinedListProps, HandAndLibrarySelectorsKeepToTheCastersOwnCards)
@@ -272,7 +276,8 @@ TEST(T5CountDefinedListProps, HandAndLibrarySelectorsKeepToTheCastersOwnCards)
          {"Count$ValidHand Card", "Count$ValidHand Card.nonLand", "Count$ValidHand Card.TargetedPlayerOwn",
           "Count$ValidHand Card.RememberedPlayerCtrl", "Count$ValidHand Card.ChosenCtrl",
           "Count$ValidHand Creature.Legendary+IsRemembered", "Count$ValidLibrary Creature.IsRemembered",
-          "Count$ValidLibrary Land.YourTeamCtrl", "Count$ValidLibrary Creature.YouOwn,Artifact"}) {
+          "Count$ValidLibrary Land.YourTeamCtrl", "Count$ValidLibrary Creature.YouOwn,Artifact",
+          "Count$ValidHand Card.!YouOwn", "Count$ValidHand Card.YouDontOwn", "Count$ValidHand Card.nonYouOwn"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
 }
