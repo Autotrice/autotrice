@@ -622,8 +622,9 @@ CardScript CardScript::parse(const QString &text)
     // KW-AWAKEN (CR 702.113): `K:Awaken:<N>:<cost>` is a way to cast the spell for <cost> instead of its mana cost; if
     // it was, put N +1/+1 counters on a land you control and it becomes a 0/0 Elemental creature with haste that's
     // still a land. Written as the generic AlternativeCost static (marked Awaken$ so the payer records the cast as
-    // "kicked") and two `Condition$ Kicked` links at the end of the spell's chain. A shape this can't write (a second kicker, no one `SP$` line, an N that isn't a
-    // positive integer, an odd cost) is left as it was; checkKeywords reports it as `keyword:Awaken.shape`.
+    // "kicked") and two `Condition$ Kicked` links at the end of the spell's chain. A shape this can't write (a second
+    // kicker, no one `SP$` line, an N that isn't a positive integer, an odd cost) is left as it was; checkKeywords
+    // reports it as `keyword:Awaken.shape`.
     for (CardFace &face : script.faces) {
         for (const QString &keyword : std::as_const(face.keywords)) {
             if (!keyword.startsWith(QLatin1String("Awaken:"))) {

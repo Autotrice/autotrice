@@ -4846,10 +4846,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
     if (spellFace && !spell->isOfferedAbility() && costProblems.isEmpty() && !request.hasCost && !result.kickCharged) {
-        // KW-AWAKEN: the Awaken cost is an alternative cost; the spell's awakened rider reads it as `Condition$ Kicked`,
-        // so a cast of such a spell records 1 when it was paid and 0 when it was not.
+        // KW-AWAKEN: the Awaken cost is an alternative cost; the spell's awakened rider reads it as `Condition$
+        // Kicked`, so a cast of such a spell records 1 when it was paid and 0 when it was not.
         const QList<rules::AlternativeCostStatic> alts = rules::AlternativeCostStatic::forSpell(*spellFace);
-        if (std::any_of(alts.cbegin(), alts.cend(), [](const rules::AlternativeCostStatic &alt) { return alt.awaken; })) {
+        if (std::any_of(alts.cbegin(), alts.cend(),
+                        [](const rules::AlternativeCostStatic &alt) { return alt.awaken; })) {
             result.kickCharged = true;
             result.kicksValue = awakenChosen ? 1 : 0;
         }

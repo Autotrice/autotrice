@@ -439,7 +439,7 @@ std::optional<int> listProp(const QList<CardFacts> &allCards, const Node &node)
 const QStringList &cardTypeWords()
 {
     static const QStringList words = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
-                                      "Kindred",  "Land",   "Planeswalker", "Sorcery",   "Tribal"};
+                                      "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
     return words;
 }
 

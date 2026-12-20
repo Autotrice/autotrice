@@ -5540,7 +5540,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Awaken")) {
             // KW-AWAKEN: CardScript::parse expands `Awaken:<N>:<cost>` into an AlternativeCost static and two
-            // `Condition$ Kicked` links (judged by the `S:` and `A:` checks); a line it could not expand has no such links.
+            // `Condition$ Kicked` links (judged by the `S:` and `A:` checks); a line it could not expand has no such
+            // links.
             entry.recognised = true;
             if (!face.svars.contains(QStringLiteral("AwakenCounters"))) {
                 entry.reasons.append(QStringLiteral("keyword:Awaken.shape"));
