@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_cast_restrictions.h"
+#include "game/server_combat.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -96,6 +97,8 @@ const char *kScripts[][2] = {
     {"rush", "Name:Test Rush\nManaCost:no cost\nTypes:Instant\n"
              "A:SP$ GainLife | LifeAmount$ 2 | ActivationPhases$ Upkeep->Declare Blockers | "
              "ActivationFirstCombat$ True\n"},
+    {"trap", "Name:Test Trap\nManaCost:no cost\nTypes:Instant\n"
+             "A:SP$ GainLife | LifeAmount$ 2 | ActivationAfterBlockers$ True\n"},
     {"sorcery", "Name:Test Slow\nManaCost:no cost\nTypes:Sorcery\n"
                 "A:SP$ GainLife | LifeAmount$ 2 | ActivationPhases$ Main2\n"},
 };
@@ -106,7 +109,7 @@ std::string makeDeck()
     for (int i = 0; i < 24; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Ambush", "Test Rush", "Test Slow"}) {
+    for (const char *name : {"Test Ambush", "Test Rush", "Test Slow", "Test Trap"}) {
         for (int i = 0; i < 2; ++i) {
             deck.addCard(name, "main");
         }
@@ -359,3 +362,31 @@ TEST_F(ActivationPhasesRestTest, AutomationOffNeverRefuses)
 }
 
 } // namespace
+
+TEST_F(ActivationPhasesRestTest, AfterBlockersNeedsACombatWithAttackersFromDeclareBlockersOn)
+{
+    // #1910: "only during combat after blockers are declared". With no attackers the declare blockers step is skipped
+    // (CR 508.8), so neither that step without an attack nor main phase 2 or the end step counts.
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePlayer(p->getPlayerId());
+    Server_Card *trap = put(p, "Test Trap", ZoneNames::STACK);
+    ASSERT_NE(trap, nullptr);
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    for (int phase : {3, 5, 6, 7, 8, 9, 10}) {
+        game->setActivePhase(phase);
+        EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), trap).isEmpty()) << phase;
+    }
+    CombatAttack attack;
+    attack.attackerPlayerId = p->getPlayerId();
+    attack.attackerCardId = bear->getId();
+    attack.defenderPlayerId = players[1]->getPlayerId();
+    game->getCombat().setAttacks({attack});
+    game->setActivePhase(5); // declare attackers: blockers are not declared yet
+    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), trap).isEmpty());
+    for (int phase : {6, 7, 8}) {
+        game->setActivePhase(phase);
+        EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), trap).isEmpty()) << phase;
+    }
+}

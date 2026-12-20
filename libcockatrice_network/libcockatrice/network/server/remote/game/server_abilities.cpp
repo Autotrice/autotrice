@@ -116,7 +116,8 @@ bool attackedThisTurn(const Server_Game *game, const Server_Card *card)
 }
 
 /// The one ActivationPhases$ check: @p restriction's phases (any player's turn) and, with ActivationFirstCombat$, no
-/// attack on record before the declare attackers step and no second combat begun. @p unsure is always cleared.
+/// attack on record before the declare attackers step and no second combat begun; with ActivationAfterBlockers$, a
+/// combat with attackers, from the declare blockers step to the end of combat. @p unsure is always cleared.
 QString phaseRefusal(const Server_Game *game,
                      const rules::ActivationRestriction &restriction,
                      const QString &cardName,
@@ -124,10 +125,16 @@ QString phaseRefusal(const Server_Game *game,
                      bool &unsure)
 {
     unsure = false;
+    const int phase = game->getActivePhase();
+    // CR 508.8: with no attackers the declare blockers step is skipped, so "after blockers are declared" needs a
+    // combat with attackers. The combat is forgotten when the turn leaves its steps, so main phase 2 never passes.
+    if (restriction.afterBlockers && (phase < combat::DECLARE_BLOCKERS_PHASE || phase > combat::LAST_PHASE ||
+                                      game->getCombat().getAttacks().isEmpty())) {
+        return QStringLiteral("%1 can only %2 during combat after blockers are declared").arg(cardName, what);
+    }
     if (restriction.phases.isEmpty()) {
         return {};
     }
-    const int phase = game->getActivePhase();
     if (!restriction.phases.contains(phase)) {
         return QStringLiteral("%1 can't %2 in this phase").arg(cardName, what);
     }
