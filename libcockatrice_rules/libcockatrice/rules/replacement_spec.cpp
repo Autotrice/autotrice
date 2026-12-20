@@ -6,6 +6,7 @@
 
 #include <QHash>
 #include <QRegularExpression>
+#include <algorithm>
 #include <functional>
 #include <optional>
 
@@ -2763,15 +2764,17 @@ static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, Repla
 }
 
 /// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent,
-/// optionally only while `IsPresent$` (with `PresentCompare$`) holds.
+/// optionally gated (`CheckSVar$`, `IsPresent$`, `Condition$`...) so it holds only while the condition does.
 static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock &out, bool effectHeld = false)
 {
-    // `AddSVar$` only feeds Forge's AI.
-    static const QSet<QString> keys = {
-        "ValidCard", "ValidStepTurnToController", "Layer", "ActiveZones", "Secondary", "IsPresent", "PresentCompare",
-        "AddSVar"};
+    // `AddSVar$` only feeds Forge's AI; the condition parameters are read by StaticCondition below.
+    static const QSet<QString> keys = {"ValidCard", "ValidStepTurnToController", "Layer", "ActiveZones", "Secondary",
+                                       "AddSVar"};
+    const bool keysRead = std::all_of(r.params.cbegin(), r.params.cend(), [](const auto &pair) {
+        return keys.contains(pair.first) || StaticCondition::isGateKey(pair.first) || isIgnoredParam(pair.first);
+    });
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Untap") || r.has(QStringLiteral("ReplaceWith")) ||
-        !onlyKeys(r, keys) || r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
+        !keysRead || r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
         return false;
     }
     // Without ValidStepTurnToController the line stops every untap (step and effects).
@@ -2785,8 +2788,7 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
         }
     }
     // An Effect's line holds only the untap step: it has no permanent whose own untap effects it could stop.
-    if (effectHeld &&
-        (!out.stepOnly || r.has(QStringLiteral("IsPresent")) || r.has(QStringLiteral("PresentCompare")))) {
+    if (effectHeld && !out.stepOnly) {
         return false;
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
@@ -2828,6 +2830,7 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
         return false;
     }
     out.validCard = ValidSelector::parse(subject);
+    // The plain presence count the untap-effect walk still reads (it has no StaticCondition of its own).
     if (r.has(QStringLiteral("IsPresent"))) {
         const QString present = r.param(QStringLiteral("IsPresent")).trimmed();
         out.hasPresent = true;
@@ -2845,6 +2848,10 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
         out.presentOp = m.captured(1);
         out.presentN = m.captured(2).toInt();
     } else if (r.has(QStringLiteral("PresentCompare"))) {
+        return false;
+    }
+    out.condition = StaticCondition::parseParams(r);
+    if (out.condition.conditional && !out.condition.isSupported()) {
         return false;
     }
     return out.validCard.isSupported();

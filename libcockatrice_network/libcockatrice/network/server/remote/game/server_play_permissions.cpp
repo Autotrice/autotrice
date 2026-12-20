@@ -104,6 +104,21 @@ QString zoneNameFor(const QString &affectedZone)
     return ZoneNames::DECK;
 }
 
+/// Whether a permission's AffectedZone$ (one word or a list) covers @p zoneName, the zone a card is cast from.
+bool permissionCoversZone(const rules::PlayPermissionStatic &spec, const QString &zoneName)
+{
+    if (zoneName == ZoneNames::GRAVE) {
+        return spec.coversZone(QStringLiteral("Graveyard"));
+    }
+    if (zoneName == ZoneNames::EXILE) {
+        return spec.coversZone(QStringLiteral("Exile"));
+    }
+    if (zoneName == ZoneNames::DECK) {
+        return spec.coversZone(QStringLiteral("Library"));
+    }
+    return false;
+}
+
 const Server_Card *findCard(Server_Game *game, int playerId, const QString &zone, int cardId)
 {
     Server_AbstractPlayer *player = game->getPlayer(playerId);
@@ -146,19 +161,25 @@ bool gateHolds(Server_Game *game, const rules::CardScriptLibrary &library, const
     return false;
 }
 
-/// Where a static's host may sit for the static to apply.
-bool hostZoneMatches(const QString &effectZone, const QString &zoneName)
+/// Where a static's host may sit for the static to apply. EffectZone$ may name a list (`Exile,Graveyard`).
+bool hostZoneMatches(const QString &effectZones, const QString &zoneName)
 {
-    if (effectZone == QLatin1String("All")) {
-        return true;
+    for (const QString &word : effectZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString effectZone = word.trimmed();
+        if (effectZone == QLatin1String("All")) {
+            return true;
+        }
+        if (effectZone == QLatin1String("Battlefield") && zoneName == ZoneNames::TABLE) {
+            return true;
+        }
+        if (effectZone == QLatin1String("Graveyard") && zoneName == ZoneNames::GRAVE) {
+            return true;
+        }
+        if (effectZone == QLatin1String("Exile") && zoneName == ZoneNames::EXILE) {
+            return true;
+        }
     }
-    if (effectZone == QLatin1String("Battlefield")) {
-        return zoneName == ZoneNames::TABLE;
-    }
-    if (effectZone == QLatin1String("Graveyard")) {
-        return zoneName == ZoneNames::GRAVE;
-    }
-    return effectZone == QLatin1String("Exile") && zoneName == ZoneNames::EXILE;
+    return false;
 }
 
 /// MayPlayPlayer$: who may play a card of @p cardOwner through @p spec hosted by @p host's static.
@@ -194,80 +215,83 @@ void collectCandidates(Server_Game *game,
                        int forPlayerId)
 {
     const int epoch = game->getTurnHistoryEpoch();
-    const QString zone = zoneNameFor(spec.zone);
-    for (Server_Player *owner : players) {
-        const Server_CardZone *z = owner->getZones().value(zone, nullptr);
-        if (!z) {
-            continue;
-        }
-        QList<Server_Card *> candidates = z->getCards();
-        if (spec.zone == QLatin1String("Library")) {
-            if (candidates.isEmpty()) {
+    // AffectedZone$ may name a list (`Graveyard,Exile`): the permission is listed from every zone it names.
+    for (const QString &zoneWord : spec.zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = zoneNameFor(zoneWord.trimmed());
+        for (Server_Player *owner : players) {
+            const Server_CardZone *z = owner->getZones().value(zone, nullptr);
+            if (!z) {
                 continue;
             }
-            // The top card is offered only to a player who can see it: it is publicly revealed, this line lets
-            // everyone look, or it is the player's own library and they may look at its top card. An opponent's
-            // unrevealed top card is never named.
-            const bool visible =
-                z->getAlwaysRevealTopCard() || spec.mayLookPublic ||
-                (owner->getPlayerId() == forPlayerId &&
-                 (z->getAlwaysLookAtTopCard() || (spec.mayLookPrivate && host->getPlayerId() == forPlayerId)));
-            if (!visible) {
-                continue;
+            QList<Server_Card *> candidates = z->getCards();
+            if (zoneWord.trimmed() == QLatin1String("Library")) {
+                if (candidates.isEmpty()) {
+                    continue;
+                }
+                // The top card is offered only to a player who can see it: it is publicly revealed, this line lets
+                // everyone look, or it is the player's own library and they may look at its top card. An opponent's
+                // unrevealed top card is never named.
+                const bool visible =
+                    z->getAlwaysRevealTopCard() || spec.mayLookPublic ||
+                    (owner->getPlayerId() == forPlayerId &&
+                     (z->getAlwaysLookAtTopCard() || (spec.mayLookPrivate && host->getPlayerId() == forPlayerId)));
+                if (!visible) {
+                    continue;
+                }
+                candidates = {candidates.first()};
             }
-            candidates = {candidates.first()};
-        }
-        for (const Server_Card *card : candidates) {
-            // A face-down card in exile (Gonti, Lord of Luxury) may be cast by the one the permission is for, who may
-            // look at it. The list is that player's own and names the card by id only. In any other zone a face-down
-            // card says nothing of itself.
-            if (card->getFaceDown() && zone != ZoneNames::EXILE) {
-                continue;
-            }
-            const bool yours = owner == host;
-            rules::CardFacts facts = factsOf(library, card, yours, card == source, false, source);
-            facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
-            facts.youOwn = yours;
-            facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
-            if (spec.affected.matches(facts) != rules::Match::Yes) {
-                continue;
-            }
-            if (permittedPlayerOf(game, spec, host, owner) != forPlayerId) {
-                continue; // `MayPlayPlayer$`: the permission is another player's
-            }
-            if (spec.flashback && spec.altCost.isEmpty() && !canFlashbackForManaCost(library, card)) {
-                continue;
-            }
-            if (card->getFaceDown() && spec.mayLookPrivate) {
-                // The line itself grants the look: the permitted player sees the face of what they may play. Only
-                // once the selector and MayPlayPlayer$ have accepted the card, so nothing else is revealed.
-                const_cast<Server_Card *>(card)->addMayLookFaceDown(forPlayerId);
-            }
-            PlayPermission p;
-            p.playerId = forPlayerId;
-            p.cardPlayerId = owner->getPlayerId();
-            p.zone = zone;
-            p.cardId = card->getId();
-            p.sourcePlayerId = host->getPlayerId();
-            p.sourceCardId = source->getId();
-            p.sourceZone = hostZoneName;
-            p.withoutManaCost = spec.withoutManaCost;
-            p.ignoreColor = spec.ignoreColor;
-            p.ignoreType = spec.ignoreType;
-            p.exileAfter = spec.exileAfter;
-            p.withFlash = spec.withFlash;
-            if (group > 0) {
-                // LIVE-LIMIT: stored (ThisTurn, grouped) in the book itself, not appended here too: the
-                // caller (playPermissionsOf) already lists every stored grant of its own.
-                p.duration = PlayDuration::ThisTurn;
-                p.epoch = epoch;
-                p.limitGroup = group;
-                p.card = const_cast<Server_Card *>(card);
-                p.cardZoneChanges = card->getZoneChanges();
-                fresh.append(p);
-            } else {
-                p.duration = PlayDuration::WhileSource;
-                out.append(p);
+            for (const Server_Card *card : candidates) {
+                // A face-down card in exile (Gonti, Lord of Luxury) may be cast by the one the permission is for, who
+                // may look at it. The list is that player's own and names the card by id only. In any other zone a
+                // face-down card says nothing of itself.
+                if (card->getFaceDown() && zone != ZoneNames::EXILE) {
+                    continue;
+                }
+                const bool yours = owner == host;
+                rules::CardFacts facts = factsOf(library, card, yours, card == source, false, source);
+                facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
+                facts.youOwn = yours;
+                facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
+                if (spec.affected.matches(facts) != rules::Match::Yes) {
+                    continue;
+                }
+                if (permittedPlayerOf(game, spec, host, owner) != forPlayerId) {
+                    continue; // `MayPlayPlayer$`: the permission is another player's
+                }
+                if (spec.flashback && spec.altCost.isEmpty() && !canFlashbackForManaCost(library, card)) {
+                    continue;
+                }
+                if (card->getFaceDown() && spec.mayLookPrivate) {
+                    // The line itself grants the look: the permitted player sees the face of what they may play. Only
+                    // once the selector and MayPlayPlayer$ have accepted the card, so nothing else is revealed.
+                    const_cast<Server_Card *>(card)->addMayLookFaceDown(forPlayerId);
+                }
+                PlayPermission p;
+                p.playerId = forPlayerId;
+                p.cardPlayerId = owner->getPlayerId();
+                p.zone = zone;
+                p.cardId = card->getId();
+                p.sourcePlayerId = host->getPlayerId();
+                p.sourceCardId = source->getId();
+                p.sourceZone = hostZoneName;
+                p.withoutManaCost = spec.withoutManaCost;
+                p.ignoreColor = spec.ignoreColor;
+                p.ignoreType = spec.ignoreType;
+                p.exileAfter = spec.exileAfter;
+                p.withFlash = spec.withFlash;
+                if (group > 0) {
+                    // LIVE-LIMIT: stored (ThisTurn, grouped) in the book itself, not appended here too: the
+                    // caller (playPermissionsOf) already lists every stored grant of its own.
+                    p.duration = PlayDuration::ThisTurn;
+                    p.epoch = epoch;
+                    p.limitGroup = group;
+                    p.card = const_cast<Server_Card *>(card);
+                    p.cardZoneChanges = card->getZoneChanges();
+                    fresh.append(p);
+                } else {
+                    p.duration = PlayDuration::WhileSource;
+                    out.append(p);
+                }
             }
         }
     }
@@ -1083,7 +1107,7 @@ CastPrice castPriceThroughStatic(Server_Game *game,
         }
         rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
         if (!spec.isSupported() || (!spec.withoutManaCost && spec.altCost.isEmpty()) || spec.costOnly ||
-            (!fromEffect && !hostZoneMatches(spec.effectZone, hostZoneName)) || zoneNameFor(spec.zone) != from ||
+            (!fromEffect && !hostZoneMatches(spec.effectZone, hostZoneName)) || !permissionCoversZone(spec, from) ||
             permittedPlayerOf(game, spec, host, caster) != casterId) {
             return;
         }
