@@ -3795,6 +3795,9 @@ void Server_Game::untapActivePlayer()
             }
         }
     }
+    // Offered now: Command_NextTurn's own tail does not offer, and clears what is still pending.
+    offerTriggers(ges);
+    flushRulesState(ges);
     ges.sendToGame(this);
 }
 
@@ -4077,6 +4080,8 @@ void Server_Game::untapForOtherPlayerStatics()
                                  QStringLiteral("0"));
         noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
     }
+    offerTriggers(ges); // #2013: as untapActivePlayer; the turn's command would clear them unoffered
+    flushRulesState(ges);
     ges.sendToGame(this);
 }
 
