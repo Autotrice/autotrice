@@ -130,6 +130,22 @@ struct TriggerEventRecord
     /// event fired. Parallel to batchZoneChanges. Z: n/a (on the offer token); R: no; U: yes (whole record).
     QList<QPointer<Server_ArrowTarget>> batch;
     QList<int> batchZoneChanges;
+    /// LKI-TRIGGERED: every object of the event, in order, for the plural Defined$ forms. Each list keeps the objects
+    /// with their zone count then, so a moved one is a new object (rule 400.7) like the singular fields.
+    /// TriggeredAttackers: the attackers of an attack declaration. Z: n/a (on the offer token); R: no; U: yes.
+    QList<QPointer<Server_ArrowTarget>> eventAttackers;
+    QList<int> eventAttackerZoneChanges;
+    /// TriggeredBlockers: the blockers of a blocked attacker.
+    QList<QPointer<Server_ArrowTarget>> eventBlockers;
+    QList<int> eventBlockerZoneChanges;
+    /// TriggeredSources: the damage sources of a damage batch.
+    QList<QPointer<Server_ArrowTarget>> eventSources;
+    QList<int> eventSourceZoneChanges;
+    /// TriggeredTargets: the cards a damage batch damaged (a card effect reads these)...
+    QList<QPointer<Server_ArrowTarget>> eventTargets;
+    QList<int> eventTargetZoneChanges;
+    /// ... and the players it damaged, in order (a player effect reads these).
+    QList<int> eventTargetPlayers;
 
     [[nodiscard]] Server_Card *cardPtr() const;
     [[nodiscard]] Server_Card *spellPtr() const;
@@ -143,6 +159,15 @@ struct TriggerEventRecord
     /// batch, each still the same permanent it was when the event fired (unmoved since); fewer entries than batch
     /// means one of them left or changed zone and the whole Defined$ TriggeredCards effect stays manual.
     [[nodiscard]] QList<Server_Card *> batchPtrs() const;
+    /// eventAttackers / eventBlockers / eventSources / eventTargets, each still the same object it was when the event
+    /// fired (unmoved since). Empty when one of them moved.
+    [[nodiscard]] QList<Server_Card *> eventAttackerPtrs() const;
+    [[nodiscard]] QList<Server_Card *> eventBlockerPtrs() const;
+    [[nodiscard]] QList<Server_Card *> eventSourcePtrs() const;
+    [[nodiscard]] QList<Server_Card *> eventTargetPtrs() const;
+    /// The objects of @p objects that are still the same object (each one's zone count unchanged), or empty.
+    [[nodiscard]] static QList<Server_Card *> sameObjects(const QList<QPointer<Server_ArrowTarget>> &objects,
+                                                          const QList<int> &zoneChanges);
 };
 
 /// Per-card rules state: everything the rules engine tracks on a Server_Card beyond its board attributes (tapped,
@@ -1835,6 +1860,41 @@ inline QList<Server_Card *> TriggerEventRecord::batchPtrs() const
         result.append(seen);
     }
     return result;
+}
+
+inline QList<Server_Card *> TriggerEventRecord::sameObjects(const QList<QPointer<Server_ArrowTarget>> &objects,
+                                                            const QList<int> &zoneChanges)
+{
+    QList<Server_Card *> result;
+    for (int i = 0; i < objects.size(); ++i) {
+        auto *seen = static_cast<Server_Card *>(objects[i].data());
+        const int changes = i < zoneChanges.size() ? zoneChanges[i] : -1;
+        if (!seen || changes < 0 || seen->getZoneChanges() != changes) {
+            return {};
+        }
+        result.append(seen);
+    }
+    return result;
+}
+
+inline QList<Server_Card *> TriggerEventRecord::eventAttackerPtrs() const
+{
+    return sameObjects(eventAttackers, eventAttackerZoneChanges);
+}
+
+inline QList<Server_Card *> TriggerEventRecord::eventBlockerPtrs() const
+{
+    return sameObjects(eventBlockers, eventBlockerZoneChanges);
+}
+
+inline QList<Server_Card *> TriggerEventRecord::eventSourcePtrs() const
+{
+    return sameObjects(eventSources, eventSourceZoneChanges);
+}
+
+inline QList<Server_Card *> TriggerEventRecord::eventTargetPtrs() const
+{
+    return sameObjects(eventTargets, eventTargetZoneChanges);
 }
 
 namespace rules

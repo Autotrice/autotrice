@@ -292,6 +292,9 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::TriggeredBlockerController;
     } else if (f == QLatin1String("TriggeredTarget")) {
         spec.kind = K::TriggeredTarget;
+    } else if (f == QLatin1String("TriggeredTargets")) {
+        // The plural spelling: every damaged player of a batch trigger, not the one.
+        spec.kind = K::TriggeredTargets;
     } else if (f == QLatin1String("TriggeredSourceController") || f == QLatin1String("TriggeredSourcesController") ||
                f == QLatin1String("TriggeredSourceSAController")) {
         // TriggeredSourcesController is the controller of the sources a batch trigger saw; the record keeps one
@@ -340,7 +343,7 @@ bool PlayerSpec::usesTriggered() const
            kind == Kind::TriggeredAttackerOwner || kind == Kind::TriggeredTargetController ||
            kind == Kind::TriggeredDefendingPlayer || kind == Kind::TriggeredAttackerController ||
            kind == Kind::TriggeredBlockerController || kind == Kind::TriggeredTarget ||
-           kind == Kind::TriggeredSourceController;
+           kind == Kind::TriggeredTargets || kind == Kind::TriggeredSourceController;
 }
 
 bool PlayerSpec::namesOwner() const
@@ -353,6 +356,7 @@ bool PlayerSpec::namesOwner() const
         case Kind::TargetedPlayer:
         case Kind::TriggeredPlayer:
         case Kind::TriggeredTarget:
+        case Kind::TriggeredTargets:
         case Kind::TriggeredDefendingPlayer:
             return true;
         case Kind::Unsupported:
