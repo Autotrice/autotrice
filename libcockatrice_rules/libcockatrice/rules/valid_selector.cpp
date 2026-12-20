@@ -1243,10 +1243,11 @@ ValidSelector ValidSelector::parse(const QString &text,
         // `Remembered.sameName` is "shares a name with a remembered card", `Triggered.sameName` is "shares a name with
         // the trigger's card". Rewrite them to the shares-<attr> tests that name the reference; the base named the
         // reference, not the candidate, so it is dropped. Other properties stay on the candidate.
-        if (!term.stackAbility && (term.base == QLatin1String("Remembered") || term.base == QLatin1String("Triggered")) &&
+        if (!term.stackAbility &&
+            (term.base == QLatin1String("Remembered") || term.base == QLatin1String("Triggered")) &&
             !term.props.isEmpty()) {
             const QString ref = term.base == QLatin1String("Remembered") ? QStringLiteral("Remembered")
-                                                                        : QStringLiteral("TriggeredCard");
+                                                                         : QStringLiteral("TriggeredCard");
             QStringList props;
             bool rewritten = false;
             for (const QString &prop : std::as_const(term.props)) {
@@ -1316,10 +1317,10 @@ ValidSelector ValidSelector::parse(const QString &text,
                 QString bottomZone;
                 QString bottomType;
                 return props.contains(p) || parseChosenModeProp(p, mode) || stateProps.contains(p) ||
-                       parseBottomTypeProp(p, bottomZone, bottomType) ||
-                       triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
-                       parseOwnedByProp(p, ownedWho, ownedNegated) || isColorProp(p) || typeProps().contains(p) ||
-                       subtypeProps().contains(p) || parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
+                       parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
+                       !attachedToWord(p).isEmpty() || negType || parseOwnedByProp(p, ownedWho, ownedNegated) ||
+                       isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
+                       parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
                        parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) ||
                        parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
                        parseSharesProp(p, sk, sref);
@@ -1834,20 +1835,20 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         // The last card of its library / graveyard (the server keeps a library top first, and inserts into a
         // graveyard at the front, so the bottom is the last card of both); elsewhere a firm No.
         const QString want = prop == QLatin1String("BottomLibrary") ? QStringLiteral("deck") : QStringLiteral("grave");
-        m = card.zoneName.isEmpty()                   ? Match::Unknown
-            : card.zoneName != want                   ? Match::No
-            : !card.bottomOfZoneKnown                ? Match::Unknown
-            : card.isBottomOfZone                    ? Match::Yes
-                                                     : Match::No;
+        m = card.zoneName.isEmpty()   ? Match::Unknown
+            : card.zoneName != want   ? Match::No
+            : !card.bottomOfZoneKnown ? Match::Unknown
+            : card.isBottomOfZone     ? Match::Yes
+                                      : Match::No;
     } else if (QString bottomZone, bottomType; parseBottomTypeProp(prop, bottomZone, bottomType)) {
         // `BottomLibrary_Creature`: the bottom card of the library, if it is a creature.
-        const QString want = bottomZone == QLatin1String("BottomLibrary") ? QStringLiteral("deck")
-                                                                          : QStringLiteral("grave");
-        const Match atBottom = card.zoneName.isEmpty() ? Match::Unknown
-                               : card.zoneName != want ? Match::No
+        const QString want =
+            bottomZone == QLatin1String("BottomLibrary") ? QStringLiteral("deck") : QStringLiteral("grave");
+        const Match atBottom = card.zoneName.isEmpty()   ? Match::Unknown
+                               : card.zoneName != want   ? Match::No
                                : !card.bottomOfZoneKnown ? Match::Unknown
-                               : card.isBottomOfZone      ? Match::Yes
-                                                          : Match::No;
+                               : card.isBottomOfZone     ? Match::Yes
+                                                         : Match::No;
         m = both(atBottom, hasType(card, bottomType));
     } else if (prop == QLatin1String("inZoneHand") || prop == QLatin1String("inZoneGraveyard") ||
                prop == QLatin1String("inZoneExile")) {
@@ -1886,7 +1887,7 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
     } else if (prop == QLatin1String("inRealZoneBattlefield")) {
         // The card is really on the battlefield now, not a last-known copy or a card counted from another zone. The
         // zone the card is in settles it; without one, the stack/off-battlefield flags stand in.
-        m = !card.zoneName.isEmpty()                ? (card.zoneName == QLatin1String("table") ? Match::Yes : Match::No)
+        m = !card.zoneName.isEmpty() ? (card.zoneName == QLatin1String("table") ? Match::Yes : Match::No)
             : (!card.onStackZone && !card.offBattlefield) ? Match::Yes
                                                           : Match::No;
     } else if (prop == QLatin1String("nonToken") || prop == QLatin1String("!token")) {

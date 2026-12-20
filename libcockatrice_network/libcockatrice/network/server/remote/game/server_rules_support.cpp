@@ -1684,8 +1684,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.isTopOfZone = zoneCards.first() == card;
             }
             // MEMORY-REFS: `BottomLibrary` / `BottomGraveyard`: the other end of the same order.
-            if (!zoneCards.isEmpty() &&
-                (zone->getName() == ZoneNames::DECK || zone->getName() == ZoneNames::GRAVE)) {
+            if (!zoneCards.isEmpty() && (zone->getName() == ZoneNames::DECK || zone->getName() == ZoneNames::GRAVE)) {
                 facts.bottomOfZoneKnown = true;
                 facts.isBottomOfZone = zoneCards.last() == card;
             }
