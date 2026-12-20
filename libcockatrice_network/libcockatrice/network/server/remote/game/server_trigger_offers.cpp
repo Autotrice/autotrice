@@ -1423,9 +1423,13 @@ void offerTriggers(Server_Game *game,
                 }
                 // ChangesZone `Phase$`: the card moved while the game is in one of those phases. A phase cannot end
                 // with this trigger waiting on the stack (CR 500.2), so the intervening-if of "if it's your main
-                // phase" (CR 603.4) holds again when it resolves and needs no second check.
+                // phase" (CR 603.4) holds again when it resolves and needs no second check. A Phase event announces
+                // the phase itself, including the phases a jump passes through (offerPhaseTriggers), so it is judged
+                // by that phase: the game has already moved on to the end of the jump.
+                const int judgedPhase =
+                    event.kind == rules::TriggerSpec::Event::Phase ? event.phase : game->getActivePhase();
                 if (spec.matches(event.kind) && !spec.eventPhases.isEmpty() &&
-                    !spec.eventPhases.contains(game->getActivePhase())) {
+                    !spec.eventPhases.contains(judgedPhase)) {
                     continue;
                 }
                 if (spec.matches(event.kind) && rule->matches(spec, context) &&
