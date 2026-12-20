@@ -693,6 +693,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_remember_zone_move_producers_a_test
   train_t5a_tgt_constraints_b_test
   train_t5a_repeateach_remembered_values_b_test
+  train_t5b_trig_spell_params_spell_cast_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test
