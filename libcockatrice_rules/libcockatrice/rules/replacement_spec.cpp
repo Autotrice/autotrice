@@ -2176,8 +2176,16 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
     }
     out.filter = parsePrevention(filterLine, true);
     const ReplacementSpec::Prevention &f = out.filter;
-    if (!f.permanentSupported() || f.anyTarget || f.hasTargetCard ||
-        !(f.targetYou || f.targetPlayer || f.targetOpponent)) {
+    // t5b-repl-dmg-redirect: an Effect's line (ActiveZones$ Command) may send damage to what the Effect remembers;
+    // the server plans that body for Effect hosts too (hasDamageRedirectBody). A chosen source's card lives on the
+    // Effect, not in the line, so the body scan could never match it: that shape stays manual.
+    if (r.param(QStringLiteral("ValidSource")).contains(QLatin1String("ChosenCard"))) {
+        return false;
+    }
+    const bool effectHost = r.param(QStringLiteral("ActiveZones")).trimmed() == QLatin1String("Command");
+    const bool redirectToRemembered = redirect == QLatin1String("Remembered");
+    if ((!f.permanentSupported() && !(effectHost && redirectToRemembered)) || f.anyTarget ||
+        (f.hasTargetCard && !redirectToRemembered) || !(f.targetYou || f.targetPlayer || f.targetOpponent)) {
         return false;
     }
     if (!redirect.isEmpty()) {
