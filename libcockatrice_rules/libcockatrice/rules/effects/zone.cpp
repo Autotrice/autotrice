@@ -1186,7 +1186,8 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
                                           "Imprint",
                                           "AttachedTo",
                                           "AttachedToPlayer",
-                                          "Shuffle"};
+                                          "Shuffle",
+                                          "Hidden"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("RememberChanged")) &&
         ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
@@ -1469,7 +1470,8 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                                           "FaceDownSetType",
                                           "StaticEffectCheckSVar",
                                           "StaticEffectSVarCompare",
-                                          "AttachedTo"};
+                                          "AttachedTo",
+                                          "Hidden"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // A card named by `Defined$` is moved by the effect's controller: `DefinedPlayer$ You` restates that and is
     // read by nothing on the resolve path. Any other player would mean someone else's zone or pick, which the
@@ -2024,8 +2026,15 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                                           "TargetsForEachPlayer",
                                           "SelectPrompt",
                                           "Optional",
-                                          "AttachedTo"};
+                                          "AttachedTo",
+                                          "Hidden"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // T5A-REVEAL-VISIBILITY: Hidden$ True only says the move is not announced; the server never announces a targeted
+    // move's cards. False would name them to the table.
+    if (ability.has(QStringLiteral("Hidden")) &&
+        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
+    }
     // Z6: `Optional$ You|True` on a targeted move: the caster may decline after targeting (planCards asks once).
     // Another value names a decider the resolver doesn't ask.
     if (ability.has(QStringLiteral("Optional"))) {
@@ -2180,6 +2189,20 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
 QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     QStringList reasons = checkChangeZoneShapes(ability, playerChosen, svars);
+    // T5A-REVEAL-VISIBILITY: the visibility parameters say who is shown the moved cards, never which cards move.
+    // Read once for every shape: a shape's refusal for a key the shared reader accepts goes away.
+    const QStringList visibility = checkVisibilityParams(ability);
+    for (const char *key : {"Reveal", "NoReveal", "AlreadyRevealed", "NoLooking"}) {
+        const QString reason = QStringLiteral("param:%1.%2").arg(ability.api, QLatin1String(key));
+        if (!visibility.contains(reason)) {
+            reasons.removeAll(reason);
+        }
+    }
+    for (const QString &reason : visibility) {
+        if (!reasons.contains(reason)) {
+            reasons.append(reason);
+        }
+    }
     // Q6c: the two-destination forms (top or bottom of a library, hand or graveyard) ride a targeted move, a pick or
     // a search. The combination is checked once here; the single params are removed when it is one the server reads.
     if (ability.has(QStringLiteral("AlternativeDecider")) || ability.has(QStringLiteral("DestinationAlternative")) ||
