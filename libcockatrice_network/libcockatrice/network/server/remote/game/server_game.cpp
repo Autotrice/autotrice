@@ -1550,8 +1550,14 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell)
     event.turnPlayerId = getActivePlayer();
     event.spell = serverrules::spellFactsOf(*library, spell, true);
     event.spell.paidKnown = true;
-    for (const int amount : spell->getManaSpent()) {
-        event.spell.manaSpent += amount;
+    // The per-type list is WUBRGC: the first five are the colours (`NoColoredMana$`). Empty: a manual cast.
+    const QList<int> spentTypes = spell->getManaSpent();
+    event.spell.manaTypesKnown = !spentTypes.isEmpty();
+    for (int i = 0; i < spentTypes.size(); ++i) {
+        event.spell.manaSpent += spentTypes[i];
+        if (i < 5) {
+            event.spell.coloredManaSpent += spentTypes[i];
+        }
     }
     event.spell.timesKicked = std::max(0, spell->getTimesKicked());
     event.spell.spentFrom = spell->getSpentFrom(); // CS8: ManaFromTreasure and kin
@@ -4001,8 +4007,12 @@ void Server_Game::setActivePhase(int newPhase)
         (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
         runDuties(DutyMoment::EndOfCombat);
     }
-    if (rules->combatState.isActive() && (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
-        // Combat lives from declare attackers to end of combat; leaving that window forgets it.
+    if ((rules->combatState.isActive() ||
+         (getAutomateCardEffects() && activePhase >= combat::FIRST_PHASE && activePhase <= combat::LAST_PHASE)) &&
+        (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
+        // Combat lives from declare attackers to end of combat; leaving that window forgets it. With automation an
+        // attacking flag set by hand goes too when the turn leaves the combat steps (not on the way in, where a flag
+        // set by hand before combat is kept), so a later turn's gates (ActivationAfterBlockers$) never see it.
         GameEventStorage ges;
         combat::reset(this, ges);
         ges.sendToGame(this);

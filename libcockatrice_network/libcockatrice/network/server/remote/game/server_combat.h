@@ -345,7 +345,7 @@ void playerLeft(Server_Game *game, GameEventStorage &ges, int playerId);
 /// was blocking stays blocked unless @p unblockSoleBlocked and it was the only blocker. Unlike cardLeft(), attacks
 /// aimed at it as a planeswalker stay. Returns whether it was in combat; the caller snapshots the state for undo.
 bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool unblockSoleBlocked);
-/// Ends the combat: forgets it, clears the attacking flag of every declared attacker and tells the clients.
+/// Ends the combat: forgets it, clears every attacking flag (declared or set by hand) and tells the clients.
 void reset(Server_Game *game, GameEventStorage &ges);
 /// Ends the combat after the game ended or restarted; nobody is told.
 void discard(Server_Game *game);

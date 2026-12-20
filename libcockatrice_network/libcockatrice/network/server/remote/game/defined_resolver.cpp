@@ -197,6 +197,22 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         return {};
     };
     using Kind = rules::DefinedSpec::Kind;
+    // LKI-TRIGGERED: a filtered trigger subject (`TriggeredCardLKICopy.Spider`) keeps only the matching card. The
+    // selector is judged on the live object; a card that moved is refused by its own reader below.
+    // nullopt: the card is filtered out; a reason: the selector can't be decided.
+    auto keep = [&](Server_Card *card) -> std::optional<QString> {
+        if (!card || spec.selector.source.isEmpty() || !ctx.library) {
+            return QString();
+        }
+        const rules::Match m = filterMatch(spec, ctx, card);
+        if (m == rules::Match::Unknown) {
+            return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), spec.form);
+        }
+        if (m == rules::Match::No) {
+            return std::nullopt;
+        }
+        return QString();
+    };
     switch (spec.kind) {
         case Kind::Self:
             if (ctx.sourcePermanent) {
@@ -284,19 +300,34 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             return add(host);
         }
-        case Kind::Triggered:
+        case Kind::Triggered: {
             // DR2a: a discard or sacrifice names the card where it went (the graveyard), the object it became; nothing
             // when it has moved again (CR 400.7), which newCardPtr() reports as null.
-            if (!ctx.triggeredCard && ctx.spell && ctx.spell->isOfferedTrigger()) {
-                if (Server_Card *leaver = ctx.spell->getOfferedEvent().newCardPtr()) {
-                    return add(leaver);
+            Server_Card *named = ctx.triggeredCard;
+            if (!named && ctx.spell && ctx.spell->isOfferedTrigger()) {
+                const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+                if (Server_Card *leaver = event.newCardPtr()) {
+                    named = leaver;
+                } else if (Server_Card *cast = event.spellPtr();
+                           cast && cast->getZone() && cast->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
+                    // LKI-TRIGGERED: a spell-cast trigger's card is the spell on the stack (an exile-from-stack
+                    // ChangeZone reads it; effects that need a permanent refuse it themselves).
+                    named = cast;
                 }
             }
-            if (!ctx.triggeredCard) {
+            if (!named) {
                 return QStringLiteral("this effect needs the permanent that set the trigger off, and there is none; "
                                       "resolve it by hand");
             }
-            return add(ctx.triggeredCard);
+            const std::optional<QString> kept = keep(named);
+            if (!kept) {
+                return {};
+            }
+            if (!kept->isEmpty()) {
+                return *kept;
+            }
+            return add(named);
+        }
         case Kind::TriggeredNew:
         case Kind::TriggeredAttacker:
         case Kind::TriggeredBlocker: {
@@ -314,6 +345,13 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("the card that set the trigger off has moved since (or no longer exists); "
                                       "resolve it by hand");
             }
+            const std::optional<QString> kept = keep(named);
+            if (!kept) {
+                return {};
+            }
+            if (!kept->isEmpty()) {
+                return *kept;
+            }
             return add(named);
         }
         case Kind::TriggeredSource: {
@@ -323,6 +361,13 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             if (!named) {
                 return QStringLiteral("the source of the damage has moved since (or no longer exists); "
                                       "resolve it by hand");
+            }
+            const std::optional<QString> kept = keep(named);
+            if (!kept) {
+                return {};
+            }
+            if (!kept->isEmpty()) {
+                return *kept;
             }
             return add(named);
         }
@@ -335,6 +380,13 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral(
                     "the permanent the damage went to has moved since (or the damage went to a player); "
                     "resolve it by hand");
+            }
+            const std::optional<QString> kept = keep(named);
+            if (!kept) {
+                return {};
+            }
+            if (!kept->isEmpty()) {
+                return *kept;
             }
             return add(named);
         }

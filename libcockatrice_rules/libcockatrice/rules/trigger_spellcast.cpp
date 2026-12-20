@@ -131,6 +131,37 @@ Match colorMatch(const SpellFacts &spell, const QString &prop)
     return spell.colors.contains(prop) ? Match::Yes : Match::No;
 }
 
+/// `SnowSpentForCardsColor$ True`: snow mana of one of the spell's colours was spent on it. The ledger knows snow
+/// per mana type (a colour), so each of the spell's colours is asked; an unsure one keeps the answer Unknown, which
+/// never offers the trigger.
+Match snowOfSpellColors(const SpellFacts &spell)
+{
+    if (!spell.colorsKnown) {
+        reportGap(QStringLiteral("trigger:spell-colors-unknown"), QStringLiteral("SnowSpentForCardsColor"));
+        return Match::Unknown;
+    }
+    static const QHash<QString, int> types = {{QStringLiteral("White"), 0},
+                                              {QStringLiteral("Blue"), 1},
+                                              {QStringLiteral("Black"), 2},
+                                              {QStringLiteral("Red"), 3},
+                                              {QStringLiteral("Green"), 4}};
+    Match result = Match::No;
+    for (const QString &color : spell.colors) {
+        const auto type = types.constFind(color);
+        if (type == types.constEnd()) {
+            continue;
+        }
+        const Match m = spell.spentFrom.atLeastSnowOf(*type, 1);
+        if (m == Match::Yes) {
+            return Match::Yes;
+        }
+        if (m == Match::Unknown) {
+            result = Match::Unknown;
+        }
+    }
+    return result;
+}
+
 bool parseLiteralCompare(const QString &text, ConditionCompare &out)
 {
     static const QRegularExpression form(QStringLiteral("^(GE|GT|LE|LT|EQ|NE)(\\d+)$"));
@@ -189,6 +220,20 @@ SpellFilter SpellFilter::parse(const QString &text)
 Match SpellFilter::matches(const SpellFacts &spell) const
 {
     Match result = Match::No;
+    for (const Match m : matchesEach(spell)) {
+        if (m == Match::Yes) {
+            return Match::Yes;
+        }
+        if (m == Match::Unknown) {
+            result = Match::Unknown;
+        }
+    }
+    return result;
+}
+
+QList<Match> SpellFilter::matchesEach(const SpellFacts &spell) const
+{
+    QList<Match> out;
     for (const Alternative &alt : alternatives) {
         Match m = alt.selector.matches(spell.card);
         if (alt.throughSource) {
@@ -207,14 +252,9 @@ Match SpellFilter::matches(const SpellFacts &spell) const
                 m = Match::Unknown;
             }
         }
-        if (m == Match::Yes) {
-            return Match::Yes;
-        }
-        if (m == Match::Unknown) {
-            result = Match::Unknown;
-        }
+        out.append(m);
     }
-    return result;
+    return out;
 }
 
 bool SpellFilter::usesSource() const
@@ -278,13 +318,24 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
         // copied spell's facts the same way a cast does.
         spec.alsoEvent = TriggerSpec::Event::SpellCopy;
     }
-    static const QSet<QString> known = {"ValidCard",       "ValidActivatingPlayer",
-                                        "TriggerZones",    "OptionalDecider",
-                                        "Execute",         "PlayerTurn",
-                                        "OpponentTurn",    "ActivatorThisTurnCast",
-                                        "TargetsValid",    "IsSingleTarget",
-                                        "OrderDuplicates", "ValidSA",
-                                        "ValidSAonCard",   "Phase"};
+    static const QSet<QString> known = {"ValidCard",
+                                        "ValidActivatingPlayer",
+                                        "TriggerZones",
+                                        "OptionalDecider",
+                                        "Execute",
+                                        "PlayerTurn",
+                                        "OpponentTurn",
+                                        "ActivatorThisTurnCast",
+                                        "ActivatorThisTurnCastEach",
+                                        "TargetsValid",
+                                        "IsSingleTarget",
+                                        "OrderDuplicates",
+                                        "ValidSA",
+                                        "ValidSAonCard",
+                                        "Phase",
+                                        "HasXManaCost",
+                                        "NoColoredMana",
+                                        "SnowSpentForCardsColor"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || known.contains(key)) {
@@ -298,6 +349,31 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
         !eventparams::parsePhaseSteps(trigger.param(QStringLiteral("Phase")), false, spec.eventPhases)) {
         spec.eventPhases.clear();
         spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.Phase"));
+    }
+    // HasXManaCost$ True: the spell's mana cost has {X} (judged from the printed cost at the cast).
+    if (trigger.has(QStringLiteral("HasXManaCost"))) {
+        if (trigger.param(QStringLiteral("HasXManaCost")).trimmed() == QLatin1String("True")) {
+            spec.requiresXCost = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.HasXManaCost"));
+        }
+    }
+    // NoColoredMana$ / SnowSpentForCardsColor$: read from the mana paid, so the trigger waits for the paid event.
+    if (trigger.has(QStringLiteral("NoColoredMana"))) {
+        if (trigger.param(QStringLiteral("NoColoredMana")).trimmed() == QLatin1String("True")) {
+            spec.noColoredMana = true;
+            spec.needsCostFacts = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.NoColoredMana"));
+        }
+    }
+    if (trigger.has(QStringLiteral("SnowSpentForCardsColor"))) {
+        if (trigger.param(QStringLiteral("SnowSpentForCardsColor")).trimmed() == QLatin1String("True")) {
+            spec.snowSpentForCardsColor = true;
+            spec.needsCostFacts = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.SnowSpentForCardsColor"));
+        }
     }
     // Omitted ValidCard$ matches any spell in Forge (Kraum, Mangara, Monologue Tax, Lotho, ...).
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
@@ -363,7 +439,10 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     if (trigger.has(QStringLiteral("TargetsValid"))) {
         spec.targetsValid = TargetsFilter::parse(trigger.param(QStringLiteral("TargetsValid")).trimmed());
         spec.hasTargetsValid = true;
-        if (!spec.targetsValid.isSupported() || trigger.has(QStringLiteral("ActivatorThisTurnCast"))) {
+        if (!spec.targetsValid.isSupported() || trigger.has(QStringLiteral("ActivatorThisTurnCast")) ||
+            trigger.has(QStringLiteral("ActivatorThisTurnCastEach")) || spec.noColoredMana ||
+            spec.snowSpentForCardsColor) {
+            // A target event and a paid event are separate: a trigger waiting for both is never offered.
             spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.TargetsValid"));
         }
     }
@@ -398,7 +477,17 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     } else {
         spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidActivatingPlayer"));
     }
-    if (trigger.has(QStringLiteral("ActivatorThisTurnCast"))) {
+    if (trigger.has(QStringLiteral("ActivatorThisTurnCastEach"))) {
+        // Each ValidCard$ alternative is counted on its own (Alania: first instant, first sorcery or first Otter);
+        // naming both forms would leave it open which count the compare is for.
+        if (!trigger.has(QStringLiteral("ActivatorThisTurnCast")) &&
+            parseLiteralCompare(trigger.param(QStringLiteral("ActivatorThisTurnCastEach")), spec.castCountCompare)) {
+            spec.hasCastCount = true;
+            spec.castCountEach = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ActivatorThisTurnCastEach"));
+        }
+    } else if (trigger.has(QStringLiteral("ActivatorThisTurnCast"))) {
         if (parseLiteralCompare(trigger.param(QStringLiteral("ActivatorThisTurnCast")), spec.castCountCompare)) {
             spec.hasCastCount = true;
         } else {

@@ -671,12 +671,12 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
 void reset(Server_Game *game, GameEventStorage &ges)
 {
     CombatState &state = game->getCombat();
-    if (!state.isActive()) {
-        return;
+    const bool active = state.isActive();
+    if (active) {
+        state.clear();
     }
-    state.clear();
-    // Every attacking flag on every battlefield goes, declared or set by hand: a flag that outlives its
-    // combat would carry into later turns.
+    // Every attacking flag on every battlefield goes, declared or set by hand (also in a combat played only by hand,
+    // with nothing on record): a flag that outlives its combat would carry into later turns.
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(each);
         Server_CardZone *table =
@@ -690,7 +690,9 @@ void reset(Server_Game *game, GameEventStorage &ges)
             }
         }
     }
-    sendChanged(game, ges);
+    if (active) {
+        sendChanged(game, ges);
+    }
 }
 
 void discard(Server_Game *game)
