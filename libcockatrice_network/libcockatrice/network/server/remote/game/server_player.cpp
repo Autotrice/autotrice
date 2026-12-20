@@ -4107,6 +4107,12 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
         crewed.crewCount = int(crew.size());
         crewed.crewFacts = serverrules::factsOf(*library, member, true, false);
         game->noteTriggerEvent(crewed);
+        // T5b keyword actions: Mode$ Saddled watches the creature that saddles a Mount or crews a Vehicle (Forge
+        // raises it for both actions; the Mount or Vehicle is the subject, the creature is ValidCrew$).
+        TriggerEvent saddled = crewed;
+        saddled.kind = rules::TriggerSpec::Event::Saddled;
+        saddled.turnPlayerId = game->getActivePlayer();
+        game->noteTriggerEvent(saddled);
     }
     // The Vehicle remembers how many crewed it, for the BecomesCrewed trigger when the crew ability resolves.
     vehicle->setPendingCrewCount(int(crew.size()));

@@ -158,6 +158,7 @@ struct TriggerEvent
     rules::CardFacts crewFacts;   ///< its facts, captured when the crew cost was paid
     int crewCount = 0;            ///< Crewed / BecomesCrewed: how many creatures crewed the Vehicle
     bool firstTimeCrewed = false; ///< BecomesCrewed: the first crew of the turn
+    bool firstTimeSaddled = false; ///< BecomesSaddled: the first saddle of the turn
     // Explores events: the card the exploring creature revealed, captured before it left the library.
     QPointer<QObject> exploredCard; ///< the revealed Server_Card
     rules::CardFacts exploredFacts; ///< its facts at event time

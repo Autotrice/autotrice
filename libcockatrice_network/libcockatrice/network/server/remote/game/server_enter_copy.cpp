@@ -269,16 +269,33 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         record.spellName = QStringLiteral("Devour");
         record.casterPlayerId = controller->getPlayerId();
         QList<QPair<Server_Player *, Server_Card *>> leaving;
+        QList<QPair<QPointer<Server_Card>, rules::CardFacts>> devouredCards;
         for (Server_Card *c : chosen) {
             game->noteSacrificed(c, controller->getPlayerId()); // before the move, while it is what it was
+            // The devoured card as it was: the trigger is judged once it is gone (Mode$ Devoured).
+            devouredCards.append({c, serverrules::factsOf(*library, c, true, false)});
             leaving.append({controller, c});
         }
         const auto moves =
             creaturedamage::moveZeroToughness(game, *library, leaving, record, ges, controller->getPlayerId());
         int devoured = 0;
-        for (const auto &move : moves) {
+        for (int i = 0; i < moves.size(); ++i) {
+            const creaturedamage::ZeroToughnessMove &move = moves[i];
             if (move.moved) {
                 ++devoured;
+                // T5b keyword actions: each card that really was sacrificed to the Devour question.
+                Server_Card *cardMoved = devouredCards[i].first.data();
+                TriggerEvent event;
+                event.kind = rules::TriggerSpec::Event::Devoured;
+                event.subject = cardMoved;
+                event.subjectZoneChanges = cardMoved ? cardMoved->getZoneChanges() : -1;
+                event.controllerId = controller->getPlayerId();
+                event.name = move.name;
+                event.activeFace = cardMoved ? cardMoved->getActiveFace() : QString();
+                event.providerId = cardMoved ? cardMoved->getProviderId() : QString();
+                event.turnPlayerId = game->getActivePlayer();
+                event.facts = devouredCards[i].second;
+                game->noteTriggerEvent(event);
             } else {
                 refuse(game, controller, card, QStringLiteral("%1 stays: %2").arg(move.name, move.reason), ges,
                        QStringLiteral("sacrificing"));

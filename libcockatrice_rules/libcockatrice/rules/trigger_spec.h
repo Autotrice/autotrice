@@ -87,6 +87,16 @@ struct TriggerSpec
                            ///< trigger_mode.cpp, noted by Server_AbstractPlayer::cmdAttachCard)
         Crewed,            ///< a creature crewed a Vehicle (the Vehicle is the subject; trigger_mode.cpp)
         BecomesCrewed,     ///< a Vehicle became crewed (trigger_mode.cpp)
+        /// A creature saddled a Mount or crewed a Vehicle (the Mount or Vehicle is the subject, ValidCrew$ the
+        /// creature; trigger_mode.cpp).
+        Saddled,
+        /// A Mount became saddled (trigger_mode.cpp).
+        BecomesSaddled,
+        /// A creature stationed a Spacecraft (the Spacecraft is the subject, ValidCrew$ the creature;
+        /// trigger_mode.cpp).
+        Stationed,
+        /// A creature was devoured (the devoured card is the subject; trigger_mode.cpp).
+        Devoured,
         Exerted,           ///< a permanent became exerted (attack exert or an exert cost; trigger_mode.cpp)
         Explores,          ///< a creature explored (trigger_mode.cpp; the revealed card is ValidExplored$)
         Proliferate,       ///< a player proliferated (trigger_mode.cpp)
@@ -268,6 +278,12 @@ struct TriggerSpec
     bool firstTimeCrewed = false;
     bool hasCrewAmount = false;
     ConditionCompare crewAmount;
+    /// Saddled / Stationed: `ValidCrew$`, judged against the creature that saddled, crewed or stationed (the same
+    /// crew facts Crewed reads). anyCrew is true when the trigger names none: every creature matches.
+    ValidSelector validCrew;
+    bool anyCrew = true;
+    /// BecomesSaddled: `FirstTimeSaddled$ True`, only the first time the Mount became saddled this turn.
+    bool firstTimeSaddled = false;
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     bool damagedBySource =
         false; ///< ChangesZone (dies): `DamagedBy` lifted out of `ValidCard$`; this turn's damage from the watcher

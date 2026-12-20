@@ -1592,6 +1592,16 @@ void offerTriggers(Server_Game *game,
             } else if (event.kind == rules::TriggerSpec::Event::BecomesCrewed) {
                 context.crewCount = event.crewCount;
                 context.firstTimeCrewed = event.firstTimeCrewed;
+            } else if (event.kind == rules::TriggerSpec::Event::Saddled ||
+                       event.kind == rules::TriggerSpec::Event::Stationed) {
+                // Saddled / Stationed: the Mount or Spacecraft is the subject; the creature that did it is judged
+                // by ValidCrew$ as this watcher sees it (Card.Self: the watcher did it).
+                context.crew = event.crewFacts;
+                context.crew.youControl = event.crewControllerId == watcher.controller->getPlayerId();
+                context.crew.isSource = watcher.card && watcher.card.data() == event.crewCard.data();
+                context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
+            } else if (event.kind == rules::TriggerSpec::Event::BecomesSaddled) {
+                context.firstTimeSaddled = event.firstTimeSaddled;
             } else if (event.kind == rules::TriggerSpec::Event::Explores) {
                 // ValidExplored$ judges the revealed card as this watcher's controller sees it.
                 const int watcherId = watcher.controller->getPlayerId();
@@ -1624,8 +1634,7 @@ void offerTriggers(Server_Game *game,
                     continue;
                 }
                 if (spec.matches(event.kind) && rule->matches(spec, context) &&
-                    watcher.controller->getZones().value(ZoneNames::STACK)) {
-                    if (!watcher.granted && watcher.effectId < 0 && watcher.lossUnknown) {
+                    watcher.controller->getZones().value(ZoneNames::STACK)) {                    if (!watcher.granted && watcher.effectId < 0 && watcher.lossUnknown) {
                         reportUnknownLoss(unknownLossKey(w, watcher), watcher.name, QStringLiteral("T:%1").arg(i),
                                           spec.mode, watcher.controller->getPlayerId());
                         continue;
@@ -2576,6 +2585,9 @@ bool offeredByAutomation(const TriggerEvent &event)
         // adapt and renowned, each noted by the handler that performs the action.
         Event::Crewed, Event::BecomesCrewed, Event::Exerted, Event::Explores, Event::Proliferate, Event::SpellCopy,
         Event::BecomeMonarch, Event::Adapt, Event::BecomeRenowned,
+        // T5b keyword actions: a creature saddles or crews, a Mount becomes saddled, a creature stations a
+        // Spacecraft and permanents are devoured, each noted by the handler that performs the action.
+        Event::Saddled, Event::BecomesSaddled, Event::Stationed, Event::Devoured,
         // P5e trigger modes: a permanent changed controller during a resolve, a prompt answer chose a mode (a
         // dilemma), an enter made it day or night, and an effect shuffled a library (`DB$ Shuffle`, a search, a
         // fetchland), which cmdShuffle notes like a hand-made SHUFFLE.

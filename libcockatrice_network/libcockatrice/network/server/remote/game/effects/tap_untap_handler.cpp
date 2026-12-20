@@ -175,11 +175,67 @@ public:
         undoStep.data.insert(QStringLiteral("saddledNow"), epoch);
         card->setSaddledEpoch(epoch);
         undoSteps.append(undoStep);
+        // T5b keyword actions: Mode$ BecomesSaddled sees the Mount that just became saddled. Reaching here is the
+        // first saddle of the turn (an already-saddled Mount returned above), which FirstTimeSaddled$ asks for.
+        Server_CardZone *zone = card->getZone();
+        if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && !card->isOfferedTrigger()) {
+            TriggerEvent event;
+            event.kind = rules::TriggerSpec::Event::BecomesSaddled;
+            event.subject = card;
+            event.subjectZoneChanges = card->getZoneChanges();
+            event.controllerId = controller->getPlayerId();
+            event.name = card->getName();
+            event.activeFace = card->getActiveFace();
+            event.providerId = card->getProviderId();
+            event.turnPlayerId = controller->getGame()->getActivePlayer();
+            event.firstTimeSaddled = true;
+            controller->getGame()->noteTriggerEvent(event);
+        }
     }
 
 private:
     Server_Card *card;
     Server_Player *controller;
+};
+
+/// T5b keyword actions: a creature stationed a Spacecraft (CR 702.184). Noted when the station ability resolves,
+/// after the creature was tapped; Mode$ Stationed judges the Spacecraft (subject) and the creature (ValidCrew$).
+class StationedEffect : public PlannedEffect
+{
+public:
+    StationedEffect(Server_Card *_card, Server_Player *_controller, Server_Card *_creature,
+                    const rules::CardFacts &_creatureFacts)
+        : card(_card), controller(_controller), creature(_creature), creatureFacts(_creatureFacts)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &) override
+    {
+        Server_CardZone *zone = card->getZone();
+        if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE) || card->isOfferedTrigger()) {
+            return;
+        }
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::Stationed;
+        event.subject = card;
+        event.subjectZoneChanges = card->getZoneChanges();
+        event.controllerId = controller->getPlayerId();
+        event.name = card->getName();
+        event.activeFace = card->getActiveFace();
+        event.providerId = card->getProviderId();
+        event.turnPlayerId = controller->getGame()->getActivePlayer();
+        event.crewCard = creature;
+        event.crewControllerId = controller->getPlayerId();
+        event.crewCount = 1;
+        event.crewFacts = creatureFacts;
+        controller->getGame()->noteTriggerEvent(event);
+    }
+
+private:
+    Server_Card *card;
+    Server_Player *controller;
+    Server_Card *creature;
+    rules::CardFacts creatureFacts;
 };
 
 /// KW-CREW (CR 702.122): the Vehicle was crewed this turn (Server_Card::crewedEpoch). Undo puts back the epoch it had
@@ -407,6 +463,10 @@ public:
             return QStringLiteral("no creature was chosen to station with");
         }
         out.effects.append(std::make_shared<TapEffect>(chosen, ctx.caster, true));
+        // T5b keyword actions: Mode$ Stationed sees the Spacecraft and the creature that stationed it, whether or
+        // not its power was more than zero.
+        out.effects.append(std::make_shared<StationedEffect>(spacecraft, ctx.caster, chosen,
+                                                             serverrules::factsOf(*ctx.library, chosen, true, false)));
         const int power = powerOf.value(chosen->getId());
         if (power <= 0) {
             return {}; // tapped for nothing: zero charge counters
