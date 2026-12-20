@@ -9,6 +9,7 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -68,6 +69,9 @@ struct BoardView
     std::optional<bool> isNight;
     /// Whether it is the caster's own main phase (`Count$InOwnMainPhase.A.B`); unset without a running game.
     std::optional<bool> inOwnMainPhase;
+    /// `Count$Random.A.B`: rolls a number in [A,B] with the game's RNG when the amount is read. Unset where no game
+    /// runs, so the amount stays manual.
+    std::function<int(int, int)> randomBetween;
     /// The X paid for the spell or ability being resolved (`Count$xPaid`); unset when the server didn't charge it
     /// (a manual cast), so the amount stays manual.
     std::optional<int> xPaid;
@@ -83,6 +87,9 @@ struct BoardView
     /// CS3: whether the spell being resolved was cast for an alternative cost (`Count$AltCost.A.B`: A if so, else B);
     /// unset when the server did not charge the cost (a manual cast), so the amount stays manual.
     std::optional<bool> altCostPaid;
+    /// Whether the spell being resolved was cast for its madness cost (`Count$Madness.A.B`: A if so, else B); unset
+    /// when the server did not record the cast (a permanent that has left the stack, a manual cast).
+    std::optional<bool> madnessCast;
     /// `Count$Devotion.Chosen`: the one colour letter (`WUBRG`) the source permanent chose; empty when not chosen yet,
     /// so the amount stays unknown.
     QString chosenColor;
@@ -313,6 +320,8 @@ struct BoardView
  * `Count$Domain`, `Targeted$CardPower`, `Number$3`
  * and `SVar$Name`, `Count$YourCounters<Kind>`, `Count$Monarch.A.B`, `Count$Blessing.A.B`, `Count$StartingPlayer.A.B`,
  * `Count$YourTurns`, `Count$Night.A.B`, `Count$InOwnMainPhase.A.B`, `Count$OppGreatestLifeTotal`,
+ * `Count$Random.A.B` (rolled with the game's RNG, A..B), `Count$Madness.A.B` (A when the spell was cast for its
+ * madness cost, else B),
  * `Count$ValidLibrary Card.YouOwn`,
  * `PlayerCount{Players,Opponents}${Highest,Lowest}{LifeTotal,CardsInHand,CardsInGraveyard,CardsInLibrary,Counters.<Kind>}`,
  * `PlayerCount{Players,Opponents,RegisteredOpponents}$HasPropertyLostLifeThisTurn`,

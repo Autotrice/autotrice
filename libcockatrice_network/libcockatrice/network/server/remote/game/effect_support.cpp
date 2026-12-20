@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/cant_prevent_static.h>
@@ -488,6 +489,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
         board.giftPromised =
             ctx.spell->getGiftPromisedTo() >= 0; // recorded by CostPayer; a manual cast leaves it unknown
     }
+    if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
+        // Count$Madness: the state lasts while the card is on the stack, so an off-stack permanent stays unknown
+        // instead of reading a wrong "no".
+        board.madnessCast = ctx.spell->getMadness() == Server_Card::MadnessCast;
+    }
     if (ctx.spell) {
         // COST-PAID-LKI: what the ability's cost sacrificed, discarded or exiled from a graveyard, recorded by
         // CostPayer; unset for a manual payment.
@@ -828,6 +834,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
                 ctx.game->getActivePlayer() == ctx.caster->getPlayerId() && (phase == 3 || phase == 9);
         }
         board.isNight = ctx.game->getDayTime() == Server_Game::DayTime::Night;
+    }
+    if (rng) {
+        // Count$Random.A.B: the game's RNG rolls the range when the amount is read. Tests and tools without one
+        // leave the callback unset, so the amount stays manual instead of guessing.
+        board.randomBetween = [](int min, int max) { return static_cast<int>(rng->rand(min, max)); };
     }
     return board;
 }
