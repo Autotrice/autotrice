@@ -25,19 +25,19 @@ BlockCountGrant BlockCountGrant::parse(const ScriptAbility &ability, const QMap<
                                           "PresentCompare", "PresentZone",     "Condition"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
-            result.unsupported.append(QStringLiteral("param:") + param.first);
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
     for (const char *zoneKey : {"AffectedZone", "EffectZone"}) {
         const QString key = QLatin1String(zoneKey);
         if (ability.has(key) && ability.param(key).trimmed() != QLatin1String("Battlefield")) {
-            result.unsupported.append(QStringLiteral("param:") + key);
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
     }
     if (hasAny) {
         result.any = ability.param(QStringLiteral("CanBlockAny")).trimmed() == QLatin1String("True");
         if (!result.any) {
-            result.unsupported.append(QStringLiteral("param:CanBlockAny"));
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:CanBlockAny")));
         }
     }
     if (hasAmount) {
@@ -45,12 +45,12 @@ BlockCountGrant BlockCountGrant::parse(const ScriptAbility &ability, const QMap<
         bool ok = false;
         result.extra = raw.toInt(&ok);
         if (ok && result.extra <= 0) {
-            result.unsupported.append(QStringLiteral("param:CanBlockAmount"));
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:CanBlockAmount")));
         } else if (!ok) {
             // `CanBlockAmount$ X`: a count of the board, read when the blockers are declared.
             result.extraExpr = CountExpr::parseAmount(raw, svars);
             if (!result.extraExpr.isSupported()) {
-                result.unsupported.append(QStringLiteral("param:CanBlockAmount"));
+                result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:CanBlockAmount")));
             }
         }
     }

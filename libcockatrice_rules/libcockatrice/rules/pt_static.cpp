@@ -240,7 +240,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         result.hasTopCard = true;
         result.topCard = ValidSelector::parse(ability.param(QStringLiteral("TopCardOfLibraryIs")).trimmed());
         if (!result.topCard.unsupported.isEmpty()) {
-            result.reasons.append(QStringLiteral("param:TopCardOfLibraryIs"));
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:TopCardOfLibraryIs")));
             return result;
         }
     }
