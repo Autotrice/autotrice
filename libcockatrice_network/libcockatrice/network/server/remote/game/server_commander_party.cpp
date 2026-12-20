@@ -13,6 +13,7 @@
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_commander_party.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/clamped_arithmetic.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -241,7 +242,8 @@ bool Server_CommanderParty::chooseCard(Server_Player *player, const QString &car
 
 bool Server_CommanderParty::setPosition(int value, int playerId, GameEventStorage & /*ges*/)
 {
-    if (!active() || ruleset->spaces.isEmpty() || value < 0 || value >= ruleset->spaces.size()) {
+    if (!active() || !ruleset->positionEnabled || ruleset->spaces.isEmpty() || value < 0 ||
+        value >= ruleset->spaces.size()) {
         return false;
     }
     if (ruleset->positionPerPlayer) {
@@ -263,16 +265,18 @@ bool Server_CommanderParty::setPosition(int value, int playerId, GameEventStorag
 
 bool Server_CommanderParty::advancePosition(int delta, int playerId, GameEventStorage &ges)
 {
-    if (!active() || ruleset->spaces.isEmpty()) {
+    if (!active() || !ruleset->positionEnabled || ruleset->spaces.isEmpty()) {
         return false;
     }
     const int count = int(ruleset->spaces.size());
     const int from = ruleset->positionPerPlayer ? getPlayerPosition(playerId) : position;
-    int next = from + delta;
+    int next;
     if (ruleset->ring) {
-        next = ((next % count) + count) % count;
+        // A client picks the amount, so do the modulo in 64 bits: from + delta must not overflow int.
+        const qint64 next64 = qint64(from) + delta;
+        next = int(((next64 % count) + count) % count);
     } else {
-        next = qBound(0, next, count - 1);
+        next = addClamped(from, delta, 0, count - 1);
     }
     return setPosition(next, playerId, ges);
 }
@@ -283,8 +287,10 @@ bool Server_CommanderParty::changeCounter(const QString &key, int delta, GameEve
     if (!active() || !def) {
         return false;
     }
-    const int value = qBound(def->min, counters.value(key, def->initial) + delta, def->max);
-    if (value == counters.value(key, def->initial)) {
+    const int before = counters.value(key, def->initial);
+    // The delta comes from the client: addClamped cannot wrap on a huge one.
+    const int value = addClamped(before, delta, def->min, def->max);
+    if (value == before) {
         return false;
     }
     counters.insert(key, value);
@@ -298,7 +304,7 @@ bool Server_CommanderParty::changePlayerCounter(int playerId, const QString &key
         return false;
     }
     const int before = playerCounters.value(playerId).value(key, def->initial);
-    const int value = qBound(def->min, before + delta, def->max);
+    const int value = addClamped(before, delta, def->min, def->max);
     if (value == before) {
         return false;
     }
@@ -332,10 +338,12 @@ bool Server_CommanderParty::moveCounters(const QString &fromKey,
         return false;
     }
     const rules::party::PartyCounterDef *toDef = findCounterDef(toKey, true);
-    if (!toDef || !findCounterDef(fromKey, false)) {
+    const rules::party::PartyCounterDef *fromDef = findCounterDef(fromKey, false);
+    if (!toDef || !fromDef) {
         return false;
     }
-    const int available = counters.value(fromKey);
+    // A counter still at its catalog initial value is not stored until it first changes.
+    const int available = counters.value(fromKey, fromDef->initial);
     if (available <= 0) {
         return false;
     }
