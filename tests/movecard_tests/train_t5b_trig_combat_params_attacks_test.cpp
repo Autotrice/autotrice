@@ -100,6 +100,7 @@ const char *kScripts[][2] = {
             "T:Mode$ Attacks | ValidCard$ Card.Self | DefendingPlayerPoisoned$ True | TriggerZones$ Battlefield | "
             "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Planeswalker Jace\nLoyalty:3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -113,6 +114,9 @@ std::string makeDeck()
     }
     for (int i = 0; i < 9; ++i) {
         deck.addCard("Test Bear", "main");
+    }
+    for (int i = 0; i < 3; ++i) {
+        deck.addCard("Test Walker", "main");
     }
     for (int i = 0; i < 12; ++i) {
         deck.addCard("Forest", "main");
@@ -288,6 +292,21 @@ TEST_F(TrigCombatParamsAttacksTest, FirstAttackIsOfferedOnlyOnTheFirstDeclaratio
     ASSERT_EQ(declare(players[0], angel, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_EQ(offeredNamed(offers(players[0]), "Test Aurelia"), 0) << "the second declaration";
+}
+
+TEST_F(TrigCombatParamsAttacksTest, RedeclaringAgainstTheSamePlayerIsStillOneAttack)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *angel = place(players[0], "Test Aurelia", ZoneNames::TABLE);
+    Server_Card *walker = place(players[1], "Test Walker", ZoneNames::TABLE);
+    // Clicking the same defender again replaces the declaration; it is not a second attack.
+    ASSERT_EQ(declare(players[0], angel, 1), Response::RespOk);
+    ASSERT_EQ(declare(players[0], angel, 1), Response::RespOk);
+    // Retargeting to a permanent of that same player replaces it too.
+    ASSERT_EQ(declare(players[0], angel, 1, walker->getId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    EXPECT_EQ(offeredNamed(offers(players[0]), "Test Aurelia"), 1) << "it still attacked only once";
 }
 
 TEST_F(TrigCombatParamsAttacksTest, AttackDifferentPlayersNeedsAnotherAttackerOnAnotherPlayer)
