@@ -992,6 +992,9 @@ void offerTriggers(Server_Game *game,
         context.phase = event.phase;
         context.phaseCount = phaseCounts[e].first;
         context.mainPhaseCount = phaseCounts[e].second;
+        context.firstCombat = event.firstCombat;
+        context.dayTimeKnown = event.kind == rules::TriggerSpec::Event::DayTimeChanges;
+        context.dayTime = context.dayTimeKnown ? event.eventAmount : 0;
         context.produced = event.produced;
         context.counterType = event.counterType;
         context.activationKinds = event.activationKinds;
@@ -1249,6 +1252,11 @@ void offerTriggers(Server_Game *game,
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;
+                // ChangesController: ValidOriginalController$ judges the controller the card had before the change.
+                context.originalControllerKnown =
+                    event.kind == rules::TriggerSpec::Event::ChangesController && event.originalControllerId >= 0;
+                context.originalControllerIsYou =
+                    context.originalControllerKnown && event.originalControllerId == watcher.controller->getPlayerId();
                 if (watcher.effectId >=
                     0) { // DELAYED-TRIGGER: "when that creature dies": the cards the trigger carries
                     serverrules::markTriggerRemembered(
@@ -2227,6 +2235,9 @@ bool offeredByAutomation(const TriggerEvent &event)
         // adapt and renowned, each noted by the handler that performs the action.
         Event::Crewed, Event::BecomesCrewed, Event::Exerted, Event::Explores, Event::Proliferate, Event::SpellCopy,
         Event::BecomeMonarch, Event::Adapt, Event::BecomeRenowned,
+        // P5e trigger modes: a permanent changed controller during a resolve, a prompt answer chose a mode (a
+        // dilemma) and an enter made it day or night.
+        Event::ChangesController, Event::FacesDilemma, Event::DayTimeChanges,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
         Event::Entered};
     // CS3: the cost-paid event of a free cast an effect made (`Spell.ManaSpent EQ0`). The cast event itself stays

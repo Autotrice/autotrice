@@ -17,6 +17,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 
@@ -644,6 +645,87 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Subgame"), QStringList{"api:Subgame"});
     EXPECT_EQ(reasons(kSelfEtb, "DB$ Destroy | ValidTgts$ Creature | SubAbility$ TrigDraw2"),
               QStringList{"svar-missing:TrigDraw2"});
+}
+
+// P5e: trigger modes batch B (LosesGame, FacesDilemma, ChangesController, TurnBegin, Shuffled, DayTimeChanges) and
+// the parameters they share (OptionalDecider$, TriggerController$, FirstCombat$, FirstTime$).
+TEST(ScriptSupport, TriggerModesBatchBAndTheirParams)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    auto reasons = [](const QString &line) { return supportForTrigger(line).abilities[0].reasons; };
+    // A player lost the game: ValidPlayer$ names who.
+    const TriggerSpec loses = spec("Mode$ LosesGame | ValidPlayer$ Opponent | Execute$ TrigDraw");
+    EXPECT_TRUE(loses.supported()) << loses.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(loses.matches(TriggerSpec::Event::LosesGame));
+    EXPECT_EQ(loses.player, TriggerSpec::PlayerFilter::Opponent);
+    // A dilemma is faced when modes are chosen for a spell or ability.
+    EXPECT_TRUE(
+        spec("Mode$ FacesDilemma | ValidPlayer$ You | Execute$ TrigDraw").matches(TriggerSpec::Event::FacesDilemma));
+    // A turn began: a static reset line runs at its start.
+    const TriggerSpec turn = spec("Mode$ TurnBegin | Execute$ TrigDraw | Static$ True");
+    EXPECT_TRUE(turn.supported()) << turn.unsupported.join(", ").toStdString();
+    EXPECT_EQ(turn.event, TriggerSpec::Event::TurnBegin);
+    EXPECT_TRUE(turn.staticRuns);
+    // Shuffled, with the optional decider.
+    const TriggerSpec shuffled = spec("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ You | Execute$ TrigDraw");
+    EXPECT_TRUE(shuffled.supported()) << shuffled.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(shuffled.optional);
+    // DayTimeChanges narrows to one direction; an unknown one stays manual.
+    const TriggerSpec day = spec("Mode$ DayTimeChanges | NewDayTime$ Night | Execute$ TrigDraw");
+    EXPECT_TRUE(day.supported()) << day.unsupported.join(", ").toStdString();
+    EXPECT_EQ(day.newDayTime, 2);
+    EXPECT_EQ(reasons("Mode$ DayTimeChanges | NewDayTime$ Twilight | Execute$ TrigDraw"),
+              QStringList{"trigger-param:DayTimeChanges.NewDayTime"});
+    // ChangesController judges the card as it is now and the controller it had. Only the default TriggerController$
+    // (the new controller's trigger) is read.
+    const TriggerSpec changed =
+        spec("Mode$ ChangesController | ValidCard$ Card.Self | ValidOriginalController$ You | Execute$ TrigDraw");
+    EXPECT_TRUE(changed.supported()) << changed.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(changed.selfOnly);
+    EXPECT_EQ(changed.originalController, TriggerSpec::PlayerFilter::You);
+    EXPECT_EQ(reasons("Mode$ ChangesController | ValidCard$ Card.Self | "
+                      "TriggerController$ TriggeredOriginalController | Execute$ TrigDraw"),
+              QStringList{"trigger-param:ChangesController.TriggerController"});
+    // OptionalDecider$ You is declining the offer; another decider stays manual.
+    EXPECT_TRUE(reasons("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ You | Execute$ TrigDraw").isEmpty());
+    EXPECT_EQ(reasons("Mode$ Shuffled | ValidPlayer$ You | OptionalDecider$ Opponent | Execute$ TrigDraw"),
+              QStringList{"trigger-param:Shuffled.OptionalDecider"});
+    // FirstTime$ True is one offer a turn, counted like an activation limit; False is no limit; anything else stays.
+    EXPECT_EQ(spec("Mode$ Shuffled | ValidPlayer$ You | FirstTime$ True | Execute$ TrigDraw").activationLimit, 1);
+    EXPECT_EQ(spec("Mode$ Shuffled | ValidPlayer$ You | FirstTime$ False | Execute$ TrigDraw").activationLimit, 0);
+    EXPECT_EQ(spec("Mode$ Shuffled | ValidPlayer$ You | FirstTime$ Later | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-param:Shuffled.FirstTime"});
+    // FirstCombat$ narrows a Phase trigger to the turn's first combat.
+    const TriggerSpec first = spec("Mode$ Phase | Phase$ BeginCombat | FirstCombat$ True | Execute$ TrigDraw");
+    EXPECT_TRUE(first.supported()) << first.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(first.firstCombat);
+}
+
+// P5e: Discarded ValidCause$ SpellAbility.OppCtrl reads the controller of the spell or ability that discarded.
+TEST(ScriptSupport, DiscardedValidCauseReadsTheDiscardingSpellController)
+{
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(
+        "Mode$ Discarded | ValidCard$ Card.Self | ValidCause$ SpellAbility.OppCtrl | Execute$ TrigDraw"));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.validCauseSpellAbility);
+    EXPECT_EQ(spec.validCausePlayer, TriggerSpec::PlayerFilter::Opponent);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Discarded);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.isSource = true; // the discarded card is the watcher
+    context.facts.youControl = true;
+    context.sourceKnown = true;
+    context.sourceIsController = false; // an opponent's spell made it discard
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.sourceIsController = true; // its controller's own spell is not OppCtrl
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.sourceKnown = false; // an unknown cause never matches
+    EXPECT_FALSE(rule->matches(spec, context));
+    // A cause form the server cannot judge keeps its reason.
+    EXPECT_TRUE(
+        TriggerSpec::parse(
+            ScriptAbility::parse("Mode$ Discarded | ValidCard$ Card.Self | ValidCause$ Spell | Execute$ TrigDraw"))
+            .unsupported.contains(QStringLiteral("trigger-param:Discarded.ValidCause")));
 }
 
 TEST(ScriptSupport, DamageToTheActivatorAndManaValueAtMostX)

@@ -502,7 +502,15 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::Proliferate:
         case TriggerSpec::Event::BecomeMonarch:
+        case TriggerSpec::Event::LosesGame:
+        case TriggerSpec::Event::FacesDilemma:
+        case TriggerSpec::Event::TurnBegin:
+        case TriggerSpec::Event::Shuffled:
             scope.hasTriggeredPlayer = true;
+            break;
+        case TriggerSpec::Event::ChangesController:
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCardController = true;
             break;
         default:
             break;
