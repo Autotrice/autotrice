@@ -35,6 +35,20 @@ QString Server_PrereleasePools::codeOf(int eventId) const
     return it == events.constEnd() ? QString() : it->code;
 }
 
+bool Server_PrereleasePools::codeInUse(const QString &code) const
+{
+    if (code.isEmpty()) {
+        return false;
+    }
+    QMutexLocker locker(&mutex);
+    for (auto it = events.constBegin(); it != events.constEnd(); ++it) {
+        if (it->code == code) {
+            return true;
+        }
+    }
+    return false;
+}
+
 QHash<QString, QHash<QString, QList<PrereleasePoolCard>>> Server_PrereleasePools::poolsByCode() const
 {
     QMutexLocker locker(&mutex);
