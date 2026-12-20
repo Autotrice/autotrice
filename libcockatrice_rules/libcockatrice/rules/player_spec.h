@@ -34,9 +34,13 @@ struct PlayerSpec
         ChosenAndYou,
         TargetedOrController, ///< `TargetedOrController`: the targeted player, or the targeted card's controller
         /// R3b2: `RememberedOwner` / `RememberedController`: the owner, or the controller, of the cards this chain
-        /// remembered (one player each; several remembered cards must agree).
+        /// remembered (one player each; several remembered cards must agree). `NonRememberedController` /
+        /// `OppNonRememberedController` are the complement (every player, or every opponent, not among them).
         RememberedOwner,
         RememberedController,
+        /// `Player.IsRemembered` / `Opponent.IsRemembered` / `Opponent.!IsRemembered`: a player in the remembered
+        /// set, kept to the form's base and dropped when negated.
+        IsRemembered,
         TriggeredPlayer,             ///< the offered trigger's event player
         TriggeredActivator,          ///< the player who cast the spell or activated the ability
         TriggeredCardController,     ///< the controller of the triggering card
@@ -101,7 +105,11 @@ struct PlayerSpec
     /// OpponentOf: the player form whose opponents are named (`Player.OpponentOf TriggeredCardController`).
     QString innerForm;
     /// MoreLandsThanYou: only the caster's opponents (`Opponent.withMoreLandsThanYou`), not every player.
+    /// RememberedController: `OppNonRememberedController` complements over the opponents only.
     bool opponentsOnly = false;
+    /// IsRemembered: `Opponent.!IsRemembered` keeps the players *not* in the remembered set.
+    /// RememberedController / RememberedOwner: `NonRememberedController` is the complement of the named set.
+    bool negated = false;
     /// The player base of a property form: `Player.X` is every player, `You.X` you, `Opponent.X` your opponents
     /// (ControlsCreature / ControlsPermanent / IsCorrupted read it; the other kinds name their player themselves).
     Kind base = Kind::Each;
