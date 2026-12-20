@@ -98,15 +98,14 @@ TEST(T5ContAddabilitySpecTest, AGrantedLineWithAnUnpayableCostStaysManual)
 
 TEST(T5ContAddabilitySpecTest, ARunnableGrantReportsNothing)
 {
-    for (const char *body :
-         {"S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ D\n"
-          "SVar:D:AB$ DealDamage | Cost$ 1 | ValidTgts$ Any | NumDmg$ 1\n",
-          "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ M\n"
-          "SVar:M:AB$ Mana | Cost$ T | Produced$ G\n",
-          // One mana and one activated line: each reader runs its part.
-          "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ M & D\n"
-          "SVar:M:AB$ Mana | Cost$ T | Produced$ G\n"
-          "SVar:D:AB$ Draw | Cost$ 2 | NumCards$ 1\n"}) {
+    for (const char *body : {"S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ D\n"
+                             "SVar:D:AB$ DealDamage | Cost$ 1 | ValidTgts$ Any | NumDmg$ 1\n",
+                             "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ M\n"
+                             "SVar:M:AB$ Mana | Cost$ T | Produced$ G\n",
+                             // One mana and one activated line: each reader runs its part.
+                             "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ M & D\n"
+                             "SVar:M:AB$ Mana | Cost$ T | Produced$ G\n"
+                             "SVar:D:AB$ Draw | Cost$ 2 | NumCards$ 1\n"}) {
         const QStringList reasons = reasonsOf(body);
         EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
         const AbilityGrant g = grantOf(body);
@@ -125,4 +124,3 @@ TEST(T5ContAddabilitySpecTest, AnUnmeasurableOuterConditionKeepsItsOwnReason)
     EXPECT_TRUE(names(reasons, "static-param:Continuous.CheckSVar")) << reasons.join(',').toStdString();
     EXPECT_FALSE(names(reasons, "static-param:Continuous.AddAbility.Mana")) << reasons.join(',').toStdString();
 }
-
