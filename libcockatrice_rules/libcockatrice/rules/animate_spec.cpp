@@ -6,6 +6,7 @@
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
 #include "land_play_static.h"
+#include "mana_ability.h"
 #include "script_support.h"
 #include "trigger_mode.h"
 
@@ -158,9 +159,10 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
     }
 }
 
-/// CONT-GRANTS-5: `Abilities$ A, B`. Each name is an SVar holding an `AB$` line the activate path can run for the
-/// permanent (the shapes a static's AddAbility$ grants, AbilityGrant::activatedAbilities): not mana, no activation
-/// zone or per-turn limit, a cost the server pays, a chain that passes. Anything else stays manual.
+/// CONT-GRANTS-5: `Abilities$ A, B`. Each name is an SVar holding an `AB$` line the activate or mana path can run
+/// for the permanent (the shapes a static's AddAbility$ grants): a mana line parseGrantedMana reads, or an activated
+/// line with a cost the server pays, a limit the activate path counts and a chain that passes. A printed-only
+/// restriction (boast, activation zone, phases, activator) stays manual, as for a static's grant.
 void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString, QString> &svars)
 {
     const QStringList names = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -186,17 +188,40 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             continue;
         }
         if (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected")) {
-            refuse(spec, QStringLiteral("grants:Abilities.mana"));
+            // GRANTED-MANA: the mana path reads a buff's mana lines like a static's AddAbility$ ones; a rider, a
+            // condition or a limit it can't place on the receiver stays manual.
+            const ManaAbility mana = parseGrantedMana(scratch, line, name);
+            if (!mana.unsupported.isEmpty()) {
+                refuse(spec, QStringLiteral("grants:Abilities.mana"));
+                continue;
+            }
+            spec.abilities.append(name);
             continue;
         }
         const ActivationRestriction ar = ActivationRestriction::parse(line);
-        if (line.has(QStringLiteral("ActivationZone")) || line.has(QStringLiteral("Planeswalker")) || ar.limit != 0 ||
-            !ar.reasons.isEmpty()) {
+        bool restricted = line.has(QStringLiteral("ActivationZone")) || line.has(QStringLiteral("Activator"));
+        // ACTIVATION-WORD: PlayerTurn$ / OpponentTurn$ are read by the offer's gate, which is checked for a granted
+        // line; every other reason is only enforced on a printed ability.
+        const StaticCondition gate = StaticCondition::parseParams(line);
+        for (const QString &reason : ar.reasons) {
+            const bool turnGate =
+                reason.endsWith(QLatin1String(".PlayerTurn")) || reason.endsWith(QLatin1String(".OpponentTurn"));
+            if (!turnGate || !gate.conditional) {
+                restricted = true;
+            }
+        }
+        if (restricted) {
             refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }
         if (!grantedCostPayable(line.param(QStringLiteral("Cost")))) {
             refuse(spec, QStringLiteral("grants:Abilities.cost"));
+            continue;
+        }
+        // The activate path runs it: a whole-number ActivationLimit$ is counted on the receiver and a loyalty-only
+        // cost is paid there. Anything else it refuses (an unreadable gate, a loyalty marker with more to pay).
+        if (!grantedActivationRuns(scratch, line, true)) {
+            refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }
         const QStringList why = checkAbilityChain(scratch, line);
@@ -507,7 +532,6 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     static const QSet<QString> colorNames = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
     // Parsed by other code (the cost and the chain), or only for the AI and the text.
     static const QSet<QString> passive = {"Cost", "SubAbility", "TgtPrompt", "SpellDescription", "StackDescription"};
-    static const QSet<QString> grants = {"Replacements", "sVars"};
 
     bool hasDefined = false;
     bool hasValidTgts = false;
@@ -537,10 +561,19 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             parseStaticAbilities(spec, value, svars);
         } else if (key == QLatin1String("RememberObjects") && isAnimate && value == QLatin1String("RememberedLKI")) {
             spec.noteRemembered = true;
-        } else if (grants.contains(key)) {
-            // The animation would hand the permanent abilities, triggers or statics; the server has no
-            // per-object grants of those yet.
-            refuse(spec, QStringLiteral("grants:") + key);
+        } else if (key == QLatin1String("sVars")) {
+            // ANIM-SVARS: the SVars are handed to the permanent, but every granted line is read from the
+            // animating card's face, where they already live. A name the face lacks is the only refusal.
+            for (const QString &raw : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const QString name = raw.trimmed();
+                if (!name.isEmpty() && !svars.contains(name)) {
+                    refuse(spec, QStringLiteral("svar-missing:") + name);
+                }
+            }
+        } else if (key == QLatin1String("Replacements")) {
+            // The animation would hand the permanent replacement effects; the server has no per-object grant of
+            // those from a buff yet.
+            refuse(spec, QStringLiteral("grants:Replacements"));
         } else if (key == QLatin1String("Defined")) {
             hasDefined = true;
             if (value == QLatin1String("Self")) {
