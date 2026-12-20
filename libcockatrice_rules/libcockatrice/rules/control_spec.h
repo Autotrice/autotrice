@@ -80,6 +80,12 @@ struct ControlSpec
     /// different players (`TargetsWithDifferentControllers$`); otherwise the exchange does nothing (CR 701.12b).
     bool sameCardType = false;
     bool differentControllers = false;
+    /// ExchangeControl's comparison with the parent target: `TargetsWithSharedCardType$ ParentTarget` (any shared
+    /// card type), `TargetsWithSharedTypes$ <list>` (only these types count) and `TargetsWithRelatedProperty$
+    /// LEPower|LECMC` (the target's power / mana value is at most the parent's). Empty when not written.
+    QString sharedCardType;
+    QStringList sharedTypes;
+    QString relatedProperty;
 
     /// GAINCONTROL-DIRECTION: `GainControlVariant | AllValid$ <selector> | ChangeController$
     /// NextPlayerInChosenDirection`: each player gains control of the matching permanents of the next player in the

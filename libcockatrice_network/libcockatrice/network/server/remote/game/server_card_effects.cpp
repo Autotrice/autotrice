@@ -1097,6 +1097,17 @@ bool targetedEarlier(const Target &target, const QList<Target> &earlier)
     return false;
 }
 
+/// T5-TARGET-CONSTRAINTS: the targets a `TargetsAtRandom$ True` link takes: @p count picks from @p pool,
+/// each at most once, with the server's RNG. The caller refuses when the RNG is missing.
+QList<Target> pickRandomTargets(QList<Target> pool, int count)
+{
+    QList<Target> picked;
+    for (int i = 0; i < count && !pool.isEmpty(); ++i) {
+        picked.append(pool.takeAt(int(rng->rand(0, int(pool.size()) - 1))));
+    }
+    return picked;
+}
+
 /// The refusal for @p count arrows on a link that takes @p min..@p max, or an empty string.
 QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int count)
 {
@@ -4934,6 +4945,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 anyChosen = anyChosen || chosen;
                 allChosen = allChosen && chosen;
             }
+            // T5-TARGET-CONSTRAINTS: a `TargetsAtRandom$` link picks from the legal targets at resolve, so an
+            // untargeted spell whose links are all random doesn't need arrows at all.
+            bool allRandom = !targetedIdx.isEmpty();
+            for (const int index : targetedIdx) {
+                const rules::ScriptAbility &each = supportedLinks.at(index);
+                allRandom = allRandom && each.has(QStringLiteral("ValidTgts")) &&
+                            each.param(QStringLiteral("TargetsAtRandom")).trimmed() == QLatin1String("True");
+            }
             const bool pickContext = card->isOfferedTrigger() || charmModeChosen || auraSpell;
             if (anyChosen && !hasStackTargetLink && !allChosen && (!pickContext || !arrows.isEmpty())) {
                 const QString why = QStringLiteral(
@@ -4943,11 +4962,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return why;
             }
             if (arrows.isEmpty() && card->getVanishedTargets() > 0 && !card->isOfferedTrigger() && !charmModeChosen &&
-                !anyChosen) {
+                !anyChosen && !allRandom) {
                 // FIZZLE-SINGLE-TARGET (608.2b): every target the spell had was legal when it was drawn and has since
                 // left (bounced, killed, taken by another player), which deleted its arrow. Nothing is left to act on.
                 fizzled = true;
-            } else if (((pickContext && arrows.isEmpty()) || anyChosen) && !hasStackTargetLink) {
+            } else if (((pickContext && arrows.isEmpty()) || anyChosen || (arrows.isEmpty() && allRandom)) &&
+                       !hasStackTargetLink) {
                 // An Aura spell (303.4a), an offered trigger or chapter with no arrow, or a spell whose chosen Charm
                 // mode needs targets (the mode is only known now, so no arrow could have been drawn): the controller
                 // picks each link's targets from what is legal, so nobody has to know to draw one. An arrow, when there
@@ -5031,41 +5051,51 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                               "Aura by hand");
                     }
                     if (hi > 0) {
-                        PromptSpec spec;
-                        spec.kind = PromptSpec::PickCards;
-                        spec.min = lo;
-                        spec.max = hi;
-                        spec.declinesOffer = card->isOfferedTrigger() && !picker;
-                        if (picker) {
-                            spec.responderId = picker->getPlayerId();
-                        }
-                        const QString tgtPrompt = link.param(QStringLiteral("TgtPrompt")).trimmed();
-                        spec.text = tgtPrompt.isEmpty() ? QStringLiteral("Choose a target for %1").arg(nameOf(card))
-                                                        : tgtPrompt;
-                        for (const Target &each : candidates) {
-                            PromptOption option;
-                            if (each.card) {
-                                option.key = QStringLiteral("c%1").arg(each.card->getId());
-                                option.label = nameOf(each.card);
-                                option.playerId = each.controller ? each.controller->getPlayerId() : -1;
-                                option.zoneName = each.zone;
-                                option.cardId = each.card->getId();
-                            } else {
-                                option.key = QStringLiteral("p%1").arg(each.player->getPlayerId());
-                                option.label = each.player->getPlayerName();
-                                option.playerId = each.player->getPlayerId();
+                        if (link.param(QStringLiteral("TargetsAtRandom")).trimmed() == QLatin1String("True")) {
+                            // T5-TARGET-CONSTRAINTS: the card picks its targets at random; the server
+                            // makes the pick with its own RNG instead of asking anyone.
+                            if (!rng) {
+                                return QStringLiteral("can't pick a target at random; resolve it by hand");
                             }
-                            spec.options.append(option);
-                        }
-                        QStringList keys;
-                        if (!ask(spec, keys)) {
-                            return prompts.refusal; // empty when cursor->needed holds the question to ask
-                        }
-                        for (const Target &each : candidates) {
-                            const QString key = each.card ? QStringLiteral("c%1").arg(each.card->getId())
-                                                          : QStringLiteral("p%1").arg(each.player->getPlayerId());
-                            if (keys.contains(key)) {
-                                picked.append(each);
+                            const int count = lo == hi ? hi : lo + int(rng->rand(0, hi - lo));
+                            picked = pickRandomTargets(candidates, count);
+                        } else {
+                            PromptSpec spec;
+                            spec.kind = PromptSpec::PickCards;
+                            spec.min = lo;
+                            spec.max = hi;
+                            spec.declinesOffer = card->isOfferedTrigger() && !picker;
+                            if (picker) {
+                                spec.responderId = picker->getPlayerId();
+                            }
+                            const QString tgtPrompt = link.param(QStringLiteral("TgtPrompt")).trimmed();
+                            spec.text = tgtPrompt.isEmpty() ? QStringLiteral("Choose a target for %1").arg(nameOf(card))
+                                                            : tgtPrompt;
+                            for (const Target &each : candidates) {
+                                PromptOption option;
+                                if (each.card) {
+                                    option.key = QStringLiteral("c%1").arg(each.card->getId());
+                                    option.label = nameOf(each.card);
+                                    option.playerId = each.controller ? each.controller->getPlayerId() : -1;
+                                    option.zoneName = each.zone;
+                                    option.cardId = each.card->getId();
+                                } else {
+                                    option.key = QStringLiteral("p%1").arg(each.player->getPlayerId());
+                                    option.label = each.player->getPlayerName();
+                                    option.playerId = each.player->getPlayerId();
+                                }
+                                spec.options.append(option);
+                            }
+                            QStringList keys;
+                            if (!ask(spec, keys)) {
+                                return prompts.refusal; // empty when cursor->needed holds the question to ask
+                            }
+                            for (const Target &each : candidates) {
+                                const QString key = each.card ? QStringLiteral("c%1").arg(each.card->getId())
+                                                              : QStringLiteral("p%1").arg(each.player->getPlayerId());
+                                if (keys.contains(key)) {
+                                    picked.append(each);
+                                }
                             }
                         }
                     } else if (range.min > 0) {
@@ -5205,11 +5235,37 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 int legalTotal = 0;
                 for (int i = 0; i < ranges.size(); ++i) {
                     QList<Target> found;
-                    if (const QString reason =
-                            readLinkTargets(library, caster, card, sourcePermanent,
-                                            supportedLinks.at(ranges.at(i).index), assigned.at(i), found,
-                                            droppedTargets, ranges.at(i).otherZones, dropIllegal, allowX, targetX);
-                        !reason.isEmpty()) {
+                    const rules::ScriptAbility &rangeLink = supportedLinks.at(ranges.at(i).index);
+                    if (rangeLink.param(QStringLiteral("TargetsAtRandom")).trimmed() == QLatin1String("True") &&
+                        rangeLink.api != QLatin1String("Counter")) {
+                        // T5-TARGET-CONSTRAINTS: the card picks its targets at random; the arrows only fix
+                        // how many. Replace them with a random pick from the legal ones.
+                        if (!rng) {
+                            return QStringLiteral("can't pick a target at random; resolve it by hand");
+                        }
+                        QList<Target> candidates;
+                        bool unknownSeen = false;
+                        collectLegalTargets(library, caster, card, sourcePermanent, rangeLink, ranges.at(i).otherZones,
+                                            players, allowX, targetX, candidates, unknownSeen);
+                        if (wantsUniqueTargets(rangeLink)) {
+                            QList<Target> taken;
+                            for (int before = 0; before < i; ++before) {
+                                taken.append(linkTargets.value(ranges.at(before).index));
+                            }
+                            for (int c = int(candidates.size()) - 1; c >= 0; --c) {
+                                if (targetedEarlier(candidates.at(c), taken)) {
+                                    candidates.removeAt(c);
+                                }
+                            }
+                        }
+                        found = pickRandomTargets(candidates, int(assigned.at(i).size()));
+                        if (found.size() < assigned.at(i).size()) {
+                            return QStringLiteral("not enough legal targets to pick at random; resolve it by hand");
+                        }
+                    } else if (const QString reason = readLinkTargets(
+                                   library, caster, card, sourcePermanent, rangeLink, assigned.at(i), found,
+                                   droppedTargets, ranges.at(i).otherZones, dropIllegal, allowX, targetX);
+                               !reason.isEmpty()) {
                         return reason;
                     }
                     if (wantsUniqueTargets(supportedLinks.at(ranges.at(i).index))) {
