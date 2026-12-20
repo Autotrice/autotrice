@@ -114,12 +114,15 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         };
-        if (!ctx.targeted || !ctx.targetCard || ctx.targets.size() > 1) {
+        // The link's own ValidTgts$ target, or the target of the link just before it (`Defined$ ParentTarget`).
+        Server_Card *target = ctx.targetCard ? ctx.targetCard : ctx.parentTargetCard;
+        if (!target || ctx.targets.size() > 1) {
             return refuse(
                 QStringLiteral("this effect needs one spell or permanent as its target; change the text by hand"));
         }
-        Server_Card *target = ctx.targetCard;
-        if (!target->getZone() || (ctx.targetZone != ZoneNames::TABLE && ctx.targetZone != ZoneNames::STACK)) {
+        const QString zone =
+            ctx.targetCard ? ctx.targetZone : (target->getZone() ? target->getZone()->getName() : QString());
+        if (!target->getZone() || (zone != ZoneNames::TABLE && zone != ZoneNames::STACK)) {
             return refuse(
                 QStringLiteral("%1 is not on the stack or battlefield; change its text by hand").arg(nameOf(target)));
         }

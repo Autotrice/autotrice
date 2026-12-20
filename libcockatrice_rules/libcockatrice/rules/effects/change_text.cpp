@@ -5,9 +5,10 @@
 // colour word for another) and `ChangeTypeWord$ ChooseBasicLandType ChooseBasicLandType` (one basic land type for
 // another), on one targeted spell or permanent (`ValidTgts$ Card|Permanent`, `TgtZone$` limited to the stack and the
 // battlefield), `Duration$ Permanent`. The caster is asked for both words when the link resolves.
-// Everything else stays manual: creature types (`ChooseCreatureType`), fixed words, `Defined$` subjects, other
-// durations and a ChangeText reached through a GenericChoice.
+// Everything else stays manual: creature types (`ChooseCreatureType`), fixed words, `Defined$` subjects other than
+// the targeted parent link, other durations.
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -18,9 +19,15 @@ namespace
 
 QStringList checkChangeText(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TgtZone", "ChangeColorWord", "ChangeTypeWord", "Duration"};
+    static const QSet<QString> allowed = {"ValidTgts",      "TgtZone",  "ChangeColorWord",
+                                          "ChangeTypeWord", "Duration", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    if (!ability.has(QStringLiteral("ValidTgts"))) {
+    // A ChangeText reached from a parent link reads that link's target (`Defined$ ParentTarget`); its own
+    // ValidTgts$ names one directly. chain checks whether a parent target exists.
+    const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+    const bool parentTarget =
+        ability.has(QStringLiteral("Defined")) && defined.kind == DefinedSpec::Targeted && defined.usesParentTarget();
+    if (!ability.has(QStringLiteral("ValidTgts")) && !parentTarget) {
         reasons.append(QStringLiteral("targets:ChangeText"));
     }
     const QString color = ability.param(QStringLiteral("ChangeColorWord")).trimmed();
