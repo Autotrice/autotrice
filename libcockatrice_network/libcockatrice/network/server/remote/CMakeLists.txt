@@ -103,6 +103,7 @@ add_library(
   game/effects/library_search_handler.cpp
   game/effects/link_condition_gate.cpp
   game/effects/amass_handler.cpp
+  game/effects/airbend_handler.cpp
   game/effects/assimilate_handler.cpp
   game/effects/empower_handler.cpp
     game/effects/manifest_handler.cpp
