@@ -307,11 +307,16 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
 /// Defined$ / Controller$ forms and targets keep the link manual.
 QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidCards", "Defined", "Controller", "RememberSacrificed"};
+    static const QSet<QString> allowed = {"ValidCards", "Defined", "Controller", "RememberSacrificed",
+                                          "ImprintSacrificed"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("RememberSacrificed")) &&
         ability.param(QStringLiteral("RememberSacrificed")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:SacrificeAll.RememberSacrificed"));
+    }
+    if (ability.has(QStringLiteral("ImprintSacrificed")) &&
+        ability.param(QStringLiteral("ImprintSacrificed")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:SacrificeAll.ImprintSacrificed"));
     }
     const bool hasValid = ability.has(QStringLiteral("ValidCards"));
     const bool hasDefined = ability.has(QStringLiteral("Defined"));

@@ -131,12 +131,13 @@ public:
         if ((rememberPeeked || rememberRevealed) && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
-        // ImprintRevealed$ keeps the revealed cards on the source permanent; a spell has none, so that stays manual.
+        // ImprintRevealed$ keeps the revealed cards on the source permanent, or in this resolve's memory when the
+        // source is a spell (no permanent to keep them on).
         const bool imprintRevealed = reveal && isTrue(link, QStringLiteral("ImprintRevealed"));
         const bool sourceOnTable = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
                                    ctx.sourcePermanent->getZone()->getName() == ZoneNames::TABLE;
-        if (imprintRevealed && (!sourceOnTable || !ctx.remembered)) {
-            return QStringLiteral("this imprints cards and has no permanent to keep them on; resolve it by hand");
+        if (imprintRevealed && !ctx.remembered) {
+            return QStringLiteral("this imprints cards and has nowhere to keep them; resolve it by hand");
         }
         // Kept back until every prompt is answered: an unanswered one stops planning with nothing recorded.
         QList<Server_Card *> toRemember;
@@ -230,7 +231,9 @@ public:
         out.effects.append(effects);
         if (imprintRevealed && !toImprint.isEmpty()) {
             ctx.remembered->imprinted.append(toImprint);
-            out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, toImprint));
+            if (sourceOnTable) {
+                out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, toImprint));
+            }
         }
         return {};
     }
