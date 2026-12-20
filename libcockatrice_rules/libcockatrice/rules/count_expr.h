@@ -25,6 +25,9 @@ struct PlayerStats
     int graveyard = 0;
     int library = 0;
     QMap<QString, int> counters; ///< player counters by lower-case kind (poison, energy, experience, ticket)
+    int id = -1; ///< the server's player id, so a `PlayerCount<set>$` set names the same player (last, so the existing
+                 ///< positional initializations keep their meaning)
+    bool monarch = false; ///< this player is the monarch (`PlayerCountPlayers$HasPropertyisMonarch`)
 };
 
 /**
@@ -205,12 +208,29 @@ struct BoardView
     /// Every player's public numbers (`Count$YourCountersEnergy`, `PlayerCountOpponents$LowestLifeTotal`, ...); empty
     /// when the server didn't fill them.
     QList<PlayerStats> playerStats;
+    /// The player sets a `PlayerCount<set>$` operand names, as the server knows them: unset when it cannot say (the
+    /// amount stays manual), empty when the set really is empty.
+    std::optional<QList<int>> rememberedPlayerIds;   ///< `Remembered`: the players an earlier link remembered
+    std::optional<QList<int>> registeredPlayerIds;   ///< `Registered{Players,Opponents}`, `DefinedRegistered`
+    std::optional<QList<int>> lostPlayerIds;         ///< `HasLost`: the players who lost the game
+    std::optional<QList<int>> nonTriggeredTargetIds; ///< `DefinedNonTriggeredTarget`: every player but the trigger's
+                                                     ///< target
+    std::optional<int> triggeredAttackedTargetId;    ///< `DefinedTriggeredAttackedTarget`: the attacked player
+    std::optional<int> triggeredCardOwnerId;         ///< `DefinedTriggeredCardOwner`: the triggering card's owner
+    std::optional<int> triggeredSourceControllerId;  ///< `DefinedTriggeredSourceController`: the damage source's
+                                                     ///< controller
+    /// The player a per-player condition is about (in `PlayerCountOpponents$ConditionLTZ LifeTotal`, Z reads it as
+    /// `DefinedPlayer.PlayerUID_RelativePlayerUID`); -1 outside such a condition.
+    int relativePlayerId = -1;
     /// Whether you are the monarch (`Count$Monarch.A.B`); unset when the game does not track it.
     std::optional<bool> youAreMonarch;
     /// Whether you have the city's blessing (`Condition$ Blessing`, `Count$Blessing.A.B`); unset when not tracked.
     std::optional<bool> youHaveCitysBlessing;
     /// Your speed, 0..4 (`Count$YourSpeed`, `Condition$ MaxSpeed`); unset when the game does not track it.
     std::optional<int> yourSpeed;
+    /// How many times the Ring has tempted you (`PlayerCountPropertyYou$RingTemptedYou`: its level, 0..4); unset when
+    /// the game does not track it.
+    std::optional<int> yourRingLevel;
     /// Names of dungeons this player has completed (CR 704.5t, `DungeonsCompleted$Amount` / `$DifferentCardNames` /
     /// `$Valid Card.named...`); unset when the server does not track it.
     std::optional<QStringList> completedDungeons;
@@ -404,6 +424,9 @@ public:
     /// The expression reads the player a DamageDone trigger hit (`TriggeredTarget$LifeTotal`); also reported by
     /// usesTriggeredPlayer().
     [[nodiscard]] bool usesTriggeredTargetPlayer() const;
+    /// The trigger values a `PlayerCount<set>$` set reads (`DefinedTriggeredAttackedTarget` needs the attacked player,
+    /// ...), as the TriggerScope names them, for the support check.
+    [[nodiscard]] QStringList usesTriggeredPlayerCounts() const;
     /// The Triggered* objects the expression reads, as their canonical names (`TriggeredBlocker`,
     /// `TriggeredDefendingPlayer`, ...), for the support check to test against TriggerScope.
     [[nodiscard]] QStringList usesTriggeredObjects() const;
