@@ -131,12 +131,15 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
         {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
-        {"Charm", {"Choices", "CharmNum", "MinCharmNum", "ChoiceRestriction", "CanRepeatModes", "Pawprint"}},
+        {"Charm",
+         {"Choices", "CharmNum", "MinCharmNum", "ChoiceRestriction", "CanRepeatModes", "Pawprint", "Random",
+          "RandomCompareSVar", "RandomCompare"}},
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
+        // RANDOM-PICKS: AtRandom$ True makes that pick with the server's RNG.
         {"GenericChoice",
          {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode", "ValidTgts", "TempRemember",
-          "FallbackAbility", "Secretly"}},
-        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly"}},
+          "FallbackAbility", "Secretly", "AtRandom"}},
+        {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secret, card and player votes stay
@@ -158,7 +161,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "RememberDiscarded", "RememberDiscardingPlayers", "RevealNumber"}},
         // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
         {"Sacrifice",
-         {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed", "Exploit"}},
+         {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed", "Exploit",
+          "Random"}},
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
         {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
@@ -1566,6 +1570,13 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("Random") && ability.api == QLatin1String("ChoosePlayer")) {
+            // RANDOM-PICKS: True picks one of the choosable players with the server's RNG instead of asking.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:ChoosePlayer.Random"));
+            }
+            continue;
+        }
         // The permanent whose entering set a trigger off is read by the counter branch below, not by DefinedSpec.
         const bool triggeredCounterForm = isCounterApi(ability.api) && ability.api == QLatin1String("PutCounter") &&
                                           triggerScope.hasTriggeredCard &&
@@ -1649,6 +1660,14 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("AtRandom")) {
+            // RANDOM-PICKS: True picks one Choices$ SVar per chooser with the server's RNG; a named logic
+            // (`AtRandom$ Urza`) is not read.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:GenericChoice.AtRandom"));
+            }
+            continue;
+        }
         if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("Defined")) {
             // DR2e: the chooser may also be the player the trigger names (TriggeredPlayer, TriggeredTarget, ...), read
             // by the resolver from the offer's record, or the target this link or an earlier one took (the choice is
@@ -1714,6 +1733,30 @@ void checkParams(const ScriptAbility &ability,
         }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("Charm")) {
             continue; // the mode SVars are checked as chains
+        }
+        if (ability.api == QLatin1String("Charm") &&
+            (key == QLatin1String("Random") || key == QLatin1String("RandomCompareSVar") ||
+             key == QLatin1String("RandomCompare"))) {
+            // RANDOM-PICKS: Random$ True picks the modes with the server's RNG; Random$ Compare does so only when
+            // RandomCompareSVar$ compares true to RandomCompare$ (LT1, EQ0, ...), and asks otherwise.
+            const QString random = ability.param(QStringLiteral("Random")).trimmed();
+            bool ok = random == QLatin1String("True") || random == QLatin1String("Compare");
+            if (key != QLatin1String("Random")) {
+                ok = ok && random == QLatin1String("Compare");
+            }
+            if (ok && random == QLatin1String("Compare")) {
+                ConditionCompare cmp;
+                const QString compareSVar = ability.param(QStringLiteral("RandomCompareSVar")).trimmed();
+                const CountExpr measured =
+                    svars && !compareSVar.isEmpty() ? CountExpr::parseAmount(compareSVar, *svars) : CountExpr();
+                ok = !compareSVar.isEmpty() &&
+                     ConditionCompare::parse(ability.param(QStringLiteral("RandomCompare")), cmp) &&
+                     (cmp.operandSVar.isEmpty() || (measured.isSupported() && !measured.usesTarget()));
+            }
+            if (!ok) {
+                reasons.append(QStringLiteral("param:Charm.Random"));
+            }
+            continue;
         }
         if (key == QLatin1String("ChoiceRestriction") && ability.api == QLatin1String("Charm")) {
             // CHARM-CHOICE-TAIL: "choose one that hasn't been chosen" remembered on the source
@@ -2330,6 +2373,11 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
          (ability.has(QStringLiteral("Defined")) &&
           ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")))) {
         reasons.append(QStringLiteral("param:Sacrifice.SacValid-missing"));
+    }
+    if (api == QLatin1String("Sacrifice") && ability.has(QStringLiteral("Random")) &&
+        ability.param(QStringLiteral("Random")).trimmed() != QLatin1String("True")) {
+        // RANDOM-PICKS: the sacrificed permanents are picked with the server's RNG instead of by the player.
+        reasons.append(QStringLiteral("param:Sacrifice.Random"));
     }
     if (api == QLatin1String("Discard") && !ability.has(QStringLiteral("Mode"))) {
         reasons.append(QStringLiteral("param:Discard.Mode"));
