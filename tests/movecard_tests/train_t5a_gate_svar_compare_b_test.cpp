@@ -91,7 +91,22 @@ const char *kScripts[][2] = {
     {"gate", "Name:Test Gate\nManaCost:no cost\nTypes:Instant\n"
              "A:SP$ GainLife | LifeAmount$ 2 | CheckSVar$ X | SVarCompare$ GE1\n"
              "SVar:X:Count$Valid Creature.YouCtrl\n"},
-    // A count the board cannot work out: the cast is not refused, the players resolve it by hand.
+    // "Cast this spell only if you control an artifact": IsPresent$ on a spell line is a cast restriction too.
+    {"present", "Name:Test Present\nManaCost:no cost\nTypes:Instant\n"
+                "A:SP$ GainLife | LifeAmount$ 2 | IsPresent$ Artifact.YouCtrl\n"},
+    {"relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
+    // A cast restriction the server can't read refuses rather than letting the cast through.
+    {"odd", "Name:Test Odd\nManaCost:no cost\nTypes:Instant\n"
+            "A:SP$ GainLife | LifeAmount$ 2 | IsPresent$ Card.NoSuchProperty\n"},
+    // #1919: Condition$ is judged when the spell resolves ("if there are four card types ..."), never at cast.
+    {"delirium", "Name:Test Delirium\nManaCost:no cost\nTypes:Instant\n"
+                 "A:SP$ GainLife | LifeAmount$ 2 | Condition$ Delirium | CheckSVar$ X | SVarCompare$ GE1\n"
+                 "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    // A count the rules can never measure: the card is manual (script support), so the cast isn't refused.
+    // A count the rules can measure, but not on this board (no targeted card): refuse rather than guess.
+    {"blind", "Name:Test Blind\nManaCost:no cost\nTypes:Instant\n"
+              "A:SP$ GainLife | LifeAmount$ 2 | CheckSVar$ X\n"
+              "SVar:X:Targeted$CardPower\n"},
     {"foggy", "Name:Test Foggy\nManaCost:no cost\nTypes:Instant\n"
               "A:SP$ GainLife | LifeAmount$ 2 | CheckSVar$ X\n"
               "SVar:X:Count$NoSuchThing\n"},
@@ -103,7 +118,8 @@ std::string makeDeck()
     for (int i = 0; i < 24; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Gate", "Test Foggy"}) {
+    for (const char *name :
+         {"Test Gate", "Test Foggy", "Test Present", "Test Delirium", "Test Relic", "Test Odd", "Test Blind"}) {
         for (int i = 0; i < 2; ++i) {
             deck.addCard(name, "main");
         }
@@ -231,7 +247,7 @@ TEST_F(CastSVarGateTest, SpellCastSVarGateIsMeasuredAtThePayStep)
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), gate).isEmpty());
 }
 
-TEST_F(CastSVarGateTest, AGateTheBoardCannotJudgeNeverRefuses)
+TEST_F(CastSVarGateTest, AnUnmeasurableGateIsLeftToThePlayers)
 {
     startGame();
     Server_Player *p = players[0];
@@ -239,11 +255,54 @@ TEST_F(CastSVarGateTest, AGateTheBoardCannotJudgeNeverRefuses)
     Server_Card *foggy = put(p, "Test Foggy", ZoneNames::STACK);
     ASSERT_NE(foggy, nullptr);
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), foggy).isEmpty());
+}
+
+TEST_F(CastSVarGateTest, AGateTheBoardCannotJudgeNowRefusesWithAReason)
+{
+    // #1919: a measurable gate that is Unknown on this board refuses rather than guess; the players cast it by hand.
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePlayer(p->getPlayerId());
+    Server_Card *blind = put(p, "Test Blind", ZoneNames::STACK);
+    ASSERT_NE(blind, nullptr);
+    const QString why = serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), blind);
+    EXPECT_TRUE(why.contains(QLatin1String("Can't tell"))) << why.toStdString();
     Command_PayCost pay;
-    pay.set_card_id(foggy->getId());
+    pay.set_card_id(blind->getId());
     ResponseContainer rc(0);
     GameEventStorage ges;
-    EXPECT_NE(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
+    EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
+}
+
+TEST_F(CastSVarGateTest, PresenceGatesTheCastButConditionWaitsForResolution)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePlayer(p->getPlayerId());
+    Server_Card *present = put(p, "Test Present", ZoneNames::STACK);
+    Server_Card *delirium = put(p, "Test Delirium", ZoneNames::STACK);
+    ASSERT_NE(present, nullptr);
+    ASSERT_NE(delirium, nullptr);
+    // No artifact: the IsPresent$ cast restriction refuses; one artifact lets it through.
+    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), present).isEmpty());
+    ASSERT_NE(put(p, "Test Relic"), nullptr);
+    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), present).isEmpty());
+    // No creature: the SVar pair refuses; Condition$ Delirium plays no part in that.
+    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), delirium).isEmpty());
+    // One creature: the SVar pair holds, and the unmet Delirium (no graveyard) still doesn't refuse the cast.
+    ASSERT_NE(put(p, "Test Bear"), nullptr);
+    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), delirium).isEmpty());
+}
+
+TEST_F(CastSVarGateTest, AnUnreadableCastRestrictionRefusesWithAReason)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePlayer(p->getPlayerId());
+    Server_Card *odd = put(p, "Test Odd", ZoneNames::STACK);
+    ASSERT_NE(odd, nullptr);
+    const QString why = serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), odd);
+    EXPECT_TRUE(why.contains(QLatin1String("Can't read"))) << why.toStdString();
 }
 
 } // namespace

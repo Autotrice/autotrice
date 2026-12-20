@@ -136,6 +136,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "RememberPumped"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
+        // The memory links a static chain runs: remember the trigger's own objects. NoteNumber$, RememberAll$, the
+        // forget forms (a moved card is already dropped from memory) and the noted-card resets stay manual.
+        {"Bookkeeping", {"Defined", "RememberObjects", "SubAbility"}},
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
         {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -285,7 +288,9 @@ bool namesOwnTargetsExactly(const DefinedSpec &defined)
 bool definedAllowsValid(const QString &api)
 {
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("Phases") ||
-           api == QLatin1String("Detain") || api == QLatin1String("Explore") || api == QLatin1String("MultiplyCounter");
+           api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
+           api == QLatin1String("MultiplyCounter") || api == QLatin1String("PutCounter") ||
+           api == QLatin1String("ChangeZone");
 }
 
 /// Players a non-targeted effect may name with Defined$.
@@ -3615,9 +3620,7 @@ void checkChain(const CardFace &face,
         // ChangeZone keeps its own Remembered handling (checkChangeZoneRemembered, refusing at resolve time).
         // F3-5: a chain of another ability remembered it onto this permanent: the resolver reads the stored cards.
         // `Valid <selector>` reads the same set through `IsRemembered`.
-        const bool readsRemembered = defined.needsRemembered() ||
-                                     (defined.kind == DefinedSpec::ValidCards &&
-                                      ability.param(QStringLiteral("Defined")).contains(QLatin1String("IsRemembered")));
+        const bool readsRemembered = defined.needsRemembered();
         if (readsRemembered && !flow.remembers && ability.api != QLatin1String("ChangeZone") &&
             !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
@@ -3944,18 +3947,14 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
 }
 
 /// A `Static$ True` ChangesZone line that does nothing in this game: a Bookkeeping chain that only forgets the card
-/// that left exile, on a line about exile cards the source holds. The server drops an exile link by itself once its
-/// card has left exile (pruneEffectStatics), so there is nothing to run and no reason to keep the card manual.
+/// that set the line off, on a line about cards the source holds in memory. A remembered or imprinted card that moved
+/// is a new object, so the server's own views (Server_Card::getRememberedCards / getImprintedCards) already drop it;
+/// there is nothing to run and no reason to keep the card manual.
 bool staticTriggerIsNoop(const CardFace &face, const ScriptAbility &trigger)
 {
     static const QSet<QString> lineKeys = {"Origin",  "Destination",        "ValidCard", "Static",
-                                           "Execute", "TriggerDescription", "Secondary"};
-    if (trigger.api != QLatin1String("ChangesZone") || trigger.param(QStringLiteral("Static")).trimmed() != "True" ||
-        trigger.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Exile")) {
-        return false;
-    }
-    const QString destination = trigger.param(QStringLiteral("Destination")).trimmed();
-    if (!destination.isEmpty() && destination != QLatin1String("Any")) {
+                                           "Execute", "TriggerDescription", "Secondary", "TriggerZones"};
+    if (trigger.api != QLatin1String("ChangesZone") || trigger.param(QStringLiteral("Static")).trimmed() != "True") {
         return false;
     }
     for (const auto &param : trigger.params) {
@@ -3963,18 +3962,14 @@ bool staticTriggerIsNoop(const CardFace &face, const ScriptAbility &trigger)
             return false;
         }
     }
-    // Card.IsRemembered or Card.IsImprinted, plus ExiledWithSource or ExiledWithSourceLKI, in either order.
+    // Card.IsRemembered or Card.IsImprinted, alone or beside any other property (ExiledWithSource, YouCtrl, ...).
     const QStringList valid = trigger.param(QStringLiteral("ValidCard")).trimmed().split(QLatin1Char('.'));
     if (valid.size() != 2 || valid[0] != QLatin1String("Card")) {
         return false;
     }
     const QStringList props = valid[1].split(QLatin1Char('+'));
-    if (props.size() != 2) {
-        return false;
-    }
     const auto isHeld = [](const QString &p) { return p == "IsRemembered" || p == "IsImprinted"; };
-    const auto isFromSource = [](const QString &p) { return p == "ExiledWithSource" || p == "ExiledWithSourceLKI"; };
-    if (!((isHeld(props[0]) && isFromSource(props[1])) || (isFromSource(props[0]) && isHeld(props[1])))) {
+    if (std::none_of(props.cbegin(), props.cend(), isHeld)) {
         return false;
     }
     // The chain: Cleanup links, or Bookkeeping links that only forget the triggered card; at least one forget.
@@ -3985,9 +3980,11 @@ bool staticTriggerIsNoop(const CardFace &face, const ScriptAbility &trigger)
             for (const auto &param : link.params) {
                 const bool forget =
                     param.first == QLatin1String("ForgetObjects") || param.first == QLatin1String("ForgetImprinted");
+                const bool namesSame =
+                    param.first == QLatin1String("Defined") && param.second.trimmed() == QLatin1String("TriggeredCard");
                 if (forget && param.second.trimmed() == QLatin1String("TriggeredCard")) {
                     forgets = true;
-                } else if (param.first != QLatin1String("SubAbility")) {
+                } else if (param.first != QLatin1String("SubAbility") && !namesSame) {
                     return false;
                 }
             }
@@ -4003,6 +4000,13 @@ bool staticTriggerIsNoop(const CardFace &face, const ScriptAbility &trigger)
     return false;
 }
 
+/// A player word the offered trigger's event record carries (`TriggeredCardController`, `TriggeredActivator`, ...).
+/// definedresolver::resolvePlayers reads these, so a memory link may name one.
+bool triggerPlayerWord(const QString &value)
+{
+    return PlayerSpec::parse(value).usesTriggered();
+}
+
 /// M1-2: a `Static$ True` chain the server can run at the end of the command with nobody to ask: every link is one of a
 /// small set of effects, and none targets, chooses, is optional, or charges a cost. Anything else stays an ordinary
 /// (or manual) trigger. @p remembers lets a chain an Effect hosts read the cards the Effect keeps as `Remembered`;
@@ -4013,7 +4017,7 @@ bool staticChainAsksNothing(const CardFace &face,
                             bool effectHosted = false)
 {
     static const QSet<QString> apis = {"Effect", "Animate",    "Pump",      "Draw",   "Intensify", "PutCounter",
-                                       "Token",  "ChangeZone", "Sacrifice", "Phases", "Cleanup"};
+                                       "Token",  "ChangeZone", "Sacrifice", "Phases", "Cleanup",   "Bookkeeping"};
     static const QSet<QString> asks = {"OptionalDecider",
                                        "Optional",
                                        "UnlessCost",
@@ -4049,14 +4053,31 @@ bool staticChainAsksNothing(const CardFace &face,
                     named.kind == DefinedSpec::TriggeredAttacker || named.kind == DefinedSpec::TriggeredBlocker ||
                     named.kind == DefinedSpec::TriggeredTarget || named.kind == DefinedSpec::TriggeredSource;
                 const bool kept = remembers && v == QLatin1String("Remembered");
-                if (!kept && !triggerForm && v != QLatin1String("You") && v != QLatin1String("Self") &&
-                    v != QLatin1String("TriggeredPlayer") && v != QLatin1String("Player")) {
+                if (!kept && !triggerForm && !triggerPlayerWord(v) && v != QLatin1String("You") &&
+                    v != QLatin1String("Self") && v != QLatin1String("TriggeredPlayer") &&
+                    v != QLatin1String("Player")) {
+                    return false;
+                }
+                continue;
+            }
+            if (link.api == QLatin1String("Bookkeeping")) {
+                // Only the memory forms the resolve reads; NoteNumber$, RememberAll$ and the noted-card resets
+                // stay manual.
+                static const QSet<QString> memory = {"Defined", "RememberObjects", "ForgetObjects", "SubAbility"};
+                if (!memory.contains(param.first)) {
                     return false;
                 }
                 continue;
             }
             if (asks.contains(param.first) ||
                 (param.first.contains(QLatin1String("Ability")) && param.first != QLatin1String("SubAbility"))) {
+                return false;
+            }
+        }
+        if (link.api == QLatin1String("Bookkeeping")) {
+            const QString remember = link.param(QStringLiteral("RememberObjects")).trimmed();
+            if (remember.isEmpty() || link.has(QStringLiteral("ForgetObjects")) ||
+                (!DefinedSpec::parse(remember).isSupported() && !triggerPlayerWord(remember))) {
                 return false;
             }
         }

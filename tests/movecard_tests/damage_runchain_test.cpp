@@ -430,17 +430,26 @@ TEST_F(DamageRunchainTest, OneCounterPerSourceNoMatterTheDamage)
     EXPECT_EQ(players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), 40);
 }
 
-TEST_F(DamageRunchainTest, BodyWithAFurtherLinkStaysRefused)
+TEST_F(DamageRunchainTest, BodyWithAFurtherLinkRunsInOrderAndUndoes)
 {
     startGame();
     put(players[0], "Test Chain");
     Server_Card *bear = put(players[0], "Test Bear");
     bear->setPT("2/2");
     const int deck1 = size(players[1], ZoneNames::DECK);
+    const int deck2 = size(players[2], ZoneNames::DECK);
+    const int hand0 = size(players[0], ZoneNames::HAND);
     GameEventStorage ges;
-    fight(game, players[0], players[1], {bear}, ges);
-    EXPECT_EQ(size(players[1], ZoneNames::DECK), deck1);
+    ASSERT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::DECK), deck1 - 2);
+    EXPECT_EQ(size(players[2], ZoneNames::DECK), deck2 - 2);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand0 + 1);
     EXPECT_EQ(players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), 40);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::DECK), deck1);
+    EXPECT_EQ(size(players[2], ZoneNames::DECK), deck2);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand0);
 }
 
 TEST_F(DamageRunchainTest, AutomationOffLeavesTheDamageToThePlayers)

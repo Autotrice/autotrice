@@ -169,6 +169,13 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("ConditionSVarCompare"),
         QStringLiteral("OrOtherConditionSVarCompare"),
         QStringLiteral("ActivationZone"), // where an activated ability may be activated; read by the activation command
+        // T5A-REVEAL-VISIBILITY: the visibility parameters say who is shown the moved cards, never which cards
+        // move. The support side judges their values (checkVisibilityParams); a library search's handler reads
+        // Reveal / NoReveal / NoLooking itself.
+        QStringLiteral("Reveal"),
+        QStringLiteral("NoReveal"),
+        QStringLiteral("AlreadyRevealed"),
+        QStringLiteral("NoLooking"),
     };
 
     // An activated ability's activation gate: the support check accepts only the readable ones, and the server enforces
@@ -431,6 +438,32 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         refuse(QStringLiteral("param:ChangeZone.ExileFaceDown")); // only an exile can be face down
     }
     return spec;
+}
+
+QStringList checkVisibilityParams(const ScriptAbility &ability)
+{
+    QStringList reasons;
+    auto refuse = [&](const QString &key) { reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key)); };
+    const QString reveal = ability.param(QStringLiteral("Reveal")).trimmed();
+    // Reveal$ True shows the moved cards, False keeps them private. The resolvers read no other value (`All` is
+    // treated as absent), so it stays manual.
+    if (ability.has(QStringLiteral("Reveal")) && reveal != QLatin1String("True") && reveal != QLatin1String("False")) {
+        refuse(QStringLiteral("Reveal"));
+    }
+    // NoReveal$ True keeps them private; it contradicts Reveal$ True.
+    if (ability.has(QStringLiteral("NoReveal")) &&
+        (ability.param(QStringLiteral("NoReveal")).trimmed() != QLatin1String("True") ||
+         reveal == QLatin1String("True"))) {
+        refuse(QStringLiteral("NoReveal"));
+    }
+    // AlreadyRevealed$ True says an earlier link showed them, NoLooking$ True that the mover already knows them:
+    // both only suppress a display the server does not do again.
+    for (const char *key : {"AlreadyRevealed", "NoLooking"}) {
+        if (ability.has(QLatin1String(key)) && ability.param(QLatin1String(key)).trimmed() != QLatin1String("True")) {
+            refuse(QLatin1String(key));
+        }
+    }
+    return reasons;
 }
 
 } // namespace rules

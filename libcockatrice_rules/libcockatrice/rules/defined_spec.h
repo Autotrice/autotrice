@@ -27,6 +27,8 @@ namespace rules
  *  - `Sacrificed`: the cards an activated ability's cost sacrificed, or an earlier `RememberSacrificed$` link.
  *  - `Valid <selector>`: every battlefield permanent matching the selector (only where the caller allows it).
  *  - `ValidGraveyard <selector>`: every card in a graveyard matching the selector (ChangeZone from a graveyard only).
+ *  - `ValidExile` / `ValidHand` / `ValidLibrary <selector>`: every card in that zone matching the selector;
+ *    ChangeZone out of that zone reads them.
  *
  *  - `TriggeredCard`, `TriggeredCardLKICopy`, `TriggeredNewCard`, `TriggeredNewCardLKICopy` (TRIG-CTX-b: for an
  * entering permanent the card in its new zone is the card itself): the permanent whose entering set the trigger off,
@@ -90,6 +92,10 @@ struct DefinedSpec
         /// `ValidGraveyard <selector>`: every card in any player's graveyard matching the selector when the link
         /// resolves. Only `ChangeZone | Origin$ Graveyard` reads it (reasons() refuses it for every other API).
         ValidGraveyard,
+        /// `ValidExile` / `ValidHand` / `ValidLibrary <selector>`: every card in that zone matching the selector
+        /// when the link resolves; `zone` names which. ChangeZone out of that zone reads them (reasons() refuses
+        /// the rest).
+        ValidZone,
         /// COST-PAID-LKI: `DiscardedCards`: the cards the activated ability's discard cost paid, as the objects they
         /// became. Only ChangeZone reads it (reasons() refuses it for every other API).
         DiscardedCards,
@@ -118,8 +124,9 @@ struct DefinedSpec
 
     Kind kind = Unsupported;
     QString form;               ///< the value as written
-    ValidSelector selector;     ///< for ValidCards, ValidGraveyard, a filtered Remembered and a filtered target form
+    ValidSelector selector;     ///< for ValidCards, ValidGraveyard, ValidZone and the filtered forms
     QStringList selectorErrors; ///< what ValidSelector could not read, for ValidCards and the filtered forms
+    QString zone;               ///< for ValidZone: the zone the form names (Exile, Hand, Library)
     QList<DefinedSpec> parts;   ///< for Combined: the supported parts, in order
     PlayerSpec player;          ///< for PlayerPart
     /// `ParentTarget`: the target of the targeted link just before this one, not this link's own target.
@@ -166,10 +173,13 @@ struct DefinedSpec
     /// Reads cards an earlier link of the same resolve remembered.
     [[nodiscard]] bool needsRemembered() const
     {
+        // A Valid selector naming remembered objects (`Card.IsRemembered`) reads the same set.
+        const bool validRemembered =
+            (kind == ValidCards || kind == ValidZone) && form.contains(QLatin1String("IsRemembered"));
         // A ValidStack selector naming remembered objects (`Spell.IsRemembered`) reads the same set.
         const bool stackRemembered =
             kind == StackObject && stackRef == StackRef::ValidStack && form.contains(QLatin1String("IsRemembered"));
-        return kind == Remembered || stackRemembered || anyPart(&DefinedSpec::needsRemembered);
+        return kind == Remembered || stackRemembered || validRemembered || anyPart(&DefinedSpec::needsRemembered);
     }
     /// Reads the card that set a trigger off, so the link must run from a trigger of an entering permanent.
     [[nodiscard]] bool usesTriggered() const
@@ -220,9 +230,9 @@ private:
     /// The kinds whose selector filters the cards they name (a selector error keeps the form manual).
     [[nodiscard]] bool readsSelector() const
     {
-        return kind == ValidCards || kind == ValidGraveyard || kind == Remembered || kind == Targeted ||
-               kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker || kind == TriggeredBlocker ||
-               kind == TriggeredTarget || kind == TriggeredSource;
+        return kind == ValidCards || kind == ValidGraveyard || kind == ValidZone || kind == Remembered ||
+               kind == Targeted || kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker ||
+               kind == TriggeredBlocker || kind == TriggeredTarget || kind == TriggeredSource;
     }
     [[nodiscard]] bool anyPart(bool (DefinedSpec::*test)() const) const
     {

@@ -61,17 +61,20 @@ TEST(DamageRunchainSpecTest, GainLifeForTheVictimIsApplied)
 
 TEST(DamageRunchainSpecTest, UnsupportedBodiesStayUnsupported)
 {
-    // A fixed amount is not "that many".
-    EXPECT_EQ(parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Mill | Defined$ Opponent | NumCards$ 3")).kind,
-              ReplacementSpec::Unsupported);
-    // A body with a further link.
-    EXPECT_EQ(parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Mill | Defined$ Opponent | NumCards$ X | "
-                                              "SubAbility$ Next\nSVar:X:ReplaceCount$DamageAmount\n"
-                                              "SVar:Next:DB$ Draw"))
-                  .kind,
-              ReplacementSpec::Unsupported);
+    // A fixed amount is not "that many" for the Mill body, but the run chain reads it as an ordinary amount.
+    const ReplacementSpec fixed =
+        parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Mill | Defined$ Opponent | NumCards$ 3"));
+    EXPECT_EQ(fixed.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_EQ(fixed.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    // A body with a further link is a run chain now (t5b): both links are planned in order.
+    const ReplacementSpec chained = parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Mill | Defined$ Opponent | "
+                                                                    "NumCards$ X | SubAbility$ Next\n"
+                                                                    "SVar:X:ReplaceCount$DamageAmount\n"
+                                                                    "SVar:Next:DB$ Draw | Defined$ You | NumCards$ 1"));
+    EXPECT_EQ(chained.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_EQ(chained.damageBody.api, ReplacementSpec::DamageBody::Chain);
     // An API the slice does not run.
-    EXPECT_EQ(parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Draw | Defined$ Opponent | NumCards$ X\n"
+    EXPECT_EQ(parseLine(kMill, QStringLiteral("SVar:Hit:DB$ DealDamage | Defined$ Opponent | NumDmg$ X\n"
                                               "SVar:X:ReplaceCount$DamageAmount"))
                   .kind,
               ReplacementSpec::Unsupported);
@@ -122,11 +125,11 @@ TEST(DamageRunchainSpecTest, PutCounterUnsupportedForms)
                                              "CounterNum$ 1"))
                   .kind,
               ReplacementSpec::Unsupported);
-    // A further link.
+    // A further link is a run chain now (t5b).
     EXPECT_EQ(parseLine(line, QStringLiteral("SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ OIL | "
                                              "CounterNum$ 1 | SubAbility$ Next\nSVar:Next:DB$ Draw"))
                   .kind,
-              ReplacementSpec::Unsupported);
+              ReplacementSpec::DamageBodyLine);
     // No counter type, or zero counters.
     EXPECT_EQ(parseLine(line, QStringLiteral("SVar:Hit:DB$ PutCounter | Defined$ Self | CounterNum$ 1")).kind,
               ReplacementSpec::Unsupported);
