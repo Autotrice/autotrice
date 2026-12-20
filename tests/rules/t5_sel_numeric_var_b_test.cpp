@@ -35,18 +35,21 @@ bool supported(const char *form, bool allowX = false)
 
 TEST(T5SelNumericVarB, SupportedForms)
 {
-    for (const char *form : {"Creature.cmcEven", "Creature.cmcOdd", "Creature.powerEven", "Creature.powerOdd",
-                             "Creature.toughnessEven", "Creature.toughnessOdd", "Creature.cmcM20", "Creature.cmcM21",
-                             "Creature.totalPT_LE5", "Creature.totalPTGE5", "Creature.equalPT", "Creature.!equalPT",
-                             "Creature.powerGTbasePower", "Creature.powerNOTbasePower", "Creature.powerEQbasePower",
-                             "Creature.toughnessNOTbaseToughness", "Creature.powerGTtoughness",
-                             "Creature.numTypesGE2", "Card.numTypesEQ1", "Creature.counters_GE1_P1P1",
+    for (const char *form : {"Creature.cmcEven",          "Creature.cmcOdd",
+                             "Creature.powerEven",        "Creature.powerOdd",
+                             "Creature.toughnessEven",    "Creature.toughnessOdd",
+                             "Creature.cmcM20",           "Creature.cmcM21",
+                             "Creature.totalPT_LE5",      "Creature.totalPTGE5",
+                             "Creature.equalPT",          "Creature.!equalPT",
+                             "Creature.powerGTbasePower", "Creature.powerNOTbasePower",
+                             "Creature.powerEQbasePower", "Creature.toughnessNOTbaseToughness",
+                             "Creature.powerGTtoughness", "Creature.numTypesGE2",
+                             "Card.numTypesEQ1",          "Creature.counters_GE1_P1P1",
                              "Creature.counters_GE_M1M1", "Card.ManaSpent EQ0"}) {
         const ValidSelector s = ValidSelector::parse(form, false, true, false, true);
         EXPECT_TRUE(s.isSupported()) << form << " unsupported: " << s.unsupported.join(',').toStdString();
     }
-    for (const char *form : {"Creature.counters_GEX_CHARGE", "Creature.counters_LTX_P1P1",
-                             "Creature.totalPT_EQX"}) {
+    for (const char *form : {"Creature.counters_GEX_CHARGE", "Creature.counters_LTX_P1P1", "Creature.totalPT_EQX"}) {
         EXPECT_TRUE(supported(form, true)) << form;
         EXPECT_FALSE(supported(form)) << form;
     }
