@@ -877,7 +877,13 @@ struct ReplacementSpec
     struct UntapBlock
     {
         ValidSelector validCard;
-        bool hasPresent = false; ///< `IsPresent$`: the line works only while enough permanents match `present`
+        /// The line's gate (`CheckSVar$`/`SVarCompare$`, `IsPresent$`/`PresentCompare$`/`PresentZone$`,
+        /// `Condition$`...): the permanent doesn't untap only while it holds. The untap walks judge it from the
+        /// holder's side, as the shared StaticCondition reader does everywhere else.
+        StaticCondition condition;
+        /// The plain `IsPresent$` count as written, kept for the untap-effect walk (tap_untap_handler.cpp), which
+        /// reads it without a StaticCondition. hasPresent is false when the line has no IsPresent$.
+        bool hasPresent = false;
         ValidSelector present;
         QString presentOp = QStringLiteral("GE"); ///< `PresentCompare$`: LE, LT, GE, GT or EQ
         int presentN = 1;

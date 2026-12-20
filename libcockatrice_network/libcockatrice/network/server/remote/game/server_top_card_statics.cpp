@@ -101,7 +101,9 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
             }
             for (const rules::ScriptAbility &ability : face->statics) {
                 const rules::LookTopStatic spec = rules::LookTopStatic::parse(ability);
-                if (!spec.isSupported()) {
+                // Only a look at a library is about the library's top card; a look at exiled cards (marking
+                // them visible to their player) is handled by the play-permission listing.
+                if (!spec.isSupported() || spec.zone != QLatin1String("Library")) {
                     continue;
                 }
                 for (Server_Player *owner : players) {
