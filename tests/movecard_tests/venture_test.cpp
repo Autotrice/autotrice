@@ -381,7 +381,9 @@ TEST_F(VentureTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Venture")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Venture | Defined$ You")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Venture | Cost$ 1")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Venture | Defined$ Opponent")).isEmpty());
+    // Single-player Defined$ forms are automated (venture-targeted-rooms); a multi-player form is not.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Venture | Defined$ Opponent")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Venture | Defined$ Self")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Venture | Bogus$ 1")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 1 | RoomName$ Gate | NextRoom$ A,B")),
               QStringList{});
