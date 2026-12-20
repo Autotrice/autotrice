@@ -7,6 +7,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <memory>
 #include <optional>
 
 namespace rules
@@ -300,6 +301,29 @@ struct CardFacts
     bool attachedToTypesKnown = false;
     QStringList attachedToTypes;
     bool attachedToChangeling = false; ///< the host is every creature type
+    /// `AttachedTo <selector>`: the facts of the permanent this card is attached to, for the selector after the
+    /// keyword (`AttachedTo Creature.YouCtrl`). Filled by the server from the live board; null when the caller did
+    /// not read the host, which makes the nested selector Unknown rather than matching everything.
+    std::shared_ptr<const CardFacts> attachedToFacts;
+    /// `EnchantedBy <selector>` / `EquippedBy <selector>` / `FortifiedBy <selector>` / `AttachedBy <selector>`: the
+    /// facts of the cards attached to this card. Empty when the caller did not read them (the plain, parameterless
+    /// forms still read sourceAttachedTo and the equipped/enchanted flags).
+    QList<std::shared_ptr<const CardFacts>> attachedCardFacts;
+    /// attachedCardFacts is the complete list of this card's attachments (an empty list then means "none"), so an
+    /// attachment selector can answer No instead of Unknown.
+    bool attachedCardsKnown = false;
+    /// The resolving source's facts, for the source-relative attachment properties (`CanEnchantSource`,
+    /// `CanBeEnchantedBy`, `CanEnchantEquippedBy`). Null where the caller did not read the source.
+    std::shared_ptr<const CardFacts> sourceFacts;
+    /// `AttachedTo You` / `AttachedTo Player...`: this card is attached to a player (a Curse). The server reads it
+    /// from the card's enchanted-player record.
+    bool attachedToPlayerKnown = false;
+    int attachedToPlayerId = -1;
+    bool attachedToPlayerIsYou = false;             ///< the host player is the resolving player
+    bool attachedToPlayerEnchantedBySource = false; ///< the source enchants that player (`Player.EnchantedBy`)
+    /// False only on nested facts whose controller relation to the resolving player could not be read: `YouCtrl`
+    /// and `OppCtrl` then answer Unknown instead of a wrong No.
+    bool youControlKnown = true;
     /// `IsMonstrous`: the creature has become monstrous. monstrousKnown is false for facts not read from a card.
     bool monstrousKnown = false;
     bool monstrous = false;

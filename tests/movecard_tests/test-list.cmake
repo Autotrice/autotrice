@@ -50,6 +50,7 @@ set(MOVECARD_STANDARD_TESTS
   attached_damage_source_test
   attached_to_monstrous_test
   attack_restrict_test
+  attacked_target_list_test
   attackers_declared_aura_test
   attacks_player_test
   attacks_triggers_test
@@ -637,6 +638,8 @@ set(MOVECARD_STANDARD_TESTS
   t5_repl_count_events_test
   t5_repl_dmg_body_a_test
   t5_repl_etb_prompts_test
+  t5_repl_draw_bodies_test
+  t5_repl_mana_test
   t5_sel_reblame_trigger_valid_test
   t5_tgt_validtgts_on_untargeted_apis_a_test
   taken_card_enters_test
@@ -685,17 +688,21 @@ set(MOVECARD_STANDARD_TESTS
   token_pump_test
   token_row_test
   token_unread_test
+  train_t5b_trig_modes_batch_test
   train_j5a_valid_targeted_test
   train_q6a_changezone_targets_none_changetype_test
   train_t5a_choices_pick_params_test
   train_t5a_defcard_memory_zone_forms_b_test
   train_t5a_defcard_stack_objects_test
   train_t5a_defcard_triggered_lki_a_test
+  train_t5a_defcard_triggered_lki_b_test
   train_t5a_defplayer_remembered_test
   train_t5a_gate_linkgate_condition_test
   train_t5a_gate_svar_compare_b_test
   train_t5a_random_picks_test
+  train_t5a_sel_attachment_refs_test
   train_t5a_remember_other_producers_a_test
+  train_t5a_remember_other_producers_b_test
   train_t5a_remember_zone_move_producers_a_test
   train_t5a_remember_zone_move_producers_b_test
   train_t5a_sel_combat_refs_test
@@ -703,10 +710,13 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_tgt_constraints_a_test
   train_t5a_tgt_constraints_b_test
   train_t5a_repeateach_remembered_values_b_test
+  train_t5a_token_params_test
+  train_t5b_trig_modes_handler_events_test
   train_t5b_trig_spell_params_ability_cast_test
   train_t5b_trig_central_limits_test
   train_t5b_trig_combat_params_attackers_declared_test
   train_t5b_trig_combat_params_attacks_test
+  train_t5b_trig_combat_params_blocks_test
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
   trigger_attacker_dig_test
@@ -716,6 +726,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_gates_3_test
   trigger_event_phase_server_test
   trigger_gates_test
+  trigger_group_merge_test
   trigger_group_test
   trigger_life_turn_gate_resolve_test
   trigger_modes_3_test
@@ -733,6 +744,8 @@ set(MOVECARD_STANDARD_TESTS
   triggered_mana_spent_test
   triggered_player_poison_test
   triggered_source_counter_test
+  turn_after_leave_test
+  turn_autoadvance_test
   turn_face_down_test
   turn_face_up_effect_test
   turned_face_up_test
@@ -742,6 +755,7 @@ set(MOVECARD_STANDARD_TESTS
   two_piles_zones_test
   undauntedkw_test
   undo_fidelity_test
+  undo_to_point_test
   unearth_timing_test
   unless_nonmana_test
   unless_pays_test

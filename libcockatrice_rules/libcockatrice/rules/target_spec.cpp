@@ -2,6 +2,7 @@
 
 #include "count_expr.h"
 
+#include <QHash>
 #include <QRegularExpression>
 #include <algorithm>
 
@@ -204,6 +205,42 @@ TargetZones TargetZones::parse(const ScriptAbility &ability)
     return out;
 }
 
+QStringList targetZoneRoute(const QString &api)
+{
+    // PER-API routing list: the zones a link of @p api may pick its target in, from what the resolve side reads.
+    // Server targets are battlefield-only unless the effect family widens them (EffectHandler::targetZonesFor), so an
+    // API is listed here only when its family (or the shared picker) reads TgtZone$ for those zones.
+    static const QHash<QString, QStringList> routes = {
+        // The counter families put counters on a card in these zones (never on a stack object).
+        {QStringLiteral("PutCounter"),
+         {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Exile")}},
+        {QStringLiteral("RemoveCounter"),
+         {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Exile")}},
+        {QStringLiteral("AddOrRemoveCounter"),
+         {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Exile")}},
+        // A counterspell's target is a spell on the stack, judged beside its TargetType$.
+        {QStringLiteral("Counter"), {QStringLiteral("Stack")}},
+        // TargetOnly only chooses, so the target may be in any zone the reader knows.
+        {QStringLiteral("TargetOnly"),
+         {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Exile"),
+          QStringLiteral("Stack")}},
+        // An Effect remembers its target and applies its statics to it (EffectStaticHandler reads the target).
+        {QStringLiteral("Effect"),
+         {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Stack")}},
+        // A Pump grants a keyword to a card in a graveyard (flashback, encore, ...); PumpZone$ applies it there.
+        {QStringLiteral("Pump"), {QStringLiteral("Battlefield"), QStringLiteral("Graveyard")}},
+        {QStringLiteral("PumpAll"), {QStringLiteral("Battlefield"), QStringLiteral("Graveyard")}},
+        // Branch hands its target to a TargetOnly carrier link, which reads TgtZone$ itself.
+        {QStringLiteral("Branch"),
+         {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Stack")}},
+        // The flip/choice/repeat links only pick the target their branches read.
+        {QStringLiteral("FlipCoin"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
+        {QStringLiteral("GenericChoice"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
+        {QStringLiteral("RepeatEach"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
+    };
+    return routes.value(api);
+}
+
 bool targetZonesSupported(const ScriptAbility &ability)
 {
     const TargetZones read = TargetZones::parse(ability);
@@ -215,17 +252,24 @@ bool targetZonesSupported(const ScriptAbility &ability)
     if (!read.unsupported.isEmpty() || read.zones.isEmpty()) {
         return false;
     }
+    const QStringList route = targetZoneRoute(ability.api);
+    for (const QString &zone : read.zones) {
+        if (!route.contains(zone)) {
+            return false;
+        }
+    }
     if (ability.api == QLatin1String("Counter")) {
-        return read.zones == QStringList{QStringLiteral("Stack")} && ability.has(QStringLiteral("TargetType"));
+        return ability.has(QStringLiteral("TargetType"));
     }
-    if (ability.api == QLatin1String("PutCounter") || ability.api == QLatin1String("RemoveCounter") ||
-        ability.api == QLatin1String("AddOrRemoveCounter")) {
-        return !read.has(QStringLiteral("Stack"));
+    return true;
+}
+
+QStringList targetZoneNames(const ScriptAbility &ability)
+{
+    if (!targetZonesSupported(ability)) {
+        return {};
     }
-    if (ability.api == QLatin1String("TargetOnly")) {
-        return true; // S1a1: it only chooses, so the target may be in any zone the reader knows (Stack, Exile, ...)
-    }
-    return false;
+    return TargetZones::parse(ability).zones;
 }
 
 bool mayTakeSeveralTargets(const ScriptAbility &ability)

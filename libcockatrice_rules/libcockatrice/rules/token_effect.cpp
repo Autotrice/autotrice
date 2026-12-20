@@ -93,10 +93,12 @@ bool readsTokenMemory(const ScriptAbility &link)
 bool readsTokensAfterPause(const ScriptAbility &link)
 {
     static const QSet<QString> apis = {
-        "Animate",     "Attach",     "ChangeZone", "ChangeZoneAll", "ChooseCard", "CopyPermanent", "DelayedTrigger",
-        "Destroy",     "DestroyAll", "Dig",        "Discard",       "Effect",     "Exile",         "Fight",
-        "GainControl", "Mill",       "Pump",       "PumpAll",       "PutCounter", "PutCounterAll", "RepeatEach",
-        "Sacrifice",   "Suspect",    "Tap",        "TapAll",        "Untap",      "UntapAll",      "Zone"};
+        "Animate",          "Attach",         "ChangeZone", "ChangeZoneAll", "ChooseCard",
+        "CopyPermanent",    "DelayedTrigger", "Destroy",    "DestroyAll",    "Dig",
+        "Discard",          "Effect",         "Exile",      "Fight",         "GainControl",
+        "ImmediateTrigger", "Mill",           "Pump",       "PumpAll",       "PutCounter",
+        "PutCounterAll",    "RepeatEach",     "Sacrifice",  "Suspect",       "Tap",
+        "TapAll",           "Untap",          "UntapAll",   "Zone"};
     return apis.contains(link.api);
 }
 

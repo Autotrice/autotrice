@@ -50,6 +50,10 @@ QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const 
     QSet<QString> allowed = {"Defined", "ValidTgts", "TargetMin", "TargetMax"};
     if (ability.api == QLatin1String("ExchangeLife")) {
         allowed.remove(QStringLiteral("Defined"));
+        // REMEMBER-LIFE: the difference the exchange made, or how much the caster lost, for
+        // `Count$RememberedNumber` in the next link. Both are flags the handler fills.
+        allowed.insert(QStringLiteral("RememberDifference"));
+        allowed.insert(QStringLiteral("RememberOwnLoss"));
     }
     QString amountKey;
     if (ability.api == QLatin1String("SetLife")) {
@@ -69,6 +73,22 @@ QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const 
             (min.isEmpty() || min == QLatin1String("1")) && (max.isEmpty() || max == QLatin1String("1"));
         if (!ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) || !(pair || single)) {
             reasons.append(QStringLiteral("targets:many"));
+        }
+        // REMEMBER-LIFE: both flags are plain True/False, and one remembered number can't be two values.
+        const bool difference = ability.param(QStringLiteral("RememberDifference")).trimmed() == QLatin1String("True");
+        const bool ownLoss = ability.param(QStringLiteral("RememberOwnLoss")).trimmed() == QLatin1String("True");
+        const QString differenceText = ability.param(QStringLiteral("RememberDifference")).trimmed();
+        const QString ownLossText = ability.param(QStringLiteral("RememberOwnLoss")).trimmed();
+        if (ability.has(QStringLiteral("RememberDifference")) && differenceText != QLatin1String("True") &&
+            differenceText != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:ExchangeLife.RememberDifference"));
+        }
+        if (ability.has(QStringLiteral("RememberOwnLoss")) && ownLossText != QLatin1String("True") &&
+            ownLossText != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:ExchangeLife.RememberOwnLoss"));
+        }
+        if (difference && ownLoss) {
+            reasons.append(QStringLiteral("param:ExchangeLife.RememberOwnLoss"));
         }
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {

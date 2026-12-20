@@ -1027,19 +1027,22 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         } else if (!selector.isSupported()) {
             spec.reasons.append(QStringLiteral("param:Effect.ForgetOnCast"));
         } else if (link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("RememberObjects")) ||
-                   link.has(QStringLiteral("ImprintCards")) || link.has(QStringLiteral("Duration")) ||
+                   link.has(QStringLiteral("ImprintCards")) ||
+                   (link.has(QStringLiteral("Duration")) &&
+                    link.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) ||
                    link.has(QStringLiteral("Triggers")) || link.has(QStringLiteral("ReplacementEffects"))) {
             // The binding reads the effect's controller and statics only; a remembered set or a longer life stays
-            // manual.
+            // manual. `Duration$ Permanent` is the same life the effect has until its spell binds (the entry is
+            // dropped once that spell resolves), so it is accepted.
             spec.reasons.append(QStringLiteral("param:Effect.ForgetOnCast.shape"));
         } else {
             spec.forgetOnCast = selectorText;
         }
     }
-    // `TgtZone$ Graveyard`: the remembered target is a card in a graveyard (EffectStaticHandler::targetZonesFor).
+    // `TgtZone$`: the remembered target is a card in another zone; the shared routing list says which zones this
+    // API's target pick reads (EffectStaticHandler::targetZonesFor is the resolve side).
     if (link.has(QStringLiteral("TgtZone")) &&
-        (link.param(QStringLiteral("TgtZone")).trimmed() != QLatin1String("Graveyard") ||
-         !link.has(QStringLiteral("ValidTgts")))) {
+        (!link.has(QStringLiteral("ValidTgts")) || !targetZonesSupported(link))) {
         spec.reasons.append(QStringLiteral("param:Effect.TgtZone"));
     }
     // DEFINED-TARGETED: the effect's source is implicit (`Self`), and `Targeted` is already the set

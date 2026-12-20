@@ -1,5 +1,5 @@
-// Mode$ AttackerUnblocked: an attacker was left unblocked once the blockers were confirmed; ValidDefender$ keeps it manual.
-// ValidCard$ is judged against the attacker.
+// Mode$ AttackerUnblocked: an attacker was left unblocked once the blockers were confirmed.
+// ValidCard$ is judged against the attacker and ValidDefender$ against the player or planeswalker it attacked.
 
 #include "../trigger_mode.h"
 #include "blocks.h"
@@ -12,12 +12,15 @@ namespace
 
 void parseAttackerUnblocked(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    blockparams::parseBlock(trigger, spec, TriggerSpec::Event::AttackerUnblocked, QStringLiteral("AttackerUnblocked"), false);
+    blockparams::parseBlock(trigger, spec, TriggerSpec::Event::AttackerUnblocked, QStringLiteral("AttackerUnblocked"),
+                            false, {QStringLiteral("ValidDefender")});
+    blockparams::parseValidDefender(trigger, spec);
 }
 
 bool matchesAttackerUnblocked(const TriggerSpec &spec, const TriggerContext &context)
 {
-    return spec.validCard.matches(context.facts) == Match::Yes;
+    return spec.validCard.matches(context.facts) == Match::Yes &&
+           spec.validDefender.accepts(blockparams::defenderFacts(context));
 }
 
 } // namespace

@@ -100,6 +100,16 @@ struct TriggerSpec
         TurnBegin,         ///< a turn began (trigger_mode.cpp)
         Shuffled,          ///< a player shuffled their library (trigger_mode.cpp)
         DayTimeChanges,    ///< day became night or night became day (trigger_mode.cpp)
+        PhaseIn,           ///< a phased-out permanent phased in (server_phasing.cpp)
+        PhaseOut,          ///< a permanent phased out (server_phasing.cpp)
+        PhaseOutAll,       ///< one or more permanents phased out together, once per watcher (server_phasing.cpp)
+        Unattached,        ///< a card became unattached from a permanent (Server_Card::setParentCard)
+        Fight,             ///< a creature fought (fight_handler.cpp)
+        FightOnce,         ///< one or more creatures fought, once per watcher (fight_handler.cpp)
+        Investigated,      ///< a player investigated (fixed_tokens_handler.cpp)
+        Connives,          ///< a creature connived (connive_handler.cpp)
+        Discover,          ///< a player discovered (discover_handler.cpp)
+        Countered,         ///< a spell or ability was countered (server_card_effects.cpp Step::Counter)
         State,             ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
     };
     enum class PlayerFilter
@@ -116,7 +126,17 @@ struct TriggerSpec
                                ///< controls a card the effect remembered
     };
 
+    /// Once/All batch variants (AttackerBlockedOnce, TapAll, MilledAll, ...): several events of one command are one
+    /// offer, either per watcher or per player the events happened to.
+    enum class BatchScope
+    {
+        None,
+        Watcher,
+        Player
+    };
+
     Event event = Event::None;
+    BatchScope batchScope = BatchScope::None; ///< None: one offer per event, as the event rule says
     int phase = -1; ///< Phase triggers: Cockatrice phase number (Upkeep 1, Draw 2, Main1 3, BeginCombat 4, EndCombat 8,
                     ///< Main2 9, End 10)
     int secondPhase = -1; ///< Phase triggers: Main2 when `Phase$ Main` names both main phases (`phase` is Main1)
@@ -233,6 +253,12 @@ struct TriggerSpec
     ValidSelector validSource;
     bool anyAttachedSource = true;
     bool anyAttachedTarget = true;
+    /// Unattached: `ValidAttachment$` (the subject, judged like ValidCard$) and `ValidObject$` (the permanent it
+    /// became unattached from, read as the Attached modes read the host). any* is true when the selector is absent.
+    ValidSelector validAttachment;
+    bool anyAttachment = true;
+    ValidSelector validObject;
+    bool anyObject = true;
     /// Explores: `ValidExplored$`, judged against the card the exploring creature revealed. anyExplored is true when
     /// the trigger names none (every reveal matches, and an explore that revealed nothing still counts).
     ValidSelector validExplored;
@@ -255,7 +281,14 @@ struct TriggerSpec
                                 ///< chain asks nothing is staticTriggerRuns; the server then lifts staticCleanup.
     ValidSelector
         validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
-    ValidSelector validBlocked; ///< Blocks: `ValidBlocked$`, judged against the attacker the creature blocks
+    ValidSelector validBlocked; ///< Blocks / AttackerBlockedByCreature: `ValidBlocked$`, judged against the blocked
+                                ///< attacker
+    /// AttackerBlocked: `ValidBlockerAmount$` (a literal `GE2`-style compare) against how many of the attacker's
+    /// blockers pass `ValidBlocker$`.
+    bool hasBlockerAmount = false;
+    ConditionCompare blockerAmount;
+    /// AttackerUnblocked: `ValidDefender$`, the attacked player or planeswalker, with the words `Attacked$` uses.
+    AttackTargets validDefender;
     bool staticMana =
         false; ///< TapsForMana: `Static$ True`, a triggered mana ability the mana path resolves at once (never offered)
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any

@@ -21,7 +21,8 @@ void parseFilter(DefinedSpec &spec, const QString &value)
 
 /// LKI-TRIGGERED: the kind a `Triggered<...>` form names, with or without the `LKICopy` spelling and a `.selector`
 /// filter. @p lkiCopy says the LKICopy spelling was used (the live card while it is there, its LKI otherwise).
-DefinedSpec::Kind triggeredKind(const QString &value, bool &lkiCopy)
+/// @p plural says the form was written in the plural (`TriggeredAttackers`): it names every such object of the event.
+DefinedSpec::Kind triggeredKind(const QString &value, bool &lkiCopy, bool &plural)
 {
     static const QList<QPair<QString, DefinedSpec::Kind>> bases = {
         {QStringLiteral("TriggeredCard"), DefinedSpec::Triggered},
@@ -30,14 +31,26 @@ DefinedSpec::Kind triggeredKind(const QString &value, bool &lkiCopy)
         {QStringLiteral("TriggeredBlocker"), DefinedSpec::TriggeredBlocker},
         {QStringLiteral("TriggeredTarget"), DefinedSpec::TriggeredTarget},
         {QStringLiteral("TriggeredSource"), DefinedSpec::TriggeredSource},
+        {QStringLiteral("TriggeredSpellAbilityTargets"), DefinedSpec::TriggeredSpellAbilityTargets},
     };
     lkiCopy = false;
+    plural = false;
     const QString head = value.section(QLatin1Char('.'), 0, 0);
     for (const auto &[base, kind] : bases) {
         if (head == base) {
             return kind;
         }
         if (head == base + QLatin1String("LKICopy")) {
+            lkiCopy = true;
+            return kind;
+        }
+        // The plural spelling names the same record objects: every one of them, not the one.
+        if (head == base + QLatin1Char('s')) {
+            plural = true;
+            return kind;
+        }
+        if (head == base + QLatin1String("sLKICopy")) {
+            plural = true;
             lkiCopy = true;
             return kind;
         }
@@ -143,9 +156,10 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         }
     } else if (v == QLatin1String("TriggeredCards")) {
         spec.kind = TriggeredCards;
-    } else if (const Kind triggered = triggeredKind(v, spec.lkiCopy); triggered != Unsupported) {
-        // TriggeredCard / TriggeredNewCard / TriggeredAttacker / TriggeredBlocker / TriggeredTarget / TriggeredSource,
-        // each with or without the LKICopy spelling and a trailing `.selector` filter.
+    } else if (const Kind triggered = triggeredKind(v, spec.lkiCopy, spec.plural); triggered != Unsupported) {
+        // TriggeredCard / TriggeredNewCard / TriggeredAttacker / TriggeredBlocker / TriggeredTarget / TriggeredSource /
+        // TriggeredSpellAbilityTargets, each with or without the LKICopy spelling, a plural spelling and a trailing
+        // `.selector` filter.
         spec.kind = triggered;
         parseFilter(spec, v);
     } else if (v == QLatin1String("TriggeredSpellAbility")) {
@@ -306,18 +320,12 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     if (kind == ExiledWith && api != QLatin1String("ChangeZone")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // EXILED-WITH: only ChangeZone reads the record
     }
-    // The blocker is read only by Destroy, Pump, PutCounter, Phases, DealDamage and Sacrifice (the server's resolvers
-    // for those name it). LKI-TRIGGERED: the LKICopy spelling reads the offer's record, which keeps the object (or its
-    // last-known information), so no API's own live-object reader is required for it.
-    if (!lkiCopy && usesTriggeredBlocker() && api != QLatin1String("Destroy") && api != QLatin1String("Pump") &&
-        api != QLatin1String("PutCounter") && api != QLatin1String("Phases") && api != QLatin1String("DealDamage") &&
-        api != QLatin1String("Sacrifice")) {
-        return {QStringLiteral("defined:%1.%2").arg(api, form)};
-    }
-    // TriggeredSource is accepted only by script_support's scoped PutCounter branch, never here; the LKICopy spelling
-    // reads the offer's damage-source record like any other object.
+    // LKI-TRIGGERED: every Triggered* form reads the offer's record, which keeps the object (or its last-known
+    // information), so no API's own live-object reader is required and there is no per-API allow list: the trigger
+    // scope in script_support gates each form on the event that fills its record field, and a handler that can't act on
+    // the object refuses at resolve.
     // TopOfLibrary is read by Play (the top card of the caster's library is cast).
-    if (kind == Unsupported || kind == ValidCards || kind == PlayerPart || (kind == TriggeredSource && !lkiCopy) ||
+    if (kind == Unsupported || kind == ValidCards || kind == PlayerPart ||
         (kind == TopOfLibrary && api != QLatin1String("Play"))) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }

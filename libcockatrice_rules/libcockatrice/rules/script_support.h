@@ -110,6 +110,20 @@ struct TriggerScope
     bool hasGift = false; ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
+    /// LKI-TRIGGERED plural spellings: the event keeps the whole list, not the one object, so each has its own flag.
+    bool hasTriggeredAttackers = false; ///< Defined$ TriggeredAttackers: every attacker of a declaration
+    bool hasTriggeredBlockers = false;  ///< Defined$ TriggeredBlockers: every blocker of a blocked attacker
+    bool hasTriggeredSources = false;   ///< Defined$ TriggeredSources: every source of a damage batch
+    bool hasTriggeredTargets = false;   ///< Defined$ TriggeredTargets: every thing a damage batch damaged
+    bool hasTriggeredSpellAbilityTargets =
+        false; ///< Defined$ TriggeredSpellAbilityTargets: the triggering spell's targets
+    /// LKI-TRIGGERED: whether `Defined$ TriggeredCard` is read from this event's record. The entry hands the
+    /// permanent itself over; a leave trigger names the card in its new zone (defined_resolver reads the record's
+    /// new card), which the event supplies with its last-known facts.
+    [[nodiscard]] bool readsTriggeredCard() const
+    {
+        return hasTriggeredCard || (hasTriggeredNewCard && hasTriggeredCardFacts);
+    }
     /// A delayed trigger carries a player (`RememberObjects$ RememberedController`): its chain reads it as
     /// `Remembered` for a player effect (Draw).
     bool hasRememberedPlayer = false;

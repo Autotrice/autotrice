@@ -2,6 +2,8 @@
 // ability. ValidCard$ is judged against the permanent as it last was; ValidPlayer$ (You, Opponent, Player) against
 // whoever sacrificed it, who is always its controller. A permanent a player drags to the graveyard by hand is not a
 // sacrifice and offers nothing. Origin$, Destination$ and the rest keep the trigger manual.
+// Mode$ SacrificedOnce: one or more permanents were sacrificed in one command; offered once
+// (TriggerSpec::BatchScope::Watcher), ValidCard$ matching any of them.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -12,18 +14,22 @@ namespace rules
 namespace
 {
 
-void parseSacrificed(const ScriptAbility &trigger, TriggerSpec &spec)
+void parseSacrificed(const ScriptAbility &trigger, TriggerSpec &spec, bool once)
 {
     spec.event = TriggerSpec::Event::Sacrificed;
-    eventparams::checkParams(trigger, spec, QStringLiteral("Sacrificed"),
+    if (once) {
+        spec.batchScope = TriggerSpec::BatchScope::Watcher;
+    }
+    const QString mode = once ? QStringLiteral("SacrificedOnce") : QStringLiteral("Sacrificed");
+    eventparams::checkParams(trigger, spec, mode,
                              {"ValidCard", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
-        spec.unsupported.append(QStringLiteral("trigger-param:Sacrificed.ValidPlayer"));
+        spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
     }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
-                                               QStringLiteral("ValidCard"));
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
 }
 
 bool sacrificedMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -42,8 +48,10 @@ void registerSacrificedTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("Sacrificed");
-    mode.apis = {QStringLiteral("Sacrificed")};
-    mode.parse = parseSacrificed;
+    mode.apis = {QStringLiteral("Sacrificed"), QStringLiteral("SacrificedOnce")};
+    mode.parse = [](const ScriptAbility &trigger, TriggerSpec &spec) {
+        parseSacrificed(trigger, spec, trigger.api == QLatin1String("SacrificedOnce"));
+    };
     mode.checksChain = true;
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::Sacrificed;

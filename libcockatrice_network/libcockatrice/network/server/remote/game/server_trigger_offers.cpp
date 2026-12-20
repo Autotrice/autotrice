@@ -90,6 +90,10 @@ struct Candidate
     /// AttackersDeclared: the declaration's attackers as this watcher sees them (TriggerObjectsAttackers$Valid);
     /// unset outside that event.
     std::optional<QList<rules::CardFacts>> attackers;
+    /// LKI-TRIGGERED plural forms: the objects of the further events folded into this offer (the base record keeps
+    /// the first event's). Filled where an offer merges several events (DamageDoneOnce, DamageAll, AttackerBlocked)
+    /// and for an AttackersDeclared offer, whose record names no single attacker.
+    TriggerEventRecord extraObjects;
 };
 
 /// The name CARDNAME and NICKNAME stand for in an offer's text: the face that is up (a transformed or modal card's
@@ -129,6 +133,19 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
     record.amount = event.eventAmount;
     record.opponentsAttacked = opponentsAttacked;
     record.attackers = attackers;
+    // LKI-TRIGGERED: the plural Defined$ forms read every object of the event. The singular fields below keep the one
+    // each names; these lists keep them all (a merged DamageDoneOnce/DamageAll offer adds the rest later).
+    auto addToList = [](QList<QPointer<Server_ArrowTarget>> &objects, QList<int> &zoneChanges, QObject *object) {
+        auto *card = qobject_cast<Server_Card *>(object);
+        objects.append(card);
+        zoneChanges.append(card ? card->getZoneChanges() : -1);
+    };
+    auto addAttacker = [&](QObject *object) {
+        addToList(record.eventAttackers, record.eventAttackerZoneChanges, object);
+    };
+    auto addBlocker = [&](QObject *object) { addToList(record.eventBlockers, record.eventBlockerZoneChanges, object); };
+    auto addSource = [&](QObject *object) { addToList(record.eventSources, record.eventSourceZoneChanges, object); };
+    auto addTarget = [&](QObject *object) { addToList(record.eventTargets, record.eventTargetZoneChanges, object); };
     // PLAYER-SUBJECTS S2: each Triggered* player name reads its own field, filled only where the mode supplies it
     // (the rules-side TriggerScope says where; see rules::triggerScopeFor).
     const rules::TriggerScope scope = rules::triggerScopeFor(event.kind);
@@ -178,6 +195,12 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
     if (event.kind == rules::TriggerSpec::Event::DamageDone) {
         record.damageSource = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSource
         record.damageSourceZoneChanges = event.damageSourceZoneChanges;
+        addSource(event.subject.data()); // Defined$ TriggeredSources
+        if (event.damageToPlayer) {
+            record.eventTargetPlayers.append(event.damagedPlayerId); // Defined$ TriggeredTargets (a player)
+        } else {
+            addTarget(event.damagedCard.data()); // Defined$ TriggeredTargets (a card)
+        }
     }
     if (scope.hasTriggeredSourceController) {
         record.damageSourceController =
@@ -223,6 +246,17 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         record.blockerController =
             event.kind == rules::TriggerSpec::Event::Blocks ? event.controllerId : event.blockerControllerId;
     }
+    if (event.kind == rules::TriggerSpec::Event::AttackerBlocked ||
+        event.kind == rules::TriggerSpec::Event::AttackerBlockedByCreature ||
+        event.kind == rules::TriggerSpec::Event::Blocks) {
+        // Defined$ TriggeredBlockers: every blocker of the attacker (a merged offer adds the rest). A Blocks event's
+        // subject is the blocker; the blocked-attacker events carry it apart.
+        addBlocker((event.kind == rules::TriggerSpec::Event::Blocks ? event.subject : event.blockerCard).data());
+    }
+    if (event.kind == rules::TriggerSpec::Event::Attacks ||
+        event.kind == rules::TriggerSpec::Event::AttackerUnblocked) {
+        addAttacker(event.subject.data()); // Defined$ TriggeredAttackers: the one attacker of this offer
+    }
     if (event.kind == rules::TriggerSpec::Event::SpellCast || event.kind == rules::TriggerSpec::Event::SpellCopy) {
         record.spell = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSpellAbility
     } else if (event.kind == rules::TriggerSpec::Event::AbilityActivated) {
@@ -243,6 +277,50 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
             record.batchZoneChanges.append(card ? card->getZoneChanges() : -1);
         }
     }
+    return record;
+}
+
+/// Appends the objects of a merged event's record that @p objects does not name yet, keeping @p zoneChanges
+/// parallel: a merged offer names every object once, and the base record already holds the first event's.
+void appendUniqueObjects(QList<QPointer<Server_ArrowTarget>> &objects,
+                         QList<int> &zoneChanges,
+                         const QList<QPointer<Server_ArrowTarget>> &extra,
+                         const QList<int> &extraZoneChanges)
+{
+    for (int i = 0; i < extra.size(); ++i) {
+        if (objects.contains(extra[i])) {
+            continue;
+        }
+        objects.append(extra[i]);
+        zoneChanges.append(i < extraZoneChanges.size() ? extraZoneChanges[i] : -1);
+    }
+}
+
+/// The player counterpart: each damaged player once.
+void appendUniquePlayers(QList<int> &players, const QList<int> &extra)
+{
+    for (int player : extra) {
+        if (!players.contains(player)) {
+            players.append(player);
+        }
+    }
+}
+
+/// TRIG-CTX: the record an offer carries: the event's own record plus the objects of the events folded into it.
+TriggerEventRecord recordFor(const Candidate &candidate, const TriggerEvent &event)
+{
+    TriggerEventRecord record =
+        eventRecordFor(event, candidate.matchedBatch, candidate.opponentsAttacked, candidate.attackers);
+    const TriggerEventRecord &extra = candidate.extraObjects;
+    appendUniqueObjects(record.eventAttackers, record.eventAttackerZoneChanges, extra.eventAttackers,
+                        extra.eventAttackerZoneChanges);
+    appendUniqueObjects(record.eventBlockers, record.eventBlockerZoneChanges, extra.eventBlockers,
+                        extra.eventBlockerZoneChanges);
+    appendUniqueObjects(record.eventSources, record.eventSourceZoneChanges, extra.eventSources,
+                        extra.eventSourceZoneChanges);
+    appendUniqueObjects(record.eventTargets, record.eventTargetZoneChanges, extra.eventTargets,
+                        extra.eventTargetZoneChanges);
+    appendUniquePlayers(record.eventTargetPlayers, extra.eventTargetPlayers);
     return record;
 }
 
@@ -806,6 +884,14 @@ void offerTriggers(Server_Game *game,
         if (event.kind == rules::TriggerSpec::Event::ZoneChanged && event.originZone != ZoneNames::TABLE) {
             continue; // only a card that left a battlefield can watch as a leaver
         }
+        if (event.kind == rules::TriggerSpec::Event::Unattached) {
+            // An attachment still on a battlefield is an ordinary board watcher; only one that left is a leaver.
+            const auto *attachment = qobject_cast<const Server_Card *>(event.subject.data());
+            const Server_CardZone *where = attachment ? attachment->getZone() : nullptr;
+            if (where && where->getName() == QLatin1String(ZoneNames::TABLE)) {
+                continue;
+            }
+        }
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         if (player && !player->getConceded()) {
             Watcher leaver{nullptr, e, event.name, event.providerId, event.activeFace, player};
@@ -916,6 +1002,8 @@ void offerTriggers(Server_Game *game,
     QHash<QString, QList<int>>
         allCandidate;          // DamageAll: candidates (and doubled copies) of a watcher, trigger and damage batch
     QSet<QString> offeredOnce; // DamageDoneOnce: one offer per watcher, trigger, damage batch and damaged thing
+    QHash<QString, QList<int>>
+        onceSeen; // the candidates of each offeredOnce key, so a later event of the same trigger can join their record
     QSet<QPair<quintptr, int>> reportedUnknownLoss;
     auto unknownLossKey = [&](int w, const Watcher &watcher) -> QPair<quintptr, int> {
         if (watcher.card) {
@@ -1001,6 +1089,8 @@ void offerTriggers(Server_Game *game,
             continue;
         }
         rules::TriggerContext context;
+        // AttackersDeclared: the event entry behind each of context.declared (same order).
+        QList<const TriggerEvent::DeclaredAttacker *> declaredEntries;
         context.phase = event.phase;
         context.phaseCount = phaseCounts[e].first;
         context.mainPhaseCount = phaseCounts[e].second;
@@ -1110,6 +1200,11 @@ void offerTriggers(Server_Game *game,
             }
             if (rule->subjectIsSpell) {
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
+                if (event.kind == rules::TriggerSpec::Event::Countered) {
+                    // ValidCause$: the spell or ability that countered it, and whose controller that was.
+                    context.sourceKnown = event.sourceControllerId >= 0;
+                    context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
+                }
                 context.turnPlayerKnown = event.turnPlayerId >= 0;
                 context.casterIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.casterIsEnchantedPlayer = watcher.card && event.controllerId >= 0 &&
@@ -1280,9 +1375,10 @@ void offerTriggers(Server_Game *game,
                         event.kind == rules::TriggerSpec::Event::Dies ? QString(ZoneNames::TABLE) : event.originZone);
                 }
                 context.facts.sourceAttachedTo = attachedToWatcher(subjectFacts);
-                if (event.kind == rules::TriggerSpec::Event::Attached) {
-                    // ValidTarget$ judges the host as this watcher sees it: Self is the host when the watcher is the
-                    // permanent something attached to.
+                if (event.kind == rules::TriggerSpec::Event::Attached ||
+                    event.kind == rules::TriggerSpec::Event::Unattached) {
+                    // ValidTarget$ (Attached) / ValidObject$ (Unattached) judge the host as this watcher sees it:
+                    // Self is the host when the watcher is the permanent something attached to (or left).
                     context.attachedTarget = event.attachedToFacts;
                     context.attachedTarget.youControl =
                         event.attachedToControllerId == watcher.controller->getPlayerId();
@@ -1376,43 +1472,50 @@ void offerTriggers(Server_Game *game,
                 }
                 if (rule->subjectIsAttacker) {
                     const int watcherId = watcher.controller->getPlayerId();
-                    context.attackedKnown = !event.defenderIsBattle;
-                    context.attackedIsPlaneswalker = event.defenderIsPlaneswalker;
-                    context.attackedYours = event.defenderPlayerId == watcherId;
-                    context.attackAlone = event.attackAlone;
-                    // Attacked$ property forms: the facts of the attacked player the server knows now.
-                    const int defenderId = event.defenderPlayerId;
-                    auto *defender = qobject_cast<Server_Player *>(game->getPlayers().value(defenderId, nullptr));
-                    context.attackedIsMonarch =
-                        defenderId >= 0 && game->getDesignationHolder(Command_SetDesignation::MONARCH) == defenderId;
-                    context.attackedHasMoreLifeThanYou =
-                        defender && defender->getLifeTotal() > watcher.controller->getLifeTotal();
-                    context.attackedHasMostLife = false;
-                    if (defender) {
-                        bool most = true;
-                        for (Server_AbstractPlayer *abstract : game->getPlayers()) {
-                            auto *other = qobject_cast<Server_Player *>(abstract);
-                            if (!other || other == defender || other->getConceded()) {
-                                continue;
+                    // Attacked$ / AttackedTarget$: the facts of an attacked player or permanent the server knows now.
+                    auto fillAttacked = [&](rules::TriggerContext &into, int defenderId, int defenderCardId,
+                                            bool isPlaneswalker, bool isBattle) {
+                        into.attackedKnown = !isBattle;
+                        into.attackedIsPlaneswalker = isPlaneswalker;
+                        into.attackedYours = defenderId == watcherId;
+                        auto *defender = qobject_cast<Server_Player *>(game->getPlayers().value(defenderId, nullptr));
+                        into.attackedIsMonarch = defenderId >= 0 && game->getDesignationHolder(
+                                                                        Command_SetDesignation::MONARCH) == defenderId;
+                        into.attackedHasMoreLifeThanYou =
+                            defender && defender->getLifeTotal() > watcher.controller->getLifeTotal();
+                        into.attackedHasMostLife = false;
+                        if (defender) {
+                            bool most = true;
+                            for (Server_AbstractPlayer *abstract : game->getPlayers()) {
+                                auto *other = qobject_cast<Server_Player *>(abstract);
+                                if (!other || other == defender || other->getConceded()) {
+                                    continue;
+                                }
+                                most = most && other->getLifeTotal() <= defender->getLifeTotal();
                             }
-                            most = most && other->getLifeTotal() <= defender->getLifeTotal();
+                            into.attackedHasMostLife = most;
                         }
-                        context.attackedHasMostLife = most;
-                    }
-                    context.attackedEnchantedByYou =
-                        watcher.card && defenderId >= 0 && watcher.card->getEnchantedPlayerId() == defenderId;
-                    context.attackedIsEffectSource =
-                        watcher.card && event.defenderCardId >= 0 && watcher.card->getId() == event.defenderCardId;
+                        into.attackedEnchantedByYou =
+                            watcher.card && defenderId >= 0 && watcher.card->getEnchantedPlayerId() == defenderId;
+                        into.attackedIsEffectSource =
+                            watcher.card && defenderCardId >= 0 && watcher.card->getId() == defenderCardId;
+                        const Server_Counter *poison =
+                            defender ? defender->getCounters().value(defender->getPoisonCounterId(), nullptr) : nullptr;
+                        into.attackedIsPoisoned = poison && poison->getCount() > 0;
+                        into.attackedHasInitiative =
+                            defenderId >= 0 &&
+                            game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == defenderId;
+                    };
+                    fillAttacked(context, event.defenderPlayerId, event.defenderCardId, event.defenderIsPlaneswalker,
+                                 event.defenderIsBattle);
+                    context.attackAlone = event.attackAlone;
                     context.attackerControllerIsEnchantedPlayer =
                         watcher.card && watcher.card->getEnchantedPlayerId() == event.controllerId;
-                    const Server_Counter *poison =
-                        defender ? defender->getCounters().value(defender->getPoisonCounterId(), nullptr) : nullptr;
-                    context.attackedIsPoisoned = poison && poison->getCount() > 0;
-                    context.attackedHasInitiative =
-                        defenderId >= 0 && game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == defenderId;
                     // ValidAttackersAmount$: the declaration's attackers (OneTarget: those at this target) as this
                     // watcher sees them.
                     context.declared.clear();
+                    context.declaredAttacked.clear();
+                    declaredEntries.clear();
                     for (const auto &other : event.declared) {
                         if (other.controllerId != event.controllerId ||
                             (event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget &&
@@ -1425,6 +1528,11 @@ void offerTriggers(Server_Game *game,
                         seen.isSource = watcher.card && watcher.card.data() == other.card.data();
                         seen.attacking = true;
                         context.declared.append(seen);
+                        rules::TriggerContext target;
+                        fillAttacked(target, other.defenderPlayerId, other.defenderCardId, other.defenderIsPlaneswalker,
+                                     other.defenderIsBattle);
+                        context.declaredAttacked.append(rules::attackedFactsOf(target));
+                        declaredEntries.append(&other);
                     }
                     if (event.kind == rules::TriggerSpec::Event::Attacks) {
                         // FirstAttack$: the turn history counts every declaration of this attacker, this one included.
@@ -1462,6 +1570,15 @@ void offerTriggers(Server_Game *game,
                         // The exploiter sacrificed itself.
                         context.blocker.isSource =
                             events[watcher.leaverEvent].subjectKey == quintptr(event.blockerCard.data());
+                    }
+                    // ValidBlockerAmount$: every blocker of the attacker, as this watcher sees it.
+                    context.blockers.clear();
+                    for (const TriggerEvent::BlockerRecord &blocker : event.blockers) {
+                        rules::CardFacts seen = blocker.facts;
+                        seen.youControl = blocker.controllerId == watcher.controller->getPlayerId();
+                        seen.sourceAttachedTo = attachedToWatcher(blocker.facts);
+                        seen.isSource = watcher.card && watcher.card.data() == blocker.card.data();
+                        context.blockers.append(seen);
                     }
                 }
             }
@@ -1623,6 +1740,13 @@ void offerTriggers(Server_Game *game,
                         if (seen != onceCandidate.constEnd()) {
                             for (int idx : *seen) {
                                 candidates[idx].amount += event.eventAmount;
+                                // Defined$ TriggeredSources: the batch's further sources are all named, once each.
+                                auto *source = qobject_cast<Server_Card *>(event.subject.data());
+                                if (!candidates[idx].extraObjects.eventSources.contains(source)) {
+                                    candidates[idx].extraObjects.eventSources.append(source);
+                                    candidates[idx].extraObjects.eventSourceZoneChanges.append(
+                                        event.damageSourceZoneChanges);
+                                }
                             }
                             continue;
                         }
@@ -1640,6 +1764,21 @@ void offerTriggers(Server_Game *game,
                         if (seen != dealtOnceCandidate.constEnd()) {
                             for (int idx : *seen) {
                                 candidates[idx].amount += event.eventAmount;
+                                // Defined$ TriggeredTargets: every thing the source damaged, card or player, once
+                                // each (the one source is already named).
+                                if (event.damageToPlayer) {
+                                    if (!candidates[idx].extraObjects.eventTargetPlayers.contains(
+                                            event.damagedPlayerId)) {
+                                        candidates[idx].extraObjects.eventTargetPlayers.append(event.damagedPlayerId);
+                                    }
+                                } else {
+                                    auto *target = qobject_cast<Server_Card *>(event.damagedCard.data());
+                                    if (!candidates[idx].extraObjects.eventTargets.contains(target)) {
+                                        candidates[idx].extraObjects.eventTargets.append(target);
+                                        candidates[idx].extraObjects.eventTargetZoneChanges.append(
+                                            event.damagedZoneChanges);
+                                    }
+                                }
                             }
                             continue;
                         }
@@ -1653,6 +1792,27 @@ void offerTriggers(Server_Game *game,
                         if (seen != allCandidate.constEnd()) {
                             for (int idx : *seen) {
                                 candidates[idx].amount += event.eventAmount;
+                                // Defined$ TriggeredTargets: every thing the batch damaged, card or player, once
+                                // each; Defined$ TriggeredSources names every source too.
+                                auto *source = qobject_cast<Server_Card *>(event.subject.data());
+                                if (!candidates[idx].extraObjects.eventSources.contains(source)) {
+                                    candidates[idx].extraObjects.eventSources.append(source);
+                                    candidates[idx].extraObjects.eventSourceZoneChanges.append(
+                                        event.damageSourceZoneChanges);
+                                }
+                                if (event.damageToPlayer) {
+                                    if (!candidates[idx].extraObjects.eventTargetPlayers.contains(
+                                            event.damagedPlayerId)) {
+                                        candidates[idx].extraObjects.eventTargetPlayers.append(event.damagedPlayerId);
+                                    }
+                                } else {
+                                    auto *target = qobject_cast<Server_Card *>(event.damagedCard.data());
+                                    if (!candidates[idx].extraObjects.eventTargets.contains(target)) {
+                                        candidates[idx].extraObjects.eventTargets.append(target);
+                                        candidates[idx].extraObjects.eventTargetZoneChanges.append(
+                                            event.damagedZoneChanges);
+                                    }
+                                }
                             }
                             continue;
                         }
@@ -1664,11 +1824,13 @@ void offerTriggers(Server_Game *game,
                     int opponentsAttacked = -1;
                     if (event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
                         event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
-                        dealtAmount = static_cast<int>(std::count_if(context.declared.cbegin(), context.declared.cend(),
-                                                                     [&spec](const rules::CardFacts &attacker) {
-                                                                         return spec.validCard.matches(attacker) ==
-                                                                                rules::Match::Yes;
-                                                                     }));
+                        dealtAmount = 0;
+                        for (int d = 0; d < context.declared.size(); ++d) {
+                            dealtAmount += rules::declaredAttackerCounts(spec.attacks, context, d) &&
+                                                   spec.validCard.matches(context.declared[d]) == rules::Match::Yes
+                                               ? 1
+                                               : 0;
+                        }
                         // PlayerCountPropertyYou$OpponentsAttackedThisCombat: the distinct players (or planeswalker
                         // controllers) this watcher's controller attacked in this declaration.
                         QSet<int> defenders;
@@ -1679,27 +1841,78 @@ void offerTriggers(Server_Game *game,
                         }
                         opponentsAttacked = defenders.size();
                     }
-                    if (rule->once != rules::TriggerEventRule::Once::Never) {
-                        QString key = QStringLiteral("once/%1/%2/%3/%4")
-                                          .arg(int(event.kind))
-                                          .arg(w)
-                                          .arg(i)
-                                          .arg(rule->once == rules::TriggerEventRule::Once::PerSubject
-                                                   ? quintptr(event.subject.data())
-                                                   : quintptr(0));
-                        if (rule->once == rules::TriggerEventRule::Once::PerDefender) {
+                    // Once/All variants share their base mode's event but ask for one offer per command instead of one
+                    // per event (spec.batchScope). The event rule's own once (PerSubject for an attacker blocked by
+                    // several creatures) still applies to the base mode.
+                    using Once = rules::TriggerEventRule::Once;
+                    Once onceMode = rule->once;
+                    if (spec.batchScope != rules::TriggerSpec::BatchScope::None && onceMode != Once::PerTokenBatch &&
+                        onceMode != Once::PerDefender) {
+                        onceMode = Once::PerWatcher;
+                    }
+                    QString onceKey;
+                    if (onceMode != Once::Never || spec.batchScope == rules::TriggerSpec::BatchScope::Player) {
+                        onceKey = QStringLiteral("once/%1/%2/%3/%4")
+                                      .arg(int(event.kind))
+                                      .arg(w)
+                                      .arg(i)
+                                      .arg(onceMode == Once::PerSubject ? quintptr(event.subject.data()) : quintptr(0));
+                        if (onceMode == Once::PerDefender) {
                             // One offer per attacking player and attacked player or planeswalker.
-                            key.append(QStringLiteral("/%1/%2/%3")
-                                           .arg(event.controllerId)
-                                           .arg(event.defenderPlayerId)
-                                           .arg(event.defenderCardId));
-                        } else if (rule->once == rules::TriggerEventRule::Once::PerTokenBatch) {
-                            key.append(QStringLiteral("/%1/%2").arg(event.tokenBatch).arg(event.controllerId));
+                            onceKey.append(QStringLiteral("/%1/%2/%3")
+                                               .arg(event.controllerId)
+                                               .arg(event.defenderPlayerId)
+                                               .arg(event.defenderCardId));
+                        } else if (onceMode == Once::PerTokenBatch) {
+                            onceKey.append(QStringLiteral("/%1/%2").arg(event.tokenBatch).arg(event.controllerId));
                         }
-                        if (offeredOnce.contains(key)) {
+                        if (spec.batchScope == rules::TriggerSpec::BatchScope::Player) {
+                            // One offer per player the batched events happened to (the player who milled, ...): the
+                            // controller of the first card this trigger matches, else the event's own player.
+                            int scopePlayer = event.controllerId;
+                            if (rule->subjectIsBatch) {
+                                for (int b = 0; b < context.batch.size() && b < event.batch.size(); ++b) {
+                                    if (spec.validCard.matches(context.batch[b]) == rules::Match::Yes) {
+                                        scopePlayer = event.batch[b].controllerId;
+                                        break;
+                                    }
+                                }
+                                if (scopePlayer < 0 && !event.batch.isEmpty()) {
+                                    scopePlayer = event.batch.first().controllerId;
+                                }
+                            }
+                            onceKey.append(QStringLiteral("/player%1").arg(scopePlayer));
+                        }
+                        if (offeredOnce.contains(onceKey)) {
+                            // A further event of the same trigger (another creature blocking the attacker) joins the
+                            // offer's record: the plural Defined$ forms name every one.
+                            for (int idx : onceSeen.value(onceKey)) {
+                                Candidate &offer = candidates[idx];
+                                if (event.kind == rules::TriggerSpec::Event::AttackerBlocked ||
+                                    event.kind == rules::TriggerSpec::Event::AttackerBlockedByCreature) {
+                                    auto *blocker = qobject_cast<Server_Card *>(event.blockerCard.data());
+                                    offer.extraObjects.eventBlockers.append(blocker);
+                                    offer.extraObjects.eventBlockerZoneChanges.append(
+                                        blocker ? blocker->getZoneChanges() : -1);
+                                }
+                                // "that many": CounterAddedAll / LifeLostAll / MilledAll read TriggerCount$Amount,
+                                // the sum of the merged events' amounts (a batch counts its matching cards).
+                                if (event.eventAmount > 0) {
+                                    if (offer.amount < 0) {
+                                        offer.amount = qMax(0, events[offer.event].eventAmount);
+                                    }
+                                    offer.amount += event.eventAmount;
+                                } else if (rule->subjectIsBatch) {
+                                    int matched = 0;
+                                    for (const rules::CardFacts &facts : context.batch) {
+                                        matched += spec.validCard.matches(facts) == rules::Match::Yes ? 1 : 0;
+                                    }
+                                    offer.amount += matched;
+                                }
+                            }
                             continue;
                         }
-                        offeredOnce.insert(key);
+                        offeredOnce.insert(onceKey);
                     }
                     auto recordOnceIndex = [&](int idx) {
                         if (dealtKey.isEmpty()) {
@@ -1726,10 +1939,32 @@ void offerTriggers(Server_Game *game,
                     }
                     candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1, dealtAmount,
                                        matchedBatch, opponentsAttacked});
+                    const int originalCandidate = int(candidates.size()) - 1;
                     if (event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
                         event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
-                        // TriggerObjectsAttackers$Valid reads the attackers themselves, filtered at resolve.
-                        candidates.last().attackers = context.declared;
+                        // TriggerObjectsAttackers$Valid reads the attackers themselves, filtered at resolve; with
+                        // AttackedTarget$, only those attacking what it accepts (#1995).
+                        QList<rules::CardFacts> attackers;
+                        for (int d = 0; d < context.declared.size(); ++d) {
+                            if (!rules::declaredAttackerCounts(spec.attacks, context, d)) {
+                                continue;
+                            }
+                            attackers.append(context.declared[d]);
+                            // Defined$ TriggeredAttackers names each attacker this trigger matched (its
+                            // ValidAttackers$ and AttackedTarget$), as the same cards the count above counted.
+                            if (spec.validCard.matches(context.declared[d]) != rules::Match::Yes) {
+                                continue;
+                            }
+                            const TriggerEvent::DeclaredAttacker *entry = declaredEntries.value(d);
+                            auto *card = entry ? qobject_cast<Server_Card *>(entry->card.data()) : nullptr;
+                            candidates.last().extraObjects.eventAttackers.append(card);
+                            candidates.last().extraObjects.eventAttackerZoneChanges.append(card ? card->getZoneChanges()
+                                                                                                : -1);
+                        }
+                        candidates.last().attackers = attackers;
+                    }
+                    if (!onceKey.isEmpty()) {
+                        onceSeen[onceKey].append(int(candidates.size()) - 1);
                     }
                     recordOnceIndex(int(candidates.size()) - 1);
                     // Panharmonicon: each static whose ValidMode covers this trigger's mode and whose ValidCard (the
@@ -1781,26 +2016,16 @@ void offerTriggers(Server_Game *game,
                                     case Cause::Attacker:
                                         if (isDeclared && !event.declared.isEmpty()) {
                                             causeOk = st.validCause.source.isEmpty();
-                                            for (const auto &other : event.declared) {
-                                                if (other.controllerId != event.controllerId ||
-                                                    (event.kind ==
-                                                         rules::TriggerSpec::Event::AttackersDeclaredOneTarget &&
-                                                     (other.defenderPlayerId != event.defenderPlayerId ||
-                                                      other.defenderCardId != event.defenderCardId))) {
+                                            // The attackers this trigger saw (its AttackedTarget$ included, #1995).
+                                            for (int d = 0; d < context.declared.size() && !causeOk; ++d) {
+                                                const TriggerEvent::DeclaredAttacker *other = declaredEntries.value(d);
+                                                if (!other ||
+                                                    !rules::declaredAttackerCounts(spec.attacks, context, d) ||
+                                                    spec.validCard.matches(context.declared[d]) != rules::Match::Yes) {
                                                     continue;
                                                 }
-                                                rules::CardFacts seen = other.facts;
-                                                seen.youControl =
-                                                    other.controllerId == watcher.controller->getPlayerId();
-                                                seen.isSource =
-                                                    watcher.card && watcher.card.data() == other.card.data();
-                                                seen.attacking = true;
-                                                if (spec.validCard.matches(seen) == rules::Match::Yes &&
-                                                    causeMatchesStatic(doubler, other.facts, other.controllerId,
-                                                                       other.card.data(), true)) {
-                                                    causeOk = true;
-                                                    break;
-                                                }
+                                                causeOk = causeMatchesStatic(doubler, other->facts, other->controllerId,
+                                                                             other->card.data(), true);
                                             }
                                         } else {
                                             causeOk = causeMatchesStatic(doubler, subjectFacts, subjectController,
@@ -1827,6 +2052,12 @@ void offerTriggers(Server_Game *game,
                                     } else {
                                         candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1,
                                                            dealtAmount, matchedBatch, opponentsAttacked});
+                                        // The copy names the same objects (TriggeredAttackers, the attackers list).
+                                        candidates.last().attackers = candidates[originalCandidate].attackers;
+                                        candidates.last().extraObjects = candidates[originalCandidate].extraObjects;
+                                        if (!onceKey.isEmpty()) {
+                                            onceSeen[onceKey].append(int(candidates.size()) - 1);
+                                        }
                                         recordOnceIndex(int(candidates.size()) - 1);
                                     }
                                 }
@@ -2080,8 +2311,7 @@ void offerTriggers(Server_Game *game,
                 firstCapped = firstCapped ? firstCapped : controller;
                 continue;
             }
-            OfferedMember member{eventRecordFor(event, c.matchedBatch, c.opponentsAttacked, c.attackers),
-                                 watcher.card.data(), -1};
+            OfferedMember member{recordFor(c, event), watcher.card.data(), -1};
             if ((event.kind == rules::TriggerSpec::Event::Entered ||
                  event.kind == rules::TriggerSpec::Event::SpellCast) &&
                 watcher.card && watcher.card.data() == event.subject.data() && watcher.card->getXPaid() >= 0) {
@@ -2197,7 +2427,7 @@ void offerTriggers(Server_Game *game,
             watcher.card->getXPaid() >= 0) {
             offer->setXPaid(watcher.card->getXPaid());
         }
-        offer->setOfferedEvent(eventRecordFor(event, c.matchedBatch, c.opponentsAttacked, c.attackers));
+        offer->setOfferedEvent(recordFor(c, event));
         if (limit > 0) {
             if (watcher.card) {
                 watcher.card->addActivation(limitKey, turnEpoch);
@@ -2344,6 +2574,12 @@ bool offeredByAutomation(const TriggerEvent &event)
         // dilemma), an enter made it day or night, and an effect shuffled a library (`DB$ Shuffle`, a search, a
         // fetchland), which cmdShuffle notes like a hand-made SHUFFLE.
         Event::ChangesController, Event::FacesDilemma, Event::DayTimeChanges, Event::Shuffled,
+        // T5b handler events: phasing, a detach, a fight, an investigate, a connive and a discover are all
+        // performed by their handler during a resolve.
+        Event::PhaseIn, Event::PhaseOut, Event::PhaseOutAll, Event::Unattached, Event::Fight, Event::FightOnce,
+        Event::Investigated, Event::Connives, Event::Discover,
+        // A counterspell resolved by an effect (Step::Counter in the resolver).
+        Event::Countered,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
         Event::Entered};
     // CS3: the cost-paid event of a free cast an effect made (`Spell.ManaSpent EQ0`). The cast event itself stays

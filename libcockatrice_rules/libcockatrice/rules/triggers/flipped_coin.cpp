@@ -70,6 +70,15 @@ void registerFlippedCoinTrigger(TriggerModeRegistry &registry)
     rule.defaultText = QStringLiteral("When a player flips a coin.");
     mode.events.append(rule);
     registry.add(mode);
+
+    // FlippedCoinOnce: one or more coins flipped together are one event to the trigger ("whenever you flip one or
+    // more coins"). The server notes each flip of a command separately, so the offers are grouped once per watcher
+    // within that command, exactly like the other batch modes (AttackerBlockedOnce, RolledDieOnce).
+    TriggerMode once = mode;
+    once.name = QStringLiteral("FlippedCoinOnce");
+    once.apis = {QStringLiteral("FlippedCoinOnce")};
+    once.events.first().once = TriggerEventRule::Once::PerWatcher;
+    registry.add(once);
 }
 
 } // namespace rules

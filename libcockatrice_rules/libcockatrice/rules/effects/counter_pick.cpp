@@ -97,8 +97,8 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     if (ability.api == QLatin1String("AddOrRemoveCounter")) {
         // The player chooses to put counters on or take them off one permanent: a fixed kind, or (no CounterType$ /
         // Any) one of the kinds already there. One targeted permanent (ValidTgts$).
-        static const QSet<QString> addOrRemoveAllowed = {"CounterType", "CounterNum", "ValidTgts",
-                                                         "TargetMin",   "TargetMax",  "Defined"};
+        static const QSet<QString> addOrRemoveAllowed = {
+            "CounterType", "CounterNum", "ValidTgts", "TargetMin", "TargetMax", "Defined", "RememberRemovedCards"};
         QStringList out = checkLinkParams(ability, addOrRemoveAllowed, playerChosen, svars);
         const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
         if (type == QLatin1String("All") || type == QLatin1String("EachNotOn") ||
@@ -110,6 +110,11 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         if (ability.has(QStringLiteral("TargetMax")) &&
             ability.param(QStringLiteral("TargetMax")).trimmed() != QLatin1String("1")) {
             out.append(QStringLiteral("param:AddOrRemoveCounter.TargetMax"));
+        }
+        if (ability.has(QStringLiteral("RememberRemovedCards")) &&
+            ability.param(QStringLiteral("RememberRemovedCards")).trimmed() != QLatin1String("True") &&
+            ability.param(QStringLiteral("RememberRemovedCards")).trimmed() != QLatin1String("False")) {
+            out.append(QStringLiteral("param:AddOrRemoveCounter.RememberRemovedCards"));
         }
         const bool targeted = ability.has(QStringLiteral("ValidTgts"));
         if (targeted) {

@@ -520,6 +520,9 @@ void PlayerEventHandler::eventDrawCards(const Event_DrawCards &event)
         for (int i = 0; i < listSize; ++i) {
             const ServerInfo_Card &cardInfo = event.cards(i);
             CardState *card = _deck->takeCard(0, cardInfo.id());
+            if (card == nullptr) {
+                continue; // the deck ran out: a desynced event must not crash the client
+            }
             QString cardName = QString::fromStdString(cardInfo.name());
             QString providerId = QString::fromStdString(cardInfo.provider_id());
             card->setCardRef({cardName, providerId});
@@ -528,7 +531,11 @@ void PlayerEventHandler::eventDrawCards(const Event_DrawCards &event)
     } else {
         const int number = event.number();
         for (int i = 0; i < number; ++i) {
-            _hand->addCard(_deck->takeCard(0, -1), false, -1);
+            CardState *card = _deck->takeCard(0, -1);
+            if (card == nullptr) {
+                break;
+            }
+            _hand->addCard(card, false, -1);
         }
     }
 
