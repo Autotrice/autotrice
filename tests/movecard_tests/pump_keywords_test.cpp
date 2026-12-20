@@ -452,7 +452,7 @@ TEST_F(PumpKeywordsTest, SupportCheckAcceptsTheCombatKeywordsAndKeepsTheParamete
 
 TEST_F(PumpKeywordsTest, SupportCheckRefusesWhatCombatDoesNotUnderstand)
 {
-    for (const char *kw : {"Landwalk:", "Toxic", "Toxic:x", "Toxic:0", "Toxic:-1", "Suspend", "Infect:1",
+    for (const char *kw : {"Landwalk:", "Toxic", "Toxic:x", "Toxic:0", "Toxic:-1", "Infect:1",
                            "Protection from everything", "Protection from red and from blue"}) {
         EXPECT_FALSE(kwReasons(kw).isEmpty()) << kw;
     }

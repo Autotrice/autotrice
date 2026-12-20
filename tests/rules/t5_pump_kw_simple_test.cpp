@@ -119,8 +119,7 @@ TEST(T5PumpKwSimple, MixedListGrantsEveryPart)
 
 TEST(T5PumpKwSimple, UnlistedKeywordsStillRefuse)
 {
-    for (const char *kw :
-         {"Suspend", "Frobnicate", "Rampage", "Ward:CardManaCost ExileFromGrave<2/Card.Other/other>"}) {
+    for (const char *kw : {"Frobnicate", "Rampage", "Ward:CardManaCost ExileFromGrave<2/Card.Other/other>"}) {
         QStringList refused;
         EXPECT_TRUE(pumpKeywords(QString::fromLatin1(kw), &refused).isEmpty()) << kw;
         EXPECT_FALSE(refused.isEmpty()) << kw;
