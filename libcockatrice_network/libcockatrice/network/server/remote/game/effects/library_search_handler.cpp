@@ -684,7 +684,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
         // library for a card", `ChangeType$ Card`) can't fail to find either (701.19b allows that only for a search
         // naming a quality), and Forge marks exactly those Mandatory.
         const bool mandatory = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
-        const bool mustTake = mandatory && (fromRemembered || (each.isEmpty() && valid == QLatin1String("Card")));
+        // Not with DifferentNames (fewer names than wanted would leave no legal answer) or ChooseFromDefined (a
+        // narrower pool this search doesn't read).
+        const bool mustTake =
+            mandatory && (fromRemembered || (each.isEmpty() && valid == QLatin1String("Card") && !spec.differentNames &&
+                                             spec.chooseFromDefined.isEmpty()));
         const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
         if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
             chosenCards = candidates; // nothing to choose: they all go
