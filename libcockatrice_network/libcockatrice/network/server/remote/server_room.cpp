@@ -93,12 +93,14 @@ bool Server_Room::userMayJoin(const ServerInfo_User &userInfo)
     }
 
     if (privilegeLevel.toLower() != "none") {
+        const QString userPrivLevel = QString::fromStdString(userInfo.privlevel()).toLower();
         if (privilegeLevel.toLower() == "privileged") {
-            if (privilegeLevel.toLower() == "none") {
+            // Any privilege level counts as privileged; a user without one does not.
+            if (userPrivLevel.isEmpty() || userPrivLevel == "none") {
                 return false;
             }
         } else {
-            if (privilegeLevel.toLower() != QString::fromStdString(userInfo.privlevel()).toLower()) {
+            if (privilegeLevel.toLower() != userPrivLevel) {
                 return false;
             }
         }
@@ -274,16 +276,27 @@ void Server_Room::addClient(Server_ProtocolHandler *client)
 
 void Server_Room::removeClient(Server_ProtocolHandler *client)
 {
+    const QString userName = QString::fromStdString(client->getUserInfo()->name());
+
     usersLock.lockForWrite();
-    users.remove(QString::fromStdString(client->getUserInfo()->name()));
+    // A newer session may already have taken this name (login elsewhere): only drop the
+    // mapping if it still belongs to this client.
+    const bool removed = users.value(userName) == client;
+    if (removed) {
+        users.remove(userName);
+    }
 
     ServerInfo_Room roomInfo;
     roomInfo.set_room_id(id);
     roomInfo.set_player_count(users.size() + externalUsers.size());
     usersLock.unlock();
 
+    if (!removed) {
+        return;
+    }
+
     Event_LeaveRoom event;
-    event.set_name(client->getUserInfo()->name());
+    event.set_name(userName.toStdString());
     sendRoomEvent(prepareRoomEvent(event));
 
     // XXX This can be removed during the next client update.

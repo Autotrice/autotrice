@@ -115,6 +115,17 @@ bool parseEntryCounters(const CardFace &face, const QString &svar, ReplacementSp
     return true;
 }
 
+/// Whether the entry board can evaluate @p expr: no library cards, target or trigger objects, individual hand cards or
+/// chosen numbers (the same filter the enters-tapped SVar condition uses).
+bool readableAtEntryExpr(const CountExpr &expr, const QString &svarExpr)
+{
+    return expr.isSupported() && !expr.usesLibraryCards() && !expr.usesTarget() && !expr.usesTriggeredCard() &&
+           !expr.usesTriggeredAttacker() && !expr.usesTriggeredSpell() && !expr.usesTriggeredPlayer() &&
+           !expr.usesTriggeredTargetPlayer() && expr.usesTriggeredPlayerCounts().isEmpty() &&
+           expr.usesTriggeredObjects().isEmpty() && !expr.usesChosenColor() && !expr.usesParentTarget() &&
+           !svarExpr.contains(QLatin1String("ValidHand")) && !svarExpr.contains(QLatin1String("ChosenNumber"));
+}
+
 /// Reads the follow-up links an entering body's `SubAbility$` names, the ones the enter batch can apply itself: a
 /// `DB$ Tap | ETB$ True` (optionally gated by `ConditionCheckSVar$`/`ConditionSVarCompare$`), a `DB$ Animate |
 /// Defined$ Self | Duration$ Permanent` that only grants keywords or `staticAbilities$`, and the self-exile tail of a
@@ -123,6 +134,7 @@ bool parseEntryCounters(const CardFace &face, const QString &svar, ReplacementSp
 bool parseEnterFollowUp(const CardFace &face,
                         const QString &svar,
                         ReplacementSpec::RememberedCounters &out,
+                        bool selfIsCard,
                         int depth = 0)
 {
     if (svar.trimmed().isEmpty()) {
@@ -142,15 +154,18 @@ bool parseEnterFollowUp(const CardFace &face,
             return false;
         }
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed();
-        if (defined != QLatin1String("Self") && defined != QLatin1String("ReplacedCard")) {
+        // In an Effect's body `Self` is the Effect, not the entering card.
+        if ((defined != QLatin1String("Self") || !selfIsCard) && defined != QLatin1String("ReplacedCard")) {
             return false;
         }
         out.tapAfter = true;
         if (link.has(QStringLiteral("ConditionCheckSVar"))) {
             const QString check = link.param(QStringLiteral("ConditionCheckSVar")).trimmed();
             ConditionCompare compare;
+            const QString checkExpr = face.svars.value(check).trimmed();
             if (!parseLiteralCompare(link.param(QStringLiteral("ConditionSVarCompare")), compare) ||
-                !CountExpr::parseAmount(face.svars.value(check).trimmed(), face.svars).isSupported()) {
+                !CountExpr::parseAmount(checkExpr, face.svars).isSupported() ||
+                (selfIsCard && !readableAtEntryExpr(CountExpr::parseAmount(checkExpr, face.svars), checkExpr))) {
                 return false;
             }
             out.tapCheckSvar = check;
@@ -158,9 +173,12 @@ bool parseEnterFollowUp(const CardFace &face,
         } else if (link.has(QStringLiteral("ConditionSVarCompare"))) {
             return false;
         }
-        return parseEnterFollowUp(face, link.param(QStringLiteral("SubAbility")), out, depth + 1);
+        return parseEnterFollowUp(face, link.param(QStringLiteral("SubAbility")), out, selfIsCard, depth + 1);
     }
     if (link.api == QLatin1String("Animate")) {
+        if (!selfIsCard) {
+            return false; // the Animate's SVars would be looked up on the Effect's face, not the card's
+        }
         const AnimateSpec spec = AnimateSpec::parse(link, face.svars);
         const bool onlyGrants =
             spec.isSupported() && spec.defineSelf && spec.duration == AnimateSpec::Permanent &&
@@ -177,7 +195,7 @@ bool parseEnterFollowUp(const CardFace &face,
         }
         out.animateKeywords.append(spec.keywords);
         out.animateStatics.append(spec.statics);
-        return parseEnterFollowUp(face, link.param(QStringLiteral("SubAbility")), out, depth + 1);
+        return parseEnterFollowUp(face, link.param(QStringLiteral("SubAbility")), out, selfIsCard, depth + 1);
     }
     if (link.api == QLatin1String("ChangeZone")) {
         static const QSet<QString> keys = {"Defined", "Origin", "Destination"};
@@ -243,7 +261,7 @@ bool parseEnterCounterBody(const CardFace &face,
         }
         out.counterExpr = amount;
     }
-    return parseEnterFollowUp(face, put.param(QStringLiteral("SubAbility")), out);
+    return parseEnterFollowUp(face, put.param(QStringLiteral("SubAbility")), out, definedSelf);
 }
 
 /// C1-2: the body of a `ReplaceWith$ <DB$>` draw line, when every parameter on the line is one the draw gate reads.
@@ -658,8 +676,11 @@ bool parseEntersTappedLine(const CardFace &face,
     if (!selector.isSupported()) {
         return false;
     }
-    out = selector;
     untaps = tap.api == QLatin1String("Untap");
+    if (untaps && r.has(QStringLiteral("Origin"))) {
+        return false; // the untap path never checks where the card came from
+    }
+    out = selector;
     return true;
 }
 
@@ -1312,11 +1333,24 @@ bool parseSelfEnterCounters(const CardFace &face, const ScriptAbility &r, Replac
         return false;
     }
     const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
-    if (!subject.startsWith(QLatin1String("Card.Self"))) {
+    if (subject != QLatin1String("Card.Self") && !subject.startsWith(QLatin1String("Card.Self+"))) {
         return false;
     }
+    // `Card.Self+kicked` and the like: the props are judged against the entering card when the line is applied.
+    const bool hasProps = subject != QLatin1String("Card.Self");
+    if (hasProps) {
+        out.validCard = ValidSelector::parse(subject);
+        if (!out.validCard.isSupported()) {
+            return false;
+        }
+        out.selfProps = true;
+    }
     const ScriptAbility put = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
-    return parseEnterCounterBody(face, put, true, out);
+    if (!parseEnterCounterBody(face, put, true, out)) {
+        return false;
+    }
+    // The conditional tap is decided with the other tap lines, which do not read these props.
+    return !(hasProps && out.tapAfter);
 }
 } // namespace
 
@@ -1821,6 +1855,36 @@ static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, Replac
     return true;
 }
 
+/// t5b: a permanent's `Event$ Draw | ... | Prevent$ True` line: that draw is skipped. Only the keys the draw gate
+/// reads; an optional skip (asked of the controller) and a condition it can't measure stay manual.
+static bool parseDrawPrevent(const ScriptAbility &r, ReplacementSpec::DrawAmount &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Draw") ||
+        r.param(QStringLiteral("Prevent")).trimmed() != QLatin1String("True") || r.has(QStringLiteral("ReplaceWith"))) {
+        return false;
+    }
+    static const QSet<QString> keys = {"Event",       "Prevent",        "ActiveZones", "ValidPlayer", "IsPresent",
+                                       "PresentZone", "PresentCompare", "Description", "Secondary"};
+    if (!onlyKeys(r, keys) || r.has(QStringLiteral("Optional"))) {
+        return false;
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Battlefield") && zones != QLatin1String("Command")) {
+        return false;
+    }
+    if (r.has(QStringLiteral("IsPresent")) || r.has(QStringLiteral("PresentZone")) ||
+        r.has(QStringLiteral("PresentCompare"))) {
+        if (r.param(QStringLiteral("IsPresent")).trimmed() != QLatin1String("Card.YouOwn") ||
+            r.param(QStringLiteral("PresentZone")).trimmed() != QLatin1String("Library") ||
+            r.param(QStringLiteral("PresentCompare")).trimmed() != QLatin1String("EQ0")) {
+            return false;
+        }
+    }
+    out.prevent = true;
+    out.numCards = 0;
+    return true;
+}
+
 /// C3a: a permanent's `Event$ DamageDone | ValidTarget$ <selector> | DamageTarget$ Self | ReplaceWith$ <SVar>` line
 /// whose body is `DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card`: the damage goes to the
 /// holder instead. A sub-ability, another `VarValue$` (an Effect's `Remembered` / `EffectSource` / `You`) or a
@@ -2315,6 +2379,68 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
     return false;
 }
 
+/// t5b: APIs whose `Defined$` names a player (the rest name cards or objects).
+static bool isPlayerDefinedApi(const QString &api)
+{
+    static const QSet<QString> apis = {"Draw", "Mill", "GainLife", "Discard"};
+    return apis.contains(api);
+}
+
+/// t5b: the player words a Draw run-chain link can name. `Replaced*` are the draw's own players; the rest are the
+/// ones the replacement planner resolves from its context.
+static bool drawChainPlayerOk(const QString &who)
+{
+    if (who.isEmpty()) {
+        return true;
+    }
+    static const QSet<QString> forms = {"You",      "ReplacedPlayer",  "ReplacedTarget", "ReplacedSourceController",
+                                        "Opponent", "Player.Opponent", "Player"};
+    return forms.contains(who);
+}
+
+/// t5b: one link of a Draw run chain: an API the draw gate's body planner can run, with no target of its own, no
+/// unless-cost, no optional prompt, no condition the planner can't measure and a player word drawChainPlayerOk names.
+static bool drawChainLinkOk(const CardFace &face, const ScriptAbility &link, const TriggerScope &scope)
+{
+    if (!link.isValid() || link.kind != QLatin1String("DB") || link.has(QStringLiteral("ValidTgts")) ||
+        link.has(QStringLiteral("UnlessCost")) || link.has(QStringLiteral("Optional")) ||
+        link.has(QStringLiteral("ConditionDefined")) || link.has(QStringLiteral("RememberDrawn")) ||
+        !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {
+        return false;
+    }
+    static const QSet<QString> apis = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
+                                       "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
+    if (!apis.contains(link.api)) {
+        return false;
+    }
+    static const QSet<QString> playerApis = {"Draw", "Mill", "GainLife"};
+    return !playerApis.contains(link.api) || drawChainPlayerOk(link.param(QStringLiteral("Defined")).trimmed());
+}
+
+/// t5b: every link of @p first (followed through `SubAbility$`) is one a Draw run chain can plan.
+static bool drawChainOk(const CardFace &face, const ScriptAbility &first)
+{
+    TriggerScope scope;
+    scope.replacementBody = true;
+    QSet<QString> seen;
+    ScriptAbility link = first;
+    for (int count = 0; link.isValid(); ++count) {
+        if (count >= 8 || !drawChainLinkOk(face, link, scope)) {
+            return false;
+        }
+        const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty()) {
+            return true;
+        }
+        if (seen.contains(next)) {
+            return false;
+        }
+        seen.insert(next);
+        link = ScriptAbility::parse(face.svars.value(next));
+    }
+    return false;
+}
+
 /// t5b: a permanent's `Event$ DamageDone | ValidTarget$ <player selector> | ReplaceWith$ <SVar>` line whose body is
 /// a chain of PutCounter/GainLife/Draw/Token/Dig/Mill links the planner can run. The damage amount is bound to the
 /// body's `ReplaceCount$DamageAmount` amounts when it is planned.
@@ -2445,13 +2571,93 @@ bool ReplacementSpec::parseEffectUntapBlock(const ScriptAbility &line, UntapBloc
 
 namespace
 {
-/// MANA-PRODUCE-GATE: reads the filters of a `ProduceMana` line (see ReplacementSpec::ManaProduce).
-ReplacementSpec::ManaProduce parseManaProduce(const ScriptAbility &line)
+/// The ManaPool index (0..5 = WUBRGC) of a `ReplaceType$`/`ReplaceColor$`/`ReplaceOnly$` value: a colour letter or a
+/// colour name, -1 otherwise.
+int manaTypeIndex(const QString &text)
+{
+    const QString value = text.trimmed().toLower();
+    static const QHash<QString, int> indices = {
+        {QStringLiteral("w"), 0},     {QStringLiteral("white"), 0}, {QStringLiteral("u"), 1},
+        {QStringLiteral("blue"), 1},  {QStringLiteral("b"), 2},     {QStringLiteral("black"), 2},
+        {QStringLiteral("r"), 3},     {QStringLiteral("red"), 3},   {QStringLiteral("g"), 4},
+        {QStringLiteral("green"), 4}, {QStringLiteral("c"), 5},     {QStringLiteral("colorless"), 5},
+    };
+    return indices.value(value, -1);
+}
+
+/// MANA-PRODUCE-REPLACE: reads the `ReplaceWith$` body of a `ProduceMana` line (`DB$ ReplaceMana | ReplaceType$ W |
+/// ReplaceColor$ Chosen | ReplaceAmount$ 2 | ReplaceOnly$ W`). A body that is not a ReplaceMana, or a value the
+/// server does not read, leaves @c unreadable (the tap is then refused).
+void parseManaProduceBody(const CardFace &face, const ScriptAbility &line, ReplacementSpec::ManaProduce &out)
+{
+    const QString svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
+    if (svar.isEmpty()) {
+        out.unreadable = true;
+        return;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
+    static const QSet<QString> bodyKeys = {"ReplaceType", "ReplaceMana", "ReplaceColor", "ReplaceAmount",
+                                          "ReplaceOnly"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceMana") ||
+        !onlyKeys(body, bodyKeys)) {
+        out.unreadable = true;
+        return;
+    }
+    out.bodyRead = true;
+    QString typeText = body.param(QStringLiteral("ReplaceType")).trimmed();
+    if (typeText.isEmpty()) {
+        typeText = body.param(QStringLiteral("ReplaceMana")).trimmed();
+    }
+    if (!typeText.isEmpty()) {
+        if (typeText.compare(QLatin1String("Any"), Qt::CaseInsensitive) == 0) {
+            out.needsChoice = true;
+        } else {
+            out.type = manaTypeIndex(typeText);
+            if (out.type < 0) {
+                out.unreadable = true;
+            }
+        }
+    }
+    if (body.has(QStringLiteral("ReplaceColor"))) {
+        const QString text = body.param(QStringLiteral("ReplaceColor")).trimmed();
+        if (text.compare(QLatin1String("Chosen"), Qt::CaseInsensitive) == 0) {
+            out.needsChoice = true;
+        } else {
+            out.color = manaTypeIndex(text);
+            if (out.color < 0) {
+                out.unreadable = true;
+            }
+        }
+    }
+    if (body.has(QStringLiteral("ReplaceAmount"))) {
+        bool ok = false;
+        const int amount = body.param(QStringLiteral("ReplaceAmount")).trimmed().toInt(&ok);
+        if (!ok || amount < 1) {
+            out.unreadable = true;
+        } else {
+            out.amountMultiplier = amount;
+        }
+    }
+    if (body.has(QStringLiteral("ReplaceOnly"))) {
+        out.only = manaTypeIndex(body.param(QStringLiteral("ReplaceOnly")));
+        if (out.only < 0) {
+            out.unreadable = true;
+        }
+    }
+    if (!out.replacesMana()) {
+        out.unreadable = true; // a body that changes nothing, or a colour the server would have to pick
+    }
+}
+
+/// MANA-PRODUCE-GATE: reads the filters (and ReplaceMana body) of a `ProduceMana` line (see
+/// ReplacementSpec::ManaProduce).
+ReplacementSpec::ManaProduce parseManaProduce(const CardFace &face, const ScriptAbility &line)
 {
     ReplacementSpec::ManaProduce out;
     out.present = true;
     static const QSet<QString> known = {"ActiveZones", "ValidCard", "ValidActivator",
-                                        "ManaAmount",  "ValidSA",   "ReplaceWith"};
+                                        "ManaAmount",  "ValidSA",   "ReplaceWith",
+                                        "Secondary"};
     for (const auto &[key, value] : line.params) {
         if (!known.contains(key) && !isIgnoredParam(key)) {
             out.unreadable = true;
@@ -2486,32 +2692,25 @@ ReplacementSpec::ManaProduce parseManaProduce(const ScriptAbility &line)
         out.spellOnly = !alternatives.isEmpty();
         for (const QString &alternative : alternatives) {
             const QString text = alternative.trimmed();
-            if (text != QLatin1String("Spell") && !text.startsWith(QLatin1String("Spell."))) {
+            if (text == QLatin1String("SpellAbility.YouCtrl")) {
+                out.controllerOnly = true;
+                out.spellOnly = false; // an ability is not a spell
+            } else if (text != QLatin1String("Spell") && !text.startsWith(QLatin1String("Spell."))) {
                 out.spellOnly = false;
+                out.saUnreadable = true;
             }
         }
     }
+    parseManaProduceBody(face, line, out);
     return out;
-}
-
-/// The ManaPool index (0..5 = WUBRGC) of a `ReplaceType$` value: a colour letter or a colour name, -1 otherwise.
-int manaTypeIndex(const QString &text)
-{
-    const QString value = text.trimmed().toLower();
-    static const QHash<QString, int> indices = {
-        {QStringLiteral("w"), 0},     {QStringLiteral("white"), 0}, {QStringLiteral("u"), 1},
-        {QStringLiteral("blue"), 1},  {QStringLiteral("b"), 2},     {QStringLiteral("black"), 2},
-        {QStringLiteral("r"), 3},     {QStringLiteral("red"), 3},   {QStringLiteral("g"), 4},
-        {QStringLiteral("green"), 4}, {QStringLiteral("c"), 5},     {QStringLiteral("colorless"), 5},
-    };
-    return indices.value(value, -1);
 }
 
 /// LOSEMANA-CONVERT: a `LoseMana` line whose body is `DB$ ReplaceMana | ReplaceType$ <colour>` (see
 /// ReplacementSpec::LoseManaConvert). `ValidPlayer$` must be absent, `Player` or `You`.
 bool parseLoseManaConvert(const CardFace &face, const ScriptAbility &r, ReplacementSpec::LoseManaConvert &out)
 {
-    static const QSet<QString> lineKeys = {"Event", "ActiveZones", "ValidPlayer", "ReplaceWith", "Secondary"};
+    static const QSet<QString> lineKeys = {"Event",      "ActiveZones",       "ValidPlayer",
+                                          "ReplaceWith", "Secondary",        "ReplacementResult"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("LoseMana") || !onlyKeys(r, lineKeys)) {
         return false;
     }
@@ -2831,7 +3030,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
 
     if (line.api == QLatin1String("ProduceMana")) {
-        spec.manaProduce = parseManaProduce(line);
+        spec.manaProduce = parseManaProduce(face, line);
+        if (spec.manaProduce.replacesMana()) {
+            spec.kind = ManaProduceLine;
+            return spec;
+        }
     }
 
     if (parseCounterGrant(line, spec.counterGrant)) {
@@ -2936,6 +3139,12 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
 
     if (parseDrawAmount(face, line, spec.drawAmount)) {
+        spec.kind = DrawAmountLine;
+        return spec;
+    }
+
+    // t5b: a bare `Prevent$ True` draw line skips that draw.
+    if (parseDrawPrevent(line, spec.drawAmount)) {
         spec.kind = DrawAmountLine;
         return spec;
     }
@@ -3104,22 +3313,30 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     // C1-9: a body that draws is turned into draws by other players (no handler, no prompt, no second link). It reads
     // `Number$` only as the whole-instruction minimum and is never asked as a "may".
     if (runChain->body.api == QLatin1String("Draw")) {
-        return !runChain->optional && runChain->optionalDecider.isEmpty() && parseDrawBody(face, runChain->body) &&
-               (runChain->number.isEmpty() || runChain->number == QLatin1String("GE2"));
+        if (!runChain->optional && runChain->optionalDecider.isEmpty() && parseDrawBody(face, runChain->body) &&
+            (runChain->number.isEmpty() || runChain->number == QLatin1String("GE2"))) {
+            return true;
+        }
+        // t5b: a Draw link with more to it (a SubAbility, another Defined) runs link by link instead.
+        if (!(events & DrawEvent)) {
+            return false;
+        }
+        return drawChainOk(face, runChain->body);
     }
     // C1-5: WinsGame. The handler never ends the game: it offers each other player a concede.
     // C1-6: Dig, in the forms below (the library top is read at plan time, so the planner guards the order).
     // C1-8: DigUntil in the forms below, and a GenericChoice between supported branches (Abundance).
     static const QSet<QString> allowed = {"WinsGame", "Dig", "DigUntil", "GenericChoice"};
-    static const QSet<QString> digKeys = {"DigNum",           "ChangeNum",       "ChangeValid",      "Reveal",
-                                          "NoReveal",         "Defined",         "DestinationZone2", "LibraryPosition2",
-                                          "SpellDescription", "StackDescription"};
+    static const QSet<QString> digKeys = {"DigNum",           "ChangeNum",        "ChangeValid",     "Reveal",
+                                          "NoReveal",         "Defined",          "DestinationZone", "DestinationZone2",
+                                          "LibraryPosition2", "SpellDescription", "StackDescription"};
     static const QSet<QString> digUntilKeys = {"Valid",
                                                "ValidDescription",
                                                "FoundDestination",
                                                "Defined",
                                                "RevealedDestination",
                                                "RevealedLibraryPosition",
+                                               "RevealRandomOrder",
                                                "SpellDescription",
                                                "StackDescription"};
     static const QSet<QString> choiceKeys = {"Choices", "Defined", "ChoicePrompt", "SpellDescription",
@@ -3131,13 +3348,25 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     }
     TriggerScope scope;
     scope.replacementBody = true;
+    // t5b: a Draw run chain may also run the links a draw body names (a draw, a zone move, counters, a mill, a
+    // token, life), each still judged by the shared link checks below.
+    static const QSet<QString> drawAllowed = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
+                                              "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
+    const QSet<QString> &linkAllowed = (events & DrawEvent) ? drawAllowed : allowed;
     QSet<QString> seen;
     std::function<bool(const ScriptAbility &, bool)> linkOk = [&](const ScriptAbility &link, bool inChoice) {
         const QString who = link.param(QStringLiteral("Defined")).trimmed();
-        if (link.kind != QLatin1String("DB") || !allowed.contains(link.api) ||
+        bool whoOk = false;
+        if (!(events & DrawEvent)) {
+            whoOk = who.isEmpty() || who == QLatin1String("You") || who == QLatin1String("ReplacedPlayer");
+        } else if (isPlayerDefinedApi(link.api)) {
+            whoOk = drawChainPlayerOk(who);
+        } else {
+            whoOk = true; // a card word: checkAbilityLink judges it
+        }
+        if (link.kind != QLatin1String("DB") || !linkAllowed.contains(link.api) ||
             (inChoice && link.api == QLatin1String("GenericChoice")) || link.has(QStringLiteral("ValidTgts")) ||
-            (!who.isEmpty() && who != QLatin1String("You") && who != QLatin1String("ReplacedPlayer")) ||
-            !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {
+            !whoOk || !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {
             return false;
         }
         if (link.api == QLatin1String("Dig")) {

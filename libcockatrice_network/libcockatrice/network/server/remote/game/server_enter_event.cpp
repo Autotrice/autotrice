@@ -639,17 +639,23 @@ bool holderZoneActive(const rules::ReplacementSpec &spec, const Server_Card *hol
     return false;
 }
 
-/// `Origin$`: the zone the entering card came from, as Forge names it. Unknown (no turn history) does not match, so a
-/// line that restricts its origin stays manual rather than applying to every entry.
-bool originMatches(const rules::ReplacementSpec &spec, const rules::CardFacts &facts)
+/// `Origin$`: the zone the entering card is coming from (its zone before the move), as Forge names it. Unknown (a
+/// token, or a card already on the battlefield) is Match::Unknown: the caller reports tapped-unknown so the line stays
+/// manual rather than being skipped.
+rules::Match originMatches(const rules::ReplacementSpec &spec, const Server_Card *card, const rules::CardFacts &facts)
 {
     if (spec.origins.isEmpty() || spec.origins.contains(QStringLiteral("Any"))) {
-        return true;
+        return rules::Match::Yes;
     }
-    if (facts.enteredFromZone.isEmpty()) {
-        return false;
+    const Server_CardZone *from = card ? card->getZone() : nullptr;
+    // Before the move the card is still in its origin zone; once placed, only the turn history can say where from.
+    QString zone = from ? from->getName() : QString();
+    if (zone.isEmpty() || zone == QLatin1String(ZoneNames::TABLE)) {
+        zone = facts.enteredFromZone;
     }
-    const QString &zone = facts.enteredFromZone;
+    if (zone.isEmpty()) {
+        return rules::Match::Unknown;
+    }
     QString forge;
     if (zone == QLatin1String(ZoneNames::STACK)) {
         forge = QStringLiteral("Stack");
@@ -661,12 +667,10 @@ bool originMatches(const rules::ReplacementSpec &spec, const rules::CardFacts &f
         forge = QStringLiteral("Exile");
     } else if (zone == QLatin1String(ZoneNames::DECK)) {
         forge = QStringLiteral("Library");
-    } else if (zone == QLatin1String(ZoneNames::TABLE)) {
-        forge = QStringLiteral("Battlefield");
     } else if (zone == QLatin1String(ZoneNames::COMMAND)) {
         forge = QStringLiteral("Command");
     }
-    return !forge.isEmpty() && spec.origins.contains(forge);
+    return !forge.isEmpty() && spec.origins.contains(forge) ? rules::Match::Yes : rules::Match::No;
 }
 
 bool entersTappedByLine(Server_Game *game,
@@ -723,10 +727,14 @@ bool entersTappedByLine(Server_Game *game,
                 const rules::CardFacts facts =
                     factsFn ? factsFn(holderPlayer, holder)
                             : serverrules::factsOf(library, card, controller == holderPlayer, card == holder);
-                if (!originMatches(spec, facts)) {
+                const rules::Match origin = originMatches(spec, card, facts);
+                if (origin == rules::Match::No) {
                     continue;
                 }
-                const rules::Match m = spec.entersTappedValid.matches(facts);
+                rules::Match m = spec.entersTappedValid.matches(facts);
+                if (origin == rules::Match::Unknown && m != rules::Match::No) {
+                    m = rules::Match::Unknown;
+                }
                 if (holderLoss.kind == AbilityLossKind::Unknown || holderLoss.intrinsicUncertain) {
                     if (m != rules::Match::No && tappedUnknown) {
                         *tappedUnknown = true;
@@ -756,10 +764,14 @@ bool entersTappedByLine(Server_Game *game,
             // The Effect's remembered set is what `<selector>.IsRemembered` reads.
             judged.rememberedKnown = true;
             judged.isRemembered = source.remembered.contains(card);
-            if (!originMatches(spec, judged)) {
+            const rules::Match origin = originMatches(spec, card, judged);
+            if (origin == rules::Match::No) {
                 continue;
             }
-            const rules::Match m = spec.entersTappedValid.matches(judged);
+            rules::Match m = spec.entersTappedValid.matches(judged);
+            if (origin == rules::Match::Unknown && m != rules::Match::No) {
+                m = rules::Match::Unknown;
+            }
             if (m == rules::Match::Yes) {
                 found = true;
                 if (selfExileIds && spec.entersTappedSelfExile) {
@@ -3871,6 +3883,23 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 continue;
             }
             const rules::ReplacementSpec::RememberedCounters &read = spec.rememberedCounters;
+            if (read.selfProps) {
+                // `Card.Self+kicked` and the like: the line only applies when the entering card has the property.
+                rules::CardFacts selfFacts = lookahead.facts;
+                selfFacts.isSource = true;
+                const rules::Match own = read.validCard.matches(selfFacts);
+                if (own == rules::Match::No) {
+                    continue;
+                }
+                if (own == rules::Match::Unknown) {
+                    plan.manualFallback = true;
+                    emitPreMoveRefusal(game, controller, card,
+                                       {QStringLiteral("a condition on the entering card is not known"),
+                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                       ges);
+                    continue;
+                }
+            }
             int baseAmount = read.counterNum;
             if (!read.counterExpr.isEmpty()) {
                 EffectPlanContext ctx;

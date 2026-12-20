@@ -344,6 +344,9 @@ QString castRestriction(Server_Game *game,
     }
     int priorCasts = -1; // unknown until a static needs it
     QString reason;
+    // #1986: a face-down spell (morph, disguise, cloak) is judged on its public face-down facts, and its hidden name
+    // never reaches the reason text every player sees.
+    const QString spellName = spell->getFaceDown() ? QStringLiteral("a face-down spell") : spell->getName();
     eachProvider(game, library, rules::CastRestrictionStatic::CantBeCast, spell, [&](const Provider &p) {
         if (p.spec.rememberedCaster &&
             (!p.effect || !p.effect->remembersPlayer || !p.effect->rememberedPlayers.contains(casterId))) {
@@ -384,8 +387,7 @@ QString castRestriction(Server_Game *game,
             if (game->getActivePlayer() == casterId && (phase == 3 || phase == 9) && !otherOnStack) {
                 return false;
             }
-            reason =
-                QStringLiteral("%1 allows casting %2 only at sorcery speed").arg(p.card->getName(), spell->getName());
+            reason = QStringLiteral("%1 allows casting %2 only at sorcery speed").arg(p.card->getName(), spellName);
             return true;
         }
         if (p.spec.numLimit > 0) {
@@ -414,7 +416,7 @@ QString castRestriction(Server_Game *game,
                 QStringLiteral("%1 limits spells cast each turn to %2").arg(p.card->getName()).arg(p.spec.numLimit);
             return true;
         }
-        reason = QStringLiteral("%1 forbids casting %2").arg(p.card->getName(), spell->getName());
+        reason = QStringLiteral("%1 forbids casting %2").arg(p.card->getName(), spellName);
         return true;
     });
     return reason;

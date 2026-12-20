@@ -708,23 +708,28 @@ ScriptAbility effectEndsTriggerLine(const QString &svarValue)
     return line;
 }
 
+/// The parameters of a DelayedTrigger link that belong to the ability, not to the trigger it makes: its target,
+/// cost, activation and text. The trigger line is judged without them.
+const QSet<QString> &delayedTriggerAbilityKeys()
+{
+    static const QSet<QString> keys = {
+        "Cost",           "ValidTgts",       "TgtPrompt",           "TargetMin",        "TargetMax",
+        "SubAbility",     "ActivationLimit", "SorcerySpeed",        "Exhaust",          "PowerUp",
+        "Activation",     "Boast",           "GameActivationLimit", "ActivationPhases", "ActivationFirstCombat",
+        "ActivationZone", "PlayerTurn",      "OpponentTurn",        "Planeswalker",     "Ultimate",
+        "PrecostDesc",    "CostDesc",        "SpellDescription",    "StackDescription", "TgtZone"};
+    return keys;
+}
+
 QString delayedAbilityLineText(const ScriptAbility &link)
 {
     if ((link.kind != QLatin1String("AB") && link.kind != QLatin1String("SP")) ||
         link.api != QLatin1String("DelayedTrigger")) {
         return {};
     }
-    // What the ability itself uses; the rest is the trigger's own. Anything not listed stays and is judged as the
-    // trigger's, so an unknown key keeps the line manual.
-    static const QSet<QString> abilityOnly = {
-        "Cost",           "ValidTgts",       "TgtPrompt",           "TargetMin",        "TargetMax",
-        "SubAbility",     "ActivationLimit", "SorcerySpeed",        "Exhaust",          "PowerUp",
-        "Activation",     "Boast",           "GameActivationLimit", "ActivationPhases", "ActivationFirstCombat",
-        "ActivationZone", "PlayerTurn",      "OpponentTurn",        "Planeswalker",     "Ultimate",
-        "PrecostDesc",    "CostDesc",        "SpellDescription",    "StackDescription", "TgtZone"};
     QStringList parts{QStringLiteral("DB$ DelayedTrigger")};
     for (const auto &pair : link.params) {
-        if (!abilityOnly.contains(pair.first)) {
+        if (!delayedTriggerAbilityKeys().contains(pair.first)) {
             parts << pair.first + QStringLiteral("$ ") + pair.second.trimmed();
         }
     }
@@ -799,9 +804,34 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         // attackers, the damage, and the zones the trigger watches.
                                         "ValidSA", "ValidOriginalController", "AttackingPlayer", "CombatDamage",
                                         "ValidSource", "ValidTarget", "TriggerZones", "UpcomingTurn"};
+    // T5A-VALIDTGTS-CARRIED: the link's own target is read by the trigger it sets up. RememberObjects$ carries it
+    // as `Targeted` (the handler gathers it like any other remembered subject), or DelayedTriggerDefinedPlayer$
+    // names it. Only then are ValidTgts$ and its count the ability's, judged here, and left out of the trigger line.
+    bool carriesTarget =
+        link.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed() == QLatin1String("Targeted");
+    for (const QString &raw :
+         link.param(QStringLiteral("RememberObjects")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        const QString form = raw.trimmed();
+        carriesTarget = carriesTarget || form.startsWith(QLatin1String("Targeted")) ||
+                        form.startsWith(QLatin1String("ParentTarget"));
+    }
     for (const auto &pair : link.params) {
-        if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
+        const bool targetKey = pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt") ||
+                               pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax");
+        if (!isIgnoredParam(pair.first) && !known.contains(pair.first) && !(carriesTarget && targetKey)) {
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
+        }
+    }
+    if (link.has(QStringLiteral("ValidTgts")) && carriesTarget) {
+        for (const QString &part : TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).unsupported) {
+            r << QStringLiteral("valid:") + part;
+        }
+        const QString minText = link.param(QStringLiteral("TargetMin")).trimmed();
+        const QString maxText = link.param(QStringLiteral("TargetMax")).trimmed();
+        // One arrow: the trigger's execute reads the one remembered target.
+        if ((!minText.isEmpty() && minText != QLatin1String("0") && minText != QLatin1String("1")) ||
+            (!maxText.isEmpty() && maxText != QLatin1String("1"))) {
+            r << QStringLiteral("targets:many");
         }
     }
     // ACTOR-PARAMS: DelayedTriggerDefinedPlayer$ is read below (You, or Targeted for the player the link targeted).
@@ -938,6 +968,9 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         const ScriptAbility trigger = effectTriggerLine(QStringLiteral("DB$ DelayedTrigger | ") + [&] {
             QStringList parts;
             for (const auto &pair : link.params) {
+                if (delayedTriggerAbilityKeys().contains(pair.first)) {
+                    continue; // the ability's own target/cost/text, not the trigger's
+                }
                 parts << pair.first + QStringLiteral("$ ") + pair.second;
             }
             return parts.join(QStringLiteral(" | "));
@@ -994,19 +1027,22 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         } else if (!selector.isSupported()) {
             spec.reasons.append(QStringLiteral("param:Effect.ForgetOnCast"));
         } else if (link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("RememberObjects")) ||
-                   link.has(QStringLiteral("ImprintCards")) || link.has(QStringLiteral("Duration")) ||
+                   link.has(QStringLiteral("ImprintCards")) ||
+                   (link.has(QStringLiteral("Duration")) &&
+                    link.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) ||
                    link.has(QStringLiteral("Triggers")) || link.has(QStringLiteral("ReplacementEffects"))) {
             // The binding reads the effect's controller and statics only; a remembered set or a longer life stays
-            // manual.
+            // manual. `Duration$ Permanent` is the same life the effect has until its spell binds (the entry is
+            // dropped once that spell resolves), so it is accepted.
             spec.reasons.append(QStringLiteral("param:Effect.ForgetOnCast.shape"));
         } else {
             spec.forgetOnCast = selectorText;
         }
     }
-    // `TgtZone$ Graveyard`: the remembered target is a card in a graveyard (EffectStaticHandler::targetZonesFor).
+    // `TgtZone$`: the remembered target is a card in another zone; the shared routing list says which zones this
+    // API's target pick reads (EffectStaticHandler::targetZonesFor is the resolve side).
     if (link.has(QStringLiteral("TgtZone")) &&
-        (link.param(QStringLiteral("TgtZone")).trimmed() != QLatin1String("Graveyard") ||
-         !link.has(QStringLiteral("ValidTgts")))) {
+        (!link.has(QStringLiteral("ValidTgts")) || !targetZonesSupported(link))) {
         spec.reasons.append(QStringLiteral("param:Effect.TgtZone"));
     }
     // DEFINED-TARGETED: the effect's source is implicit (`Self`), and `Targeted` is already the set

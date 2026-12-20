@@ -353,9 +353,20 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         reasons.append(QStringLiteral("param:SacrificeAll.Controller"));
     }
     // Defined$ Targeted reads the target of an EARLIER link (checkLinkParams keeps a link with its own ValidTgts$
-    // manual, as "defined:SacrificeAll.with-ValidTgts").
+    // manual, as "defined:SacrificeAll.with-ValidTgts"). With a card ValidTgts$ the two name the same subject: the
+    // targeted permanent is the one sacrificed (its controller sacrifices it). A player target, another Defined form
+    // or a ValidCards$ sweep beside it stays manual.
     if (ability.has(QStringLiteral("ValidTgts"))) {
-        reasons.append(QStringLiteral("targets:SacrificeAll"));
+        const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+        const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        const bool ownCardTarget = hasDefined && !hasValid && defined.kind == DefinedSpec::Targeted &&
+                                   !defined.usesParentTarget() && target.players == TargetSpec::None &&
+                                   target.isSupported();
+        if (ownCardTarget) {
+            reasons.removeAll(QStringLiteral("param:SacrificeAll.ValidTgts"));
+        } else {
+            reasons.append(QStringLiteral("targets:SacrificeAll"));
+        }
     }
     return reasons;
 }

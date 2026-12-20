@@ -78,6 +78,12 @@ public:
     {
         return hostName;
     }
+    /// Follows the lobby game's host when it changes hands (the previous host left).
+    void setHostName(const QString &name)
+    {
+        QMutexLocker locker(&mutex);
+        hostName = name;
+    }
     Server_Room *getRoom() const
     {
         return room;
@@ -133,7 +139,7 @@ public:
 private:
     Server_Room *room;
     const int lobbyGameId;
-    const QString hostName;
+    QString hostName; ///< guarded by @c mutex
     const QString code;
     const bool commanderSealed;
     const int roundMinutes;

@@ -1,10 +1,14 @@
 #include "server_phasing.h"
 
+#include "../server.h"
+#include "../server_room.h"
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_player.h"
+#include "server_rules_support.h"
+#include "server_trigger_offers.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
@@ -59,6 +63,71 @@ void clearArrows(GameEventStorage &ges, Server_Card *card)
     }
 }
 
+/// One card's facts for a phasing trigger event, and the player phasing it. The card stays on the battlefield
+/// (phased out), so its facts are read like any permanent's.
+void notePhasing(Server_Card *card, bool phasedOut)
+{
+    Server_CardZone *zone = card ? card->getZone() : nullptr;
+    auto *player = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+    Server_Game *game = player ? player->getGame() : nullptr;
+    if (!game || !game->getAutomateCardEffects()) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = phasedOut ? rules::TriggerSpec::Event::PhaseOut : rules::TriggerSpec::Event::PhaseIn;
+    event.subject = card;
+    event.subjectZoneChanges = card->getZoneChanges();
+    event.name = card->getName();
+    event.activeFace = card->getActiveFace();
+    event.providerId = card->getProviderId();
+    event.faceDown = card->getFaceDown();
+    event.controllerId = player->getPlayerId();
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (library) {
+        event.facts = serverrules::factsOf(*library, card, true);
+    }
+    game->noteTriggerEvent(event);
+}
+
+/// One batch event for `one or more permanents phase out`, covering every card phased out by one call. The trigger is
+/// offered once per watcher (TriggerEventRule::Once::PerWatcher), so several calls in one command still offer once.
+void notePhaseOutAll(const QList<Server_Card *> &changed)
+{
+    if (changed.isEmpty()) {
+        return;
+    }
+    Server_CardZone *firstZone = changed.first()->getZone();
+    auto *firstPlayer = firstZone ? qobject_cast<Server_Player *>(firstZone->getPlayer()) : nullptr;
+    Server_Game *game = firstPlayer ? firstPlayer->getGame() : nullptr;
+    if (!game || !game->getAutomateCardEffects()) {
+        return;
+    }
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::PhaseOutAll;
+    for (Server_Card *card : changed) {
+        // Each card is attributed to the player whose battlefield it is on (an opponent's Aura phased out with a host).
+        Server_CardZone *zone = card->getZone();
+        auto *player = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : firstPlayer;
+        ZoneBatchCard entry;
+        entry.card = card;
+        entry.leftBattlefield = true; // phased out: a watcher of its own, as it is no longer seen by the board scan
+        entry.cardKey = quintptr(card);
+        entry.name = card->getName();
+        entry.activeFace = card->getActiveFace();
+        entry.providerId = card->getProviderId();
+        entry.controllerId = player->getPlayerId();
+        entry.ownerId = player->getPlayerId();
+        if (library) {
+            entry.facts = serverrules::factsOf(*library, card, true);
+        }
+        event.batch.append(entry);
+    }
+    game->noteTriggerEvent(event);
+}
+
 void out(GameEventStorage &ges,
          Server_Card *card,
          bool indirectly,
@@ -69,6 +138,7 @@ void out(GameEventStorage &ges,
     changed.append(card);
     send(ges, card, true);
     clearArrows(ges, card);
+    notePhasing(card, true);
     for (Server_Card *attached : card->getAttachedCards()) {
         if (!attached->getPhasedOut() && !direct.contains(attached)) {
             out(ges, attached, true, direct, changed);
@@ -81,6 +151,7 @@ void in(GameEventStorage &ges, Server_Card *card, QList<Server_Card *> &changed)
     card->setPhasedOut(false);
     changed.append(card);
     send(ges, card, false);
+    notePhasing(card, false);
     for (Server_Card *attached : card->getAttachedCards()) {
         if (attached->getPhasedOutIndirectly()) {
             in(ges, attached, changed);
@@ -98,6 +169,7 @@ QList<Server_Card *> phaseOut(GameEventStorage &ges, Server_Card *card, const QS
     QList<Server_Card *> changed;
     if (card && !card->getPhasedOut()) {
         out(ges, card, false, direct, changed);
+        notePhaseOutAll(changed);
     }
     return changed;
 }

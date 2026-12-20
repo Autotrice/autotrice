@@ -111,6 +111,19 @@ const char *kScripts[][2] = {
              "SVar:WurmCounters:DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ P1P1 | CounterNum$ 2 | "
              "SubAbility$ WurmPump\n"
              "SVar:WurmPump:DB$ Animate | Defined$ Self | Keywords$ Haste | Duration$ Permanent\n"},
+    // The same body gated on the kicker (Pouncing Wurm).
+    {"kwurm", "Name:Test Kicked Wurm\nManaCost:1 G\nTypes:Creature Wurm\nPT:1/1\n"
+              "R:Event$ Moved | ValidCard$ Card.Self+kicked | Destination$ Battlefield | ReplaceWith$ KWurmCounters | "
+              "ReplacementResult$ Updated\n"
+              "SVar:KWurmCounters:DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ P1P1 | CounterNum$ 3 | "
+              "SubAbility$ KWurmPump\n"
+              "SVar:KWurmPump:DB$ Animate | Defined$ Self | Keywords$ Haste | Duration$ Permanent\n"},
+    // "Creatures entering from your hand enter tapped" (a global line with an Origin$).
+    {"hold",
+     "Name:Test Hold\nManaCost:no cost\nTypes:Enchantment\n"
+     "R:Event$ Moved | ValidCard$ Card.Creature | Origin$ Hand | Destination$ Battlefield | ReplaceWith$ HoldTap | "
+     "ActiveZones$ Battlefield | ReplacementResult$ Updated\n"
+     "SVar:HoldTap:DB$ Tap | Defined$ ReplacedCard | ETB$ True\n"},
 };
 
 std::string makeDeck()
@@ -125,6 +138,9 @@ std::string makeDeck()
     deck.addCard("Test Soldier", "main");
     deck.addCard("Test Soldier", "main");
     deck.addCard("Test Soldier", "main");
+    deck.addCard("Test Kicked Wurm", "main");
+    deck.addCard("Test Kicked Wurm", "main");
+    deck.addCard("Test Hold", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -350,5 +366,39 @@ TEST_F(T5ReplEtbTappedCountersTest, EnterWithCountersKeepsTheAnimate)
     ASSERT_NE(wurm, nullptr);
     EXPECT_EQ(wurm->getCounter(wurm->counterIdForType(QStringLiteral("P1P1"))), 2);
     EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), wurm->getId()).contains(QStringLiteral("Haste")));
+}
+
+// A `Card.Self+kicked` body applies when it was kicked ...
+TEST_F(T5ReplEtbTappedCountersTest, KickedBodyAppliesWhenKicked)
+{
+    Server_Card *hand = toHand(players[0], "Test Kicked Wurm");
+    ASSERT_NE(hand, nullptr);
+    hand->setKickerPaid(1, false);
+    Server_Card *wurm = move(players[0], hand, ZoneNames::TABLE);
+    ASSERT_NE(wurm, nullptr);
+    EXPECT_EQ(wurm->getCounter(wurm->counterIdForType(QStringLiteral("P1P1"))), 3);
+    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), wurm->getId()).contains(QStringLiteral("Haste")));
+}
+
+// ... and not when it was cast unkicked: no counters, no haste.
+TEST_F(T5ReplEtbTappedCountersTest, KickedBodyDoesNotApplyWhenNotKicked)
+{
+    Server_Card *hand = toHand(players[0], "Test Kicked Wurm");
+    ASSERT_NE(hand, nullptr);
+    hand->setKickerPaid(0, false);
+    Server_Card *wurm = move(players[0], hand, ZoneNames::TABLE);
+    ASSERT_NE(wurm, nullptr);
+    EXPECT_EQ(wurm->getCounter(wurm->counterIdForType(QStringLiteral("P1P1"))), 0);
+    EXPECT_FALSE(game->eotKeywordsOf(players[0]->getPlayerId(), wurm->getId()).contains(QStringLiteral("Haste")));
+}
+
+// A global line with an `Origin$` the server cannot read for the entering card is left to the players (manual), not
+// skipped as if it did not apply.
+TEST_F(T5ReplEtbTappedCountersTest, OriginLineWithUnknownOriginStaysManual)
+{
+    ASSERT_NE(put(players[0], "Test Hold"), nullptr);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_FALSE(bear->getEtbReplacementApplied());
 }
 } // namespace

@@ -1090,6 +1090,48 @@ TEST(ScriptSupport, CardEffectsWithoutArrowOrDefinedActOnSelf)
     EXPECT_TRUE(s.abilities[4].supported) << "Choices$ picks its own subject (COUNTERS-DEFINED)";
 }
 
+TEST(ScriptSupport, ValidTgtsOnEffectsThatActOnAPlayerOrTheirSubjects)
+{
+    // TGT-VALIDTGTS-ON-UNTARGETED: Investigate and Blight name one player with ValidTgts$; that player makes the
+    // token / chooses the creature to blight.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Blight | Num$ 2 | ValidTgts$ Opponent")).isEmpty());
+    // A card target, or a Defined$ beside it, is not the same subject.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Creature")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player | Defined$ You")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Blight | Num$ 1 | ValidTgts$ Opponent | Defined$ You")).isEmpty());
+    // SacrificeAll: Defined$ Targeted and a card ValidTgts$ name the same permanent (its controller sacrifices it).
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Player")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ ParentTarget | ValidTgts$ Creature"))
+            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | ValidCards$ Creature | ValidTgts$ Creature"))
+                     .isEmpty());
+}
+
+TEST(ScriptSupport, ChangeTextBehindATargetedParentReadsItsTarget)
+{
+    CardFace spray;
+    spray.abilities.append(ScriptAbility::parse("SP$ GenericChoice | ValidTgts$ Card | Choices$ ChangeColor"));
+    spray.svars.insert("ChangeColor", "DB$ ChangeText | Defined$ ParentTarget | ChangeColorWord$ Choose Choose | "
+                                      "Duration$ Permanent");
+    const FaceSupport s = checkSupport(spray);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
+    // The same link with no targeted parent has nothing to read.
+    CardFace orphan;
+    orphan.abilities.append(ScriptAbility::parse(
+        "SP$ ChangeText | Defined$ ParentTarget | ChangeColorWord$ Choose Choose | Duration$ Permanent"));
+    const FaceSupport o = checkSupport(orphan);
+    EXPECT_FALSE(o.abilities[0].supported);
+    EXPECT_TRUE(o.abilities[0].reasons.contains("defined:ChangeText.ParentTarget-without-target"))
+        << o.abilities[0].reasons.join(", ").toStdString();
+}
+
 namespace
 {
 CardFacts known(const QStringList &types, bool youControl = true)
@@ -3293,4 +3335,197 @@ TEST(ScriptSupport, StoredSVarFeedsALaterAmount)
     CardFace missing;
     missing.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ X"));
     EXPECT_EQ(checkSupport(missing).abilities[0].reasons, QStringList{"expr:Draw.NumCards"});
+}
+
+// T5b handler events: Mode$ Exiled rides the zone-change event the server already notes for every move.
+TEST(ScriptSupport, ExiledModeReadsTheZoneChangeEvent)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    const QString line = "Mode$ Exiled | Origin$ Battlefield | ValidCard$ Creature.Other | Execute$ TrigDraw";
+    const TriggerSpec exiled = spec(line);
+    EXPECT_TRUE(exiled.supported()) << exiled.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(supportForTrigger(line).abilities[0].supported);
+    EXPECT_TRUE(exiled.matches(TriggerSpec::Event::ZoneChanged));
+    EXPECT_FALSE(exiled.matches(TriggerSpec::Event::Dies));
+    EXPECT_EQ(exiled.originZones, QStringList{"table"});
+    EXPECT_EQ(exiled.destinationZones, QStringList{"rfg"});
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ZoneChanged);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.originZone = "table";
+    context.destinationZone = "rfg";
+    context.facts.typesKnown = true;
+    context.facts.types = {"Creature"};
+    context.facts.youControl = false;
+    context.facts.isSource = false;
+    EXPECT_TRUE(rule->matches(exiled, context));
+    // A move to another zone is not an exile, and another card type is not the selector.
+    context.destinationZone = "grave";
+    EXPECT_FALSE(rule->matches(exiled, context));
+    context.destinationZone = "rfg";
+    context.facts.types = {"Land"};
+    EXPECT_FALSE(rule->matches(exiled, context));
+    // A zone the server cannot place keeps its reason.
+    EXPECT_EQ(spec("Mode$ Exiled | Origin$ Ante | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-zone:Origin.Ante"});
+}
+
+// T5b handler events: the phasing modes read the phasing handler's events; `phasedOutSelf/Other` become the ordinary
+// Self/Other selector words.
+TEST(ScriptSupport, PhasingModesReadPhaseInOutEvents)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    const TriggerSpec in = spec("Mode$ PhaseIn | ValidCard$ Card.Self | Execute$ TrigDraw");
+    EXPECT_TRUE(in.supported()) << in.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(in.matches(TriggerSpec::Event::PhaseIn));
+    EXPECT_FALSE(in.matches(TriggerSpec::Event::PhaseOut));
+    EXPECT_TRUE(in.selfOnly);
+    const TriggerSpec out = spec("Mode$ PhaseOut | ValidCard$ Card.phasedOutSelf | Execute$ TrigDraw");
+    EXPECT_TRUE(out.supported()) << out.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(out.matches(TriggerSpec::Event::PhaseOut));
+    EXPECT_EQ(out.unsupported, QStringList());
+    const TriggerSpec all = spec("Mode$ PhaseOutAll | ValidCards$ Permanent.phasedOutOther | Execute$ TrigDraw");
+    EXPECT_TRUE(all.supported()) << all.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(all.matches(TriggerSpec::Event::PhaseOutAll));
+
+    // The events are matched against the permanent that phased, as the watcher sees it.
+    const TriggerEventRule *inRule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::PhaseIn);
+    ASSERT_NE(inRule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Creature"};
+    context.facts.isSource = true;
+    EXPECT_TRUE(inRule->matches(in, context));
+    context.facts.isSource = false;
+    EXPECT_FALSE(inRule->matches(in, context)); // Card.Self, and it is another permanent
+
+    // PhaseOutAll fires once per watcher for a batch that has a matching card.
+    const TriggerEventRule *allRule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::PhaseOutAll);
+    ASSERT_NE(allRule, nullptr);
+    EXPECT_EQ(allRule->once, TriggerEventRule::Once::PerWatcher);
+    TriggerContext batch;
+    CardFacts other;
+    other.typesKnown = true;
+    other.types = {"Artifact"};
+    other.isSource = false;
+    batch.batch = {other};
+    EXPECT_TRUE(allRule->matches(all, batch));
+    other.isSource = true;
+    batch.batch = {other};
+    EXPECT_FALSE(allRule->matches(all, batch)); // `.phasedOutOther` excludes the watcher itself
+    // An unknown parameter keeps its mode's reason.
+    EXPECT_EQ(spec("Mode$ PhaseIn | ValidCard$ Card.Self | Origin$ Battlefield | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-param:PhaseIn.Origin"});
+}
+
+// T5b handler events: Fight/FightOnce, Connives, Investigated and Discover are noted by the handler that already
+// performs the action; the mode reads its parameters.
+TEST(ScriptSupport, HandlerEventModesReadTheirEvents)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    const TriggerSpec fight = spec("Mode$ Fight | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw");
+    EXPECT_TRUE(fight.supported()) << fight.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(fight.matches(TriggerSpec::Event::Fight));
+    EXPECT_FALSE(fight.matches(TriggerSpec::Event::FightOnce));
+    const TriggerSpec fightOnce = spec("Mode$ FightOnce | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw");
+    EXPECT_TRUE(fightOnce.supported()) << fightOnce.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(fightOnce.matches(TriggerSpec::Event::FightOnce));
+    const TriggerEventRule *fightOnceRule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::FightOnce);
+    ASSERT_NE(fightOnceRule, nullptr);
+    EXPECT_EQ(fightOnceRule->once, TriggerEventRule::Once::PerWatcher);
+
+    const TriggerSpec connive = spec("Mode$ Connives | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw");
+    EXPECT_TRUE(connive.supported()) << connive.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(connive.matches(TriggerSpec::Event::Connives));
+
+    const TriggerSpec investigated =
+        spec("Mode$ Investigated | ValidPlayer$ You | FirstTime$ True | Execute$ TrigDraw");
+    EXPECT_TRUE(investigated.supported()) << investigated.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(investigated.matches(TriggerSpec::Event::Investigated));
+    EXPECT_EQ(investigated.player, TriggerSpec::PlayerFilter::You);
+    EXPECT_EQ(investigated.activationLimit, 1); // FirstTime$ is one offer a turn
+    const TriggerSpec discover = spec("Mode$ Discover | ValidPlayer$ You | ActivationLimit$ 1 | Execute$ TrigDraw");
+    EXPECT_TRUE(discover.supported()) << discover.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(discover.matches(TriggerSpec::Event::Discover));
+    EXPECT_EQ(discover.activationLimit, 1);
+
+    // FlippedCoinOnce is the batch form of FlippedCoin: one offer for a command's flips.
+    const TriggerSpec flipped = spec("Mode$ FlippedCoinOnce | ValidPlayer$ You | Execute$ TrigDraw");
+    EXPECT_TRUE(flipped.supported()) << flipped.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(flipped.matches(TriggerSpec::Event::FlippedCoin));
+    const TriggerEventRule *flippedRule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::FlippedCoin);
+    ASSERT_NE(flippedRule, nullptr);
+    EXPECT_EQ(flippedRule->once, TriggerEventRule::Once::Never); // FlippedCoin itself is per flip
+}
+
+// T5b handler events: Countered judges the countering cause, the countered object (ValidSA$) and card (ValidCard$).
+TEST(ScriptSupport, CounteredModeReadsCauseAndCounteredSpell)
+{
+    const QString line = "Mode$ Countered | ValidCause$ SpellAbility.YouCtrl | ValidSA$ Spell | "
+                         "TriggerZones$ Battlefield | Execute$ TrigDraw";
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::Countered));
+    EXPECT_TRUE(spec.validCauseSpellAbility);
+    EXPECT_EQ(spec.validCausePlayer, TriggerSpec::PlayerFilter::You);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Countered);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.spell.card.typesKnown = true;
+    context.spell.card.types = {"Creature"};
+    context.spell.card.onStackZone = true; // the countered thing is a spell
+    context.sourceKnown = true;
+    context.sourceIsController = true;
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.sourceIsController = false;
+    EXPECT_FALSE(rule->matches(spec, context)); // ValidCause$ SpellAbility.YouCtrl
+    context.sourceIsController = true;
+    context.sourceKnown = false;
+    EXPECT_FALSE(rule->matches(spec, context)); // an unknown countering player never matches
+    // ValidCard$ judges the countered card: Card.wasCastByYou reads the caster's facts.
+    const TriggerSpec cast = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ Countered | ValidCard$ Card.wasCastByYou | ValidSA$ Spell | Execute$ TrigDraw"));
+    EXPECT_TRUE(cast.supported()) << cast.unsupported.join(", ").toStdString();
+    context.sourceKnown = true;
+    context.spell.card.youControl = true;
+    context.spell.card.castFromKnown = true;
+    EXPECT_TRUE(rule->matches(cast, context));
+    context.spell.card.youControl = false;
+    EXPECT_FALSE(rule->matches(cast, context));
+    // Only the two SpellAbility cause forms are read.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Countered | ValidCause$ Card.YouCtrl | "
+                                                      "Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:Countered.ValidCause"});
+}
+
+// T5b handler events: Unattached judges the attachment (subject) and the permanent it left (ValidObject$).
+TEST(ScriptSupport, UnattachedModeReadsAttachmentAndObject)
+{
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(
+        "Mode$ Unattached | ValidAttachment$ Card.Self | ValidObject$ Permanent | Execute$ TrigDraw"));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::Unattached));
+    EXPECT_FALSE(spec.anyAttachment);
+    EXPECT_FALSE(spec.anyObject);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Unattached);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Artifact"};
+    context.facts.isSource = true; // the attachment is the watcher
+    context.attachedTarget.typesKnown = true;
+    context.attachedTarget.types = {"Creature"};
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.facts.isSource = false; // another card detached: not Card.Self
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.facts.isSource = true;
+    context.attachedTarget.types = {"Instant"}; // a spell in a graveyard: not a permanent
+    context.attachedTarget.offBattlefield = true;
+    EXPECT_FALSE(rule->matches(spec, context));
+    // An unknown parameter keeps its reason.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Unattached | ValidAttachment$ Card.Self | "
+                                                      "Origin$ Battlefield | Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:Unattached.Origin"});
 }

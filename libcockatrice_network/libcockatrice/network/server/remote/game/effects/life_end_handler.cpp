@@ -674,6 +674,25 @@ private:
                 return why;
             }
         }
+        // REMEMBER-LIFE: the numbers the following links read as `Count$RememberedNumber`. The exchange is planned
+        // from the totals it reads now, so both are known before it runs; a locked half leaves the resolve by hand.
+        if (ctx.remembered) {
+            if (link.param(QStringLiteral("RememberDifference")).trimmed() == QLatin1String("True")) {
+                ctx.remembered->amount = qAbs(a - b);
+                ctx.remembered->produced = true;
+            } else if (link.param(QStringLiteral("RememberOwnLoss")).trimmed() == QLatin1String("True")) {
+                // How much the caster loses: its life before the exchange minus the total it takes over. A caster
+                // in neither half loses nothing (Forge remembers 0), rather than the first player's loss.
+                int ownLoss = 0;
+                if (players[0] == ctx.caster) {
+                    ownLoss = a - b;
+                } else if (players[1] == ctx.caster) {
+                    ownLoss = b - a;
+                }
+                ctx.remembered->amount = qMax(0, ownLoss);
+                ctx.remembered->produced = true;
+            }
+        }
         out.effects.append(std::make_shared<ExchangeLifeEffect>(players[0], players[1]));
         return {};
     }

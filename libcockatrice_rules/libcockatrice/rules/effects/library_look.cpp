@@ -72,9 +72,20 @@ QStringList checkScry(const ScriptAbility &ability, bool playerChosen, const QMa
 
 QStringList checkSurveil(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Amount", "Defined"};
+    static const QSet<QString> allowed = {"Amount", "Defined", "RememberMoved", "RememberKept"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     checkOptionalForCaster(ability, reasons);
+    // SURVEIL-REMEMBER: the cards put into the graveyard (`RememberMoved`) or left on top (`RememberKept`).
+    for (const char *key : {"RememberMoved", "RememberKept"}) {
+        const QString value = ability.param(QLatin1String(key)).trimmed();
+        if (ability.has(QLatin1String(key)) && value != QLatin1String("True") && value != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:Surveil.%1").arg(QLatin1String(key)));
+        }
+    }
+    if (ability.param(QStringLiteral("RememberMoved")).trimmed() == QLatin1String("True") &&
+        ability.param(QStringLiteral("RememberKept")).trimmed() == QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:Surveil.RememberKept")); // one card goes one way
+    }
     // Like Scry, Amount may be computed when the Surveil resolves; it is checked against the cap then.
     bool isInteger = false;
     ability.param(QStringLiteral("Amount")).trimmed().toInt(&isInteger);

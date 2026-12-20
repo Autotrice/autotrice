@@ -129,6 +129,15 @@ const char *kScripts[][2] = {
     {"lose_black", "Name:Test Lose Black\nManaCost:2\nTypes:Artifact\n"
                    "R:Event$ LoseMana | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ ToB\n"
                    "SVar:ToB:DB$ ReplaceMana | ReplaceType$ B\n"},
+    // Horizon Stone and the like name ReplacementResult$ Replaced on the line.
+    {"lose_colorless_replaced", "Name:Test Lose Colorless Replaced\nManaCost:3\nTypes:Artifact\n"
+                                "R:Event$ LoseMana | ValidPlayer$ You | ReplacementResult$ Replaced | "
+                                "ActiveZones$ Battlefield | ReplaceWith$ ToC\n"
+                                "SVar:ToC:DB$ ReplaceMana | ReplaceType$ Colorless\n"},
+    {"bloodletter", "Name:Test Bloodletter\nManaCost:2 B\nTypes:Enchantment\n"
+                    "R:Event$ LifeReduced | ValidPlayer$ Opponent | PlayerTurn$ True | ReplaceWith$ LoseTwice | "
+                    "ActiveZones$ Battlefield | Description$ x\n"
+                    "SVar:LoseTwice:DB$ ReplaceEffect | VarName$ Amount | VarValue$ ReplaceCount$Amount/Twice\n"},
 };
 
 std::string makeDeck()
@@ -140,10 +149,11 @@ std::string makeDeck()
     }
     for (const char *name : {"Test Ritual", "Test Lasting", "Test Lasting", "Test Bolt", "Test Creature Land",
                              "Test Keep You", "Test Keep Red", "Test Keep All", "Test Keep Green All",
-                             "Test Keep Conditional", "Test Keep Opponent", "Test Lose Colorless", "Test Lose Black"}) {
+                             "Test Keep Conditional", "Test Keep Opponent", "Test Lose Colorless", "Test Lose Black",
+                             "Test Lose Colorless Replaced"}) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Test Burn", "Test Burn Bad"}) {
+    for (const char *name : {"Test Burn", "Test Burn Bad", "Test Bloodletter"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -628,6 +638,25 @@ TEST_F(EmptyManaPoolsStepTest, ManaBurnLifeLossUndoesWithPoolEmptied)
     EXPECT_EQ(players[1]->getLifeTotal(), before);
 }
 
+TEST_F(EmptyManaPoolsStepTest, DoubledManaBurnUndoesInFull)
+{
+    // #1976: the burn record keeps what the loss really took, so a doubler's extra is given back too.
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(put(players[0], "Test Burn"), nullptr);
+    ASSERT_NE(put(players[0], "Test Bloodletter"), nullptr);
+    game->setActivePlayer(players[0]->getPlayerId());
+    ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
+    const int before = players[1]->getLifeTotal();
+    game->setActivePhase(4);
+    ASSERT_EQ(players[1]->getLifeTotal(), before - 4); // 2 mana burned, doubled
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(players[1], undoGes), Response::RespOk);
+    EXPECT_EQ(pool(players[1], "g"), 2);
+    EXPECT_EQ(players[1]->getLifeTotal(), before);
+}
+
 TEST_F(EmptyManaPoolsStepTest, ManaBurnWithExtraParamStaysManual)
 {
     startGame();
@@ -666,6 +695,18 @@ TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementConvertsUnspentManaToBlack)
     game->setActivePhase(4);
     EXPECT_EQ(pool(players[0], "b"), 2);
     EXPECT_EQ(pool(players[0], "g"), 0);
+}
+
+TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementReadsReplacementResult)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(put(players[0], "Test Lose Colorless Replaced"), nullptr);
+    ASSERT_EQ(incCounter(players[0], "r", 2), Response::RespOk);
+
+    game->setActivePhase(4);
+    EXPECT_EQ(pool(players[0], "x"), 2) << "ReplacementResult$ Replaced is not a reason to leave it manual";
+    EXPECT_EQ(pool(players[0], "r"), 0);
 }
 
 TEST_F(EmptyManaPoolsStepTest, LoseManaConversionMovesRestrictedManaAndUndoesExactly)

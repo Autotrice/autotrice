@@ -78,17 +78,17 @@ TEST(T5DefcardTriggeredLkiA, ParseKeepsTheBaseKind)
     EXPECT_TRUE(spider.selectorErrors.isEmpty());
 }
 
-// The LKICopy spelling reads the offer's record, so it needs no per-API allow list; the plain spelling keeps it.
+// The LKI spelling reads the offer's record, so no per-API allow list applies to either spelling (LKI-TRIGGERED:
+// the plain and the LKICopy form name the same object).
 TEST(T5DefcardTriggeredLkiA, ReasonsDoNotRestrictTheLkiCopySpelling)
 {
     EXPECT_TRUE(
         DefinedSpec::parse(QStringLiteral("TriggeredBlockerLKICopy")).reasons(QStringLiteral("Tap"), false).isEmpty());
-    EXPECT_FALSE(
-        DefinedSpec::parse(QStringLiteral("TriggeredBlocker")).reasons(QStringLiteral("Tap"), false).isEmpty());
+    EXPECT_TRUE(DefinedSpec::parse(QStringLiteral("TriggeredBlocker")).reasons(QStringLiteral("Tap"), false).isEmpty());
     EXPECT_TRUE(DefinedSpec::parse(QStringLiteral("TriggeredSourceLKICopy"))
                     .reasons(QStringLiteral("ChangeZone"), false)
                     .isEmpty());
-    EXPECT_FALSE(
+    EXPECT_TRUE(
         DefinedSpec::parse(QStringLiteral("TriggeredSource")).reasons(QStringLiteral("ChangeZone"), false).isEmpty());
 }
 
@@ -188,14 +188,11 @@ TEST(T5DefcardTriggeredLkiA, TriggerScopeGate)
                      .isEmpty());
 }
 
-// Forms of this slice that still need another seam (attachments and spawner objects of the LKI card, a spell
-// animated on the stack): pinned here so a later change makes them deliberate.
+// Forms of this slice that still need another seam (attachments and spawner objects of the LKI card): pinned here so a
+// later change makes them deliberate.
 TEST(T5DefcardTriggeredLkiA, StillManualForms)
 {
     const auto manual = [](const QStringList &reasons, const char *label) { EXPECT_FALSE(reasons.isEmpty()) << label; };
-    manual(triggered("SpellCast | ValidCard$ Card | Execute$ Trig",
-                     "Animate | Defined$ TriggeredCardLKICopy | Keywords$ Haste"),
-           "a spell can't be animated on the stack");
     manual(triggeredWith("ChangesZone", "Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",
                          "Destroy | Defined$ AttachedBy TriggeredCardLKICopy"),
            "the LKI card's attachments are not recorded");

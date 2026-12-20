@@ -274,9 +274,22 @@ Response_Draft::Status Server_DraftEvent::submitPacks(const QString &requester,
     }
     QString why;
     if (!cube.isEmpty()) {
+        // The packs must be made of the announced cube: a client could otherwise submit any cards.
+        QHash<QString, qint64> cubeCounts;
+        for (const PrereleasePoolCard &card : cube) {
+            cubeCounts[QString::fromStdString(card.name())] += qMax<quint32>(1u, card.count());
+        }
         for (const QList<PrereleasePoolCard> &pack : packs) {
             if (pack.size() != packSize) {
                 return Response_Draft::BAD_PACKS;
+            }
+            for (const PrereleasePoolCard &card : pack) {
+                auto it = cubeCounts.find(QString::fromStdString(card.name()));
+                const quint32 copies = qMax<quint32>(1u, card.count());
+                if (it == cubeCounts.end() || static_cast<quint64>(it.value()) < copies) {
+                    return Response_Draft::BAD_PACKS;
+                }
+                it.value() -= copies;
             }
         }
     }
@@ -497,8 +510,13 @@ void Server_DraftEvent::storePools()
             Server_PrereleasePools::Status status = pools.submit(gameId, name, pool, &why);
             if (status == Server_PrereleasePools::Status::AlreadySubmitted) {
                 // The draft's pool is authoritative over a pool a player submitted by hand before it finished.
-                pools.clear(gameId, hostName, name);
+                // Clear as the event's actual host: the lobby's host may have changed since it was created.
+                pools.clear(gameId, pools.hostOf(gameId), name);
                 status = pools.submit(gameId, name, pool, &why);
+            }
+            if (status != Server_PrereleasePools::Status::Ok) {
+                qWarning("draft pool for %s not stored (%d): %s", qPrintable(name), static_cast<int>(status),
+                         qPrintable(why));
             }
         }
     }

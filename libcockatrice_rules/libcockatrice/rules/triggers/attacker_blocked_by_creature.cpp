@@ -1,5 +1,6 @@
 // Mode$ AttackerBlockedByCreature: one blocker was declared for an attacker (once per attacker and blocker).
-// ValidCard$ is judged against the attacker and ValidBlocker$ against that blocker.
+// ValidCard$ is judged against the attacker, ValidBlocker$ against that blocker and ValidBlocked$ against the
+// attacker that was blocked.
 
 #include "../trigger_mode.h"
 #include "blocks.h"
@@ -12,13 +13,21 @@ namespace
 
 void parseAttackerBlockedByCreature(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    blockparams::parseBlock(trigger, spec, TriggerSpec::Event::AttackerBlockedByCreature, QStringLiteral("AttackerBlockedByCreature"), true);
+    blockparams::parseBlock(trigger, spec, TriggerSpec::Event::AttackerBlockedByCreature,
+                            QStringLiteral("AttackerBlockedByCreature"), true, {QStringLiteral("ValidBlocked")});
+    // Like Blocks' ValidBlocked$: the attacker that was blocked. Absent names any card.
+    QString blocked = trigger.param(QStringLiteral("ValidBlocked")).trimmed();
+    if (blocked.isEmpty()) {
+        blocked = QStringLiteral("Card");
+    }
+    spec.validBlocked = eventparams::cardSelector(blocked, spec, QStringLiteral("ValidBlocked"));
 }
 
 bool matchesAttackerBlockedByCreature(const TriggerSpec &spec, const TriggerContext &context)
 {
     return spec.validCard.matches(context.facts) == Match::Yes &&
-           spec.validBlocker.matches(context.blocker) == Match::Yes;
+           spec.validBlocker.matches(context.blocker) == Match::Yes &&
+           spec.validBlocked.matches(context.facts) == Match::Yes;
 }
 
 } // namespace
