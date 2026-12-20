@@ -220,7 +220,7 @@ protected:
     }
 
     /// Moves a card between zones with a client's Command_MoveCard, so the server recomputes afterwards.
-    Server_Card *move(Server_Player *player, Server_Card *card, const char *toZone)
+    Server_Card *move(Server_Player *player, Server_Card *card, const char *toZone, bool faceDown = false)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -231,6 +231,9 @@ protected:
         cmd->set_x(0);
         cmd->set_y(0);
         cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        if (faceDown) {
+            cmd->mutable_cards_to_move()->mutable_card(0)->set_face_down(true);
+        }
         const QList<Server_Card *> before = zone(player, toZone)->getCards();
         EXPECT_EQ(send(player, command), Response::RespOk);
         for (Server_Card *moved : zone(player, toZone)->getCards()) {
@@ -242,7 +245,7 @@ protected:
     }
 
     /// Takes the first card called @p name from hand or library to the battlefield.
-    Server_Card *put(Server_Player *player, const QString &name)
+    Server_Card *put(Server_Player *player, const QString &name, bool faceDown = false)
     {
         Server_Card *inHand = nullptr;
         for (Server_Card *card : zone(player, ZoneNames::HAND)->getCards()) {
@@ -274,7 +277,7 @@ protected:
             ADD_FAILURE() << "no " << name.toStdString();
             return nullptr;
         }
-        return move(player, inHand, ZoneNames::TABLE);
+        return move(player, inHand, ZoneNames::TABLE, faceDown);
     }
 
     int countNamed(Server_Player *player, const char *zoneName, const QString &name)
@@ -375,3 +378,22 @@ TEST_F(ReplEtbPromptsTest, CopyLineIsNotOfferedWhenTheGateFails)
 }
 
 } // namespace
+
+TEST_F(ReplEtbPromptsTest, ChoiceLineWithNoAnswerKeepsThePromptOpen)
+{
+    Server_Card *mold = put(players[0], "Test Repl Mold");
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_NE(answer(players[0], {}), Response::RespOk);
+    EXPECT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_NE(answer(players[0], {0, 1}), Response::RespOk);
+    EXPECT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[0], {0}), Response::RespOk);
+    EXPECT_EQ(mold->getPT(), QString("3/3"));
+}
+
+TEST_F(ReplEtbPromptsTest, ChoiceLineEnteringFaceDownAsksNothing)
+{
+    Server_Card *mold = put(players[0], "Test Repl Mold", true);
+    EXPECT_NE(mold, nullptr);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}

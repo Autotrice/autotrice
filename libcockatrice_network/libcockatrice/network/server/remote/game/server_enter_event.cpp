@@ -3748,6 +3748,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
             const QString copyKey = QStringLiteral("copy:%1").arg(prof);
             if (!plan.usedLines.contains(copyKey)) {
                 const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(*face);
+                std::optional<int> gateValue = 1;
                 if (spec.present && !etbVetoed) {
                     if (lookahead.losesOwnEtbAbilities()) {
                         plan.usedLines.insert(copyKey);
@@ -3765,24 +3766,16 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         plan.deferredNotices.append({spec.unsupported.join(QStringLiteral(", ")),
                                                      QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")});
                         break;
-                    } else if (!spec.checkSvar.isEmpty() && [&] {
-                                   const rules::CountExpr gate =
-                                       rules::CountExpr::parse(face->svars.value(spec.checkSvar), face->svars);
-                                   const QList<Server_Player *> all = serverrules::livePlayers(game);
-                                   rules::BoardView board =
-                                       serverrules::buildBoard(all, library, controller, item.card, true);
-                                   board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
-                                   board.commanderCasts = serverrules::commanderCastCount(controller);
-                                   board.turnHistory = serverrules::turnHistoryFor(game);
-                                   board.viewerId = controller->getPlayerId();
-                                   for (const Server_Player *other : all) {
-                                       if (other != controller) {
-                                           board.opponentIds.append(other->getPlayerId());
-                                       }
-                                   }
-                                   const std::optional<int> value = gate.evaluate(board);
-                                   return !value || *value <= 0;
-                               }()) {
+                    } else if (!spec.checkSvar.isEmpty() &&
+                               !(gateValue = evaluateEtbCopyGate(game, library, controller, item.card, *face, spec))) {
+                        plan.usedLines.insert(copyKey);
+                        plan.manualFallback = true;
+                        plan.copyManualFallback = true;
+                        plan.deferredNotices.append(
+                            {QStringLiteral("the server can't tell whether the copy condition holds"),
+                             QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")});
+                        break;
+                    } else if (*gateValue <= 0) {
                         // T5B: the CountExpr the line's CheckSVar$ names does not hold: no question this time.
                     } else {
                         bool blocked = false;

@@ -133,13 +133,15 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
         return Response::RespContextError;
     }
+    // The prompt is min 1 / max 1: an empty or multiple answer is an error and the prompt stays open (CR 704.5f).
+    if (keys.size() != 1) {
+        return Response::RespContextError;
+    }
     // T5B: the chosen form of a GenericChoice of self-Clone branches: apply its exceptions to the card itself.
     if (!spec.branchSvars.isEmpty()) {
         rules::CopySpec branchSpec;
         const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(keys.value(0)));
-        if (keys.size() > 1 || (!keys.isEmpty() && !spec.branchSvars.contains(keys.first())) ||
-            (!keys.isEmpty() && !rules::CopySpec::parse(branch, face->svars, branchSpec))) {
-            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+        if (!spec.branchSvars.contains(keys.first()) || !rules::CopySpec::parse(branch, face->svars, branchSpec)) {
             return Response::RespContextError;
         }
         game->getEnterPrompts().onPromptAnswered(pending.promptId);
@@ -161,9 +163,12 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     const bool nameOk =
         !choose.open || keys.isEmpty() ||
         rules::resolveTypedCardName(*library, keys.first(), choose.validCards).status == rules::NamedCardResult::Ok;
-    if (!spec.isReadable() || !choose.reasons.isEmpty() || !nameOk ||
-        (!keys.isEmpty() && !choose.open && !choose.options.contains(keys.first()))) {
+    if (!choose.reasons.isEmpty()) {
         game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
+        return Response::RespContextError;
+    }
+    // A bad key is the player's mistake, not a stale prompt: keep the prompt open.
+    if (!nameOk || (!choose.open && !choose.options.contains(keys.first()))) {
         return Response::RespContextError;
     }
     game->getEnterPrompts().onPromptAnswered(pending.promptId);
@@ -492,6 +497,28 @@ Response::ResponseCode answerEnterBackup(Server_Game *game,
 
 } // namespace
 
+std::optional<int> evaluateEtbCopyGate(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       Server_Player *controller,
+                                       Server_Card *card,
+                                       const rules::CardFace &face,
+                                       const rules::EtbCopySpec &spec)
+{
+    const rules::CountExpr gate = rules::CountExpr::parse(face.svars.value(spec.checkSvar), face.svars);
+    const QList<Server_Player *> all = serverrules::livePlayers(game);
+    rules::BoardView board = serverrules::buildBoard(all, library, controller, card, true);
+    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    board.commanderCasts = serverrules::commanderCastCount(controller);
+    board.turnHistory = serverrules::turnHistoryFor(game);
+    board.viewerId = controller->getPlayerId();
+    for (const Server_Player *other : all) {
+        if (other != controller) {
+            board.opponentIds.append(other->getPlayerId());
+        }
+    }
+    return gate.evaluate(board);
+}
+
 std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
                                                     const rules::CardScriptLibrary &library,
                                                     Server_Player *controller,
@@ -513,31 +540,26 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
     if (rules::checkSupport(*face).etbVetoed) {
         return std::nullopt;
     }
-    // T5B: the CountExpr a CheckSVar$ line names gates the question (Protean Raider: only if you attacked).
-    if (!spec.checkSvar.isEmpty()) {
-        const rules::CountExpr gate = rules::CountExpr::parse(face->svars.value(spec.checkSvar), face->svars);
-        const QList<Server_Player *> all = serverrules::livePlayers(game);
-        rules::BoardView board = serverrules::buildBoard(all, library, controller, card, true);
-        board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
-        board.commanderCasts = serverrules::commanderCastCount(controller);
-        board.turnHistory = serverrules::turnHistoryFor(game);
-        board.viewerId = controller->getPlayerId();
-        for (const Server_Player *other : all) {
-            if (other != controller) {
-                board.opponentIds.append(other->getPlayerId());
-            }
-        }
-        const std::optional<int> value = gate.evaluate(board);
-        if (!value || *value <= 0) {
-            settled = true;
-            return std::nullopt;
-        }
-    }
     if (!spec.isReadable()) {
         refuse(game, controller, card, spec.unsupported.join(QStringLiteral(", ")), ges);
         settled = true;
         refused = true;
         return std::nullopt;
+    }
+    // T5B: the CountExpr a CheckSVar$ line names gates the question (Protean Raider: only if you attacked).
+    if (!spec.checkSvar.isEmpty()) {
+        const std::optional<int> value = evaluateEtbCopyGate(game, library, controller, card, *face, spec);
+        if (!value) {
+            refuse(game, controller, card, QStringLiteral("the server can't tell whether the copy condition holds"),
+                   ges);
+            settled = true;
+            refused = true;
+            return std::nullopt;
+        }
+        if (*value <= 0) {
+            settled = true;
+            return std::nullopt;
+        }
     }
     bool blocked = false;
     const QList<Server_Card *> candidates = candidatesFor(game, library, spec, controller, card, blocked);

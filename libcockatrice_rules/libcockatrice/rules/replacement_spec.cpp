@@ -230,6 +230,13 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
         if (!onlyKeys(line, commonKeys) || subject != QLatin1String("Card.Self")) {
             return false;
         }
+        // Lands like Lotus Vale sacrifice on enter without being devour: no Optional$ / PutCounter follow-up, no claim.
+        const ScriptAbility followUp =
+            ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+        if (body.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
+            followUp.api != QLatin1String("PutCounter")) {
+            return false;
+        }
         out.kind = ReplacementSpec::EnterPrompt::Kind::Devour;
         out.svar = svar;
         static const QSet<QString> sacKeys = {
@@ -248,6 +255,15 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
             return true;
         }
         out.sacrificeSelector = sacValid;
+        // Amount$ must be "any number of your permanents": an SVar of Count$Valid ...YouCtrl, never a fixed `Amount$
+        // 1`.
+        const QString amountVar = body.param(QStringLiteral("Amount")).trimmed();
+        const QString amountExpr = face.svars.value(amountVar).trimmed();
+        if (amountVar.isEmpty() || !amountExpr.startsWith(QLatin1String("Count$Valid")) ||
+            !amountExpr.contains(QLatin1String("YouCtrl"))) {
+            out.reasons.append(QStringLiteral("etbdevour:amount"));
+            return true;
+        }
         const ScriptAbility put =
             ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
         static const QSet<QString> putKeys = {
@@ -2515,7 +2531,7 @@ void parseManaProduceBody(const CardFace &face, const ScriptAbility &line, Repla
     }
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
     static const QSet<QString> bodyKeys = {"ReplaceType", "ReplaceMana", "ReplaceColor", "ReplaceAmount",
-                                          "ReplaceOnly"};
+                                           "ReplaceOnly"};
     if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceMana") ||
         !onlyKeys(body, bodyKeys)) {
         out.unreadable = true;
@@ -2573,9 +2589,8 @@ ReplacementSpec::ManaProduce parseManaProduce(const CardFace &face, const Script
 {
     ReplacementSpec::ManaProduce out;
     out.present = true;
-    static const QSet<QString> known = {"ActiveZones", "ValidCard", "ValidActivator",
-                                        "ManaAmount",  "ValidSA",   "ReplaceWith",
-                                        "Secondary"};
+    static const QSet<QString> known = {"ActiveZones", "ValidCard",   "ValidActivator", "ManaAmount",
+                                        "ValidSA",     "ReplaceWith", "Secondary"};
     for (const auto &[key, value] : line.params) {
         if (!known.contains(key) && !isIgnoredParam(key)) {
             out.unreadable = true;
@@ -2627,8 +2642,8 @@ ReplacementSpec::ManaProduce parseManaProduce(const CardFace &face, const Script
 /// ReplacementSpec::LoseManaConvert). `ValidPlayer$` must be absent, `Player` or `You`.
 bool parseLoseManaConvert(const CardFace &face, const ScriptAbility &r, ReplacementSpec::LoseManaConvert &out)
 {
-    static const QSet<QString> lineKeys = {"Event",      "ActiveZones",       "ValidPlayer",
-                                          "ReplaceWith", "Secondary",        "ReplacementResult"};
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer",
+                                           "ReplaceWith", "Secondary",   "ReplacementResult"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("LoseMana") || !onlyKeys(r, lineKeys)) {
         return false;
     }

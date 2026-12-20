@@ -81,6 +81,27 @@ TEST(ReplEtbPrompts, DevourLineWithAnUnreadCounterAmountStaysVetoed)
     EXPECT_TRUE(checkSupport(face).etbVetoed);
 }
 
+TEST(ReplEtbPrompts, DevourLineWithAFixedAmountStaysVetoed)
+{
+    QString text = QString::fromLatin1(kDevourHead);
+    text.replace(QStringLiteral("Amount$ DevourSacX"), QStringLiteral("Amount$ 1"));
+    const CardFace face = faceOf(text);
+    const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements.first());
+    EXPECT_EQ(spec.kind, ReplacementSpec::Unsupported);
+    EXPECT_TRUE(checkSupport(face).etbVetoed);
+}
+
+TEST(ReplEtbPrompts, SacrificeLandWithoutCounterFollowUpIsNotADevourLine)
+{
+    // Lotus Vale: sacrifice two lands on enter; not an Optional$ / PutCounter devour.
+    const CardFace face = faceOf(
+        QStringLiteral("Name:Test Vale\nTypes:Land\n"
+                       "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ValeSac | "
+                       "ReplacementResult$ Updated\n"
+                       "SVar:ValeSac:DB$ Sacrifice | Defined$ You | SacValid$ Land | Amount$ 2\n"));
+    EXPECT_FALSE(EtbDevour::parseFace(face).unsupported.contains(QStringLiteral("etbdevour:shape")));
+}
+
 TEST(ReplEtbPrompts, CopyLineIsAnEnterPromptTheCopyReaderTakes)
 {
     const CardFace face = faceOf(QString::fromLatin1(kCopyHead));
