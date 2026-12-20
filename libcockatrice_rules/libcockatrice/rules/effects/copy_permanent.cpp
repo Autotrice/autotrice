@@ -26,6 +26,11 @@
 // target becomes a copy of a `Choices$` pick), `Self`, `ParentTarget` and `Valid <selector>` are read; other
 // `CloneTarget$` values stay manual. The handler also refuses, per resolve, sources that are face down, tokens, copies
 // or not on the battlefield.
+//
+// T5A-COPY-SUBJECT: a copy subject (`Defined$` on both APIs, `CloneTarget$` on Clone) written as `Enchanted`,
+// `Exiled` / `ExiledWith`, `Valid <selector>` or `Triggered*LKICopy` is read by CopySpec::isSubjectForm, the shared
+// DefinedSpec vocabulary. The check accepts that subject here; the handler still decides per resolve whether it can
+// name the cards (a token, a copy or a card that already left stays manual there).
 
 #include "../copy_spec.h"
 #include "../defined_spec.h"
@@ -107,7 +112,7 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         } else if ((!targeted || spec.targetsController()) && spec.defined != QLatin1String("Self") && !spec.populate &&
                    spec.definedName.isEmpty() && !spec.defined.startsWith(QLatin1String("TriggeredCard")) &&
                    spec.defined != QLatin1String("Remembered") && spec.choices.isEmpty() &&
-                   DefinedSpec::parse(spec.defined).kind != DefinedSpec::ValidCards) {
+                   !CopySpec::isSubjectForm(spec.defined)) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }
         // Choices$: the caster picks one matching battlefield permanent to copy. The selector must be read, and the
@@ -159,6 +164,10 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
              (spec.cloneTarget == QLatin1String("Self") || spec.cloneTarget == QLatin1String("ParentTarget"))) ||
             (copiesTarget && spec.cloneTargetIsValid && spec.defined == QLatin1String("Targeted") &&
              spec.cloneTargetSelector.isSupported()) ||
+            // T5A-COPY-SUBJECT: a subject form names the permanent that becomes the copy (Enchanted, Exiled, a
+            // Triggered*LKICopy object); the copied card comes from `Defined$`, `Choices$` or this link's target.
+            (CopySpec::isSubjectForm(spec.cloneTarget) && !spec.cloneTargetIsValid &&
+             (!spec.defined.isEmpty() || !spec.choices.isEmpty() || targeted)) ||
             // Q5a: `Defined$ <card>` names the card to copy and `CloneTarget$ Self` repeats "this card becomes it".
             (spec.cloneTarget == QLatin1String("Self") && spec.clonesDefinedCard());
         if (!spec.cloneTarget.isEmpty() && !cloneForm) {
@@ -170,7 +179,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (!spec.choiceZone.isEmpty()) {
             reasons.append(QStringLiteral("param:Clone.ChoiceZone"));
         }
-        if (!targeted && spec.choices.isEmpty() && !spec.clonesDefinedCard()) {
+        if (!targeted && spec.choices.isEmpty() && !spec.clonesDefinedCard() &&
+            !CopySpec::isSubjectForm(spec.cloneTarget)) {
             reasons.append(QStringLiteral("source:Clone"));
         }
         if (!spec.choices.isEmpty() && !spec.choicesSelector.isSupported()) {
