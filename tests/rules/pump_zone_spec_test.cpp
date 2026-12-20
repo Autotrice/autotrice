@@ -40,10 +40,11 @@ TEST(PumpZoneSpecTest, PerpetualAndDurationsStillSupported)
     EXPECT_TRUE(supported("Pump | Defined$ Self | KW$ Haste | PumpZone$ Graveyard | Duration$ UntilEndOfTurn"));
 }
 
-TEST(PumpZoneSpecTest, StackAndUnknownZonesStayManual)
+TEST(PumpZoneSpecTest, StackIsReadAndUnknownZonesStayManual)
 {
-    EXPECT_FALSE(supported("Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Stack"));
-    EXPECT_FALSE(supported("Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Hand,Stack"));
+    // M5c: a Pump on a spell reads Stack; the command zone is not a pump zone.
+    EXPECT_TRUE(supported("Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Stack"));
+    EXPECT_TRUE(supported("Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Hand,Stack"));
     EXPECT_FALSE(supported("PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Command"));
 }
 
@@ -64,8 +65,10 @@ TEST(PumpZoneSpecTest, GrantedPersistUndyingMyriadAreSupported)
     }
 }
 
-TEST(PumpZoneSpecTest, GrantedSuspendAndOtherKeywordsStayManual)
+TEST(PumpZoneSpecTest, GrantedSuspendAndReboundAreShownWhileTheirRulesStayManual)
 {
-    EXPECT_FALSE(supported("Pump | Defined$ Self | KW$ Suspend | PumpZone$ Exile | Duration$ Permanent"));
-    EXPECT_FALSE(supported("Pump | ValidTgts$ Creature | KW$ Rebound"));
+    // PUMP-COST-KW: the keyword is granted (shown on the card); its cast permission is the player's to apply.
+    EXPECT_TRUE(supported("Pump | Defined$ Self | KW$ Suspend | PumpZone$ Exile | Duration$ Permanent"));
+    EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | KW$ Rebound"));
+    EXPECT_FALSE(supported("Pump | ValidTgts$ Creature | KW$ NotAKeyword"));
 }
