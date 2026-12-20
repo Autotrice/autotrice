@@ -794,6 +794,7 @@ public:
         };
         // FX-S4: which cards the effect remembers (CE5: and which it imprints, by the same forms).
         const auto gather = [&](const QString &form, bool forRemember, QList<Server_Card *> &cards) -> QString {
+            const rules::DefinedSpec defined = rules::DefinedSpec::parse(form);
             if (form == QLatin1String("Targeted")) {
                 // No ValidTgts of its own: the parent link's targets (F1).
                 const QList<EffectTarget> &named =
@@ -903,13 +904,28 @@ public:
                         }
                     }
                 }
-            } else { // Remembered, RememberedCard: what an earlier link of this resolve remembered
+            } else if (defined.kind == rules::DefinedSpec::Remembered && defined.selector.source.isEmpty()) {
+                // Remembered, RememberedCard: what an earlier link of this resolve remembered
                 if (!ctx.remembered || !ctx.remembered->produced) {
                     return QStringLiteral(
                         "this effect uses cards remembered by another effect, which the server doesn't keep; "
                         "apply it by hand");
                 }
                 cards = ctx.remembered->cards;
+            } else {
+                // Any other Defined form the effect may remember (a filtered target or remembered list, the event's
+                // card, the attached host...): the shared Defined reader names the cards, and refuses what it can't
+                // read instead of taking some other link's remembered set.
+                QList<EffectTarget> named;
+                const QString reason = definedresolver::resolveCardsAnywhere(defined, ctx, named);
+                if (!reason.isEmpty()) {
+                    return reason;
+                }
+                for (const EffectTarget &each : named) {
+                    if (each.card) {
+                        cards.append(each.card);
+                    }
+                }
             }
             return {};
         };

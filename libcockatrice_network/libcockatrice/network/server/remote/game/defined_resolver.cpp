@@ -112,6 +112,29 @@ std::optional<QList<Server_Card *>> rememberedCardsOf(const EffectPlanContext &c
     }
     return std::nullopt;
 }
+
+/// The players "remembered" means for the link being planned (PLAYER-SUBJECTS): the ones an earlier link of this
+/// resolve remembered (a Discard's RememberDiscardingPlayers, the players a carried trigger remembered), else the
+/// ones the source permanent stored. Nullopt when nothing here knows them.
+std::optional<QList<int>> rememberedPlayerIdsOf(const EffectPlanContext &ctx)
+{
+    if (ctx.remembered && ctx.remembered->playersProduced) {
+        QList<int> ids;
+        for (const Server_Player *player : ctx.remembered->players) {
+            if (player) {
+                ids.append(player->getPlayerId());
+            }
+        }
+        return ids;
+    }
+    if (const Server_Card *holder = memoryHolder(ctx)) {
+        return holder->getRememberedPlayers();
+    }
+    if (const auto departed = departedMemoryOf(ctx); departed && departed->known) {
+        return departed->players;
+    }
+    return std::nullopt;
+}
 } // namespace
 
 namespace
@@ -886,20 +909,16 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::RememberedOwner:
         case Kind::RememberedController: {
             // R3b2: the owner (or controller) of the cards an earlier link of this resolve remembered, else of what
-            // the source permanent stored from an earlier resolve.
-            QList<Server_Card *> cards = ctx.remembered ? ctx.remembered->cards : QList<Server_Card *>();
-            if (cards.isEmpty()) {
-                if (const Server_Card *holder = memoryHolder(ctx)) {
-                    cards = holder->getRememberedCards();
-                }
-            }
-            if (cards.isEmpty()) {
+            // the source permanent stored from an earlier resolve. The `NonRemembered*` forms are its complement:
+            // the players (or the caster's opponents) that are not among them, as Forge's NonRememberedController.
+            const std::optional<QList<Server_Card *>> remembered = rememberedCardsOf(ctx);
+            if (!remembered || (remembered->isEmpty() && !spec.negated)) {
                 return QStringLiteral("Defined$ %1 needs the cards an earlier link remembered, and this resolve has "
                                       "none; resolve it by hand")
                     .arg(spec.form);
             }
             QSet<Server_Player *> named;
-            for (Server_Card *card : cards) {
+            for (Server_Card *card : *remembered) {
                 Server_CardZone *zone = card ? card->getZone() : nullptr;
                 auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
                 if (!holder) {
@@ -908,12 +927,45 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 named.insert(spec.kind == Kind::RememberedOwner ? effectsupport::cardOwner(ctx.game, card, holder)
                                                                 : holder);
             }
-            if (named.size() > 1) {
-                return QStringLiteral("the remembered cards have more than one %1; resolve it by hand")
-                    .arg(spec.kind == Kind::RememberedOwner ? QStringLiteral("owner") : QStringLiteral("controller"));
+            if (!spec.negated) {
+                if (named.size() > 1) {
+                    return QStringLiteral("the remembered cards have more than one %1; resolve it by hand")
+                        .arg(spec.kind == Kind::RememberedOwner ? QStringLiteral("owner")
+                                                                : QStringLiteral("controller"));
+                }
+                for (Server_Player *p : named) {
+                    one(p);
+                }
+                return {};
             }
-            for (Server_Player *p : named) {
-                one(p);
+            for (Server_Player *p : ctx.players) {
+                if (!p || p->getConceded() || named.contains(p) || (spec.opponentsOnly && p == ctx.caster)) {
+                    continue;
+                }
+                out.append(p);
+            }
+            return {};
+        }
+        case Kind::IsRemembered: {
+            // `Player.IsRemembered` / `Opponent.IsRemembered` / `Opponent.!IsRemembered`: the remembered players,
+            // kept to the form's base (every player, you, your opponents) and dropped when negated.
+            const std::optional<QList<int>> remembered = rememberedPlayerIdsOf(ctx);
+            if (!remembered) {
+                return QStringLiteral("Defined$ %1 needs the players an earlier effect remembered, and this resolve "
+                                      "has none; resolve it by hand")
+                    .arg(spec.form);
+            }
+            for (Server_Player *p : ctx.players) {
+                if (!p || p->getConceded()) {
+                    continue;
+                }
+                const bool you = p == ctx.caster;
+                if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                    continue;
+                }
+                if (remembered->contains(p->getPlayerId()) != spec.negated) {
+                    out.append(p);
+                }
             }
             return {};
         }
