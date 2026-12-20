@@ -90,11 +90,10 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
     // The Effect remembers what the TargetOnly link kept, filtered: only the Bear matches `Remembered.Bear`.
-    {"filter",
-     "Name:Test Filter\nManaCost:1 G\nTypes:Sorcery\n"
-     "A:SP$ TargetOnly | ValidTgts$ Creature | RememberTargets$ True | SubAbility$ DBFx\n"
-     "SVar:DBFx:DB$ Effect | RememberObjects$ Remembered.Bear | StaticAbilities$ Big | Duration$ EndOfTurn\n"
-     "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
+    {"filter", "Name:Test Filter\nManaCost:1 G\nTypes:Sorcery\n"
+               "A:SP$ TargetOnly | ValidTgts$ Creature | RememberTargets$ True | SubAbility$ DBFx\n"
+               "SVar:DBFx:DB$ Effect | RememberObjects$ Remembered.Bear | StaticAbilities$ Big | Duration$ EndOfTurn\n"
+               "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
 };
 
 std::string makeDeck()
