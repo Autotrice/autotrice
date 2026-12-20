@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -121,14 +122,22 @@ const char *kScripts[][2] = {
                        "ValidSA$ SpellAbility.!ManaAbility | ValidSAonCard$ Activated.OppCtrl | "
                        "TriggerZones$ Battlefield | Execute$ TrigLife\n"
                        "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // Grants a tap-cost activated ability to creatures.
+    {"grantor", "Name:Test Grantor\nManaCost:1\nTypes:Artifact\n"
+                "S:Mode$ Continuous | Affected$ Creature | AddAbility$ GrantTap\n"
+                "SVar:GrantTap:AB$ Tap | Cost$ T | ValidTgts$ Creature\n"},
+    {"watch_grant_notap", "Name:Test Watch Granted NoTap\nManaCost:1\nTypes:Artifact\n"
+                          "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated.!hasTapCost | "
+                          "TargetsValid$ Creature | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                          "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Rock", "Test Pinger", "Test Drawer", "Test X Mage", "Test Two Prong", "Test Watch Targets",
-          "Test Watch Single", "Test Watch X", "Test Watch Card You", "Test Watch Card Opp"}) {
+    for (const char *name : {"Test Bear", "Test Rock", "Test Pinger", "Test Drawer", "Test X Mage", "Test Two Prong",
+                             "Test Watch Targets", "Test Watch Single", "Test Watch X", "Test Watch Card You",
+                             "Test Watch Card Opp", "Test Grantor", "Test Watch Granted NoTap"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -260,6 +269,16 @@ protected:
         return send(player, command);
     }
 
+    /// Activates the granted ability @p key on @p receiver (the cost is not paid).
+    Response::ResponseCode activateKey(Server_Player *player, Server_Card *receiver, const QString &key)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+        cmd->set_card_id(receiver->getId());
+        cmd->set_ability_key(key.toStdString());
+        return send(player, command);
+    }
+
     /// The ability token @p source put on @p player's stack.
     static Server_Card *tokenOf(Server_Player *player, Server_Card *source)
     {
@@ -373,6 +392,31 @@ TEST_F(TrigAbilityCastServerTest, HasXManaCostReadsTheAbilitiesCost)
     EXPECT_EQ(offers(p, "Test Watch X"), 0) << "no {X} in the draw ability's cost";
     ASSERT_EQ(activate(p, mage), Response::RespOk);
     EXPECT_EQ(offers(p, "Test Watch X"), 1) << "{X} in the activation cost";
+}
+
+TEST_F(TrigAbilityCastServerTest, GrantedAbilitiesAreReadFromTheGrantorFace)
+{
+    startGame();
+    Server_Player *p = players[0];
+    place(p, "Test Watch Granted NoTap");
+    ASSERT_NE(place(p, "Test Grantor"), nullptr);
+    Server_Card *bear = place(p, "Test Bear");
+    Server_Card *target = place(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(target, nullptr);
+    // '{T}: tap target creature' granted by another card: the kinds come from the grantor's SVar, not the host face.
+    QString key;
+    for (const GrantedActivatedAbility &granted : grantedAbilitiesOf(game, server.library, bear)) {
+        if (granted.svar == QLatin1String("GrantTap")) {
+            key = granted.key;
+        }
+    }
+    ASSERT_FALSE(key.isEmpty());
+    ASSERT_EQ(activateKey(p, bear, key), Response::RespOk);
+    Server_Card *token = tokenOf(p, bear);
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(arrow(p, token, p, target), Response::RespOk);
+    EXPECT_EQ(offers(p, "Test Watch Granted NoTap"), 0) << "the granted ability has a tap cost";
 }
 
 TEST_F(TrigAbilityCastServerTest, ValidSAonCardIsTheCardsController)

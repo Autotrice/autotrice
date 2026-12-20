@@ -1498,17 +1498,23 @@ QStringList activationKindsOfToken(const rules::CardScriptLibrary &library, Serv
     if (!source) {
         return {};
     }
-    const serverrules::FaceChoice choice = serverrules::chooseFace(library, source);
-    if (!choice) {
-        return {};
-    }
-    const rules::CardFace &face = choice.script->faces[choice.face];
     const int index = token->getOfferedAbility();
     rules::ScriptAbility ability;
     if (index == rules::kGrantedAbilityOffer) {
-        ability = rules::ScriptAbility::parse(face.svars.value(token->getOfferedTriggerSvar()));
-    } else if (index < 0 || !rules::AttachSpec::activatedAbility(face, index, ability)) {
-        return {};
+        // A granted token carries '<grantor face name> + U+001F + <svar>', not an SVar of the host face.
+        const GrantedAbilityLine granted = grantedAbilityLineOf(library, token);
+        if (!granted.face) {
+            return {};
+        }
+        ability = granted.line;
+    } else {
+        const serverrules::FaceChoice choice = serverrules::chooseFace(library, source);
+        if (!choice) {
+            return {};
+        }
+        if (index < 0 || !rules::AttachSpec::activatedAbility(choice.script->faces[choice.face], index, ability)) {
+            return {};
+        }
     }
     if (!ability.isValid()) {
         return {};
