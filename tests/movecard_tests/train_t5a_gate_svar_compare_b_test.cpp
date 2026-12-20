@@ -102,7 +102,11 @@ const char *kScripts[][2] = {
     {"delirium", "Name:Test Delirium\nManaCost:no cost\nTypes:Instant\n"
                  "A:SP$ GainLife | LifeAmount$ 2 | Condition$ Delirium | CheckSVar$ X | SVarCompare$ GE1\n"
                  "SVar:X:Count$Valid Creature.YouCtrl\n"},
-    // A count the board cannot work out: the cast is refused with a reason; the players cast it by hand.
+    // A count the rules can never measure: the card is manual (script support), so the cast isn't refused.
+    // A count the rules can measure, but not on this board (no targeted card): refuse rather than guess.
+    {"blind", "Name:Test Blind\nManaCost:no cost\nTypes:Instant\n"
+              "A:SP$ GainLife | LifeAmount$ 2 | CheckSVar$ X\n"
+              "SVar:X:Targeted$CardPower\n"},
     {"foggy", "Name:Test Foggy\nManaCost:no cost\nTypes:Instant\n"
               "A:SP$ GainLife | LifeAmount$ 2 | CheckSVar$ X\n"
               "SVar:X:Count$NoSuchThing\n"},
@@ -114,7 +118,8 @@ std::string makeDeck()
     for (int i = 0; i < 24; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Gate", "Test Foggy", "Test Present", "Test Delirium", "Test Relic", "Test Odd"}) {
+    for (const char *name :
+         {"Test Gate", "Test Foggy", "Test Present", "Test Delirium", "Test Relic", "Test Odd", "Test Blind"}) {
         for (int i = 0; i < 2; ++i) {
             deck.addCard(name, "main");
         }
@@ -242,18 +247,28 @@ TEST_F(CastSVarGateTest, SpellCastSVarGateIsMeasuredAtThePayStep)
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), gate).isEmpty());
 }
 
-TEST_F(CastSVarGateTest, AGateTheBoardCannotJudgeRefusesWithAReason)
+TEST_F(CastSVarGateTest, AnUnmeasurableGateIsLeftToThePlayers)
 {
-    // #1919: Unknown refuses rather than guess; the players cast it by hand.
     startGame();
     Server_Player *p = players[0];
     game->setActivePlayer(p->getPlayerId());
     Server_Card *foggy = put(p, "Test Foggy", ZoneNames::STACK);
     ASSERT_NE(foggy, nullptr);
-    const QString why = serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), foggy);
+    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), foggy).isEmpty());
+}
+
+TEST_F(CastSVarGateTest, AGateTheBoardCannotJudgeNowRefusesWithAReason)
+{
+    // #1919: a measurable gate that is Unknown on this board refuses rather than guess; the players cast it by hand.
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePlayer(p->getPlayerId());
+    Server_Card *blind = put(p, "Test Blind", ZoneNames::STACK);
+    ASSERT_NE(blind, nullptr);
+    const QString why = serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), blind);
     EXPECT_TRUE(why.contains(QLatin1String("Can't tell"))) << why.toStdString();
     Command_PayCost pay;
-    pay.set_card_id(foggy->getId());
+    pay.set_card_id(blind->getId());
     ResponseContainer rc(0);
     GameEventStorage ges;
     EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);

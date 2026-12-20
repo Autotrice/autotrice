@@ -440,8 +440,8 @@ QString castTimingRefusal(Server_Game *game,
     // CAST-SVAR: "Cast this spell only if ..." (CheckSVar$ / SVarCompare$, IsPresent$ / PresentCompare$ ... on the SP
     // line) is measured when the spell is cast, like an activated ability's activation gate (server_abilities).
     // `Condition$` (Kicked, Delirium, OptionalCost ...) is not: it is judged when the spell resolves, so it never
-    // refuses the cast (#1919). A gate the board can't judge now (Unknown) refuses rather than guess: the players cast
-    // it by hand.
+    // refuses the cast (#1919). A measurable gate the board can't judge now (Unknown), or one it can't read, refuses
+    // rather than guess: the players cast it by hand.
     for (const rules::ScriptAbility &line : face->abilities) {
         if (line.kind != QLatin1String("SP")) {
             continue;
@@ -473,7 +473,9 @@ QString castTimingRefusal(Server_Game *game,
         if (verdict == rules::Match::No) {
             return QStringLiteral("%1 can't be cast now (its condition is not met)").arg(spell->getName());
         }
-        if (verdict == rules::Match::Unknown) {
+        // A gate whose count the rules can't measure at all is already a manual reason on the card (script_support),
+        // so the players judge it; only a measurable gate the board can't answer now refuses.
+        if (verdict == rules::Match::Unknown && gate.unmeasurable(face->svars).isEmpty()) {
             return QStringLiteral("Can't tell whether %1's cast condition is met; cast it by hand")
                 .arg(spell->getName());
         }
