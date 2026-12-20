@@ -1412,8 +1412,10 @@ public:
         }
         // A graveyard-origin link picks from graveyards only: a listed battlefield card could be chosen, and the
         // resolve then refused it ("is not in a graveyard") after the prompt had closed.
-        if (originZone(link) == QLatin1String(ZoneNames::GRAVE)) {
-            return {ZoneNames::GRAVE};
+        // ZONE-EXILE-TARGET: an exile-origin link picks from exile only, for the same reason.
+        const QString origin = originZone(link);
+        if (origin == QLatin1String(ZoneNames::GRAVE) || origin == QLatin1String(ZoneNames::EXILE)) {
+            return {origin};
         }
         return targetZones();
     }
@@ -2179,6 +2181,7 @@ public:
         // DiscardedCards is not in the refused list below: planCards shuffles it in (it reads the paid discard).
         const bool shuffleOriginOk =
             origin == QLatin1String(ZoneNames::TABLE) || origin == QLatin1String(ZoneNames::GRAVE) ||
+            origin == QLatin1String(ZoneNames::EXILE) ||
             (stackLink && origin == QLatin1String(ZoneNames::STACK)); // L474: shuffled in from the stack
         if (shuffleAfter && (destination != QLatin1String(ZoneNames::DECK) || !shuffleOriginOk ||
                              (!ctx.targeted && (spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered") ||
@@ -2692,6 +2695,17 @@ public:
                         ctx.remembered->enteringBattlefield.insert(each.card, taker ? taker : each.controller);
                     }
                 }
+            } else if (origin == QLatin1String(ZoneNames::EXILE)) {
+                // ZONE-EXILE-TARGET: a targeted exiled card leaves exile like a remembered one.
+                if (const QString reason = planFromExile(spec, ctx, each.card, each.controller, destination, x, out,
+                                                         taker, spec.withCountersType, counterAmount);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                if (destination == QLatin1String(ZoneNames::TABLE)) {
+                    enterItems.append(makePreMoveEnterItem(each.card, taker ? taker : each.controller, QString(), false,
+                                                           spec.tapped, spec.withCountersType, counterAmount));
+                }
             } else if (origin == QLatin1String(ZoneNames::DECK)) {
                 // Q2b: a named card leaves the library. LeaveRememberedEffect addresses a hidden zone by position and
                 // records where the card came from, so undo puts it back at its slot.
@@ -3100,7 +3114,10 @@ private:
             return {};
         }
         const QString name = zoneNameFor(zone);
-        return name == QLatin1String(ZoneNames::TABLE) || name == QLatin1String(ZoneNames::GRAVE) ? name : QString();
+        return name == QLatin1String(ZoneNames::TABLE) || name == QLatin1String(ZoneNames::GRAVE) ||
+                       name == QLatin1String(ZoneNames::EXILE)
+                   ? name
+                   : QString();
     }
 
     /// "Exile this permanent" (no target): the source of the ability or offered trigger. It is remembered, and the
@@ -4443,6 +4460,64 @@ private:
             return {};
         }
         return reason;
+    }
+
+    /// ZONE-EXILE-TARGET: a targeted card leaves exile (a card exiled with the source, a face-up card, a flashback
+    /// card). It moves like a remembered card out of exile: LeaveRememberedEffect finds it by object, records the zone
+    /// it came from for undo, and carries counters, tapping, a control change and an attached host.
+    static QString planFromExile(const rules::ZoneMoveSpec &spec,
+                                 const EffectPlanContext &ctx,
+                                 Server_Card *card,
+                                 Server_Player *holder,
+                                 const QString &destination,
+                                 int x,
+                                 EffectPlan &out,
+                                 Server_Player *taker,
+                                 const QString &counterType,
+                                 int counterAmount)
+    {
+        Server_CardZone *exile = holder ? holder->getZones().value(ZoneNames::EXILE) : nullptr;
+        if (!card) {
+            return QStringLiteral("no card to move; resolve it by hand");
+        }
+        if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::EXILE) || !exile ||
+            exile->getCard(card->getId()) != card) {
+            return QStringLiteral("%1 is not in exile").arg(nameOf(card));
+        }
+        if (destination == QLatin1String(ZoneNames::EXILE) || destination.isEmpty()) {
+            return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
+        if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
+            return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
+        }
+        if (const Server_Card *replacer =
+                effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card,
+                                                QStringLiteral("Exile"), forgeZone(destination))) {
+            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+        }
+        QString manualEnterReason;
+        if (destination == QLatin1String(ZoneNames::TABLE)) {
+            manualEnterReason = entersBattlefieldReason(ctx, card);
+        }
+        if (taker && taker->getConceded()) {
+            return QStringLiteral("%1 can't take control of %2; resolve it by hand")
+                .arg(taker->getPlayerName(), nameOf(card));
+        }
+        if (const QString reason = enterCountersRefusal(ctx, destination, counterAmount); !reason.isEmpty()) {
+            return reason;
+        }
+        out.effects.append(std::make_shared<LeaveRememberedEffect>(ctx.game, card, holder, QString(ZoneNames::EXILE),
+                                                                   destination, x, spec.tapped, QString(), false, taker,
+                                                                   counterType, counterAmount));
+        if (!manualEnterReason.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
+            out.effects.append(std::make_shared<ManualEnterNoticeEffect>(card, entererOf(holder, taker, destination),
+                                                                         manualEnterReason));
+        }
+        // CHANGEZONE-V4: `Shuffle$ True` into a library shuffles the owner's library after the move, as planCards does.
+        if (spec.shuffle && destination == QLatin1String(ZoneNames::DECK)) {
+            out.effects.append(effecthandlers::makeShuffleEffect(holder));
+        }
+        return {};
     }
 
     static QString planFromGraveyard(const EffectPlanContext &ctx,

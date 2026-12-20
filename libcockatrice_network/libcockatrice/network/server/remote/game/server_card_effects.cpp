@@ -371,15 +371,17 @@ bool cantBeRegenerated(Server_Game *game,
 {
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     const auto covers = [&](const rules::ScriptAbility &line, const rules::CardFace *face, Server_Player *controller,
-                            const Server_Card *source) {
+                            const Server_Card *source, const serverrules::EffectStaticSource *effect = nullptr) {
         const rules::CantRegenerateStatic spec = rules::CantRegenerateStatic::parse(line);
         if (!spec.isSupported()) {
             return false;
         }
         if (spec.hasCard) {
-            const rules::CardFacts facts =
-                serverrules::factsOf(library, card, cardController && cardController == controller, card == source,
-                                     source->getParentCard() == card, source);
+            rules::CardFacts facts = serverrules::factsOf(library, card, cardController && cardController == controller,
+                                                          card == source, source->getParentCard() == card, source);
+            if (effect) {
+                serverrules::markRemembered(facts, *effect, card); // `Card.IsRemembered`: the Effect's held set
+            }
             if (spec.card.matches(facts) != rules::Match::Yes) {
                 return false;
             }
@@ -416,6 +418,17 @@ bool cantBeRegenerated(Server_Game *game,
                     }
                 }
             }
+        }
+    }
+    // A running `DB$ Effect` hosting `Mode$ CantRegenerate` ("that creature can't be regenerated this turn"): its
+    // source card may be anywhere, and its remembered set is what `Card.IsRemembered` reads.
+    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+        if (effect.ability.api != QLatin1String("CantRegenerate") || !effect.controller || !effect.face ||
+            !effect.card) {
+            continue;
+        }
+        if (covers(effect.ability, effect.face, effect.controller, effect.card, &effect)) {
+            return true;
         }
     }
     return false;

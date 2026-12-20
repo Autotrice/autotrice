@@ -106,7 +106,7 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
 /// `pick`: the untargeted hand or graveyard pick also shuffles the cards it puts into a library ("shuffle any number
 /// of cards from your hand into your library"); it never combines with `Reorder$`.
 /// CHANGEZONE-V4: `Shuffle$ True` on a move into a library ("its owner shuffles it into their library"): the cards come
-/// off the battlefield or out of a graveyard, and each owner's library is shuffled once after the move.
+/// off the battlefield, out of a graveyard or out of exile, and each owner's library is shuffled once after the move.
 QStringList shuffleReasons(const ScriptAbility &ability, bool pick = false)
 {
     if (!ability.has(QStringLiteral("Shuffle"))) {
@@ -121,7 +121,8 @@ QStringList shuffleReasons(const ScriptAbility &ability, bool pick = false)
     if (value != QLatin1String("True") ||
         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") ||
         (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard") &&
-         origin != QLatin1String("Stack") && !(pick && origin == QLatin1String("Hand"))) ||
+         origin != QLatin1String("Exile") && origin != QLatin1String("Stack") &&
+         !(pick && origin == QLatin1String("Hand"))) ||
         (pick && ability.has(QStringLiteral("Reorder")))) {
         return {QStringLiteral("param:ChangeZone.Shuffle")};
     }
@@ -2175,6 +2176,14 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         }
     } else if (origin == QLatin1String("Graveyard")) {
         if (!fromGraveyard.contains(destination)) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+        }
+    } else if (origin == QLatin1String("Exile")) {
+        // ZONE-EXILE-TARGET: a targeted move of an exiled card ("put target exiled card with warp on the bottom of
+        // its owner's library", "target card exiled with CARDNAME"). The server moves it out of exile like a
+        // graveyard card. Destinations: hand, graveyard, library (top or bottom) and battlefield.
+        static const QSet<QString> fromExileTarget = {"Hand", "Graveyard", "Library", "Battlefield"};
+        if (!fromExileTarget.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
     } else {
