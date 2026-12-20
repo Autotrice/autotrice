@@ -123,6 +123,10 @@ struct ReplacementSpec
         /// `Shuffle$`, `NoShuffle$`, `LibraryPosition$`) whose `moveBody` is supported. The card goes to that zone
         /// instead; moveVerdict applies it to automated and manual moves alike (a library destination says where).
         MoveBodyLine,
+        /// T5B: `Event$ Moved | ... | Prevent$ True | Layer$ CantHappen` (Grafdigger's Cage, Kunoros, Worms of the
+        /// Earth style "cards can't enter the battlefield"): the move can't happen while the selector matches. The
+        /// server refuses automated moves into it (manual moves stay the player's, principle 1).
+        MovePreventionLine,
         /// S2a2: `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | ReplaceWith$
         /// <SVar: DB$ DayTime | Value$ Day|Night>` (Brimstone Vandal, Firmament Sage, The Celestus style): as the card
         /// enters, it becomes day (or night) if it is neither. The server keeps the day/night state.
@@ -217,6 +221,19 @@ struct ReplacementSpec
     } enterTapped;
 
     /**
+     * T5B: `DamagedBy` / `DamagedBy Remembered` lifted out of a Moved subject. ValidSelector knows the shape
+     * but cannot judge it (it needs this turn's damage history), so the server checks it: the card moving must
+     * have been damaged this turn by the line's holder (@ref byHolder) or by one of the remembered cards
+     * (@ref byRemembered, an Effect-held line).
+     */
+    struct DamagedByFilter
+    {
+        bool present = false;
+        bool byHolder = false;
+        bool byRemembered = false;
+    };
+
+    /**
      * Description of a "would go to the graveyard, goes elsewhere instead" line (self "would die ->
      * exile / hand / library", or Rest in Peace / Leyline of the Void style global redirects). When
      * supported() the kind is GraveyardRedirect and the server applies it to automated moves to a
@@ -231,6 +248,7 @@ struct ReplacementSpec
         ValidSelector validCard;          ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
         bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
+        DamagedByFilter damagedBy;        ///< `DamagedBy` / `DamagedBy Remembered` on the subject
         /// `Discard$ True | EffectOnly$ True`: only a card discarded by an effect (not a cost, not a state move)
         bool effectDiscardOnly = false;
         /// `Optional$ True`: the card's owner may decline, and the card then goes to the graveyard as usual
@@ -256,6 +274,7 @@ struct ReplacementSpec
         ValidSelector validCard;          ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
         bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
+        DamagedByFilter damagedBy;        ///< `DamagedBy` / `DamagedBy Remembered` on the subject
         QString newDestination;           ///< `Exile` or `Library` (Forge names)
         int libraryPosition = 0;          ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
         bool shuffle = false;             ///< `Shuffle$ True`: the card is shuffled in (no position)
@@ -276,6 +295,20 @@ struct ReplacementSpec
             return present && reasons.isEmpty();
         }
     } moveBody;
+
+    /**
+     * T5B: `Event$ Moved | [ActiveZones$ Battlefield] | [Origin$ ...] | [Destination$ ...] | ValidCard$/ValidLKI$
+     * <selector> | Prevent$ True | Layer$ CantHappen`: the move can't happen while the selector matches (a
+     * graveyard card can't enter the battlefield, lands can't enter, ...). The server refuses automated moves;
+     * a move made by hand still works (principle 1). @ref origins and @ref destinations narrow it.
+     */
+    struct MovePrevention
+    {
+        bool present = false;
+        ValidSelector validCard; ///< ValidCard$/ValidLKI$ with `Other` lifted into @ref excludeHolder
+        bool selfOnly = false;
+        bool excludeHolder = false;
+    } movePrevention;
 
     /**
      * COUNTER-REPLACE: a "that many plus one / twice / half / one fewer counters are put on it instead" line for
