@@ -918,6 +918,82 @@ bool targetBoundIsComputable(const ScriptAbility &ability, const QString &value,
     return expr.isSupported() && !expr.usesTarget();
 }
 
+/// COST-ANNOUNCE: the X a cost asks for is read from the payment (`Count$xPaid`), so a bound on it changes nothing
+/// the effect does when the server can count it.
+bool xBoundIsReadable(const QString &value,
+                      const QMap<QString, QString> *svars,
+                      const TriggerScope &triggerScope,
+                      bool hasTarget)
+{
+    if (isInteger(value)) {
+        return true;
+    }
+    const CountExpr bound = svars ? CountExpr::parseAmount(value, *svars) : CountExpr();
+    return bound.isSupported() && triggerValuesAvailable(bound, triggerScope) && (!bound.usesTarget() || hasTarget);
+}
+
+/// COST-ANNOUNCE: `Announce$ <names>` names the values the player announces while paying a cost. The effect reads
+/// them through their SVars, which the server resolves: a name is readable when it is the paid `X` or an SVar
+/// holding a real count (not a `Number$0` placeholder only the announce itself fills). The paid X exists only when
+/// the cost charges one: X mana or X life (server_mana); a `Sac<X/...>` or `Exile<...X>` part is not recorded.
+bool announceIsReadable(const ScriptAbility &ability,
+                        const QMap<QString, QString> *svars,
+                        const TriggerScope &triggerScope,
+                        bool hasTarget)
+{
+    if (!svars) {
+        return false;
+    }
+    const QStringList names =
+        ability.param(QStringLiteral("Announce")).split(QRegularExpression(QStringLiteral("[,;]")), Qt::SkipEmptyParts);
+    if (names.isEmpty()) {
+        return false;
+    }
+    for (const QString &raw : names) {
+        const QString name = raw.trimmed();
+        if (name.isEmpty()) {
+            return false;
+        }
+        const CountExpr announced = CountExpr::parseAmount(name, *svars);
+        if (!announced.isSupported() || !triggerValuesAvailable(announced, triggerScope) ||
+            (announced.usesTarget() && !hasTarget)) {
+            return false;
+        }
+        if (name.compare(QLatin1String("X"), Qt::CaseInsensitive) == 0) {
+            if (ability.has(QStringLiteral("Cost"))) {
+                const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
+                if (cost.mana.xCount() == 0 && cost.lifeXCount() == 0) {
+                    return false;
+                }
+            }
+        } else if (announced.usesCastTimeValue()) {
+            return false; // the placeholder is filled by the announce, which the server does not ask for
+        }
+    }
+    return true;
+}
+
+/// COST-ANNOUNCE: `AnnounceType$` says what the announced value is. A type or colour announced for the effect is
+/// read as `ChosenType` / `ChosenColor`, a choice the server cannot ask for while casting; a number is the X the
+/// cost charged when the cost has one; any other hint changes nothing the effect does.
+bool announceTypeIsReadable(const ScriptAbility &ability)
+{
+    const QString type = ability.param(QStringLiteral("AnnounceType")).trimmed();
+    if (type.isEmpty()) {
+        return false;
+    }
+    if (!type.contains(QLatin1String("Type")) && !type.contains(QLatin1String("Color"))) {
+        return type != QLatin1String("ChooseNumber") ||
+               Cost::parse(ability.param(QStringLiteral("Cost"))).mana.xCount() > 0;
+    }
+    for (const auto &pair : ability.params) {
+        if (pair.second.contains(QLatin1String("ChosenType")) || pair.second.contains(QLatin1String("ChosenColor"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// DISCARD-DEFINED: the card set a `Discard | Mode$ Defined` link names, as the server's discard arm reads it.
 /// `DelayTriggerRemembered` is the delayed trigger's carried cards, which the parser rewrites to `Remembered` for
 /// `Defined$` (card_script.cpp DELAY-S1); `DefinedCards$` is normalized here the same way.
@@ -1168,12 +1244,9 @@ void checkParams(const ScriptAbility &ability,
             // X-BOUNDS: a bound on the X a cost asks the player to announce. X is read from the payment
             // (Count$xPaid), so a bound the server can count changes nothing the effect does; one it can't read
             // keeps the link manual.
-            if (!isInteger(value)) {
+            if (!xBoundIsReadable(value, svars, triggerScope, hasTarget)) {
                 const CountExpr bound = svars ? CountExpr::parseAmount(value, *svars) : CountExpr();
-                if (!bound.isSupported() || !triggerValuesAvailable(bound, triggerScope) ||
-                    (bound.usesTarget() && !hasTarget)) {
-                    appendRootCauses(reasons, bound.unsupported, QStringLiteral("expr:%1.%2").arg(ability.api, key));
-                }
+                appendRootCauses(reasons, bound.unsupported, QStringLiteral("expr:%1.%2").arg(ability.api, key));
             }
             continue;
         }
@@ -1890,6 +1963,46 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
         if (settled) {
             reasons.removeAt(i);
         }
+    }
+}
+
+/// COST-ANNOUNCE: drops the reasons about the parameters that shape how a cost's value is announced or paid. The
+/// server records the paid X and asks nothing else, so these change nothing an effect does when their value is one
+/// it reads. Reason names end in the key (`param:<api>.Key`, `token-param:Key`, `expr:<api>.Key`).
+void dropCostAnnounceReasons(const ScriptAbility &ability,
+                             QStringList &reasons,
+                             const QMap<QString, QString> *svars,
+                             const TriggerScope &triggerScope,
+                             bool hasTarget)
+{
+    const auto namesKey = [](const QString &reason, const QString &key) {
+        const qsizetype cut = qMax(reason.lastIndexOf(QLatin1Char('.')), reason.lastIndexOf(QLatin1Char(':')));
+        return reason.mid(cut + 1) == key;
+    };
+    const auto drop = [&](const QString &key) {
+        for (qsizetype i = reasons.size() - 1; i >= 0; --i) {
+            if (namesKey(reasons.at(i), key)) {
+                reasons.removeAt(i);
+            }
+        }
+    };
+    if (ability.has(QStringLiteral("XColor"))) {
+        drop(QStringLiteral("XColor")); // only how the X is paid; the effect reads the number
+    }
+    if (ability.param(QStringLiteral("LockInText")).trimmed() == QLatin1String("True")) {
+        drop(QStringLiteral("LockInText")); // the line's text is printed elsewhere
+    }
+    for (const char *key : {"XMin", "XMax"}) {
+        if (ability.has(QLatin1String(key)) &&
+            xBoundIsReadable(ability.param(QLatin1String(key)), svars, triggerScope, hasTarget)) {
+            drop(QLatin1String(key));
+        }
+    }
+    if (ability.has(QStringLiteral("Announce")) && announceIsReadable(ability, svars, triggerScope, hasTarget)) {
+        drop(QStringLiteral("Announce"));
+    }
+    if (ability.has(QStringLiteral("AnnounceType")) && announceTypeIsReadable(ability)) {
+        drop(QStringLiteral("AnnounceType"));
     }
 }
 
@@ -3984,6 +4097,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         }
         reasons.append(registeredReasons);
         reasons.append(triggeredReasons);
+        dropCostAnnounceReasons(ability, reasons, svars, triggerScope, hasTarget);
         return attributedZoneReasons(reasons);
     }
     if (ability.api == QLatin1String("Craft")) {
@@ -4005,6 +4119,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         checkTargets(ability, reasons);
         reasons.append(triggeredReasons);
     }
+    dropCostAnnounceReasons(ability, reasons, svars, triggerScope, hasTarget);
     return attributedZoneReasons(reasons);
 }
 
