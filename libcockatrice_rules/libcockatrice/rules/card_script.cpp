@@ -395,14 +395,11 @@ ScriptAbility overloadedSpell(const ScriptAbility &spell, const QMap<QString, QS
     return out;
 }
 
-bool spellTakesOneTarget(const CardFace &face)
+namespace
 {
-    QList<ScriptAbility> steps;
-    for (const ScriptAbility &ability : face.abilities) {
-        if (ability.kind == QLatin1String("SP")) {
-            steps.append(ability);
-        }
-    }
+/// Whether the steps @p steps of @p face (one line and everything it can reach by SVar) take one target at most.
+bool takesOneTarget(const CardFace &face, QList<ScriptAbility> steps)
+{
     if (steps.isEmpty()) {
         // An Aura spell targets the one thing its Enchant keyword names (303.4a).
         const bool aura = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura"));
@@ -426,7 +423,7 @@ bool spellTakesOneTarget(const CardFace &face)
             const QString min = step.param(QStringLiteral("TargetMin"), QStringLiteral("1")).trimmed();
             if (++targeted > 1 || max != QLatin1String("1") ||
                 (min != QLatin1String("0") && min != QLatin1String("1")) ||
-                step.has(QStringLiteral("TargetsForEachPlayer"))) {
+                step.has(QStringLiteral("TargetsForEachPlayer")) || step.has(QStringLiteral("DividedAsYouChoose"))) {
                 return false;
             }
         }
@@ -446,6 +443,30 @@ bool spellTakesOneTarget(const CardFace &face)
         }
     }
     return targeted == 1;
+}
+} // namespace
+
+bool spellTakesOneTarget(const CardFace &face)
+{
+    QList<ScriptAbility> steps;
+    for (const ScriptAbility &ability : face.abilities) {
+        if (ability.kind == QLatin1String("SP")) {
+            steps.append(ability);
+        }
+    }
+    return takesOneTarget(face, steps);
+}
+
+bool abilityTakesOneTarget(const CardFace &face, int abilityIndex)
+{
+    if (abilityIndex < 0 || abilityIndex >= face.abilities.size()) {
+        return false;
+    }
+    const ScriptAbility ability = face.abilities[abilityIndex];
+    if (ability.kind != QLatin1String("AB")) {
+        return false;
+    }
+    return takesOneTarget(face, {ability});
 }
 
 CardScript CardScript::parse(const QString &text)

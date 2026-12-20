@@ -73,11 +73,12 @@ struct TriggerEvent
     QPointer<QObject> abilityToken; ///< AbilityActivated: the ability on the stack (TriggeredSpellAbility)
     rules::CardFacts facts;         ///< last-known facts (for watchers, later slices)
     rules::SpellFacts spell;        ///< SpellCast events: the spell as cast; controllerId is the caster
-    bool spellTargetEvent = false;  ///< SpellCast events: a target was chosen for the spell (`target`); not a cast
-    bool spellPaidEvent = false;    ///< SpellCast events: the cost was paid (`spell` has it); not a cast
-    SpellTargetRecord target;       ///< SpellCast target events: the target just chosen
-    bool spellOnlyTarget = false;   ///< SpellCast target events: the spell can have no target but `target`
-    QList<SpellTargetRecord> priorTargets; ///< SpellCast target events: the spell's earlier targets
+    /// SpellCast or AbilityActivated events: a target was chosen for the spell or ability (`target`); not a cast.
+    bool spellTargetEvent = false;
+    bool spellPaidEvent = false;           ///< SpellCast events: the cost was paid (`spell` has it); not a cast
+    SpellTargetRecord target;              ///< Target events: the target just chosen
+    bool spellOnlyTarget = false;          ///< Target events: the spell or ability can have no target but `target`
+    QList<SpellTargetRecord> priorTargets; ///< Target events: the spell's or ability's earlier targets
     int eventCmc = -1; ///< SpellCast events: the cast spell's mana value (TriggerRemembered$CardManaCost)
     QList<rules::SpellFacts>
         castHistory;             ///< SpellCast events: caster's spells cast this turn up to and including this one

@@ -38,6 +38,9 @@ bool declaredMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (attacks.attackingPlayer == AttacksSpec::Who::Opponent && context.facts.youControl) {
         return false;
     }
+    if (attacks.attackingPlayer == AttacksSpec::Who::EnchantedBy && !context.attackerControllerIsEnchantedPlayer) {
+        return false;
+    }
     if (!attacks.attacked.any) {
         AttackTargets::Facts facts;
         facts.kind = !context.attackedKnown           ? AttackTargets::Kind::Battle
@@ -49,6 +52,8 @@ bool declaredMatches(const TriggerSpec &spec, const TriggerContext &context)
         facts.hasMoreLifeThanYou = context.attackedHasMoreLifeThanYou;
         facts.enchantedByYou = context.attackedEnchantedByYou;
         facts.isEffectSource = context.attackedIsEffectSource;
+        facts.isPoisoned = context.attackedIsPoisoned;
+        facts.hasInitiative = context.attackedHasInitiative;
         if (!attacks.attacked.accepts(facts)) {
             return false;
         }

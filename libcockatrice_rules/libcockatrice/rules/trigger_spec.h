@@ -261,10 +261,11 @@ struct TriggerSpec
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
     /// TapsForMana: `Produced$ Chosen` / `ChosenColor`: the tap must have added the colour the trigger's source chose.
     bool producedChosen = false;
-    TargetsFilter targetsValid; ///< SpellCast triggers: `TargetsValid$`, judged against each target as it is chosen
+    /// SpellCast / AbilityActivated triggers: `TargetsValid$`, judged against each target as it is chosen.
+    TargetsFilter targetsValid;
     bool hasTargetsValid = false;
-    /// SpellCast triggers: `IsSingleTarget$ True` (with TargetsValid$): offered only when the spell can have no other
-    /// target.
+    /// SpellCast / AbilityActivated triggers: `IsSingleTarget$ True`: offered only when the spell or ability has
+    /// exactly one target and can have no other (with TargetsValid$ or on its own, as Forge reads it).
     bool singleTarget = false;
     QString
         activationKind; ///< AbilityActivated: `ValidSA$ Activated.<kind>` ("Loyalty", "Boast", "PowerUp"); empty: any
@@ -275,6 +276,10 @@ struct TriggerSpec
     int activationTapCost = 0; ///< AbilityActivated: 1 `hasTapCost`, -1 `!hasTapCost`, 0 either
     /// AbilityActivated: further kinds the ability must have ("Exhaust", "SacrificedToPay", "CountersRemovedToPay2").
     QStringList activationAlsoKinds;
+    /// AbilityActivated: `ValidSAonCard$ Activated.YouCtrl/OppCtrl`, judged against the card the ability is on: 1 when
+    /// the activator controls that card, -1 when it does not, 0 when the trigger names none. Forge matches `You` there
+    /// against the card's controller, not the watcher's.
+    int activationSourceController = 0;
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
     /// SpellCast triggers: `ValidSA$ Spell` / `Spell.<props>`, the props judged against the spell like `ValidCard$`.
     SpellFilter spellAbilityFilter;

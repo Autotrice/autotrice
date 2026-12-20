@@ -55,6 +55,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_replay_match.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_user.pb.h"
 #include "libcockatrice/protocol/pb/session_event.pb.h"
+#include "server_abilities.h"
 #include "server_abstract_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_arrow.h"
@@ -134,8 +135,10 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/protocol/pb/game_replay.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/animate_spec.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/begin_phase_skip.h>
 #include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script.h>
@@ -1460,6 +1463,134 @@ void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind,
     noteTriggerEvent(event);
 }
 
+namespace
+{
+
+/// One target of a spell or ability on a stack, as the player @p youId who chose it sees it: a player, or a permanent
+/// on a battlefield. Anything else (a card in a graveyard, a spell on the stack) is not judged and leaves the trigger
+/// manual.
+bool recordStackTarget(const rules::CardScriptLibrary &library,
+                       Server_ArrowTarget *item,
+                       int youId,
+                       SpellTargetRecord &out)
+{
+    if (auto *player = qobject_cast<Server_AbstractPlayer *>(item)) {
+        out.isPlayer = true;
+        out.playerId = player->getPlayerId();
+        return true;
+    }
+    auto *card = qobject_cast<Server_Card *>(item);
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!card || !zone || zone->getName() != ZoneNames::TABLE || card->isOfferedTrigger()) {
+        return false;
+    }
+    out.card = card;
+    out.controllerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
+    out.facts = serverrules::factsOf(library, card, out.controllerId == youId);
+    return true;
+}
+
+/// The activation kinds of the ability @p token stands for, recomputed as the activation noted them: the cost's tap,
+/// sacrifice and counter parts, a planeswalker's loyalty, {X}, and the boast / power-up / exhaust restrictions.
+QStringList activationKindsOfToken(const rules::CardScriptLibrary &library, Server_Card *token)
+{
+    Server_Card *source = token->getOfferedTriggerSource();
+    if (!source) {
+        return {};
+    }
+    const int index = token->getOfferedAbility();
+    rules::ScriptAbility ability;
+    if (index == rules::kGrantedAbilityOffer) {
+        // A granted token carries '<grantor face name> + U+001F + <svar>', not an SVar of the host face.
+        const GrantedAbilityLine granted = grantedAbilityLineOf(library, token);
+        if (!granted.face) {
+            return {};
+        }
+        ability = granted.line;
+    } else {
+        const serverrules::FaceChoice choice = serverrules::chooseFace(library, source);
+        if (!choice) {
+            return {};
+        }
+        if (index < 0 || !rules::AttachSpec::activatedAbility(choice.script->faces[choice.face], index, ability)) {
+            return {};
+        }
+    }
+    if (!ability.isValid()) {
+        return {};
+    }
+    const QString cost = ability.param(QStringLiteral("Cost"));
+    QStringList kinds = activationKindsOfCost(rules::Cost::parse(cost));
+    if (ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+        0) {
+        kinds.append(QStringLiteral("Loyalty"));
+    }
+    static const QRegularExpression xInCost(QStringLiteral("(^|[ <])X([ >/]|$)"));
+    if (xInCost.match(cost).hasMatch()) {
+        kinds.append(QStringLiteral("XCost"));
+    }
+    const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(ability);
+    if (restriction.boast) {
+        kinds.append(QStringLiteral("Boast"));
+    }
+    if (restriction.powerUp) {
+        kinds.append(QStringLiteral("PowerUp"));
+    }
+    if (restriction.exhaust) {
+        kinds.append(QStringLiteral("Exhaust"));
+    }
+    kinds.removeDuplicates();
+    return kinds;
+}
+
+/// Mode$ AbilityCast with `TargetsValid$` / `IsSingleTarget$`: @p target was just chosen for the ability @p token on
+/// @p activator's stack. Noted as an AbilityActivated target event, so the trigger is judged when the target is
+/// chosen, as Forge does.
+void noteAbilityTargeted(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         Server_Card *token,
+                         Server_Player *activator,
+                         Server_ArrowTarget *target,
+                         const QList<Server_ArrowTarget *> &priorTargets)
+{
+    Server_Card *source = token->getOfferedTriggerSource();
+    if (!source || !activator) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::AbilityActivated;
+    event.abilityToken = token;
+    event.spellTargetEvent = true;
+    if (!recordStackTarget(library, target, activator->getPlayerId(), event.target)) {
+        return;
+    }
+    const int index = token->getOfferedAbility();
+    const serverrules::FaceChoice choice = serverrules::chooseFace(library, source);
+    // IsSingleTarget$ needs the ability to be unable to take another target; a link the face does not settle keeps
+    // the answer no, so the trigger stays manual rather than guessing.
+    event.spellOnlyTarget =
+        index >= 0 && choice && rules::abilityTakesOneTarget(choice.script->faces[choice.face], index);
+    for (Server_ArrowTarget *prior : priorTargets) {
+        SpellTargetRecord earlier;
+        if (recordStackTarget(library, prior, activator->getPlayerId(), earlier)) {
+            event.priorTargets.append(earlier);
+        }
+    }
+    event.subject = source;
+    event.name = source->getName();
+    event.activeFace = source->getActiveFace();
+    event.providerId = source->getProviderId();
+    event.token = source->getDestroyOnZoneChange();
+    event.controllerId = activator->getPlayerId();
+    event.turnPlayerId = game->getActivePlayer();
+    event.originZone = source->getZone() ? source->getZone()->getName() : QString();
+    event.facts = serverrules::factsOf(library, source, true);
+    event.activationKinds = activationKindsOfToken(library, token);
+    game->noteTriggerEvent(event);
+}
+
+} // namespace
+
 void Server_Game::noteSpellTargeted(Server_Card *spell,
                                     Server_ArrowTarget *target,
                                     const QList<Server_ArrowTarget *> &priorTargets)
@@ -1467,6 +1598,13 @@ void Server_Game::noteSpellTargeted(Server_Card *spell,
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
     const Server_CardZone *stack = spell ? spell->getZone() : nullptr;
     auto *caster = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
+    // An activated ability on the stack: the same target event, judged by AbilityCast's own rule.
+    if (spell && spell->isOfferedAbility()) {
+        if (automateCardEffects && library && caster) {
+            noteAbilityTargeted(this, *library, spell, caster, target, priorTargets);
+        }
+        return;
+    }
     const QString &origin = spell ? spell->getCastFromZone() : QString();
     // The same spells the cast event covers: cast from the caster's own hand, command zone, graveyard, library or
     // exile, face up, not an offer.
@@ -1478,21 +1616,7 @@ void Server_Game::noteSpellTargeted(Server_Card *spell,
     }
     serverrules::BoardEvalScope evalScope(this, *library);
     auto record = [&](Server_ArrowTarget *item, SpellTargetRecord &out) {
-        if (auto *player = qobject_cast<Server_AbstractPlayer *>(item)) {
-            out.isPlayer = true;
-            out.playerId = player->getPlayerId();
-            return true;
-        }
-        auto *card = qobject_cast<Server_Card *>(item);
-        const Server_CardZone *zone = card ? card->getZone() : nullptr;
-        // Only permanents are judged (inZoneBattlefield); a target anywhere else leaves the trigger manual.
-        if (!card || !zone || zone->getName() != ZoneNames::TABLE || card->isOfferedTrigger()) {
-            return false;
-        }
-        out.card = card;
-        out.controllerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
-        out.facts = serverrules::factsOf(*library, card, out.controllerId == caster->getPlayerId());
-        return true;
+        return recordStackTarget(*library, item, caster->getPlayerId(), out);
     };
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::SpellCast;

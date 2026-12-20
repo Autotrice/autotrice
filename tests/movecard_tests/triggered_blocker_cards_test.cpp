@@ -518,11 +518,11 @@ TEST(TriggeredBlockerCardsSupport, BlockedByCreatureAndBlocksSupplyTheBlocker)
                               effect + "\n";
         EXPECT_TRUE(supported(ok.constData())) << effect;
     }
-    // Debuff's handler does not take a Defined$ subject.
+    // Debuff reads every card-valued memory form, the blocker included.
     const QByteArray debuff = QByteArray(head) +
                               "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | "
                               "Execute$ Eff\nSVar:Eff:DB$ Debuff | Defined$ TriggeredBlocker | Keywords$ Flying\n";
-    EXPECT_FALSE(supported(debuff.constData()));
+    EXPECT_TRUE(supported(debuff.constData()));
 }
 
 TEST(TriggeredBlockerCardsSupport, TheNameIsReadByEveryApiInDefinedSpec)

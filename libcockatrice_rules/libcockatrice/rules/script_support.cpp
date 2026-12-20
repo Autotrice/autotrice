@@ -160,7 +160,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
         // UnchosenPile$ on each pile.
-        {"Clash", {"Defined", "WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog", "ClashResults"}},
+        // T5A-VALIDTGTS-CARRIED: a Clash may also take an arrow the win/lose branches read ("that creature"), so
+        // ValidTgts$ is judged by the shared target reader and handed to the branches as `Targeted` (checkChain).
+        {"Clash",
+         {"Defined", "WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog", "ClashResults", "ValidTgts",
+          "TgtPrompt"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
           "StackDescription", "PileStep", "Zone", "RememberChosen"}},
@@ -213,8 +217,9 @@ bool isInteger(const QString &value)
 /// T5-TARGET-KEYS: the target keys the shared target reader judges for every API, so no effect's own parameter
 /// list decides them: TargetingPlayer$ / TargetingPlayerControls$ (the picker), TargetsWithDefinedController$,
 /// TargetsWithSameController$ / TargetsWithDifferentControllers$ / TargetsForEachPlayer$ (read from the targets'
-/// controllers) and TargetUnique$ ("another target"). @p shared is false when @p key is not one of them, or when
-/// the API's own family judges it (ChangeZone checks its TargetsWithDefinedController in zone.cpp).
+/// controllers), TargetType$ (a stack pick of spells), TargetsAtRandom$ (the server picks) and TargetUnique$
+/// ("another target"). @p shared is false when @p key is not one of them, or when the API's own family judges it
+/// (ChangeZone checks its TargetsWithDefinedController in zone.cpp).
 bool sharedTargetKeySupported(const ScriptAbility &ability,
                               const QString &key,
                               const TriggerScope &triggerScope,
@@ -273,7 +278,7 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
            api == QLatin1String("AddOrRemoveCounter") || api == QLatin1String("MoveCounter") ||
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
-           api == QLatin1String("Manifest") || api == QLatin1String("Effect");
+           api == QLatin1String("Manifest") || api == QLatin1String("Effect") || api == QLatin1String("ChangeText");
 }
 
 /// `Defined$` forms that name exactly this link's own targets: `Targeted` / `ThisTargetedCard` / `TargetedCard` with
@@ -512,8 +517,9 @@ bool parentTargetPlayerSupported(const QString &who, bool hasTarget, bool ownTar
 /// T5-TARGET-KEYS: the target keys the shared target reader judges for every API, so no effect's own parameter
 /// list decides them: TargetingPlayer$ / TargetingPlayerControls$ (the picker), TargetsWithDefinedController$,
 /// TargetsWithSameController$ / TargetsWithDifferentControllers$ / TargetsForEachPlayer$ (read from the targets'
-/// controllers) and TargetUnique$ ("another target"). @p shared is false when @p key is not one of them, or when
-/// the API's own family judges it (ChangeZone checks its TargetsWithDefinedController in zone.cpp).
+/// controllers), TargetType$ (a stack pick of spells), TargetsAtRandom$ (the server picks) and TargetUnique$
+/// ("another target"). @p shared is false when @p key is not one of them, or when the API's own family judges it
+/// (ChangeZone checks its TargetsWithDefinedController in zone.cpp).
 bool sharedTargetKeySupported(const ScriptAbility &ability,
                               const QString &key,
                               const TriggerScope &triggerScope,
@@ -548,11 +554,38 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
     }
     if (key == QLatin1String("TargetsForEachPlayer") || key == QLatin1String("TargetsWithSameController") ||
         key == QLatin1String("TargetsWithDifferentControllers")) {
+        // These constrain the arrows this link draws, so a link with no ValidTgts$ has none to constrain.
         if (!ability.has(QStringLiteral("ValidTgts")) && !takesSeveralTargets(ability.api)) {
             shared = false;
             return false;
         }
         return trueFlag;
+    }
+    if (key == QLatin1String("TargetType")) {
+        // T5-TARGET-KEYS: a stack pick. For every API but Counter / ChangeZone / ChangeTargets /
+        // CopySpellAbility (which read TargetType in their own readers) the server offers spells only,
+        // never an ability token, so a bare `Spell` is exactly that restriction. A dotted form
+        // (`Spell.singleTarget`, `Spell.OppCtrl`, ...) names more than the server enforces.
+        if (ability.api == QLatin1String("Counter") || ability.api == QLatin1String("ChangeZone") ||
+            ability.api == QLatin1String("ChangeTargets") || ability.api == QLatin1String("CopySpellAbility") ||
+            !ability.has(QStringLiteral("ValidTgts"))) {
+            shared = false;
+            return false;
+        }
+        bool onStack = false;
+        for (const QString &zone :
+             ability.param(QStringLiteral("TgtZone")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            onStack = onStack || zone.trimmed() == QLatin1String("Stack");
+        }
+        return onStack && ability.param(key).trimmed() == QLatin1String("Spell");
+    }
+    if (key == QLatin1String("TargetsAtRandom")) {
+        // The server picks the targets itself from the legal ones, so the link needs targets and a
+        // fixed count it can read (a bound that is an amount stays manual). The stack-object links
+        // (Counter, CopySpellAbility, ChangeTargets) read their targets in their own readers.
+        return trueFlag && ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Counter") &&
+               ability.api != QLatin1String("CopySpellAbility") && ability.api != QLatin1String("ChangeTargets") &&
+               targetCountBounds(ability).amounts.isEmpty();
     }
     if (key == QLatin1String("TargetUnique")) {
         if (!ability.has(QStringLiteral("ValidTgts"))) {
@@ -3270,7 +3303,7 @@ void checkChain(const CardFace &face,
         if (!clash && !ability.has(QStringLiteral("Separator"))) {
             reasons.append(QStringLiteral("param:TwoPiles.Separator"));
         }
-        if (ability.has(QStringLiteral("ValidTgts"))) {
+        if (!clash && ability.has(QStringLiteral("ValidTgts"))) {
             reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
         }
         const QStringList keys =

@@ -5,6 +5,7 @@
 #include "script_support.h"
 
 #include <QSet>
+#include <utility>
 
 namespace rules
 {
@@ -319,7 +320,8 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
                       {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("TargetMin"),
                        QStringLiteral("TargetMax"), QStringLiteral("TargetUnique"),
                        QStringLiteral("TargetsWithSameCardType"), QStringLiteral("TargetsWithDifferentControllers"),
-                       QStringLiteral("RememberExchanged")},
+                       QStringLiteral("TargetsWithSharedCardType"), QStringLiteral("TargetsWithSharedTypes"),
+                       QStringLiteral("TargetsWithRelatedProperty"), QStringLiteral("RememberExchanged")},
                       s);
     s.sameCardType = isTrue(line, "TargetsWithSameCardType");
     s.differentControllers = isTrue(line, "TargetsWithDifferentControllers");
@@ -329,6 +331,35 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
     if (!s.defined.isEmpty() && !isCardRef(s.defined)) {
         addReason(s, QStringLiteral("defined:") + s.defined);
+    }
+    // The dotless shared-type keys compare this link's target with the parent target, so they are read only
+    // beside `Defined$ ParentTarget` and only in the forms the exchange implements.
+    s.sharedCardType = line.param(QStringLiteral("TargetsWithSharedCardType")).trimmed();
+    if (!s.sharedCardType.isEmpty() &&
+        (s.sharedCardType != QLatin1String("ParentTarget") || s.defined != QLatin1String("ParentTarget"))) {
+        addReason(s, QStringLiteral("param:ExchangeControl.TargetsWithSharedCardType"));
+    }
+    for (const QString &raw :
+         line.param(QStringLiteral("TargetsWithSharedTypes")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        s.sharedTypes.append(raw.trimmed());
+    }
+    static const QSet<QString> typeWords = {QStringLiteral("Artifact"), QStringLiteral("Battle"),
+                                            QStringLiteral("Creature"), QStringLiteral("Enchantment"),
+                                            QStringLiteral("Instant"),  QStringLiteral("Kindred"),
+                                            QStringLiteral("Land"),     QStringLiteral("Planeswalker"),
+                                            QStringLiteral("Sorcery"),  QStringLiteral("Tribal")};
+    bool readableTypes = !s.sharedTypes.isEmpty();
+    for (const QString &type : std::as_const(s.sharedTypes)) {
+        readableTypes = readableTypes && typeWords.contains(type);
+    }
+    if (!s.sharedTypes.isEmpty() && (!readableTypes || s.sharedCardType != QLatin1String("ParentTarget"))) {
+        addReason(s, QStringLiteral("param:ExchangeControl.TargetsWithSharedTypes"));
+    }
+    s.relatedProperty = line.param(QStringLiteral("TargetsWithRelatedProperty")).trimmed();
+    if (!s.relatedProperty.isEmpty() &&
+        ((s.relatedProperty != QLatin1String("LEPower") && s.relatedProperty != QLatin1String("LECMC")) ||
+         s.defined != QLatin1String("ParentTarget"))) {
+        addReason(s, QStringLiteral("param:ExchangeControl.TargetsWithRelatedProperty"));
     }
     if (s.targetsPlayer) {
         addReason(s, QStringLiteral("shape:playerTarget"));

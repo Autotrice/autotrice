@@ -141,9 +141,14 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::LostLifeThisTurn;
     } else if (prop == QLatin1String("lifeEQX")) {
         spec.kind = K::HighestLife;
+    } else if (prop == QLatin1String("controlsEnchantment")) {
+        // `Player.controlsEnchantment`: the player controls an Enchantment permanent.
+        spec.kind = K::ControlsPermanent;
+        spec.selector = ValidSelector::parse(QStringLiteral("Enchantment"));
     } else if (prop.startsWith(QLatin1String("controlsCreature."))) {
         spec.kind = K::ControlsCreature;
-        spec.selector = ValidSelector::parse(prop.mid(17));
+        // The scan reads a board, so combat references (`attacking You`) are answerable.
+        spec.selector = ValidSelector::parse(prop.mid(17), false, false, true);
     } else if (prop.startsWith(QLatin1String("controlsPermanent."))) {
         spec.kind = K::ControlsPermanent;
         spec.selector = ValidSelector::parse(prop.mid(18));
