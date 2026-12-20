@@ -7,6 +7,30 @@ namespace rules
 
 namespace
 {
+/// `A & B`: every player the parts name. Only `You` and the Triggered* forms combine here - the chain-target
+/// words (`Targeted & You`) belong to their own slice - and a part no reader knows refuses the whole value.
+bool parseCombinedForm(const QString &form, PlayerSpec &spec)
+{
+    if (!form.contains(QLatin1String(" & "))) {
+        return false;
+    }
+    QList<PlayerSpec> parts;
+    for (const QString &piece : form.split(QLatin1String(" & "))) {
+        const PlayerSpec part = PlayerSpec::parse(piece);
+        if (part.kind == PlayerSpec::Kind::Unsupported || part.kind == PlayerSpec::Kind::Combined ||
+            (part.kind != PlayerSpec::Kind::You && !part.usesTriggered())) {
+            return false;
+        }
+        parts.append(part);
+    }
+    if (parts.size() < 2) {
+        return false;
+    }
+    spec.kind = PlayerSpec::Kind::Combined;
+    spec.parts = parts;
+    return true;
+}
+
 /// `Spawner>TriggeredX`: a reflexive trigger names the players of the trigger that spawned it. Its offer token
 /// carries the spawner's record, so the ordinary Triggered* kind reads it; only player-valued kinds map.
 bool parseSpawnerForm(const QString &form, PlayerSpec &spec)
@@ -179,7 +203,8 @@ PlayerSpec PlayerSpec::parse(const QString &value)
     spec.form = value.trimmed();
     const QString &f = spec.form;
     using K = Kind;
-    if (parseSpawnerForm(f, spec)) {
+    if (parseCombinedForm(f, spec)) {
+    } else if (parseSpawnerForm(f, spec)) {
     } else if (parseMoreLandsForm(f, spec)) {
     } else if (parsePropertyForm(f, spec)) {
     } else if (applyPlayerProperty(f, spec)) {
@@ -226,16 +251,33 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::TriggeredCardController;
     } else if (f == QLatin1String("TriggeredCardOwner")) {
         spec.kind = K::TriggeredCardOwner;
-    } else if (f == QLatin1String("TriggeredDefendingPlayer") || f == QLatin1String("TriggeredAttackedTarget")) {
-        // TriggeredAttackedTarget names the attacked player, or the controller of the attacked planeswalker.
+    } else if (f == QLatin1String("TriggeredCardOpponent")) {
+        spec.kind = K::TriggeredCardOpponent;
+    } else if (f == QLatin1String("NonTriggeredCardController")) {
+        spec.kind = K::NonTriggeredCardController;
+    } else if (f == QLatin1String("NonTriggeredCardOwner")) {
+        spec.kind = K::NonTriggeredCardOwner;
+    } else if (f == QLatin1String("TriggeredTargetController")) {
+        spec.kind = K::TriggeredTargetController;
+    } else if (f == QLatin1String("TriggeredAttackerOwner")) {
+        spec.kind = K::TriggeredAttackerOwner;
+    } else if (f == QLatin1String("TriggeredDefendingPlayer") || f == QLatin1String("TriggeredAttackedTarget") ||
+               f == QLatin1String("TriggeredDefender")) {
+        // TriggeredAttackedTarget names the attacked player, or the controller of the attacked planeswalker;
+        // TriggeredDefender is the same player.
         spec.kind = K::TriggeredDefendingPlayer;
-    } else if (f == QLatin1String("TriggeredAttackerController") || f == QLatin1String("TriggeredAttackingPlayer")) {
+    } else if (f == QLatin1String("TriggeredAttackerController") || f == QLatin1String("TriggeredAttackingPlayer") ||
+               f == QLatin1String("AttackingPlayer")) {
         spec.kind = K::TriggeredAttackerController;
     } else if (f == QLatin1String("TriggeredBlockerController")) {
         spec.kind = K::TriggeredBlockerController;
     } else if (f == QLatin1String("TriggeredTarget")) {
         spec.kind = K::TriggeredTarget;
-    } else if (f == QLatin1String("TriggeredSourceController")) {
+    } else if (f == QLatin1String("TriggeredSourceController") || f == QLatin1String("TriggeredSourcesController") ||
+               f == QLatin1String("TriggeredSourceSAController")) {
+        // TriggeredSourcesController is the controller of the sources a batch trigger saw; the record keeps one
+        // source controller, which is every one of them when they agree. TriggeredSourceSAController is the
+        // controller of the triggering spell or ability, the same recorded field for BecomesTarget.
         spec.kind = K::TriggeredSourceController;
     } else if (f == QLatin1String("OppNonTriggeredTarget")) {
         spec.kind = K::OppNonTriggeredTarget;
@@ -265,10 +307,21 @@ bool PlayerSpec::usesTriggered() const
     if (kind == Kind::OpponentOf) {
         return PlayerSpec::parse(innerForm).usesTriggered();
     }
+    if (kind == Kind::Combined) {
+        for (const PlayerSpec &part : parts) {
+            if (part.usesTriggered()) {
+                return true;
+            }
+        }
+        return false;
+    }
     return kind == Kind::TriggeredPlayer || kind == Kind::TriggeredActivator || kind == Kind::TriggeredCardController ||
-           kind == Kind::TriggeredCardOwner || kind == Kind::TriggeredDefendingPlayer ||
-           kind == Kind::TriggeredAttackerController || kind == Kind::TriggeredBlockerController ||
-           kind == Kind::TriggeredTarget || kind == Kind::TriggeredSourceController;
+           kind == Kind::TriggeredCardOwner || kind == Kind::TriggeredCardOpponent ||
+           kind == Kind::NonTriggeredCardController || kind == Kind::NonTriggeredCardOwner ||
+           kind == Kind::TriggeredAttackerOwner || kind == Kind::TriggeredTargetController ||
+           kind == Kind::TriggeredDefendingPlayer || kind == Kind::TriggeredAttackerController ||
+           kind == Kind::TriggeredBlockerController || kind == Kind::TriggeredTarget ||
+           kind == Kind::TriggeredSourceController;
 }
 
 bool PlayerSpec::namesOwner() const
