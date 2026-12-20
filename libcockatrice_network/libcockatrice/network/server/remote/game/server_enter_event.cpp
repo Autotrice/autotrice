@@ -3300,14 +3300,8 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
     // CR 616.1e: Devour sacrifices and counters.
     const QString devourKey = QStringLiteral("devour:%1").arg(prof);
     if (!plan.usedLines.contains(devourKey)) {
-        bool hasDevour = false;
-        for (const QString &kw : face->keywords) {
-            const rules::EtbDevour parsed = rules::EtbDevour::parse(kw);
-            if (!parsed.unsupported.isEmpty() || parsed.isValid()) {
-                hasDevour = true;
-                break;
-            }
-        }
+        const rules::EtbDevour parsed = rules::EtbDevour::parseFace(*face);
+        const bool hasDevour = !parsed.unsupported.isEmpty() || parsed.isValid();
         if (hasDevour && !etbVetoed) {
             if (lookahead.losesOwnEtbAbilities()) {
                 plan.usedLines.insert(devourKey);
@@ -4063,6 +4057,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
             const QString copyKey = QStringLiteral("copy:%1").arg(prof);
             if (!plan.usedLines.contains(copyKey)) {
                 const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(*face);
+                std::optional<int> gateValue = 1;
                 if (spec.present && !etbVetoed) {
                     if (lookahead.losesOwnEtbAbilities()) {
                         plan.usedLines.insert(copyKey);
@@ -4080,6 +4075,17 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         plan.deferredNotices.append({spec.unsupported.join(QStringLiteral(", ")),
                                                      QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")});
                         break;
+                    } else if (!spec.checkSvar.isEmpty() &&
+                               !(gateValue = evaluateEtbCopyGate(game, library, controller, item.card, *face, spec))) {
+                        plan.usedLines.insert(copyKey);
+                        plan.manualFallback = true;
+                        plan.copyManualFallback = true;
+                        plan.deferredNotices.append(
+                            {QStringLiteral("the server can't tell whether the copy condition holds"),
+                             QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")});
+                        break;
+                    } else if (*gateValue <= 0) {
+                        // T5B: the CountExpr the line's CheckSVar$ names does not hold: no question this time.
                     } else {
                         bool blocked = false;
                         const QList<Server_Card *> candidates =
@@ -4251,20 +4257,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
             // CR 616.1e: Devour sacrifices and counters.
             const QString devourKey = QStringLiteral("devour:%1").arg(prof);
             if (!plan.usedLines.contains(devourKey)) {
-                rules::EtbDevour devour;
-                QString devourUnreadable;
-                bool devourSeveral = false;
-                for (const QString &kw : face->keywords) {
-                    const rules::EtbDevour parsed = rules::EtbDevour::parse(kw);
-                    if (!parsed.unsupported.isEmpty()) {
-                        devourUnreadable = parsed.unsupported.join(QStringLiteral(", "));
-                    } else if (parsed.isValid()) {
-                        devourSeveral = devourSeveral || devour.isValid();
-                        if (!devour.isValid()) {
-                            devour = parsed;
-                        }
-                    }
-                }
+                const rules::EtbDevour devour = rules::EtbDevour::parseFace(*face);
+                const QString devourUnreadable = devour.unsupported.join(QStringLiteral(", "));
+                const bool devourSeveral = devour.unsupported.contains(QStringLiteral("etbdevour:several"));
                 if ((devour.isValid() || !devourUnreadable.isEmpty()) && !etbVetoed) {
                     if (lookahead.losesOwnEtbAbilities()) {
                         plan.usedLines.insert(devourKey);

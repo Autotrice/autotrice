@@ -154,6 +154,11 @@ struct ReplacementSpec
         /// IsDamage$ True | ReplaceWith$ ReduceLoss` where the body limits the loss to the player's life above a
         /// floor (Worship, Ali from Cairo, Elderscale Wurm, Angel of Grace). Applied by lifeReplace's loss path.
         LifeReducedLine,
+        /// T5B: `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <SVar>` where the body is one of the
+        /// questions the enter prompt queue asks as the permanent enters (see @ref enterPrompt). The ETB readers
+        /// (EtbDevour::parseFace, EtbCopySpec::parse, EtbChooseSpec::parse) read @ref enterPrompt and the server
+        /// asks and applies it in EnterPromptQueue / EnterBatch.
+        EnterPromptLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -502,13 +507,17 @@ struct ReplacementSpec
             Minus,          ///< `ReplaceCount$DamageAmount/Minus.N` as a new amount (not prevention); never below 0
             HalfUp,         ///< `ReplaceDamage` prevention of half, rounded up (the damage left is rounded down)
             PreventAllButN, ///< `ReplaceDamage` prevention of `Minus.N` of it: all but `amount` is prevented
+            HalfDown,       ///< `ReplaceCount$DamageAmount/HalfDown`: half, rounded down, is dealt (half rounded up
+                            ///< is prevented)
+            SetTo,          ///< `VarValue$ <n>`: the damage becomes n
         };
         Mode mode = Double;
-        int amount = 0;      ///< PreventN: how much of the damage is prevented; Plus: how much is added;
-                             ///< Minus: how much is taken off; PreventAllButN: how much still gets through
-        QString counterType; ///< ToCounters: `+1/+1` or `-1/-1`
-        /// PreventN: a count (`Amount$ X` with `SVar:X:Count$...`) the server evaluates from the holder's side each
-        /// time instead of `amount`; empty for a literal. A count that can't be worked out prevents nothing.
+        bool present = false; ///< set when the line's body is an understood damage amount
+        int amount = 0;       ///< PreventN: how much of the damage is prevented; Plus: how much is added;
+                              ///< Minus: how much is taken off; PreventAllButN: how much still gets through
+        QString counterType;  ///< ToCounters: `+1/+1` or `-1/-1`
+        /// PreventN or Plus: a count (`Amount$ X` with `SVar:X:Count$...`) the server evaluates from the holder's
+        /// side each time instead of `amount`; empty for a literal. A count that can't be worked out applies nothing.
         QString amountVar;
         Prevention filter; ///< `filter.condition` holds an `IsPresent$` / `CheckSVar$` gate, measured by the server
     } damageAmount;
@@ -639,6 +648,46 @@ struct ReplacementSpec
         QString newDestination; ///< `Exile` or `Library`
         bool shuffle = false;   ///< `Shuffle$ True` (Library)
     } enterRedirect;
+
+    /**
+     * T5B: an `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <SVar>` line whose body asks something as the
+     * permanent enters. The kind is EnterPromptLine. The body is one of:
+     * - `Devour`: `DB$ Sacrifice | Defined$ You | SacValid$ <selector> | Optional$ True | RememberSacrificed$ True |
+     *   SubAbility$ <DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ P1P1 | CounterNum$ <Remembered>>`
+     *   (Devouring Hellion, Shimatsu the Bloodcloaked): the controller may sacrifice any number of matching
+     *   permanents and the card enters with @ref perSacrifice counters for each.
+     * - `Copy`: `DB$ Clone | Choices$ <selector>` with the enter-copy exceptions (Protean Raider): the card becomes a
+     *   copy of a chosen permanent. @ref optional and @ref checkSvar are read.
+     * - `Choice`: `DB$ GenericChoice | Choices$ <SVar,...>` where each SVar is a `DB$ Clone | Defined$ Self` with
+     *   P/T, keyword or type changes (Primal Clay, Aquamorph Entity, Primal Plasma, Corrupted Shapeshifter): the
+     *   controller picks one form.
+     * - `ChoosePlayer`: `DB$ ChoosePlayer | Choices$ Player.Opponent | SubAbility$ <DB$ ChangeZone | Destination$
+     *   Battlefield | Defined$ ReplacedCard | GainControl$ ChosenPlayer>` (Captive Audience, Xantcha): the permanent
+     *   enters under an opponent's control.
+     * The reasons are empty when the server can ask and apply it; otherwise they say what it can't read.
+     */
+    struct EnterPrompt
+    {
+        enum class Kind
+        {
+            None,
+            Devour,
+            Copy,
+            Choice,
+            ChoosePlayer,
+        };
+        Kind kind = Kind::None;
+        QString svar;        ///< the ReplaceWith$ name
+        QStringList reasons; ///< why the recognized shape can't be automated; empty when it can
+        /// Devour: what may be sacrificed and the counters each sacrificed permanent gives.
+        QString sacrificeSelector;
+        int perSacrifice = 0;
+        /// Copy: "you may" (Optional$ True) and the CountExpr gate (CheckSVar$) the line names.
+        bool optional = false;
+        QString checkSvar;
+        /// Choice: the SVars the chooser picks from.
+        QStringList choices;
+    } enterPrompt;
 
     /// `EnterDayTime`: a `DayTime$ Neither` enter line makes it day (or night) as the card enters.
     struct EnterDayTime
@@ -805,10 +854,10 @@ struct ReplacementSpec
         bool unreadable = false;   ///< a parameter or value the server does not read
         QStringList activeZones;   ///< ActiveZones$; empty = the line works where its card is on the battlefield
         /// MANA-PRODUCE-REPLACE: the `ReplaceWith$` body, read so the tap path can apply it instead of refusing.
-        bool bodyRead = false; ///< the body is a `ReplaceMana` the server read
-        int type = -1;         ///< ReplaceType$/ReplaceMana$: WUBRGC index every produced mana becomes, -1 none
-        int color = -1;        ///< ReplaceColor$: WUBRGC index every coloured mana becomes, -1 none
-        int only = -1;         ///< ReplaceOnly$: only produced mana of this type is replaced, -1 every type
+        bool bodyRead = false;    ///< the body is a `ReplaceMana` the server read
+        int type = -1;            ///< ReplaceType$/ReplaceMana$: WUBRGC index every produced mana becomes, -1 none
+        int color = -1;           ///< ReplaceColor$: WUBRGC index every coloured mana becomes, -1 none
+        int only = -1;            ///< ReplaceOnly$: only produced mana of this type is replaced, -1 every type
         int amountMultiplier = 1; ///< ReplaceAmount$: the produced amount is multiplied by this
         bool needsChoice = false; ///< ReplaceType$ Any / ReplaceColor$ Chosen: a colour the server does not pick
         /// True when the server can apply this line to a tap: a body it read that changes something and needs no
@@ -816,8 +865,9 @@ struct ReplacementSpec
         [[nodiscard]] bool replacesMana() const
         {
             // A line active only somewhere else (a graveyard) never sees the mana a mana ability makes.
-            const bool activeWhereManaIsMade = activeZones.isEmpty() || activeZones.contains(QStringLiteral("Battlefield")) ||
-                                              activeZones.contains(QStringLiteral("Command"));
+            const bool activeWhereManaIsMade = activeZones.isEmpty() ||
+                                               activeZones.contains(QStringLiteral("Battlefield")) ||
+                                               activeZones.contains(QStringLiteral("Command"));
             return present && bodyRead && !unreadable && !needsChoice && activeWhereManaIsMade &&
                    (type >= 0 || color >= 0 || amountMultiplier > 1);
         }
@@ -915,7 +965,7 @@ struct ReplacementSpec
                kind == DrawAmountLine || kind == SelfCantBeCountered || kind == GrantedCantBeCountered ||
                kind == DamageRedirectLine || kind == DamageBodyLine || kind == MoveBodyLine ||
                kind == EnterDayTimeLine || kind == LoseManaConvertLine || kind == ManaProduceLine ||
-               kind == GameLossShieldLine || kind == LifeReducedLine;
+               kind == GameLossShieldLine || kind == LifeReducedLine || kind == EnterPromptLine;
     }
     [[nodiscard]] QString reason() const
     {
