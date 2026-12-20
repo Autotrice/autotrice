@@ -398,7 +398,11 @@ void Server_Game::storeGameInformation()
     const QStringList &allGameTypes = room->getGameTypes();
     QStringList _gameTypes;
     for (int i = gameInfo.game_types_size() - 1; i >= 0; --i) {
-        _gameTypes.append(allGameTypes[gameInfo.game_types(i)]);
+        const int gameTypeId = gameInfo.game_types(i);
+        if (gameTypeId < 0 || gameTypeId >= allGameTypes.size()) {
+            continue; // never index out of bounds on a stored game type
+        }
+        _gameTypes.append(allGameTypes[gameTypeId]);
     }
 
     for (const auto &playerName : allPlayersEver) {
@@ -5816,8 +5820,14 @@ void Server_Game::returnCardsFromPlayer(GameEventStorage &ges, Server_AbstractPl
         if (!playerTable) {
             return;
         }
-        for (const auto &card : playerTable->getCards()) {
-            if (card == nullptr) {
+        // A copy: moving a card below removes it from the zone's own list. QPointer because
+        // moving/unattaching can destroy a token.
+        QList<QPointer<Server_Card>> tableCards;
+        for (Server_Card *tableCard : playerTable->getCards()) {
+            tableCards.append(tableCard);
+        }
+        for (const QPointer<Server_Card> &card : tableCards) {
+            if (!card) {
                 continue;
             }
 

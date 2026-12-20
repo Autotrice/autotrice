@@ -35,6 +35,10 @@ private:
     QSqlDatabase sqlDatabase;
     QSqlDatabase inheritedDatabase;
     QHash<QString, QSqlQuery *> preparedStatements;
+    /// Statements dropped by a reconnect. They stay alive until the event loop runs again:
+    /// the reconnect happens inside execSqlQuery(), so the caller still holds its query.
+    QList<QSqlQuery *> retiredStatements;
+    bool retireScheduled = false;
     Servatrice *server;
     ServerInfo_User evalUserQueryResult(const QSqlQuery *query, bool complete, bool withId = false);
     /** Must be called after checkSql and server is known to be in auth mode. */
@@ -78,6 +82,8 @@ public:
     bool checkSql() override;
     QSqlQuery *prepareQuery(const QString &queryText);
     bool execSqlQuery(QSqlQuery *query);
+    /// Drops the cached statements after a reconnect without deleting them yet (see retiredStatements).
+    void retirePreparedStatements();
 
     bool activeUserExists(const QString &user) override;
     bool userExists(const QString &user) override;
