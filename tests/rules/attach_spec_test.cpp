@@ -75,8 +75,9 @@ TEST(AttachSpecEnchant, UnsupportedRestrictions)
     AttachSpec::Enchant e;
     ASSERT_TRUE(AttachSpec::parseEnchant("Enchant:Creature.withCounterP1P1:creature with a +1/+1 counter", e));
     EXPECT_FALSE(e.isSupported());
-    ASSERT_TRUE(AttachSpec::parseEnchant("Enchant:Creature.EnchantedBy Aura.Other:creature with another Aura attached to it", e));
-    EXPECT_FALSE(e.isSupported());
+    ASSERT_TRUE(AttachSpec::parseEnchant(
+        "Enchant:Creature.EnchantedBy Aura.Other:creature with another Aura attached to it", e));
+    EXPECT_TRUE(e.isSupported()); // the nested attachment selector is read
 }
 
 TEST(AttachSpecEnchant, NotEnchantLines)
@@ -137,13 +138,16 @@ TEST(AttachSpecEquip, Restriction)
 TEST(AttachSpecEquip, Extras)
 {
     AttachSpec::Equip limited;
-    ASSERT_TRUE(AttachSpec::parseEquip("Equip:PayLife<3>:::ActivationLimit$ 1:Activate only once each turn:Flavor Chaosbringer", limited));
+    ASSERT_TRUE(AttachSpec::parseEquip(
+        "Equip:PayLife<3>:::ActivationLimit$ 1:Activate only once each turn:Flavor Chaosbringer", limited));
     EXPECT_EQ(limited.activationLimit, 1);
     EXPECT_EQ(limited.extras, "ActivationLimit$ 1");
     ASSERT_EQ(limited.trailing.size(), 2);
     EXPECT_EQ(limited.trailing.at(0), "Activate only once each turn");
     AttachSpec::Equip reduced;
-    ASSERT_TRUE(AttachSpec::parseEquip("Equip:3:::ReduceCost$ Y:This ability costs {1} less to activate for each other Equipment you control", reduced));
+    ASSERT_TRUE(AttachSpec::parseEquip(
+        "Equip:3:::ReduceCost$ Y:This ability costs {1} less to activate for each other Equipment you control",
+        reduced));
     EXPECT_TRUE(reduced.hasReduceCost);
     EXPECT_EQ(reduced.cost.mana.genericAmount(), 3);
     EXPECT_FALSE(reduced.isSupported());
@@ -179,7 +183,8 @@ TEST(AttachSpecAbility, SorceryAndCurse)
 {
     const ScriptAbility line = ScriptAbility::parse(
         "AB$ Attach | Cost$ 1 | ValidTgts$ Creature.OppCtrl | TgtPrompt$ Select target creature an opponent controls | "
-        "IsCurse$ True | SorcerySpeed$ True | SpellDescription$ Attach CARDNAME to target creature an opponent controls. "
+        "IsCurse$ True | SorcerySpeed$ True | SpellDescription$ Attach CARDNAME to target creature an opponent "
+        "controls. "
         "Activate only as a sorcery.");
     AttachSpec::Ability a;
     ASSERT_TRUE(AttachSpec::parseAbility(nullptr, line, a));
@@ -207,9 +212,10 @@ TEST(AttachSpecAbility, MoveAuraIsNotSimple)
 
 TEST(AttachSpecAbility, SubAbilityUpToOne)
 {
-    const ScriptAbility line = ScriptAbility::parse(
-        "DB$ Attach | ValidTgts$ Equipment | TargetMin$ 0 | TargetMax$ 1 | TgtPrompt$ Select up to one target Equipment "
-        "to attach to CARDNAME | Object$ ThisTargetedCard | Defined$ Self | SubAbility$ DBPump");
+    const ScriptAbility line =
+        ScriptAbility::parse("DB$ Attach | ValidTgts$ Equipment | TargetMin$ 0 | TargetMax$ 1 | TgtPrompt$ Select up "
+                             "to one target Equipment "
+                             "to attach to CARDNAME | Object$ ThisTargetedCard | Defined$ Self | SubAbility$ DBPump");
     AttachSpec::Ability a;
     ASSERT_TRUE(AttachSpec::parseAbility(nullptr, line, a));
     EXPECT_EQ(a.kind, "DB");
@@ -228,8 +234,8 @@ TEST(AttachSpecAbility, OtherApisIgnored)
 
 TEST(AttachSpecFace, AuraCard)
 {
-    const CardFace face = faceOf(
-        "Name:Test Aura\nManaCost:1 U\nTypes:Enchantment Aura\nK:Enchant:Creature\nS:Mode$ Continuous | Affected$ Card.EnchantedBy | AddPower$ 1\n");
+    const CardFace face = faceOf("Name:Test Aura\nManaCost:1 U\nTypes:Enchantment Aura\nK:Enchant:Creature\nS:Mode$ "
+                                 "Continuous | Affected$ Card.EnchantedBy | AddPower$ 1\n");
     const AttachSpec spec = AttachSpec::parse(face);
     EXPECT_EQ(spec.enchants.size(), 1);
     EXPECT_TRUE(spec.equips.isEmpty());
