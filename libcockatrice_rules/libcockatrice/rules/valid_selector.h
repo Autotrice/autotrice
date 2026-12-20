@@ -181,6 +181,32 @@ struct CardFacts
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
+    /// COMBAT-REFS: what a caller read of the card's place in the current combat, for the combat-reference forms
+    /// (`attacking <player spec>`, `IsGoaded`, `enlisted`, `attackingAlone`, `blockingAlone`, `attackersBandedWith`,
+    /// `hadToAttackThisCombat`, `TriggeredAttackers`, `attackedYouThisTurn`). Each form answers Unknown unless its
+    /// Known flag is set: a caller that did not read the combat state never says "no".
+    struct CombatRefs
+    {
+        bool attackingDefenderKnown = false;
+        int attackingDefenderId = -1; ///< the player id the attacker is attacking (a planeswalker's controller)
+        bool attackingAloneKnown = false;
+        bool attackingAlone = false;
+        bool blockingAloneKnown = false;
+        bool blockingAlone = false;
+        bool goadedKnown = false;
+        bool goaded = false;
+        bool enlistedKnown = false;
+        bool enlistedThisCombat = false;
+        bool bandedWithSourceKnown = false;
+        bool bandedWithSource = false;
+        bool hadToAttackKnown = false;
+        bool hadToAttackThisCombat = false;
+        bool triggeredAttackersKnown = false;
+        bool isTriggeredAttacker = false;
+        bool attackedYouThisTurnKnown = false;
+        bool attackedYouThisTurn = false;
+    };
+    CombatRefs combat;
     bool tokenKnown = false; ///< isToken is meaningful
     bool isToken = false;
     bool isEmblem = false; ///< CR 114.5: an emblem rather than a card or permanent
