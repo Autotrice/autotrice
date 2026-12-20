@@ -1,7 +1,8 @@
-// T5B-TRIG-SPELL-PARAMS: the spell-shape parameters SpellCast and SpellAbilityCast read, and the ones they leave
-// manual. `HasXManaCost$` is the printed {X}; `NoColoredMana$` / `SnowSpentForCardsColor$` read the mana paid;
-// `ActivatorThisTurnCastEach$` counts every ValidCard$ alternative on its own. Scripts are made-up cards in Forge's
-// syntax.
+// T5B-TRIG-SPELL-PARAMS: the spell-shape parameters SpellCast, SpellAbilityCast and BecomesTarget read, and the ones
+// they leave manual. `HasXManaCost$` is the printed {X}; `NoColoredMana$` / `SnowSpentForCardsColor$` read the mana
+// paid; `ActivatorThisTurnCastEach$` counts every ValidCard$ alternative on its own; a BecomesTarget `ValidSource$
+// Ability[.YouCtrl|.OppCtrl]` is judged by what the offer knows of the targeting stack object. Scripts are made-up
+// cards in Forge's syntax.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -29,6 +30,26 @@ const TriggerEventRule *spellRule()
 const TriggerEventRule *activationRule()
 {
     return TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AbilityActivated);
+}
+
+const TriggerEventRule *becomesTargetRule()
+{
+    return TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::BecomesTarget);
+}
+
+/// A BecomesTarget offer: a creature still on the battlefield is targeted by a spell (@p sourceIsSpell) or an
+/// ability, controlled by the watcher's controller (@p sourceIsYou) or not.
+TriggerContext targetingContext(bool sourceIsSpell, bool sourceIsYou)
+{
+    TriggerContext ctx;
+    ctx.facts.typesKnown = true;
+    ctx.facts.types = {QStringLiteral("Creature")};
+    ctx.facts.isSource = true;
+    ctx.facts.youControl = true;
+    ctx.sourceKnown = true;
+    ctx.sourceIsController = sourceIsYou;
+    ctx.sourceIsSpell = sourceIsSpell;
+    return ctx;
 }
 
 SpellFacts spell(const QStringList &types, const QStringList &colors = {}, bool youControl = true)
@@ -273,4 +294,42 @@ TEST(TrigSpellParams, CanTargetOtherConditionStaysManual)
     EXPECT_EQ(reasonsOf("Mode$ SpellCast | ValidCard$ Instant,Sorcery | TargetsValid$ Card.Self | "
                         "CanTargetOtherCondition$ Creature.YouCtrl | Execute$ X"),
               (QStringList{"trigger-param:SpellCast.CanTargetOtherCondition"}));
+}
+
+TEST(TrigSpellParams, BecomesTargetReadsAbilitySourceControl)
+{
+    const TriggerEventRule *rule = becomesTargetRule();
+    ASSERT_NE(rule, nullptr);
+    // Loki, God of Mischief: "the target of an ability you control".
+    const TriggerSpec you =
+        specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | ValidSource$ Ability.YouCtrl | Execute$ X");
+    EXPECT_EQ(you.unsupported, QStringList{});
+    EXPECT_TRUE(rule->matches(you, targetingContext(false, true)));
+    EXPECT_FALSE(rule->matches(you, targetingContext(false, false))) << "an opponent's ability is not yours";
+    EXPECT_FALSE(rule->matches(you, targetingContext(true, true))) << "a spell is not an ability";
+
+    const TriggerSpec any = specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | ValidSource$ Ability | Execute$ X");
+    EXPECT_EQ(any.unsupported, QStringList{});
+    EXPECT_TRUE(rule->matches(any, targetingContext(false, true)));
+    EXPECT_TRUE(rule->matches(any, targetingContext(false, false)));
+    EXPECT_FALSE(rule->matches(any, targetingContext(true, true)));
+
+    const TriggerSpec opp =
+        specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | ValidSource$ Ability.OppCtrl | Execute$ X");
+    EXPECT_EQ(opp.unsupported, QStringList{});
+    EXPECT_TRUE(rule->matches(opp, targetingContext(false, false)));
+    EXPECT_FALSE(rule->matches(opp, targetingContext(false, true)));
+}
+
+TEST(TrigSpellParams, BecomesTargetKeepsUnreadableSourceShapesManual)
+{
+    // The targeting source's card facts (types, name) and an ability's target count or keyword identity are not in
+    // an offer, so these ValidSource$ forms keep the trigger manual.
+    for (const char *source : {"Spell.Aura", "Instant,Sorcery", "Ability.Land+namedLabyrinth of Skophos",
+                               "Ability.numTargets EQ1", "Ability.Backup"}) {
+        const TriggerSpec s = specOf(QStringLiteral("Mode$ BecomesTarget | ValidTarget$ Card.Self | ValidSource$ ") +
+                                     QString::fromLatin1(source) + QStringLiteral(" | Execute$ X"));
+        EXPECT_TRUE(s.unsupported.contains(QStringLiteral("trigger-valid:ValidSource.") + QString::fromLatin1(source)))
+            << source;
+    }
 }
