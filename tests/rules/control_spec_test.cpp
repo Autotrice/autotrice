@@ -89,10 +89,12 @@ TEST(ControlSpecGain, NewControllerReferences)
     EXPECT_EQ(a.newController, "TriggeredPlayer");
     const ControlSpec b = ability(QStringLiteral("DB$ GainControl | Defined$ Self | NewController$ Player.Chosen"));
     EXPECT_TRUE(b.isSupported());
+    // Player.<property> forms are read since #1901; a tie names several players and the handler refuses it at
+    // resolve.
     const ControlSpec c =
         ability(QStringLiteral("DB$ GainControl | Defined$ Self | NewController$ Player.withMostLife"));
-    EXPECT_FALSE(c.isSupported());
-    EXPECT_TRUE(c.reasons.contains("newController:Player.withMostLife"));
+    EXPECT_TRUE(c.isSupported());
+    EXPECT_EQ(c.newController, "Player.withMostLife");
 }
 
 TEST(ControlSpecGain, TargetCounts)
