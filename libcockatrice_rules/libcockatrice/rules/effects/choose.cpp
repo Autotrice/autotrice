@@ -681,11 +681,15 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             spec.definedCards = QStringLiteral("Targeted");
         } else if (cards == QLatin1String("ParentTarget")) {
             spec.definedCards = cards;
+        } else if (cards == QLatin1String("Remembered")) {
+            // The pool is the cards this resolve remembered, read like the exile pick's remembered pool.
+            spec.fromRemembered = true;
         } else {
             spec.reasons.append(QStringLiteral("choosecard:definedcards.") + cards);
         }
     }
     const bool fromDefined = !spec.definedCards.isEmpty();
+    bool targetOnly = false;
     if (link.has(QStringLiteral("ValidTgts")) && fromDefined) {
         // the link's own card targets are the pool ("choose two target creatures"); a player target stays manual
         const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
@@ -696,17 +700,23 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         } else {
             spec.reasons.append(QStringLiteral("choosecard:validtgts"));
         }
-    } else if (link.has(QStringLiteral("ValidTgts"))) {
-        // J6a: "target opponent chooses ...": the targeted player is asked. A card target, a target count and a
-        // chooser named twice (`Defined$` too) stay manual.
+    } else if (link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("Defined"))) {
+        // J6a: "target opponent chooses ...": the targeted player is asked. A target count and a chooser named
+        // twice (`Defined$` too) stay manual.
         const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
         if (target.isSupported() && target.players != TargetSpec::None && !target.hasCards && !target.activeOnly &&
-            spec.chooserId < 0 && spec.chooserDefined.isEmpty() && !link.has(QStringLiteral("Defined")) &&
-            !link.has(QStringLiteral("ChoiceController"))) {
+            spec.chooserId < 0 && spec.chooserDefined.isEmpty() && !link.has(QStringLiteral("ChoiceController"))) {
             spec.targetedChooser = true;
+        } else if (target.isSupported() && target.players == TargetSpec::None && target.hasCards &&
+                   !target.activeOnly) {
+            // "choose target creature": the target IS the choice. Nothing is asked again; the final shape is judged
+            // once every parameter has been read (one target, no other chooser or filter).
+            targetOnly = true;
         } else {
             spec.reasons.append(QStringLiteral("choosecard:validtgts"));
         }
+    } else if (link.has(QStringLiteral("ValidTgts"))) {
+        spec.reasons.append(QStringLiteral("choosecard:validtgts"));
     }
     const QString of = link.param(QStringLiteral("ChoiceController")).trimmed();
     spec.ofRememberedPlayer = isRememberedPlayer(of);
@@ -740,7 +750,9 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     spec.hand = zone == QLatin1String("Hand");
     // Q3b1: the caster's own library, only for the cards an earlier link remembered (every alternative says
     // `IsRemembered`) or, with `AtRandom$`, for the caster's own cards. The pool is shown to the chooser only.
-    spec.library = casterChooses && zone == QLatin1String("Library");
+    // The chooser may be a targeted opponent ("target opponent chooses one of those cards"), who is asked about
+    // the caster's library.
+    spec.library = (casterChooses || spec.targetedChooser) && zone == QLatin1String("Library");
     if (spec.hand && !of.isEmpty()) {
         // another player's hand is hidden from the chooser
         spec.reasons.append(QStringLiteral("choosecard:zone.Hand"));
@@ -788,6 +800,18 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             spec.reasons.append(QStringLiteral("choosecard:zone.Exile"));
         }
     }
+    const bool eachBasicType = link.param(QStringLiteral("EachBasicType")).trimmed() == QLatin1String("True");
+    if (eachBasicType) {
+        // One land of each basic land type: the same per-category prompt ChooseEach uses, each taken when the
+        // chooser controls one of that type (see the mandatory flag below).
+        for (const QString &type : kBasicLandTypes) {
+            spec.each.append(type);
+        }
+        if (link.has(QStringLiteral("ChooseEach")) || link.has(QStringLiteral("Amount")) ||
+            link.has(QStringLiteral("MinAmount")) || !spec.greatest.isEmpty()) {
+            spec.reasons.append(QStringLiteral("param:ChooseCard.EachBasicType"));
+        }
+    }
     if (link.has(QStringLiteral("ChooseEach"))) {
         for (const QString &part :
              link.param(QStringLiteral("ChooseEach")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
@@ -796,7 +820,14 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
                 spec.reasons.append(QStringLiteral("valid:") + bad);
             }
         }
-        if (spec.each.isEmpty() || link.has(QStringLiteral("Amount")) || link.has(QStringLiteral("MinAmount")) ||
+        // The server asks for one card per category, optionally (Mandatory$ asks for exactly one). `Amount$ 1` and
+        // `MinAmount$ 0` describe that same shape; another amount or a mandatory minimum does not.
+        const QString eachAmount = link.param(QStringLiteral("Amount")).trimmed();
+        const QString eachMin = link.param(QStringLiteral("MinAmount")).trimmed();
+        const bool amountOk = !link.has(QStringLiteral("Amount")) || eachAmount == QLatin1String("1");
+        const bool minOk = !link.has(QStringLiteral("MinAmount")) || eachMin == QLatin1String("0");
+        const bool mandatory = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
+        if (spec.each.isEmpty() || !amountOk || !minOk || (mandatory && link.has(QStringLiteral("MinAmount"))) ||
             !spec.greatest.isEmpty()) {
             spec.reasons.append(QStringLiteral("choosecard:each"));
         }
@@ -834,9 +865,41 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             spec.reasons.append(QStringLiteral("choosecard:amount"));
         }
     }
-    spec.mandatory = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
+    spec.mandatory = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") || eachBasicType;
     spec.rememberChosen = link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True");
     spec.imprintChosen = link.param(QStringLiteral("ImprintChosen")).trimmed() == QLatin1String("True");
+    // `ForgetChosen$ True`: the choice starts from nothing. The server replaces the chosen cards (on the resolve and
+    // on the source permanent) on every ChooseCard, which is exactly that; any other value would keep the earlier
+    // picks and is not read.
+    if (link.has(QStringLiteral("ForgetChosen")) &&
+        link.param(QStringLiteral("ForgetChosen")).trimmed() != QLatin1String("True")) {
+        spec.reasons.append(QStringLiteral("param:ChooseCard.ForgetChosen"));
+    }
+    if (targetOnly) {
+        const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+        const TargetCountBounds bounds = targetCountBounds(link);
+        const bool oneTarget = bounds.amounts.isEmpty() && bounds.min == 1 && bounds.max == 1;
+        // The choice is the target itself, so nothing else may narrow or re-ask it, and the whole shape must be
+        // one the handler can execute.
+        const bool clean = !link.has(QStringLiteral("Choices")) && !link.has(QStringLiteral("ChooseEach")) &&
+                           !link.has(QStringLiteral("ChoiceGreatest")) &&
+                           !link.has(QStringLiteral("ChoiceController")) &&
+                           !link.has(QStringLiteral("ControlledByPlayer")) && !link.has(QStringLiteral("AtRandom")) &&
+                           !link.has(QStringLiteral("Amount")) && !link.has(QStringLiteral("MinAmount")) &&
+                           !link.has(QStringLiteral("TgtZone")) &&
+                           link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed() ==
+                               QLatin1String("Battlefield") &&
+                           !spec.hand && !spec.library && !spec.graveyard && !spec.exile && !spec.fromRemembered &&
+                           spec.definedCards.isEmpty();
+        if (oneTarget && clean) {
+            // The pool is the link's own target; with one candidate the handler takes it without asking.
+            spec.definedCards = QStringLiteral("Targeted");
+            spec.ownTargets = true;
+            spec.mandatory = true;
+        } else {
+            spec.reasons.append(QStringLiteral("choosecard:validtgts"));
+        }
+    }
     return spec;
 }
 
@@ -854,6 +917,7 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, con
                                        "ChoiceTitle",
                                        "ValidTgts",
                                        "ChooseEach",
+                                       "EachBasicType",
                                        "RememberChosen",
                                        "ImprintChosen",
                                        "Reveal",           // every zone read here is public
@@ -861,12 +925,16 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, con
                                        "ChoiceGreatest",   // written by RepeatEachPlan
                                        "AILogic",
                                        "ForgetOtherRemembered",
+                                       "ForgetChosen",
                                        "ControlledByPlayer",
                                        "AtRandom"};
     const ChooseCardSpec spec = ChooseCardSpec::parse(ability, svars);
     QSet<QString> allowed = keys;
     if (!spec.definedCards.isEmpty()) {
         allowed.unite({"DefinedCards", "TargetMin", "TargetMax", "TgtPrompt"});
+    }
+    if (spec.fromRemembered && ability.has(QStringLiteral("DefinedCards"))) {
+        allowed.insert(QStringLiteral("DefinedCards")); // DefinedCards$ Remembered: the remembered pool
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     reasons.append(spec.reasons);
