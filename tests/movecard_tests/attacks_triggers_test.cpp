@@ -174,6 +174,10 @@ const char *kScripts[][2] = {
      "T:Mode$ Attacks | ValidCard$ Samurai.YouCtrl | Alone$ True | TriggerZones$ Battlefield | Execute$ TrigPump\n"
      "SVar:TrigPump:DB$ Pump | Defined$ TriggeredAttackerLKICopy | NumAtt$ +1 | NumDef$ +1\n"},
     {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Planeswalker Jace\nLoyalty:3\n"},
+    // P5f: `Attacked$ Card.EffectSource` is the attacked permanent being the trigger's own source.
+    {"source_walker", "Name:Test Source Walker\nManaCost:2 U\nTypes:Planeswalker Jace\nLoyalty:3\n"
+                      "T:Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Card.EffectSource | TriggerZones$ "
+                      "Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -193,7 +197,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Scout", "Test Herald", "Test Lone Wolf", "Test Walker Hunter", "Test Guard Post", "Test Banner",
           "Test Odd Scout", "Test Swarm Leader", "Test Bear", "Test Walker", "Test Pinger", "Test Samurai",
-          "Test Clasher", "Test Crown Guard", "Test Most Guard", "Test Rich Guard"}) {
+          "Test Clasher", "Test Crown Guard", "Test Most Guard", "Test Rich Guard", "Test Source Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -516,6 +520,24 @@ TEST_F(AttacksTriggersTest, AttackedLifeFormsJudgeTheDefender)
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_EQ(offeredNamed(offers(players[0]), "Test Most Guard"), 1);
     EXPECT_EQ(offeredNamed(offers(players[0]), "Test Rich Guard"), 1);
+}
+
+// P5f: Attacked$ Card.EffectSource fires only when the attacked permanent is the trigger's own source.
+TEST_F(AttacksTriggersTest, AttackedEffectSourceOffersOnlyForTheSourceItself)
+{
+    startGame();
+    Server_Card *source = place(players[1], "Test Source Walker", ZoneNames::TABLE);
+    Server_Card *other = place(players[1], "Test Walker", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    attacker("Test Bear", 1, other->getId());
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    EXPECT_EQ(offeredNamed(offers(players[1]), "Test Source Walker"), 0) << "another planeswalker was attacked";
+
+    ASSERT_EQ(confirm(players[0], true), Response::RespOk);
+    Server_Card *bear = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(declare(players[0], bear, 1, source->getId()), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    EXPECT_EQ(offeredNamed(offers(players[1]), "Test Source Walker"), 1) << "the attacked walker is the source";
 }
 
 TEST_F(AttacksTriggersTest, UnconfirmingRemovesTheOffersAndConfirmingAgainOffersAgain)

@@ -22,7 +22,8 @@ struct AttackTargets
         Player,
         Planeswalker,
         Battle,
-        EffectSource ///< the attacked permanent is the trigger's own source (`Card.EffectSource`)
+        EffectSource ///< the attacked permanent is the trigger's own source (`Card.EffectSource`); judged through
+                     ///< Facts::isEffectSource rather than Facts::kind
     };
     /// What the server knows about the attacked thing when it judges an alternative.
     struct Facts
@@ -54,11 +55,13 @@ struct AttackTargets
 
     /// Whether anything attacked passes one alternative with every fact it names.
     [[nodiscard]] bool accepts(const Facts &facts) const;
-    /// The bare kind and whose it is, with no property facts.
+    /// The bare kind and whose it is, with no property facts. `EffectSource` sets `Facts::isEffectSource` (and no
+    /// other kind is judged).
     [[nodiscard]] bool accepts(Kind kind, bool controlledByYou) const
     {
         Facts facts;
         facts.kind = kind;
+        facts.isEffectSource = kind == Kind::EffectSource;
         facts.controlledByYou = controlledByYou;
         return accepts(facts);
     }

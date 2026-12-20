@@ -76,6 +76,25 @@ TEST(AttacksPlayerSpecTest, PropertyFormsJudgeTheServerFacts)
     EXPECT_EQ(chosen.unsupported, QStringList{"trigger-param:Attacks.Attacked"});
 }
 
+TEST(AttacksPlayerSpecTest, EffectSourceNamesTheTriggersOwnSource)
+{
+    using Facts = AttackTargets::Facts;
+    const AttacksSpec spec = specOf("ValidCard$ Card.Self | Attacked$ Card.EffectSource | Execute$ X");
+    EXPECT_TRUE(spec.unsupported.isEmpty());
+    Facts facts;
+    facts.kind = AttackTargets::Kind::Planeswalker;
+    EXPECT_FALSE(spec.attacked.accepts(facts)) << "a planeswalker that is not the source";
+    facts.isEffectSource = true;
+    EXPECT_TRUE(spec.attacked.accepts(facts)) << "the attacked permanent is the trigger's own source";
+    facts.kind = AttackTargets::Kind::Battle;
+    EXPECT_TRUE(spec.attacked.accepts(facts)) << "Card.EffectSource names no kind of attacked thing";
+    facts.isEffectSource = false;
+    EXPECT_FALSE(spec.attacked.accepts(facts));
+
+    // The bare-kind helper judges the source fact too.
+    EXPECT_TRUE(spec.attacked.accepts(AttackTargets::Kind::EffectSource, false));
+}
+
 TEST(AttacksPlayerSpecTest, ListsCombineAndUnknownFormsStayUnsupported)
 {
     const AttacksSpec mixed = specOf("ValidCard$ Card.Self | Attacked$ Player.You,Battle | Execute$ X");

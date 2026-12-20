@@ -15,7 +15,10 @@ bool AttackTargets::accepts(const Facts &facts) const
         return true;
     }
     for (const Alternative &alt : alternatives) {
-        if (alt.kind != facts.kind) {
+        // `Card.EffectSource` is not a kind of attacked thing (that is always a player, planeswalker or battle):
+        // it asks whether the attacked permanent is the trigger's own source.
+        const bool kindHolds = alt.kind == Kind::EffectSource ? facts.isEffectSource : alt.kind == facts.kind;
+        if (!kindHolds) {
             continue;
         }
         if (alt.who != Alternative::Who::Any && (alt.who == Alternative::Who::You) != facts.controlledByYou) {
