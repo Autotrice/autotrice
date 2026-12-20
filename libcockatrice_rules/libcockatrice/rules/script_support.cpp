@@ -414,6 +414,8 @@ static bool actorParamSupported(const ScriptAbility &ability,
                           spec.kind == PlayerSpec::Kind::TargetedController ||
                           spec.kind == PlayerSpec::Kind::TargetedOwner;
     return targeted && (hasTarget || ability.has(QStringLiteral("ValidTgts")));
+}
+
 /// CT-TARGET-FORMS: the player-valued `Defined$` forms definedresolver::resolvePlayers reads from a target - this
 /// link's own or an earlier link's, which the resolve context keeps as the latest target: the player itself
 /// (`Targeted`, `TargetedPlayer`, `ThisTargetedPlayer`), its controller, the owner of its card, `TargetedAndYou` (the
