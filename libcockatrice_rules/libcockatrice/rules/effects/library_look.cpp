@@ -114,6 +114,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "Imprint",
                                           "RememberRevealed",
                                           "RememberMovedToZone",
+                                          "NoLooking",
+                                          "RevealOptional",
                                           "Choser"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Choser$ names who makes the pick from the looked-at library (Forge's spelling):
@@ -263,6 +265,10 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     for (const QString &key : {QStringLiteral("ForceRevealToController"), QStringLiteral("ForceRevealToChoser")}) {
         flag(key, true);
     }
+    // T5A-REVEAL-VISIBILITY: NoLooking$ True says the digger already knows the cards and is not shown them again;
+    // RevealOptional$ True makes the reveal a choice. The Dig prompt is private to the digger either way.
+    flag(QStringLiteral("NoLooking"), true);
+    flag(QStringLiteral("RevealOptional"), true);
     if (ability.has(QStringLiteral("WithCounters")) || ability.has(QStringLiteral("WithCountersAmount"))) {
         const QString counterType = ability.param(QStringLiteral("WithCounters")).trimmed();
         bool counterOk = true;
