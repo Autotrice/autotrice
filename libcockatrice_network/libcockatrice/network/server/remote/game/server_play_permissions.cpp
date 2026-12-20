@@ -691,11 +691,12 @@ void PlayPermissionBook::setSpendOffers(Server_Game *game, int playerId, const Q
         }
     }
     for (const PlayPermission &p : permissions) {
-        const Server_Card *card =
-            p.ignoreColor || p.ignoreType || p.withFlash ? findCard(game, p.cardPlayerId, p.zone, p.cardId) : nullptr;
+        const Server_Card *card = p.ignoreColor || p.ignoreType || p.withFlash || !p.altManaCost.isEmpty()
+                                      ? findCard(game, p.cardPlayerId, p.zone, p.cardId)
+                                      : nullptr;
         if (card) {
             spendOffers.append({p.playerId, p.zone, const_cast<Server_Card *>(card), card->getZoneChanges(),
-                                p.ignoreType, p.ignoreColor || p.ignoreType, p.withFlash});
+                                p.ignoreType, p.ignoreColor || p.ignoreType, p.withFlash, p.altManaCost});
         }
     }
 }
@@ -740,6 +741,25 @@ bool PlayPermissionBook::castFlashOf(int playerId, const Server_Card *spell) con
 {
     return std::any_of(castSpends.cbegin(), castSpends.cend(),
                        [&](const SpendAllowance &a) { return a.playerId == playerId && a.card == spell && a.flash; });
+}
+
+QString PlayPermissionBook::castAltManaOf(int playerId, const Server_Card *spell) const
+{
+    for (const SpendAllowance &a : castSpends) {
+        if (a.playerId == playerId && a.card == spell && !a.altManaCost.isEmpty()) {
+            return a.altManaCost;
+        }
+    }
+    // The cast may not have been noted yet (nothing pruned since): judge the outstanding offer the same way.
+    for (const SpendAllowance &a : spendOffers) {
+        const auto *card = qobject_cast<const Server_Card *>(a.card.data());
+        if (a.playerId == playerId && card == spell && !a.altManaCost.isEmpty() && card->getZone() &&
+            card->getZone()->getName() == QLatin1String(ZoneNames::STACK) && card->getCastFromZone() == a.zone &&
+            card->getZoneChanges() == a.zoneChanges + 1) {
+            return a.altManaCost;
+        }
+    }
+    return {};
 }
 
 bool castFlashThroughPermission(Server_Game *game, int casterId, const Server_Card *spell)
@@ -1146,6 +1166,10 @@ CastPrice castPriceThroughStatic(Server_Game *game,
         if (price.free) {
             return price;
         }
+    }
+    // MAYPLAY-ALT: a stored grant carries an alternative mana cost too (an airbent card exiled with {2} to cast).
+    if (price.altMana.isEmpty()) {
+        price.altMana = game->getPlayBook().castAltManaOf(casterId, spell);
     }
     return price;
 }

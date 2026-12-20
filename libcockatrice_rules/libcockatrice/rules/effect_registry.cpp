@@ -183,6 +183,7 @@ EffectRegistry::EffectRegistry()
     registerCascadeChecks(*this);
     registerSetStateChecks(*this);
     registerZoneChecks(*this);
+    registerAirbendChecks(*this);
     registerFixedTokensChecks(*this);
     registerGainControlChecks(*this);
     registerFightChecks(*this);
