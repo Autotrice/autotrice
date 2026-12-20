@@ -115,6 +115,20 @@ std::optional<QList<Server_Card *>> rememberedCardsOf(const EffectPlanContext &c
 
 namespace
 {
+/// Filters @p card through the selector of a filtered Defined$ form (`Remembered.Creature`, `Targeted.Artifact`),
+/// judged against the board as it is planned. Yes when the form has no filter (or the facts are not built).
+rules::Match filterMatch(const rules::DefinedSpec &spec, const EffectPlanContext &ctx, Server_Card *card)
+{
+    if (spec.selector.source.isEmpty() || !ctx.library) {
+        return rules::Match::Yes;
+    }
+    Server_CardZone *cardZone = card ? card->getZone() : nullptr;
+    auto *cardHolder = cardZone ? qobject_cast<Server_Player *>(cardZone->getPlayer()) : nullptr;
+    return spec.selector.matches(serverrules::factsOf(
+        *ctx.library, card, cardHolder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
+        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card));
+}
+
 QString resolveCardsIn(const rules::DefinedSpec &spec,
                        const EffectPlanContext &ctx,
                        const QString &zoneName,
@@ -210,6 +224,15 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             for (const EffectTarget &each : named) {
                 if (!each.card) {
                     return QStringLiteral("this spell targets a player, not a card");
+                }
+                // A filtered target list (`Targeted.Creature`): keep only the target cards matching it.
+                const rules::Match m = filterMatch(spec, ctx, each.card);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(each.card), spec.form);
+                }
+                if (m == rules::Match::No) {
+                    continue;
                 }
                 if (const QString reason = add(each.card); !reason.isEmpty()) {
                     return reason;
@@ -345,12 +368,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 }
                 if (!spec.selector.source.isEmpty() && ctx.library) {
                     // A filtered remembering (`Remembered.Creature`): keep only what matches now.
-                    Server_CardZone *cardZone = card ? card->getZone() : nullptr;
-                    auto *cardHolder = cardZone ? qobject_cast<Server_Player *>(cardZone->getPlayer()) : nullptr;
-                    const rules::Match m = spec.selector.matches(
-                        serverrules::factsOf(*ctx.library, card, cardHolder == ctx.caster,
-                                             ctx.sourcePermanent && card == ctx.sourcePermanent,
-                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card));
+                    const rules::Match m = filterMatch(spec, ctx, card);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                             .arg(nameOf(card), spec.form);

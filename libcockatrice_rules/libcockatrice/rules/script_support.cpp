@@ -244,6 +244,14 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("Explore") || api == QLatin1String("Manifest");
 }
 
+/// `Defined$` forms that name exactly this link's own targets: `Targeted` / `ThisTargetedCard` / `TargetedCard` with
+/// no filter and no `ParentTarget`. A handler that reads a link's own arrows as its subject reads these the same, so
+/// they may sit next to `ValidTgts$`; a filtered or parent form would name another set.
+bool namesOwnTargetsExactly(const DefinedSpec &defined)
+{
+    return defined.kind == DefinedSpec::Targeted && !defined.usesParentTarget() && defined.selector.source.isEmpty();
+}
+
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
 bool definedAllowsValid(const QString &api)
 {
@@ -1506,9 +1514,17 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api) &&
             !triggeredCounterForm && !triggeredSourceForm) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
-            reasons.append(DefinedSpec::parse(value).reasons(ability.api, definedAllowsValid(ability.api)));
+            const DefinedSpec defined = DefinedSpec::parse(value);
+            reasons.append(defined.reasons(ability.api, definedAllowsValid(ability.api)));
+            // A target-naming form (`Targeted`, `ParentTarget`, ...) and `ValidTgts$` describe the same arrows, so
+            // they combine; a form that names anything else would name two subjects. Only the exact own-target form
+            // is read the same by a handler that acts on the link's target.
+            const bool ownTargetIsCard =
+                !ability.has(QStringLiteral("ValidTgts")) ||
+                TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
             if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight") &&
-                !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self"))) {
+                !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self")) &&
+                (!namesOwnTargetsExactly(defined) || !ownTargetIsCard)) {
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
             continue;
@@ -3144,10 +3160,20 @@ void checkChain(const CardFace &face,
         reasons.append(QStringLiteral("defined:CopyPermanent.Remembered-without-producer"));
     }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
-        // DEFINED-S1: `Targeted` needs an earlier link with an arrow; `Remembered` an earlier link that remembers.
+        // DEFINED-S1: `Targeted` needs an arrow (this link's own `ValidTgts$` or an earlier link's), `ParentTarget`
+        // the targeted link just before this one, `Remembered` an earlier link that remembers.
         const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-        if (defined.needsTarget() && targeted == 0) {
-            reasons.append(QStringLiteral("defined:%1.%2-without-target").arg(ability.api, defined.form));
+        if (defined.needsTarget()) {
+            // `Targeted` reads every target the chain chose; `ParentTarget` the targeted link just before this one.
+            // A link's own arrow also supplies `Targeted`, but only the exact form: a filtered or parent form would
+            // name more (or other) cards than the handler's own-target path.
+            const bool ancestorTarget = defined.usesParentTarget() ? flow.parentTargets : targeted > 0;
+            const bool ownTarget =
+                ability.has(QStringLiteral("ValidTgts")) && targeted == 0 && namesOwnTargetsExactly(defined) &&
+                TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
+            if (!ancestorTarget && !ownTarget) {
+                reasons.append(QStringLiteral("defined:%1.%2-without-target").arg(ability.api, defined.form));
+            }
         }
         // ChangeZone keeps its own Remembered handling (checkChangeZoneRemembered, refusing at resolve time).
         // F3-5: a chain of another ability remembered it onto this permanent: the resolver reads the stored cards.
