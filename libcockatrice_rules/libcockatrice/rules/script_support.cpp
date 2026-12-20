@@ -1288,8 +1288,9 @@ void checkParams(const ScriptAbility &ability,
         }
         if (ability.kind == QLatin1String("AB") &&
             (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
-             key == QLatin1String("PresentZone") || key == QLatin1String("PlayerTurn") ||
-             key == QLatin1String("OpponentTurn") || key == QLatin1String("Condition") ||
+             key == QLatin1String("PresentZone") || key == QLatin1String("PresentDefined") ||
+             key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn") ||
+             key == QLatin1String("Condition") ||
              (svars && (key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare"))))) {
             // KW-CLASS: an activation condition the server measures and enforces when the ability is activated.
             const StaticCondition gate = StaticCondition::parseParams(ability);
@@ -4358,6 +4359,30 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                 }
             }
             checkParams(gateOnly, {}, registeredReasons, playerChosen, svars, triggerScope, hasTarget);
+        }
+        // T5a activation gates: IsPresent$ / PresentCompare$ / PresentZone$ / PresentDefined$ on an activated
+        // ability are measured by the activation command (server_abilities reads StaticCondition::parseParams),
+        // so a family's own parser leaves them to it when they are readable.
+        if (ability.kind == QLatin1String("AB")) {
+            ScriptAbility gateOnly;
+            gateOnly.kind = ability.kind;
+            gateOnly.api = ability.api;
+            for (const auto &pair : ability.params) {
+                if (pair.first == QLatin1String("IsPresent") || pair.first == QLatin1String("PresentCompare") ||
+                    pair.first == QLatin1String("PresentZone") || pair.first == QLatin1String("PresentDefined")) {
+                    gateOnly.params.append(pair);
+                }
+            }
+            if (!gateOnly.params.isEmpty()) {
+                const StaticCondition gate = StaticCondition::parseParams(gateOnly);
+                if (gate.conditional && gate.isSupported() && (!svars || gate.unmeasurable(*svars).isEmpty())) {
+                    for (const QString &key : {QStringLiteral("IsPresent"), QStringLiteral("PresentCompare"),
+                                               QStringLiteral("PresentZone"), QStringLiteral("PresentDefined")}) {
+                        registeredReasons.removeAll(QStringLiteral("param:%1.%2").arg(ability.api, key));
+                        registeredReasons.removeAll(QStringLiteral("param:") + key);
+                    }
+                }
+            }
         }
         // T5A-EXPR-REGISTERED: a family checks the link without the face's SVars, the trigger's scope or the
         // chain's target, so it refuses every non-integer amount, and the patches above lift them one API at a
