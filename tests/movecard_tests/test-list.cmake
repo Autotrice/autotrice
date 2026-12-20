@@ -690,6 +690,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_defcard_memory_zone_forms_b_test
   train_t5a_defcard_stack_objects_test
   train_t5a_defcard_triggered_lki_a_test
+  train_t5a_defcard_triggered_lki_b_test
   train_t5a_defplayer_remembered_test
   train_t5a_gate_linkgate_condition_test
   train_t5a_gate_svar_compare_b_test

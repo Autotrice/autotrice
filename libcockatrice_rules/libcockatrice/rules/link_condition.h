@@ -517,6 +517,7 @@ struct LinkGate
                                                      Kind::TriggeredBlocker,
                                                      Kind::TriggeredTarget,
                                                      Kind::TriggeredSource,
+                                                     Kind::TriggeredSpellAbilityTargets,
                                                      Kind::ChosenCard,
                                                      Kind::Imprinted};
                 if (!out.parentTarget && (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
@@ -623,6 +624,7 @@ struct LinkGate
                                                  Kind::TriggeredBlocker,
                                                  Kind::TriggeredTarget,
                                                  Kind::TriggeredSource,
+                                                 Kind::TriggeredSpellAbilityTargets,
                                                  Kind::ChosenCard,
                                                  Kind::Imprinted};
             if (!out.parentTarget && !out.sacrificed &&

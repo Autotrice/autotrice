@@ -1,6 +1,7 @@
 #include "link_condition_gate.h"
 
 #include "../effect_support.h"
+#include "../server_arrow.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_counter.h"
@@ -77,17 +78,69 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             return one(ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr()
                                                                   : nullptr);
         case Kind::TriggeredAttacker:
-            return one(ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().attackerPtr()
-                                                                  : nullptr);
         case Kind::TriggeredBlocker:
-            return one(ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().blockerPtr()
-                                                                  : nullptr);
         case Kind::TriggeredSource:
-            return one(ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().damageSourcePtr()
-                                                                  : nullptr);
-        case Kind::TriggeredTarget:
-            return one(ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().damagedCardPtr()
-                                                                  : nullptr);
+        case Kind::TriggeredTarget: {
+            // LKI-TRIGGERED: read from the offer token's record, as defined_resolver does. The plural spelling names
+            // every object of the event, not only the one the singular field keeps.
+            if (!ctx.spell || !ctx.spell->isOfferedTrigger()) {
+                return manual;
+            }
+            const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+            const Kind kind = gate.defined.kind;
+            if (!gate.defined.plural) {
+                return one(kind == Kind::TriggeredAttacker  ? event.attackerPtr()
+                           : kind == Kind::TriggeredBlocker ? event.blockerPtr()
+                           : kind == Kind::TriggeredSource  ? event.damageSourcePtr()
+                                                            : event.damagedCardPtr());
+            }
+            // A player among the damaged things has no card to check (the singular form refuses it too).
+            if (kind == Kind::TriggeredTarget && !event.eventTargetPlayers.isEmpty()) {
+                return manual;
+            }
+            const QList<Server_Card *> named = kind == Kind::TriggeredAttacker  ? event.eventAttackerPtrs()
+                                               : kind == Kind::TriggeredBlocker ? event.eventBlockerPtrs()
+                                               : kind == Kind::TriggeredSource  ? event.eventSourcePtrs()
+                                                                                : event.eventTargetPtrs();
+            if (named.isEmpty()) {
+                return manual; // none, or one moved since: a new object (rule 400.7)
+            }
+            for (Server_Card *card : named) {
+                if (const QString reason = one(card); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
+        }
+        case Kind::TriggeredSpellAbilityTargets: {
+            // TRIGGERED-SA-TARGETS: the triggering spell's targets, from the arrows it has while it is still on the
+            // stack (the same reader as defined_resolver).
+            Server_Card *spell =
+                ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().spellPtr() : nullptr;
+            Server_CardZone *stackZone = spell ? spell->getZone() : nullptr;
+            auto *caster = stackZone ? qobject_cast<Server_Player *>(stackZone->getPlayer()) : nullptr;
+            if (!spell || !caster) {
+                return manual;
+            }
+            bool anyArrow = false;
+            for (const Server_Arrow *arrow : caster->getArrows()) {
+                if (arrow->getStartCard() != spell) {
+                    continue;
+                }
+                anyArrow = true;
+                auto *card = qobject_cast<Server_Card *>(arrow->getTargetItem());
+                if (!card) {
+                    return manual; // a player target: no card to check
+                }
+                if (const QString reason = one(card); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            if (!anyArrow) {
+                return manual;
+            }
+            return {};
+        }
         case Kind::Remembered:
             if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) {
                 return manual;

@@ -39,6 +39,8 @@ public:
     bool hasEvent(int eventId) const;
     QString hostOf(int eventId) const;
     QString codeOf(int eventId) const;
+    /** Whether a live event already uses @p code (resuming it would fork one event record). */
+    bool codeInUse(const QString &code) const;
 
     /** Every live event's pools by its resume code, for the persistence store. */
     QHash<QString, QHash<QString, QList<PrereleasePoolCard>>> poolsByCode() const;
