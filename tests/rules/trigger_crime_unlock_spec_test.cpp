@@ -51,8 +51,10 @@ TEST(TriggerCrimeUnlock, CommitCrimeFormsAreSupported)
 
 TEST(TriggerCrimeUnlock, CommitCrimeOddFormsStayManualWithAReason)
 {
+    // Player.Other is the opponents, the same word the ValidPlayer$ reader already accepts.
     const TriggerSpec who = specOf("Mode$ CommitCrime | ValidPlayer$ Player.Other | Execute$ X");
-    EXPECT_TRUE(who.unsupported.contains("trigger-param:CommitCrime.ValidPlayer"));
+    EXPECT_EQ(who.player, TriggerSpec::PlayerFilter::Opponent);
+    EXPECT_TRUE(who.supported()) << who.unsupported.join(",").toStdString();
     const TriggerSpec extra = specOf("Mode$ CommitCrime | ValidPlayer$ You | ValidCause$ Card | Execute$ X");
     EXPECT_TRUE(extra.unsupported.contains("trigger-param:CommitCrime.ValidCause"));
     const TriggerSpec zone = specOf("Mode$ CommitCrime | ValidPlayer$ You | TriggerZones$ Hand | Execute$ X");

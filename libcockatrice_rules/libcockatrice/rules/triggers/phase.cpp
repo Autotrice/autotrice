@@ -4,6 +4,7 @@
 #include "../script_support.h"
 #include "../static_condition.h"
 #include "../trigger_mode.h"
+#include "event_params.h"
 
 #include <QHash>
 #include <QSet>
@@ -13,61 +14,6 @@ namespace rules
 
 namespace
 {
-
-/// The steps a `Phase$` names, as Cockatrice phase numbers: a comma list of steps, each a name or an `A->B` range
-/// (first to last, in turn order), as Forge writes them. "Main" names both main phases. An open range (`Upkeep->`)
-/// runs to the end step. Untap (0) and Cleanup (11) have no priority, so they are only listed when @p staticStep.
-bool parsePhaseList(const QString &text, bool staticStep, QList<int> &out)
-{
-    static const QHash<QString, int> numbers = {{"Untap", 0},
-                                                {"Upkeep", 1},
-                                                {"Draw", 2},
-                                                {"Main1", 3},
-                                                {"BeginCombat", 4},
-                                                {"Declare Attackers", 5},
-                                                {"Declare Blockers", 6},
-                                                {"First Strike Damage", 7},
-                                                {"Combat Damage", 7},
-                                                {"EndCombat", 8},
-                                                {"Main2", 9},
-                                                {"End of Turn", 10},
-                                                {"End Of Turn", 10},
-                                                {"Cleanup", 11}};
-    out.clear();
-    for (const QString &part : text.split(QLatin1Char(','))) {
-        const QStringList ends = part.split(QStringLiteral("->"));
-        if (ends.size() > 2) {
-            return false;
-        }
-        const auto number = [&](const QString &name, bool last) -> int {
-            const QString step = name.trimmed();
-            if (step == QLatin1String("Main")) {
-                return last ? 9 : 3; // a bare "Main" is both mains; in a range it is the first main
-            }
-            const auto found = numbers.constFind(step);
-            return found == numbers.constEnd() ? -1 : *found;
-        };
-        const int first = number(ends.first(), false);
-        // "Upkeep->": from that step to the end of the turn.
-        const int last = ends.size() == 2 ? (ends.last().trimmed().isEmpty() ? 10 : number(ends.last(), true)) : first;
-        if (first < 0 || last < first) {
-            return false;
-        }
-        for (int phase = first; phase <= last; ++phase) {
-            if ((phase == 0 || phase == 11) && !staticStep) {
-                return false; // no priority in these steps: only a line the server runs has a number
-            }
-            if (!out.contains(phase)) {
-                out.append(phase);
-            }
-        }
-        // "Main": both main phases, also when it stands alone.
-        if (ends.size() == 1 && ends.first().trimmed() == QLatin1String("Main") && !out.contains(9)) {
-            out.append(9);
-        }
-    }
-    return !out.isEmpty();
-}
 
 /// Shapes the server can't judge keep a trigger-param:Phase.<Key> reason.
 void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
@@ -132,7 +78,7 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     // number there. An ordinary line stays manual.
     const bool staticStep = trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True") ||
                             trigger.param(QStringLiteral("Execute")).trimmed() == QLatin1String(kEndsEffectNoopSvar);
-    if (!parsePhaseList(step, staticStep, spec.eventPhases)) {
+    if (!eventparams::parsePhaseSteps(step, !staticStep, spec.eventPhases)) {
         spec.eventPhases.clear();
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.Phase"));
         ready = false;
@@ -210,14 +156,10 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     // Player.Active: a phase belongs to the active player, so every phase's player already is the active one.
-    if (who.isEmpty() || who == QLatin1String("Player") || who == QLatin1String("Player.Active")) {
+    if (who == QLatin1String("Player.Active")) {
         spec.player = TriggerSpec::PlayerFilter::Any;
-    } else if (who == QLatin1String("You")) {
-        spec.player = TriggerSpec::PlayerFilter::You;
-    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent") ||
-               who == QLatin1String("Player.Other")) {
-        // Player.Other: any player but the trigger's controller, which is the opponents' phases.
-        spec.player = TriggerSpec::PlayerFilter::Opponent;
+    } else if (eventparams::playerFilter(who, spec.player)) {
+        // Any / You / Opponent (Player.Opponent and Player.Other name the opponents too).
     } else if (who == QLatin1String("Player.isMonarch")) {
         spec.player = TriggerSpec::PlayerFilter::Monarch;
     } else if (who == QLatin1String("Player.EnchantedBy")) {
@@ -282,13 +224,9 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     spec.revolt = trigger.param(QStringLiteral("Revolt")).trimmed() == QLatin1String("True");
     if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
-        static const QHash<QString, TriggerSpec::DesignationCondition> designations = {
-            {"You.isMonarch", TriggerSpec::DesignationCondition::YouAreMonarch},
-            {"Opponent.isMonarch", TriggerSpec::DesignationCondition::OpponentIsMonarch},
-            {"You.hasInitiative", TriggerSpec::DesignationCondition::YouHaveInitiative}};
-        spec.designation = designations.value(trigger.param(QStringLiteral("CheckDefinedPlayer")).trimmed(),
-                                              TriggerSpec::DesignationCondition::None);
-        if (spec.designation == TriggerSpec::DesignationCondition::None) {
+        // A designation is read beside the gate by serverrules::phaseGateHolds; anything else stays manual.
+        if (!eventparams::designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), spec.designation)) {
+            spec.designation = TriggerSpec::DesignationCondition::None;
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.CheckDefinedPlayer"));
             ready = false;
         }

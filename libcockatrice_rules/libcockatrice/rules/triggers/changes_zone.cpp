@@ -98,6 +98,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.") + key);
         }
     }
+    eventparams::readDesignation(trigger, spec);
     // Phase$: the card moves only while the game is in one of those phases; the server compares the current phase
     // when it makes the offer (server_trigger_offers.cpp). A name it can't place keeps the trigger manual.
     if (trigger.has(QStringLiteral("Phase")) &&

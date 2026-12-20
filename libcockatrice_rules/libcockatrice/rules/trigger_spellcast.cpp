@@ -273,16 +273,26 @@ Match TargetsFilter::matches(const SpellTargetFacts &target) const
 void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::SpellCast;
-    static const QSet<QString> known = {
-        "ValidCard",    "ValidActivatingPlayer", "TriggerZones", "OptionalDecider", "Execute",         "PlayerTurn",
-        "OpponentTurn", "ActivatorThisTurnCast", "TargetsValid", "IsSingleTarget",  "OrderDuplicates", "ValidSA",
-        "ValidSAonCard"};
+    static const QSet<QString> known = {"ValidCard",       "ValidActivatingPlayer",
+                                        "TriggerZones",    "OptionalDecider",
+                                        "Execute",         "PlayerTurn",
+                                        "OpponentTurn",    "ActivatorThisTurnCast",
+                                        "TargetsValid",    "IsSingleTarget",
+                                        "OrderDuplicates", "ValidSA",
+                                        "ValidSAonCard",   "Phase"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || known.contains(key)) {
             continue;
         }
         spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.") + key);
+    }
+    // Phase$: only in those steps (Dovin's Acuity: "during your main phase"). The offer loop compares it with the
+    // phase the cast happened in.
+    if (trigger.has(QStringLiteral("Phase")) &&
+        !eventparams::parsePhaseSteps(trigger.param(QStringLiteral("Phase")), false, spec.eventPhases)) {
+        spec.eventPhases.clear();
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.Phase"));
     }
     // Omitted ValidCard$ matches any spell in Forge (Kraum, Mangara, Monologue Tax, Lotho, ...).
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
