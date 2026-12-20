@@ -3736,6 +3736,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     if (!skipUntap) {
         phaseInActivePlayer();
         holdUntapRestricted();
+        untapActivePlayer();
     }
     setActivePhase(skipUntap ? UPKEEP_PHASE : 0);
     if (!skipUntap) {
@@ -3761,6 +3762,24 @@ void Server_Game::phaseInActivePlayer()
     }
     GameEventStorage ges;
     phasing::phaseInForPlayer(this, player, ges);
+    ges.sendToGame(this);
+}
+
+void Server_Game::untapActivePlayer()
+{
+    // #2013: with automation on, the server untaps the active player's permanents in the untap step (CR 502.3), after
+    // phasing in and the untap holds, so upkeep triggers and their intervening-if checks see the untapped board. It is
+    // the same untap-all a player sends: held and "doesn't untap" permanents stay tapped, and a one-shot mark is spent.
+    // CapTurnStartSteps tells clients not to send their own untap-all after Command_NextTurn.
+    if (!automateCardEffects || !gameStarted) {
+        return;
+    }
+    auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+    if (!player || player->getConceded() || !player->getZones().value(ZoneNames::TABLE)) {
+        return;
+    }
+    GameEventStorage ges;
+    player->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, -1, AttrTapped, QStringLiteral("0"));
     ges.sendToGame(this);
 }
 

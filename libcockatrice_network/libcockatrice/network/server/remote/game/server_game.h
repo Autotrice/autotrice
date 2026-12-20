@@ -289,6 +289,7 @@ private:
     /// REPL-UNTAP: marks the active player's tapped permanents that a supported `Event$ Untap` replacement line keeps
     /// tapped as "doesn't untap" for the untap step (their untap-all skips them), and later takes the mark off again.
     void phaseInActivePlayer();
+    void untapActivePlayer();
     void holdUntapRestricted();
     void releaseUntapHolds();
     int inactivityCounter;
