@@ -2829,7 +2829,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // when it has turned false the ability does nothing. Unknown (a condition the server can't read) runs on.
             // NoResolvingCheck$ True: the gate is a condition of triggering only, so it is not tested again.
             const rules::TriggerSpec offeredSpec = rules::cachedTriggerSpec(face, face.triggers[index]);
-            if (offeredSpec.gate.conditional && offeredSpec.supported() && !offeredSpec.noResolvingCheck) {
+            // ResolvingCheck$ <key> named one expression: only that intervening "if" is judged again, not the whole
+            // gate (the other expressions were conditions of triggering). Without a name the whole gate is judged,
+            // unless NoResolvingCheck$ True.
+            if (!offeredSpec.resolvingCheckKey.isEmpty() && offeredSpec.supported()) {
+                const rules::Match gate = serverrules::gateConditionHolds(
+                    game, library, offeredSpec.resolvingGate, face,
+                    qobject_cast<Server_Player *>(card->getZone()->getPlayer()), card->getOfferedTriggerSource());
+                if (gate == rules::Match::No) {
+                    conditionLapsed = true;
+                }
+            } else if (offeredSpec.gate.conditional && offeredSpec.supported() && !offeredSpec.noResolvingCheck) {
                 const rules::Match gate = serverrules::phaseGateHolds(
                     game, library, offeredSpec, face, qobject_cast<Server_Player *>(card->getZone()->getPlayer()),
                     card->getOfferedTriggerSource());
