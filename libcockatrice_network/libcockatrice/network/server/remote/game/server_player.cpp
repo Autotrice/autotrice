@@ -933,10 +933,9 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                 if (!activatorApplies) {
                     continue;
                 }
-                bool unreadable = mod.activator == rules::CostModifier::Activator::Other ||
-                                  mod.condition.conditional || mod.counted ||
-                                  mod.tally != rules::CostModifier::Tally::None || !mod.colors.isEmpty() ||
-                                  !mod.addMana.isEmpty() || !mod.extraParts.isEmpty() ||
+                bool unreadable = mod.activator == rules::CostModifier::Activator::Other || mod.condition.conditional ||
+                                  mod.counted || mod.tally != rules::CostModifier::Tally::None ||
+                                  !mod.colors.isEmpty() || !mod.addMana.isEmpty() || !mod.extraParts.isEmpty() ||
                                   (!mod.validCardText.isEmpty() && mod.validCardText != QLatin1String("Card"));
                 for (const QString &reason : mod.reasons) {
                     // The foretelling filter itself is what this scan reads; everything else is still unread.
@@ -1007,9 +1006,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         !card->isOfferedTrigger()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
-            if (choice && rules::AltCastSpec::firstSupported(choice.script->faces[choice.face],
-                                                             rules::AltCastSpec::Foretell)
-                                  .kind != rules::AltCastSpec::None) {
+            if (choice &&
+                rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Foretell)
+                        .kind != rules::AltCastSpec::None) {
                 const ForetellStatics statics = foretellStaticsFor(game, *library, this);
                 // CR 702.143a: only during your own turn, unless a ForetellAnyTurn static says otherwise.
                 if (game->getActivePlayer() == playerId || statics.anyTurn) {
@@ -1020,9 +1019,8 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     request.purposeKind = rules::SpendPurpose::Foretell; // a special action (CR 702.143a, 116.2h)
                     request.cost = rules::Cost::parse(QString::number(amount));
                     const CostPayResult paid =
-                        statics.unknown
-                            ? CostPayResult()
-                            : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+                        statics.unknown ? CostPayResult()
+                                        : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
                     Event_GameLogNotice notice; // the card is face down: no notice names it
                     notice.set_card_id(card->getId());
                     notice.set_zone_name(ZoneNames::EXILE);
@@ -1046,8 +1044,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                             // The server does not price every foretelling cost changer: a coverage gap. Too little
                             // mana is the player's own state, not a gap.
                             gaplog::recordGap(game, QStringLiteral("refused:foretell-cost"), card->getName(),
-                                              QStringLiteral("foretell"), {}, why.last(),
-                                              QStringLiteral("activate"));
+                                              QStringLiteral("foretell"), {}, why.last(), QStringLiteral("activate"));
                         }
                         notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                         notice.set_reason(QStringLiteral("foretold: pay {%1} by hand (%2)")
@@ -1098,8 +1095,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         // anything a script does not describe, offers nothing that names it.
         const QString origin = startzone->getName();
         const bool isCastOrigin = origin == ZoneNames::HAND || origin == ZoneNames::COMMAND ||
-                                  origin == ZoneNames::GRAVE || origin == ZoneNames::DECK ||
-                                  origin == ZoneNames::EXILE;
+                                  origin == ZoneNames::GRAVE || origin == ZoneNames::DECK || origin == ZoneNames::EXILE;
         // CAST-OTHERS: the caster is the player whose stack it lands on, not the owner of the zone it came from.
         // A face-down cast (morph, disguise) is a cast too (CR 702.37c): the event carries the public face-down facts,
         // and the offer side skips the hidden face's own triggers.

@@ -20,40 +20,40 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
@@ -163,9 +163,10 @@ const char *kScripts[][2] = {
     {"devoid", "Name:Test Devoid\nManaCost:3 U\nColors:colorless\nTypes:Creature Eldrazi\nPT:3/3\n"},
     {"growth", "Name:Test Growth\nManaCost:G\nTypes:Instant\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"second", "Name:Test Second Bell\nManaCost:2\nTypes:Artifact\n"
-               "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | ActivatorThisTurnCast$ EQ2 | "
-               "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"second",
+     "Name:Test Second Bell\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | ActivatorThisTurnCast$ EQ2 | "
+     "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"opp_second", "Name:Test Tax Bell\nManaCost:3\nTypes:Artifact\n"
                    "T:Mode$ SpellCast | ValidActivatingPlayer$ Opponent | ActivatorThisTurnCast$ EQ2 | "
                    "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -197,12 +198,35 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Prowess Bell", "Test Any Watcher", "Test Red Watcher", "Test Colorless Watcher", "Test Multi Watcher",
-          "Test Turn Watcher", "Test Odd Watcher", "Test Bad Chain Watcher", "Test Storm Spell", "Test Swarm Watcher",
-          "Test Second Bell", "Test Tax Bell", "Test First Instant Bell", "Test Extra Instant Bell",
-          "Test Mystery Spell", "Test Bolt", "Test Ritual", "Test Bear", "Test Rock", "Test Gold", "Test Devoid", "Barrage Tyrant", "Fungal Plots", "Test Growth", "Defiler of Vigor",
-          "Test Questing Knight", "Test Cast Or Copy Watcher", "Test Copy Spell", "Test Spell Copy Watcher"}) {
+    for (const char *name : {"Test Prowess Bell",
+                             "Test Any Watcher",
+                             "Test Red Watcher",
+                             "Test Colorless Watcher",
+                             "Test Multi Watcher",
+                             "Test Turn Watcher",
+                             "Test Odd Watcher",
+                             "Test Bad Chain Watcher",
+                             "Test Storm Spell",
+                             "Test Swarm Watcher",
+                             "Test Second Bell",
+                             "Test Tax Bell",
+                             "Test First Instant Bell",
+                             "Test Extra Instant Bell",
+                             "Test Mystery Spell",
+                             "Test Bolt",
+                             "Test Ritual",
+                             "Test Bear",
+                             "Test Rock",
+                             "Test Gold",
+                             "Test Devoid",
+                             "Barrage Tyrant",
+                             "Fungal Plots",
+                             "Test Growth",
+                             "Defiler of Vigor",
+                             "Test Questing Knight",
+                             "Test Cast Or Copy Watcher",
+                             "Test Copy Spell",
+                             "Test Spell Copy Watcher"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Decimator of the Provinces", "main"); // SPELLCAST-SELF: a real "when you cast this spell" card
@@ -343,9 +367,14 @@ protected:
         return nullptr;
     }
 
-    /// A client's Command_MoveCard of @p card from @p from to the same player's @p to, optionally cast as @p activeFace.
-    Response::ResponseCode moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to,
-                                   int faceDown = -1, const QString &activeFace = {})
+    /// A client's Command_MoveCard of @p card from @p from to the same player's @p to, optionally cast as @p
+    /// activeFace.
+    Response::ResponseCode moveCmd(Server_Player *player,
+                                   Server_Card *card,
+                                   const char *from,
+                                   const char *to,
+                                   int faceDown = -1,
+                                   const QString &activeFace = {})
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -509,7 +538,8 @@ TEST_F(SpellCastTriggersTest, NothingOfferedForUnsupportedShapes)
     place(players[0], "Test Odd Watcher", ZoneNames::TABLE);
     place(players[0], "Test Bad Chain Watcher", ZoneNames::TABLE);
     ASSERT_EQ(cast(players[0], "Test Bear"), Response::RespOk);
-    ASSERT_EQ(offers(players[0]).size(), 1) << "only the supported watcher; ValidCard$ wasCastFromExile and a Bogus chain stay manual";
+    ASSERT_EQ(offers(players[0]).size(), 1)
+        << "only the supported watcher; ValidCard$ wasCastFromExile and a Bogus chain stay manual";
     EXPECT_EQ(offers(players[0])[0]->getName(), "Test Any Watcher");
 }
 

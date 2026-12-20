@@ -106,9 +106,12 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     CostPayRequest request;
     request.hasCost = true;
     request.purposeKind = rules::SpendPurpose::TurnFaceUp; // a special action (CR 116.2b)
-    request.turnUpKeyword = cloakTurnUp ? QStringLiteral("Cloak")
-                            : spec.kind == rules::AltCastSpec::Morph ? QStringLiteral("Morph")
-                                                                    : QStringLiteral("Disguise");
+    request.turnUpKeyword = QStringLiteral("Disguise");
+    if (cloakTurnUp) {
+        request.turnUpKeyword = QStringLiteral("Cloak");
+    } else if (spec.kind == rules::AltCastSpec::Morph) {
+        request.turnUpKeyword = QStringLiteral("Morph");
+    }
     request.cost = cloakTurnUp ? cloakCost : spec.cost;
     CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
     if (paid.outcome != CostPayResult::Paid) {

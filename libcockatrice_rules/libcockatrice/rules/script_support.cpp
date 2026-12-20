@@ -1989,8 +1989,8 @@ void checkParams(const ScriptAbility &ability,
                                  ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined") &&
                                  DefinedSpec::parse(discardDefinedSet(value)).isSupported();
             // CLOAK-TOP: Cloak names the top of the library, a card, not a player (its handler takes it there).
-            const bool cloakTop = ability.api == QLatin1String("Cloak") &&
-                                  value.trimmed() == QLatin1String("TopOfLibrary");
+            const bool cloakTop =
+                ability.api == QLatin1String("Cloak") && value.trimmed() == QLatin1String("TopOfLibrary");
             if (!cardSet && !cloakTop) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }

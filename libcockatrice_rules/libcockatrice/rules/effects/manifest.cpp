@@ -109,8 +109,8 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
 
 void registerManifestChecks(EffectRegistry &registry)
 {
-    for (const QString &api : {QStringLiteral("Manifest"), QStringLiteral("ManifestDread"),
-                               QStringLiteral("Incubate"), QStringLiteral("Cloak")}) {
+    for (const QString &api : {QStringLiteral("Manifest"), QStringLiteral("ManifestDread"), QStringLiteral("Incubate"),
+                               QStringLiteral("Cloak")}) {
         EffectCheck check;
         check.check = [](const ScriptAbility &ability, bool playerChosen) {
             return checkAmountOnly(ability, playerChosen, nullptr);

@@ -110,8 +110,10 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
-    {"foreteller", "Name:Test Foreteller\nManaCost:2 R R\nTypes:Instant\nK:Foretell:R\nA:SP$ GainLife | Cost$ 2 R R | Defined$ You | LifeAmount$ 2\n"},
-    {"plainspell", "Name:Test Plain Spell\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
+    {"foreteller", "Name:Test Foreteller\nManaCost:2 R R\nTypes:Instant\nK:Foretell:R\nA:SP$ GainLife | Cost$ 2 R R | "
+                   "Defined$ You | LifeAmount$ 2\n"},
+    {"plainspell",
+     "Name:Test Plain Spell\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | Cost$ R | Defined$ You | LifeAmount$ 2\n"},
     // Cosmos Charger-like: foretelling may be done on any turn and costs {1} less.
     {"charger", "Name:Test Charger\nManaCost:1 U\nTypes:Creature Horror\nPT:2/2\n"
                 "S:Mode$ ForetellAnyTurn | ValidPlayer$ You\n"

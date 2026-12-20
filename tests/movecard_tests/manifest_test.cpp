@@ -123,8 +123,9 @@ const char *kScripts[][2] = {
     // KW-CLOAK: a face-down 2/2 with ward {2} that a creature card can be turned face up from for its mana cost.
     {"cloak", "Name:Test Cloaker\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Cloak | Amount$ 1\n"},
     {"cloaktop", "Name:Test Cloak Top\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Cloak | Defined$ TopOfLibrary\n"},
-    {"cloakremember", "Name:Test Cloak Remember\nManaCost:2 U\nTypes:Sorcery\n"
-                      "A:SP$ Cloak | RememberCloaked$ True | SubAbility$ DBTap\nSVar:DBTap:DB$ Tap | Defined$ Remembered\n"},
+    {"cloakremember",
+     "Name:Test Cloak Remember\nManaCost:2 U\nTypes:Sorcery\n"
+     "A:SP$ Cloak | RememberCloaked$ True | SubAbility$ DBTap\nSVar:DBTap:DB$ Tap | Defined$ Remembered\n"},
     {"cloakremembered", "Name:Test Cloak Remembered\nManaCost:2 U\nTypes:Sorcery\n"
                         "A:SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | ExileFaceDown$ True | "
                         "RememberChanged$ True | SubAbility$ DBCloak\n"
