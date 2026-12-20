@@ -452,6 +452,16 @@ CostModifier CostModifier::fromAffinityKeyword(const QString &line, bool *isAffi
     return mod;
 }
 
+CostModifier CostModifier::fromHarmonizeTap(int power)
+{
+    CostModifier mod;
+    mod.kind = Kind::Reduce;
+    mod.applies = Applies::Spell;
+    mod.tapCreatureForPower = true;
+    mod.amount = qMax(0, power);
+    return mod;
+}
+
 QString CostModifier::castAffinityOf(const ScriptAbility &ability)
 {
     if (ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
