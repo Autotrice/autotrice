@@ -1,4 +1,6 @@
 // Mode$ BecomesTarget: a permanent became the target of a spell or ability on a stack (an arrow from a stack card).
+// Mode$ BecomesTargetOnce: the same event, offered once per command however many targets matched
+// (TriggerSpec::BatchScope::Watcher).
 // ValidTarget$ is judged against the permanent; ValidSource$ only for who controls the source (SpellAbility.YouCtrl
 // or .OppCtrl), whether it is a spell (Spell[.YouCtrl|.OppCtrl]) and, for `Ability[.YouCtrl|.OppCtrl]`, that it is an
 // ability rather than a spell. A player as target (`You`, `Opponent`, `Player`, alone or with a card selector) is
@@ -18,10 +20,14 @@ namespace rules
 namespace
 {
 
-void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec)
+void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec, bool once)
 {
     using Filter = TriggerSpec::PlayerFilter;
     spec.event = TriggerSpec::Event::BecomesTarget;
+    if (once) {
+        spec.batchScope = TriggerSpec::BatchScope::Watcher;
+    }
+    const QString mode = once ? QStringLiteral("BecomesTargetOnce") : QStringLiteral("BecomesTarget");
     QSet<QString> known = {"ValidTarget", "ValidSource", "Execute", "TriggerZones", "OptionalDecider"};
     if (trigger.param(QStringLiteral("Valiant")).trimmed() == QLatin1String("True")) {
         known.insert(QStringLiteral("Valiant"));
@@ -32,7 +38,7 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec)
         known.insert(QStringLiteral("FirstTime"));
         spec.activationLimit = 1;
     }
-    eventparams::checkParams(trigger, spec, QStringLiteral("BecomesTarget"), known);
+    eventparams::checkParams(trigger, spec, mode, known);
     const QString target = trigger.param(QStringLiteral("ValidTarget")).trimmed();
     // Player terms (`You`, `Player`, `Opponent`) are judged against a targeted player; the rest is the card selector.
     QStringList cardTerms;
@@ -138,8 +144,10 @@ void registerBecomesTargetTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("BecomesTarget");
-    mode.apis = {QStringLiteral("BecomesTarget")};
-    mode.parse = parseBecomesTarget;
+    mode.apis = {QStringLiteral("BecomesTarget"), QStringLiteral("BecomesTargetOnce")};
+    mode.parse = [](const ScriptAbility &trigger, TriggerSpec &spec) {
+        parseBecomesTarget(trigger, spec, trigger.api == QLatin1String("BecomesTargetOnce"));
+    };
     mode.checksChain = true;
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::BecomesTarget;

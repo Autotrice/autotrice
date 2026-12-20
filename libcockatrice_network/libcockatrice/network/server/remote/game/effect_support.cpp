@@ -4004,6 +4004,7 @@ struct DrawLine
     int rankClass = 0;
     QString kind;
     const Server_Card *holder = nullptr;
+    bool prevent = false; ///< t5b: `Prevent$ True`: the draw is skipped
 };
 
 enum class DrawOrderFailure
@@ -4321,6 +4322,9 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     }
     const QList<Server_Player *> players =
         noDrawReplacement ? QList<Server_Player *>() : serverrules::livePlayers(game);
+    // t5b: a prevent line that only applies once the library is empty, while it is not empty yet: if this draw runs
+    // past the library, the plan is left to the player rather than guessed.
+    const Server_Card *deferredPrevent = nullptr;
     for (Server_Player *holder : players) {
         const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -4340,8 +4344,19 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                     continue;
                 }
                 if (spec.kind == rules::ReplacementSpec::DrawAmountLine) {
-                    if (holder == drawer) {
-                        const auto &da = spec.drawAmount;
+                    const auto &da = spec.drawAmount;
+                    // t5b: a prevent line may apply to a draw by another player (`ValidPlayer$ Player`), which the
+                    // line filter judges; the amount lines only ever replace the drawer's own draw.
+                    bool applies = holder == drawer;
+                    if (da.prevent) {
+                        bool deferred = false;
+                        applies = drawLineMayApply(game, r, holder, drawer, count, !lines.isEmpty(), ctx,
+                                                   initialHandSize, initialLibrarySize, deferred);
+                        if (deferred) {
+                            deferredPrevent = permanent;
+                        }
+                    }
+                    if (applies) {
                         lines.append({int(lines.size()), da.numCards, da.loseLife, da.notFirstInDrawStep, da.hellbent,
                                       0,
                                       QStringLiteral("%1:%2:%3:%4")
@@ -4349,7 +4364,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                                           .arg(da.loseLife)
                                           .arg(da.notFirstInDrawStep ? 1 : 0)
                                           .arg(da.hellbent ? 1 : 0),
-                                      permanent});
+                                      permanent, da.prevent});
                     }
                 } else {
                     const bool bodyOk = bodies == DrawBodies::Allow && spec.runChain &&
@@ -4360,7 +4375,8 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                         cand.wholeCount = r.api == QLatin1String("DrawCards");
                         if (spec.runChain->body.api == QLatin1String("Draw")) {
                             cand.drawBody = rules::ReplacementSpec::parseDrawBody(*face, spec.runChain->body);
-                            cand.bodyOk = cand.drawBody.has_value();
+                            // t5b: a Draw link with more to it (a SubAbility, another Defined) runs link by link.
+                            cand.bodyOk = cand.drawBody.has_value() || bodyOk;
                         }
                     }
                     unsupported.append(cand);
@@ -4541,6 +4557,22 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                                     .arg(lines.first().holder->getName());
             return out;
         }
+        // t5b: a `Prevent$ True` line skips the draw. Alone, it simply draws nothing; beside another replacement
+        // the order would be the player's to choose, so that stays manual.
+        const bool anyPrevent =
+            std::any_of(lines.cbegin(), lines.cend(), [](const DrawLine &line) { return line.prevent; });
+        if (anyPrevent) {
+            if (lines.size() != 1) {
+                out.refusedBy = lines.first().holder;
+                out.gapApi = QStringLiteral("Draw");
+                out.refusalReason = QStringLiteral("%1 and another draw replacement apply; choose their order and "
+                                                   "draw by hand")
+                                        .arg(lines.first().holder->getName());
+                return out;
+            }
+            out.draws = 0;
+            return out;
+        }
         const bool inDrawStep = game->getActivePlayer() == drawer->getPlayerId() && game->getActivePhase() == 2;
         const auto history = game->getTurnHistory();
         const int initialTurnDrawn =
@@ -4593,6 +4625,11 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     }
 
     // 3. Empty-library draw replacements (Laboratory Maniac) apply if the library runs out before the last draw.
+    if (deferredPrevent && deferredEmptyLibrary.isEmpty() && totalDraws > initialLibrarySize) {
+        // t5b: the skip applies once the library runs out, so the draw takes what is left and the rest is skipped.
+        out.draws = initialLibrarySize;
+        return out;
+    }
     if (!deferredEmptyLibrary.isEmpty() && totalDraws > initialLibrarySize) {
         const Candidate &c = deferredEmptyLibrary.first();
         // C1-4: one body line draws what the library holds, then runs once. Life lost may belong to a replaced draw.

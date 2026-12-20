@@ -59,8 +59,9 @@ public:
             }
             entry.controller->setCardAttrHelper(ges, entry.controller->getPlayerId(), ZoneNames::TABLE, entry.cardId,
                                                 AttrTapped, flag(tap));
-            if (!tap && !card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
-                entry.controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+            if (card->getTapped() == tap && !card->getFaceDown() && !card->isOfferedTrigger()) {
+                entry.controller->getGame()->noteCardEvent(
+                    tap ? rules::TriggerSpec::Event::Taps : rules::TriggerSpec::Event::Untaps, card);
             }
             changed << entry.controller->getPlayerId() << entry.cardId;
         }

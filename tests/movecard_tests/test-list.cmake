@@ -50,6 +50,7 @@ set(MOVECARD_STANDARD_TESTS
   attached_damage_source_test
   attached_to_monstrous_test
   attack_restrict_test
+  attacked_target_list_test
   attackers_declared_aura_test
   attacks_player_test
   attacks_triggers_test
@@ -636,6 +637,8 @@ set(MOVECARD_STANDARD_TESTS
   t5_repeat_until_loop_test
   t5_repl_count_events_test
   t5_repl_dmg_body_a_test
+  t5_repl_etb_prompts_test
+  t5_repl_draw_bodies_test
   t5_repl_mana_test
   t5_sel_reblame_trigger_valid_test
   t5_tgt_validtgts_on_untargeted_apis_a_test
@@ -685,6 +688,7 @@ set(MOVECARD_STANDARD_TESTS
   token_pump_test
   token_row_test
   token_unread_test
+  train_t5b_trig_modes_batch_test
   train_j5a_valid_targeted_test
   train_q6a_changezone_targets_none_changetype_test
   train_t5a_choices_pick_params_test

@@ -1,4 +1,7 @@
 // Mode$ Untaps: a permanent became untapped. ValidCard$ is judged against the untapped permanent.
+// Mode$ UntapAll: one or more permanents became untapped in one command; ValidCards$ is judged against each,
+// ValidPlayer$ against who controls them and Phase$ / PlayerTurn$ narrow when. Offered once
+// (TriggerSpec::BatchScope::Watcher).
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -9,25 +12,44 @@ namespace rules
 namespace
 {
 
-void parseUntaps(const ScriptAbility &trigger, TriggerSpec &spec)
+void parseUntaps(const ScriptAbility &trigger, TriggerSpec &spec, bool all)
 {
     spec.event = TriggerSpec::Event::Untaps;
-    eventparams::checkParams(trigger, spec, QStringLiteral("Untaps"),
-                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider", "Phase"});
-    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    if (all) {
+        spec.batchScope = TriggerSpec::BatchScope::Watcher;
+    }
+    const QString mode = all ? QStringLiteral("UntapAll") : QStringLiteral("Untaps");
+    QSet<QString> known = {"ValidPlayer", "Execute",    "TriggerZones", "OptionalDecider",
+                           "Phase",       "PlayerTurn", "OpponentTurn"};
+    known.insert(all ? QStringLiteral("ValidCards") : QStringLiteral("ValidCard"));
+    eventparams::checkParams(trigger, spec, mode, known);
+    const QString key = all ? QStringLiteral("ValidCards") : QStringLiteral("ValidCard");
+    const QString valid = trigger.param(key).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = eventparams::cardSelector(valid, spec, QStringLiteral("ValidCard"));
+    spec.validCard = eventparams::cardSelector(valid, spec, key);
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
+    }
+    eventparams::parseTurnFilter(trigger, spec, mode);
     // Phase$: only in that step (The Ninth Doctor: "during your untap step"). The offer loop compares it with the
     // phase the event happened in.
     if (trigger.has(QStringLiteral("Phase")) &&
         !eventparams::parsePhaseSteps(trigger.param(QStringLiteral("Phase")), false, spec.eventPhases)) {
         spec.eventPhases.clear();
-        spec.unsupported.append(QStringLiteral("trigger-param:Untaps.Phase"));
+        spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".Phase"));
     }
 }
 
 bool untappedMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
+    if ((spec.turn == TriggerSpec::TurnFilter::YourTurn && !context.controllerIsTurnPlayer) ||
+        (spec.turn == TriggerSpec::TurnFilter::OpponentTurn && context.controllerIsTurnPlayer)) {
+        return false;
+    }
+    if (spec.player != TriggerSpec::PlayerFilter::Any &&
+        (spec.player == TriggerSpec::PlayerFilter::You) != context.facts.youControl) {
+        return false;
+    }
     return spec.validCard.matches(context.facts) == Match::Yes;
 }
 
@@ -37,8 +59,10 @@ void registerUntapsTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("Untaps");
-    mode.apis = {QStringLiteral("Untaps")};
-    mode.parse = parseUntaps;
+    mode.apis = {QStringLiteral("Untaps"), QStringLiteral("UntapAll")};
+    mode.parse = [](const ScriptAbility &trigger, TriggerSpec &spec) {
+        parseUntaps(trigger, spec, trigger.api == QLatin1String("UntapAll"));
+    };
     mode.checksChain = true;
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::Untaps;
