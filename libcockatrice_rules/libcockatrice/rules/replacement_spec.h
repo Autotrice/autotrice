@@ -79,6 +79,12 @@ struct ReplacementSpec
         /// "that creature enters with additional counters"). The server applies it in
         /// Server_Game::applyEnterReplacements, reading the entering card against the Effect's remembered set.
         RememberedEntersWithCounters,
+        /// `Event$ Moved | ValidCard$ Card.Self[+props] | Destination$ Battlefield | ReplaceWith$ <SVar: DB$
+        /// PutCounter | Defined$ Self | ETB$ True | CounterType[s]$ T[,T...] | CounterNum$ N>` on the card itself
+        /// (optionally `ActiveZones$ Battlefield`), with a follow-up chain it keeps: a conditional tap and/or a
+        /// permanent Animate (`Keywords$`, `staticAbilities$`). The server applies the counters in
+        /// Server_Game::applyEnterReplacements.
+        SelfEntersWithCounters,
         /// `Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect |
         /// VarName$ LifeGained | VarValue$ <SVar: ReplaceCount$LifeGained/Plus.<N> or /Twice>>` on a permanent
         /// (Angel of Vitality, Boon Reflection style). The server applies it in mutators::changeLife to every gain it
@@ -193,6 +199,10 @@ struct ReplacementSpec
      *   (shocklands `PayLife<2>`, bolt-land MDFCs `PayLife<3>`).
      * - `UnlessReveal`: prompts the controller (`UNLESS_PAY`) to reveal a hand card matching `selector` or enter
      *   tapped (`Reveal<1/Plains;Swamp/...>`, `Reveal<1/Elf>`); with no such card in hand it enters tapped.
+     * - `UnlessRevealOrControl`: like `UnlessReveal`, but a matching permanent the controller already controls also
+     *   keeps it untapped (`Reveal<1/Soldier>` with a Soldier on the battlefield): no prompt then.
+     * - `ConditionSVar`: `ConditionCheckSVar$ checkSvar` (an expression one of the count expressions reads)
+     *   satisfies `compare` (`LandTapped`'s turn checks).
      */
     struct EnterTapped
     {
@@ -206,16 +216,20 @@ struct ReplacementSpec
             ConditionStartingPlayerTurns,
             UnlessPayLife,
             UnlessReveal,
+            UnlessRevealOrControl,
+            ConditionSVar,
         };
         Mode mode = Unconditional;
-        ValidSelector selector;   ///< ConditionPresent; UnlessReveal: the hand cards that may be revealed
+        ValidSelector selector; ///< ConditionPresent; UnlessReveal/UnlessRevealOrControl: what may be revealed or held
         ConditionCompare compare; ///< ConditionPresent / ConditionOpponents / ConditionLowestLife / StartingPlayerTurns
+                                  ///< / ConditionSVar
         /// ConditionStartingPlayerTurns: `Count$StartingPlayer.<starting>.<otherwise>`: the value added for the
         /// starting player and for anyone else.
         int startingValue = 0;
         int otherwiseValue = 0;
         bool usesYourTurns = false; ///< the expression also added the controller's own turn count (`Count$YourTurns`)
         int payLife = 0;            ///< UnlessPayLife (> 0)
+        QString checkSvar;          ///< ConditionSVar: the SVar whose expression is evaluated on entry
         QString counterType;        ///< Unconditional: it also enters with `counterCount` counters of this type
         int counterCount = 0;       ///< 0 when the line puts no counters
     } enterTapped;
@@ -742,6 +756,15 @@ struct ReplacementSpec
         int counterNum = 0;          ///< literal `CounterNum$`
         QString counterExpr;         ///< `CounterNum$` as a `CountExpr` when not a literal (`Count$ChosenNumber`, ...)
         bool afterSelfExile = false; ///< the body's `SubAbility$` is the self-exile tail
+        /// The chain then taps the card (`DB$ Tap | ETB$ True | Defined$ ReplacedCard`), when `tapCheckSvar` holds
+        /// (`ConditionCheckSVar$`/`ConditionSVarCompare$`; empty means unconditionally).
+        bool tapAfter = false;
+        QString tapCheckSvar;
+        ConditionCompare tapCompare;
+        /// The chain then animates the card permanently (`DB$ Animate | Defined$ Self | Duration$ Permanent`):
+        /// keywords it gains and `staticAbilities$` SVars of its own face it keeps.
+        QStringList animateKeywords;
+        QStringList animateStatics;
     } rememberedCounters;
 
     /**
@@ -858,11 +881,12 @@ struct ReplacementSpec
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
-               kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
-               kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
-               kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == DamageRedirectLine ||
-               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
-               kind == LoseManaConvertLine || kind == GameLossShieldLine || kind == LifeReducedLine;
+               kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
+               kind == LifeGainAmountLine || kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine ||
+               kind == DrawAmountLine || kind == SelfCantBeCountered || kind == GrantedCantBeCountered ||
+               kind == DamageRedirectLine || kind == DamageBodyLine || kind == MoveBodyLine ||
+               kind == EnterDayTimeLine || kind == LoseManaConvertLine || kind == GameLossShieldLine ||
+               kind == LifeReducedLine;
     }
     [[nodiscard]] QString reason() const
     {

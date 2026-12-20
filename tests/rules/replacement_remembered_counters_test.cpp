@@ -95,12 +95,12 @@ TEST(ReplacementRememberedCounters, BareRememberedWordStaysManual)
     EXPECT_FALSE(s.isApplied());
 }
 
-/// A `DB$ Tap`-bodied remembered-ETB line (ETBTapped-with-ValidCause idiom) is a different body shape and stays
-/// manual; only the `DB$ PutCounter` body is automated.
-TEST(ReplacementRememberedCounters, NonCounterBodyStaysManual)
+/// A `DB$ Tap`-bodied remembered-ETB line is the global enter-tapped line: the Effect's remembered card is tapped as
+/// it enters (the server reads the remembered set).
+TEST(ReplacementRememberedCounters, TapBodyIsTheEntersTappedLine)
 {
     const char *put = "DB$ Tap | Defined$ ReplacedCard | ETB$ True";
     const ReplacementSpec s = parse(face(kMoved, put));
-    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
-    EXPECT_FALSE(s.isApplied());
+    EXPECT_EQ(s.kind, ReplacementSpec::EntersTappedLine);
+    EXPECT_TRUE(s.isApplied());
 }
