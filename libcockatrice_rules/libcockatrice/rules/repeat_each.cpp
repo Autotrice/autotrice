@@ -8,6 +8,7 @@
 #include "flow_spec.h"
 #include "link_facts.h"
 #include "script_support.h"
+#include "target_spec.h"
 #include "valid_selector.h"
 
 #include <QRegularExpression>
@@ -371,6 +372,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         }
         if (key == QLatin1String("RepeatOptionalMessage")) {
             continue; // the text of the per-player question; the question itself is RepeatOptionalForEachPlayer
+        }
+        // PER-API routing: the link's own target is picked in the zones the shared reader routes for RepeatEach.
+        if (key == QLatin1String("TgtZone") && targetZonesSupported(link)) {
+            continue;
         }
         if (!allowed.contains(key)) {
             r << QStringLiteral("param:RepeatEach.%1").arg(key);

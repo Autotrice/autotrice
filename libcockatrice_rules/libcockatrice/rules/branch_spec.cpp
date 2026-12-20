@@ -4,6 +4,7 @@
 #include "effect_registry.h"
 #include "script_support.h"
 #include "static_condition.h"
+#include "target_spec.h"
 
 #include <QSet>
 
@@ -129,15 +130,11 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
         r << QStringLiteral("api:Branch");
         return plan;
     }
-    static const QSet<QString> allowed = {"BranchConditionSVar",
-                                          "BranchConditionSVarCompare",
-                                          "TrueSubAbility",
-                                          "FalseSubAbility",
-                                          "SubAbility",
-                                          "Cost",
-                                          "ValidTgts",
-                                          "TargetMin",
-                                          "TargetMax"};
+    static const QSet<QString> allowed = {"BranchConditionSVar", "BranchConditionSVarCompare",
+                                          "TrueSubAbility",      "FalseSubAbility",
+                                          "SubAbility",          "Cost",
+                                          "ValidTgts",           "TargetMin",
+                                          "TargetMax",           "TgtZone"};
     for (const auto &[key, value] : branch.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI")) ||
             key == QLatin1String("TgtPrompt")) {
@@ -146,6 +143,10 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
         if (!allowed.contains(key)) {
             r << QStringLiteral("param:Branch.%1").arg(key);
         }
+    }
+    // The target is picked by the carrier link below; a zone outside the shared routing stays manual.
+    if (branch.has(QStringLiteral("TgtZone")) && !targetZonesSupported(branch)) {
+        r << QStringLiteral("param:Branch.TgtZone");
     }
     // One arrow at most: both sides act on the Branch's one target, and a side effect that takes a single
     // target would ignore the rest.
@@ -197,7 +198,8 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
         ScriptAbility carrier = ScriptAbility::parse(QStringLiteral("DB$ TargetOnly"));
         for (const auto &pair : branch.params) {
             if (pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt") ||
-                pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax")) {
+                pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax") ||
+                pair.first == QLatin1String("TgtZone")) {
                 // The count rides with the target: "up to one" stays optional on the carrier.
                 carrier.params.append(pair);
             }

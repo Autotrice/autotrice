@@ -122,6 +122,29 @@ bool linkTouchesLibrary(const rules::ScriptAbility &other)
            other.param(QStringLiteral("Destination")).contains(QLatin1String("Library"));
 }
 
+/// PER-API routing (target_spec.cpp): the zones a link's target may be in. The shared routing list wins when the
+/// link writes a `TgtZone$` it supports, so the support check and this pick agree; otherwise the effect family's own
+/// answer stands (the battlefield by default).
+QStringList targetZonesOf(const rules::ScriptAbility &link)
+{
+    QStringList zones;
+    for (const QString &zone : rules::targetZoneNames(link)) {
+        zones.append(zone == QLatin1String("Battlefield") ? QString::fromLatin1(ZoneNames::TABLE)
+                     : zone == QLatin1String("Graveyard") ? QString::fromLatin1(ZoneNames::GRAVE)
+                     : zone == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
+                     : zone == QLatin1String("Stack")     ? QString::fromLatin1(ZoneNames::STACK)
+                                                          : QString());
+    }
+    zones.removeAll(QString());
+    if (!zones.isEmpty()) {
+        return zones;
+    }
+    if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
+        return handler->targetZonesFor(link);
+    }
+    return {};
+}
+
 } // namespace
 
 namespace
@@ -1897,10 +1920,7 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
             return Drawn::Unknown;
         }
         if (link.has(QStringLiteral("ValidTgts"))) {
-            QStringList otherZones;
-            if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
-                otherZones = handler->targetZonesFor(link);
-            }
+            const QStringList otherZones = targetZonesOf(link);
             Server_Arrow probe(-1, startCard, target, color(), 0, 0);
             Target read;
             QString reason;
@@ -3618,10 +3638,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 for (int hops = 0; hops < 8 && legal && step.isValid(); ++hops) {
                     if (step.has(QStringLiteral("ValidTgts")) &&
                         step.param(QStringLiteral("TargetMin")).trimmed() != QLatin1String("0")) {
-                        QStringList otherZones;
-                        if (const EffectHandler *targetHandler = EffectHandlerRegistry::instance().find(step.api)) {
-                            otherZones = targetHandler->targetZonesFor(step);
-                        }
+                        QStringList otherZones = targetZonesOf(step);
                         QList<Target> candidates;
                         bool unknownSeen = false;
                         collectLegalTargets(library, caster, card, sourcePermanent, step, otherZones, players,
@@ -4237,10 +4254,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         if (!prev.has(QStringLiteral("ValidTgts"))) {
                             continue;
                         }
-                        QStringList otherZones;
-                        if (const EffectHandler *targetHandler = EffectHandlerRegistry::instance().find(prev.api)) {
-                            otherZones = targetHandler->targetZonesFor(prev);
-                        }
+                        const QStringList otherZones = targetZonesOf(prev);
                         int earlyMin = 1;
                         int earlyMax = 1;
                         targetRange(prev, earlyMin, earlyMax);
@@ -4875,10 +4889,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 const rules::ScriptAbility &link = supportedLinks.at(index);
                 LinkRange range;
                 range.index = index;
-                // A handler can accept cards from zones other than the battlefield.
-                if (const EffectHandler *targetHandler = EffectHandlerRegistry::instance().find(link.api)) {
-                    range.otherZones = targetHandler->targetZonesFor(link);
-                }
+                // A handler can accept cards from zones other than the battlefield, and the shared TgtZone$ routing
+                // says which zones a link of this API picks in.
+                range.otherZones = targetZonesOf(link);
                 // TargetMax$ X, TargetMin$ X and the like: an amount worked out from the board as the spell resolves.
                 int maxOverride = -1;
                 int minOverride = -1;
@@ -10902,14 +10915,13 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     }
     out.set_min_targets(qMin(minTargets, maxTargets));
     out.set_max_targets(maxTargets);
-    // A registered family can answer the query itself, or widen it to other zones.
-    QStringList otherZones;
+    // A registered family can answer the query itself; the shared TgtZone$ routing widens the rest.
     if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
         if (handler->legalTargets(link, queryContext, spell, out)) {
             return;
         }
-        otherZones = handler->targetZonesFor(link);
     }
+    const QStringList otherZones = targetZonesOf(link);
     const bool allowX = hasComputableX(svarsFace->svars);
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true);

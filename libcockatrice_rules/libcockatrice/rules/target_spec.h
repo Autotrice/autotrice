@@ -141,12 +141,23 @@ struct TargetZones
 };
 
 /**
- * Whether @p ability's `TgtZone$` is one the shared reader and the server's resolve understand for its API: the counter
- * families (PutCounter, RemoveCounter, AddOrRemoveCounter) take any of Battlefield / Graveyard / Exile, and Counter
- * takes `Stack` beside its `TargetType$`, and TargetOnly takes any of the four. Other APIs keep their own check, so
- * this says no for them.
+ * The zones @p api's `TgtZone$` may name (PER-API routing list): the zones its resolve can pick a target in, as Forge
+ * spells them. One list read by the support check below and by the server's target pick, so a link is only offered as
+ * automated when its target can really be chosen there. Empty when the API doesn't route `TgtZone$`: its family keeps
+ * its own check (ChangeZone, Play, Copy...), or it stays manual.
+ */
+QStringList targetZoneRoute(const QString &api);
+
+/**
+ * Whether @p ability's `TgtZone$` is one the shared reader and the server's resolve understand for its API: the
+ * written zones must all be in @ref targetZoneRoute, and Counter also needs its `TargetType$`. Other APIs keep their
+ * own check, so this says no for them.
  */
 bool targetZonesSupported(const ScriptAbility &ability);
+
+/// The zones a link's target is chosen in when targetZonesSupported(): the written zones, as Forge spells them. Empty
+/// otherwise, so the caller keeps its effect family's own answer.
+QStringList targetZoneNames(const ScriptAbility &ability);
 
 /**
  * Expands a reason that embeds a comma list of zone words into one reason per zone, each with the same tag prefix:
