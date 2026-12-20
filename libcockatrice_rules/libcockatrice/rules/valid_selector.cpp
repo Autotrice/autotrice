@@ -2331,7 +2331,7 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
                                                                                          : Match::No;
         } else if (prop == QLatin1String("attackedLastTurn") || prop == QLatin1String("!attackedLastTurn")) {
             // ATTACKED-LAST-TURN: it attacked during its controller's own last turn, as the turn history kept it.
-            m = !card.attackedLastTurnKnown                                                          ? Match::Unknown
+            m = !card.attackedLastTurnKnown                                              ? Match::Unknown
                 : (card.attackedLastTurn == (prop == QLatin1String("attackedLastTurn"))) ? Match::Yes
                                                                                          : Match::No;
         } else if (prop == QLatin1String("faceDown") || prop == QLatin1String("!faceDown")) {

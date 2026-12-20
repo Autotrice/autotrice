@@ -119,9 +119,9 @@ TEST(ReplUntapTurn, ExistingShapesUnchanged)
 {
     EXPECT_EQ(parseLine("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.Bear | Layer$ CantHappen").kind,
               ReplacementSpec::UntapPrevention);
-    EXPECT_EQ(parseLine("Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen")
-                  .kind,
-              ReplacementSpec::SelfDoesntUntap);
+    EXPECT_EQ(
+        parseLine("Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen").kind,
+        ReplacementSpec::SelfDoesntUntap);
     EXPECT_EQ(parseLine("Event$ Untap | ValidCard$ Creature.Bear | Layer$ CantHappen | IsPresent$ Creature.YouCtrl | "
                         "PresentCompare$ GE2")
                   .kind,

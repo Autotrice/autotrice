@@ -1824,9 +1824,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     zone && qobject_cast<Server_Player *>(zone->getPlayer())) {
                     const int controllerId = zone->getPlayer()->getPlayerId();
                     facts.attackedLastTurnKnown = true;
-                    facts.attackedLastTurn =
-                        history->attackersLastTurnByController.value(controllerId)
-                            .contains(qMakePair(quintptr(card), card->getZoneChanges()));
+                    facts.attackedLastTurn = history->attackersLastTurnByController.value(controllerId)
+                                                 .contains(qMakePair(quintptr(card), card->getZoneChanges()));
                 }
             }
             // `dealtDamageThisTurn` (damage the card dealt): the history's per-object damage record, keyed like the
