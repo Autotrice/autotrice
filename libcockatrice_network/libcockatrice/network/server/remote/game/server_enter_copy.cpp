@@ -10,6 +10,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_enter_event.h"
 #include "server_etb_counters.h"
 #include "server_eval_cache.h"
@@ -754,9 +755,50 @@ std::optional<PendingResolve> evaluateEtbBackupPrompt(Server_Game *game,
     return pending;
 }
 
+/// KW-SNEAK: a permanent cast for its Sneak cost enters tapped and attacking the defender of the attacker
+/// returned to pay for it (rule 508.4). The payment recorded the defender under the spell's id in the same map
+/// ninjutsu uses; the entry is dropped once the permanent has entered.
+static void applySneakEnter(Server_Game *game, GameEventStorage &ges)
+{
+    CombatState &combatState = game->getCombat();
+    if (combatState.getNinjutsuDefenders().isEmpty()) {
+        return;
+    }
+    const QMap<int, QPair<int, int>> pending = combatState.getNinjutsuDefenders();
+    for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
+        Server_Player *owner = nullptr;
+        Server_Card *card = nullptr;
+        for (Server_AbstractPlayer *participant : game->getPlayers()) {
+            auto *real = qobject_cast<Server_Player *>(participant);
+            Server_CardZone *table = real ? real->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
+            Server_Card *found = table ? table->getCard(it.key()) : nullptr;
+            if (found) {
+                owner = real;
+                card = found;
+                break;
+            }
+        }
+        if (!card || !owner) {
+            continue; // still on the stack (or gone): not a permanent that entered
+        }
+        combatState.clearNinjutsuDefender(it.key());
+        if (it.value().first < 0) {
+            continue;
+        }
+        // Tapped first, so the attack's changed event carries it.
+        enterTapped(owner, card, ges);
+        if (combat::enterAttacking(game, ges, owner, card, it.value().first, it.value().second).isEmpty()) {
+            gaplog::recordGap(game, QStringLiteral("sneak:no-defender"), card->getName(), {}, {},
+                              QStringLiteral("the attacker's defender is gone; the permanent is not attacking"),
+                              QStringLiteral("enter"));
+        }
+    }
+}
+
 void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
 {
     EnterBatch::run(game, ges, true);
+    applySneakEnter(game, ges);
 }
 
 void enterTapped(Server_Player *controller, Server_Card *card, GameEventStorage &ges)

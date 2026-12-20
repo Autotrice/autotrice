@@ -77,9 +77,9 @@ private:
     QList<CombatIssue> issues_;
     QList<QPair<int, int>> attackOffers_;
     QList<QPair<int, int>> blockOffers_;
-    /// KW-NINJUTSU: ability token id (on the activator's stack) -> (defender player id, defender card id) of the
-    /// attacker returned to pay for it; the card put onto the battlefield attacks the same defender. Per combat, so it
-    /// clears with it.
+    /// KW-NINJUTSU / KW-SNEAK: card id (an ability token on the activator's stack, or a spell cast for its Sneak cost)
+    /// -> (defender player id, defender card id) of the attacker returned to pay for it; the card put onto the
+    /// battlefield attacks the same defender. Per combat, so it clears with it.
     QMap<int, QPair<int, int>> ninjutsuDefenders_;
 
 public:

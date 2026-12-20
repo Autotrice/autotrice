@@ -3,6 +3,7 @@
 #include "server_abilities.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -13,6 +14,7 @@
 #include "server_rules_support.h"
 
 #include <functional>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_restriction.h>
@@ -434,6 +436,15 @@ castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &library, in
     const QStringList types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     if (types.contains(QLatin1String("Instant"))) {
         return {};
+    }
+    // KW-SNEAK: a Sneak spell may be cast during the declare blockers step; whether it pays the Sneak cost (and
+    // returns an attacker) is checked when the cost is paid.
+    if (game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+        for (const QString &keyword : face->keywords) {
+            if (rules::AltCastSpec::parse(keyword).kind == rules::AltCastSpec::Sneak) {
+                return {};
+            }
+        }
     }
     constexpr int mainPhase1 = 3;
     constexpr int mainPhase2 = 9;
