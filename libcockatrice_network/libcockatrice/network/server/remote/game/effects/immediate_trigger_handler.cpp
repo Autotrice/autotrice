@@ -259,6 +259,16 @@ public:
             return QStringLiteral("this reflexive trigger's amount (%1) can't be read; resolve it by hand")
                 .arg(triggerAmount);
         }
+        // RememberSVarAmount$: the number an SVar holds rides into the reflexive trigger as its RememberedNumber
+        // (`Count$TriggerRememberAmount`). The rules check reads the same expression.
+        const QString rememberSVar = link.param(QStringLiteral("RememberSVarAmount")).trimmed();
+        if (!rememberSVar.isEmpty() &&
+            !effectsupport::amountOf(link, QStringLiteral("RememberSVarAmount"), ctx, &eventAmount)) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                              QStringLiteral("param:ImmediateTrigger.RememberSVarAmount"), QStringLiteral("resolve"));
+            return QStringLiteral("this reflexive trigger's remembered amount (%1) can't be read; resolve it by hand")
+                .arg(rememberSVar);
+        }
 
         const QString rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
         QList<QPointer<Server_ArrowTarget>> carried;

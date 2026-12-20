@@ -2717,9 +2717,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             // TriggerAmount$: the reflexive trigger's event carries the number its chain reads as
-            // `TriggerCount$Amount`.
+            // `TriggerCount$Amount`. RememberSVarAmount$ carries one too, read as `TriggerRememberAmount`
+            // (the remembered number), so it also becomes the reflex chain's remembered amount.
             if (card->getOfferedEventAmount() >= 0) {
                 triggerScope.hasTriggerAmount = true;
+                delayedRemembers = true;
+                delayedAmount = card->getOfferedEventAmount();
             }
         } else if (index == rules::kAttackCostOffer) {
             // OPT-ATTACK-COST: exert the attacker (the cost), then run the static's Trigger$ chain ("when you do").
@@ -8529,7 +8532,8 @@ QString runResolveSegment(SegmentContext &seg,
                     return reason;
                 }
             }
-            int counterTotal = 0; // counters this link really puts or takes off, for RememberAmount
+            int counterTotal = 0;                // counters this link really puts or takes off, for RememberAmount
+            QList<Server_Card *> counteredCards; // permanents that really got counters, for RememberPut
             auto addCounters = [&](Server_Card *permanent, Server_Player *battlefield, int share = 0) {
                 const int shareSigned = share > 0 ? share : signedCount; // a divided share replaces the whole amount
                 if (leaving.contains(permanent)) {
@@ -8551,6 +8555,9 @@ QString runResolveSegment(SegmentContext &seg,
                 step.counterType = type;
                 steps.append(step);
                 counterTotal += qMax(0, landing);
+                if (landing > 0 && !counteredCards.contains(permanent)) {
+                    counteredCards.append(permanent);
+                }
                 return QString();
             };
             QString reason;
@@ -8726,6 +8733,17 @@ QString runResolveSegment(SegmentContext &seg,
                 } else if (!remembered.amount) {
                     remembered.amount = 0;
                 }
+            }
+            // RememberPut$: the permanents that really got counters (a counter prevention can cut it to none), for a
+            // later `Defined$ Remembered` (Goad each creature that had counters put on it this way).
+            if (api == QLatin1String("PutCounterAll") &&
+                link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True")) {
+                for (Server_Card *permanent : std::as_const(counteredCards)) {
+                    if (!remembered.cards.contains(permanent)) {
+                        remembered.cards.append(permanent);
+                    }
+                }
+                remembered.produced = true;
             }
             ++supportedEffects;
         } else if (api == QLatin1String("Token") && (!targeted || tokenOwnerReadsTarget(link))) {

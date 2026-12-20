@@ -597,6 +597,14 @@ public:
             }
             out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, nullptr, nullptr,
                                                                    QMap<QString, int>{{kind, delta}}));
+            // RememberRemovedCards$: the permanent the counters were taken from, for a later `Defined$ Remembered`.
+            if (remove && link.param(QStringLiteral("RememberRemovedCards")).trimmed() == QLatin1String("True") &&
+                ctx.remembered) {
+                if (!ctx.remembered->cards.contains(from.card)) {
+                    ctx.remembered->cards.append(from.card);
+                }
+                ctx.remembered->produced = true;
+            }
             return {};
         }
         if (!move && rememberPut && !anyNum && !allNum) {

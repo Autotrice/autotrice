@@ -120,7 +120,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "Subtract"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
-        {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards", "ValidTgts", "RememberAmount"}},
+        {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards", "ValidTgts", "RememberAmount", "RememberPut"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT",
@@ -1614,7 +1614,8 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         // A flag that only turns the remembering on: True remembers, False (or absent) does not.
-        if ((key == QLatin1String("RememberPumped") || key == QLatin1String("RememberAmount")) &&
+        if ((key == QLatin1String("RememberPumped") || key == QLatin1String("RememberAmount") ||
+             key == QLatin1String("RememberPut")) &&
             allowed.contains(key) && value.trimmed() != QLatin1String("True") &&
             value.trimmed() != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
@@ -2673,12 +2674,15 @@ struct ChainFlow
 /// yet, and RememberObjects on an Effect belongs to that effect's own static, not to this chain.
 static bool plansRememberedCards(const ScriptAbility &ability)
 {
-    static const QSet<QString> planned = {
-        QStringLiteral("RememberChanged"),    QStringLiteral("RememberChosen"),    QStringLiteral("RememberControlled"),
-        QStringLiteral("RememberDestroyed"),  QStringLiteral("RememberDiscarded"), QStringLiteral("RememberDrawn"),
-        QStringLiteral("RememberExchanged"),  QStringLiteral("RememberFound"),     QStringLiteral("RememberMilled"),
-        QStringLiteral("RememberPeeked"),     QStringLiteral("RememberRevealed"),  QStringLiteral("RememberPumped"),
-        QStringLiteral("RememberSacrificed"), QStringLiteral("RememberTargets")};
+    static const QSet<QString> planned = {QStringLiteral("RememberChanged"),     QStringLiteral("RememberChosen"),
+                                          QStringLiteral("RememberControlled"),  QStringLiteral("RememberDestroyed"),
+                                          QStringLiteral("RememberDiscarded"),   QStringLiteral("RememberDrawn"),
+                                          QStringLiteral("RememberExchanged"),   QStringLiteral("RememberFound"),
+                                          QStringLiteral("RememberMilled"),      QStringLiteral("RememberPeeked"),
+                                          QStringLiteral("RememberRevealed"),    QStringLiteral("RememberPumped"),
+                                          QStringLiteral("RememberSacrificed"),  QStringLiteral("RememberTargets"),
+                                          QStringLiteral("RememberPut"),         QStringLiteral("RememberGoaded"),
+                                          QStringLiteral("RememberRemovedCards")};
     bool remembers = false;
     for (const auto &[key, value] : ability.params) {
         if (!key.startsWith(QLatin1String("Remember")) || value.trimmed() == QLatin1String("False")) {
@@ -3399,6 +3403,9 @@ void checkChain(const CardFace &face,
             ChainFlow refFlow;
             refFlow.plain = false; // F1-6: the resolver never pauses an immediate trigger
             refFlow.hasRememberedCmc = carriesSpellCmc && flow.insideSpellCast;
+            // RememberSVarAmount$: the carried number is the reflex chain's remembered amount
+            // (`Count$TriggerRememberAmount`).
+            refFlow.remembers = ability.has(QStringLiteral("RememberSVarAmount"));
             // The reflexive trigger carries the remembered cards themselves (checkImmediateTrigger vets the chain).
             // DR2j: so does the parent link's target (Targeted), the attacker that set the trigger off, the card
             // chosen earlier (ChosenCard), the sacrificed / discarded cards and the named players; each needs the

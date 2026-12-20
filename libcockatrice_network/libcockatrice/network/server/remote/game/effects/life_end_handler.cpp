@@ -674,6 +674,20 @@ private:
                 return why;
             }
         }
+        // REMEMBER-LIFE: the numbers the following links read as `Count$RememberedNumber`. The exchange is planned
+        // from the totals it reads now, so both are known before it runs; a locked half leaves the resolve by hand.
+        if (ctx.remembered) {
+            if (link.param(QStringLiteral("RememberDifference")).trimmed() == QLatin1String("True")) {
+                ctx.remembered->amount = qAbs(a - b);
+                ctx.remembered->produced = true;
+            } else if (link.param(QStringLiteral("RememberOwnLoss")).trimmed() == QLatin1String("True")) {
+                // How much the caster loses: its life before the exchange minus the total it takes over.
+                const int ownBefore = players[0] == ctx.caster ? a : players[1] == ctx.caster ? b : a;
+                const int ownAfter = players[0] == ctx.caster ? b : players[1] == ctx.caster ? a : b;
+                ctx.remembered->amount = qMax(0, ownBefore - ownAfter);
+                ctx.remembered->produced = true;
+            }
+        }
         out.effects.append(std::make_shared<ExchangeLifeEffect>(players[0], players[1]));
         return {};
     }

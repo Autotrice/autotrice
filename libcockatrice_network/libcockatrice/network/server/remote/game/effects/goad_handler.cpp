@@ -161,6 +161,7 @@ public:
             return QStringLiteral("there is no player to goad for; do it by hand");
         }
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const bool rememberGoaded = link.param(QStringLiteral("RememberGoaded")).trimmed() == QLatin1String("True");
         for (const EffectTarget &each : subjects) {
             if (!each.card || !each.controller) {
                 return QStringLiteral("this effect goads permanents only; do it by hand");
@@ -170,6 +171,13 @@ public:
             }
             out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
                                                              ctx.caster->getPlayerId(), source, permanent));
+            // REMEMBER-GOADED: the permanents this link goads, for a later `Defined$ Remembered`.
+            if (rememberGoaded && ctx.remembered && !ctx.remembered->cards.contains(each.card)) {
+                ctx.remembered->cards.append(each.card);
+            }
+        }
+        if (rememberGoaded && ctx.remembered) {
+            ctx.remembered->produced = true;
         }
         return {};
     }
