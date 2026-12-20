@@ -55,6 +55,7 @@ bool isCardRef(const QString &v)
         QStringLiteral("TriggeredCard"),
         QStringLiteral("TriggeredCardLKICopy"),
         QStringLiteral("TriggeredTarget"),
+        QStringLiteral("TriggeredTargetLKICopy"),
     };
     return refs.contains(v);
 }
