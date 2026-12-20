@@ -3078,6 +3078,7 @@ int replacedDamageAmount(Server_Game *game,
         TripleStep,
         PlusStep,
         RaiseStep, // the powers of the "less than its power becomes its power" lines
+        SetStep,   // `VarValue$ <n>`: the damage becomes n
     };
     QList<std::pair<int, int>> chain; // (StepKind, number)
     int preventN = 0;
@@ -3085,6 +3086,77 @@ int replacedDamageAmount(Server_Game *game,
     QString toCounters;
     QString countersBy;
     bool countersKeepDamage = false; // the line prevents nothing here, but its counters still come (CR 615.12)
+    // One DamageAmount line's steps, read against its holder's side of the table. An undecidable gate or count leaves
+    // the line out (the damage is dealt).
+    const auto applyLine = [&](const rules::CardFace &lineFace, const Server_Card *holder, Server_Player *holderPlayer,
+                               const rules::ScriptAbility &line, const rules::ReplacementSpec &spec) {
+        int lineAmount = spec.damageAmount.amount;
+        if (spec.damageAmount.filter.condition.conditional || !spec.damageAmount.amountVar.isEmpty()) {
+            const QList<Server_Player *> live = serverrules::livePlayers(game);
+            rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
+                                                             serverrules::anyTypeChangingStatic(live, library));
+            board.yourTurn = game->getActivePlayer() == holderPlayer->getPlayerId();
+            const rules::StaticCondition &gate = spec.damageAmount.filter.condition;
+            if (gate.conditional && gate.evaluate(gate.measure(board, lineFace.svars)) != rules::Match::Yes) {
+                return;
+            }
+            if (!spec.damageAmount.amountVar.isEmpty()) {
+                const std::optional<int> counted =
+                    rules::CountExpr::parseAmount(spec.damageAmount.amountVar, lineFace.svars).evaluate(board);
+                if (!counted) {
+                    return;
+                }
+                lineAmount = qMax(0, *counted);
+            }
+        }
+        switch (spec.damageAmount.mode) {
+            case rules::ReplacementSpec::DamageAmount::PreventN:
+                preventN += lineAmount;
+                by = holder->getName();
+                break;
+            case rules::ReplacementSpec::DamageAmount::Double:
+                chain.append({DoubleStep, 0});
+                break;
+            case rules::ReplacementSpec::DamageAmount::Triple:
+                chain.append({TripleStep, 0});
+                break;
+            case rules::ReplacementSpec::DamageAmount::Plus:
+                chain.append({PlusStep, lineAmount});
+                break;
+            case rules::ReplacementSpec::DamageAmount::Minus:
+                chain.append({MinusStep, spec.damageAmount.amount});
+                break;
+            case rules::ReplacementSpec::DamageAmount::HalfUp:
+                chain.append({HalfStep, 0});
+                by = holder->getName();
+                break;
+            case rules::ReplacementSpec::DamageAmount::HalfDown:
+                chain.append({HalfStep, 0});
+                by = holder->getName();
+                break;
+            case rules::ReplacementSpec::DamageAmount::SetTo:
+                chain.append({SetStep, lineAmount});
+                break;
+            case rules::ReplacementSpec::DamageAmount::PreventAllButN:
+                chain.append({AllButStep, spec.damageAmount.amount});
+                by = holder->getName();
+                break;
+            case rules::ReplacementSpec::DamageAmount::ToCounters:
+                if (toCounters.isEmpty()) {
+                    toCounters = spec.damageAmount.counterType;
+                    countersBy = holder->getName();
+                    countersKeepDamage = unpreventable && preventsIntoCounters(spec, line);
+                }
+                break;
+            case rules::ReplacementSpec::DamageAmount::RaiseToPower: {
+                const rules::CardFacts facts = serverrules::factsOf(library, holder, true, true, false, holder);
+                if (facts.powerKnown) {
+                    chain.append({RaiseStep, facts.power});
+                }
+                break;
+            }
+        }
+    };
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *holderPlayer = qobject_cast<Server_Player *>(each);
         Server_CardZone *table =
@@ -3104,6 +3176,7 @@ int replacedDamageAmount(Server_Game *game,
                      (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
                       (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN ||
                        spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
+                       spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfDown ||
                        spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventAllButN)))) {
                     continue;
                 }
@@ -3113,68 +3186,28 @@ int replacedDamageAmount(Server_Game *game,
                                     game->getCombat())) {
                     continue;
                 }
-                // IsPresent$ / CheckSVar$ gate and `Amount$ X` counts read the holder's side of the table. An
-                // undecidable gate or count leaves the line out (the damage is dealt).
-                int lineAmount = spec.damageAmount.amount;
-                if (spec.damageAmount.filter.condition.conditional || !spec.damageAmount.amountVar.isEmpty()) {
-                    const QList<Server_Player *> live = serverrules::livePlayers(game);
-                    rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
-                                                                     serverrules::anyTypeChangingStatic(live, library));
-                    board.yourTurn = game->getActivePlayer() == holderPlayer->getPlayerId();
-                    const rules::StaticCondition &gate = spec.damageAmount.filter.condition;
-                    if (gate.conditional && gate.evaluate(gate.measure(board, face->svars)) != rules::Match::Yes) {
-                        continue;
-                    }
-                    if (!spec.damageAmount.amountVar.isEmpty()) {
-                        const std::optional<int> counted =
-                            rules::CountExpr::parseAmount(spec.damageAmount.amountVar, face->svars).evaluate(board);
-                        if (!counted) {
-                            continue;
-                        }
-                        lineAmount = qMax(0, *counted);
-                    }
-                }
-                switch (spec.damageAmount.mode) {
-                    case rules::ReplacementSpec::DamageAmount::PreventN:
-                        preventN += lineAmount;
-                        by = holder->getName();
-                        break;
-                    case rules::ReplacementSpec::DamageAmount::Double:
-                        chain.append({DoubleStep, 0});
-                        break;
-                    case rules::ReplacementSpec::DamageAmount::Triple:
-                        chain.append({TripleStep, 0});
-                        break;
-                    case rules::ReplacementSpec::DamageAmount::Plus:
-                        chain.append({PlusStep, spec.damageAmount.amount});
-                        break;
-                    case rules::ReplacementSpec::DamageAmount::Minus:
-                        chain.append({MinusStep, spec.damageAmount.amount});
-                        break;
-                    case rules::ReplacementSpec::DamageAmount::HalfUp:
-                        chain.append({HalfStep, 0});
-                        by = holder->getName();
-                        break;
-                    case rules::ReplacementSpec::DamageAmount::PreventAllButN:
-                        chain.append({AllButStep, spec.damageAmount.amount});
-                        by = holder->getName();
-                        break;
-                    case rules::ReplacementSpec::DamageAmount::ToCounters:
-                        if (toCounters.isEmpty()) {
-                            toCounters = spec.damageAmount.counterType;
-                            countersBy = holder->getName();
-                            countersKeepDamage = unpreventable && preventsIntoCounters(spec, line);
-                        }
-                        break;
-                    case rules::ReplacementSpec::DamageAmount::RaiseToPower: {
-                        const rules::CardFacts facts = serverrules::factsOf(library, holder, true, true, false, holder);
-                        if (facts.powerKnown) {
-                            chain.append({RaiseStep, facts.power});
-                        }
-                        break;
-                    }
-                }
+                applyLine(*face, holder, holderPlayer, line, spec);
             }
+        }
+    }
+    // An Effect's DamageDone amount line (a resolving Effect held in the command zone) applies the same steps; its
+    // held sets decide whether the source / victim is one the Effect knows.
+    for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
+        for (int i = 0; i < entry.lines.size(); ++i) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
+            if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
+                spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters ||
+                (unpreventable && (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN ||
+                                   spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
+                                   spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfDown ||
+                                   spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventAllButN)) ||
+                !heldSetsHold(entry, i, source, victimCard, victim) ||
+                !damageLineHits(library, spec.damageAmount.filter, entry.card, entry.controller->getPlayerId(), source,
+                                sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                game->getCombat())) {
+                continue;
+            }
+            applyLine(*entry.face, entry.card, entry.controller, entry.lines[i], spec);
         }
     }
     // The affected player orders the replacements (CR 616.1), so the server takes the order that deals the least
@@ -3228,6 +3261,9 @@ int replacedDamageAmount(Server_Game *game,
                     break;
                 case RaiseStep:
                     dealt = (dealt > 0 && dealt < n) ? n : dealt;
+                    break;
+                case SetStep:
+                    dealt = dealt > 0 ? n : 0;
                     break;
             }
         }
