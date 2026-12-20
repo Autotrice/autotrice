@@ -171,6 +171,10 @@ struct CardFacts
     /// graveyard, which is how the server keeps their order). topOfZoneKnown is false in other zones.
     bool topOfZoneKnown = false;
     bool isTopOfZone = false;
+    /// `BottomLibrary` / `BottomGraveyard`: the card is the last card of its library / graveyard (the bottom of
+    /// both, as the server keeps them). bottomOfZoneKnown is false in other zones.
+    bool bottomOfZoneKnown = false;
+    bool isBottomOfZone = false;
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
@@ -297,6 +301,9 @@ struct CardFacts
     /// server doesn't read the turn history (automation off).
     bool drawnKnown = false;
     bool drawnThisTurn = false;
+    /// `DiscardedThisTurn`: the card was discarded this turn, from the turn history's discard record.
+    bool discardedThisTurnKnown = false;
+    bool discardedThisTurn = false;
     bool enteredThisTurn = false;
     QString enteredFromZone;
     /// `suspended`: the card is a suspended card: face up in exile with a time counter on it (how the server keeps

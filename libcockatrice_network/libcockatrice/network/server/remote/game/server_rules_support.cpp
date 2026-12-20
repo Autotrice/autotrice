@@ -1682,6 +1682,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.topOfZoneKnown = true;
                 facts.isTopOfZone = zoneCards.first() == card;
             }
+            // MEMORY-REFS: `BottomLibrary` / `BottomGraveyard`: the other end of the same order.
+            if (!zoneCards.isEmpty() &&
+                (zone->getName() == ZoneNames::DECK || zone->getName() == ZoneNames::GRAVE)) {
+                facts.bottomOfZoneKnown = true;
+                facts.isBottomOfZone = zoneCards.last() == card;
+            }
             // `suspended`: face up in exile with a time counter (how the server keeps suspend; a card that left exile
             // is not suspended any more).
             facts.suspendedKnown = true;
@@ -1747,6 +1753,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.enteredKnown = true;
             facts.drawnKnown = true; // J5d
             facts.drawnThisTurn = history && history->drawnCards.contains(reinterpret_cast<quintptr>(card));
+            facts.discardedThisTurnKnown = true;
+            facts.discardedThisTurn = history && history->wasDiscarded(reinterpret_cast<quintptr>(card));
             if (history && history->entered.contains(reinterpret_cast<quintptr>(card))) {
                 facts.enteredThisTurn = true;
                 facts.enteredFromZone = history->entered.value(reinterpret_cast<quintptr>(card));
@@ -2301,9 +2309,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             auto &mutableObjects = const_cast<TriggeredObjectsScope &>(*objects);
             if (!mutableObjects.refsBuilt) {
                 mutableObjects.refsBuilt = true;
-                const auto buildSetRef = [&](const QList<Server_Card *> &cards, rules::CardFacts::CardSetRef &out) {
+                const auto buildSetRef = [&](const QList<Server_Card *> &cards, rules::CardFacts::CardSetRef &out,
+                                             rules::CardFacts::ColorRef *colors = nullptr) {
                     bool namesKnown = true;
                     out.types.known = true;
+                    if (colors) {
+                        colors->known = true;
+                    }
                     for (const Server_Card *c : cards) {
                         if (!c || !exists(c)) {
                             continue;
@@ -2318,10 +2330,20 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                 out.types.types.append(t);
                             }
                         }
+                        if (colors) {
+                            // `Triggered.SharesColorWith`: the trigger card's colours.
+                            colors->known = colors->known && cf.colorsKnown;
+                            for (const QString &color : cf.colors) {
+                                if (!colors->colors.contains(color)) {
+                                    colors->colors.append(color);
+                                }
+                            }
+                        }
                     }
                     out.names.known = namesKnown;
                 };
-                buildSetRef({const_cast<Server_Card *>(objects->triggeredCard)}, mutableObjects.triggeredCardRefCache);
+                buildSetRef({const_cast<Server_Card *>(objects->triggeredCard)}, mutableObjects.triggeredCardRefCache,
+                            &mutableObjects.triggeredCardColorRefCache);
                 buildSetRef({const_cast<Server_Card *>(objects->triggeredAttacker)},
                             mutableObjects.triggeredAttackerRefCache);
                 QList<Server_Card *> triggerCards;
@@ -2339,6 +2361,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             if (!triggeredCardFilled) {
                 facts.triggeredCardNames = mutableObjects.triggeredCardRefCache.names;
                 facts.triggeredCardTypeRef = mutableObjects.triggeredCardRefCache.types;
+                facts.triggeredCardColorRef = mutableObjects.triggeredCardColorRefCache;
             }
             facts.triggeredAttackerRef = mutableObjects.triggeredAttackerRefCache;
             facts.triggeredCardsRef = mutableObjects.triggeredCardsRefCache;

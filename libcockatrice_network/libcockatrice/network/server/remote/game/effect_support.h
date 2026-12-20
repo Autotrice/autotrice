@@ -57,6 +57,11 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
     }
 }
 
+/// MEMORY-REFS: the `Remembered` reference set for Forge's `Remembered.sameName`, read as `sharesNameWith Remembered`:
+/// the names of the cards this resolve remembered. Known only once the memory produced something; a face-down card
+/// shares no name and is skipped.
+void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remembered);
+
 /// True when a battlefield bare `Event$ Untap | Layer$ CantHappen` line holds @p card tapped against an untap effect.
 bool untapEffectBlocked(Server_Game *game,
                         const rules::CardScriptLibrary &library,
