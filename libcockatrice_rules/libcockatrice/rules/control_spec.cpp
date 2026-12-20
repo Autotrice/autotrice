@@ -440,11 +440,6 @@ bool isSinglePlayerRef(const QString &value)
         case PlayerSpec::Kind::EnchantedOwner:
         case PlayerSpec::Kind::EquippedController:
         case PlayerSpec::Kind::EquippedOwner:
-        // The remembered set: one player when the remembered cards agree (the handler refuses a tie).
-        case PlayerSpec::Kind::RememberedPlayers:
-        case PlayerSpec::Kind::IsRemembered:
-        case PlayerSpec::Kind::RememberedOwner:
-        case PlayerSpec::Kind::RememberedController:
             return true;
         default:
             return false;
