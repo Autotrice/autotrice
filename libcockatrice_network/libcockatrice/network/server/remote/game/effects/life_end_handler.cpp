@@ -681,10 +681,15 @@ private:
                 ctx.remembered->amount = qAbs(a - b);
                 ctx.remembered->produced = true;
             } else if (link.param(QStringLiteral("RememberOwnLoss")).trimmed() == QLatin1String("True")) {
-                // How much the caster loses: its life before the exchange minus the total it takes over.
-                const int ownBefore = players[0] == ctx.caster ? a : players[1] == ctx.caster ? b : a;
-                const int ownAfter = players[0] == ctx.caster ? b : players[1] == ctx.caster ? a : b;
-                ctx.remembered->amount = qMax(0, ownBefore - ownAfter);
+                // How much the caster loses: its life before the exchange minus the total it takes over. A caster
+                // in neither half loses nothing (Forge remembers 0), rather than the first player's loss.
+                int ownLoss = 0;
+                if (players[0] == ctx.caster) {
+                    ownLoss = a - b;
+                } else if (players[1] == ctx.caster) {
+                    ownLoss = b - a;
+                }
+                ctx.remembered->amount = qMax(0, ownLoss);
                 ctx.remembered->produced = true;
             }
         }

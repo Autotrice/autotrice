@@ -2669,9 +2669,11 @@ struct ChainFlow
 /// T5b: whether the cards @p ability remembers are planned as the cards themselves, so a later guard can read them
 /// wherever they are (RememberedCards in game/effect_handler.h). Only the remember forms whose handler plans the
 /// card list are listed, mirroring the server: a move, dig, mill, reveal, destroy, sacrifice, discard, draw, choose or
-/// counter of cards. Everything else stays manual: Token remembers the token groups it makes (they only exist once
-/// the plan runs), RememberPut/RememberRemoved/RememberAmount remember a number, MakeCard's RememberMade has no card
-/// yet, and RememberObjects on an Effect belongs to that effect's own static, not to this chain.
+/// counter of cards, a PutCounter's RememberPut, a Goad's RememberGoaded, an AddOrRemoveCounter's
+/// RememberRemovedCards, and a Surveil's RememberMoved/RememberKept. Everything else stays manual: Token remembers
+/// the token groups it makes (they only exist once the plan runs), RememberRemoved/RememberAmount remember a number,
+/// MakeCard's RememberMade has no card yet, and RememberObjects on an Effect belongs to that effect's own static,
+/// not to this chain.
 static bool plansRememberedCards(const ScriptAbility &ability)
 {
     static const QSet<QString> planned = {QStringLiteral("RememberChanged"),     QStringLiteral("RememberChosen"),
@@ -2682,7 +2684,8 @@ static bool plansRememberedCards(const ScriptAbility &ability)
                                           QStringLiteral("RememberRevealed"),    QStringLiteral("RememberPumped"),
                                           QStringLiteral("RememberSacrificed"),  QStringLiteral("RememberTargets"),
                                           QStringLiteral("RememberPut"),         QStringLiteral("RememberGoaded"),
-                                          QStringLiteral("RememberRemovedCards")};
+                                          QStringLiteral("RememberRemovedCards"), QStringLiteral("RememberMoved"),
+                                          QStringLiteral("RememberKept")};
     bool remembers = false;
     for (const auto &[key, value] : ability.params) {
         if (!key.startsWith(QLatin1String("Remember")) || value.trimmed() == QLatin1String("False")) {

@@ -81,6 +81,7 @@ public:
                            TriggerEventRecord _eventPlayers,
                            int _eventCmc,
                            int _eventAmount,
+                           int _rememberedAmount,
                            QString _annotation,
                            QList<QPointer<Server_ArrowTarget>> _carried,
                            QList<int> _carriedPlayers,
@@ -88,8 +89,8 @@ public:
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)),
           activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent), executeSvar(std::move(_executeSvar)),
           eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc), eventAmount(_eventAmount),
-          annotation(std::move(_annotation)), carried(std::move(_carried)), carriedPlayers(std::move(_carriedPlayers)),
-          carriedChosen(std::move(_carriedChosen))
+          rememberedAmount(_rememberedAmount), annotation(std::move(_annotation)), carried(std::move(_carried)),
+          carriedPlayers(std::move(_carriedPlayers)), carriedChosen(std::move(_carriedChosen))
     {
     }
 
@@ -111,6 +112,9 @@ public:
         record.cmc = eventCmc;
         // TriggerAmount$: the number the setting-up chain remembered, read by Execute$ as `TriggerCount$Amount`.
         record.amount = eventAmount;
+        // RememberSVarAmount$: the carried number, read as a remembered number (`Count$TriggerRememberAmount`). A
+        // separate field, so it never answers TriggerCount$Amount.
+        record.rememberedAmount = rememberedAmount;
         offer->setOfferedEvent(record);
         // RememberObjects$: the offer keeps the cards and players, as they are now, so its chain reads them as
         // `Remembered` after the setting-up chain has cleared its own memory.
@@ -155,7 +159,8 @@ private:
     QString executeSvar;
     TriggerEventRecord eventPlayers; ///< only the player fields are kept (see playersOf)
     int eventCmc;
-    int eventAmount; ///< TriggerAmount$, or -1 when the link carries none
+    int eventAmount;      ///< TriggerAmount$, or -1 when the link carries none
+    int rememberedAmount; ///< RememberSVarAmount$, or -1 when the link carries none
     QString annotation;
     QList<QPointer<Server_ArrowTarget>> carried;       ///< the cards the offer carries
     QList<int> carriedPlayers;                         ///< the player ids the offer carries
@@ -260,10 +265,12 @@ public:
                 .arg(triggerAmount);
         }
         // RememberSVarAmount$: the number an SVar holds rides into the reflexive trigger as its RememberedNumber
-        // (`Count$TriggerRememberAmount`). The rules check reads the same expression.
+        // (`Count$TriggerRememberAmount`). It is kept apart from TriggerAmount$: it never fills the event amount the
+        // `TriggerCount$Amount` reads. The rules check reads the same expression.
+        int rememberedAmount = -1;
         const QString rememberSVar = link.param(QStringLiteral("RememberSVarAmount")).trimmed();
         if (!rememberSVar.isEmpty() &&
-            !effectsupport::amountOf(link, QStringLiteral("RememberSVarAmount"), ctx, &eventAmount)) {
+            !effectsupport::amountOf(link, QStringLiteral("RememberSVarAmount"), ctx, &rememberedAmount)) {
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
                               QStringLiteral("param:ImmediateTrigger.RememberSVarAmount"), QStringLiteral("resolve"));
             return QStringLiteral("this reflexive trigger's remembered amount (%1) can't be read; resolve it by hand")
@@ -497,8 +504,8 @@ public:
 
         auto effect = std::make_shared<ImmediateTriggerEffect>(
             ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
-            execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount, annotation, carried,
-            carriedPlayers, carriedChosen);
+            execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount, rememberedAmount, annotation,
+            carried, carriedPlayers, carriedChosen);
         effect->carriedKnown = carriesCards || carriesPlayers;
         out.effects.append(effect);
         return {};

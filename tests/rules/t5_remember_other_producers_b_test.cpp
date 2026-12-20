@@ -104,6 +104,10 @@ TEST(T5RememberOtherProducersB, ImmediateTriggerCarriesAnSVarAmount)
     // One carried number: TriggerAmount$ and RememberSVarAmount$ together are not read.
     EXPECT_FALSE(supported("ImmediateTrigger | Execute$ TrigDraw | TriggerAmount$ 1 | RememberSVarAmount$ X",
                            "SVar:X:Count$ValidGraveyard Creature\nSVar:TrigDraw:DB$ Draw | NumCards$ 1"));
+    // RememberSVarAmount$ is a remembered number only: TriggerCount$Amount still needs TriggerAmount$.
+    EXPECT_FALSE(supported("ImmediateTrigger | Execute$ TrigDraw | RememberSVarAmount$ X",
+                           "SVar:X:Count$ValidGraveyard Creature\n"
+                           "SVar:TrigDraw:DB$ Draw | NumCards$ Y\nSVar:Y:TriggerCount$Amount"));
 }
 
 TEST(T5RememberOtherProducersB, SurveilRemembersMovedAndKeptCards)

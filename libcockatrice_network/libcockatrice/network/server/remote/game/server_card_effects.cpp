@@ -2717,12 +2717,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             // TriggerAmount$: the reflexive trigger's event carries the number its chain reads as
-            // `TriggerCount$Amount`. RememberSVarAmount$ carries one too, read as `TriggerRememberAmount`
-            // (the remembered number), so it also becomes the reflex chain's remembered amount.
+            // `TriggerCount$Amount`. It is not a remembering: the chain's Remembered stays whatever it carried.
             if (card->getOfferedEventAmount() >= 0) {
                 triggerScope.hasTriggerAmount = true;
+            }
+            // RememberSVarAmount$: the carried number is the reflex chain's remembered amount
+            // (`TriggerRememberAmount`), so it alone marks the chain as remembering a number.
+            if (card->getOfferedEventRememberedAmount() >= 0) {
                 delayedRemembers = true;
-                delayedAmount = card->getOfferedEventAmount();
+                delayedAmount = card->getOfferedEventRememberedAmount();
             }
         } else if (index == rules::kAttackCostOffer) {
             // OPT-ATTACK-COST: exert the attacker (the cost), then run the static's Trigger$ chain ("when you do").

@@ -24,9 +24,11 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -108,13 +110,42 @@ const char *kScripts[][2] = {
                         "SVar:DBImm:DB$ ImmediateTrigger | RememberSVarAmount$ Result | Execute$ TrigDraw\n"
                         "SVar:TrigDraw:DB$ Draw | NumCards$ X\n"
                         "SVar:X:Count$TriggerRememberAmount\n"},
+    // TriggerAmount$ alone: the event amount is TriggerCount$Amount, never a remembered number.
+    {"amount_regressor", "Name:Test Amount Regressor\nManaCost:0\nTypes:Artifact\n"
+                         "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature | CounterType$ P1P1 | "
+                         "CounterNum$ 3 | RememberAmount$ True | SubAbility$ DBImm\n"
+                         "SVar:DBImm:DB$ ImmediateTrigger | TriggerAmount$ Count$RememberedNumber | "
+                         "RememberObjects$ Targeted | Execute$ TrigDraw\n"
+                         "SVar:TrigDraw:DB$ Draw | NumCards$ X\n"
+                         "SVar:X:Remembered$Amount\n"},
+    {"own_loss_exchanger", "Name:Test Own Loss Exchanger\nManaCost:0\nTypes:Artifact\n"
+                           "A:AB$ ExchangeLife | Cost$ 0 | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 2 | "
+                           "RememberOwnLoss$ True | SubAbility$ DBDraw\n"
+                           "SVar:DBDraw:DB$ Draw | NumCards$ X\n"
+                           "SVar:X:Count$RememberedNumber\n"},
+    {"counter_picker", "Name:Test Counter Picker\nManaCost:0\nTypes:Artifact\n"
+                       "A:AB$ AddOrRemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ CHARGE | CounterNum$ 2 | "
+                       "RememberRemovedCards$ True | SubAbility$ DBImm\n"
+                       "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1\n"
+                       "SVar:DBImm:DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+                       "ConditionCompare$ GE1 | Execute$ DBTap\n"
+                       "SVar:DBTap:DB$ Tap | Defined$ Self\n"},
+    {"surveiller", "Name:Test Surveiller\nManaCost:U\nTypes:Sorcery\n"
+                   "A:SP$ Surveil | Amount$ 1 | RememberMoved$ True | SubAbility$ DBGraveToHand\n"
+                   "SVar:DBGraveToHand:DB$ ChangeZoneAll | Origin$ Graveyard | Destination$ Hand | "
+                   "ChangeType$ Card.IsRemembered\n"},
+    {"surveil_keeper", "Name:Test Surveil Keeper\nManaCost:U\nTypes:Sorcery\n"
+                       "A:SP$ Surveil | Amount$ 1 | RememberKept$ True | SubAbility$ DBTutor\n"
+                       "SVar:DBTutor:DB$ ChangeZoneAll | Origin$ Library | Destination$ Hand | "
+                       "ChangeType$ Card.IsRemembered\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Life Exchanger", "Test Goader", "Test Mass Goader", "Test SVar Rememberer", "Test Bear"}) {
+    for (const char *name : {"Test Life Exchanger", "Test Goader", "Test Mass Goader", "Test SVar Rememberer",
+                             "Test Amount Regressor", "Test Own Loss Exchanger", "Test Counter Picker",
+                             "Test Surveiller", "Test Surveil Keeper", "Test Bear"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -146,10 +177,10 @@ protected:
     LowestRng testRng;
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
+    Server_Player *players[3] = {};
 
     void SetUp() override
     {
@@ -157,7 +188,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
             uis[i] = new QuietUserInterface(&server, users[i]);
@@ -179,7 +210,7 @@ protected:
                           .gameId = 1,
                           .description = QString(),
                           .password = QString(),
-                          .maxPlayers = 2,
+                          .maxPlayers = 3,
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
@@ -198,7 +229,7 @@ protected:
             game->addPlayer(ui, rc, GameRoleInfo{}, false);
         }
         const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
@@ -283,6 +314,50 @@ protected:
         cmd.set_card_id(token->getId());
         ResponseContainer rc(0);
         return players[0]->cmdResolveCard(cmd, rc, ges);
+    }
+
+    /// Moves the first card called @p name from the library onto the stack (no mana is paid).
+    static Server_Card *cast(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        Server_CardZone *stack = zone(player, ZoneNames::STACK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() != name) {
+                continue;
+            }
+            CardToMove move;
+            move.set_card_id(i);
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, deck, {&move}, stack, 0, 0), Response::RespOk);
+            return stack->getCards().last();
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// The prompt asked of the responder in @p ges.
+    static Event_PromptRequest requestOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+                return event.GetExtension(Event_PromptRequest::ext);
+            }
+        }
+        return {};
+    }
+
+    Response::ResponseCode answer(unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
+    {
+        Command_PromptResponse reply;
+        reply.set_prompt_id(promptId);
+        for (unsigned option : options) {
+            reply.add_option(option);
+        }
+        ResponseContainer rc(0);
+        return players[0]->cmdPromptResponse(reply, rc, ges);
     }
 
     Response::ResponseCode undoResolve()
@@ -381,6 +456,165 @@ TEST_F(RememberOtherProducersBTest, PutCounterAllRemembersWhatItPutForTheNextLin
     ASSERT_EQ(game->getEotBuffs().size(), 2); // both were remembered and goaded
     EXPECT_EQ(game->getEotBuffs()[0].goadedBy, players[0]->getPlayerId());
     EXPECT_EQ(game->getEotBuffs()[1].goadedBy, players[0]->getPlayerId());
+}
+
+TEST_F(RememberOtherProducersBTest, TriggerAmountIsNotARememberedNumber)
+{
+    startGame();
+    Server_Card *regressor = put(players[0], QStringLiteral("Test Amount Regressor"));
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(regressor, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_TRUE(regressor->setCounterByType(QStringLiteral("P1P1"), 3));
+    const int hand = handSize(players[0]);
+
+    GameEventStorage activated;
+    ASSERT_EQ(activate(regressor, activated), Response::RespOk) << refusalReason(activated).toStdString();
+    drawCardArrow(stackTop(), bear);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(stackTop(), resolved), Response::RespOk) << refusalReason(resolved).toStdString();
+    Server_Card *reflexive = stackTop();
+    ASSERT_NE(reflexive, nullptr);
+    EXPECT_EQ(reflexive->getOfferedEventAmount(), 3); // TriggerAmount$ still answers TriggerCount$Amount
+
+    GameEventStorage reflexResolved;
+    ASSERT_EQ(resolve(reflexive, reflexResolved), Response::RespOk) << refusalReason(reflexResolved).toStdString();
+    // Remembered$Amount is the one carried card, not the trigger amount.
+    EXPECT_EQ(handSize(players[0]), hand + 1);
+}
+
+TEST_F(RememberOtherProducersBTest, ExchangeLifeRemembersTheCastersOwnLoss)
+{
+    startGame();
+    Server_Card *exchanger = put(players[0], QStringLiteral("Test Own Loss Exchanger"));
+    ASSERT_NE(exchanger, nullptr);
+    GameEventStorage setup;
+    players[1]->changeLife(-10, setup); // 30
+    const int hand = handSize(players[0]);
+
+    GameEventStorage activated;
+    ASSERT_EQ(activate(exchanger, activated), Response::RespOk);
+    drawPlayerArrow(stackTop(), players[0]);
+    drawPlayerArrow(stackTop(), players[1]);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(stackTop(), resolved), Response::RespOk) << refusalReason(resolved).toStdString();
+
+    EXPECT_EQ(lifeOf(players[0]), 30);
+    EXPECT_EQ(lifeOf(players[1]), 40);
+    EXPECT_EQ(handSize(players[0]), hand + 10); // the caster lost 10
+}
+
+TEST_F(RememberOtherProducersBTest, ExchangeLifeOwnLossIsZeroWhenTheCasterIsNotInTheExchange)
+{
+    startGame();
+    Server_Card *exchanger = put(players[0], QStringLiteral("Test Own Loss Exchanger"));
+    ASSERT_NE(exchanger, nullptr);
+    GameEventStorage setup;
+    players[1]->changeLife(-10, setup); // 30
+    players[2]->changeLife(-20, setup); // 20
+    const int hand = handSize(players[0]);
+
+    GameEventStorage activated;
+    ASSERT_EQ(activate(exchanger, activated), Response::RespOk);
+    drawPlayerArrow(stackTop(), players[1]);
+    drawPlayerArrow(stackTop(), players[2]);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(stackTop(), resolved), Response::RespOk) << refusalReason(resolved).toStdString();
+
+    EXPECT_EQ(lifeOf(players[1]), 20);
+    EXPECT_EQ(lifeOf(players[2]), 30);
+    EXPECT_EQ(lifeOf(players[0]), 40);
+    EXPECT_EQ(handSize(players[0]), hand); // the caster lost nothing, not the first player's 10
+}
+
+TEST_F(RememberOtherProducersBTest, AddOrRemoveCounterAddProducesKnownEmptyMemory)
+{
+    startGame();
+    Server_Card *picker = put(players[0], QStringLiteral("Test Counter Picker"));
+    Server_Card *stale = put(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(picker, nullptr);
+    ASSERT_NE(stale, nullptr);
+    picker->setRemembered({stale}, {}, true); // an earlier resolve left a card on the permanent
+    // One counter is less than CounterNum$ 2, so the link puts counters on instead of taking them off.
+    GameEventStorage seed;
+    ASSERT_EQ(activate(picker, seed, 1), Response::RespOk);
+    GameEventStorage seeded;
+    ASSERT_EQ(resolve(stackTop(), seeded), Response::RespOk) << refusalReason(seeded).toStdString();
+    ASSERT_EQ(countersOf(picker, "CHARGE"), 1);
+
+    GameEventStorage activated;
+    ASSERT_EQ(activate(picker, activated), Response::RespOk);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(stackTop(), resolved), Response::RespOk) << refusalReason(resolved).toStdString();
+
+    EXPECT_EQ(countersOf(picker, "CHARGE"), 3);
+    EXPECT_EQ(stackTop(), nullptr); // the stale remembered bear did not fire the guard
+    EXPECT_FALSE(picker->getTapped());
+}
+
+TEST_F(RememberOtherProducersBTest, AddOrRemoveCounterRemovesAndRemembersThePermanent)
+{
+    startGame();
+    Server_Card *picker = put(players[0], QStringLiteral("Test Counter Picker"));
+    ASSERT_NE(picker, nullptr);
+    for (int i = 0; i < 2; ++i) { // two counters: the link asks whether to add or remove
+        GameEventStorage seed;
+        ASSERT_EQ(activate(picker, seed, 1), Response::RespOk);
+        GameEventStorage seeded;
+        ASSERT_EQ(resolve(stackTop(), seeded), Response::RespOk) << refusalReason(seeded).toStdString();
+    }
+    ASSERT_EQ(countersOf(picker, "CHARGE"), 2);
+
+    GameEventStorage activated;
+    ASSERT_EQ(activate(picker, activated), Response::RespOk);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(stackTop(), asked), Response::RespOk) << refusalReason(asked).toStdString();
+    const Event_PromptRequest prompt = requestOf(asked);
+    ASSERT_TRUE(prompt.has_prompt());
+    EXPECT_EQ(prompt.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
+    GameEventStorage removed;
+    ASSERT_EQ(answer(prompt.prompt().prompt_id(), {1}, removed), Response::RespOk) // 1: Remove
+        << refusalReason(removed).toStdString();
+    EXPECT_EQ(countersOf(picker, "CHARGE"), 0);
+
+    // The remembered permanent is the artifact itself, so the reflexive trigger's condition holds and it taps.
+    Server_Card *reflexive = stackTop();
+    ASSERT_NE(reflexive, nullptr);
+    GameEventStorage reflexResolved;
+    ASSERT_EQ(resolve(reflexive, reflexResolved), Response::RespOk) << refusalReason(reflexResolved).toStdString();
+    EXPECT_TRUE(picker->getTapped());
+}
+
+TEST_F(RememberOtherProducersBTest, SurveilRemembersTheCardItMovedToTheGraveyard)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], QStringLiteral("Test Surveiller"));
+    ASSERT_NE(spell, nullptr);
+    Server_Card *top = zone(players[0], ZoneNames::DECK)->getCards().first();
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(spell, asked), Response::RespOk) << refusalReason(asked).toStdString();
+    const Event_PromptRequest pick = requestOf(asked);
+    ASSERT_TRUE(pick.has_prompt());
+    GameEventStorage done;
+    ASSERT_EQ(answer(pick.prompt().prompt_id(), {0}, done), Response::RespOk) << refusalReason(done).toStdString();
+    // The surveilled card is in the graveyard, and the next link took it from there.
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCard(top->getId()), nullptr);
+    EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(top->getId()), nullptr);
+}
+
+TEST_F(RememberOtherProducersBTest, SurveilRemembersTheCardItKeptOnTop)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], QStringLiteral("Test Surveil Keeper"));
+    ASSERT_NE(spell, nullptr);
+    Server_Card *top = zone(players[0], ZoneNames::DECK)->getCards().first();
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(spell, asked), Response::RespOk) << refusalReason(asked).toStdString();
+    const Event_PromptRequest pick = requestOf(asked);
+    ASSERT_TRUE(pick.has_prompt());
+    GameEventStorage done;
+    ASSERT_EQ(answer(pick.prompt().prompt_id(), {}, done), Response::RespOk) << refusalReason(done).toStdString();
+    EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(top->getId()), nullptr);
 }
 
 TEST_F(RememberOtherProducersBTest, ImmediateTriggerCarriesTheSVarAmount)
