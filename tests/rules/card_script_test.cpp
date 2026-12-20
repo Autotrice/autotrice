@@ -1258,8 +1258,9 @@ TEST(TokenEffectParse, EndStepAndRememberedTokens)
         parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ AttachOptional").unsupported.isEmpty());
     EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Hand | Cost$ 1").unsupported.isEmpty());
     EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Graveyard,Exile").unsupported.isEmpty());
-    EXPECT_EQ(parse("AB$ Token | TokenScript$ a | ActivationZone$ Library").unsupported,
-              QStringList{"token-param:ActivationZone"});
+    // TOKEN-GENERIC-GATES: ActivationZone$ is read by the activation command (every zone the server has), so the
+    // token reader leaves it alone.
+    EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Library").unsupported.isEmpty());
 }
 
 TEST(TokenEffectParse, UnsupportedPartsAreNamed)

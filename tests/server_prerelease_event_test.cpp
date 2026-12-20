@@ -67,6 +67,7 @@ public:
     Response::ResponseCode lastResponseCode = Response::RespNothing;
     QList<Event_PrereleasePairings> pairings;
     QList<Event_PrereleaseStandings> standings;
+    QList<bool> tradingWindows;
 
 protected:
     void transmitProtocolItem(const ServerMessage &item) override
@@ -80,6 +81,9 @@ protected:
                 }
                 if (event.HasExtension(Event_PrereleaseStandings::ext)) {
                     standings.append(event.GetExtension(Event_PrereleaseStandings::ext));
+                }
+                if (event.HasExtension(Event_PrereleaseTradingWindow::ext)) {
+                    tradingWindows.append(event.GetExtension(Event_PrereleaseTradingWindow::ext).open());
                 }
             }
         }
@@ -578,6 +582,53 @@ TEST_F(PrereleaseEventTest, TheClockEndsAnOpen1v1RoundAsADraw)
     for (const auto &s : event->standings()) {
         EXPECT_EQ(s.matchPoints, swiss::kDrawPoints);
     }
+}
+
+TEST_F(PrereleaseEventTest, TheHostOpensTheTradingWindowForPoolUpdates)
+{
+    const int lobby = createLobby(false, 0, 0, 0, "TRADE1");
+    ASSERT_EQ(join(*players[1], lobby), Response::RespOk);
+
+    CommandContainer submitCont;
+    Command_PrereleasePoolSubmit submit;
+    submit.set_event_id(lobby);
+    submit.add_card()->set_name("Grunt");
+    submitCont.add_session_command()->MutableExtension(Command_PrereleasePoolSubmit::ext)->CopyFrom(submit);
+    ASSERT_EQ(send(*players[1], submitCont), Response::RespOk);
+
+    const auto window = [this, lobby](EventHandler &who, bool open) {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        Command_PrereleaseTradingWindow cmd;
+        cmd.set_event_id(lobby);
+        cmd.set_open(open);
+        cont.add_room_command()->MutableExtension(Command_PrereleaseTradingWindow::ext)->CopyFrom(cmd);
+        return send(who, cont);
+    };
+    const auto update = [this, lobby](const QString &card) {
+        CommandContainer cont;
+        Command_PrereleasePoolUpdate cmd;
+        cmd.set_event_id(lobby);
+        cmd.add_card()->set_name(card.toStdString());
+        cont.add_session_command()->MutableExtension(Command_PrereleasePoolUpdate::ext)->CopyFrom(cmd);
+        return send(*players[1], cont);
+    };
+
+    EXPECT_EQ(update("Dragon"), Response::RespContextError);                // the window is closed
+    EXPECT_EQ(window(*players[1], true), Response::RespFunctionNotAllowed); // only the host opens it
+    ASSERT_EQ(window(*players[0], true), Response::RespOk);
+    ASSERT_FALSE(players[1]->tradingWindows.isEmpty());
+    EXPECT_TRUE(players[1]->tradingWindows.last());
+
+    EXPECT_EQ(update("Dragon"), Response::RespOk);
+    QList<PrereleasePoolCard> pool;
+    ASSERT_EQ(server.getPrereleasePools().fetch(lobby, "p2", "p2", pool), Server_PrereleasePools::Status::Ok);
+    ASSERT_EQ(pool.size(), 1);
+    EXPECT_EQ(pool.first().name(), "Dragon");
+
+    ASSERT_EQ(window(*players[0], false), Response::RespOk);
+    EXPECT_FALSE(players[1]->tradingWindows.last());
+    EXPECT_EQ(update("Bear"), Response::RespContextError);
 }
 
 TEST_F(PrereleaseEventTest, LeavingTheLobbyDropsAPlayerFromLaterRounds)

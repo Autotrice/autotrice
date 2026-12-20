@@ -743,7 +743,8 @@ public:
         // KW-SUSPEND / FORGET-PLAYED: an Optional$ Play behind a condition or with ForgetPlayed$ is asked here, once
         // there is a card to cast (the generic Optional$ confirm skips it). "No" casts and forgets nothing.
         if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
-            (link.has(QStringLiteral("ConditionCheckSVar")) || link.has(QStringLiteral("ForgetPlayed")) ||
+            (link.has(QStringLiteral("ConditionCheckSVar")) ||
+             link.has(QStringLiteral("OrOtherConditionSVarCompare")) || link.has(QStringLiteral("ForgetPlayed")) ||
              link.has(QStringLiteral("RememberPlayed")) || otherController) &&
             !anyNumber && !chosen.isEmpty()) {
             PromptSpec spec;

@@ -1,0 +1,88 @@
+syntax = "proto2";
+
+// Commander Party: one past WPN event ruleset and the table's tracked state.
+// The ruleset definition travels with the state so the client renders exactly
+// what the server knows, with no second copy of the catalog.
+
+// One party (faction) card a player may pick.
+message ServerInfo_PartyCard {
+    optional string card_id = 1;
+    optional string name = 2;
+    optional string subtitle = 3;
+    optional string text = 4;
+    // false when text summarizes the card instead of quoting it
+    optional bool documented = 5 [default = true];
+}
+
+// One space of the shared play aid (a season, a room, a locale, a map spot).
+message ServerInfo_PartySpace {
+    optional string space_id = 1;
+    optional string name = 2;
+    optional string text = 3;
+    optional bool documented = 4 [default = true];
+}
+
+// A tracked value: shared by the table, or one per player.
+message ServerInfo_PartyCounterDef {
+    optional string key = 1;
+    optional string label = 2;
+    optional sint32 initial = 3 [default = 0];
+    optional sint32 min = 4 [default = 0];
+    optional sint32 max = 5 [default = 999];
+    optional bool per_player = 6;
+    // For a shared counter: the per-player counter key its value can be taken into.
+    optional string moves_to = 7;
+}
+
+// A state a player can be in (Upstanding Citizen / On the Run...).
+message ServerInfo_PartyStatusDef {
+    optional string status_id = 1;
+    optional string label = 2;
+    optional string text = 3;
+}
+
+message ServerInfo_PartyCounter {
+    optional string key = 1;
+    optional sint32 value = 2;
+}
+
+// One player's party card, status and personal counters.
+message ServerInfo_PartyPlayer {
+    optional sint32 player_id = 1;
+    optional string card_id = 2;
+    optional string status_id = 3;
+    repeated ServerInfo_PartyCounter counters = 4;
+    // Their marker on a per-player board; -1 on a shared board or when unset.
+    optional sint32 position = 5 [default = -1];
+}
+
+// One ruleset the server offers, for the create-game picker.
+message ServerInfo_PartyRuleset {
+    optional string ruleset_id = 1;
+    optional string name = 2;
+}
+
+message ServerInfo_CommanderParty {
+    optional string ruleset_id = 1;
+    optional string name = 2;
+    optional string summary = 3;
+    optional string board_name = 4;
+    optional string position_label = 5;
+    // the play aid's current space, an index into spaces
+    optional sint32 position = 6;
+    repeated ServerInfo_PartyCard cards = 7;
+    repeated ServerInfo_PartySpace spaces = 8;
+    repeated ServerInfo_PartyCounterDef counter_defs = 9;
+    repeated ServerInfo_PartyStatusDef status_defs = 10;
+    // the table's shared counter values
+    repeated ServerInfo_PartyCounter counters = 11;
+    repeated ServerInfo_PartyPlayer players = 12;
+    // each player moves their own marker on the board (the position field is then unset)
+    optional bool position_per_player = 13;
+    // how the board is set up, as the play aid says
+    optional string setup = 14;
+    // the board wraps around instead of ending at its last space
+    optional bool ring = 15 [default = true];
+    // the board has a marker at all (some boards are only a set of places with counters)
+    optional bool position_enabled = 16 [default = true];
+}

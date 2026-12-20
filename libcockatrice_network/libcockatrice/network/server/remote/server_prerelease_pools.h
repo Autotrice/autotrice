@@ -28,10 +28,11 @@ public:
         NoPool,
         NotHost,
         Invalid,
+        WindowClosed,
     };
 
-    /** Upper bound on the copies in one pool: six packs of up to 15 cards plus promos, with ample room. */
-    static constexpr int kMaxPoolCopies = 300;
+    /** Upper bound on the copies in one pool: a Play Booster box (Commander Box League) and promos, with room. */
+    static constexpr int kMaxPoolCopies = 1000;
 
     void registerEvent(int eventId, const QString &hostName, const QString &code = {});
     void unregisterEvent(int eventId);
@@ -45,7 +46,8 @@ public:
     void restoreEvent(int eventId,
                       const QString &hostName,
                       const QString &code,
-                      const QHash<QString, QList<PrereleasePoolCard>> &pools);
+                      const QHash<QString, QList<PrereleasePoolCard>> &pools,
+                      bool tradingWindow = false);
 
     /** Stores @p cards as @p userName's pool; refused when the event is unknown, a pool exists or it is malformed. */
     Status submit(int eventId, const QString &userName, const QList<PrereleasePoolCard> &cards, QString *why = nullptr);
@@ -54,13 +56,22 @@ public:
     /** Host only: forgets @p userName's pool so they can submit again. */
     Status clear(int eventId, const QString &callerName, const QString &userName);
 
+    /** Host only: opens or closes the event's trading window. */
+    void setTradingWindow(int eventId, bool open);
+    bool tradingWindowOpen(int eventId) const;
+    /** Replaces @p userName's pool during the trading window (traded cards may have left as well as arrived). */
+    Status update(int eventId, const QString &userName, const QList<PrereleasePoolCard> &cards, QString *why = nullptr);
+
 private:
     struct Event
     {
         QString host;
         QString code;
+        bool tradingWindow = false;
         QHash<QString, QList<PrereleasePoolCard>> pools;
     };
+    /** The card limits of one pool (names, counts, size); Status::Ok when it is well-formed. */
+    static Status checkCards(const QList<PrereleasePoolCard> &cards, QString *why);
     mutable QMutex mutex;
     QHash<int, Event> events;
 };

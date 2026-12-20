@@ -390,20 +390,39 @@ inline bool conditionAmount(const rules::ScriptAbility &link, const EffectPlanCo
     return effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), ctx, out);
 }
 
+/// One `ConditionCheckSVar$` gate: ConditionSVarCompare$ (Forge's default GE 1) or, when that fails,
+/// OrOtherConditionSVarCompare$. Both comparisons test the same checked SVar and may name their own operand SVar.
+/// nullopt when a comparison can't be parsed or its operand can't be counted.
+inline std::optional<bool> svarGateResult(const rules::ScriptAbility &link, int left, const EffectPlanContext &ctx)
+{
+    const auto holds = [&](const char *key) -> std::optional<bool> {
+        rules::ConditionCompare cmp; // Forge default: GE 1
+        if (link.has(QLatin1String(key)) && !rules::ConditionCompare::parse(link.param(QLatin1String(key)), cmp)) {
+            return std::nullopt;
+        }
+        int right = cmp.value;
+        if (!cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, ctx, &right)) {
+            return std::nullopt;
+        }
+        return cmp.test(left, right);
+    };
+    const std::optional<bool> first = holds("ConditionSVarCompare");
+    if (!first || *first || !link.has(QStringLiteral("OrOtherConditionSVarCompare"))) {
+        return first;
+    }
+    return holds("OrOtherConditionSVarCompare");
+}
+
 /// A reader for `ConditionCheckSVar$` / `ConditionSVarCompare$` of @p link (the same two reads the resolver makes at
 /// planning, against the live board).
 inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlanContext &planning)
 {
     auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
     const bool statics = readsPowerOrToughness(link.param(QStringLiteral("ConditionCheckSVar")), *svars) ||
-                         readsPowerOrToughness(link.param(QStringLiteral("ConditionSVarCompare")), *svars);
+                         readsPowerOrToughness(link.param(QStringLiteral("ConditionSVarCompare")), *svars) ||
+                         readsPowerOrToughness(link.param(QStringLiteral("OrOtherConditionSVarCompare")), *svars);
     const auto lastKnown = lastKnownTarget(planning);
     return [link, svars, statics, planning, lastKnown](GameEventStorage &ges) {
-        rules::ConditionCompare cmp; // Forge default: GE 1
-        if (link.has(QStringLiteral("ConditionSVarCompare")) &&
-            !rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionSVarCompare")), cmp)) {
-            return Verdict::Unreadable;
-        }
         if (statics && planning.game) {
             planning.game->recomputeStatics(ges);
         }
@@ -415,11 +434,11 @@ inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlan
         if (!conditionAmount(link, fresh, &left)) {
             return Verdict::Unreadable;
         }
-        int right = cmp.value;
-        if (!cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, fresh, &right)) {
+        const std::optional<bool> holds = svarGateResult(link, left, fresh);
+        if (!holds) {
             return Verdict::Unreadable;
         }
-        return cmp.test(left, right) ? Verdict::Run : Verdict::Skip;
+        return *holds ? Verdict::Run : Verdict::Skip;
     };
 }
 

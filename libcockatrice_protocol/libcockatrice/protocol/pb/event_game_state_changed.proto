@@ -3,6 +3,7 @@ import "game_event.proto";
 import "serverinfo_combat.proto";
 import "serverinfo_player.proto";
 import "serverinfo_prompt.proto";
+import "serverinfo_commander_party.proto";
 import "event_stack_changed.proto";
 
 // Signals that the game state has changed.
@@ -66,4 +67,8 @@ message Event_GameStateChanged {
 
     // TURN-NUMBER: how many turns the game has had, counting the current one (1 on the first turn); 0 before it.
     optional uint32 turn_number = 36;
+
+    // Commander Party: the ruleset and the table's state (party cards, play aid position, counters,
+    // statuses). Absent when the game is not a Commander Party.
+    optional ServerInfo_CommanderParty commander_party = 40;
 }
