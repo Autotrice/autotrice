@@ -424,6 +424,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                     key == QLatin1String("AddReplacementEffect") || key == QLatin1String("AddReplacementEffects"))) {
             continue; // AbilityGrant has checked these
         } else if (key == QLatin1String("AddAbility")) {
+            if (abilityGrant.abilitiesRun) {
+                continue; // T5b-CONT-ADDABILITY: each granted line is run; the reasons above are the other keys'
+            }
             // The server does not run abilities a static grants: name the granted ability's kind.
             const QString name = ability.param(QStringLiteral("AddAbility")).trimmed();
             const ScriptAbility granted = ScriptAbility::parse(face.svars.value(name));
