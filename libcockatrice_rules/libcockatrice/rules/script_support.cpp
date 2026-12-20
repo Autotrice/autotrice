@@ -238,7 +238,7 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("ExchangeLife") ||
            api == QLatin1String("Goad") || api == QLatin1String("Protection") ||
            api == QLatin1String("ChangeZoneAll") || api == QLatin1String("Manifest") ||
-           api == QLatin1String("Counter") ||    // S1b: counters every arrowed spell
+           api == QLatin1String("Airbend") || api == QLatin1String("Counter") || // S1b: counters every arrowed spell
            api == QLatin1String("ChooseCard") || // Q3b2: `DefinedCards$ Targeted` over several targeted cards
            // TGT-COUNT-BOUNDS: their handlers plan one action per arrow (multipleTargets).
            api == QLatin1String("Effect") || api == QLatin1String("GainControl");
@@ -278,7 +278,8 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
            api == QLatin1String("AddOrRemoveCounter") || api == QLatin1String("MoveCounter") ||
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
-           api == QLatin1String("Manifest") || api == QLatin1String("Effect") || api == QLatin1String("ChangeText");
+           api == QLatin1String("Airbend") || api == QLatin1String("Manifest") || api == QLatin1String("Effect") ||
+           api == QLatin1String("ChangeText");
 }
 
 /// `Defined$` forms that name exactly this link's own targets: `Targeted` / `ThisTargetedCard` / `TargetedCard` with
@@ -295,7 +296,7 @@ bool definedAllowsValid(const QString &api)
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("Phases") ||
            api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("PutCounter") ||
-           api == QLatin1String("ChangeZone");
+           api == QLatin1String("Airbend") || api == QLatin1String("ChangeZone");
 }
 
 /// Players a non-targeted effect may name with Defined$.
@@ -2715,7 +2716,10 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             !CounterKinds::parse(targetType).isSupported()) {
             reasons.append(QStringLiteral("targets:Counter.TargetType.") + targetType);
         }
-        static const QSet<QString> counterDestinations = {"Graveyard", "Exile", "Hand", "Library"};
+        // TopOfLibrary / BottomOfLibrary are the library's top and bottom (the server places them there).
+        // Destination$ Battlefield needs the countered card to enter as a permanent, so it stays manual.
+        static const QSet<QString> counterDestinations = {"Graveyard", "Exile",        "Hand",
+                                                          "Library",   "TopOfLibrary", "BottomOfLibrary"};
         if (ability.has(QStringLiteral("Destination")) &&
             !counterDestinations.contains(ability.param(QStringLiteral("Destination")).trimmed())) {
             reasons.append(QStringLiteral("zone:Counter.Destination.") +
