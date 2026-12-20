@@ -205,6 +205,192 @@ ReplacementSpec::EnterRedirect parseEnterRedirect(const CardFace &face, const Sc
     return out;
 }
 
+/// T5B: the "as this enters, ask first" bodies. Each family is recognized by the line's event and the body's first
+/// link; every key of the line and of the body chain must be understood. Returns true when the line belongs to one of
+/// the families (out.reasons then says whether the server can ask and apply it).
+bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, ReplacementSpec::EnterPrompt &out)
+{
+    if (line.kind != QLatin1String("Event") || line.api != QLatin1String("Moved") ||
+        line.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const QString svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
+    if (svar.isEmpty() || !body.isValid() || body.kind != QLatin1String("DB")) {
+        return false;
+    }
+    static const QSet<QString> commonKeys = {"ValidCard",         "Destination", "ReplaceWith",
+                                             "ReplacementResult", "Description", "ActiveZones"};
+    const QString layer = line.param(QStringLiteral("Layer")).trimmed();
+    const QString subject = line.param(QStringLiteral("ValidCard")).trimmed();
+
+    // Devour-like: the controller sacrifices any number of matching permanents and the card enters with counters
+    // for each (Devouring Hellion, Shimatsu the Bloodcloaked).
+    if (body.api == QLatin1String("Sacrifice") && layer.isEmpty()) {
+        if (!onlyKeys(line, commonKeys) || subject != QLatin1String("Card.Self")) {
+            return false;
+        }
+        // Lands like Lotus Vale sacrifice on enter without being devour: no Optional$ / PutCounter follow-up, no claim.
+        const ScriptAbility followUp =
+            ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+        if (body.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
+            followUp.api != QLatin1String("PutCounter")) {
+            return false;
+        }
+        out.kind = ReplacementSpec::EnterPrompt::Kind::Devour;
+        out.svar = svar;
+        static const QSet<QString> sacKeys = {
+            "Defined",  "Amount",     "SacValid",         "SacMessage",      "RememberSacrificed",
+            "Optional", "SubAbility", "SpellDescription", "StackDescription"};
+        if (!onlyKeys(body, sacKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You") ||
+            body.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
+            body.param(QStringLiteral("RememberSacrificed")).trimmed() != QLatin1String("True") ||
+            body.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+            out.reasons.append(QStringLiteral("etbdevour:shape"));
+            return true;
+        }
+        const QString sacValid = body.param(QStringLiteral("SacValid")).trimmed();
+        if (sacValid.isEmpty() || !ValidSelector::parse(sacValid).isSupported()) {
+            out.reasons.append(QStringLiteral("etbdevour:sacvalid"));
+            return true;
+        }
+        out.sacrificeSelector = sacValid;
+        // Amount$ must be "any number of your permanents": an SVar of Count$Valid ...YouCtrl, never a fixed `Amount$
+        // 1`.
+        const QString amountVar = body.param(QStringLiteral("Amount")).trimmed();
+        const QString amountExpr = face.svars.value(amountVar).trimmed();
+        if (amountVar.isEmpty() || !amountExpr.startsWith(QLatin1String("Count$Valid")) ||
+            !amountExpr.contains(QLatin1String("YouCtrl"))) {
+            out.reasons.append(QStringLiteral("etbdevour:amount"));
+            return true;
+        }
+        const ScriptAbility put =
+            ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+        static const QSet<QString> putKeys = {
+            "Defined", "ETB", "CounterType", "CounterNum", "SubAbility", "SpellDescription", "StackDescription"};
+        if (!put.isValid() || put.kind != QLatin1String("DB") || put.api != QLatin1String("PutCounter") ||
+            !onlyKeys(put, putKeys) || put.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+            put.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+            put.param(QStringLiteral("CounterType")).trimmed() != QLatin1String("P1P1")) {
+            out.reasons.append(QStringLiteral("etbdevour:counters"));
+            return true;
+        }
+        const QString num = face.svars.value(put.param(QStringLiteral("CounterNum")).trimmed()).trimmed();
+        static const QRegularExpression times(QStringLiteral("^Count\\$RememberedSize/Times\\.(\\d{1,2})$"));
+        const QRegularExpressionMatch m = times.match(num);
+        if (num == QLatin1String("Remembered$Amount") || num == QLatin1String("Count$RememberedSize")) {
+            out.perSacrifice = 1;
+        } else if (m.hasMatch()) {
+            out.perSacrifice = m.captured(1).toInt();
+        } else {
+            out.reasons.append(QStringLiteral("etbdevour:amount"));
+            return true;
+        }
+        if (out.perSacrifice <= 0) {
+            out.reasons.append(QStringLiteral("etbdevour:amount"));
+            return true;
+        }
+        const QString cleanupName = put.param(QStringLiteral("SubAbility")).trimmed();
+        if (!cleanupName.isEmpty()) {
+            const ScriptAbility cleanup = ScriptAbility::parse(face.svars.value(cleanupName));
+            static const QSet<QString> cleanupKeys = {"ClearRemembered", "SpellDescription", "StackDescription"};
+            if (!cleanup.isValid() || cleanup.api != QLatin1String("Cleanup") || !onlyKeys(cleanup, cleanupKeys) ||
+                cleanup.param(QStringLiteral("ClearRemembered")).trimmed() != QLatin1String("True")) {
+                out.reasons.append(QStringLiteral("etbdevour:cleanup"));
+            }
+        }
+        return true;
+    }
+
+    // Enters as a copy: a plain `Clone | Choices$ <selector>` on a Layer Copy Moved line (Protean Raider).
+    if (body.api == QLatin1String("Clone") && layer == QLatin1String("Copy")) {
+        QSet<QString> keys = commonKeys;
+        keys.insert(QStringLiteral("Layer"));
+        keys.insert(QStringLiteral("Optional"));
+        keys.insert(QStringLiteral("CheckSVar"));
+        if (!onlyKeys(line, keys) || subject != QLatin1String("Card.Self")) {
+            return false;
+        }
+        out.kind = ReplacementSpec::EnterPrompt::Kind::Copy;
+        out.svar = svar;
+        out.optional = line.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") ||
+                       body.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+        static const QSet<QString> cloneKeys = {
+            "Choices",    "Optional",         "SpellDescription", "StackDescription", "ChoiceTitle",
+            "AddTypes",   "AddKeywords",      "SetPower",         "SetToughness",     "NonLegendary",
+            "SetColor",   "SetCreatureTypes", "RemoveCardTypes",  "RemoveSubTypes",   "IntoPlayTapped",
+            "ChoiceZone", "NewName",          "AddSVars"};
+        if (!onlyKeys(body, cloneKeys)) {
+            out.reasons.append(QStringLiteral("etbcopy:param"));
+        }
+        const QString choices = body.param(QStringLiteral("Choices")).trimmed();
+        if (choices.isEmpty() || !ValidSelector::parse(choices).isSupported()) {
+            out.reasons.append(QStringLiteral("etbcopy:choices"));
+        }
+        if (!body.param(QStringLiteral("Defined")).trimmed().isEmpty() ||
+            !body.param(QStringLiteral("CloneTarget")).trimmed().isEmpty() ||
+            !body.param(QStringLiteral("ValidTgts")).trimmed().isEmpty() ||
+            !body.param(QStringLiteral("Duration")).trimmed().isEmpty()) {
+            out.reasons.append(QStringLiteral("etbcopy:shape"));
+        }
+        const QString check = line.param(QStringLiteral("CheckSVar")).trimmed();
+        if (!check.isEmpty()) {
+            out.checkSvar = check;
+            const QString expr = face.svars.value(check).trimmed();
+            if (expr.isEmpty() || !CountExpr::parse(expr, face.svars).isSupported()) {
+                out.reasons.append(QStringLiteral("etbcopy:checksvar"));
+            }
+        }
+        return true;
+    }
+
+    // Enters as a choice of forms: `GenericChoice | Choices$ <SVar,...>` where each SVar clones the card onto
+    // itself with P/T, keyword or type changes (Primal Clay, Aquamorph Entity, Primal Plasma).
+    if (body.api == QLatin1String("GenericChoice") && layer == QLatin1String("Copy")) {
+        QSet<QString> keys = commonKeys;
+        keys.insert(QStringLiteral("Layer"));
+        if (!onlyKeys(line, keys) || subject != QLatin1String("Card.Self")) {
+            return false;
+        }
+        out.kind = ReplacementSpec::EnterPrompt::Kind::Choice;
+        out.svar = svar;
+        static const QSet<QString> choiceKeys = {"Choices", "Defined", "ChoicePrompt", "SpellDescription",
+                                                 "StackDescription"};
+        if (!onlyKeys(body, choiceKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+            out.reasons.append(QStringLiteral("etbchoice:shape"));
+            return true;
+        }
+        static const QSet<QString> branchKeys = {
+            "Defined",          "SetPower",        "SetToughness",   "AddKeywords",      "AddTypes",        "SetColor",
+            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes", "SpellDescription", "StackDescription"};
+        const QStringList names = body.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (const QString &raw : names) {
+            const QString name = raw.trimmed();
+            const ScriptAbility branch = ScriptAbility::parse(face.svars.value(name));
+            if (!branch.isValid() || branch.kind != QLatin1String("DB") || branch.api != QLatin1String("Clone") ||
+                branch.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+                !onlyKeys(branch, branchKeys)) {
+                out.reasons.append(QStringLiteral("etbchoice:branch"));
+                continue;
+            }
+            bool powerOk = false;
+            bool toughOk = false;
+            branch.param(QStringLiteral("SetPower"), QStringLiteral("0")).toInt(&powerOk);
+            branch.param(QStringLiteral("SetToughness"), QStringLiteral("0")).toInt(&toughOk);
+            if (!powerOk || !toughOk) {
+                out.reasons.append(QStringLiteral("etbchoice:branch"));
+                continue;
+            }
+            out.choices.append(name);
+        }
+        if (out.choices.size() < 2) {
+            out.reasons.append(QStringLiteral("etbchoice:choices"));
+        }
+        return true;
+    }
+    return false;
+}
+
 /// Self enters-tapped (unconditional, with or without literal counters, conditional on battlefield/opponents/life, or
 /// unless pay life) and self doesn't-untap. Every key must be understood (or ignored); other sub-abilities, reveal
 /// costs and other ReplaceWith bodies stay Unsupported.
@@ -2345,7 +2531,7 @@ void parseManaProduceBody(const CardFace &face, const ScriptAbility &line, Repla
     }
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
     static const QSet<QString> bodyKeys = {"ReplaceType", "ReplaceMana", "ReplaceColor", "ReplaceAmount",
-                                          "ReplaceOnly"};
+                                           "ReplaceOnly"};
     if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceMana") ||
         !onlyKeys(body, bodyKeys)) {
         out.unreadable = true;
@@ -2403,9 +2589,8 @@ ReplacementSpec::ManaProduce parseManaProduce(const CardFace &face, const Script
 {
     ReplacementSpec::ManaProduce out;
     out.present = true;
-    static const QSet<QString> known = {"ActiveZones", "ValidCard", "ValidActivator",
-                                        "ManaAmount",  "ValidSA",   "ReplaceWith",
-                                        "Secondary"};
+    static const QSet<QString> known = {"ActiveZones", "ValidCard",   "ValidActivator", "ManaAmount",
+                                        "ValidSA",     "ReplaceWith", "Secondary"};
     for (const auto &[key, value] : line.params) {
         if (!known.contains(key) && !isIgnoredParam(key)) {
             out.unreadable = true;
@@ -2457,8 +2642,8 @@ ReplacementSpec::ManaProduce parseManaProduce(const CardFace &face, const Script
 /// ReplacementSpec::LoseManaConvert). `ValidPlayer$` must be absent, `Player` or `You`.
 bool parseLoseManaConvert(const CardFace &face, const ScriptAbility &r, ReplacementSpec::LoseManaConvert &out)
 {
-    static const QSet<QString> lineKeys = {"Event",      "ActiveZones",       "ValidPlayer",
-                                          "ReplaceWith", "Secondary",        "ReplacementResult"};
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer",
+                                           "ReplaceWith", "Secondary",   "ReplacementResult"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("LoseMana") || !onlyKeys(r, lineKeys)) {
         return false;
     }
@@ -2805,6 +2990,14 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseEnterDayTime(face, line, spec.enterDayTime)) {
         spec.kind = EnterDayTimeLine;
+        return spec;
+    }
+
+    // T5B: an entering permanent that asks something first (what to devour, copy or become). The detailed shape is
+    // read by the Etb*Spec parsers; a recognized shape with reasons stays Unsupported so the ETB stays vetoed (and
+    // falls through so the label keeps the ReplaceWith$ name).
+    if (parseEnterPrompt(face, line, spec.enterPrompt) && spec.enterPrompt.reasons.isEmpty()) {
+        spec.kind = EnterPromptLine;
         return spec;
     }
 
