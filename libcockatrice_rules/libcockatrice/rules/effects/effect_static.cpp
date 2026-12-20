@@ -404,10 +404,13 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
         // C4: `ValidCard$ <selector>.IsRemembered` (the step the line holds is read by ReplacementSpec::UntapBlock).
         out.cardRemembered = onlyIsRemembered(out.line.param(QStringLiteral("ValidCard")));
     } else if (out.line.api == QLatin1String("Moved")) {
-        // GraveyardRedirect / RememberedEntersWithCounters: `ValidCard$` judges the moving card itself. Unlike
-        // ValidSource$ / ValidTarget$ above, the `.IsRemembered` suffix stays on the line: ReplacementSpec::parse
-        // reads it to tell the kind apart (and matches the remembered set itself, at runtime, by card identity).
-        out.cardRemembered = onlyIsRemembered(out.line.param(QStringLiteral("ValidCard")));
+        // GraveyardRedirect / RememberedEntersWithCounters: `ValidCard$` (or `ValidLKI$`) judges the moving card
+        // itself. Unlike ValidSource$ / ValidTarget$ above, the `.IsRemembered` suffix stays on the line:
+        // ReplacementSpec::parse reads it to tell the kind apart (and matches the remembered set itself, at runtime,
+        // by card identity).
+        out.cardRemembered = onlyIsRemembered(out.line.param(QStringLiteral("ValidCard"))) ||
+                             onlyIsRemembered(out.line.param(QStringLiteral("ValidLKI"))) ||
+                             onlyIsRemembered(out.line.param(QStringLiteral("ValidLKICard")));
     }
     return out;
 }
@@ -1331,13 +1334,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 spec.replacements.append(name);
                 continue;
             }
-            // A prevention line's `ValidSource$` / `ValidTarget$`, or a Moved line's `ValidCard$`, reads the
-            // remembered cards; anything else naming `Remembered` keeps the line manual.
-            // S5b: a redirect body naming `DamageTarget$ Remembered` reads the set through the planner, so it is not
-            // an unread mention.
+            // A prevention line's `ValidSource$` / `ValidTarget$`, a Moved line's `ValidCard$` / `ValidLKI$`, or a
+            // redirect destination naming `Remembered` reads the set; anything else naming it keeps the line
+            // manual. The destination counts as a read whatever the body's own support: the body keeps its reason.
             const ReplacementSpec preParsed = line.isValid() && line.kind == QLatin1String("Event")
                                                   ? ReplacementSpec::parse(scratch, line)
                                                   : ReplacementSpec();
+            const bool redirectsToRemembered =
+                line.param(QStringLiteral("DamageTarget")).trimmed() == QLatin1String("Remembered");
             const bool rememberedRedirect = preParsed.kind == ReplacementSpec::DamageBodyLine &&
                                             preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
                                             preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered;
@@ -1347,10 +1351,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                               line.param(QStringLiteral("ValidStepTurnToController")).trimmed() ==
                                                   QLatin1String("Player.IsRemembered");
             const bool readsRemembered = read.sourceRemembered || read.targetRemembered || read.cardRemembered ||
-                                         rememberedRedirect || rememberedPlayerStep;
+                                         redirectsToRemembered || rememberedPlayerStep;
             const bool otherRemembered = std::any_of(line.params.cbegin(), line.params.cend(), [&](const auto &pair) {
-                return pair.first != QLatin1String("Description") && pair.first != QLatin1String("ValidCard") &&
-                       !(rememberedRedirect && pair.first == QLatin1String("DamageTarget")) &&
+                const bool readCardKey = read.cardRemembered && (pair.first == QLatin1String("ValidCard") ||
+                                                                 pair.first == QLatin1String("ValidLKI") ||
+                                                                 pair.first == QLatin1String("ValidLKICard"));
+                return pair.first != QLatin1String("Description") && !readCardKey &&
+                       !(redirectsToRemembered && pair.first == QLatin1String("DamageTarget")) &&
                        !(rememberedPlayerStep && pair.first == QLatin1String("ValidStepTurnToController")) &&
                        pair.second.contains(QLatin1String("Remembered"));
             });
@@ -1366,13 +1373,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             // S5b: a remembered player is a held set too (`RememberObjects$ Targeted` on a player target).
             const bool hasCards = link.has(QStringLiteral("RememberObjects"));
-            // RX1: a chosen-source shield (Righteous Aura, Seasoned Tactician) may carry a `RememberObjects$
-            // Remembered` its line never reads: the ChooseSource link remembered nothing.
-            const bool unreadRemember =
-                read.retiresEffect && line.param(QStringLiteral("ValidSource")).contains(QLatin1String("ChosenCard")) &&
-                link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("Remembered");
-            if (otherRemembered ||
-                (readsRemembered ? !hasCards : (link.has(QStringLiteral("RememberObjects")) && !unreadRemember))) {
+            // A set the link keeps may serve its trigger, static, lifetime (`ExileOnMoved` / `ForgetOnMoved`) or an
+            // earlier link: a replacement line that does not name it is no reason to refuse.
+            if (otherRemembered || (readsRemembered && !hasCards)) {
                 spec.reasons.append(QStringLiteral("replacement:remembered"));
             }
             if (!line.isValid() || line.kind != QLatin1String("Event")) {
