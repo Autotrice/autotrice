@@ -1588,7 +1588,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             TypeGrant types = TypeGrant::parse(ability, svars);
             if (types.present && TypeGrant::removesLandTypesOf(ability)) {
                 types.unsupported.removeAll(
-                    QStringLiteral("param:RemoveLandTypes")); // the server runs it beside AddType
+                    QStringLiteral("param:Continuous.RemoveLandTypes")); // the server runs it beside AddType
             }
             if (types.supported() && !types.chosenType && types.station == 0 && !types.condition.conditional &&
                 !ability.has(QStringLiteral("AffectedDefined"))) {

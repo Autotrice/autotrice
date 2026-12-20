@@ -586,25 +586,25 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             if (isTrue(value)) {
                 spec.removeCardTypes = true;
             } else {
-                refuse(spec, QStringLiteral("param:") + key);
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("RemoveCreatureTypes") || key == QLatin1String("RemoveSubTypes")) {
             if (isTrue(value)) {
                 (key == QLatin1String("RemoveSubTypes") ? spec.removeSubTypes : spec.removeCreatureTypes) = true;
             } else {
-                refuse(spec, QStringLiteral("param:") + key);
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("RemoveAllAbilities")) {
             if (isTrue(value)) {
                 spec.removeAllAbilities = true;
             } else {
-                refuse(spec, QStringLiteral("param:") + key);
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("RemoveLandTypes") || key == QLatin1String("AddAllCreatureTypes")) {
             if (isTrue(value)) {
                 (key == QLatin1String("RemoveLandTypes") ? spec.removeLandTypes : spec.addAllCreatureTypes) = true;
             } else {
-                refuse(spec, QStringLiteral("param:") + key);
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("Colors")) {
             for (const QString &raw : value.split(QLatin1Char(','))) {
@@ -620,7 +620,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("OverwriteColors")) {
             spec.overwriteColors = isTrue(value);
             if (!spec.overwriteColors && value != QLatin1String("False")) {
-                refuse(spec, QStringLiteral("param:") + key);
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("Keywords")) {
             QStringList plain;
@@ -662,12 +662,12 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             if (isTrue(value)) {
                 spec.removeThisAbility = true;
             } else {
-                refuse(spec, QStringLiteral("param:") + key);
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("RevertCost")) {
             // M5c: what may be paid to end the animation early. Read and kept on the buff; the payment is by hand.
             if (value.isEmpty()) {
-                refuse(spec, QStringLiteral("param:") + key);
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             } else {
                 spec.revertCost = value;
             }
@@ -676,7 +676,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             if (isTrue(value)) {
                 spec.removeEnchantmentTypes = true;
             } else {
-                refuse(spec, QStringLiteral("param:") + key);
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("Duration")) {
             if (value == QLatin1String("UntilEndOfTurn")) {
@@ -711,7 +711,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value == QLatin1String("Destroy")) {
                 spec.atEot = TokenEffect::EndStep::Destroy;
             } else {
-                refuse(spec, QStringLiteral("param:") + key); // Hand, YourExile, ...
+                refuse(spec,
+                       attributedParamReason(ability.api, QStringLiteral("param:") + key)); // Hand, YourExile, ...
             }
         } else if (key == QLatin1String("RemoveKeywords")) {
             // PUMP-TAIL: only the keywords the server reads through its combat keyword list can be taken away.
@@ -725,19 +726,19 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 if (combatKeywords.contains(name)) {
                     spec.removeKeywords.append(name);
                 } else {
-                    refuse(spec, QStringLiteral("param:") + key);
+                    refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
                 }
             }
         } else {
             // Conditions, RemoveKeywords$, Planeswalker$, AtEOT$, Zone$, ...
-            refuse(spec, QStringLiteral("param:") + key);
+            refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
     }
 
     // Abilities granted by the same line would have to outlast the removal (same timestamp); that stays manual.
     if (spec.removeAllAbilities && (!spec.keywords.isEmpty() || !spec.triggers.isEmpty() || !spec.abilities.isEmpty() ||
                                     !spec.statics.isEmpty() || spec.exileIfLeaves)) {
-        refuse(spec, QStringLiteral("param:RemoveAllAbilities+grants"));
+        refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:RemoveAllAbilities+grants")));
     }
 
     // A bonus needs a base to add to: the animation sets both sides (a land has none of its own).
@@ -746,7 +747,9 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     }
 
     if (spec.atEot != TokenEffect::EndStep::None && (spec.duration != Permanent || isAnimateAll)) {
-        refuse(spec, QStringLiteral("param:AtEOT")); // only an animation that lasts, on named permanents
+        refuse(spec,
+               attributedParamReason(
+                   ability.api, QStringLiteral("param:AtEOT"))); // only an animation that lasts, on named permanents
     }
 
     if (isAnimateAll && spec.staticsNameSvars) {
@@ -762,10 +765,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     } else {
         // The note goes from this chain's remembering onto the permanents of that same remembering.
         if (spec.noteRemembered && !spec.defineRemembered) {
-            refuse(spec, QStringLiteral("param:RememberObjects"));
+            refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:RememberObjects")));
         }
         if (hasValidCards) {
-            refuse(spec, QStringLiteral("param:ValidCards"));
+            refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:ValidCards")));
         }
         if (hasDefined && hasValidTgts) {
             refuse(spec, QStringLiteral("target:ambiguous"));

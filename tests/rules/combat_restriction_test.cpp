@@ -35,8 +35,9 @@ TEST(CombatRestriction, CantBlockByUnconditional)
 
 TEST(CombatRestriction, CantBlockByWithPresenceConditionIsSupported)
 {
-    const CombatRestriction r = parse("Mode$ CantBlockBy | ValidAttacker$ Card.EnchantedBy | IsPresent$ Gate.YouCtrl | "
-                                      "Description$ Enchanted creature can't be blocked as long as you control a Gate.");
+    const CombatRestriction r =
+        parse("Mode$ CantBlockBy | ValidAttacker$ Card.EnchantedBy | IsPresent$ Gate.YouCtrl | "
+              "Description$ Enchanted creature can't be blocked as long as you control a Gate.");
     EXPECT_EQ(r.kind, CombatRestriction::CantBeBlocked);
     EXPECT_TRUE(r.isSupported());
     EXPECT_TRUE(r.condition.conditional);
@@ -72,8 +73,7 @@ TEST(CombatRestriction, CantBlockByUnsupportedSelector)
 
 TEST(CombatRestriction, CantAttackSimple)
 {
-    const CombatRestriction r =
-        parse("Mode$ CantAttack | ValidCard$ Creature.ControlledBy You | Description$ x");
+    const CombatRestriction r = parse("Mode$ CantAttack | ValidCard$ Creature.ControlledBy You | Description$ x");
     EXPECT_EQ(r.kind, CombatRestriction::CantAttack);
     // `ControlledBy You` is not a selector the server knows, so it stays advisory-unsupported.
     EXPECT_FALSE(r.isSupported());
@@ -85,8 +85,8 @@ TEST(CombatRestriction, CantAttackSimple)
 
 TEST(CombatRestriction, CantAttackWithDefenderFilterIsUnsupported)
 {
-    const CombatRestriction r =
-        parse("Mode$ CantAttack | ValidCard$ Card.Self | Target$ Player.CardOwner | Description$ CARDNAME can't attack its owner.");
+    const CombatRestriction r = parse("Mode$ CantAttack | ValidCard$ Card.Self | Target$ Player.CardOwner | "
+                                      "Description$ CARDNAME can't attack its owner.");
     EXPECT_EQ(r.kind, CombatRestriction::CantAttack);
     EXPECT_EQ(r.defender, "Player.CardOwner");
     EXPECT_FALSE(r.isSupported());
@@ -94,10 +94,11 @@ TEST(CombatRestriction, CantAttackWithDefenderFilterIsUnsupported)
 
 TEST(CombatRestriction, CantAttackDirectionRuleIsUnsupported)
 {
-    const CombatRestriction r = parse("Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True | Description$ x");
+    const CombatRestriction r =
+        parse("Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True | Description$ x");
     EXPECT_EQ(r.kind, CombatRestriction::CantAttack);
     EXPECT_FALSE(r.isSupported());
-    EXPECT_TRUE(r.reasons.contains("param:DefenderNotNearestToYouInChosenDirection"));
+    EXPECT_TRUE(r.reasons.contains("param:CantAttack.DefenderNotNearestToYouInChosenDirection"));
 }
 
 TEST(CombatRestriction, CantBlockSelf)
@@ -113,7 +114,8 @@ TEST(CombatRestriction, CantBlockSelf)
 
 TEST(CombatRestriction, CantBlockWithNamedConditionIsSupported)
 {
-    const CombatRestriction r = parse("Mode$ CantBlock | ValidCard$ Card.Self | Condition$ Threshold | Secondary$ True | Description$ x");
+    const CombatRestriction r =
+        parse("Mode$ CantBlock | ValidCard$ Card.Self | Condition$ Threshold | Secondary$ True | Description$ x");
     EXPECT_EQ(r.kind, CombatRestriction::CantBlock);
     EXPECT_TRUE(r.isSupported());
     EXPECT_EQ(r.condition.named, QString("Threshold"));
@@ -123,7 +125,7 @@ TEST(CombatRestriction, UnknownConditionStaysUnsupported)
 {
     const CombatRestriction r = parse("Mode$ CantBlock | ValidCard$ Card.Self | Condition$ TestNeverSupported");
     EXPECT_FALSE(r.isSupported());
-    EXPECT_TRUE(r.reasons.contains("param:Condition"));
+    EXPECT_TRUE(r.reasons.contains("param:CantBlock.Condition"));
     EXPECT_FALSE(parse("Mode$ CantAttack | ValidCard$ Creature | IsPresent2$ Creature").isSupported());
 }
 
@@ -133,19 +135,25 @@ TEST(CombatRestriction, UnlessDefenderParses)
     EXPECT_TRUE(r.isSupported());
     ASSERT_EQ(r.unlessDefender.size(), 1);
     EXPECT_EQ(r.unlessDefender[0].test, CombatRestriction::DefenderTest::Controls);
-    const CombatRestriction n = parse("Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ !controlsCreature.untapped+powerGE3");
+    const CombatRestriction n =
+        parse("Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ !controlsCreature.untapped+powerGE3");
     EXPECT_TRUE(n.isSupported());
     EXPECT_TRUE(n.unlessDefender[0].negate);
-    for (const char *text : {"isMonarch", "IsPoisoned", "hasFewerCreaturesInPlayThanYou", "hasFewerLandsInPlayThanYou"}) {
-        EXPECT_TRUE(parse((QByteArray("Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ ") + text).constData()).isSupported()) << text;
+    for (const char *text :
+         {"isMonarch", "IsPoisoned", "hasFewerCreaturesInPlayThanYou", "hasFewerLandsInPlayThanYou"}) {
+        EXPECT_TRUE(parse((QByteArray("Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ ") + text).constData())
+                        .isSupported())
+            << text;
     }
-    const CombatRestriction bad = parse("Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ HasCardsInGraveyard_Land_GE7");
+    const CombatRestriction bad =
+        parse("Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ HasCardsInGraveyard_Land_GE7");
     EXPECT_FALSE(bad.isSupported());
 }
 
 TEST(CombatRestriction, MustAttackUsesValidCreature)
 {
-    const CombatRestriction r = parse("Mode$ MustAttack | ValidCreature$ Creature.OppCtrl | Description$ Creatures your opponents control attack each combat if able.");
+    const CombatRestriction r = parse("Mode$ MustAttack | ValidCreature$ Creature.OppCtrl | Description$ Creatures "
+                                      "your opponents control attack each combat if able.");
     EXPECT_EQ(r.kind, CombatRestriction::MustAttack);
     EXPECT_TRUE(r.isSupported());
     EXPECT_EQ(r.attacker.matches(creature(false)), Match::Yes);
@@ -160,7 +168,8 @@ TEST(CombatRestriction, MustAttackSecondaryIsIgnored)
 
 TEST(CombatRestriction, CantAttackUnlessPaysCost)
 {
-    const CombatRestriction r = parse("Mode$ CantAttackUnless | ValidCard$ Card.Self | Cost$ 2 | Description$ CARDNAME can't attack or block unless you pay {2}.");
+    const CombatRestriction r = parse("Mode$ CantAttackUnless | ValidCard$ Card.Self | Cost$ 2 | Description$ CARDNAME "
+                                      "can't attack or block unless you pay {2}.");
     EXPECT_EQ(r.kind, CombatRestriction::AttackCost);
     EXPECT_TRUE(r.hasCost);
     EXPECT_EQ(r.cost.mana.manaValue(), 2);
@@ -186,7 +195,8 @@ TEST(CombatRestriction, PropagandaStyleWithConditionIsSupported)
 
 TEST(CombatRestriction, MinMaxBlockerMax)
 {
-    const CombatRestriction r = parse("Mode$ MinMaxBlocker | ValidCard$ Card.Self | Max$ 1 | Description$ CARDNAME can't be blocked by more than one creature.");
+    const CombatRestriction r = parse("Mode$ MinMaxBlocker | ValidCard$ Card.Self | Max$ 1 | Description$ CARDNAME "
+                                      "can't be blocked by more than one creature.");
     EXPECT_EQ(r.kind, CombatRestriction::BlockerCount);
     EXPECT_TRUE(r.hasMax);
     EXPECT_FALSE(r.hasMin);
@@ -196,8 +206,9 @@ TEST(CombatRestriction, MinMaxBlockerMax)
 
 TEST(CombatRestriction, MinMaxBlockerWithPresenceIsSupported)
 {
-    const CombatRestriction r = parse("Mode$ MinMaxBlocker | ValidCard$ Card.Self | Max$ 1 | IsPresent$ Permanent.YouOwn | "
-                                      "PresentZone$ Graveyard | PresentCompare$ GE8 | Secondary$ True | Description$ Descend 8");
+    const CombatRestriction r =
+        parse("Mode$ MinMaxBlocker | ValidCard$ Card.Self | Max$ 1 | IsPresent$ Permanent.YouOwn | "
+              "PresentZone$ Graveyard | PresentCompare$ GE8 | Secondary$ True | Description$ Descend 8");
     EXPECT_TRUE(r.isSupported());
     EXPECT_EQ(r.condition.presentZone, QString("Graveyard"));
 }
@@ -209,10 +220,12 @@ TEST(CombatRestriction, MinMaxBlockerNeedsACount)
 
 TEST(CombatRestriction, CanAttackDefender)
 {
-    const CombatRestriction r = parse("Mode$ CanAttackDefender | ValidCard$ Card.EnchantedBy | Description$ Enchanted Wall can attack as though it didn't have defender.");
+    const CombatRestriction r = parse("Mode$ CanAttackDefender | ValidCard$ Card.EnchantedBy | Description$ Enchanted "
+                                      "Wall can attack as though it didn't have defender.");
     EXPECT_EQ(r.kind, CombatRestriction::IgnoreDefender);
     EXPECT_TRUE(r.isSupported());
-    const CombatRestriction conditional = parse("Mode$ CanAttackDefender | ValidCard$ Card.Self | CheckSVar$ X | Description$ x");
+    const CombatRestriction conditional =
+        parse("Mode$ CanAttackDefender | ValidCard$ Card.Self | CheckSVar$ X | Description$ x");
     EXPECT_TRUE(conditional.isSupported());
     EXPECT_TRUE(conditional.condition.hasSVarCheck);
 }
@@ -241,8 +254,7 @@ TEST(CombatRestriction, TargetYouAndPlaneswalkerAreSupported)
     ASSERT_EQ(annex.defenderSelectors.size(), 1);
     EXPECT_EQ(annex.defenderSelectors[0].matches(creature(true)), Match::No); // a Creature isn't a Planeswalker
 
-    const CombatRestriction perm =
-        parse("Mode$ CantAttack | ValidCard$ Creature | Target$ You,Permanent.YouCtrl");
+    const CombatRestriction perm = parse("Mode$ CantAttack | ValidCard$ Creature | Target$ You,Permanent.YouCtrl");
     EXPECT_EQ(perm.kind, CombatRestriction::CantAttack);
     EXPECT_TRUE(perm.isSupported());
     EXPECT_EQ(perm.defenderMask, CombatRestriction::ControllerPlayer);
@@ -299,7 +311,8 @@ TEST(CombatRestriction, CombinedWithUnknownModeIsUnsupported)
 
 TEST(CombatRestriction, CombinedWithConditionIsSupported)
 {
-    const CombatRestriction r = parse("Mode$ CantAttack,CantBlock | ValidCard$ Card.Self | CheckSVar$ X | SVarCompare$ GE2");
+    const CombatRestriction r =
+        parse("Mode$ CantAttack,CantBlock | ValidCard$ Card.Self | CheckSVar$ X | SVarCompare$ GE2");
     EXPECT_TRUE(r.isSupported());
     EXPECT_TRUE(r.condition.hasSVarCheck);
 }
@@ -307,8 +320,9 @@ TEST(CombatRestriction, CombinedWithConditionIsSupported)
 // HIDDEN-KW: `AddHiddenKeyword$ CARDNAME can't block.` on a Continuous static is a CantBlock restriction.
 TEST(CombatRestriction, HiddenKeywordCantBlock)
 {
-    const CombatRestriction r = parse("Mode$ Continuous | AffectedZone$ Battlefield | Affected$ Creature.withoutFlying | "
-                                      "AddHiddenKeyword$ CARDNAME can't block. | Description$ Creatures without flying can't block this turn.");
+    const CombatRestriction r =
+        parse("Mode$ Continuous | AffectedZone$ Battlefield | Affected$ Creature.withoutFlying | "
+              "AddHiddenKeyword$ CARDNAME can't block. | Description$ Creatures without flying can't block this turn.");
     EXPECT_EQ(r.kind, CombatRestriction::CantBlock);
     EXPECT_TRUE(r.isSupported());
     CardFacts ground = creature();
@@ -321,7 +335,8 @@ TEST(CombatRestriction, HiddenKeywordCantBlock)
 
 TEST(CombatRestriction, HiddenKeywordCantAttackAndBoth)
 {
-    const CombatRestriction a = parse("Mode$ Continuous | Affected$ Creature | AddHiddenKeyword$ CARDNAME can't attack.");
+    const CombatRestriction a =
+        parse("Mode$ Continuous | Affected$ Creature | AddHiddenKeyword$ CARDNAME can't attack.");
     EXPECT_EQ(a.kind, CombatRestriction::CantAttack);
     EXPECT_FALSE(a.alsoCantBlock);
     EXPECT_TRUE(a.isSupported());
@@ -361,14 +376,15 @@ TEST(CombatRestriction, EffectWithHiddenKeywordStaticIsSupported)
     QMap<QString, QString> svars;
     svars["KWPump"] = "Mode$ Continuous | AffectedZone$ Battlefield | Affected$ Creature.withoutFlying | "
                       "AddHiddenKeyword$ CARDNAME can't block. | Description$ x";
-    const EffectStaticSpec spec = EffectStaticSpec::parse(
-        ScriptAbility::parse("DB$ Effect | StaticAbilities$ KWPump | AILogic$ Evasion"), svars);
+    const EffectStaticSpec spec =
+        EffectStaticSpec::parse(ScriptAbility::parse("DB$ Effect | StaticAbilities$ KWPump | AILogic$ Evasion"), svars);
     EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
 }
 
 TEST(CombatRestriction, CantBlockByPowerLessThanVariableIsSupportedWhenItReadsOwnPower)
 {
-    const CombatRestriction r = parse("Mode$ CantBlockBy | ValidAttacker$ Creature.Self | ValidBlocker$ Creature.powerLTX");
+    const CombatRestriction r =
+        parse("Mode$ CantBlockBy | ValidAttacker$ Creature.Self | ValidBlocker$ Creature.powerLTX");
     EXPECT_TRUE(r.isSupported());
     EXPECT_TRUE(r.blocker.usesX());
     EXPECT_TRUE(r.unreadableX({{"X", "Count$CardPower"}}).isEmpty());
@@ -405,9 +421,8 @@ TEST(CombatRestriction, CantBlockByValidBlockerPropertiesAndAttackerRelative)
     EXPECT_FALSE(rel.unreadableX({{"X", "Count$Valid Island.YouCtrl"}}).isEmpty());
     EXPECT_FALSE(rel.unreadableX({}).isEmpty());
 
-    EXPECT_FALSE(
-        parse("Mode$ CantBlockBy | ValidAttacker$ Creature.Self | ValidAttackerRelative$ Creature.powerGEX")
-            .isSupported());
+    EXPECT_FALSE(parse("Mode$ CantBlockBy | ValidAttacker$ Creature.Self | ValidAttackerRelative$ Creature.powerGEX")
+                     .isSupported());
     EXPECT_FALSE(parse("Mode$ CantBlockBy | ValidAttackerRelative$ Card.Self").isSupported());
 }
 

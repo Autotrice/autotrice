@@ -25,8 +25,9 @@ ControlSpec staticLine(const QString &line)
 
 TEST(ControlSpecGain, ThreatenShape)
 {
-    const ControlSpec s = ability(QStringLiteral("SP$ GainControl | ValidTgts$ Creature | LoseControl$ EOT | Untap$ True | "
-                                                 "AddKWs$ Haste | SpellDescription$ Steal it for a turn."));
+    const ControlSpec s =
+        ability(QStringLiteral("SP$ GainControl | ValidTgts$ Creature | LoseControl$ EOT | Untap$ True | "
+                               "AddKWs$ Haste | SpellDescription$ Steal it for a turn."));
     EXPECT_EQ(s.api, ControlSpec::Api::GainControl);
     EXPECT_EQ(s.kind, "SP");
     EXPECT_TRUE(s.isSupported());
@@ -51,8 +52,8 @@ TEST(ControlSpecGain, IndefiniteSteal)
 
 TEST(ControlSpecGain, WhileSourceConditions)
 {
-    const ControlSpec s = ability(
-        QStringLiteral("AB$ GainControl | Cost$ 1 R R T | ValidTgts$ Artifact | LoseControl$ Untap,LeavesPlay,LoseControl,StaticCommandCheck"));
+    const ControlSpec s = ability(QStringLiteral("AB$ GainControl | Cost$ 1 R R T | ValidTgts$ Artifact | LoseControl$ "
+                                                 "Untap,LeavesPlay,LoseControl,StaticCommandCheck"));
     EXPECT_TRUE(s.isSupported());
     EXPECT_TRUE(s.untapCondition);
     EXPECT_TRUE(s.leavesPlay);
@@ -65,7 +66,8 @@ TEST(ControlSpecGain, WhileSourceConditions)
 
 TEST(ControlSpecGain, SeveralKeywords)
 {
-    const ControlSpec s = ability(QStringLiteral("DB$ GainControl | Defined$ Targeted | LoseControl$ EOT | AddKWs$ Haste & Flying"));
+    const ControlSpec s =
+        ability(QStringLiteral("DB$ GainControl | Defined$ Targeted | LoseControl$ EOT | AddKWs$ Haste & Flying"));
     EXPECT_TRUE(s.isSupported());
     EXPECT_EQ(s.defined, "Targeted");
     EXPECT_EQ(s.addKeywords, (QStringList{"Haste", "Flying"}));
@@ -87,20 +89,22 @@ TEST(ControlSpecGain, NewControllerReferences)
     EXPECT_EQ(a.newController, "TriggeredPlayer");
     const ControlSpec b = ability(QStringLiteral("DB$ GainControl | Defined$ Self | NewController$ Player.Chosen"));
     EXPECT_TRUE(b.isSupported());
-    const ControlSpec c = ability(QStringLiteral("DB$ GainControl | Defined$ Self | NewController$ Player.withMostLife"));
+    const ControlSpec c =
+        ability(QStringLiteral("DB$ GainControl | Defined$ Self | NewController$ Player.withMostLife"));
     EXPECT_FALSE(c.isSupported());
     EXPECT_TRUE(c.reasons.contains("newController:Player.withMostLife"));
 }
 
 TEST(ControlSpecGain, TargetCounts)
 {
-    const ControlSpec s = ability(QStringLiteral("SP$ GainControl | ValidTgts$ Artifact | TargetMin$ 0 | TargetMax$ 2"));
+    const ControlSpec s =
+        ability(QStringLiteral("SP$ GainControl | ValidTgts$ Artifact | TargetMin$ 0 | TargetMax$ 2"));
     EXPECT_TRUE(s.isSupported());
     EXPECT_EQ(s.targetMin, 0);
     EXPECT_EQ(s.targetMax, 2);
     const ControlSpec x = ability(QStringLiteral("SP$ GainControl | ValidTgts$ Artifact | TargetMax$ X"));
     EXPECT_FALSE(x.isSupported());
-    EXPECT_TRUE(x.reasons.contains("param:TargetMax"));
+    EXPECT_TRUE(x.reasons.contains("param:GainControl.TargetMax"));
 }
 
 TEST(ControlSpecGain, UnsupportedParamsGetReasons)
@@ -110,15 +114,15 @@ TEST(ControlSpecGain, UnsupportedParamsGetReasons)
         ability(QStringLiteral("SP$ GainControl | AllValid$ Creature.OppCtrl | NewController$ You")).isSupported());
     // AllValid with a targeted player is read since M2-2 (#1578).
     EXPECT_FALSE(ability(QStringLiteral("SP$ GainControl | AllValid$ Creature.OppCtrl | ValidTgts$ Player"))
-                     .reasons.contains("param:AllValid"));
+                     .reasons.contains("param:GainControl.AllValid"));
     EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | RememberControlled$ True"))
-                    .reasons.contains("param:RememberControlled"));
+                    .reasons.contains("param:GainControl.RememberControlled"));
     EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | UnlessCost$ 2 | UnlessPayer$ You"))
-                    .reasons.contains("param:UnlessCost"));
+                    .reasons.contains("param:GainControl.UnlessCost"));
     EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | ConditionCheckSVar$ X"))
-                    .reasons.contains("param:ConditionCheckSVar"));
+                    .reasons.contains("param:GainControl.ConditionCheckSVar"));
     EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | Optional$ True"))
-                    .reasons.contains("param:Optional"));
+                    .reasons.contains("param:GainControl.Optional"));
 }
 
 TEST(ControlSpecGain, UnsupportedValuesGetReasons)
@@ -140,8 +144,8 @@ TEST(ControlSpecGain, UnsupportedValuesGetReasons)
 
 TEST(ControlSpecExchange, TwoTargets)
 {
-    const ControlSpec s = ability(
-        QStringLiteral("SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | SpellDescription$ Swap two."));
+    const ControlSpec s = ability(QStringLiteral(
+        "SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | SpellDescription$ Swap two."));
     EXPECT_EQ(s.api, ControlSpec::Api::ExchangeControl);
     EXPECT_TRUE(s.isSupported());
     EXPECT_EQ(s.targetMin, 2);
@@ -155,7 +159,8 @@ TEST(ControlSpecExchange, TwoTargets)
 
 TEST(ControlSpecExchange, SourceAndOneTarget)
 {
-    const ControlSpec s = ability(QStringLiteral("AB$ ExchangeControl | Cost$ 5 | Defined$ Self | ValidTgts$ Permanent.nonLand"));
+    const ControlSpec s =
+        ability(QStringLiteral("AB$ ExchangeControl | Cost$ 5 | Defined$ Self | ValidTgts$ Permanent.nonLand"));
     EXPECT_TRUE(s.isSupported());
     EXPECT_EQ(s.defined, "Self");
 }
@@ -164,18 +169,19 @@ TEST(ControlSpecExchange, UnsupportedShapes)
 {
     EXPECT_TRUE(ability(QStringLiteral("SP$ ExchangeControl | ValidTgts$ Permanent | TargetMin$ 2 | TargetMax$ 2 | "
                                        "TargetsWithSharedCardType$ ParentTarget"))
-                    .reasons.contains("param:TargetsWithSharedCardType"));
+                    .reasons.contains("param:ExchangeControl.TargetsWithSharedCardType"));
     EXPECT_TRUE(ability(QStringLiteral("SP$ ExchangeControl | ValidTgts$ Creature"))
                     .reasons.contains("shape:exchangeTargetCount"));
     EXPECT_TRUE(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Remembered | SubAbility$ DBCleanup"))
                     .reasons.contains("defined:Remembered"));
     EXPECT_TRUE(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Self | ValidTgts$ Creature | Optional$ True"))
-                    .reasons.contains("param:Optional"));
+                    .reasons.contains("param:ExchangeControl.Optional"));
 }
 
 TEST(ControlSpecPlayer, ControlTargetPlayer)
 {
-    const ControlSpec s = ability(QStringLiteral("AB$ ControlPlayer | Cost$ 4 T | ValidTgts$ Player | SpellDescription$ Drive."));
+    const ControlSpec s =
+        ability(QStringLiteral("AB$ ControlPlayer | Cost$ 4 T | ValidTgts$ Player | SpellDescription$ Drive."));
     EXPECT_EQ(s.api, ControlSpec::Api::ControlPlayer);
     EXPECT_TRUE(s.isSupported());
     EXPECT_TRUE(s.targetsPlayer);
@@ -185,21 +191,22 @@ TEST(ControlSpecPlayer, ControlTargetPlayer)
 
 TEST(ControlSpecPlayer, ControllerAndDefined)
 {
-    const ControlSpec a = ability(QStringLiteral("DB$ ControlPlayer | Defined$ Player.Chosen | Controller$ ParentTarget"));
+    const ControlSpec a =
+        ability(QStringLiteral("DB$ ControlPlayer | Defined$ Player.Chosen | Controller$ ParentTarget"));
     EXPECT_TRUE(a.isSupported());
     EXPECT_EQ(a.defined, "Player.Chosen");
     EXPECT_EQ(a.newController, "ParentTarget");
     const ControlSpec combat = ability(QStringLiteral("SP$ ControlPlayer | ValidTgts$ Opponent | Combat$ True"));
     EXPECT_FALSE(combat.isSupported());
-    EXPECT_TRUE(combat.reasons.contains("param:Combat"));
+    EXPECT_TRUE(combat.reasons.contains("param:ControlPlayer.Combat"));
     EXPECT_TRUE(ability(QStringLiteral("DB$ ControlPlayer | ValidTgts$ Opponent | Condition$ OptionalCost"))
-                    .reasons.contains("param:Condition"));
+                    .reasons.contains("param:ControlPlayer.Condition"));
 }
 
 TEST(ControlSpecStatic, ControlEnchanted)
 {
-    const ControlSpec s =
-        staticLine(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You | Description$ You control it."));
+    const ControlSpec s = staticLine(QStringLiteral(
+        "Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You | Description$ You control it."));
     EXPECT_EQ(s.api, ControlSpec::Api::Static);
     EXPECT_TRUE(s.isSupported());
     EXPECT_EQ(s.newController, "You");
@@ -219,10 +226,10 @@ TEST(ControlSpecStatic, AffectedSelectorAndUnsupported)
     EXPECT_TRUE(monarch.reasons.contains("newController:Player.isMonarch"));
     const ControlSpec conditional = staticLine(
         QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You | Condition$ PlayerTurn"));
-    EXPECT_TRUE(conditional.reasons.contains("param:Condition"));
+    EXPECT_TRUE(conditional.reasons.contains("param:Continuous.Condition"));
     const ControlSpec extra = staticLine(
         QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | GainControl$ You | AddKeyword$ Haste"));
-    EXPECT_TRUE(extra.reasons.contains("param:AddKeyword"));
+    EXPECT_TRUE(extra.reasons.contains("param:Continuous.AddKeyword"));
 }
 
 TEST(ControlSpecParse, IgnoresOtherLines)
@@ -232,21 +239,22 @@ TEST(ControlSpecParse, IgnoresOtherLines)
     const ControlSpec variant = ability(QStringLiteral("SP$ GainControlVariant | AllValid$ Creature"));
     EXPECT_EQ(variant.api, ControlSpec::Api::GainControlVariant);
     EXPECT_FALSE(variant.isSupported());
-    EXPECT_EQ(staticLine(QStringLiteral("Mode$ Continuous | Affected$ Creature | AddPower$ 1")).api, ControlSpec::Api::None);
+    EXPECT_EQ(staticLine(QStringLiteral("Mode$ Continuous | Affected$ Creature | AddPower$ 1")).api,
+              ControlSpec::Api::None);
     EXPECT_EQ(staticLine(QStringLiteral("Mode$ CantAttack | GainControl$ You")).api, ControlSpec::Api::None);
     EXPECT_FALSE(ControlSpec().isSupported());
 }
 
 TEST(ControlSpecFace, FindsAbilitiesStaticsAndSubAbilities)
 {
-    const CardScript script = CardScript::parse(QStringLiteral(
-        "Name:Made Up Mind Thief\n"
-        "ManaCost:2 U\n"
-        "Types:Creature Wizard\n"
-        "A:AB$ GainControl | Cost$ T | ValidTgts$ Creature | LoseControl$ EOT | SubAbility$ DBSwap\n"
-        "SVar:DBSwap:DB$ ExchangeControl | Defined$ Self | ValidTgts$ Creature.OppCtrl\n"
-        "S:Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You\n"
-        "SVar:X:Count$Valid Creature.YouCtrl\n"));
+    const CardScript script = CardScript::parse(
+        QStringLiteral("Name:Made Up Mind Thief\n"
+                       "ManaCost:2 U\n"
+                       "Types:Creature Wizard\n"
+                       "A:AB$ GainControl | Cost$ T | ValidTgts$ Creature | LoseControl$ EOT | SubAbility$ DBSwap\n"
+                       "SVar:DBSwap:DB$ ExchangeControl | Defined$ Self | ValidTgts$ Creature.OppCtrl\n"
+                       "S:Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You\n"
+                       "SVar:X:Count$Valid Creature.YouCtrl\n"));
     const QList<ControlSpec> specs = ControlSpec::parseFace(script.faces.value(0));
     ASSERT_EQ(specs.size(), 3);
     int supported = 0;
@@ -295,8 +303,8 @@ TEST(ControlSpecCorpus, RealFileCounts)
         }
     }
     for (auto it = files.cbegin(); it != files.cend(); ++it) {
-        std::cout << "ControlSpec " << it.key().toStdString() << ": " << it.value() << " files, " << full.value(it.key())
-                  << " parse fully\n";
+        std::cout << "ControlSpec " << it.key().toStdString() << ": " << it.value() << " files, "
+                  << full.value(it.key()) << " parse fully\n";
     }
     for (auto it = reasons.cbegin(); it != reasons.cend(); ++it) {
         if (it.value() >= 3) {

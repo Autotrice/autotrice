@@ -942,7 +942,7 @@ void checkParams(const ScriptAbility &ability,
             const DefinedSpec host = DefinedSpec::parse(token.attachedTo);
             if ((host.kind == DefinedSpec::Targeted && !ability.has(QStringLiteral("ValidTgts")) && !hasTarget) ||
                 (host.usesTriggered() && !triggerScope.hasTriggeredCard)) {
-                reasons.append(QStringLiteral("token-param:AttachedTo"));
+                reasons.append(attributedParamReason(ability.api, QStringLiteral("token-param:AttachedTo")));
             }
         }
         if (!token.amountExpr.isEmpty() && svars) {
@@ -962,7 +962,7 @@ void checkParams(const ScriptAbility &ability,
             // "its power is equal to that creature's power" reads the target an earlier link of the chain took.
             const bool noTarget = size.usesTarget() && (!hasTarget || ability.has(QStringLiteral("ValidTgts")));
             if (noTarget || !triggerValuesAvailable(size, triggerScope)) {
-                reasons.append(QString::fromLatin1(reason));
+                reasons.append(attributedParamReason(ability.api, QString::fromLatin1(reason)));
             }
         }
         return;
@@ -4266,6 +4266,22 @@ bool isIgnoredParam(const QString &key)
                                           "RoomName", "NextRoom"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) || ignored.contains(key);
+}
+
+QString attributedParamReason(const QString &api, const QString &reason)
+{
+    // A parameter reason is `<family>param:<detail>`: `param:` itself or a family prefix (`token-param:`).
+    const qsizetype colon = reason.indexOf(QLatin1Char(':'));
+    if (api.isEmpty() || colon < 0 || !reason.left(colon).endsWith(QLatin1String("param"))) {
+        return reason;
+    }
+    const QString prefix = reason.left(colon + 1);
+    const QString detail = reason.mid(colon + 1);
+    // An empty detail names no key, and a dot means the reason already names an API (or a nested key).
+    if (detail.isEmpty() || detail.contains(QLatin1Char('.'))) {
+        return reason;
+    }
+    return prefix + api + QLatin1Char('.') + detail;
 }
 
 // Reports each `K:` line with the spec parser that covers it. Informational only (KCOV): nothing here
