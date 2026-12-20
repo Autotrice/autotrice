@@ -7803,8 +7803,10 @@ QString runResolveSegment(SegmentContext &seg,
                 return why;
             }
             Step step{Step::LeaveBattlefield, {}, 0};
+            // RememberDestroyed$ / RememberAllObjects$: the permanents this sweep destroys stay remembered.
             const bool rememberDestroyed =
-                link.param(QStringLiteral("RememberDestroyed")).trimmed() == QLatin1String("True");
+                link.param(QStringLiteral("RememberDestroyed")).trimmed() == QLatin1String("True") ||
+                link.param(QStringLiteral("RememberAllObjects")).trimmed() == QLatin1String("True");
             remembered.produced = remembered.produced || rememberDestroyed;
             // F2-5: players who must choose a replacement are asked in turn order from the active player (CR 616.1).
             Server_Player *activeSeat = nullptr;
@@ -7902,7 +7904,21 @@ QString runResolveSegment(SegmentContext &seg,
             const bool rememberDestroyedTargets =
                 api == QLatin1String("Destroy") &&
                 link.param(QStringLiteral("RememberDestroyed")).trimmed() == QLatin1String("True");
-            remembered.produced = remembered.produced || rememberDestroyedTargets;
+            // RememberLKI$ keeps the destroyed cards like RememberDestroyed$; RememberTargets$ keeps every target.
+            const bool rememberLki = api == QLatin1String("Destroy") &&
+                                     link.param(QStringLiteral("RememberLKI")).trimmed() == QLatin1String("True");
+            const bool rememberTargets =
+                api == QLatin1String("Destroy") &&
+                link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
+            if (api == QLatin1String("Destroy") &&
+                link.param(QStringLiteral("ForgetOtherTargets")).trimmed() == QLatin1String("True")) {
+                // ForgetOtherTargets$: only what this link remembers afterwards stays (as ChangeZone's forgetOthers).
+                remembered.cards.clear();
+                remembered.amount.reset();
+                remembered.pendingTokenGroups.clear();
+                remembered.produced = true;
+            }
+            remembered.produced = remembered.produced || rememberDestroyedTargets || rememberLki || rememberTargets;
             for (const Target &each : subjects) {
                 if (!each.card) {
                     return QStringLiteral("this spell targets a card, not a player");
@@ -7930,9 +7946,16 @@ QString runResolveSegment(SegmentContext &seg,
                     return reason;
                 }
                 anyLeaves = true;
-                if (rememberDestroyedTargets && !remembered.cards.contains(each.card)) {
+                if ((rememberDestroyedTargets || rememberLki) && !remembered.cards.contains(each.card)) {
                     remembered.cards.append(
                         each.card); // W23-6: only cards that really leave (not regenerated/indestructible)
+                }
+            }
+            if (rememberTargets) {
+                for (const Target &each : subjects) {
+                    if (each.card && !remembered.cards.contains(each.card)) {
+                        remembered.cards.append(each.card);
+                    }
                 }
             }
             if (anyLeaves) {
@@ -8046,13 +8069,13 @@ QString runResolveSegment(SegmentContext &seg,
                     // TriggeredSourceSA is the event's source spell ability, which may be an ability (BecomesTarget,
                     // AbilityActivated): the trigger's own ValidSource$ limits it, so a counter on it may counter
                     // either.
-                    const rules::CounterKinds counterKinds = rules::CounterKinds::parse(
-                        defined == QLatin1String("TriggeredSpellAbility") ? QStringLiteral("Spell")
-                                                                          : QStringLiteral("Spell,Activated,Triggered"));
-                    const Legality namedLegality =
-                        stackTargetLegality(library, caster, rules::TargetSpec::parse(QStringLiteral("Card")),
-                                            QStringLiteral("Card"), named, card, namedController, why, std::nullopt,
-                                            &counterKinds);
+                    const rules::CounterKinds counterKinds =
+                        rules::CounterKinds::parse(defined == QLatin1String("TriggeredSpellAbility")
+                                                       ? QStringLiteral("Spell")
+                                                       : QStringLiteral("Spell,Activated,Triggered"));
+                    const Legality namedLegality = stackTargetLegality(
+                        library, caster, rules::TargetSpec::parse(QStringLiteral("Card")), QStringLiteral("Card"),
+                        named, card, namedController, why, std::nullopt, &counterKinds);
                     if (namedLegality == Legality::Unknown) {
                         gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
                                           QStringLiteral("resolve"));
@@ -8156,8 +8179,13 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 // RememberTargets$ True: the countered spell is the chain's remembered card (a later DelayedTrigger
                 // reads its controller or the card itself as `Remembered`).
-                if (link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True") &&
-                    !remembered.cards.contains(ctr.card)) {
+                // RememberCountered$ / RememberForCounter$ / RememberCounteredSA$ True keep the same stack object
+                // for the later links (`Defined$ Remembered`, `Count$RememberedSize`).
+                bool remembersThis = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
+                for (const char *key : {"RememberCountered", "RememberForCounter", "RememberCounteredSA"}) {
+                    remembersThis = remembersThis || link.param(QLatin1String(key)).trimmed() == QLatin1String("True");
+                }
+                if (remembersThis && !remembered.cards.contains(ctr.card)) {
                     remembered.cards.append(ctr.card);
                     remembered.produced = true;
                 }

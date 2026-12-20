@@ -222,8 +222,8 @@ public:
                       Server_Game *_game = nullptr,
                       const rules::CardScriptLibrary *_library = nullptr,
                       QList<Server_Player *> _players = {})
-        : game(_game), caster(_caster), result(std::move(_result)), spellName(std::move(_spellName)),
-          library(_library), players(std::move(_players))
+        : game(_game), caster(_caster), result(std::move(_result)), spellName(std::move(_spellName)), library(_library),
+          players(std::move(_players))
     {
     }
 
@@ -571,7 +571,8 @@ public:
             return QStringLiteral("%1 needs a number of cards the server can read; resolve it by hand").arg(api);
         }
         if (count == 0 && !isDig) {
-            return {}; // scry or surveil 0 is no scry or surveil: nothing to prompt and no trigger (CR 701.22b, 701.25c)
+            return {}; // scry or surveil 0 is no scry or surveil: nothing to prompt and no trigger (CR 701.22b,
+                       // 701.25c)
         }
         if (count > kMaxLook) {
             return QStringLiteral("%1 %2 is more than the server looks at (%3); resolve it by hand")
@@ -601,7 +602,8 @@ public:
                 kinds.append(rules::ValidSelector::parse(QStringLiteral("Card"), true));
             }
         } else {
-            kinds.append(rules::ValidSelector::parse(changeValid.isEmpty() ? QStringLiteral("Card") : changeValid, true));
+            kinds.append(
+                rules::ValidSelector::parse(changeValid.isEmpty() ? QStringLiteral("Card") : changeValid, true));
         }
         bool kindsUseX = false;
         for (const rules::ValidSelector &kind : kinds) {
@@ -766,7 +768,9 @@ public:
             }
             const int n = int(looked.size());
             if (n == 0) {
-                if (isDig && remember && ctx.remembered) {
+                if (isDig && ctx.remembered &&
+                    (remember || link.has(QStringLiteral("RememberRevealed")) ||
+                     link.has(QStringLiteral("RememberMovedToZone")))) {
                     ctx.remembered->produced = true;
                 }
                 continue; // nothing to look at
@@ -896,8 +900,8 @@ public:
                                          .arg(multiple ? QStringLiteral("one card for each kind (%1), at most %2")
                                                              .arg(changeValid)
                                                              .arg(take)
-                                         : take == 1 ? QStringLiteral("a card")
-                                                     : QStringLiteral("up to %1 cards").arg(take),
+                                              : take == 1 ? QStringLiteral("a card")
+                                                          : QStringLiteral("up to %1 cards").arg(take),
                                               pickedName, yours) +
                                      effectsupport::uncheckedNote(int(unchecked.size())),
                                  least, take, eligible, chosen)) {
@@ -993,6 +997,23 @@ public:
                     ordered.append(byKey.value(key));
                 }
             }
+            if (isDig && ctx.remembered) {
+                // RememberMovedToZone$ N: the cards put in the Nth destination (1: the picked one, 2: the rest).
+                const QString movedTo = link.param(QStringLiteral("RememberMovedToZone")).trimmed();
+                if (movedTo == QLatin1String("1") || movedTo == QLatin1String("2")) {
+                    for (Server_Card *c : movedTo == QLatin1String("1") ? chosen : ordered) {
+                        ctx.remembered->cards.append(c);
+                    }
+                    ctx.remembered->produced = true;
+                }
+                // RememberRevealed$: the cards this Dig revealed (Reveal$ True shows every looked card).
+                if (link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True")) {
+                    for (Server_Card *c : looked) {
+                        ctx.remembered->cards.append(c);
+                    }
+                    ctx.remembered->produced = true;
+                }
+            }
             int defenderPlayerId = -1;
             if (attacking && !chosen.isEmpty()) {
                 bool pending = false;
@@ -1079,23 +1100,25 @@ public:
             result.withCountersType = withCountersType;
             result.withCountersAmount = withCountersAmount;
             result.what = isDig ? QStringLiteral("looked at the top %1").arg(n)
-                                                      : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
-            out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game, ctx.library,
-                                                                 ctx.players));
+                                : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
+            out.effects.append(
+                std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game, ctx.library, ctx.players));
             if (isDig && imprint) {
                 imprintCards.append(chosen);
             }
         }
-        // CHOSEN-STATE: Imprint$ True keeps the picked cards on the source permanent (Defined$ Imprinted later); the
-        // effect does nothing once the source has left the battlefield.
+        // CHOSEN-STATE: Imprint$ True keeps the picked cards on the source permanent (Defined$ Imprinted later), or
+        // in this resolve's memory when the source is a spell (no permanent to keep them on).
         if (isDig && imprint) {
-            if (!ctx.remembered || !ctx.sourcePermanent || !ctx.sourcePermanent->getZone() ||
-                ctx.sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
-                return QStringLiteral("the source of the imprint is not on the battlefield; resolve it by hand");
+            if (!ctx.remembered) {
+                return QStringLiteral("this imprints cards and has nowhere to keep them; resolve it by hand");
             }
             if (!imprintCards.isEmpty()) {
                 ctx.remembered->imprinted.append(imprintCards);
-                out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, imprintCards, true));
+                if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+                    ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                    out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, imprintCards, true));
+                }
             }
         }
         return {};

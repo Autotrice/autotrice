@@ -671,9 +671,11 @@ private:
         }
         const bool look = isTrue(link, QStringLiteral("Look"));
         const bool remember = isTrue(link, QStringLiteral("RememberRevealed"));
-        if (remember && !ctx.remembered) {
+        const bool imprint = isTrue(link, QStringLiteral("ImprintRevealed"));
+        if ((remember || imprint) && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
+        QList<Server_Card *> imprinted;
         // `Optional$ True` is the resolver's own "do you want to" confirm before this link runs.
         const bool rememberPlayers =
             isTrue(link, QStringLiteral("RememberRevealedPlayer")) || isTrue(link, QStringLiteral("RememberTargets"));
@@ -717,7 +719,23 @@ private:
                 }
                 ctx.remembered->produced = true;
             }
+            if (imprint) {
+                // CHOSEN-STATE: the revealed hand cards stay readable as `Imprinted` (on the source permanent, or in
+                // this resolve's memory when the source is a spell).
+                for (Server_Card *c : cards) {
+                    if (!ctx.remembered->imprinted.contains(c)) {
+                        ctx.remembered->imprinted.append(c);
+                    }
+                    if (!imprinted.contains(c)) {
+                        imprinted.append(c);
+                    }
+                }
+            }
             out.effects.append(std::make_shared<RevealHandEffect>(ctx.caster, p, names, look, nameOf(ctx.spell)));
+        }
+        if (!imprinted.isEmpty() && ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+            ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, imprinted));
         }
         return {};
     }
