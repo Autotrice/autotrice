@@ -166,12 +166,12 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear",      "Test Deluge",       "Test Life",      "Test Night",
-                             "Test Odd",       "Test Kick",         "Test Blue Card", "Test Sac",
-                             "Test Return",    "Test Reveal Alt",   "Force of Vigor", "Fierce Guardianship",
-                             "Deadly Rollick", "Force of Negation", "Invigorate",     "Refreshing Rain",
-                             "Massacre",       "Test Stack Alt",    "Test Shoal",     "Test Blue Two",
-                             "Test Grave Alt", "Test Harmonize",    "Test Reprieve",  "Test Sneak",
+    for (const char *name : {"Test Bear",        "Test Deluge",       "Test Life",      "Test Night",
+                             "Test Odd",         "Test Kick",         "Test Blue Card", "Test Sac",
+                             "Test Return",      "Test Reveal Alt",   "Force of Vigor", "Fierce Guardianship",
+                             "Deadly Rollick",   "Force of Negation", "Invigorate",     "Refreshing Rain",
+                             "Massacre",         "Test Stack Alt",    "Test Shoal",     "Test Blue Two",
+                             "Test Grave Alt",   "Test Harmonize",    "Test Reprieve",  "Test Sneak",
                              "Test Sneak Spell", "Test Scout"}) {
         deck.addCard(name, "main");
     }
