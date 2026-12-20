@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -119,6 +120,16 @@ const char *kScripts[][2] = {
                         "A:SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | ExileFaceDown$ True | "
                         "RememberChanged$ True | SubAbility$ DBMan\n"
                         "SVar:DBMan:DB$ Manifest | Defined$ Remembered | Amount$ 2\n"},
+    // KW-CLOAK: a face-down 2/2 with ward {2} that a creature card can be turned face up from for its mana cost.
+    {"cloak", "Name:Test Cloaker\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Cloak | Amount$ 1\n"},
+    {"cloaktop", "Name:Test Cloak Top\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Cloak | Defined$ TopOfLibrary\n"},
+    {"cloakremember",
+     "Name:Test Cloak Remember\nManaCost:2 U\nTypes:Sorcery\n"
+     "A:SP$ Cloak | RememberCloaked$ True | SubAbility$ DBTap\nSVar:DBTap:DB$ Tap | Defined$ Remembered\n"},
+    {"cloakremembered", "Name:Test Cloak Remembered\nManaCost:2 U\nTypes:Sorcery\n"
+                        "A:SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | ExileFaceDown$ True | "
+                        "RememberChanged$ True | SubAbility$ DBCloak\n"
+                        "SVar:DBCloak:DB$ Cloak | Defined$ Remembered | Amount$ 2\n"},
 };
 
 std::string makeDeck()
@@ -139,6 +150,10 @@ std::string makeDeck()
     deck.addCard("Test Exile Dread", "main");
     deck.addCard("Test Player Tgt Manifest", "main");
     deck.addCard("Test Exile Manifested", "main");
+    deck.addCard("Test Cloaker", "main");
+    deck.addCard("Test Cloak Top", "main");
+    deck.addCard("Test Cloak Remember", "main");
+    deck.addCard("Test Cloak Remembered", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -619,4 +634,166 @@ TEST_F(ManifestTest, ManifestRememberedCardsFromExileHonoursAmountAndUndoes)
     EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
     EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library);
     EXPECT_EQ(sizeOf(players[0], ZoneNames::EXILE), 0);
+}
+
+// ---- KW-CLOAK: DB$ Cloak puts a card onto the battlefield face down as a 2/2 with ward {2}; a creature card can be
+// turned face up for its mana cost (CR 701.58). ----
+
+namespace
+{
+/// Puts @p card on top of @p player's library (position 0) so the next face-down entry takes it.
+void toTopOfLibrary(Server_Player *player, Server_Card *card)
+{
+    Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+    CardToMove move;
+    move.set_card_id(card->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(player->moveCard(ges, hand, {&move}, deck, 0, 0), Response::RespOk);
+    ASSERT_EQ(deck->getCards().first(), card);
+}
+
+/// Sets @p player's pool counter @p name (they exist from game start).
+void setPool(Server_Player *player, const QString &name, int value)
+{
+    for (Server_Counter *counter : player->getCounters()) {
+        if (counter->getName() == name) {
+            EXPECT_TRUE(counter->setCount(value) || counter->getCount() == value);
+            return;
+        }
+    }
+    ADD_FAILURE() << "no pool counter " << name.toStdString();
+}
+
+int poolOf(Server_Player *player, const QString &name)
+{
+    for (const Server_Counter *counter : player->getCounters()) {
+        if (counter->getName() == name) {
+            return counter->getCount();
+        }
+    }
+    return -1;
+}
+} // namespace
+
+TEST_F(ManifestTest, CloakSupportChecks)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Amount$ 2")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Defined$ TopOfLibrary")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Defined$ Remembered")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | RememberCloaked$ True")), QStringList{});
+    // Forms the server does not resolve stay manual with a reason.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Choices$ Card.YouCtrl")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Tapped$ True")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Defined$ Self")).isEmpty());
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Cloak")), nullptr);
+}
+
+TEST_F(ManifestTest, CloakPutsTheTopCardFaceDownAndUndoes)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Cloaker", ZoneNames::STACK);
+    const QStringList before = topNames(players[0], 1);
+    const int library = sizeOf(players[0], ZoneNames::DECK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const QList<Server_Card *> down = faceDownOf(players[0]);
+    ASSERT_EQ(down.size(), 1);
+    EXPECT_TRUE(down[0]->isCloaked());
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library - 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library);
+    EXPECT_EQ(topNames(players[0], 1), before);
+}
+
+TEST_F(ManifestTest, CloakRemembersTheCloakedCardForALaterLink)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Cloak Remember", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const QList<Server_Card *> down = faceDownOf(players[0]);
+    ASSERT_EQ(down.size(), 1);
+    EXPECT_TRUE(down[0]->isCloaked());
+    EXPECT_TRUE(down[0]->getTapped()) << "the later link acted on the remembered cloaked card";
+}
+
+TEST_F(ManifestTest, CloakRememberedCardsFromExileHonoursAmountAndUndoes)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Cloak Remembered", ZoneNames::STACK);
+    const int library = sizeOf(players[0], ZoneNames::DECK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const QList<Server_Card *> down = faceDownOf(players[0]);
+    ASSERT_EQ(down.size(), 2);
+    for (Server_Card *card : down) {
+        EXPECT_TRUE(card->isCloaked());
+    }
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library - 3);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::EXILE), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::EXILE), 0);
+}
+
+TEST_F(ManifestTest, CloakedCreatureTurnsFaceUpForItsManaCost)
+{
+    startGame();
+    // The top card is a Herald (a 3/3 creature for {1}{G}): a cloaked creature card may be turned face up for its
+    // mana cost.
+    toTopOfLibrary(players[0], put(players[0], "Test Herald", ZoneNames::HAND));
+    Server_Card *spell = put(players[0], "Test Cloaker", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const QList<Server_Card *> down = faceDownOf(players[0]);
+    ASSERT_EQ(down.size(), 1);
+    Server_Card *card = down[0];
+    ASSERT_EQ(card->getName(), QStringLiteral("Test Herald"));
+    ASSERT_TRUE(card->isCloaked());
+    setPool(players[0], QStringLiteral("g"), 1);
+    setPool(players[0], QStringLiteral("x"), 1);
+
+    Command_FlipCard cmd;
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_card_id(card->getId());
+    cmd.set_face_down(false);
+    cmd.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage flipGes;
+    ASSERT_EQ(players[0]->cmdFlipCard(cmd, rc, flipGes), Response::RespOk);
+    EXPECT_FALSE(card->getFaceDown());
+    EXPECT_EQ(poolOf(players[0], QStringLiteral("g")), 0);
+    EXPECT_EQ(poolOf(players[0], QStringLiteral("x")), 0);
+}
+
+TEST_F(ManifestTest, CloakedNonCreatureCannotBeTurnedFaceUp)
+{
+    startGame();
+    toTopOfLibrary(players[0], put(players[0], "Test Cloak Top", ZoneNames::HAND));
+    Server_Card *spell = put(players[0], "Test Cloaker", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const QList<Server_Card *> down = faceDownOf(players[0]);
+    ASSERT_EQ(down.size(), 1);
+    Server_Card *card = down[0];
+    ASSERT_EQ(card->getName(), QStringLiteral("Test Cloak Top"));
+    setPool(players[0], QStringLiteral("u"), 1);
+    setPool(players[0], QStringLiteral("x"), 2);
+
+    Command_FlipCard cmd;
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_card_id(card->getId());
+    cmd.set_face_down(false);
+    cmd.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage flipGes;
+    EXPECT_NE(players[0]->cmdFlipCard(cmd, rc, flipGes), Response::RespOk);
+    EXPECT_TRUE(card->getFaceDown()) << "a sorcery can only be turned up by hand";
+    EXPECT_EQ(poolOf(players[0], QStringLiteral("u")), 1) << "nothing is paid";
 }

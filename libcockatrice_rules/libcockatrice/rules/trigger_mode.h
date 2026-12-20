@@ -43,12 +43,14 @@ struct TriggerContext
     bool turnPlayerKnown = false;  ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
     QList<SpellFacts> castHistory; ///< SpellCast events: spells the caster cast this turn up to this one
     bool spellTargetEvent =
-        false; ///< SpellCast events: a target of the spell was just chosen (TargetsValid$ triggers only)
+        false; ///< SpellCast or AbilityActivated events: a target of the spell or ability was just chosen
     bool spellPaidEvent =
         false; ///< SpellCast events: the spell's cost was just paid (`ManaSpent` / `Kicked` ValidSA$ triggers only)
-    SpellTargetFacts spellTarget;         ///< SpellCast target events: that target, as the watcher sees it
-    bool spellOnlyTarget = false;         ///< SpellCast target events: the spell has this target and can have no other
-    QList<SpellTargetFacts> priorTargets; ///< SpellCast target events: the spell's earlier targets
+    SpellTargetFacts spellTarget;         ///< Target events: that target, as the watcher sees it
+    bool spellOnlyTarget = false;         ///< Target events: the spell or ability has this target and can have no other
+    QList<SpellTargetFacts> priorTargets; ///< Target events: the spell's or ability's earlier targets
+    /// AbilityActivated events: the activator controlled the card the ability is on (`ValidSAonCard$ YouCtrl`).
+    bool activatorIsSourceController = false;
     bool subjectIsController =
         false;           ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
     int drawNumber = -1; ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown
@@ -74,10 +76,14 @@ struct TriggerContext
     bool attackedHasMoreLifeThanYou = false; ///< the attacked player has more life than the watcher's controller
     bool attackedEnchantedByYou = false;     ///< the watcher (an Aura) enchants the attacked player
     bool attackedIsEffectSource = false;     ///< the attacked permanent is the watcher itself (`Card.EffectSource`)
+    bool attackedIsPoisoned = false;         ///< the attacked player has poison counters (`Player.IsPoisoned`)
+    bool attackedHasInitiative = false;      ///< the attacked player holds the initiative (`Player.hasInitiative`)
     bool attackAlone = false;                ///< the attacker is the only creature declared
     bool firstAttack = false;                ///< this is the attacker's first attack this turn (FirstAttack$)
     bool attackDifferentPlayers = false;     ///< another attacker hit a different player (AttackDifferentPlayers$)
     bool defendingPlayerPoisoned = false;    ///< the defending player has poison counters (DefendingPlayerPoisoned$)
+    /// `AttackingPlayer$ Player.EnchantedBy`: the attacker's controller is the player the watcher (an Aura) enchants.
+    bool attackerControllerIsEnchantedPlayer = false;
     /// AttackersDeclared / AttackersDeclaredOneTarget: every attacker of the same declaration (OneTarget: of the same
     /// attacked target), as the watcher sees them. ValidAttackersAmount$ counts the ones passing ValidAttackers$.
     QList<CardFacts> declared;

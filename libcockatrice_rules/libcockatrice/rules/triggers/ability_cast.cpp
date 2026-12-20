@@ -12,6 +12,7 @@
 // A ValidSA$ the server can't read keeps the trigger manual.
 
 #include "../trigger_mode.h"
+#include "../trigger_spellcast.h"
 #include "event_params.h"
 
 namespace rules
@@ -40,6 +41,31 @@ QString withoutBattlefield(const QString &text, bool &everywhere)
     return alternatives.join(QLatin1Char(','));
 }
 
+/// `ValidSAonCard$ Activated[.YouCtrl|.OppCtrl]`: Forge matches the ability against the card it is on, so `YouCtrl`
+/// compares the activator with that card's controller (not the watcher's). One alternative; anything else is manual.
+void parseSAonCard(const QString &text, TriggerSpec &spec)
+{
+    const QString part = text.trimmed();
+    const int dot = part.indexOf(QLatin1Char('.'));
+    const QString base = dot < 0 ? part : part.left(dot);
+    int control = 0;
+    bool valid = base == QLatin1String("Activated") && !part.contains(QLatin1Char(','));
+    for (const QString &prop : dot < 0 ? QStringList() : part.mid(dot + 1).split(QLatin1Char('+'))) {
+        if (prop == QLatin1String("YouCtrl") && control == 0) {
+            control = 1;
+        } else if (prop == QLatin1String("OppCtrl") && control == 0) {
+            control = -1;
+        } else {
+            valid = false;
+        }
+    }
+    if (valid) {
+        spec.activationSourceController = control; // bare `Activated`: any controller
+    } else {
+        spec.unsupported.append(QStringLiteral("trigger-param:AbilityCast.ValidSAonCard"));
+    }
+}
+
 void parseAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     const QString ability = trigger.param(QStringLiteral("ValidSA")).trimmed();
@@ -47,7 +73,8 @@ void parseAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = exhaust ? TriggerSpec::Event::ExhaustActivated : TriggerSpec::Event::AbilityActivated;
     QSet<QString> known = {"ValidActivatingPlayer", "ValidSA", "Execute", "TriggerZones", "OptionalDecider"};
     if (!exhaust) {
-        known.insert(QStringLiteral("ValidCard"));
+        known.unite({QStringLiteral("ValidCard"), QStringLiteral("ValidSAonCard"), QStringLiteral("HasXManaCost"),
+                     QStringLiteral("TargetsValid"), QStringLiteral("IsSingleTarget")});
     }
     eventparams::checkParams(trigger, spec, QStringLiteral("AbilityCast"), known);
     if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
@@ -126,6 +153,32 @@ void parseAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
         // Without a kind the ability must be known not to be a mana ability, or be any ability at all.
         spec.unsupported.append(QStringLiteral("trigger-param:AbilityCast.ValidSA"));
     }
+    if (trigger.has(QStringLiteral("ValidSAonCard"))) {
+        parseSAonCard(trigger.param(QStringLiteral("ValidSAonCard")), spec);
+    }
+    // `HasXManaCost$ True`: {X} in the ability's cost (the activation kinds carry "XCost").
+    if (trigger.has(QStringLiteral("HasXManaCost"))) {
+        if (trigger.param(QStringLiteral("HasXManaCost")).trimmed() == QLatin1String("True")) {
+            spec.requiresXCost = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:AbilityCast.HasXManaCost"));
+        }
+    }
+    // `TargetsValid$` / `IsSingleTarget$`: judged when a target of the ability is chosen (an arrow), not at activation.
+    if (trigger.has(QStringLiteral("TargetsValid"))) {
+        spec.targetsValid = TargetsFilter::parse(trigger.param(QStringLiteral("TargetsValid")).trimmed());
+        spec.hasTargetsValid = true;
+        if (!spec.targetsValid.isSupported()) {
+            spec.unsupported.append(QStringLiteral("trigger-param:AbilityCast.TargetsValid"));
+        }
+    }
+    if (trigger.has(QStringLiteral("IsSingleTarget"))) {
+        if (trigger.param(QStringLiteral("IsSingleTarget")).trimmed() == QLatin1String("True")) {
+            spec.singleTarget = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:AbilityCast.IsSingleTarget"));
+        }
+    }
 }
 
 bool exhaustMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -161,6 +214,33 @@ bool activationMatches(const TriggerSpec &spec, const TriggerContext &context)
     for (const QString &also : spec.activationAlsoKinds) {
         if (!context.activationKinds.contains(also)) {
             return false;
+        }
+    }
+    // `ValidSAonCard$ YouCtrl` / `OppCtrl`: the activator controls the card the ability is on.
+    if (spec.activationSourceController != 0 &&
+        (spec.activationSourceController > 0) != context.activatorIsSourceController) {
+        return false;
+    }
+    // `TargetsValid$` / `IsSingleTarget$` wait for a target (an ability with none never matches); the rest judge the
+    // activation itself.
+    const bool wantsTarget = spec.hasTargetsValid || spec.singleTarget;
+    if (wantsTarget != context.spellTargetEvent) {
+        return false;
+    }
+    if (wantsTarget) {
+        if (spec.hasTargetsValid && spec.targetsValid.matches(context.spellTarget) != Match::Yes) {
+            return false;
+        }
+        // Targets are chosen one at a time, so an ability that could still take another stays manual.
+        if (spec.singleTarget && !context.spellOnlyTarget) {
+            return false;
+        }
+        // Once per ability: an earlier matching (or unsure) target means the trigger was already offered (or stays
+        // manual).
+        for (const SpellTargetFacts &prior : context.priorTargets) {
+            if (!spec.hasTargetsValid || spec.targetsValid.matches(prior) != Match::No) {
+                return false;
+            }
         }
     }
     return spec.validCard.matches(context.facts) == Match::Yes;

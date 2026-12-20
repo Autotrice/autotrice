@@ -1303,6 +1303,35 @@ void offerTriggers(Server_Game *game,
                 }
                 if (event.kind == rules::TriggerSpec::Event::AbilityActivated) {
                     context.originZone = event.originZone; // the zone the ability was activated from
+                    // ValidSAonCard$ YouCtrl/OppCtrl: the activator controlled the card the ability is on. Read from
+                    // where the card sits now; one that has left since (sacrificed as a cost) answers no.
+                    const Server_Player *sourceController =
+                        subject && subject->getZone() ? qobject_cast<Server_Player *>(subject->getZone()->getPlayer())
+                                                      : nullptr;
+                    context.activatorIsSourceController =
+                        sourceController && sourceController->getPlayerId() == subjectController;
+                    if (event.spellTargetEvent) {
+                        // TargetsValid$ / IsSingleTarget$: a target was just chosen for the ability, judged like a
+                        // spell's target (a permanent or a player, as this watcher sees it).
+                        const int watcherId = watcher.controller->getPlayerId();
+                        auto toFacts = [&](const SpellTargetRecord &record) {
+                            rules::SpellTargetFacts out;
+                            out.isPlayer = record.isPlayer;
+                            out.playerIsYou = record.isPlayer && record.playerId == watcherId;
+                            out.card = record.facts;
+                            out.card.youControl = record.controllerId == watcherId;
+                            out.card.isSource =
+                                watcher.card && record.card && watcher.card.data() == record.card.data();
+                            return out;
+                        };
+                        context.spellTargetEvent = true;
+                        context.spellTarget = toFacts(event.target);
+                        context.spellOnlyTarget = event.spellOnlyTarget;
+                        context.priorTargets.clear();
+                        for (const SpellTargetRecord &prior : event.priorTargets) {
+                            context.priorTargets.append(toFacts(prior));
+                        }
+                    }
                 }
                 if (event.kind == rules::TriggerSpec::Event::LandPlayed) {
                     context.originZone = event.originZone; // the zone the land was played from
@@ -1374,6 +1403,13 @@ void offerTriggers(Server_Game *game,
                         watcher.card && defenderId >= 0 && watcher.card->getEnchantedPlayerId() == defenderId;
                     context.attackedIsEffectSource =
                         watcher.card && event.defenderCardId >= 0 && watcher.card->getId() == event.defenderCardId;
+                    context.attackerControllerIsEnchantedPlayer =
+                        watcher.card && watcher.card->getEnchantedPlayerId() == event.controllerId;
+                    const Server_Counter *poison =
+                        defender ? defender->getCounters().value(defender->getPoisonCounterId(), nullptr) : nullptr;
+                    context.attackedIsPoisoned = poison && poison->getCount() > 0;
+                    context.attackedHasInitiative =
+                        defenderId >= 0 && game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == defenderId;
                     // ValidAttackersAmount$: the declaration's attackers (OneTarget: those at this target) as this
                     // watcher sees them.
                     context.declared.clear();
@@ -1414,9 +1450,7 @@ void offerTriggers(Server_Game *game,
                             }
                         }
                         // DefendingPlayerPoisoned$: the attacked player (or the attacked permanent's controller) is.
-                        const Server_Counter *poison =
-                            defender ? defender->getCounters().value(defender->getPoisonCounterId(), nullptr) : nullptr;
-                        context.defendingPlayerPoisoned = poison && poison->getCount() > 0;
+                        context.defendingPlayerPoisoned = context.attackedIsPoisoned;
                     }
                 }
                 if (rule->subjectHasBlocker) {

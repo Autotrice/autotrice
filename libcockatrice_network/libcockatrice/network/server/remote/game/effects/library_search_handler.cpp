@@ -680,9 +680,15 @@ QString planSearchBy(const rules::ScriptAbility &link,
             return QStringLiteral("more than %1 cards match; search by hand").arg(kMaxSearchOptions);
         }
         // Picking among known, remembered cards with `Mandatory$ True`: the player must take as many as the link
-        // allows. Unchecked cards are never taken on the player's behalf.
+        // allows. Unchecked cards are never taken on the player's behalf. #1916: an unqualified search ("search your
+        // library for a card", `ChangeType$ Card`) can't fail to find either (701.19b allows that only for a search
+        // naming a quality), and Forge marks exactly those Mandatory.
+        const bool mandatory = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
+        // Not with DifferentNames (fewer names than wanted would leave no legal answer) or ChooseFromDefined (a
+        // narrower pool this search doesn't read).
         const bool mustTake =
-            fromRemembered && link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
+            mandatory && (fromRemembered || (each.isEmpty() && valid == QLatin1String("Card") && !spec.differentNames &&
+                                             spec.chooseFromDefined.isEmpty()));
         const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
         if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
             chosenCards = candidates; // nothing to choose: they all go

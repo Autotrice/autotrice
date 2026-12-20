@@ -1282,6 +1282,14 @@ void fillCombatRelations(rules::CardFacts &facts,
         const CombatAttack *attack = combat.findAttack(keyOf(card).first, keyOf(card).second);
         facts.attackingYouKnown = true;
         facts.attackingYou = attack && attack->defenderPlayerId == youPlayer->getPlayerId();
+        // COMBAT-REFS: `attackedYouThisTurn` from the turn history's attack record (the key factsOf reads too).
+        if (Server_Game *game = youPlayer->getGame(); game && game->getTurnHistory()) {
+            facts.combat.attackedYouThisTurnKnown = true;
+            facts.combat.attackedYouThisTurn =
+                game->getTurnHistory()
+                    ->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()))
+                    .contains(youPlayer->getPlayerId());
+        }
     }
     if (!combat.getBlockersConfirmed() && !combat.getAttacks().isEmpty()) {
         return; // blockers are still being chosen
@@ -1638,6 +1646,18 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     combatState.findAttack(card->getZone()->getPlayer()->getPlayerId(), card->getId())) {
                 facts.unblockedKnown = true;
                 facts.unblocked = !attack->blocked && attack->blockers.isEmpty() && combatState.getBlockersConfirmed();
+                // COMBAT-REFS: the defender of this attack, and whether it is the only attacker of its controller.
+                facts.combat.attackingDefenderKnown = true;
+                facts.combat.attackingDefenderId = attack->defenderPlayerId;
+                facts.combat.attackingAloneKnown = true;
+                facts.combat.attackingAlone = true;
+                for (const CombatAttack &other : combatState.getAttacks()) {
+                    if (other.attackerPlayerId == attack->attackerPlayerId &&
+                        other.attackerCardId != attack->attackerCardId) {
+                        facts.combat.attackingAlone = false;
+                        break;
+                    }
+                }
             }
         }
         if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
@@ -1647,12 +1667,20 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             const int controllerId = card->getZone()->getPlayer()->getPlayerId();
             const CombatState &combat = card->getZone()->getPlayer()->getGame()->getCombat();
             facts.blockingKnown = true;
+            const CombatAttack *blocks = nullptr;
+            int blockedAttacks = 0;
             for (const CombatAttack &attack :
                  combat.getBlockersConfirmed() ? combat.getAttacks() : QList<CombatAttack>()) {
                 if (attack.blockers.contains(qMakePair(controllerId, card->getId()))) {
                     facts.blocking = true;
-                    break;
+                    blocks = &attack;
+                    ++blockedAttacks;
                 }
+            }
+            // COMBAT-REFS: `blockingAlone`: it blocks exactly one attacker and is that attack's only blocker.
+            if (combat.getBlockersConfirmed()) {
+                facts.combat.blockingAloneKnown = true;
+                facts.combat.blockingAlone = blocks && blockedAttacks == 1 && blocks->blockers.size() == 1;
             }
         }
         if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
@@ -1961,6 +1989,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             card->getCopyMods().applyToTypes(
                 facts.types); // ETB-CLONE-MODS: "except it's also an X", SetCreatureTypes$ ...
+            // `Card.Adventure` on a spell: the face showing is the Adventure half.
+            facts.adventureSpellKnown = true;
+            facts.adventureSpell = facts.types.contains(QStringLiteral("Adventure"));
             const bool creature = facts.types.contains(QStringLiteral("Creature")) ||
                                   facts.types.contains(QStringLiteral("Kindred")) ||
                                   facts.types.contains(QStringLiteral("Tribal"));

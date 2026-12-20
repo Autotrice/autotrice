@@ -34,6 +34,8 @@ struct AttackTargets
         bool hasMoreLifeThanYou = false; ///< the attacked player has more life than the watcher's controller
         bool enchantedByYou = false;     ///< the watcher (an Aura) enchants the attacked player
         bool isEffectSource = false;     ///< the attacked permanent is the trigger's own source
+        bool isPoisoned = false;         ///< the attacked player has poison counters (`Player.IsPoisoned`)
+        bool hasInitiative = false;      ///< the attacked player holds the initiative (`Player.hasInitiative`)
     };
     /// One comma-separated alternative: a kind, whose it must be, and the properties written after `.` / `+`.
     struct Alternative
@@ -43,10 +45,12 @@ struct AttackTargets
         {
             Any,
             You,
-            Opponent
+            Opponent,
+            EnchantedBy ///< the player the watcher (an Aura) enchants
         };
         Who who = Who::Any;
-        QStringList props; ///< "isMonarch", "withMostLife", "hasMoreLifeThanYou", "EnchantedBy"
+        QStringList props; ///< "isMonarch", "withMostLife", "hasMoreLifeThanYou", "EnchantedBy", "IsPoisoned",
+                           ///< "hasInitiative"
     };
 
     bool any = true; ///< no restriction written
@@ -72,7 +76,8 @@ struct AttacksSpec
     {
         Any,
         You,
-        Opponent
+        Opponent,
+        EnchantedBy ///< `Player.EnchantedBy`: the player the watcher (an Aura) enchants
     };
 
     bool declaredBatch = false; ///< Mode$ AttackersDeclared (once per declaration) or AttackersDeclaredOneTarget (once

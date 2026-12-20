@@ -159,8 +159,9 @@ TEST(T5TgtConstraintsB, UnreadTargetConstraintsStayManual)
             QStringLiteral("param:ChangeZone.TargetsWithSameCreatureType"));
     blocked(QStringLiteral("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ +1 | Radiance$ True"),
             QStringLiteral("param:Pump.Radiance"));
-    blocked(QStringLiteral("A:SP$ DealDamage | ValidTgts$ Player.Opponent | NumDmg$ 5 | TargetsAtRandom$ True"),
-            QStringLiteral("param:DealDamage.TargetsAtRandom"));
+    // TargetsAtRandom$ is read now (t5a-tgt-constraints-a): the server picks the targets itself.
+    expectSupported(head() + QStringLiteral("A:SP$ DealDamage | ValidTgts$ Player.Opponent | NumDmg$ 5 | "
+                                            "TargetsAtRandom$ True\n"));
     blocked(QStringLiteral("A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 4 | "
                            "MaxTotalTargetCMC$ 6"),
             QStringLiteral("param:Destroy.MaxTotalTargetCMC"));

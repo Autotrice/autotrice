@@ -695,10 +695,14 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_remember_other_producers_a_test
   train_t5a_remember_zone_move_producers_a_test
   train_t5a_remember_zone_move_producers_b_test
+  train_t5a_sel_combat_refs_test
   train_t5a_reveal_visibility_test
+  train_t5a_tgt_constraints_a_test
   train_t5a_tgt_constraints_b_test
   train_t5a_repeateach_remembered_values_b_test
+  train_t5b_trig_spell_params_ability_cast_test
   train_t5b_trig_central_limits_test
+  train_t5b_trig_combat_params_attackers_declared_test
   train_t5b_trig_combat_params_attacks_test
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
