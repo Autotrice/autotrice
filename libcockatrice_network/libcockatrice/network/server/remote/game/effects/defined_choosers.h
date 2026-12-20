@@ -164,6 +164,11 @@ definedChoosers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, 
         }
     } else if (who == QLatin1String("ParentTarget")) {
         parentTargetPlayers(ctx, named); // CHANGEZONE-V6
+    } else if ((who == QLatin1String("ReplacedPlayer") || who == QLatin1String("ReplacedTarget") ||
+                who == QLatin1String("ReplacedSourceController")) &&
+               ctx.definedPlayers) {
+        // t5b: a replacement body names the players of the event it replaces; its context resolves them.
+        named = ctx.definedPlayers(who);
     } else if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
                !reason.isEmpty()) {
         return reason;
