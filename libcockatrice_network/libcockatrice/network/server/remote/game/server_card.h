@@ -354,9 +354,9 @@ struct CardRulesState
     int foretoldEpoch = -1;
     /// KW-CLOAK (CR 701.58), server-only: this card was put onto the battlefield face down by `DB$ Cloak`, so it is a
     /// 2/2 creature and its controller may turn it face up for its mana cost if it is a creature card. Its ward {2}
-    /// is read where a face-down permanent's keywords are (the cloak ward is still manual there). Read only while the
-    /// card is face down; a turn-face-up leaves it set so undoing that flip brings the state back. Z: any reset (a new
-    /// object is not cloaked); R: no (the face-down card is all a client sees); U: yes (whole-struct snapshot).
+    /// is read where a face-down permanent's keywords are (#1986). A manual face-down flip clears it. Read only while
+    /// the card is face down; a turn-face-up leaves it set so undoing that flip brings the state back. Z: any reset (a
+    /// new object is not cloaked); R: no (the face-down card is all a client sees); U: yes (whole-struct snapshot).
     bool cloaked = false;
     /// KW-SUSPEND, server-only: the id of the player who cast this card with suspend (CR 702.62e: the creature has
     /// haste while that player controls it), -1 otherwise. Set by the suspend Play once the card is on the stack. Z:

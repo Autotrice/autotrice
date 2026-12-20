@@ -24,6 +24,11 @@ foreach(movecard_test IN LISTS MOVECARD_STANDARD_TESTS)
   )
 endforeach()
 
+# Compiled once and added to each test executable as an object (one definition of `rng`).
+add_library(movecard_rng_obj OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/movecard_rng.cpp)
+target_link_libraries(movecard_rng_obj PRIVATE libcockatrice_rng)
+set_target_properties(movecard_rng_obj PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+
 cockatrice_add_grouped_tests(
   PREFIX
   movecard_suite
@@ -34,7 +39,7 @@ cockatrice_add_grouped_tests(
   TESTS
   ${MOVECARD_GROUPED_TESTS}
   SHARED_SOURCES
-  ${CMAKE_CURRENT_SOURCE_DIR}/movecard_rng.cpp
+  $<TARGET_OBJECTS:movecard_rng_obj>
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

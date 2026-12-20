@@ -89,7 +89,7 @@ CardState *CardZoneLogic::takeCard(int position, int cardId, bool toNewZone)
             position = 0;
         }
     }
-    if (position >= cards.size()) {
+    if (position < 0 || position >= cards.size()) {
         return nullptr;
     }
 

@@ -636,6 +636,7 @@ set(MOVECARD_STANDARD_TESTS
   t5_repeat_until_loop_test
   t5_repl_count_events_test
   t5_repl_dmg_body_a_test
+  t5_repl_mana_test
   t5_sel_reblame_trigger_valid_test
   t5_tgt_validtgts_on_untargeted_apis_a_test
   taken_card_enters_test
@@ -684,6 +685,7 @@ set(MOVECARD_STANDARD_TESTS
   token_pump_test
   token_row_test
   token_unread_test
+  turn_after_leave_test
   train_j5a_valid_targeted_test
   train_q6a_changezone_targets_none_changetype_test
   train_t5a_choices_pick_params_test
@@ -739,6 +741,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_mana_spent_test
   triggered_player_poison_test
   triggered_source_counter_test
+  turn_autoadvance_test
   turn_face_down_test
   turn_face_up_effect_test
   turned_face_up_test
@@ -748,6 +751,7 @@ set(MOVECARD_STANDARD_TESTS
   two_piles_zones_test
   undauntedkw_test
   undo_fidelity_test
+  undo_to_point_test
   unearth_timing_test
   unless_nonmana_test
   unless_pays_test

@@ -146,6 +146,9 @@ void ZoneViewZoneLogic::updateCardIds(CardAction action)
 void ZoneViewZoneLogic::removeCard(int position, bool toNewZone)
 {
     if (isReversed) {
+        if (cards.isEmpty()) {
+            return;
+        }
         position -= cards.first()->getId();
         if (position < 0 || position >= cards.size()) {
             updateCardIds(REMOVE_CARD);

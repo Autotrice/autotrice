@@ -487,6 +487,27 @@ TEST_F(RoomChannelTest, PublicChannelRelaysOverIslButRestrictedChannelsDoNot)
     EXPECT_EQ(messageOf(relayed), "public msg");
 }
 
+TEST(RoomJoinPolicy, PrivilegeRestrictedRoomsCheckTheUsersPrivilegeLevel)
+{
+    Servatrice_InMemoryDatabaseInterface db;
+    FakeServer server{&db};
+    Server_Room room(1, 0, "Privileged", "", "none", "privileged", false, "", {}, &server, {});
+
+    ServerInfo_User withoutPrivilege;
+    withoutPrivilege.set_name("plain");
+    withoutPrivilege.set_privlevel("NONE");
+    EXPECT_FALSE(room.userMayJoin(withoutPrivilege));
+
+    ServerInfo_User withoutLevel;
+    withoutLevel.set_name("guest");
+    EXPECT_FALSE(room.userMayJoin(withoutLevel)); // an unset level is no privilege either
+
+    ServerInfo_User vip;
+    vip.set_name("vip");
+    vip.set_privlevel("VIP");
+    EXPECT_TRUE(room.userMayJoin(vip));
+}
+
 } // namespace
 
 int main(int argc, char **argv)

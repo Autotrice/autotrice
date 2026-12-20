@@ -116,16 +116,24 @@ void disconnectExistingSession(const QString &name,
     }
 
     qDebug("Session already logged in, logging old session out");
-    Event_ConnectionClosed event;
-    event.set_reason(Event_ConnectionClosed::LOGGEDINELSEWERE);
-    event.set_reason_str("You have been logged out due to logging in at another location.");
-    event.set_end_time(QDateTime::currentDateTime().toSecsSinceEpoch());
+    // The old session lives in its own thread: send the notice and destroy it there, not
+    // from this connection's thread (prepareDestroy() is not thread-safe).
+    Server_ProtocolHandler *oldSession = users.value(name);
+    QMetaObject::invokeMethod(
+        oldSession,
+        [oldSession] {
+            Event_ConnectionClosed event;
+            event.set_reason(Event_ConnectionClosed::LOGGEDINELSEWERE);
+            event.set_reason_str("You have been logged out due to logging in at another location.");
+            event.set_end_time(QDateTime::currentDateTime().toSecsSinceEpoch());
 
-    SessionEvent *se = users.value(name)->prepareSessionEvent(event);
-    users.value(name)->sendProtocolItem(*se);
-    delete se;
+            SessionEvent *se = oldSession->prepareSessionEvent(event);
+            oldSession->sendProtocolItem(*se);
+            delete se;
 
-    users.value(name)->prepareDestroy();
+            oldSession->prepareDestroy();
+        },
+        Qt::QueuedConnection);
 }
 } // namespace
 
@@ -297,7 +305,8 @@ void Server::addClient(Server_ProtocolHandler *client)
 
 void Server::removeClient(Server_ProtocolHandler *client)
 {
-    int clientIndex = clients.indexOf(client);
+    QWriteLocker locker(&clientsLock);
+    const int clientIndex = clients.indexOf(client);
     if (clientIndex == -1) {
         qWarning() << "tried to remove non existing client";
         return;
@@ -311,7 +320,6 @@ void Server::removeClient(Server_ProtocolHandler *client)
         webSocketUserCount--;
     }
 
-    QWriteLocker locker(&clientsLock);
     clients.removeAt(clientIndex);
     ServerInfo_User *data = client->getUserInfo();
     // A session that never completed login (for example one that still owes a password change)
@@ -328,8 +336,13 @@ void Server::removeClient(Server_ProtocolHandler *client)
         sendIsl_SessionEvent(*se);
         delete se;
 
-        users.remove(QString::fromStdString(data->name()));
-        qDebug() << "Server::removeClient: name=" << QString::fromStdString(data->name());
+        // A newer session may already have taken this name (login elsewhere): only drop the
+        // mapping if it still belongs to this client.
+        const QString userName = QString::fromStdString(data->name());
+        if (users.value(userName) == client) {
+            users.remove(userName);
+        }
+        qDebug() << "Server::removeClient: name=" << userName;
 
         const qint64 sessionId = data->session_id();
         usersBySessionId.remove(sessionId);
@@ -390,6 +403,12 @@ void Server::externalUserLeft(const QString &userName)
 
     clientsLock.lockForWrite();
     Server_AbstractUserInterface *user = externalUsers.take(userName);
+    if (!user) {
+        // A duplicate or unsolicited user-left event from an ISL peer.
+        clientsLock.unlock();
+        qDebug() << "externalUserLeft: user" << userName << "not found";
+        return;
+    }
     externalUsersBySessionId.remove(user->getUserInfo()->session_id());
     clientsLock.unlock();
 
@@ -596,7 +615,10 @@ void Server::externalGameCommandContainerReceived(const CommandContainer &cont,
         ges.sendToGame(game);
 
         if (finalResponseCode != Response::RespNothing) {
-            participant->getUserInterface()->sendResponseContainer(responseContainer, finalResponseCode);
+            // The seat's session may have disconnected while the command was in flight.
+            if (Server_AbstractUserInterface *userInterface = participant->getUserInterface()) {
+                userInterface->sendResponseContainer(responseContainer, finalResponseCode);
+            }
         }
     } catch (Response::ResponseCode code) {
         Response response;
