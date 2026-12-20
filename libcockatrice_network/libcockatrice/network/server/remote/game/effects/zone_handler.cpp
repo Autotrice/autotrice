@@ -1108,10 +1108,10 @@ bool stackTargetOk(const EffectPlanContext &ctx, const Server_Card *card, const 
     return card != resolving && !card->isOfferedTrigger() && !card->isOfferedAbility();
 }
 
-/// A spell cast from the graveyard with Flashback (or one a Play marked to be exiled instead of going to the
-/// graveyard) is exiled instead of going anywhere else when it leaves the stack (CR 702.34a). Its owner may still send
-/// it to the command zone instead (CR 903.9), so a command zone move is kept. Any other graveyard cast (Escape) moves
-/// on as the script says. Returns the destination to use.
+/// A spell cast from the graveyard with Flashback or Harmonize (or one a Play marked to be exiled instead of going to
+/// the graveyard) is exiled instead of going anywhere else when it leaves the stack (CR 702.34a). Its owner may still
+/// send it to the command zone instead (CR 903.9), so a command zone move is kept. Any other graveyard cast (Escape)
+/// moves on as the script says. Returns the destination to use.
 QString stackLeaveDestination(const EffectPlanContext &ctx, const Server_Card *card, const QString &destination)
 {
     if (!card || card->getFaceDown() || destination == QLatin1String(ZoneNames::EXILE) ||
@@ -1120,9 +1120,11 @@ QString stackLeaveDestination(const EffectPlanContext &ctx, const Server_Card *c
         return destination;
     }
     const rules::CardFace *face = ctx.library ? serverrules::faceOf(*ctx.library, card) : nullptr;
-    const bool flashback = face && rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Flashback).kind !=
-                                       rules::AltCastSpec::None;
-    return flashback || card->getExileInsteadOfGrave() ? QString(ZoneNames::EXILE) : destination;
+    const bool graveyardKeyword =
+        face &&
+        (rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None ||
+         rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Harmonize).kind != rules::AltCastSpec::None);
+    return graveyardKeyword || card->getExileInsteadOfGrave() ? QString(ZoneNames::EXILE) : destination;
 }
 
 /// I-009: a spell leaves the stack without resolving and without being countered (so "can't be countered" does not

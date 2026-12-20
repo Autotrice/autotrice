@@ -84,6 +84,9 @@ struct CostModifier
     QList<CostPart> extraParts;
     bool ignoreGeneric = false; ///< `IgnoreGeneric$ True`: coloured reduction never reduces generic mana
     int minMana = 0;            ///< `MinMana$`: the result keeps at least this much mana value
+    /// KW-HARMONIZE: this reduction is paid by tapping one creature the payer controls; `amount` is that creature's
+    /// power, read from the board when the cost is paid. Made by fromHarmonizeTap, never parsed from a script.
+    bool tapCreatureForPower = false;
     /// COST-COND: `IsPresent$` / `CheckSVar$` (and the named `Condition$`s), measured by the server when it prices the
     /// cost, against the board of the static's source. Not conditional when none of those parameters is written.
     StaticCondition condition;
@@ -129,6 +132,10 @@ struct CostModifier
     /// its caster controls. A counted generic reduction (the usual floor at zero applies). @p isAffinity tells whether
     /// the line is an Affinity keyword at all. Reasons when the type selector is not understood.
     static CostModifier fromAffinityKeyword(const QString &line, bool *isAffinity = nullptr);
+
+    /// KW-HARMONIZE: a generic reduction of @p power, paid by tapping one creature the payer controls (the power is
+    /// read by the server; 0 or less changes nothing).
+    static CostModifier fromHarmonizeTap(int power);
 
     /// CAST-AFFINITY: `Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Affinity:<Valid> | Affected$ Card.CastSa
     /// Spell.MayPlaySource` ("if you cast it this way, it has affinity for ..."): the Affinity keyword line a spell
