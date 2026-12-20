@@ -75,6 +75,9 @@ struct TriggerContext
     bool attackedEnchantedByYou = false;     ///< the watcher (an Aura) enchants the attacked player
     bool attackedIsEffectSource = false;     ///< the attacked permanent is the watcher itself (`Card.EffectSource`)
     bool attackAlone = false;                ///< the attacker is the only creature declared
+    bool firstAttack = false;                ///< this is the attacker's first attack this turn (FirstAttack$)
+    bool attackDifferentPlayers = false;     ///< another attacker hit a different player (AttackDifferentPlayers$)
+    bool defendingPlayerPoisoned = false;    ///< the defending player has poison counters (DefendingPlayerPoisoned$)
     /// AttackersDeclared / AttackersDeclaredOneTarget: every attacker of the same declaration (OneTarget: of the same
     /// attacked target), as the watcher sees them. ValidAttackersAmount$ counts the ones passing ValidAttackers$.
     QList<CardFacts> declared;

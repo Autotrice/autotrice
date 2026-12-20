@@ -6168,15 +6168,22 @@ void Server_Game::noteNonCombatDamage(const rules::TurnDamage &damage)
 
 void Server_Game::noteAttackedPlayer(QPair<quintptr, int> source, int playerId, bool attacked, int attackerPlayerId)
 {
+    rules::TurnHistory &history = editTurnHistory();
     if (attacked) {
-        editTurnHistory().attackedPlayersBySource[source].insert(playerId);
+        ++history.attacksDeclaredBySource[source];
+        history.attackedPlayersBySource[source].insert(playerId);
         if (attackerPlayerId >= 0 && attackerPlayerId != playerId) {
-            editTurnHistory().attackedOpponentsByPlayer[attackerPlayerId][playerId].insert(source);
+            history.attackedOpponentsByPlayer[attackerPlayerId][playerId].insert(source);
         }
     } else {
-        editTurnHistory().attackedPlayersBySource[source].remove(playerId);
+        // Taking an attack back lowers the declaration count; the entry goes at zero so a re-declare starts fresh.
+        auto count = history.attacksDeclaredBySource.find(source);
+        if (count != history.attacksDeclaredBySource.end() && --count.value() <= 0) {
+            history.attacksDeclaredBySource.erase(count);
+        }
+        history.attackedPlayersBySource[source].remove(playerId);
         if (attackerPlayerId >= 0) {
-            auto &byDefender = editTurnHistory().attackedOpponentsByPlayer[attackerPlayerId];
+            auto &byDefender = history.attackedOpponentsByPlayer[attackerPlayerId];
             auto it = byDefender.find(playerId);
             if (it != byDefender.end()) {
                 it->remove(source);
