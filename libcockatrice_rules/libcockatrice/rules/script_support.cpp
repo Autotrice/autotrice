@@ -820,7 +820,11 @@ static bool readsComputedAmount(const ScriptAbility &ability, const QString &key
                               (ability.api == QLatin1String("Surveil") || ability.api == QLatin1String("Manifest") ||
                                ability.api == QLatin1String("ManifestDread") ||
                                ability.api == QLatin1String("Incubate") || ability.api == QLatin1String("ChooseCard"));
-    return computedAmountParams().contains(key) || sacrificeAmount || untapAmount || fixedTokenAmount || scalarAmount;
+    // TOKEN-AMOUNT-EXPR: the token planner reads `Token | TokenAmount$` through amountOf as well (planTokens), so its
+    // expression is judged like the other computed amounts even though the token reader owns the parameter.
+    const bool tokenAmount = ability.api == QLatin1String("Token") && key == QLatin1String("TokenAmount");
+    return computedAmountParams().contains(key) || sacrificeAmount || untapAmount || fixedTokenAmount || scalarAmount ||
+           tokenAmount;
 }
 
 /// True when the non-integer amount @p value of @p key is one the server computes at resolve time.
@@ -848,6 +852,21 @@ bool amountIsComputable(const ScriptAbility &ability,
         return false;
     }
     return !expr.usesTarget() || hasTarget || ability.has(QStringLiteral("ValidTgts"));
+}
+
+/// BLOCKER-ATTRIBUTION: appends the reason for a non-integer amount the link can't work out. When the amount is one
+/// the server reads through an expression, the reason is the count or selector the expression really reads
+/// (`count:<head>`, `count-math:<op>`, `valid:<part>`), so the audit groups by missing reader; else it is @p fallback.
+static void appendAmountReasons(QStringList &reasons,
+                                const ScriptAbility &ability,
+                                const QString &key,
+                                const QString &value,
+                                const QMap<QString, QString> *svars,
+                                const QString &fallback)
+{
+    const QStringList causes =
+        svars && readsComputedAmount(ability, key) ? CountExpr::parseAmount(value, *svars).unsupported : QStringList();
+    appendRootCauses(reasons, causes, fallback);
 }
 
 /// A `TargetMax$` or `TargetMin$` that is not an integer: an amount expression the server evaluates at resolve (`X`,
@@ -960,6 +979,15 @@ void checkParams(const ScriptAbility &ability,
             if (noTarget || !triggerValuesAvailable(amount, triggerScope)) {
                 reasons.append(QStringLiteral("expr:Token.TokenAmount"));
             }
+        }
+        // BLOCKER-ATTRIBUTION: an amount the token reader refused is attributed to the count it reads (the same
+        // root cause the shared amount readers name), so a missing Count$ reader is not blamed on Token.
+        const QString amountValue = ability.param(QStringLiteral("TokenAmount")).trimmed();
+        if (!amountValue.isEmpty() && !isInteger(amountValue) &&
+            reasons.contains(QStringLiteral("expr:Token.TokenAmount"))) {
+            reasons.removeAll(QStringLiteral("expr:Token.TokenAmount"));
+            appendAmountReasons(reasons, ability, QStringLiteral("TokenAmount"), amountValue, svars,
+                                QStringLiteral("expr:Token.TokenAmount"));
         }
         for (const auto &[expr, reason] : {std::pair{token.powerExpr, "token-param:TokenPower"},
                                            std::pair{token.toughnessExpr, "token-param:TokenToughness"}}) {
@@ -1731,10 +1759,8 @@ void checkParams(const ScriptAbility &ability,
                      value.trimmed() ==
                          QLatin1String("Double")) && // EXPR-COUNT-2: each subject's own power (toughness)
                    !amountIsComputable(ability, key, value, svars, triggerScope, hasTarget)) {
-            const QStringList causes = svars && readsComputedAmount(ability, key)
-                                           ? CountExpr::parseAmount(value, *svars).unsupported
-                                           : QStringList();
-            appendRootCauses(reasons, causes, QStringLiteral("expr:%1.%2").arg(ability.api, key));
+            appendAmountReasons(reasons, ability, key, value, svars,
+                                QStringLiteral("expr:%1.%2").arg(ability.api, key));
         }
     }
 }
@@ -2350,6 +2376,10 @@ void checkChain(const CardFace &face,
     // EXCESS-DAMAGE: the links after this one can read the SVar it stores the excess damage under.
     if (ability.has(QStringLiteral("ExcessSVar"))) {
         flow.producedSvars.insert(ability.param(QStringLiteral("ExcessSVar")).trimmed(), QStringLiteral("Number$0"));
+    }
+    // STORE-SVAR: a later link reads the SVar this link stores; the handler writes it into the plan's SVars.
+    if (ability.api == QLatin1String("StoreSVar") && !ability.param(QStringLiteral("SVar")).trimmed().isEmpty()) {
+        flow.producedSvars.insert(ability.param(QStringLiteral("SVar")).trimmed(), QStringLiteral("Number$0"));
     }
     if (!linkfacts::Writes::isNeutral(ability.api) && ability.api != QLatin1String("Pump") &&
         ability.api != QLatin1String("PutCounter")) {
