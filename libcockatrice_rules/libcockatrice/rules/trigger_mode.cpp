@@ -94,6 +94,55 @@ void registerAttachedTrigger(TriggerModeRegistry &registry)
     registry.add(mode);
 }
 
+/// Mode$ Unattached: a card became unattached from a permanent. ValidAttachment$ judges the card (the subject),
+/// ValidObject$ the permanent it left (TriggerContext::attachedTarget). Server_Card::setParentCard is the one path
+/// every detach takes (a moved host, a moved attachment, a re-attach), so it raises the event.
+void parseUnattached(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Unattached;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Unattached"),
+                             {"ValidAttachment", "ValidObject", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString attachment = trigger.param(QStringLiteral("ValidAttachment")).trimmed();
+    if (!attachment.isEmpty()) {
+        spec.anyAttachment = false;
+        spec.validAttachment = ValidSelector::parse(attachment);
+        eventparams::appendSelectorReasons(spec.validAttachment, spec.unsupported);
+    }
+    const QString object = trigger.param(QStringLiteral("ValidObject")).trimmed();
+    if (!object.isEmpty()) {
+        spec.anyObject = false;
+        spec.validObject = ValidSelector::parse(object);
+        eventparams::appendSelectorReasons(spec.validObject, spec.unsupported);
+    }
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+}
+
+bool unattachedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    if (!spec.anyAttachment && spec.validAttachment.matches(context.facts) != Match::Yes) {
+        return false;
+    }
+    if (!spec.anyObject && spec.validObject.matches(context.attachedTarget) != Match::Yes) {
+        return false;
+    }
+    return true;
+}
+
+void registerUnattachedTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Unattached");
+    mode.apis = {QStringLiteral("Unattached")};
+    mode.parse = parseUnattached;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Unattached;
+    rule.matches = unattachedMatches;
+    rule.defaultText = QStringLiteral("Whenever a card becomes unattached.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
 void registerDungeonCompletedTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
@@ -719,6 +768,241 @@ void registerDayTimeChangesTrigger(TriggerModeRegistry &registry)
     registry.add(mode);
 }
 
+/// Mode$ Exiled: a card was put into exile. Origin$ narrows the zone it left and ValidCard$ judges the card as it was.
+/// The server already notes the zone change (Server_AbstractPlayer::moveCard), and the ChangesZone rule for it checks
+/// exactly those fields, so the mode rides that event instead of raising one of its own.
+void parseExiled(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::ZoneChanged;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Exiled"),
+                             {"ValidCard", "Origin", "Execute", "TriggerZones", "OptionalDecider"});
+    eventparams::parseZones(trigger.param(QStringLiteral("Origin")), QStringLiteral("Origin"), spec.originZones, spec);
+    spec.destinationZones = {QStringLiteral("rfg")};
+    // `wasCastByYou` and the other history terms are read off the card the move captured, as for ChangesZone.
+    const QString valid = TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState);
+    const QString selector = valid.isEmpty() ? QStringLiteral("Card") : valid;
+    spec.selfOnly = selector == QLatin1String("Card.Self");
+    spec.validCard = ValidSelector::parse(selector);
+    if (selector.isEmpty() || !spec.validCard.isSupported()) {
+        eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
+    }
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+}
+
+void registerExiledTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Exiled");
+    mode.apis = {QStringLiteral("Exiled")};
+    mode.parse = parseExiled;
+    mode.checksChain = true;
+    // No event rule of its own: TriggerModeRegistry::ruleFor(ZoneChanged) is ChangesZone's, which judges Origin$,
+    // Destination$ and ValidCard$ from the spec. Adding another ZoneChanged rule here would be dead (the first wins).
+    registry.add(mode);
+}
+
+/// `Card.phasedOutSelf` / `.phasedOutOther` (and the phased-in forms) say what the event already is: the subject is
+/// the permanent that phased, so Self is "it is the watcher" (facts.isSource) and Other the opposite. They become the
+/// ordinary selector words ValidSelector judges.
+QString replacePhasedProps(QString valid)
+{
+    valid.replace(QLatin1String("phasedOutSelf"), QLatin1String("Self"));
+    valid.replace(QLatin1String("phasedInSelf"), QLatin1String("Self"));
+    valid.replace(QLatin1String("phasedOutOther"), QLatin1String("Other"));
+    valid.replace(QLatin1String("phasedInOther"), QLatin1String("Other"));
+    return valid;
+}
+
+/// Mode$ PhaseIn / PhaseOut: a permanent phased in or out. ValidCard$ judges it (its phased state is the event).
+/// Mode$ PhaseOutAll: one or more permanents phased out; ValidCards$ judges each and the trigger is offered once.
+void parsePhasingEvent(const ScriptAbility &trigger,
+                       TriggerSpec &spec,
+                       TriggerSpec::Event event,
+                       const QString &mode,
+                       bool all)
+{
+    spec.event = event;
+    eventparams::checkParams(trigger, spec, mode,
+                             {all ? QStringLiteral("ValidCards") : QStringLiteral("ValidCard"),
+                              QStringLiteral("Execute"), QStringLiteral("TriggerZones"),
+                              QStringLiteral("OptionalDecider")});
+    const QString key = all ? QStringLiteral("ValidCards") : QStringLiteral("ValidCard");
+    QString valid = trigger.param(key).trimmed();
+    if (valid.isEmpty()) {
+        valid = QStringLiteral("Card");
+    }
+    valid = replacePhasedProps(valid);
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard = ValidSelector::parse(valid);
+    eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+}
+
+bool phasingMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
+bool phasingAllMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    for (const CardFacts &facts : context.batch) {
+        if (spec.validCard.matches(facts) == Match::Yes) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void registerPhasingTriggers(TriggerModeRegistry &registry)
+{
+    TriggerMode phaseIn;
+    phaseIn.name = QStringLiteral("PhaseIn");
+    phaseIn.apis = {QStringLiteral("PhaseIn")};
+    phaseIn.parse = [](const ScriptAbility &trigger, TriggerSpec &spec) {
+        parsePhasingEvent(trigger, spec, TriggerSpec::Event::PhaseIn, QStringLiteral("PhaseIn"), false);
+    };
+    phaseIn.checksChain = true;
+    TriggerEventRule inRule;
+    inRule.event = TriggerSpec::Event::PhaseIn;
+    inRule.matches = phasingMatches;
+    inRule.subjectIsLive = true;
+    inRule.defaultText = QStringLiteral("Whenever a permanent phases in.");
+    phaseIn.events.append(inRule);
+    registry.add(phaseIn);
+
+    TriggerMode phaseOut;
+    phaseOut.name = QStringLiteral("PhaseOut");
+    phaseOut.apis = {QStringLiteral("PhaseOut")};
+    phaseOut.parse = [](const ScriptAbility &trigger, TriggerSpec &spec) {
+        parsePhasingEvent(trigger, spec, TriggerSpec::Event::PhaseOut, QStringLiteral("PhaseOut"), false);
+    };
+    phaseOut.checksChain = true;
+    TriggerEventRule outRule;
+    outRule.event = TriggerSpec::Event::PhaseOut;
+    outRule.matches = phasingMatches;
+    outRule.subjectIsLive = true;
+    // A phased-out permanent no longer "exists" for the board scan, so its own triggers watch as a leaver would.
+    outRule.watchesLeavers = true;
+    outRule.defaultText = QStringLiteral("Whenever a permanent phases out.");
+    phaseOut.events.append(outRule);
+    registry.add(phaseOut);
+
+    TriggerMode phaseOutAll;
+    phaseOutAll.name = QStringLiteral("PhaseOutAll");
+    phaseOutAll.apis = {QStringLiteral("PhaseOutAll")};
+    phaseOutAll.parse = [](const ScriptAbility &trigger, TriggerSpec &spec) {
+        parsePhasingEvent(trigger, spec, TriggerSpec::Event::PhaseOutAll, QStringLiteral("PhaseOutAll"), true);
+    };
+    phaseOutAll.checksChain = true;
+    TriggerEventRule allRule;
+    allRule.event = TriggerSpec::Event::PhaseOutAll;
+    allRule.matches = phasingAllMatches;
+    allRule.subjectIsBatch = true;
+    allRule.once = TriggerEventRule::Once::PerWatcher;
+    allRule.defaultText = QStringLiteral("Whenever one or more permanents phase out.");
+    phaseOutAll.events.append(allRule);
+    registry.add(phaseOutAll);
+}
+
+/// The shared shape of a handler event about a card: ValidCard$ (or @p validKey) into validCard, the zones and the
+/// optional decider read like every other mode.
+void parseCardEvent(const ScriptAbility &trigger,
+                    TriggerSpec &spec,
+                    TriggerSpec::Event event,
+                    const QString &mode,
+                    const QString &validKey = QStringLiteral("ValidCard"))
+{
+    spec.event = event;
+    eventparams::checkParams(
+        trigger, spec, mode,
+        {validKey, QStringLiteral("Execute"), QStringLiteral("TriggerZones"), QStringLiteral("OptionalDecider")});
+    QString valid = trigger.param(validKey).trimmed();
+    if (valid.isEmpty()) {
+        valid = QStringLiteral("Card");
+    }
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard = ValidSelector::parse(valid);
+    eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+}
+
+bool cardSubjectMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
+void parseFight(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    parseCardEvent(trigger, spec, TriggerSpec::Event::Fight, QStringLiteral("Fight"));
+}
+
+void parseFightOnce(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    parseCardEvent(trigger, spec, TriggerSpec::Event::FightOnce, QStringLiteral("FightOnce"));
+}
+
+void parseConnives(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    parseCardEvent(trigger, spec, TriggerSpec::Event::Connives, QStringLiteral("Connives"));
+}
+
+void parseInvestigated(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Investigated;
+    parsePlayerSubject(trigger, spec, QStringLiteral("Investigated"));
+}
+
+void parseDiscover(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Discover;
+    parsePlayerSubject(trigger, spec, QStringLiteral("Discover"));
+}
+
+/// Fight, Investigated, Connives, Discover: the handler notes the event, the mode reads its parameters. A fight is
+/// about each creature that fought (FightOnce: one offer per watcher).
+void registerHandlerEventTriggers(TriggerModeRegistry &registry)
+{
+    auto addCardMode = [&registry](const QString &name, TriggerSpec::Event event,
+                                   void (*parse)(const ScriptAbility &, TriggerSpec &), bool once) {
+        TriggerMode mode;
+        mode.name = name;
+        mode.apis = {name};
+        mode.parse = parse;
+        mode.checksChain = true;
+        TriggerEventRule rule;
+        rule.event = event;
+        rule.matches = cardSubjectMatches;
+        rule.subjectIsLive = true;
+        if (once) {
+            rule.once = TriggerEventRule::Once::PerWatcher;
+        }
+        rule.defaultText = QStringLiteral("Whenever %1 happens.").arg(name);
+        mode.events.append(rule);
+        registry.add(mode);
+    };
+    addCardMode(QStringLiteral("Fight"), TriggerSpec::Event::Fight, parseFight, false);
+    addCardMode(QStringLiteral("FightOnce"), TriggerSpec::Event::FightOnce, parseFightOnce, true);
+    addCardMode(QStringLiteral("Connives"), TriggerSpec::Event::Connives, parseConnives, false);
+
+    auto addPlayerMode = [&registry](const QString &name, TriggerSpec::Event event,
+                                     void (*parse)(const ScriptAbility &, TriggerSpec &)) {
+        TriggerMode mode;
+        mode.name = name;
+        mode.apis = {name};
+        mode.parse = parse;
+        mode.checksChain = true;
+        TriggerEventRule rule;
+        rule.event = event;
+        rule.matches = playerSubjectMatches;
+        rule.subjectIsPlayer = true;
+        rule.defaultText = QStringLiteral("Whenever a player triggers %1.").arg(name);
+        mode.events.append(rule);
+        registry.add(mode);
+    };
+    addPlayerMode(QStringLiteral("Investigated"), TriggerSpec::Event::Investigated, parseInvestigated);
+    addPlayerMode(QStringLiteral("Discover"), TriggerSpec::Event::Discover, parseDiscover);
+}
+
 } // namespace
 
 TriggerModeRegistry::TriggerModeRegistry()
@@ -734,6 +1018,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerSpellCastTrigger(*this);
     registerDamageDoneTrigger(*this);
     registerAttachedTrigger(*this);
+    registerUnattachedTrigger(*this);
     registerDrawnTrigger(*this);
     registerTapsTrigger(*this);
     registerUntapsTrigger(*this);
@@ -782,6 +1067,9 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerShuffledTrigger(*this);
     registerChangesControllerTrigger(*this);
     registerDayTimeChangesTrigger(*this);
+    registerExiledTrigger(*this);
+    registerPhasingTriggers(*this);
+    registerHandlerEventTriggers(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()

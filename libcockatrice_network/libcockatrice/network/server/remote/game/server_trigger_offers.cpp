@@ -1276,9 +1276,10 @@ void offerTriggers(Server_Game *game,
                         event.kind == rules::TriggerSpec::Event::Dies ? QString(ZoneNames::TABLE) : event.originZone);
                 }
                 context.facts.sourceAttachedTo = attachedToWatcher(subjectFacts);
-                if (event.kind == rules::TriggerSpec::Event::Attached) {
-                    // ValidTarget$ judges the host as this watcher sees it: Self is the host when the watcher is the
-                    // permanent something attached to.
+                if (event.kind == rules::TriggerSpec::Event::Attached ||
+                    event.kind == rules::TriggerSpec::Event::Unattached) {
+                    // ValidTarget$ (Attached) / ValidObject$ (Unattached) judge the host as this watcher sees it:
+                    // Self is the host when the watcher is the permanent something attached to (or left).
                     context.attachedTarget = event.attachedToFacts;
                     context.attachedTarget.youControl =
                         event.attachedToControllerId == watcher.controller->getPlayerId();
@@ -2278,6 +2279,10 @@ bool offeredByAutomation(const TriggerEvent &event)
         // dilemma), an enter made it day or night, and an effect shuffled a library (`DB$ Shuffle`, a search, a
         // fetchland), which cmdShuffle notes like a hand-made SHUFFLE.
         Event::ChangesController, Event::FacesDilemma, Event::DayTimeChanges, Event::Shuffled,
+        // T5b handler events: phasing, a detach, a fight, an investigate, a connive and a discover are all
+        // performed by their handler during a resolve.
+        Event::PhaseIn, Event::PhaseOut, Event::PhaseOutAll, Event::Unattached, Event::Fight, Event::FightOnce,
+        Event::Investigated, Event::Connives, Event::Discover,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
         Event::Entered};
     // CS3: the cost-paid event of a free cast an effect made (`Spell.ManaSpent EQ0`). The cast event itself stays

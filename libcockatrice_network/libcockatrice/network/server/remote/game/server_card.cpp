@@ -29,6 +29,8 @@
 #include "server_combat.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
+#include "server_rules_support.h"
+#include "server_trigger_offers.h"
 
 #include <QHash>
 #include <QMapIterator>
@@ -109,8 +111,8 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     rememberedCards.clear(); // F3-3
     rememberedPlayers.clear();
     rememberedKnown = false;
-    rememberedMissed = false; // F3-4
-    notedCards.clear();       // NOTED-CARD
+    rememberedMissed = false;       // F3-4
+    notedCards.clear();             // NOTED-CARD
     mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a new object is shown to nobody
     summoningSick = false;
     hasteReported = false;
@@ -795,6 +797,36 @@ void Server_Card::setActiveFace(const QString &_activeFace)
 
 void Server_Card::setParentCard(Server_Card *_parentCard)
 {
+    // Mode$ Unattached: this card leaves the permanent it was attached to (a moved host, a moved attachment or a
+    // re-attach all pass here). Noted before the link is cleared, so the event still names the host.
+    if (parentCard && parentCard != _parentCard && zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() &&
+        zone->getPlayer()->getGame()) {
+        Server_Game *game = zone->getPlayer()->getGame();
+        const rules::CardScriptLibrary *library =
+            game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+        if (game->getAutomateCardEffects()) {
+            TriggerEvent event;
+            event.kind = rules::TriggerSpec::Event::Unattached;
+            event.subject = this;
+            event.subjectZoneChanges = getZoneChanges();
+            event.name = getName();
+            event.activeFace = getActiveFace();
+            event.providerId = getProviderId();
+            event.faceDown = getFaceDown();
+            event.controllerId = zone->getPlayer()->getPlayerId();
+            event.attachedTo = parentCard;
+            event.attachedToZoneChanges = parentCard->getZoneChanges();
+            Server_CardZone *hostZone = parentCard->getZone();
+            event.attachedToControllerId =
+                hostZone && hostZone->getPlayer() ? hostZone->getPlayer()->getPlayerId() : -1;
+            event.turnPlayerId = game->getActivePlayer();
+            if (library) {
+                event.facts = serverrules::factsOf(*library, this, true);
+                event.attachedToFacts = serverrules::factsOf(*library, parentCard, false);
+            }
+            game->noteTriggerEvent(event);
+        }
+    }
     if (parentCard) {
         parentCard->removeAttachedCard(this);
     }
