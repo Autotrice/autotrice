@@ -112,8 +112,9 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
                     .contains("param:DealDamage.DamageSource"));
     EXPECT_TRUE(spell("DamageAll | ValidCards$ Creature | NumDmg$ 2 | DamageSource$ Remembered")
                     .contains("param:DamageAll.DamageSource"));
-    // CloneTarget$: only Targeted (with Choices$), Self, ParentTarget and Valid <selector>.
-    EXPECT_TRUE(spell("Clone | Defined$ ChosenCard | CloneTarget$ Enchanted").contains("param:Clone.CloneTarget"));
+    // CloneTarget$: only the subject forms (beside a Defined$ card, Choices$ or a target), Targeted (with Choices$),
+    // Self, ParentTarget and Valid <selector>.
+    EXPECT_TRUE(spell("Clone | Defined$ ChosenCard | CloneTarget$ ReplacedCard").contains("param:Clone.CloneTarget"));
     // CopySpellAbility's own target is not read.
     EXPECT_TRUE(chain("SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You",
                       "DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | DefinedTarget$ Self")
