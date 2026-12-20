@@ -34,6 +34,8 @@ AttackTargets::Facts attackedFacts(const TriggerContext &context)
     facts.hasMoreLifeThanYou = context.attackedHasMoreLifeThanYou;
     facts.enchantedByYou = context.attackedEnchantedByYou;
     facts.isEffectSource = context.attackedIsEffectSource;
+    facts.isPoisoned = context.attackedIsPoisoned;
+    facts.hasInitiative = context.attackedHasInitiative;
     return facts;
 }
 

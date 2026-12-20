@@ -701,7 +701,9 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_tgt_constraints_b_test
   train_t5a_repeateach_remembered_values_b_test
   train_t5b_repl_etb_tapped_counters_test
+  train_t5b_trig_spell_params_ability_cast_test
   train_t5b_trig_central_limits_test
+  train_t5b_trig_combat_params_attackers_declared_test
   train_t5b_trig_combat_params_attacks_test
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
