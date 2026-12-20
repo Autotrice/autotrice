@@ -352,6 +352,7 @@ public:
         buff.removeSubTypes = buff.removeSubTypes || spec.removeEnchantmentTypes;
         buff.removeCreatureTypes = spec.removeCreatureTypes;
         buff.removeLandTypes = spec.removeLandTypes;
+        buff.removeTypes = spec.removeTypes;
         buff.allCreatureTypes = spec.addAllCreatureTypes;
         // Q3a: an instant or sorcery keeps its choice for the resolve (RememberedCards), so the type and colour are
         // known while planned and go straight into the buff; a permanent's choice is read as the effect runs.
@@ -524,7 +525,7 @@ public:
             for (const auto &entry : chosen) {
                 QStringList types = serverrules::factsOf(*ctx.library, entry.second, entry.first == ctx.caster).types;
                 rules::applyTypeChange(types, buff.removeCardTypes, buff.removeSubTypes, buff.removeCreatureTypes,
-                                       buff.addTypes, buff.removeLandTypes);
+                                       buff.addTypes, buff.removeLandTypes, buff.removeTypes);
                 ctx.remembered->plannedTypes.insert(entry.second, types);
                 if (!buff.enchantKeywords.isEmpty()) {
                     ctx.remembered->plannedEnchant.insert(entry.second, buff.enchantKeywords);
