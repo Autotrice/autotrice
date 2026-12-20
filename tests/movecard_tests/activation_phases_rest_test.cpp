@@ -361,12 +361,11 @@ TEST_F(ActivationPhasesRestTest, AutomationOffNeverRefuses)
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), ambush).isEmpty());
 }
 
-} // namespace
-
-TEST_F(ActivationPhasesRestTest, AfterBlockersNeedsACombatWithAttackersFromDeclareBlockersOn)
+TEST_F(ActivationPhasesRestTest, AfterBlockersNeedsTheBlocksLockedFromDeclareBlockersToEndOfCombat)
 {
     // #1910: "only during combat after blockers are declared". With no attackers the declare blockers step is skipped
-    // (CR 508.8), so neither that step without an attack nor main phase 2 or the end step counts.
+    // (CR 508.8), and priority comes only once the blocks are declared (CR 509), so neither that step before the
+    // blocks are locked, nor main phase 2 or the end step, counts.
     startGame();
     Server_Player *p = players[0];
     game->setActivePlayer(p->getPlayerId());
@@ -374,19 +373,43 @@ TEST_F(ActivationPhasesRestTest, AfterBlockersNeedsACombatWithAttackersFromDecla
     ASSERT_NE(trap, nullptr);
     Server_Card *bear = put(p, "Test Bear");
     ASSERT_NE(bear, nullptr);
+    auto refused = [&] {
+        return !serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), trap).isEmpty();
+    };
     for (int phase : {3, 5, 6, 7, 8, 9, 10}) {
         game->setActivePhase(phase);
-        EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), trap).isEmpty()) << phase;
+        EXPECT_TRUE(refused()) << "no combat, phase " << phase;
     }
+
     CombatAttack attack;
     attack.attackerPlayerId = p->getPlayerId();
     attack.attackerCardId = bear->getId();
     attack.defenderPlayerId = players[1]->getPlayerId();
-    game->getCombat().setAttacks({attack});
-    game->setActivePhase(5); // declare attackers: blockers are not declared yet
-    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), trap).isEmpty());
+    // Another player's combat counts too: the trap is cast on players[1]'s turn.
+    game->setActivePlayer(players[1]->getPlayerId());
+    CombatState &combat = game->getCombat();
+    combat.setAttacks({attack});
+    combat.setAttackersConfirmed(true);
+    game->setActivePhase(6);
+    EXPECT_TRUE(refused()) << "blocks are still being chosen";
+
+    combat.setBlockersConfirmed(true);
     for (int phase : {6, 7, 8}) {
         game->setActivePhase(phase);
-        EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), trap).isEmpty()) << phase;
+        EXPECT_FALSE(refused()) << phase;
     }
+    // Every attacker left combat after the blocks: the rest of combat is still after blockers were declared.
+    combat.setAttacks({});
+    game->setActivePhase(7);
+    EXPECT_FALSE(refused());
+
+    // A combat played by hand (an attacking flag, no declared attack on record) can't be judged: let through.
+    (void)combat.clear();
+    bear->setAttacking(true);
+    game->setActivePhase(6);
+    EXPECT_FALSE(refused());
+    bear->setAttacking(false);
+    EXPECT_TRUE(refused());
 }
+
+} // namespace

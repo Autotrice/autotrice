@@ -115,6 +115,27 @@ bool attackedThisTurn(const Server_Game *game, const Server_Card *card)
            !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges())).isEmpty();
 }
 
+/// A combat step with creatures flagged attacking by hand but no declared attack on record: the server can't tell
+/// whether blockers were declared.
+bool attackedByHandOnly(const Server_Game *game, int phase)
+{
+    if (phase < combat::DECLARE_BLOCKERS_PHASE || phase > combat::LAST_PHASE || game->getCombat().isActive()) {
+        return false;
+    }
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            if (card->getAttacking()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 /// The one ActivationPhases$ check: @p restriction's phases (any player's turn) and, with ActivationFirstCombat$, no
 /// attack on record before the declare attackers step and no second combat begun; with ActivationAfterBlockers$, a
 /// combat with attackers, from the declare blockers step to the end of combat. @p unsure is always cleared.
@@ -126,10 +147,14 @@ QString phaseRefusal(const Server_Game *game,
 {
     unsure = false;
     const int phase = game->getActivePhase();
-    // CR 508.8: with no attackers the declare blockers step is skipped, so "after blockers are declared" needs a
-    // combat with attackers. The combat is forgotten when the turn leaves its steps, so main phase 2 never passes.
-    if (restriction.afterBlockers && (phase < combat::DECLARE_BLOCKERS_PHASE || phase > combat::LAST_PHASE ||
-                                      game->getCombat().getAttacks().isEmpty())) {
+    // "After blockers are declared": the blocks are locked (CR 509 gives priority only then), from the declare blockers
+    // step to the end of combat. With no attackers there are no blocks to lock (CR 508.8), and the combat is forgotten
+    // when the turn leaves its steps, so main phase 2 never passes. A combat played by hand (attacking flags with no
+    // declared attack on record) can't be judged, so it is let through.
+    if (restriction.afterBlockers &&
+        (phase < combat::DECLARE_BLOCKERS_PHASE || phase > combat::LAST_PHASE ||
+         !game->getCombat().getBlockersConfirmed()) &&
+        !attackedByHandOnly(game, phase)) {
         return QStringLiteral("%1 can only %2 during combat after blockers are declared").arg(cardName, what);
     }
     if (restriction.phases.isEmpty()) {
