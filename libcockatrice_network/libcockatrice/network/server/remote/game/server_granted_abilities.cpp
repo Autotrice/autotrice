@@ -562,8 +562,9 @@ gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
                                                           {QStringLiteral("Forest"), QStringLiteral("G")}};
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        if (line.effect || line.uncertain || (!line.ability->has(QStringLiteral("GainsAbilitiesOf")) &&
-                                             !line.ability->has(QStringLiteral("GainsAbilitiesOfDefined")))) {
+        if (line.effect || line.uncertain ||
+            (!line.ability->has(QStringLiteral("GainsAbilitiesOf")) &&
+             !line.ability->has(QStringLiteral("GainsAbilitiesOfDefined")))) {
             return; // cheap test first: most statics grant nothing
         }
         const rules::GainedAbilities gains = rules::GainedAbilities::parse(*line.ability, *line.face);
@@ -626,9 +627,8 @@ gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
                     if (facts.types.contains(QLatin1String("Land"))) {
                         for (const auto &[type, letter] : basics) {
                             if (facts.types.contains(type)) {
-                                const rules::ScriptAbility mana =
-                                    rules::ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ ") +
-                                                                letter);
+                                const rules::ScriptAbility mana = rules::ScriptAbility::parse(
+                                    QStringLiteral("AB$ Mana | Cost$ T | Produced$ ") + letter);
                                 if (gains.filter.accepts(mana)) {
                                     add(face, QLatin1Char('#') + letter, mana);
                                 }

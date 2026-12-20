@@ -111,34 +111,33 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
-        server.library.addScript(
-            "loyalSource", "Name:Loyal Source\nManaCost:2\nTypes:Planeswalker Test\nLoyalty:3\n"
-                           "A:AB$ Proliferate | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True\n"
-                           "A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1\n");
-        server.library.addScript(
-            "loyalThief", "Name:Loyal Thief\nManaCost:2\nTypes:Planeswalker Test\nLoyalty:3\n"
-                          "S:Mode$ Continuous | AffectedDefined$ Self | GainsAbilitiesOf$ Planeswalker.Other | "
-                          "GainsValidAbilities$ Activated.Loyalty\n");
+        server.library.addScript("loyalSource", "Name:Loyal Source\nManaCost:2\nTypes:Planeswalker Test\nLoyalty:3\n"
+                                                "A:AB$ Proliferate | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True\n"
+                                                "A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1\n");
+        server.library.addScript("loyalThief",
+                                 "Name:Loyal Thief\nManaCost:2\nTypes:Planeswalker Test\nLoyalty:3\n"
+                                 "S:Mode$ Continuous | AffectedDefined$ Self | GainsAbilitiesOf$ Planeswalker.Other | "
+                                 "GainsValidAbilities$ Activated.Loyalty\n");
         server.library.addScript("manaSource", "Name:Mana Source\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
                                                "A:AB$ Mana | Cost$ T | Produced$ G\n"
                                                "A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1\n");
-        server.library.addScript(
-            "nonManaThief", "Name:NonMana Thief\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
-                            "S:Mode$ Continuous | AffectedDefined$ Self | GainsAbilitiesOf$ Creature.Other | "
-                            "GainsValidAbilities$ Activated.!ManaAbility\n");
-        server.library.addScript(
-            "definedSource", "Name:Defined Source\nManaCost:2\nTypes:Planeswalker Test\nLoyalty:3\n"
-                             "A:AB$ Proliferate | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True\n"
-                             "A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1\n");
-        server.library.addScript(
-            "definedThief", "Name:Defined Thief\nManaCost:2\nTypes:Planeswalker Test\nLoyalty:3\n"
-                            "S:Mode$ Continuous | Affected$ Planeswalker.Other+YouCtrl | GainsAbilitiesOfDefined$ "
-                            "Self\n");
+        server.library.addScript("nonManaThief",
+                                 "Name:NonMana Thief\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
+                                 "S:Mode$ Continuous | AffectedDefined$ Self | GainsAbilitiesOf$ Creature.Other | "
+                                 "GainsValidAbilities$ Activated.!ManaAbility\n");
+        server.library.addScript("definedSource",
+                                 "Name:Defined Source\nManaCost:2\nTypes:Planeswalker Test\nLoyalty:3\n"
+                                 "A:AB$ Proliferate | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True\n"
+                                 "A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1\n");
+        server.library.addScript("definedThief",
+                                 "Name:Defined Thief\nManaCost:2\nTypes:Planeswalker Test\nLoyalty:3\n"
+                                 "S:Mode$ Continuous | Affected$ Planeswalker.Other+YouCtrl | GainsAbilitiesOfDefined$ "
+                                 "Self\n");
         server.library.addScript("chosenFence", "Name:Chosen Fence\nManaCost:2\nTypes:Artifact\n"
-                                               "S:Mode$ Continuous | AffectedDefined$ Self | "
-                                               "GainsAbilitiesOfDefined$ ChosenCard\n");
+                                                "S:Mode$ Continuous | AffectedDefined$ Self | "
+                                                "GainsAbilitiesOfDefined$ ChosenCard\n");
         server.library.addScript("chosenSource", "Name:Chosen Source\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
-                                                "A:AB$ GainLife | Cost$ T | LifeAmount$ 1\n");
+                                                 "A:AB$ GainLife | Cost$ T | LifeAmount$ 1\n");
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -208,9 +207,9 @@ protected:
                 CardToMove move;
                 move.set_card_id(i);
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&move},
-                                           zone(player, ZoneNames::TABLE), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(
+                    player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
+                    Response::RespOk);
                 for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
                     if (!before.contains(card)) {
                         return card;

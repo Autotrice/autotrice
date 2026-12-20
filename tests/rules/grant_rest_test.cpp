@@ -47,16 +47,15 @@ TEST(GainedAbilitiesParse, RunsOnReadableZonesAndSelectors)
 
 TEST(GainedAbilitiesParse, EveryOtherFormStaysManual)
 {
-    for (const char *rest :
-         {"GainsAbilitiesOf$ Creature.ExiledWithSource | GainsAbilitiesOfZones$ Exile",
-          "GainsAbilitiesOf$ Card.IsImprinted+ExiledWithSource | GainsAbilitiesOfZones$ Exile",
-          "GainsAbilitiesOf$ Card.ChosenCard | GainsAbilitiesOfZones$ Exile",
-          "GainsAbilitiesOf$ Creature.TopLibrary+YouCtrl | GainsAbilitiesOfZones$ Library",
-          "GainsAbilitiesOf$ Creature | GainsAbilitiesOfZones$ Graveyard,Hand",
-          "GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1",
-          "GainsAbilitiesOf$ Creature | ManaConversion$ AnyType->AnyColor",
-          "GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature", "GainsAbilitiesOf$ Creature | AddPower$ 1",
-          "GainsAbilitiesOfDefined$ RememberedLKI"}) {
+    for (const char *rest : {"GainsAbilitiesOf$ Creature.ExiledWithSource | GainsAbilitiesOfZones$ Exile",
+                             "GainsAbilitiesOf$ Card.IsImprinted+ExiledWithSource | GainsAbilitiesOfZones$ Exile",
+                             "GainsAbilitiesOf$ Card.ChosenCard | GainsAbilitiesOfZones$ Exile",
+                             "GainsAbilitiesOf$ Creature.TopLibrary+YouCtrl | GainsAbilitiesOfZones$ Library",
+                             "GainsAbilitiesOf$ Creature | GainsAbilitiesOfZones$ Graveyard,Hand",
+                             "GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1",
+                             "GainsAbilitiesOf$ Creature | ManaConversion$ AnyType->AnyColor",
+                             "GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature",
+                             "GainsAbilitiesOf$ Creature | AddPower$ 1", "GainsAbilitiesOfDefined$ RememberedLKI"}) {
         EXPECT_NE(reasonsOf(kGains + rest).find("static-param:Continuous.Gains"), std::string::npos)
             << rest << " -> " << reasonsOf(kGains + rest);
     }

@@ -339,8 +339,8 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
 bool GainedAbilities::AbilityFilter::accepts(const ScriptAbility &line) const
 {
     const bool isMana = line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected");
-    const bool isLoyalty = line.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"),
-                                                                                       Qt::CaseInsensitive) == 0;
+    const bool isLoyalty =
+        line.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
     if (mana && *mana != isMana) {
         return false;
     }
@@ -354,13 +354,12 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
 {
     GainedAbilities result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
-        (!ability.has(QStringLiteral("GainsAbilitiesOf")) &&
-         !ability.has(QStringLiteral("GainsAbilitiesOfDefined")))) {
+        (!ability.has(QStringLiteral("GainsAbilitiesOf")) && !ability.has(QStringLiteral("GainsAbilitiesOfDefined")))) {
         return result;
     }
     result.present = true;
     // Everything else on such a line (a per-turn limit, loyalty-only, spend-any-colour, triggers, P/T) is not read.
-    static const QSet<QString> allowed = {"Affected",           "AffectedDefined",      "EffectZone",
+    static const QSet<QString> allowed = {"Affected",           "AffectedDefined",         "EffectZone",
                                           "GainsAbilitiesOf",   "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
                                           "GainsValidAbilities"};
     for (const auto &param : ability.params) {
@@ -402,8 +401,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
             }
         }
         if (!read) {
-            result.unsupported.append(
-                attributedParamReason(ability.api, QStringLiteral("param:GainsValidAbilities")));
+            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:GainsValidAbilities")));
         }
     }
     const bool hasFrom = ability.has(QStringLiteral("GainsAbilitiesOf"));

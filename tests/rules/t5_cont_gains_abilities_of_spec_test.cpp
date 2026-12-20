@@ -3,12 +3,11 @@
 // run (per-turn limits, triggered abilities, full-text copies, remembered/exiled links) keep a reason.
 // Scripts are made-up cards; the shapes are the ones Forge cards use.
 
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
-
-#include <algorithm>
 
 using namespace rules;
 
@@ -36,10 +35,10 @@ GainedAbilities gainsOf(const QString &rest)
 
 TEST(T5ContGainsAbilitiesOfTest, FilterFormsTheOfferPathApplies)
 {
-    for (const char *filter :
-         {"Activated", "Activated.Loyalty", "Activated.!Loyalty", "Activated.!ManaAbility", "Activated.!Loyalty.!ManaAbility"}) {
-        const QString rest = QStringLiteral("GainsAbilitiesOf$ Creature | GainsValidAbilities$ %1")
-                                 .arg(QLatin1String(filter));
+    for (const char *filter : {"Activated", "Activated.Loyalty", "Activated.!Loyalty", "Activated.!ManaAbility",
+                               "Activated.!Loyalty.!ManaAbility"}) {
+        const QString rest =
+            QStringLiteral("GainsAbilitiesOf$ Creature | GainsValidAbilities$ %1").arg(QLatin1String(filter));
         EXPECT_EQ(reasonsOf(kGains + rest), QStringList()) << filter;
     }
 }
@@ -91,21 +90,24 @@ TEST(T5ContGainsAbilitiesOfTest, EveryOtherFormStaysManual)
           "GainsAbilitiesOf$ Creature | GainTextOf$ TopOfGraveyard.Creature",
           "GainsAbilitiesOf$ Creature | GainTextOf$ TopOfGraveyard.Creature | GainTextAbilities$ X",
           "GainsAbilitiesOfDefined$ RememberedLKI", "GainsAbilitiesOfDefined$ ExiledWith",
-          "GainsAbilitiesOf$ Creature | GainsAbilitiesOfZones$ Library",
-          "GainsAbilitiesOf$ Creature.ExiledWithSource", "GainsAbilitiesOf$ Creature | GainsAbilitiesOfDefined$ Self"}) {
+          "GainsAbilitiesOf$ Creature | GainsAbilitiesOfZones$ Library", "GainsAbilitiesOf$ Creature.ExiledWithSource",
+          "GainsAbilitiesOf$ Creature | GainsAbilitiesOfDefined$ Self"}) {
         const QStringList reasons = reasonsOf(kGains + QLatin1String(rest));
-        EXPECT_TRUE(std::any_of(reasons.cbegin(), reasons.cend(), [](const QString &reason) {
-            return reason.startsWith(QLatin1String("static-param:Continuous.Gains")) ||
-                   reason.startsWith(QLatin1String("zone:")) || reason.startsWith(QLatin1String("valid:"));
-        })) << rest << " -> " << reasons.join(',').toStdString();
+        EXPECT_TRUE(std::any_of(reasons.cbegin(), reasons.cend(),
+                                [](const QString &reason) {
+                                    return reason.startsWith(QLatin1String("static-param:Continuous.Gains")) ||
+                                           reason.startsWith(QLatin1String("zone:")) ||
+                                           reason.startsWith(QLatin1String("valid:"));
+                                }))
+            << rest << " -> " << reasons.join(',').toStdString();
     }
 }
 
 TEST(T5ContGainsAbilitiesOfTest, AFilterDoesNotRescueAnotherUnreadKey)
 {
-    const QStringList reasons = reasonsOf(
-        kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsValidAbilities$ Activated | "
-                                "GainsAbilitiesLimitPerTurn$ 1"));
+    const QStringList reasons =
+        reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsValidAbilities$ Activated | "
+                                          "GainsAbilitiesLimitPerTurn$ 1"));
     EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.GainsAbilitiesLimitPerTurn")))
         << reasons.join(',').toStdString();
 }
