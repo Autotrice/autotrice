@@ -711,15 +711,18 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(spec, QStringLiteral("duration:") + value);
             }
         } else if (key == QLatin1String("AtEOT")) {
-            if (value == QLatin1String("Sacrifice")) {
-                spec.atEot = TokenEffect::EndStep::Sacrifice;
-            } else if (value == QLatin1String("Exile")) {
-                spec.atEot = TokenEffect::EndStep::Exile;
-            } else if (value == QLatin1String("Destroy")) {
-                spec.atEot = TokenEffect::EndStep::Destroy;
+            // The end-step duty left on the animated permanent, shared with Token/CopyPermanent/ChangeZone: the
+            // actions Server_Game's EndStepDuty runs. Hand, Library, ... stay manual.
+            spec.atEot = TokenEffect::endStepFromName(value);
+            if (spec.atEot == TokenEffect::EndStep::None) {
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            }
+        } else if (key == QLatin1String("LeaveBattlefield")) {
+            // "If it would leave the battlefield, exile it instead" is the buff's exileIfLeaves flag.
+            if (value == QLatin1String("Exile")) {
+                spec.exileIfLeaves = true;
             } else {
-                refuse(spec,
-                       attributedParamReason(ability.api, QStringLiteral("param:") + key)); // Hand, YourExile, ...
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("RemoveKeywords")) {
             for (const QString &raw : value.split(QLatin1Char('&'))) {
@@ -789,10 +792,9 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         refuse(spec, QStringLiteral("grants:staticAbilities"));
     }
 
-    if (spec.atEot != TokenEffect::EndStep::None && (spec.duration != Permanent || isAnimateAll)) {
-        refuse(spec,
-               attributedParamReason(
-                   ability.api, QStringLiteral("param:AtEOT"))); // only an animation that lasts, on named permanents
+    if (spec.atEot != TokenEffect::EndStep::None && isAnimateAll) {
+        // Each animated permanent would need its own duty; AnimateAll names no single permanent.
+        refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:AtEOT")));
     }
 
     if (isAnimateAll && spec.staticsNameSvars) {
