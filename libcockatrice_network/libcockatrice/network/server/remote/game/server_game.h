@@ -95,7 +95,7 @@ struct CardFacts;
 struct SpellFacts;
 struct TurnCounters;
 struct TurnDamage;
-class TurnHistory;
+struct TurnHistory;
 } // namespace rules
 namespace serverrules
 {
