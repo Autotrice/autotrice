@@ -2,6 +2,7 @@
 // Mode$ AttackersDeclared (once per declaration) is triggers/attackers_declared.cpp.
 
 #include "../trigger_mode.h"
+#include "event_params.h"
 
 namespace rules
 {
@@ -16,6 +17,7 @@ void parseAttacks(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.selfOnly = spec.attacks.selfOnly;
     spec.validCard = spec.attacks.attackers;
     spec.unsupported.append(spec.attacks.unsupported);
+    eventparams::readDesignation(trigger, spec);
 }
 
 /// What the attacked thing is, as AttackTargets names it.

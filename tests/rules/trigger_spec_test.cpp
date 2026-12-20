@@ -633,7 +633,10 @@ TEST(TriggerModeTable, DiscardedReadsCardAndPlayerAndKeepsCauseManual)
     EXPECT_TRUE(ok.supported()) << ok.unsupported.join(",").toStdString();
     EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | Execute$ X").supported());
     EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | ValidCause$ Spell | Execute$ X").supported());
-    EXPECT_FALSE(specOf("Mode$ Discarded | ValidPlayer$ Player.Other | ValidCard$ Card | Execute$ X").supported());
+    // Player.Other is every player but the watcher's controller: the same filter as Opponent.
+    const TriggerSpec other = specOf("Mode$ Discarded | ValidPlayer$ Player.Other | ValidCard$ Card | Execute$ X");
+    EXPECT_EQ(other.player, TriggerSpec::PlayerFilter::Opponent);
+    EXPECT_TRUE(other.supported()) << other.unsupported.join(",").toStdString();
     EXPECT_TRUE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").supported());
     EXPECT_FALSE(specOf("Mode$ Discarded | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").supported());
 }

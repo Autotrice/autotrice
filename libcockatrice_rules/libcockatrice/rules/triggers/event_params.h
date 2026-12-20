@@ -16,6 +16,7 @@ namespace eventparams
 {
 
 /// Reads a Forge player expression into a filter; false when it names more than You, Opponent or any player.
+/// `Player.Other` is every player but the watcher's controller, the same as `Opponent`.
 inline bool playerFilter(const QString &text, TriggerSpec::PlayerFilter &out)
 {
     const QString who = text.trimmed();
@@ -23,12 +24,103 @@ inline bool playerFilter(const QString &text, TriggerSpec::PlayerFilter &out)
         out = TriggerSpec::PlayerFilter::Any;
     } else if (who == QLatin1String("You")) {
         out = TriggerSpec::PlayerFilter::You;
-    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent")) {
+    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent") ||
+               who == QLatin1String("Player.Other")) {
         out = TriggerSpec::PlayerFilter::Opponent;
     } else {
         return false;
     }
     return true;
+}
+
+/// `CheckDefinedPlayer$`: the word names a designation the server tracks (the monarch, the initiative), read
+/// beside the gate by serverrules::phaseGateHolds. False for any other condition (a life or type count, a
+/// remembered player ...), which keeps its `trigger-param:<mode>.CheckDefinedPlayer` reason.
+inline bool designationCondition(const QString &text, TriggerSpec::DesignationCondition &out)
+{
+    static const QHash<QString, TriggerSpec::DesignationCondition> designations = {
+        {QStringLiteral("You.isMonarch"), TriggerSpec::DesignationCondition::YouAreMonarch},
+        {QStringLiteral("Opponent.isMonarch"), TriggerSpec::DesignationCondition::OpponentIsMonarch},
+        {QStringLiteral("You.hasInitiative"), TriggerSpec::DesignationCondition::YouHaveInitiative}};
+    const auto found = designations.constFind(text.trimmed());
+    if (found == designations.constEnd()) {
+        return false;
+    }
+    out = *found;
+    return true;
+}
+
+/// Reads `CheckDefinedPlayer$` when a mode's own loop kept the key: a designation the server judges goes to
+/// TriggerSpec::designation and the mode's reason is taken back; any other word keeps its reason.
+inline void readDesignation(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    if (!trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
+        return;
+    }
+    const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".CheckDefinedPlayer");
+    TriggerSpec::DesignationCondition designation = TriggerSpec::DesignationCondition::None;
+    if (designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), designation)) {
+        spec.designation = designation;
+        spec.unsupported.removeAll(reason);
+    } else if (!spec.unsupported.contains(reason)) {
+        spec.unsupported.append(reason);
+    }
+}
+
+/// `Phase$` as Cockatrice phase numbers: a comma list of steps, each a name or an `A->B` range (first to last, in
+/// turn order), as Forge writes them. "Main" names both main phases. An open range (`Upkeep->`) runs to the end
+/// step. Untap (0) and Cleanup (11) have no priority, so @p priorityOnly refuses them: only a line the server runs
+/// there (a static, a delayed trigger) has a number. False when a name is unknown or a range runs backwards.
+inline bool parsePhaseSteps(const QString &text, bool priorityOnly, QList<int> &out)
+{
+    static const QHash<QString, int> numbers = {{"Untap", 0},
+                                                {"Upkeep", 1},
+                                                {"Draw", 2},
+                                                {"Main1", 3},
+                                                {"BeginCombat", 4},
+                                                {"Declare Attackers", 5},
+                                                {"Declare Blockers", 6},
+                                                {"First Strike Damage", 7},
+                                                {"Combat Damage", 7},
+                                                {"EndCombat", 8},
+                                                {"Main2", 9},
+                                                {"End of Turn", 10},
+                                                {"End Of Turn", 10},
+                                                {"Cleanup", 11}};
+    out.clear();
+    for (const QString &part : text.split(QLatin1Char(','))) {
+        const QStringList ends = part.split(QStringLiteral("->"));
+        if (ends.size() > 2) {
+            return false;
+        }
+        const auto number = [&](const QString &name, bool last) -> int {
+            const QString step = name.trimmed();
+            if (step == QLatin1String("Main")) {
+                return last ? 9 : 3; // a bare "Main" is both mains; in a range it is the first main
+            }
+            const auto found = numbers.constFind(step);
+            return found == numbers.constEnd() ? -1 : *found;
+        };
+        const int first = number(ends.first(), false);
+        // "Upkeep->": from that step to the end of the turn.
+        const int last = ends.size() == 2 ? (ends.last().trimmed().isEmpty() ? 10 : number(ends.last(), true)) : first;
+        if (first < 0 || last < first) {
+            return false;
+        }
+        for (int phase = first; phase <= last; ++phase) {
+            if ((phase == 0 || phase == 11) && priorityOnly) {
+                return false; // no priority in these steps: only a line the server runs has a number
+            }
+            if (!out.contains(phase)) {
+                out.append(phase);
+            }
+        }
+        // "Main": both main phases, also when it stands alone.
+        if (ends.size() == 1 && ends.first().trimmed() == QLatin1String("Main") && !out.contains(9)) {
+            out.append(9);
+        }
+    }
+    return !out.isEmpty();
 }
 
 /// True when every zone of a `TriggerZones$` list is one a watcher can sit in (battlefield, graveyard, exile or the
@@ -63,6 +155,7 @@ checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode
             spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QLatin1Char('.') + key);
         }
     }
+    readDesignation(trigger, spec);
 }
 
 /// Appends the reasons for a card selector to @p out, in the same `valid:<prop>` shape the effect parsers emit: one
