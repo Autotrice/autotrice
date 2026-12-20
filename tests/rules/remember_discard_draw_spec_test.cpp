@@ -147,16 +147,15 @@ TEST(RememberDiscardDrawSpecTest, GainLifeForEachPlayerWhoDrewAfterARememberedDr
     EXPECT_TRUE(supported(kKwain));
 }
 
-TEST(RememberDiscardDrawSpecTest, RememberedControllerWithoutARememberedDrawStaysManual)
+TEST(RememberDiscardDrawSpecTest, RememberedControllerReadsAnyRememberingLink)
 {
+    // Without a producer there is no remembered card to take the controller of.
     EXPECT_FALSE(supported("A:SP$ GainLife | Defined$ RememberedController | LifeAmount$ 1\n"));
-    EXPECT_FALSE(supported("A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card | "
-                           "RememberChanged$ True | SubAbility$ DBGain\n"
-                           "SVar:DBGain:DB$ GainLife | Defined$ RememberedController | LifeAmount$ 1\n"));
-}
-
-TEST(RememberDiscardDrawSpecTest, RememberedControllerLosesLifeStaysManual)
-{
+    // Any link that remembers cards feeds it, not only a remembered Draw.
+    EXPECT_TRUE(supported("A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card | "
+                          "RememberChanged$ True | SubAbility$ DBGain\n"
+                          "SVar:DBGain:DB$ GainLife | Defined$ RememberedController | LifeAmount$ 1\n"));
+    // A RememberDrawn draw keeps its own narrower chain: only GainLife may read the drawn cards' controller.
     EXPECT_FALSE(supported("A:SP$ Draw | Defined$ Player | RememberDrawn$ True | SubAbility$ DBLose\n"
                            "SVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1\n"));
 }
