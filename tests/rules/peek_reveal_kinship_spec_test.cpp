@@ -26,7 +26,7 @@ TEST(PeekRevealKinshipSpecTest, SharesCreatureTypeSelectorsAreSupported)
                           "RevealOptional$ True"));
 }
 
-TEST(PeekRevealKinshipSpecTest, ImprintRevealedOnlyOnNonSpell)
+TEST(PeekRevealKinshipSpecTest, ImprintRevealedOnAPermanentOrASpell)
 {
     const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Elf\nPT:1/1\n"
                                         "A:AB$ PeekAndReveal | Cost$ T | PeekAmount$ 1 | "
@@ -34,7 +34,9 @@ TEST(PeekRevealKinshipSpecTest, ImprintRevealedOnlyOnNonSpell)
     const FaceSupport ok = checkSupport(CardScript::parse(text).faces[0]);
     ASSERT_EQ(ok.abilities.size(), 1);
     EXPECT_TRUE(ok.abilities[0].supported);
-    EXPECT_FALSE(supported("PeekAndReveal | PeekAmount$ 1 | ImprintRevealed$ True"));
+    // A spell has no permanent: the revealed cards stay in the resolve's memory.
+    EXPECT_TRUE(supported("PeekAndReveal | PeekAmount$ 1 | ImprintRevealed$ True"));
+    EXPECT_FALSE(supported("PeekAndReveal | PeekAmount$ 1 | ImprintRevealed$ Maybe"));
 }
 
 TEST(PeekRevealKinshipSpecTest, UnreadableSelectorStaysManual)

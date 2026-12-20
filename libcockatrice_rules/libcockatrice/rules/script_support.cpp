@@ -79,8 +79,13 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"GainLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"LoseLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
-        {"DestroyAll", {"ValidCards", "ValidTgts", "NoRegen", "RememberDestroyed", "Zone"}},
-        {"Destroy", {"ValidTgts", "Defined", "NoRegen", "TargetMin", "TargetMax", "RememberDestroyed"}},
+        // RememberAllObjects: every object the sweep destroys is kept for the later links (Angrath's total power).
+        {"DestroyAll", {"ValidCards", "ValidTgts", "NoRegen", "RememberDestroyed", "RememberAllObjects", "Zone"}},
+        // RememberLKI: the destroyed cards stay remembered like RememberDestroyed (a later link reads their last
+        // known values). ForgetOtherTargets: drops what earlier links remembered, beside RememberTargets$.
+        {"Destroy",
+         {"ValidTgts", "Defined", "NoRegen", "TargetMin", "TargetMax", "RememberDestroyed", "RememberLKI",
+          "ForgetOtherTargets"}},
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // KW-CRAFT: the synthetic `AB$ Craft` of a `K:Craft` keyword. Craft$ carries the keyword's
         // cost/materials text, judged by CraftSpec (craft_spec.h).
@@ -114,7 +119,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
         {"Counter",
          {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax", "TargetValidTargeting",
-          "RememberCounteredCMC", "RememberTargets", "Defined"}},
+          "RememberCountered", "RememberCounteredSA", "RememberForCounter", "RememberCounteredCMC", "RememberTargets",
+          "Defined"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
         {"PutCounter",
          {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose",
@@ -2581,6 +2587,14 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             ability.param(QStringLiteral("RememberCounteredCMC")).trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:Counter.RememberCounteredCMC"));
         }
+        // RememberCountered$ / RememberCounteredSA$ / RememberForCounter$ True: the countered stack object(s) stay
+        // remembered for the later links (`Defined$ Remembered`, `Count$RememberedSize`). Any other value is manual.
+        for (const char *key : {"RememberCountered", "RememberCounteredSA", "RememberForCounter"}) {
+            const QString name = QLatin1String(key);
+            if (ability.has(name) && ability.param(name).trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:Counter.") + name);
+            }
+        }
         const bool definedSpell = ability.has(QStringLiteral("Defined"));
         // STACK-OBJECTS: Defined$ Targeted names the same arrows a ValidTgts$ would, so the two can be written
         // together.
@@ -2633,6 +2647,25 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             reasons.append(QStringLiteral("zone:Counter.Destination.") +
                            ability.param(QStringLiteral("Destination")).trimmed());
         }
+    }
+    if (api == QLatin1String("Destroy")) {
+        // RememberLKI$ True keeps the destroyed cards for the later links, like RememberDestroyed$; its value is a
+        // plain flag.
+        if (ability.has(QStringLiteral("RememberLKI")) &&
+            ability.param(QStringLiteral("RememberLKI")).trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:Destroy.RememberLKI"));
+        }
+        // ForgetOtherTargets$ True drops what an earlier link remembered; RememberTargets$ supplies the cards that
+        // stay (as ChangeZone reads the pair).
+        if (ability.has(QStringLiteral("ForgetOtherTargets")) &&
+            (ability.param(QStringLiteral("ForgetOtherTargets")).trimmed() != QLatin1String("True") ||
+             ability.param(QStringLiteral("RememberTargets")).trimmed() != QLatin1String("True"))) {
+            reasons.append(QStringLiteral("param:Destroy.ForgetOtherTargets"));
+        }
+    }
+    if (api == QLatin1String("DestroyAll") && ability.has(QStringLiteral("RememberAllObjects")) &&
+        ability.param(QStringLiteral("RememberAllObjects")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:DestroyAll.RememberAllObjects"));
     }
     if (api == QLatin1String("ChangeZone")) {
         static const QSet<QString> destinations = {"Graveyard", "Exile", "Hand", "Library"};
@@ -2694,12 +2727,16 @@ struct ChainFlow
 /// yet, and RememberObjects on an Effect belongs to that effect's own static, not to this chain.
 static bool plansRememberedCards(const ScriptAbility &ability)
 {
-    static const QSet<QString> planned = {
-        QStringLiteral("RememberChanged"),    QStringLiteral("RememberChosen"),    QStringLiteral("RememberControlled"),
-        QStringLiteral("RememberDestroyed"),  QStringLiteral("RememberDiscarded"), QStringLiteral("RememberDrawn"),
-        QStringLiteral("RememberExchanged"),  QStringLiteral("RememberFound"),     QStringLiteral("RememberMilled"),
-        QStringLiteral("RememberPeeked"),     QStringLiteral("RememberRevealed"),  QStringLiteral("RememberPumped"),
-        QStringLiteral("RememberSacrificed"), QStringLiteral("RememberTargets")};
+    static const QSet<QString> planned = {QStringLiteral("RememberChanged"),    QStringLiteral("RememberChosen"),
+                                          QStringLiteral("RememberControlled"), QStringLiteral("RememberDestroyed"),
+                                          QStringLiteral("RememberDiscarded"),  QStringLiteral("RememberDrawn"),
+                                          QStringLiteral("RememberExchanged"),  QStringLiteral("RememberFound"),
+                                          QStringLiteral("RememberMilled"),     QStringLiteral("RememberPeeked"),
+                                          QStringLiteral("RememberRevealed"),   QStringLiteral("RememberPumped"),
+                                          QStringLiteral("RememberSacrificed"), QStringLiteral("RememberTargets"),
+                                          QStringLiteral("RememberCountered"),  QStringLiteral("RememberCounteredSA"),
+                                          QStringLiteral("RememberForCounter"), QStringLiteral("RememberLKI"),
+                                          QStringLiteral("RememberAllObjects"), QStringLiteral("RememberMovedToZone")};
     bool remembers = false;
     for (const auto &[key, value] : ability.params) {
         if (!key.startsWith(QLatin1String("Remember")) || value.trimmed() == QLatin1String("False")) {

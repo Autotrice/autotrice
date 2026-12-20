@@ -491,11 +491,9 @@ public:
         const bool optionalMove = isTrue("OptionalFoundMove") && !result.foundStays;
         const bool imprintFound = isTrue("ImprintFound");
         const bool imprintRevealed = isTrue("ImprintRevealed");
-        if ((imprintFound || imprintRevealed) &&
-            (!ctx.remembered || !ctx.sourcePermanent || !ctx.sourcePermanent->getZone() ||
-             ctx.sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
+        if ((imprintFound || imprintRevealed) && !ctx.remembered) {
             const QString reason =
-                QStringLiteral("this imprints cards and has no permanent to keep them on; resolve it by hand");
+                QStringLiteral("this imprints cards and has nowhere to keep them; resolve it by hand");
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                               QStringLiteral("resolve"));
             return reason;
@@ -706,8 +704,12 @@ public:
         }
         if (!toImprint.isEmpty()) {
             ctx.remembered->imprinted.append(toImprint);
-            out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, toImprint,
-                                                                 !imprintRevealed && !result.foundStays));
+            // A spell has no permanent to keep the cards on: this resolve's memory is enough.
+            if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+                ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, toImprint,
+                                                                     !imprintRevealed && !result.foundStays));
+            }
         }
         return {};
     }

@@ -858,6 +858,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
         board.remembered = list;
         board.rememberedAmount = ctx.remembered->amount;
     }
+    // Imprinted$...: the cards an earlier link of this resolve imprinted (a spell has no permanent to keep them on).
+    if (ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
+        QList<rules::CardFacts> list = board.imprinted.value_or(QList<rules::CardFacts>());
+        for (const Server_Card *card : ctx.remembered->imprinted) {
+            const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+            list.append(serverrules::factsOf(library, card, mine));
+        }
+        board.imprinted = list;
+    }
     // ChosenCard$...: the cards Defined$ ChosenCard names, resolved by the same reader (a ChooseCard link's picks,
     // else the ones the source permanent keeps). An empty list is a real zero; a refusal leaves it unknown.
     {
