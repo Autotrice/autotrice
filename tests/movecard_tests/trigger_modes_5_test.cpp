@@ -176,6 +176,7 @@ const char *kScripts[][2] = {
     {"shuffler", "Name:Test Shuffler\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ Shuffled | ValidPlayer$ You | Execute$ TrigLife | TriggerZones$ Battlefield\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"reshuffle", "Name:Test Reshuffle\nManaCost:1\nTypes:Sorcery\nA:SP$ Shuffle | Defined$ You\n"},
     {"daywatch", "Name:Test Daywatch\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ DayTimeChanges | NewDayTime$ Day | Execute$ TrigLife | TriggerZones$ Battlefield\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -220,12 +221,12 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Wolf",         "Test Wolf Watcher", "Test Lobby",           "Test Grower",
-                             "Test Planner",      "Test Sourced",      "Test Oddsourced",      "Test Sprouter",
-                             "Test Bear",         "Test Granter",      "Blightreaper Thallid", "Test Dawn",
-                             "Test Dawn You",     "Test Dawn Opp",     "Test Shuffler",        "Test Daywatch",
-                             "Test Watched",      "Test Stealer",      "Test Loser",           "Test Dilemma",
-                             "Test Dilemma Watch"}) {
+    for (const char *name : {"Test Wolf",          "Test Wolf Watcher", "Test Lobby",           "Test Grower",
+                             "Test Planner",       "Test Sourced",      "Test Oddsourced",      "Test Sprouter",
+                             "Test Bear",          "Test Granter",      "Blightreaper Thallid", "Test Dawn",
+                             "Test Dawn You",      "Test Dawn Opp",     "Test Shuffler",        "Test Daywatch",
+                             "Test Watched",       "Test Stealer",      "Test Loser",           "Test Dilemma",
+                             "Test Dilemma Watch", "Test Reshuffle"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Daybreak", "main"); // a second copy proves an unchanged day offers nothing again
@@ -749,6 +750,18 @@ TEST_F(TriggerModes5Test, ShuffledDoesNotOfferForAnOpponentsShuffle)
     place(players[0], "Test Shuffler", ZoneNames::TABLE);
     ASSERT_EQ(shuffleCmd(players[1]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// P5e: a shuffle an effect makes (DB$ Shuffle, a search, a fetchland) offers Mode$ Shuffled too, not only a hand-made
+// SHUFFLE: the event must survive offerZoneBatches at the end of the resolve.
+TEST_F(TriggerModes5Test, ShuffledOffersForAShuffleAnEffectMakes)
+{
+    startGame();
+    place(players[0], "Test Shuffler", ZoneNames::TABLE);
+    Server_Card *reshuffle = place(players[0], "Test Reshuffle", ZoneNames::STACK);
+    ASSERT_NE(reshuffle, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], reshuffle), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
 // P5e: Mode$ DayTimeChanges is offered when it becomes day, and only on a real change.

@@ -2236,8 +2236,9 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::Crewed, Event::BecomesCrewed, Event::Exerted, Event::Explores, Event::Proliferate, Event::SpellCopy,
         Event::BecomeMonarch, Event::Adapt, Event::BecomeRenowned,
         // P5e trigger modes: a permanent changed controller during a resolve, a prompt answer chose a mode (a
-        // dilemma) and an enter made it day or night.
-        Event::ChangesController, Event::FacesDilemma, Event::DayTimeChanges,
+        // dilemma), an enter made it day or night, and an effect shuffled a library (`DB$ Shuffle`, a search, a
+        // fetchland), which cmdShuffle notes like a hand-made SHUFFLE.
+        Event::ChangesController, Event::FacesDilemma, Event::DayTimeChanges, Event::Shuffled,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
         Event::Entered};
     // CS3: the cost-paid event of a free cast an effect made (`Spell.ManaSpent EQ0`). The cast event itself stays
