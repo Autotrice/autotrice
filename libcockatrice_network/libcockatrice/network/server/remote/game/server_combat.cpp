@@ -129,6 +129,10 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
             return storeAndReturn({});
         }
         // KW-MORPH (CR 702.168a): a face-down Disguise permanent has ward {2}; nothing else of the face shows through.
+        // CR 701.58a: a cloaked permanent has ward {2} too (#1986).
+        if (zone && zone->getName() == ZoneNames::TABLE && card->isCloaked()) {
+            return storeAndReturn({QStringLiteral("Ward:2")});
+        }
         if (zone && zone->getName() == ZoneNames::TABLE) {
             if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
                 for (const QString &line : chosen.script->faces[qMax(0, chosen.face)].keywords) {

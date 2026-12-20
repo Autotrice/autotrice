@@ -8,6 +8,7 @@
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_cast_restrictions.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -16,55 +17,54 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
-#include <iostream>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
-#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
-#include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/play_permission_static.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include "game/server_cast_restrictions.h"
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
-#include <QFile>
-#include <libcockatrice/rules/effect_registry.h>
-#include <QProcessEnvironment>
-#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
-#include <libcockatrice/rules/play_permission_static.h>
-#include <libcockatrice/rules/count_expr.h>
-#include <libcockatrice/rules/script_support.h>
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
@@ -104,11 +104,14 @@ public:
     {
         for (const GameEvent &event : container.event_list()) {
             if (event.HasExtension(Event_GameLogNotice::ext)) {
-                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
+                const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+                notices.append(notice.notice_type());
+                noticeText.append(QString::fromStdString(notice.card_name() + " " + notice.reason()));
             }
         }
     }
     QList<int> notices;
+    QStringList noticeText;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -342,7 +345,11 @@ protected:
     }
 
     /// A manual Command_MoveCard through the command path, as a client sends it.
-    Response::ResponseCode play(Server_Player *player, const char *fromZone, Server_Card *card, const char *toZone = "table")
+    Response::ResponseCode play(Server_Player *player,
+                                const char *fromZone,
+                                Server_Card *card,
+                                const char *toZone = "table",
+                                bool faceDown = false)
     {
         GameCommand command;
         auto *move = command.MutableExtension(Command_MoveCard::ext);
@@ -352,7 +359,9 @@ protected:
         move->set_target_zone(toZone);
         move->set_x(0);
         move->set_y(0);
-        move->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        auto *moved = move->mutable_cards_to_move()->add_card();
+        moved->set_card_id(card->getId());
+        moved->set_face_down(faceDown);
         GameEventStorage ges;
         const auto response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
@@ -454,7 +463,6 @@ protected:
     }
 };
 
-
 int castNotices(const QuietUserInterface *ui)
 {
     return int(ui->notices.count(Event_GameLogNotice::CAST_RESTRICTED));
@@ -471,18 +479,27 @@ TEST(CastRestrictParser, ReadsTheThreeModesAndKeepsUnreadableLinesManual)
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | NumLimitEachTurn$ 1").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Condition$ PlayerTurn | Caster$ Opponent").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | Origin$ Graveyard,Library").isEmpty());
-    EXPECT_TRUE(reasonsOf("S:Mode$ CantBeActivated | AffectedZone$ Battlefield | ValidCard$ Artifact | ValidSA$ Activated").isEmpty());
-    EXPECT_TRUE(reasonsOf("S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature | ValidSA$ Activated").isEmpty());
-    EXPECT_TRUE(reasonsOf("S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature.withFlying | ValidSA$ Activated.hasTapCost").isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("S:Mode$ CantBeActivated | AffectedZone$ Battlefield | ValidCard$ Artifact | ValidSA$ Activated")
+            .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature | ValidSA$ Activated").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature.withFlying | ValidSA$ "
+                          "Activated.hasTapCost")
+                    .isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | ValidSA$ Activated.hasTapCost").isEmpty());
-    EXPECT_FALSE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Activated.hasTapCost | Caster$ You").isEmpty());
-    EXPECT_TRUE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Activated.Loyalty | Caster$ You").isEmpty());
+    EXPECT_FALSE(
+        reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Activated.hasTapCost | Caster$ You").isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Activated.Loyalty | Caster$ You").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You").isEmpty());
     // Unreadable parameters stay manual with a specific reason.
     EXPECT_FALSE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Activated | Caster$ You").isEmpty());
-    EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ False | Caster$ Opponent").isEmpty());
+    EXPECT_FALSE(
+        reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ False | Caster$ Opponent").isEmpty());
     // W23-1: a selector on a cast limit is read (only matching spells count); a limit on activations is not.
-    EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card.nonCreature | Caster$ You | NumLimitEachTurn$ 1").isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card.nonCreature | Caster$ You | NumLimitEachTurn$ 1").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeActivated | ValidCard$ Card | NumLimitEachTurn$ 1").isEmpty());
 }
 
@@ -508,6 +525,28 @@ TEST_F(CastRestrictTest, SecondSpellUnderACastLimitPostsAnAdvisoryAndStaysOnTheS
     EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
     // Undo-like: the first spell leaves the stack, so the second is the only cast left and may be paid for.
     EXPECT_EQ(play(p, ZoneNames::STACK, first, ZoneNames::GRAVE), Response::RespOk);
+}
+
+TEST_F(CastRestrictTest, AFaceDownCastsAdvisoryKeepsItsNameHidden)
+{
+    // #1986: a face-down (morph, disguise) cast under a cast limit posts its advisory without the hidden name, to
+    // anyone.
+    startGame();
+    Server_Player *p = activePlayer();
+    ASSERT_NE(place(p, "Rule of Law", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *first = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *second = place(p, "Flash Walker", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(play(p, ZoneNames::HAND, first, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(play(p, ZoneNames::HAND, second, ZoneNames::STACK, true), Response::RespOk);
+    ASSERT_TRUE(second->getFaceDown());
+    for (auto *ui : uis) {
+        ASSERT_EQ(castNotices(ui), 1);
+        for (const QString &text : ui->noticeText) {
+            EXPECT_FALSE(text.contains("Flash Walker")) << text.toStdString();
+        }
+    }
 }
 
 TEST_F(CastRestrictTest, EffectHostedCantBeCastBarsTheNamedCasterAndNonCreatureSpellsUntilItIsGone)
@@ -583,7 +622,7 @@ TEST_F(FlashTimingTest, SorcerySpeedSpellIsRefusedAtInstantSpeedAndAllowedInMain
     Server_Player *p = activePlayer();
     Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     ASSERT_NE(bear, nullptr);
-    setPhase(p, 4); // combat: not a main phase
+    setPhase(p, 4);                                                                // combat: not a main phase
     ASSERT_EQ(play(p, ZoneNames::HAND, bear, ZoneNames::STACK), Response::RespOk); // manual play is never refused
     EXPECT_EQ(pay(p, bear), Response::RespContextError);
     EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::STACK));
