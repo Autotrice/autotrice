@@ -1815,6 +1815,18 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("DefinedKW")) {
+            // PUMP-PARAMS: `DefinedKW$` is Forge's name for the parameter inside `KW$` (`KW$ Hexproof:ChosenColor`
+            // with `DefinedKW$ ChosenColor`). The server reads the parameterized keyword text itself, so a hint the
+            // text already spells changes nothing; one the text doesn't spell may mean another keyword was intended,
+            // which stays manual.
+            const QString hint = value.trimmed();
+            const QString keywordText = ability.param(QStringLiteral("KW")).trimmed();
+            if (hint.isEmpty() || keywordText.isEmpty() || !keywordText.contains(hint)) {
+                reasons.append(QStringLiteral("param:%1.DefinedKW").arg(ability.api));
+            }
+            continue;
+        }
         if (key == QLatin1String("KW") && allowed.contains(key)) {
             QStringList unsupported;
             pumpKeywords(value, &unsupported);
@@ -3267,6 +3279,17 @@ void checkChain(const CardFace &face,
         (ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") ||
          ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedOwner"))) {
         reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
+    }
+    // R3b2: `DefinedPlayer$ RememberedOwner / RememberedController` is the owner (or controller) of the cards an
+    // earlier link of the chain remembered (definedresolver resolves them); with no such link there is nobody to
+    // name, and the resolve would refuse.
+    if (ability.has(QStringLiteral("DefinedPlayer"))) {
+        const PlayerSpec remembered = PlayerSpec::parse(ability.param(QStringLiteral("DefinedPlayer")));
+        if ((remembered.kind == PlayerSpec::Kind::RememberedOwner ||
+             remembered.kind == PlayerSpec::Kind::RememberedController) &&
+            !flow.remembers && !readsStoredMemory(face)) {
+            reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
+        }
     }
     if (ability.api == QLatin1String("ChangeZone")) {
         // CHANGEZONE-V6: the players a move names by trigger record or by the parent link's target must exist in the
