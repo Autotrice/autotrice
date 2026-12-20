@@ -172,6 +172,12 @@ const QSet<QString> &playerDefinedApis();
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
 
+/// REBLAME: @p reason attributed to the API that emitted it. A bare `param:<key>` becomes `param:<api>.<key>`, and a
+/// family prefix (`token-param:<key>`, ...) keeps its prefix with the API after it (`token-param:Token.<key>`). Reasons
+/// that already name something after the prefix (a dot) and non-parameter reasons are returned unchanged, so a
+/// parser can pass every reason it emits through this.
+QString attributedParamReason(const QString &api, const QString &reason);
+
 /// DR2h: a GenericChoice with `TempRemember$ Chooser` remembers the chooser for the picked branch. The branch's
 /// `Defined$ Remembered` and `UnlessPayer$ Remembered` become that player (the RepeatEach player word, with
 /// @p playerId when it is known; -1 for the support check). Nothing else in the branch changes.

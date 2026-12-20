@@ -55,7 +55,7 @@ HandSizeStatic HandSizeStatic::parse(const ScriptAbility &ability)
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key)) {
             continue;
         }
-        result.reasons.append(QStringLiteral("param:") + key);
+        result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
     }
 
     const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();

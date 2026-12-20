@@ -11,7 +11,8 @@ namespace rules
 UntapOtherStatic UntapOtherStatic::parse(const ScriptAbility &ability)
 {
     UntapOtherStatic result;
-    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("UntapOtherPlayer")) {
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") ||
+        ability.api != QLatin1String("UntapOtherPlayer")) {
         return result;
     }
     result.present = true;
@@ -21,7 +22,7 @@ UntapOtherStatic UntapOtherStatic::parse(const ScriptAbility &ability)
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key)) {
             continue;
         }
-        result.reasons.append(QStringLiteral("param:") + key);
+        result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
     }
 
     const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
@@ -81,7 +82,7 @@ UntapHoldStatic UntapHoldStatic::parse(const ScriptAbility &ability, const QMap<
             StaticCondition::isGateKey(key)) {
             continue;
         }
-        result.reasons.append(QStringLiteral("param:") + key);
+        result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
     }
     if (ability.has(QStringLiteral("AddHiddenKeyword")) && !hiddenHold) {
         result.reasons.append(QStringLiteral("keyword:") + hidden);
