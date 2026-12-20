@@ -49,6 +49,7 @@ line there when you reserve one.
 | | 2025 | `Event_PromptClosed` |
 | | 2030 | `Event_CombatChanged` |
 | | 2040 | `Event_StackChanged` |
+| | 2041 | `Event_ResolveHistoryChanged` |
 | | 2055-2056 | `Event_DraftStarted`, `Event_DraftState` |
 | `Event_GameLogNotice.NoticeType` | 1-14 | `UNDO_DRAW_FAILED` through `TRIGGER_OFFERED` |
 | | 15 | `LIBRARY_LOOKED` |
@@ -102,7 +103,9 @@ line there when you reserve one.
 | `ServerInfo_PlayerProperties` field | 15, 16 | `dungeons_completed_count`, `completed_dungeons` |
 | | 18 | `shared_address_count` (SHARED-IP) |
 | | 40 | `commander_party` |
+| | 41 | `resolve_history` (QOL-UNDO-TO-POINT) |
 | `Command_ResolveCard` field | 2 | `face_name` |
+| `Command_UndoResolve` field | 1 | `to_record_id` (QOL-UNDO-TO-POINT) |
 | `Command_FlipCard` field | 5 | `pay_cost` (KW-MORPH) |
 | `ServerInfo_Game` field | 25 | `rules_capabilities` |
 | | 22 | `draft_event` (DRAFT-COMMANDER) |
@@ -169,3 +172,4 @@ extendee, so the same number may appear under different extendees.
 - SHARED-IP (shared-ip, 2026-12-18): message-local only: ServerInfo_PlayerProperties field 18 `shared_address_count`. No global numbers.
 - DRAFT-COMMANDER (draft-commander, 2026-12-18): Command_CreateGame field 19 `draft_event`; ServerInfo_Game field 22 `draft_event`; RoomCommand ext 1007-1010 `Command_DraftStart`/`SubmitPacks`/`Pick`/`Status`; Response ext 1118 `Response_Draft` (DRAFT); GameEvent ext 2055 `Event_DraftStarted`, 2056 `Event_DraftState`. Message-local: the draft messages' fields and `Response_Draft.Status`. No others.
 - COMMANDER-PARTY (commander-party, 2026-12-19): GameCommand ext 1368 `Command_CommanderParty` (COMMANDER_PARTY); Event_GameStateChanged field 40 `commander_party`; Command_CreateGame field 26 `commander_party_ruleset`; ServerInfo_Game field 26 `commander_party_ruleset`; ServerInfo_Room field 13 `commander_party_rulesets`; new serverinfo_commander_party.proto (message-local). No others.
+- QOL-UNDO-TO-POINT (qol-undo-to-point, 2026-12-20): GameEvent ext 2041 `Event_ResolveHistoryChanged`; Event_GameStateChanged field 41 `resolve_history`; Command_UndoResolve field 1 `to_record_id`; new event_resolve_history_changed.proto (message-local ServerInfo_ResolveHistoryEntry). No others.

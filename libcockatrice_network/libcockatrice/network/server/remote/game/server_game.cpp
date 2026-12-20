@@ -44,6 +44,7 @@
 #include "game/server_trigger_offers.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
+#include "libcockatrice/protocol/pb/event_resolve_history_changed.pb.h"
 #include "libcockatrice/protocol/pb/game_event.pb.h"
 #include "libcockatrice/protocol/pb/game_event_container.pb.h"
 #include "libcockatrice/protocol/pb/response.pb.h"
@@ -206,6 +207,8 @@ struct Server_Game::RulesState
     mutable std::unique_ptr<gaplog::GapRecorder> gapRecorderPtr;
     int gapFlushDeadline = -1;
     QList<ResolveRecord> resolveHistory;
+    int nextResolveRecordId = 1;    ///< QOL-UNDO-TO-POINT: next ResolveRecord::id
+    QList<int> publishedResolveIds; ///< ids last sent in Event_ResolveHistoryChanged (empty: none sent / cleared)
     int resolvesRecorded = 0;
     std::optional<PendingResolve> pendingResolve;
     int nextPromptId = 1;
@@ -754,6 +757,30 @@ QList<Server_AbstractParticipant *> Server_Game::getParticipantsInSeatOrder() co
     return ordered;
 }
 
+/// QOL-UNDO-TO-POINT: the undoable resolves, oldest first, the 50 most recent.
+static void fillResolveHistoryEntries(const QList<ResolveRecord> &history,
+                                      google::protobuf::RepeatedPtrField<ServerInfo_ResolveHistoryEntry> *out)
+{
+    constexpr int MAX_PUBLISHED = 50;
+    for (int i = qMax(0, int(history.size()) - MAX_PUBLISHED); i < history.size(); ++i) {
+        const ResolveRecord &record = history.at(i);
+        ServerInfo_ResolveHistoryEntry *entry = out->Add();
+        entry->set_id(record.id);
+        if (record.kind == ResolveRecord::CombatDamage) {
+            entry->set_kind(ServerInfo_ResolveHistoryEntry::COMBAT_DAMAGE);
+            entry->set_label("Combat damage");
+        } else {
+            entry->set_kind(record.noSpell ? ServerInfo_ResolveHistoryEntry::STATE_BASED
+                                           : ServerInfo_ResolveHistoryEntry::SPELL);
+            entry->set_label(record.spellName.isEmpty() && record.noSpell ? "State-based action"
+                                                                          : record.spellName.toStdString());
+        }
+        entry->set_controller_player_id(record.casterPlayerId);
+        entry->set_turn(record.turn);
+        entry->set_phase(record.phase);
+    }
+}
+
 void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
                                      const Server_AbstractParticipant *recipient,
                                      bool omniscient) const
@@ -784,6 +811,7 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
         event.set_last_resolve_card_name(last.spellName.toStdString());
         event.set_last_resolve_player_id(last.casterPlayerId);
     }
+    fillResolveHistoryEntries(rules->resolveHistory, event.mutable_resolve_history());
     if (rules->pendingResolve) {
         fillPrompt(event.mutable_pending_prompt(), *rules->pendingResolve,
                    omniscient || (recipient && recipient->getPlayerId() == rules->pendingResolve->responderId));
@@ -5441,9 +5469,31 @@ int Server_Game::globalStackIndexOf(int playerId, int cardId) const
     return int(rules->stackOrder.indexOf(StackRef{playerId, cardId}));
 }
 
+bool Server_Game::resolveHistoryChanged() const
+{
+    if (rules->resolveHistory.size() != rules->publishedResolveIds.size()) {
+        return true;
+    }
+    for (int i = 0; i < rules->resolveHistory.size(); ++i) {
+        if (rules->resolveHistory.at(i).id != rules->publishedResolveIds.at(i)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Server_Game::flushRulesState(GameEventStorage &ges)
 {
     rules->hasLastRemovedStack = false;
+    if (resolveHistoryChanged()) {
+        rules->publishedResolveIds.clear();
+        for (const ResolveRecord &record : rules->resolveHistory) {
+            rules->publishedResolveIds.append(record.id);
+        }
+        Event_ResolveHistoryChanged event;
+        fillResolveHistoryEntries(rules->resolveHistory, event.mutable_entries());
+        ges.enqueueGameEvent(event, -1);
+    }
     if (rules->stackDirty) {
         rules->stackDirty = false;
         Event_StackChanged event;
@@ -5477,7 +5527,7 @@ void Server_Game::flushRulesState(GameEventStorage &ges)
 
 void Server_Game::flushRulesState()
 {
-    if (!rules->stackDirty && !rules->extraPhasesDirty) {
+    if (!rules->stackDirty && !rules->extraPhasesDirty && !resolveHistoryChanged()) {
         rules->hasLastRemovedStack = false;
         return;
     }
@@ -6122,6 +6172,9 @@ void Server_Game::pushResolveRecord(const ResolveRecord &record)
     ++rules->resolvesRecorded;
     ++rules->resolveDepth;
     rules->resolveHistory.append(record);
+    rules->resolveHistory.last().id = rules->nextResolveRecordId++;
+    rules->resolveHistory.last().turn = turnNumber;
+    rules->resolveHistory.last().phase = activePhase;
     if (!rules->resolveHistory.last().turnHistoryBefore) {
         rules->resolveHistory.last().turnHistoryBefore = rules->historyAtCommandStart;
         rules->resolveHistory.last().turnHistoryEpoch = rules->turnHistoryEpoch;
@@ -6223,6 +6276,9 @@ void Server_Game::foldResolveRecords(int count)
     // Undoing the unit takes back the turn history as it was before its first resolve.
     merged.turnHistoryBefore = rules->resolveHistory[first].turnHistoryBefore;
     merged.turnHistoryEpoch = rules->resolveHistory[first].turnHistoryEpoch;
+    merged.id = rules->resolveHistory[first].id; // the unit is listed under its oldest member's id
+    merged.turn = rules->resolveHistory[first].turn;
+    merged.phase = rules->resolveHistory[first].phase;
     rules->resolveHistory.erase(rules->resolveHistory.begin() + first, rules->resolveHistory.end());
     rules->resolveHistory.append(merged);
     rules->resolveDepth -= count - 1;
@@ -6231,6 +6287,26 @@ void Server_Game::foldResolveRecords(int count)
 const ResolveRecord &Server_Game::lastResolveRecord() const
 {
     return rules->resolveHistory.last();
+}
+
+int Server_Game::resolveRecordCount() const
+{
+    return int(rules->resolveHistory.size());
+}
+
+int Server_Game::findResolveRecord(int id) const
+{
+    for (int i = 0; i < rules->resolveHistory.size(); ++i) {
+        if (rules->resolveHistory.at(i).id == id) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+const ResolveRecord &Server_Game::resolveRecordAt(int index) const
+{
+    return rules->resolveHistory.at(index);
 }
 
 void Server_Game::popResolveRecord()

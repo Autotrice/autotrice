@@ -515,6 +515,11 @@ public:
     void addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps);
     bool hasResolveHistory() const;
     const ResolveRecord &lastResolveRecord() const;
+    /// QOL-UNDO-TO-POINT: how many records are in the history, and which one has @p id (-1: none; folded members
+    /// have no id of their own).
+    int resolveRecordCount() const;
+    int findResolveRecord(int id) const;
+    const ResolveRecord &resolveRecordAt(int index) const;
     void popResolveRecord();
     /// G1b: folds the last @p count records into one (the earlier ones become members of the newest) so one undo takes
     /// them all back.
@@ -532,6 +537,8 @@ public:
     void flushRulesState(GameEventStorage &ges);
     /// Same, for changes outside a command: sends straight to the game.
     void flushRulesState();
+    /// QOL-UNDO-TO-POINT: the resolve list differs from what the last flush sent.
+    bool resolveHistoryChanged() const;
     void clearResolveHistory();
     /// EVENT-CARD-AMOUNTS: fills @p event.facts with the subject card's last-known facts (as it is now, at event time)
     /// when the mode reads them (TriggeredCard$CardPower) and the event did not already carry them. Face-down cards,
