@@ -92,7 +92,10 @@ struct TriggerScope
     bool hasTriggeredTarget = false;             ///< Defined$ TriggeredTarget: the player damaged
     bool hasTriggeredActivator = false;          ///< UnlessPayer$ TriggeredActivator: the player who cast the spell
     bool hasTriggeredSpell = false;              ///< TriggeredSpellAbility$CardManaCostLKI: the trigger is a SpellCast
-    bool hasTriggeredAbilityCard = false;        ///< TriggeredSpellAbility$CardManaCost: the Saga of a final chapter
+    /// STACK-OBJECTS: Defined$ TriggeredSourceSA: the trigger's event has a source spell ability (a spell cast, a
+    /// copied spell, a targeting spell or ability, an activated ability).
+    bool hasTriggeredSourceSA = false;
+    bool hasTriggeredAbilityCard = false; ///< TriggeredSpellAbility$CardManaCost: the Saga of a final chapter
     bool hasTriggeredCardFacts =
         false; ///< TriggeredCard$CardPower and kin: the event card's last-known facts (kept after it leaves)
     bool hasLifeAmount = false;    ///< TriggerCount$LifeAmount

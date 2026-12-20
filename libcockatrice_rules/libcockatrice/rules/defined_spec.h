@@ -41,6 +41,10 @@ namespace rules
  *  - `DiscardedCards`: the cards an activated ability's discard cost paid, as the objects they became
  *    (COST-PAID-LKI). Only ChangeZone reads it.
  *
+ *  - `TriggeredSpellAbility`, `TriggeredSourceSA`, `Parent`, `ValidStack <selector>`: a spell or ability on a
+ *    stack, not a card in a zone (STACK-OBJECTS). Only Counter and CopySpellAbility read these; `Parent` is the
+ *    ability that spawned the link, `TriggeredSourceSA` the source spell ability of the trigger's event.
+ *
  * Anything else (`ImprintedController`, `You`...) is unsupported, and the reason names the form, so the ability
  * stays manual.
  */
@@ -93,7 +97,20 @@ struct DefinedSpec
         /// `RememberSacrificed$` link of this resolve remembered, as the objects they became.
         Sacrificed,
         /// COPY-BATCH: `TriggeredCards`: the matching cards of a `ChangesZoneAll` trigger's batch.
-        TriggeredCards
+        TriggeredCards,
+        /// STACK-OBJECTS: a spell or ability on a stack, not a card in a zone: `TriggeredSpellAbility`,
+        /// `TriggeredSourceSA`, `Parent` or `ValidStack <selector>`. Only Counter and CopySpellAbility read it
+        /// (reasons() refuses it for every other API).
+        StackObject
+    };
+
+    /// STACK-OBJECTS: the stack object a StackObject form names.
+    enum class StackRef
+    {
+        TriggeredSpellAbility, ///< the spell or ability that set the trigger off
+        TriggeredSourceSA,     ///< the source spell ability of the trigger's event
+        Parent,                ///< the ability that spawned this link (the root of its chain)
+        ValidStack,            ///< every stack object matching the selector
     };
 
     Kind kind = Unsupported;
@@ -104,6 +121,8 @@ struct DefinedSpec
     PlayerSpec player;          ///< for PlayerPart
     /// `ParentTarget`: the target of the targeted link just before this one, not this link's own target.
     bool parent = false;
+    /// STACK-OBJECTS: for StackObject, which stack object the form names.
+    StackRef stackRef = StackRef::TriggeredSpellAbility;
     /// `EffectSource`: the effect's source object, even when it has left the battlefield.
     bool effectSource = false;
 
@@ -120,10 +139,11 @@ struct DefinedSpec
 
     static DefinedSpec parse(const QString &value);
 
-    /// Whether the server can read the form (a ValidCards selector must be fully understood).
+    /// Whether the server can read the form (a ValidCards selector must be fully understood). A StackObject form is
+    /// read only by the two stack APIs, each of which judges it in its own check, so it is not "supported" here.
     [[nodiscard]] bool isSupported() const
     {
-        return kind != Unsupported && kind != TriggeredSource && kind != TopOfLibrary &&
+        return kind != Unsupported && kind != StackObject && kind != TriggeredSource && kind != TopOfLibrary &&
                ((kind != ValidCards && kind != ValidGraveyard && kind != Remembered && kind != Targeted) ||
                 selectorErrors.isEmpty());
     }
@@ -140,7 +160,10 @@ struct DefinedSpec
     /// Reads cards an earlier link of the same resolve remembered.
     [[nodiscard]] bool needsRemembered() const
     {
-        return kind == Remembered || anyPart(&DefinedSpec::needsRemembered);
+        // A ValidStack selector naming remembered objects (`Spell.IsRemembered`) reads the same set.
+        const bool stackRemembered =
+            kind == StackObject && stackRef == StackRef::ValidStack && form.contains(QLatin1String("IsRemembered"));
+        return kind == Remembered || stackRemembered || anyPart(&DefinedSpec::needsRemembered);
     }
     /// Reads the card that set a trigger off, so the link must run from a trigger of an entering permanent.
     [[nodiscard]] bool usesTriggered() const

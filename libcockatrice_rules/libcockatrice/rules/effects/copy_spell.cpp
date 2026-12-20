@@ -37,10 +37,14 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool, const QMap<QStrin
         reasons.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
     }
     const bool targeted = !spec.validTgts.isEmpty();
+    // STACK-OBJECTS: another stack object, a remembering or the spawning ability as the copy's source.
+    static const QSet<QString> stackForms = {"TriggeredSpellAbility", "TriggeredSourceSA", "Parent", "Remembered"};
+    const bool stackDefined =
+        stackForms.contains(spec.defined) || spec.defined.startsWith(QLatin1String("ValidStack "));
     if (targeted && !spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted")) {
         reasons.append(QStringLiteral("defined:CopySpellAbility.%1").arg(spec.defined));
     }
-    if (!targeted && spec.defined != QLatin1String("TriggeredSpellAbility")) {
+    if (!targeted && !stackDefined) {
         reasons.append(QStringLiteral("source:CopySpellAbility"));
     }
     if (targeted && spec.targetType.isEmpty() && !spec.tgts.isSupported()) {
