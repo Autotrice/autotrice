@@ -1288,12 +1288,11 @@ void checkParams(const ScriptAbility &ability,
         }
         const bool svarGateKey = key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare");
         // KW-CLASS: an activation condition the server measures and enforces when the ability is activated.
-        const bool activationGate =
-            ability.kind == QLatin1String("AB") &&
-            (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
-             key == QLatin1String("PresentZone") || key == QLatin1String("PresentDefined") ||
-             key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn") ||
-             key == QLatin1String("Condition") || (svars && svarGateKey));
+        const bool activationGate = ability.kind == QLatin1String("AB") &&
+                                    (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
+                                     key == QLatin1String("PresentZone") || key == QLatin1String("PresentDefined") ||
+                                     key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn") ||
+                                     key == QLatin1String("Condition") || (svars && svarGateKey));
         // CAST-SVAR: a spell's CheckSVar$ / SVarCompare$ is a cast condition the server measures when the spell is
         // cast (castTimingRefusal), like an activated ability's activation gate.
         const bool castGate = ability.kind == QLatin1String("SP") && svars && svarGateKey;
