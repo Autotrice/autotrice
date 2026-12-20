@@ -355,6 +355,12 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::EnchantedOwner:
         case PlayerSpec::Kind::EquippedController:
         case PlayerSpec::Kind::EquippedOwner:
+        // The remembered set (PLAYER-SUBJECTS): players or the owner/controller of cards an earlier link
+        // remembered. checkChain keeps them to chains with such a producer (or stored memory).
+        case PlayerSpec::Kind::RememberedPlayers:
+        case PlayerSpec::Kind::IsRemembered:
+        case PlayerSpec::Kind::RememberedOwner:
+        case PlayerSpec::Kind::RememberedController:
         // `Player.Other`, the one spelling of the opponents not already in supportedDefinedPlayers().
         case PlayerSpec::Kind::Opponents:
             return true;
@@ -2623,7 +2629,6 @@ struct ChainFlow
     bool remembersPlayers =
         false;              ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
     bool choseCard = false; ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
-    bool rememberedDraw = false;       ///< an earlier Draw remembers the cards it drew (RememberDrawn$)
     bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
@@ -3349,6 +3354,15 @@ void checkChain(const CardFace &face,
             flow.writes.merge(branchFlow.writes);
         }
     }
+    if (ability.api == QLatin1String("Repeat") || ability.api == QLatin1String("RepeatEach")) {
+        // REPEAT-MEMORY: the subchain runs in this resolve, so what it remembers feeds the links after the Repeat
+        // (Dance with Calamity: exiling cards in a Repeat, then casting them from Remembered).
+        const QString sub = ability.param(QStringLiteral("RepeatSubAbility")).trimmed();
+        const ScriptAbility subLink = ScriptAbility::parse(face.svars.value(sub));
+        if (subLink.isValid() && chainRemembers(face, subLink)) {
+            flow.remembers = true;
+        }
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec xSpec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true);
         if (xSpec.cards.usesX() && face.svars.contains(QStringLiteral("X")) &&
@@ -3547,30 +3561,37 @@ void checkChain(const CardFace &face,
         !flow.remembers) {
         reasons.append(QStringLiteral("defined:Draw.Remembered-without-producer"));
     }
-    if (ability.api == QLatin1String("Draw") &&
-        PlayerSpec::parse(ability.param(QStringLiteral("Defined"))).kind == PlayerSpec::Kind::RememberedPlayers &&
-        !flow.remembersPlayers && !triggerScope.hasRememberedPlayer && !readsStoredMemory(face)) {
-        reasons.append(QStringLiteral("defined:Draw.Remembered-without-producer"));
-    }
     if (ability.api == QLatin1String("Discard") &&
         ability.param(QStringLiteral("RememberDiscardingPlayers")).trimmed() == QLatin1String("True")) {
         flow.remembersPlayers = true;
     }
-    // S4c2: `Defined$ RememberedController` is the owner of each drawn card, so it needs a remembered Draw before it.
-    if (ability.api == QLatin1String("GainLife") &&
-        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("RememberedController") &&
-        !flow.rememberedDraw) {
-        reasons.append(QStringLiteral("defined:GainLife.RememberedController-without-producer"));
-    }
-    if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
-        ability.param(QStringLiteral("RememberDrawn")).trimmed() != QLatin1String("False")) {
-        flow.rememberedDraw = true;
+    // PLAYER-SUBJECTS: a player form that reads the remembered set needs a producer earlier in this chain (or the
+    // source permanent's stored memory): a Discard RememberDiscardingPlayers / carried trigger for the remembered
+    // players, any Remember* link for the cards a RememberedOwner/Controller names. Without one there is nobody to
+    // name, and the resolve would refuse.
+    if (ability.has(QStringLiteral("Defined"))) {
+        const PlayerSpec remembered = PlayerSpec::parse(ability.param(QStringLiteral("Defined")));
+        // `Remembered` names players only for the player APIs (and DealDamage's is the damaged cards: its own check
+        // below).
+        const bool rememberedPlayers =
+            remembered.kind == PlayerSpec::Kind::IsRemembered ||
+            (remembered.kind == PlayerSpec::Kind::RememberedPlayers && playerDefinedApis().contains(ability.api) &&
+             ability.api != QLatin1String("DealDamage"));
+        if (rememberedPlayers && !flow.remembersPlayers && !triggerScope.hasRememberedPlayer &&
+            !readsStoredMemory(face)) {
+            reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
+        }
+        if ((remembered.kind == PlayerSpec::Kind::RememberedOwner ||
+             remembered.kind == PlayerSpec::Kind::RememberedController) &&
+            !flow.remembers && !readsStoredMemory(face)) {
+            reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
+        }
     }
     // DAMAGE-DEFINED: DealDamage is not in takesDefinedCards (its Defined$ also names players), so its own
     // Remembered-without-producer check sits here instead.
     if (ability.api == QLatin1String("DealDamage") &&
         DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::Remembered &&
-        !flow.remembers) {
+        !flow.remembers && !readsStoredMemory(face)) {
         reasons.append(QStringLiteral("defined:DealDamage.Remembered-without-producer"));
     }
     // S4c2: `DiscardValid$ Card.IsRemembered` picks among the cards an earlier link remembered.
@@ -4038,8 +4059,7 @@ void checkTrigger(const CardFace &face,
     // F3-10: a Phase trigger on `Player.IsRemembered` is judged by an Effect's own watcher (it alone knows the player).
     // A delayed trigger with `DelayedTriggerDefinedPlayer$ Targeted` carries that player, so it counts as remembering
     // one even when it carries no cards.
-    if (spec.event == TriggerSpec::Event::Phase && spec.player == TriggerSpec::PlayerFilter::Remembered &&
-        !remembers &&
+    if (spec.event == TriggerSpec::Event::Phase && spec.player == TriggerSpec::PlayerFilter::Remembered && !remembers &&
         trigger.param(QStringLiteral("DelayedTriggerDefinedPlayer")).trimmed() != QLatin1String("Targeted")) {
         reasons.append(QStringLiteral("trigger:remembered"));
     }

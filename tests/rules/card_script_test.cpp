@@ -1143,6 +1143,120 @@ TEST(ValidSelector, ReportsWhatItCannotEvaluate)
     EXPECT_FALSE(ValidSelector::parse("Player").isSupported());
 }
 
+// MEMORY-REFS: `Remembered.sameName` compares with the remembered cards, read through the reference set the
+// resolving caller hands in; a bare `Remembered` base is the remembered cards themselves.
+TEST(ValidSelector, MemoryRefsReadTheLinkMemory)
+{
+    const ValidSelector sameName = ValidSelector::parse("Remembered.sameName");
+    EXPECT_TRUE(sameName.isSupported());
+    CardFacts card = known({"Creature"});
+    card.nameKnown = true;
+    card.name = "Spirit";
+    EXPECT_EQ(sameName.matches(card), Match::Unknown) << "no remembered reference handed in";
+    card.rememberedRef.names.known = true;
+    card.rememberedRef.names.names = {"Ghost"};
+    EXPECT_EQ(sameName.matches(card), Match::No);
+    card.rememberedRef.names.names = {"Spirit", "Ghost"};
+    EXPECT_EQ(sameName.matches(card), Match::Yes);
+    // The properties after the reference stay on the candidate.
+    card.isSource = true;
+    EXPECT_EQ(ValidSelector::parse("Remembered.sameName+Other").matches(card), Match::No) << "the source itself";
+    card.isSource = false;
+
+    const ValidSelector remembered = ValidSelector::parse("Remembered");
+    EXPECT_TRUE(remembered.isSupported());
+    EXPECT_EQ(remembered.matches(card), Match::Unknown) << "membership not handed in";
+    card.rememberedKnown = true;
+    card.isRemembered = true;
+    EXPECT_EQ(remembered.matches(card), Match::Yes);
+    card.isRemembered = false;
+    EXPECT_EQ(remembered.matches(card), Match::No);
+
+    // A reference base with a property that would need to consume it stays unsupported rather than matching wrongly.
+    EXPECT_FALSE(ValidSelector::parse("Remembered.Equipment+Attached").isSupported());
+}
+
+TEST(ValidSelector, TriggeredRefsReadTheTriggerScope)
+{
+    const ValidSelector sameName = ValidSelector::parse("Triggered.sameName");
+    EXPECT_TRUE(sameName.isSupported());
+    CardFacts card = known({"Creature"});
+    card.nameKnown = true;
+    card.name = "Bear";
+    EXPECT_EQ(sameName.matches(card), Match::Unknown) << "no trigger card handed in";
+    card.triggeredCardNames.known = true;
+    card.triggeredCardNames.names = {"Bear"};
+    EXPECT_EQ(sameName.matches(card), Match::Yes);
+
+    const ValidSelector sharesColor = ValidSelector::parse("Triggered.SharesColorWith+Creature+Other");
+    EXPECT_TRUE(sharesColor.isSupported());
+    card.colorsKnown = true;
+    card.colors = {"Green"};
+    EXPECT_EQ(sharesColor.matches(card), Match::Unknown) << "no trigger card colours handed in";
+    card.triggeredCardColorRef.known = true;
+    card.triggeredCardColorRef.colors = {"Green"};
+    EXPECT_EQ(sharesColor.matches(card), Match::Yes);
+}
+
+TEST(ValidSelector, TriggerObjectsAndChosenCardStrict)
+{
+    CardFacts card = known({"Creature"});
+    const ValidSelector notTriggeredCard = ValidSelector::parse("Creature.NotDefinedTriggeredCard");
+    EXPECT_TRUE(notTriggeredCard.isSupported());
+    EXPECT_EQ(notTriggeredCard.matches(card), Match::Unknown);
+    card.triggeredCardObject.known = true;
+    EXPECT_EQ(notTriggeredCard.matches(card), Match::Yes);
+    card.triggeredCardObject.isObject = true;
+    EXPECT_EQ(notTriggeredCard.matches(card), Match::No);
+
+    const ValidSelector notTriggeredTarget = ValidSelector::parse("Creature.NotDefinedTriggeredTarget");
+    EXPECT_TRUE(notTriggeredTarget.isSupported());
+    EXPECT_EQ(notTriggeredTarget.matches(card), Match::Unknown);
+    card.triggeredTargetObject.known = true;
+    card.triggeredTargetObject.isObject = true;
+    EXPECT_EQ(notTriggeredTarget.matches(card), Match::No);
+
+    const ValidSelector chosen = ValidSelector::parse("Creature.ChosenCardStrict");
+    EXPECT_TRUE(chosen.isSupported());
+    EXPECT_EQ(chosen.matches(card), Match::Unknown);
+    card.chosenCardKnown = true;
+    card.isChosenCard = true;
+    EXPECT_EQ(chosen.matches(card), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.!ChosenCardStrict").matches(card), Match::No);
+}
+
+TEST(ValidSelector, ZoneEdgeAndTurnHistoryProps)
+{
+    CardFacts card = known({"Creature"});
+    card.zoneName = "deck";
+    const ValidSelector bottom = ValidSelector::parse("Card.BottomLibrary");
+    EXPECT_TRUE(bottom.isSupported());
+    EXPECT_EQ(bottom.matches(card), Match::Unknown);
+    card.bottomOfZoneKnown = true;
+    card.isBottomOfZone = true;
+    EXPECT_EQ(bottom.matches(card), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Card.BottomGraveyard").matches(card), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Card.BottomLibrary_Creature").matches(card), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Card.BottomLibrary_Land").matches(card), Match::No);
+
+    const ValidSelector discarded = ValidSelector::parse("Card.DiscardedThisTurn");
+    EXPECT_TRUE(discarded.isSupported());
+    EXPECT_EQ(discarded.matches(card), Match::Unknown);
+    card.discardedThisTurnKnown = true;
+    card.discardedThisTurn = true;
+    EXPECT_EQ(discarded.matches(card), Match::Yes);
+
+    card.zoneName = "table";
+    EXPECT_EQ(ValidSelector::parse("Creature.inRealZoneBattlefield").matches(card), Match::Yes);
+    card.zoneName = "grave";
+    EXPECT_EQ(ValidSelector::parse("Creature.inRealZoneBattlefield").matches(card), Match::No);
+    card.zoneName.clear();
+    card.offBattlefield = true;
+    EXPECT_EQ(ValidSelector::parse("Creature.inRealZoneBattlefield").matches(card), Match::No);
+    card.offBattlefield = false;
+    EXPECT_EQ(ValidSelector::parse("Creature.inRealZoneBattlefield").matches(card), Match::Yes);
+}
+
 TEST(TargetSpec, SplitsPlayersFromCards)
 {
     const TargetSpec player = TargetSpec::parse("Player");
