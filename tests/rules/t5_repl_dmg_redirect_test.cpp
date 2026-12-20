@@ -78,8 +78,8 @@ TEST(DamageRedirectSpec, EffectRememberedDestinationWithoutASetStaysManual)
         << effect.reasons.join(",").toStdString();
 }
 
-// Only the remembered destination is planned for an Effect's line: a redirect to the Effect's own card would be a
-// different server path, so it must not be accepted here (a silent no-op).
+// Only the remembered destination is planned for an Effect's line: a redirect to the Effect's own card parses as a
+// body, but no Effect host path deals it there, so the Effect stays manual instead of applying half of it.
 TEST(DamageRedirectSpec, EffectSelfDestinationStaysManual)
 {
     const QMap<QString, QString> svars{
@@ -87,7 +87,8 @@ TEST(DamageRedirectSpec, EffectSelfDestinationStaysManual)
                         "DamageTarget$ EffectSource"},
         {"Send", "DB$ ReplaceEffect | VarName$ Affected | VarValue$ EffectSource | VarType$ Card"}};
     const ReplacementSpec spec = specOf(svars, svars.value("DamageEvent"));
-    EXPECT_NE(spec.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect);
+    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Holder);
     const EffectStaticSpec effect = effectOf(svars, "DB$ Effect | ReplacementEffects$ DamageEvent");
     EXPECT_FALSE(effect.supported());
 }
