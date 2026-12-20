@@ -275,6 +275,7 @@ struct Server_Game::RulesState
     int heldHopPhase = -1;
     int heldHopEpoch = -1;
     int autoDrawTurn = -1;         ///< the turn number whose draw step the server already drew (or skipped) for
+    bool beginChainHeld = false;   ///< the held hop was the begin chain's own (not a prompt in manual play)
     bool turnStartPending = false; ///< a turn began since the last command ended; NEXT_TURN runs the begin chain
     std::shared_ptr<CombatAdvance> combatAdvance;
     QList<std::pair<int, int>> untapHolds;
@@ -4257,9 +4258,11 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
     constexpr int drawPhase = 2;
     constexpr int main1Phase = 3;
     // A beginning-phase hop a trigger or prompt held back, whatever still waits (checked again below).
-    const bool resumedBeginning = rules->heldHopPhase >= 0 && rules->heldHopPhase == activePhase &&
+    const bool resumedBeginning = rules->beginChainHeld && rules->heldHopPhase >= 0 &&
+                                  rules->heldHopPhase == activePhase &&
                                   rules->heldHopEpoch == rules->turnHistoryEpoch && activePhase <= drawPhase;
     rules->heldHopPhase = -1;
+    rules->beginChainHeld = false;
     constexpr int combatDamagePhase = combat::DECLARE_BLOCKERS_PHASE + 1;
     constexpr int endOfCombatPhase = combat::LAST_PHASE;
     constexpr int main2Phase = 9;
@@ -4309,6 +4312,7 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
             drawTurnCard();
             if (stepsWaitOnPlayer()) {
                 hold();
+                rules->beginChainHeld = true;
                 return;
             }
             if (hasStop(activePhase)) {
