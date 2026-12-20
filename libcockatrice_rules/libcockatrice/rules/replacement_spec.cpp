@@ -865,10 +865,14 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         return false;
     }
     if (r.has(QStringLiteral("ValidPlayer"))) {
-        if (r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
+        const QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
+        if (who == QLatin1String("You")) {
+            out.playerYou = true;
+        } else if (who == QLatin1String("Opponent")) {
+            out.playerOpponent = true;
+        } else {
             return false;
         }
-        out.playerYou = true;
     }
     const QString effectOnly = r.param(QStringLiteral("EffectOnly")).trimmed();
     if (!effectOnly.isEmpty() && effectOnly != QLatin1String("True")) {
@@ -1406,17 +1410,42 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     return out;
 }
 
-/// LIFE-GAIN-REPLACE: a permanent's `Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$
-/// <SVar>` line whose body is `DB$ ReplaceEffect | VarName$ LifeGained | VarValue$
-/// ReplaceCount$LifeGained/Plus.<N>|Twice`. Anything else (a condition, another player, a non-literal amount, another
-/// body) is not read.
+/// LIFE-GAIN-REPLACE: a permanent's `Event$ GainLife | ActiveZones$ Battlefield | [ValidPlayer$ You |]
+/// ReplaceWith$ <SVar>` line whose body is `DB$ ReplaceEffect | VarName$ LifeGained | VarValue$
+/// ReplaceCount$LifeGained/Plus.<N>|Twice`. A `Prevent$ True` line (Sulfuric Vortex, no body) makes the gain 0
+/// instead, and a `CheckSVar$`/`SVarCompare$` gate (Phial of Galadriel) is kept for the server to measure. Anything
+/// else (an unread player filter, a non-literal amount, another body) is not read.
 static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::LifeGainAmount &out)
 {
-    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer",
-                                           "ReplaceWith", "AILogic",     "Description"};
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer", "ReplaceWith", "AILogic",
+                                           "Description", "Prevent",     "CheckSVar",   "SVarCompare"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("GainLife") || !onlyKeys(r, lineKeys) ||
-        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
-        r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
+    if (who == QLatin1String("You")) {
+        out.you = true;
+    } else if (who == QLatin1String("Opponent")) {
+        out.opponent = true;
+    } else if (!who.isEmpty() && who != QLatin1String("Player")) {
+        return false;
+    }
+    out.condition = StaticCondition::parseParams(r);
+    if (!out.condition.isSupported() || !out.condition.unmeasurable(face.svars).isEmpty()) {
+        return false;
+    }
+    if (r.has(QStringLiteral("Prevent"))) {
+        // "If a player would gain life, that player gains no life instead": no amount body.
+        if (r.param(QStringLiteral("Prevent")).trimmed() != QLatin1String("True") ||
+            r.has(QStringLiteral("ReplaceWith"))) {
+            return false;
+        }
+        out.prevent = true;
+        return true;
+    }
+    // An amount body is only read for the holder's own gain (as before): others' gain lines stay manual.
+    if (who != QLatin1String("You")) {
         return false;
     }
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
@@ -1906,6 +1935,148 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
     return true;
 }
 
+/// t5b: true when @p raw is an amount a DamageDone body can read: a positive literal, or `X` (directly or through
+/// SVars) resolving to `ReplaceCount$DamageAmount` with a form the planner binds to the damage it replaces.
+static bool damageBodyAmountOk(const CardFace &face, const QString &raw, bool allowLiteral = false)
+{
+    QString text = raw.trimmed();
+    if (text.isEmpty()) {
+        text = QStringLiteral("1"); // Forge's default for a missing count
+    }
+    for (int depth = 0; depth < 4 && !text.startsWith(QLatin1String("ReplaceCount$")) && face.svars.contains(text);
+         ++depth) {
+        text = face.svars.value(text).trimmed();
+    }
+    bool ok = false;
+    const int literal = text.toInt(&ok);
+    if (ok) {
+        return allowLiteral && literal >= 1;
+    }
+    static const QString prefix = QStringLiteral("ReplaceCount$DamageAmount");
+    if (!text.startsWith(prefix)) {
+        return false;
+    }
+    static const QRegularExpression form(
+        QStringLiteral("^/(Twice|Thrice|HalfUp|HalfDown|Minus\\.[1-9]\\d*|Plus\\.[1-9]\\d*)$"));
+    const QString suffix = text.mid(prefix.size());
+    return suffix.isEmpty() || form.match(suffix).hasMatch();
+}
+
+/// t5b: one link of a DamageDone run chain: a PutCounter / GainLife / Draw / Token / Dig / Mill whose parameters the
+/// planner reads, with no target of its own and no condition.
+static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
+{
+    if (!link.isValid() || link.kind != QLatin1String("DB") || link.has(QStringLiteral("ValidTgts")) ||
+        link.has(QStringLiteral("UnlessCost")) || link.has(QStringLiteral("Optional"))) {
+        return false;
+    }
+    const QString who = link.param(QStringLiteral("Defined")).trimmed();
+    const auto whoOk = [&who](const QStringList &forms) { return who.isEmpty() || forms.contains(who); };
+    if (link.api == QLatin1String("PutCounter")) {
+        static const QSet<QString> keys = {"Defined",    "CounterType",      "CounterNum",
+                                           "SubAbility", "SpellDescription", "StackDescription"};
+        static const QStringList forms = {"Self", "ReplacedTarget", "EffectSource", "Equipped", "Remembered"};
+        const QString type = link.param(QStringLiteral("CounterType")).trimmed();
+        return onlyKeys(link, keys) && whoOk(forms) && !type.isEmpty() && !type.contains(QLatin1Char(',')) &&
+               damageBodyAmountOk(face, link.param(QStringLiteral("CounterNum"), QStringLiteral("1")), true);
+    }
+    if (link.api == QLatin1String("GainLife")) {
+        static const QSet<QString> keys = {"Defined", "LifeAmount", "SubAbility", "SpellDescription",
+                                           "StackDescription"};
+        static const QStringList forms = {"You", "ReplacedTarget", "ReplacedPlayer", "Opponent", "Player"};
+        return onlyKeys(link, keys) && whoOk(forms) &&
+               damageBodyAmountOk(face, link.param(QStringLiteral("LifeAmount")), true);
+    }
+    if (link.api == QLatin1String("Mill") || link.api == QLatin1String("Draw")) {
+        static const QSet<QString> keys = {"Defined", "NumCards", "SubAbility", "SpellDescription", "StackDescription"};
+        static const QStringList forms = {"You",      "ReplacedTarget", "ReplacedPlayer", "ReplacedSourceController",
+                                          "Opponent", "Player"};
+        return onlyKeys(link, keys) && whoOk(forms) &&
+               damageBodyAmountOk(face, link.param(QStringLiteral("NumCards"), QStringLiteral("1")), true);
+    }
+    if (link.api == QLatin1String("Token")) {
+        static const QSet<QString> keys = {"TokenAmount", "TokenScript",      "TokenOwner",
+                                           "SubAbility",  "SpellDescription", "StackDescription"};
+        return onlyKeys(link, keys) && who.isEmpty() &&
+               (link.param(QStringLiteral("TokenOwner")).trimmed().isEmpty() ||
+                link.param(QStringLiteral("TokenOwner")).trimmed() == QLatin1String("You")) &&
+               !link.param(QStringLiteral("TokenScript")).trimmed().isEmpty() &&
+               damageBodyAmountOk(face, link.param(QStringLiteral("TokenAmount")), true);
+    }
+    if (link.api == QLatin1String("Dig")) {
+        static const QSet<QString> digKeys = {
+            "DigNum",          "ChangeNum",        "ChangeValid",      "Reveal",           "NoReveal",        "Defined",
+            "DestinationZone", "DestinationZone2", "LibraryPosition2", "SpellDescription", "StackDescription"};
+        const QString zone2 = link.param(QStringLiteral("DestinationZone2")).trimmed();
+        const QString pos2 = link.param(QStringLiteral("LibraryPosition2")).trimmed();
+        return onlyKeys(link, digKeys) && whoOk({"You", "ReplacedPlayer"}) && link.has(QStringLiteral("DigNum")) &&
+               damageBodyAmountOk(face, link.param(QStringLiteral("DigNum")), true) &&
+               (!link.has(QStringLiteral("ChangeNum")) ||
+                link.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("All") ||
+                damageBodyAmountOk(face, link.param(QStringLiteral("ChangeNum")), true)) &&
+               (zone2.isEmpty() || zone2 == QLatin1String("Graveyard") || zone2 == QLatin1String("Library")) &&
+               (pos2.isEmpty() || (pos2 == QLatin1String("-1") && zone2 != QLatin1String("Graveyard"))) &&
+               !link.has(QStringLiteral("SubAbility"));
+    }
+    return false;
+}
+
+/// t5b: every link of @p first (followed through `SubAbility$`) is one a DamageDone run chain can plan.
+static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
+{
+    QSet<QString> seen;
+    ScriptAbility link = first;
+    for (int count = 0; link.isValid(); ++count) {
+        if (count >= 8 || !damageChainLinkOk(face, link)) {
+            return false;
+        }
+        const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty()) {
+            return true;
+        }
+        if (seen.contains(next)) {
+            return false;
+        }
+        seen.insert(next);
+        link = ScriptAbility::parse(face.svars.value(next));
+    }
+    return false;
+}
+
+/// t5b: a permanent's `Event$ DamageDone | ValidTarget$ <player selector> | ReplaceWith$ <SVar>` line whose body is
+/// a chain of PutCounter/GainLife/Draw/Token/Dig/Mill links the planner can run. The damage amount is bound to the
+/// body's `ReplaceCount$DamageAmount` amounts when it is planned.
+static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageBody &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone") ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        !r.has(QStringLiteral("ReplaceWith"))) {
+        return false;
+    }
+    const QString svar = r.param(QStringLiteral("ReplaceWith")).trimmed();
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
+    if (svar.isEmpty() || !body.isValid() || !damageChainOk(face, body)) {
+        return false;
+    }
+    ScriptAbility filterLine = r;
+    filterLine.params.clear();
+    for (const auto &[key, value] : r.params) {
+        if (key != QLatin1String("AlwaysReplace") && key != QLatin1String("ExecuteMode") &&
+            key != QLatin1String("DamageTarget")) {
+            filterLine.params.append({key, value});
+        }
+    }
+    out.filter = parsePrevention(filterLine, true);
+    const ReplacementSpec::Prevention &f = out.filter;
+    if (!f.permanentSupported() || f.hasTargetCard || !(f.targetYou || f.targetPlayer || f.targetOpponent)) {
+        return false;
+    }
+    out.api = ReplacementSpec::DamageBody::Chain;
+    out.prevention = r.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True");
+    out.alwaysReplace = r.param(QStringLiteral("AlwaysReplace")).trimmed() == QLatin1String("True");
+    return true;
+}
+
 /// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent,
 /// optionally only while `IsPresent$` (with `PresentCompare$`) holds.
 static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock &out, bool effectHeld = false)
@@ -2198,11 +2369,35 @@ bool parseLifeReduced(const CardFace &face, const ScriptAbility &r, ReplacementS
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("LifeReduced")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",    "ActiveZones", "ValidPlayer", "Result",
-                                           "IsDamage", "ReplaceWith", "Description", "Secondary"};
+    static const QSet<QString> lineKeys = {"Event",
+                                           "ActiveZones",
+                                           "ValidPlayer",
+                                           "Result",
+                                           "IsDamage",
+                                           "ReplaceWith",
+                                           "Description",
+                                           "Secondary",
+                                           "Condition",
+                                           "CheckSVar",
+                                           "SVarCompare",
+                                           "CheckSecondSVar",
+                                           "SecondSVarCompare",
+                                           "CheckThirdSVar",
+                                           "ThirdSVarCompare",
+                                           "IsPresent",
+                                           "PresentCompare",
+                                           "PresentZone",
+                                           "PresentPlayer",
+                                           "PresentDefined",
+                                           "IsPresent2",
+                                           "PresentCompare2",
+                                           "PresentZone2",
+                                           "PresentPlayer2",
+                                           "PlayerTurn",
+                                           "Monarch",
+                                           "Layer"};
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
-    if (!onlyKeys(r, lineKeys) || (!zones.isEmpty() && zones != QLatin1String("Battlefield")) ||
-        r.param(QStringLiteral("IsDamage")).trimmed() != QLatin1String("True")) {
+    if (!onlyKeys(r, lineKeys) || (!zones.isEmpty() && zones != QLatin1String("Battlefield"))) {
         return false;
     }
     QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
@@ -2216,7 +2411,49 @@ bool parseLifeReduced(const CardFace &face, const ScriptAbility &r, ReplacementS
         }
         who = who.left(lifeAt);
     }
-    if (who != QLatin1String("You")) {
+    if (who == QLatin1String("Opponent")) {
+        out.opponent = true;
+    } else if (who != QLatin1String("You")) {
+        return false;
+    }
+    // IsPresent$ / CheckSVar$ gates are measured by the server from the holder's side of the board.
+    out.condition = StaticCondition::parseParams(r);
+    if (!out.condition.isSupported() || !out.condition.unmeasurable(face.svars).isEmpty()) {
+        return false;
+    }
+    // Archon of Coronation: "as long as you're the monarch, damage doesn't cause you to lose life."
+    if (r.has(QStringLiteral("Monarch"))) {
+        if (r.param(QStringLiteral("Monarch")).trimmed() != QLatin1String("True") ||
+            r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen") ||
+            r.has(QStringLiteral("ReplaceWith")) || out.opponent ||
+            r.param(QStringLiteral("IsDamage")).trimmed() != QLatin1String("True")) {
+            return false;
+        }
+        out.present = true;
+        out.monarchOnly = true;
+        out.preventAll = true;
+        out.damageOnly = true;
+        return true;
+    }
+    // Bloodletter of Aclazotz: "if an opponent would lose life during your turn, they lose twice that much life
+    // instead." The body doubles the loss instead of limiting it.
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"VarName", "VarValue"};
+    if (body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ReplaceEffect") &&
+        onlyKeys(body, bodyKeys) && body.param(QStringLiteral("VarName")).trimmed() == QLatin1String("Amount") &&
+        body.param(QStringLiteral("VarValue")).trimmed() == QLatin1String("ReplaceCount$Amount/Twice")) {
+        if (!out.opponent || r.param(QStringLiteral("PlayerTurn")).trimmed() != QLatin1String("True") ||
+            r.param(QStringLiteral("IsDamage")).trimmed() == QLatin1String("True") ||
+            !r.param(QStringLiteral("Result")).trimmed().isEmpty()) {
+            return false;
+        }
+        out.present = true;
+        out.doubles = true;
+        out.yourTurn = true;
+        out.damageOnly = false;
+        return true;
+    }
+    if (r.param(QStringLiteral("IsDamage")).trimmed() != QLatin1String("True") || out.opponent) {
         return false;
     }
     static const QRegularExpression lt(QStringLiteral("^LT(\\d{1,3})$"));
@@ -2228,8 +2465,6 @@ bool parseLifeReduced(const CardFace &face, const ScriptAbility &r, ReplacementS
     if (floor < 1 || (lifeAt >= 0 && minLife != floor)) {
         return false;
     }
-    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
-    static const QSet<QString> bodyKeys = {"VarName", "VarValue"};
     if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceEffect") ||
         !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("VarName")).trimmed() != QLatin1String("Amount")) {
         return false;
@@ -2392,6 +2627,15 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseDamageRedirect(face, line, spec.damageRedirect)) {
         spec.kind = DamageRedirectLine;
+        return spec;
+    }
+
+    // t5b: an ordinary run chain on a DamageDone line (the specialized damage bodies above did not take it).
+    spec.damageBody = {};
+    if (parseDamageChain(face, line, spec.damageBody)) {
+        spec.kind = DamageBodyLine;
+        const QString with = line.param(QStringLiteral("ReplaceWith")).trimmed();
+        spec.runChain = ReplacementSpec::RunChain{with, ScriptAbility::parse(face.svars.value(with)), false};
         return spec;
     }
 
@@ -2563,6 +2807,10 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     // S2b: a redirect body is planned by planReplacementBody from damageBody (it is not an ordinary handler chain).
     if (damageBody.api == DamageBody::Redirect) {
         return true;
+    }
+    // t5b: a DamageDone run chain was already judged link by link when the line was parsed.
+    if (damageBody.api == DamageBody::Chain) {
+        return runChain && damageChainOk(face, runChain->body);
     }
     if (!runChain) {
         return false;

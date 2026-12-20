@@ -285,7 +285,9 @@ bool namesOwnTargetsExactly(const DefinedSpec &defined)
 bool definedAllowsValid(const QString &api)
 {
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("Phases") ||
-           api == QLatin1String("Detain") || api == QLatin1String("Explore") || api == QLatin1String("MultiplyCounter");
+           api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
+           api == QLatin1String("MultiplyCounter") || api == QLatin1String("PutCounter") ||
+           api == QLatin1String("ChangeZone");
 }
 
 /// Players a non-targeted effect may name with Defined$.
@@ -3612,9 +3614,7 @@ void checkChain(const CardFace &face,
         // ChangeZone keeps its own Remembered handling (checkChangeZoneRemembered, refusing at resolve time).
         // F3-5: a chain of another ability remembered it onto this permanent: the resolver reads the stored cards.
         // `Valid <selector>` reads the same set through `IsRemembered`.
-        const bool readsRemembered = defined.needsRemembered() ||
-                                     (defined.kind == DefinedSpec::ValidCards &&
-                                      ability.param(QStringLiteral("Defined")).contains(QLatin1String("IsRemembered")));
+        const bool readsRemembered = defined.needsRemembered();
         if (readsRemembered && !flow.remembers && ability.api != QLatin1String("ChangeZone") &&
             !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));

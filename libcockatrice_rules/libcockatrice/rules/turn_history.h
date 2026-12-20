@@ -166,6 +166,9 @@ struct TurnHistory
     /// declared an attack against this turn (`Player.attackedBySourceThisTurn`), whether the attack targeted the
     /// player directly or a planeswalker/battle of theirs.
     QHash<QPair<quintptr, int>, QSet<int>> attackedPlayersBySource;
+    /// How many attacks each source (identity and zone-change count) has declared this turn, raised when one is
+    /// declared and lowered when it is taken back (`FirstAttack$`).
+    QHash<QPair<quintptr, int>, int> attacksDeclaredBySource;
     /// Distinct opponent player ids each player declared an attack against this turn (persists if attackers die or
     /// change controllers, cleared if undeclared; `PlayerCountPropertyYou$OpponentsAttackedThisTurn`).
     QHash<int, QHash<int, QSet<QPair<quintptr, int>>>> attackedOpponentsByPlayer;

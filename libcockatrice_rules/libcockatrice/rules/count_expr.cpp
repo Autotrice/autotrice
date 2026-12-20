@@ -2545,6 +2545,22 @@ bool parseSuffix(const QString &suffix,
 }
 
 /// A selector over cards in zones, checked for what the server can count.
+/// A hand or library selector the caster's own cards answer alone: every comma-separated alternative names YouOwn or
+/// YouCtrl among its properties. The server lists only the caster's own hand and library, so a selector that could
+/// match another player's cards (no owner, an opponent, a targeted or remembered player) would count 0 for them.
+bool selectorLimitedToCaster(const QString &arg)
+{
+    const QString selector = arg.section(QLatin1Char('$'), 0, 0).section(QLatin1Char('/'), 0, 0);
+    static const QRegularExpression props{QStringLiteral("[.+]")};
+    for (const QString &alternative : selector.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList parts = alternative.split(props, Qt::SkipEmptyParts);
+        if (!parts.contains(QLatin1String("YouOwn")) && !parts.contains(QLatin1String("YouCtrl"))) {
+            return false;
+        }
+    }
+    return !selector.isEmpty();
+}
+
 bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QStringList &reasons)
 {
     if (arg.contains(QLatin1Char('$'))) {
@@ -2636,6 +2652,12 @@ bool parseCardProp(const QString &prop, Node &node, QStringList &reasons)
                                       "Colors",
                                       "CastTotalManaSpent",
                                       "TotalDamageReceivedThisTurn"};
+    // Only the Targeted list reads a card's damage record (Server board.targetedDamageReceivedThisTurn); any other list
+    // has no branch for it and would answer a toughness sum (#1909).
+    if (prop == QLatin1String("TotalDamageReceivedThisTurn") && node.listName != QLatin1String("Targeted")) {
+        reasons.append(QStringLiteral("count:%1$TotalDamageReceivedThisTurn").arg(node.listName));
+        return false;
+    }
     if (known.contains(prop)) {
         node.listProp = prop == QLatin1String("CardManaCostLKI") ? QStringLiteral("CardManaCost") : prop;
         return true;
@@ -3949,8 +3971,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     // CHANGEZONE-NUM: any other selector looks inside the caster's own library, which the server lists for the caster
     // only when an expression needs it.
     if (keyword == QLatin1String("ValidLibrary")) {
-        if (!arg.isEmpty() && !arg.contains(QLatin1String("OppCtrl")) && !arg.contains(QLatin1String("OppOwn")) &&
-            parseCountSelector(arg, true, *node, reasons)) {
+        if (!arg.isEmpty() && selectorLimitedToCaster(arg) && parseCountSelector(arg, true, *node, reasons)) {
             node->kind = Node::LibraryCards;
             return node;
         }
@@ -4305,9 +4326,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return node;
         }
         // CHANGEZONE-NUM: any other selector looks inside the caster's hand, which the server lists for the caster
-        // only.
-        if (!arg.isEmpty() && !arg.contains(QLatin1String("OppCtrl")) && !arg.contains(QLatin1String("OppOwn")) &&
-            parseCountSelector(arg, true, *node, reasons)) {
+        // only, so it must keep to the caster's own cards (#1909).
+        if (!arg.isEmpty() && selectorLimitedToCaster(arg) && parseCountSelector(arg, true, *node, reasons)) {
             node->kind = Node::HandCards;
             return node;
         }
@@ -4375,7 +4395,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             zonesKnown = false; // a zone the board does not carry (Command, Sideboard, ...)
         }
     }
-    if (!zonesKnown || arg.isEmpty()) {
+    // Only the caster's own hand and library are listed: a selector another player's cards could match there stays
+    // manual (#1909).
+    if (!zonesKnown || arg.isEmpty() || ((handZone || libraryZone) && !selectorLimitedToCaster(arg))) {
         reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
         return nullptr;
     }
