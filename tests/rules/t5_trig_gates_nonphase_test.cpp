@@ -172,9 +172,9 @@ TEST(TrigGatesNonPhase, LifeGateTakesTheSecondExpressionSlot)
     EXPECT_FALSE(hasModeReason(spec, QStringLiteral("LifeTotal")));
 }
 
-TEST(TrigGatesNonPhase, AliasesNeverReplaceAModeOwnGateParameter)
+TEST(TrigGatesNonPhase, CheckOnTriggeredCardBesideAGateStaysManual)
 {
-    // One condition per kind: a mode that already writes CheckSVar$ keeps CheckOnTriggeredCard manual.
+    // The mode's own CheckSVar$ is read; CheckOnTriggeredCard keeps its reason, so the trigger stays manual.
     const TriggerSpec spec = specOf(QStringLiteral(
         "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | CheckSVar$ Y | "
         "SVarCompare$ EQ1 | CheckOnTriggeredCard$ X GE4 | Execute$ Z"));
@@ -182,55 +182,45 @@ TEST(TrigGatesNonPhase, AliasesNeverReplaceAModeOwnGateParameter)
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("CheckOnTriggeredCard")));
 }
 
-TEST(TrigGatesNonPhase, CheckOnTriggeredCardIsACountCompare)
+TEST(TrigGatesNonPhase, CheckOnTriggeredCardStaysManual)
 {
-    const TriggerSpec spec = specOf(
-        QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
-                       "CheckOnTriggeredCard$ X GE4 | Execute$ Y"));
-    EXPECT_TRUE(spec.gate.hasSVarCheck);
-    EXPECT_EQ(spec.gate.svarName, QStringLiteral("X"));
-    EXPECT_EQ(spec.gate.svarCompare.op, ConditionCompare::GE);
-    EXPECT_EQ(spec.gate.svarCompare.value, 4);
-    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("CheckOnTriggeredCard")));
-
-    // A shape without a compare is not the gate's.
-    const TriggerSpec bad = specOf(
-        QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
-                       "CheckOnTriggeredCard$ X | Execute$ Y"));
-    EXPECT_TRUE(hasModeReason(bad, QStringLiteral("CheckOnTriggeredCard")));
+    // The count is the triggered card's (here, the lands its controller had enter), not the host's: the gate cannot
+    // count it yet, so it is not read as a CheckSVar$ (#1957).
+    const TriggerSpec spec =
+        specOf(QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.OppCtrl | "
+                              "CheckOnTriggeredCard$ X GE2 | Execute$ Y"));
+    EXPECT_FALSE(spec.gate.hasSVarCheck);
+    EXPECT_TRUE(hasModeReason(spec, QStringLiteral("CheckOnTriggeredCard")));
+    EXPECT_FALSE(spec.unsupported.isEmpty());
 }
 
-TEST(TrigGatesNonPhase, EffectConditionWordsRideTheGate)
+TEST(TrigGatesNonPhase, EffectConditionWordsOnATriggerStayManual)
 {
+    // Forge reads Condition* at resolution, not as a trigger gate.
     const TriggerSpec svar = specOf(QStringLiteral(
         "Mode$ SpellCast | ValidCard$ Card | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0 | Execute$ Y"));
-    EXPECT_TRUE(svar.gate.hasSVarCheck);
-    EXPECT_EQ(svar.gate.svarName, QStringLiteral("X"));
-    EXPECT_FALSE(hasModeReason(svar, QStringLiteral("ConditionCheckSVar")));
-    EXPECT_FALSE(hasModeReason(svar, QStringLiteral("ConditionSVarCompare")));
+    EXPECT_FALSE(svar.gate.hasSVarCheck);
+    EXPECT_TRUE(hasModeReason(svar, QStringLiteral("ConditionCheckSVar")));
+    EXPECT_TRUE(hasModeReason(svar, QStringLiteral("ConditionSVarCompare")));
 
     const TriggerSpec present = specOf(
         QStringLiteral("Mode$ Phase | Phase$ End of Turn | ConditionPresent$ Card.YouOwn | ConditionZone$ Graveyard | "
                        "ConditionCompare$ GE7 | Execute$ X"));
-    EXPECT_TRUE(present.gate.hasPresence);
-    EXPECT_EQ(present.gate.presentZone, QStringLiteral("Graveyard"));
-    EXPECT_EQ(present.gate.presentCompare.op, ConditionCompare::GE);
-    EXPECT_EQ(present.gate.presentCompare.value, 7);
-    EXPECT_FALSE(hasModeReason(present, QStringLiteral("ConditionPresent")));
-    EXPECT_FALSE(hasModeReason(present, QStringLiteral("ConditionZone")));
-    EXPECT_FALSE(hasModeReason(present, QStringLiteral("ConditionCompare")));
+    EXPECT_FALSE(present.gate.hasPresence);
+    EXPECT_TRUE(hasModeReason(present, QStringLiteral("ConditionPresent")));
+    EXPECT_TRUE(hasModeReason(present, QStringLiteral("ConditionZone")));
+    EXPECT_TRUE(hasModeReason(present, QStringLiteral("ConditionCompare")));
+    EXPECT_FALSE(present.unsupported.isEmpty());
 }
 
-TEST(TrigGatesNonPhase, YouCastThisTurnIsACastCount)
+TEST(TrigGatesNonPhase, YouCastThisTurnStaysManual)
 {
+    // "If it was the second spell you cast" is about that cast; a live count changes before the recheck.
     const TriggerSpec spec =
         specOf(QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                               "ConditionYouCastThisTurn$ EQ2 | Execute$ X"));
-    EXPECT_TRUE(spec.gate.hasSVarCheck);
-    EXPECT_EQ(spec.gate.svarName, QStringLiteral("Count$ThisTurnCast_Card.YouCtrl"));
-    EXPECT_EQ(spec.gate.svarCompare.op, ConditionCompare::EQ);
-    EXPECT_EQ(spec.gate.svarCompare.value, 2);
-    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("ConditionYouCastThisTurn")));
+    EXPECT_FALSE(spec.gate.hasSVarCheck);
+    EXPECT_TRUE(hasModeReason(spec, QStringLiteral("ConditionYouCastThisTurn")));
 }
 
 TEST(TrigGatesNonPhase, OpponentTurnIsTheTurnCondition)

@@ -213,12 +213,15 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         record.attackerZoneChanges = attacker ? attacker->getZoneChanges() : -1;
     }
     // TRIGGERED-BLOCKER: this event's own blocker (one event per attacker and blocker), unmoved since the declaration
-    // like the attacker above.
+    // like the attacker above. A Blocks event's subject is the blocker; AttackerBlockedByCreature carries it apart.
     if (scope.hasTriggeredBlocker) {
-        auto *blocker = qobject_cast<Server_Card *>(event.blockerCard.data());
+        auto *blocker = qobject_cast<Server_Card *>(
+            (event.kind == rules::TriggerSpec::Event::Blocks ? event.subject : event.blockerCard).data());
         record.blocker = blocker;
         record.blockerZoneChanges = blocker ? blocker->getZoneChanges() : -1;
-        record.blockerController = event.blockerControllerId;
+        // For Blocks the event's blockerControllerId is the attacker's controller; the subject's is controllerId.
+        record.blockerController =
+            event.kind == rules::TriggerSpec::Event::Blocks ? event.controllerId : event.blockerControllerId;
     }
     if (event.kind == rules::TriggerSpec::Event::SpellCast || event.kind == rules::TriggerSpec::Event::SpellCopy) {
         record.spell = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSpellAbility
