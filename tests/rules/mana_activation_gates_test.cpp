@@ -27,18 +27,19 @@ TEST(ManaActivationGates, PlainLineIsSupported)
 
 TEST(ManaActivationGates, ActivatorIsRefused)
 {
-    EXPECT_EQ(reasonsOf(QStringLiteral(" | Activator$ Player")), QStringList{QStringLiteral("param:Activator")});
+    EXPECT_EQ(reasonsOf(QStringLiteral(" | Activator$ Player")), QStringList{QStringLiteral("param:Mana.Activator")});
 }
 
 TEST(ManaActivationGates, ActivationPhasesIsRefused)
 {
     EXPECT_EQ(reasonsOf(QStringLiteral(" | ActivationPhases$ Upkeep->Main2")),
-              QStringList{QStringLiteral("param:ActivationPhases")});
+              QStringList{QStringLiteral("param:Mana.ActivationPhases")});
 }
 
 TEST(ManaActivationGates, SorcerySpeedIsRefused)
 {
-    EXPECT_EQ(reasonsOf(QStringLiteral(" | SorcerySpeed$ True")), QStringList{QStringLiteral("param:SorcerySpeed")});
+    EXPECT_EQ(reasonsOf(QStringLiteral(" | SorcerySpeed$ True")),
+              QStringList{QStringLiteral("param:Mana.SorcerySpeed")});
 }
 
 TEST(ManaActivationGates, PlayerTurnIsReadAsACondition)
@@ -49,7 +50,7 @@ TEST(ManaActivationGates, PlayerTurnIsReadAsACondition)
 TEST(ManaActivationGates, PlayerTurnWithLimitIsRefusedOnce)
 {
     EXPECT_EQ(reasonsOf(QStringLiteral(" | PlayerTurn$ True | ActivationLimit$ 1")),
-              QStringList{QStringLiteral("param:PlayerTurn")});
+              QStringList{QStringLiteral("param:Mana.PlayerTurn")});
 }
 
 TEST(ManaActivationGates, ActivationLimitAloneIsSupported)

@@ -1,6 +1,7 @@
 #include "control_spec.h"
 
 #include "defined_spec.h"
+#include "script_support.h"
 
 #include <QSet>
 
@@ -93,7 +94,7 @@ void readTargetCounts(const ScriptAbility &line, ControlSpec &s)
         bool ok = false;
         const int v = line.param(k).trimmed().toInt(&ok);
         if (!ok || v < 0) {
-            addReason(s, QStringLiteral("param:") + k);
+            addReason(s, attributedParamReason(line.api, QStringLiteral("param:") + k));
         } else if (k == QLatin1String("TargetMin")) {
             s.targetMin = v;
         } else {
@@ -187,7 +188,7 @@ void flagUnknownParams(const ScriptAbility &line, const QStringList &known, Cont
              p.first == QLatin1String("OrOtherConditionSVarCompare"));
         if (!known.contains(p.first) && !isBenignParam(p.first) && !isActivationOnlyParam(line, p.first) &&
             !genericGate) {
-            addReason(s, QStringLiteral("param:") + p.first);
+            addReason(s, attributedParamReason(line.api, QStringLiteral("param:") + p.first));
         }
     }
 }
@@ -391,7 +392,7 @@ ControlSpec parseStatic(const ScriptAbility &line)
     // EffectZone$ Battlefield is the default zone; another zone stays manual.
     if (line.has(QStringLiteral("EffectZone")) &&
         line.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
-        addReason(s, QStringLiteral("param:EffectZone"));
+        addReason(s, attributedParamReason(line.api, QStringLiteral("param:EffectZone")));
     }
     s.newController = line.param(QStringLiteral("GainControl")).trimmed();
     if (!isPlayerRef(s.newController)) {

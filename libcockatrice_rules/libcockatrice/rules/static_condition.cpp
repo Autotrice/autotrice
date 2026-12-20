@@ -1,6 +1,7 @@
 #include "static_condition.h"
 
 #include "gap_report.h"
+#include "script_support.h"
 
 #include <QSet>
 
@@ -249,14 +250,14 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result)
         if (who == QLatin1String("You") || who == QLatin1String("Opponent")) {
             result.presentPlayer = who;
         } else {
-            result.reasons.append(QStringLiteral("param:PresentPlayer"));
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:PresentPlayer")));
         }
     }
     if (ability.has(QStringLiteral("PresentDefined"))) {
         result.presentSelfOnly = ability.param(QStringLiteral("PresentDefined")).trimmed() == QLatin1String("Self") &&
                                  !zoneListContains(result.presentZone, QStringLiteral("Hand"));
         if (!result.presentSelfOnly) {
-            result.reasons.append(QStringLiteral("param:PresentDefined"));
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:PresentDefined")));
         }
     }
     if (zoneListContains(result.presentZone, QStringLiteral("Hand"))) {
@@ -294,7 +295,7 @@ void parseSecondPresence(const ScriptAbility &ability, StaticCondition &result)
     auto parsed = std::make_shared<StaticCondition>(StaticCondition::parseParams(second));
     if (!parsed->hasPresence || !parsed->isSupported()) {
         for (const QString &key : written) {
-            result.reasons.append(QStringLiteral("param:") + key);
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
         result.reasons.append(parsed->reasons);
         return;
@@ -350,7 +351,7 @@ StaticCondition StaticCondition::parse(const ScriptAbility &ability)
         bool ok = false;
         const int threshold = ability.param(QStringLiteral("Station")).trimmed().toInt(&ok);
         if (!ok || threshold < 1 || result.hasPresence) {
-            result.reasons.append(QStringLiteral("param:Station"));
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Station")));
         } else {
             result.hasPresence = true;
             result.presentSelector =
@@ -380,7 +381,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         if (known.contains(name)) {
             result.named = name;
         } else {
-            result.reasons.append(QStringLiteral("param:Condition"));
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Condition")));
             result.reasons.append(QStringLiteral("condition:") + name);
         }
     }
@@ -394,7 +395,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
             if (result.named.isEmpty() || result.named == condition) {
                 result.named = condition;
             } else {
-                result.reasons.append(QStringLiteral("param:") + key);
+                result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         };
         const auto isTrue = [&](const QString &key) {
@@ -409,7 +410,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
                                                              : QStringLiteral("NotPlayerTurn"));
             } else {
                 result.conditional = true;
-                result.reasons.append(QStringLiteral("param:") + key);
+                result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         }
         if (ability.has(QStringLiteral("Activation"))) {
@@ -419,7 +420,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
                 name(QStringLiteral("Activation"), word);
             } else if (word != QLatin1String("Blessing")) { // Blessing is judged by ActivationRestriction
                 result.conditional = true;
-                result.reasons.append(QStringLiteral("param:Activation"));
+                result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Activation")));
             }
         }
     }
@@ -427,7 +428,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         const QString &key = param.first;
         if (isOtherConditionKey(key)) {
             result.conditional = true;
-            result.reasons.append(QStringLiteral("param:") + key);
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
     }
 
@@ -436,7 +437,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         result.hasSVarCheck = true;
         result.svarName = ability.param(QStringLiteral("CheckSVar")).trimmed();
         if (result.svarName.isEmpty()) {
-            result.reasons.append(QStringLiteral("param:CheckSVar"));
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:CheckSVar")));
         }
         if (ability.has(QStringLiteral("SVarCompare"))) {
             const QString text = ability.param(QStringLiteral("SVarCompare"));
@@ -446,7 +447,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         }
     } else if (ability.has(QStringLiteral("SVarCompare"))) {
         result.conditional = true;
-        result.reasons.append(QStringLiteral("param:SVarCompare"));
+        result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:SVarCompare")));
     }
 
     // CheckSecondSVar$ / SecondSVarCompare$: a second count expression, ANDed with the first.
@@ -455,7 +456,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         result.hasSecondSVarCheck = true;
         result.secondSvarName = ability.param(QStringLiteral("CheckSecondSVar")).trimmed();
         if (result.secondSvarName.isEmpty()) {
-            result.reasons.append(QStringLiteral("param:CheckSecondSVar"));
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:CheckSecondSVar")));
         }
         if (ability.has(QStringLiteral("SecondSVarCompare"))) {
             const QString text = ability.param(QStringLiteral("SecondSVarCompare"));
@@ -465,7 +466,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         }
     } else if (ability.has(QStringLiteral("SecondSVarCompare"))) {
         result.conditional = true;
-        result.reasons.append(QStringLiteral("param:SecondSVarCompare"));
+        result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:SecondSVarCompare")));
     }
 
     // CheckThirdSVar$ / ThirdSVarCompare$: a third count expression, ANDed with the others.
@@ -474,7 +475,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         result.hasThirdSVarCheck = true;
         result.thirdSvarName = ability.param(QStringLiteral("CheckThirdSVar")).trimmed();
         if (result.thirdSvarName.isEmpty()) {
-            result.reasons.append(QStringLiteral("param:CheckThirdSVar"));
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:CheckThirdSVar")));
         }
         if (ability.has(QStringLiteral("ThirdSVarCompare"))) {
             const QString text = ability.param(QStringLiteral("ThirdSVarCompare"));
@@ -484,7 +485,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         }
     } else if (ability.has(QStringLiteral("ThirdSVarCompare"))) {
         result.conditional = true;
-        result.reasons.append(QStringLiteral("param:ThirdSVarCompare"));
+        result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ThirdSVarCompare")));
     }
 
     if (ability.has(QStringLiteral("IsPresent"))) {
@@ -530,7 +531,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
                                    QStringLiteral("PresentPlayer"), QStringLiteral("PresentDefined")}) {
             if (ability.has(key)) {
                 result.conditional = true;
-                result.reasons.append(QStringLiteral("param:") + key);
+                result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         }
     }

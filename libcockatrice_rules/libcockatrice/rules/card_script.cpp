@@ -172,6 +172,26 @@ bool ScriptAbility::isSpellSelfExile() const
     return !has(QStringLiteral("Defined")) || param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self");
 }
 
+/// FORECAST (CR 702.56): `Forecast$ True` marks an activated ability of a card in hand, usable during its controller's
+/// upkeep and once each turn. Written as the timing keys the activation command already enforces (zone, phase, turn,
+/// limit), so the flag itself changes nothing else. An explicit key is kept as written.
+static void applyForecastTiming(ScriptAbility &ability)
+{
+    if (ability.kind != QLatin1String("AB") ||
+        ability.param(QStringLiteral("Forecast")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) != 0) {
+        return;
+    }
+    const auto add = [&ability](const QString &key, const QString &value) {
+        if (!ability.has(key)) {
+            ability.params.append({key, value});
+        }
+    };
+    add(QStringLiteral("ActivationZone"), QStringLiteral("Hand"));
+    add(QStringLiteral("ActivationPhases"), QStringLiteral("Upkeep"));
+    add(QStringLiteral("ActivationLimit"), QStringLiteral("1"));
+    add(QStringLiteral("PlayerTurn"), QStringLiteral("True"));
+}
+
 ScriptAbility ScriptAbility::parse(const QString &text)
 {
     ScriptAbility result;
@@ -202,6 +222,7 @@ ScriptAbility ScriptAbility::parse(const QString &text)
     }
     canonicalizeAlias(result);
     addImplicitSelf(result);
+    applyForecastTiming(result);
     return result;
 }
 
