@@ -26,6 +26,7 @@
 #include <QThread>
 #include <functional>
 #include <gtest/gtest.h>
+#include <libcockatrice/protocol/pb/command_leave_game.pb.h>
 #include <libcockatrice/protocol/pb/command_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/room_commands.pb.h>
@@ -207,6 +208,30 @@ protected:
         cmd.set_spectator(spectator);
         cont.add_room_command()->MutableExtension(Command_JoinGame::ext)->CopyFrom(cmd);
         return send(h, cont);
+    }
+
+    Response::ResponseCode leaveGame(EventHandler &h, int gameId)
+    {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        cont.set_game_id(gameId);
+        cont.add_game_command()->MutableExtension(Command_LeaveGame::ext);
+        return send(h, cont);
+    }
+
+    /// Empties the lobby and deletes it, so its resume code is free again.
+    void closeLobby(const QList<EventHandler *> &seated, int gameId)
+    {
+        for (EventHandler *h : seated) { // the host last: with no players left the game closes
+            EXPECT_EQ(leaveGame(*h, gameId), Response::RespOk);
+        }
+        // The lobby deletes itself from its event loop, and tests have none: drain it by hand.
+        QCoreApplication::processEvents();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        if (Server_Game *game = room->getGames().value(gameId)) {
+            delete game;
+        }
+        EXPECT_FALSE(room->getGames().contains(gameId));
     }
 
     Response::ResponseCode nextRound(EventHandler &h, int eventId)
@@ -571,6 +596,9 @@ TEST_F(PrereleaseEventTest, AnEventResumesByCodeWithItsPoolsAndStandings)
     const QSharedPointer<Server_PrereleaseEvent> firstEvent = room->getPrereleaseEvent(first);
     ASSERT_TRUE(firstEvent);
     ASSERT_TRUE(firstEvent->reportResult({winner, QString::fromStdString(round1.tables(0).player_b()), 2, 0, 0}));
+
+    // The event is gone (server restarted, lobby closed): only then can its code be reopened.
+    closeLobby({players[1].get(), players[0].get()}, first);
 
     // The host reopens the event by its code: pools and standings come back with it.
     const int second = createLobby(false, 0, 0, 0, "RES234");
