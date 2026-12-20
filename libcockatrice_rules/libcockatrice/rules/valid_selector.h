@@ -317,6 +317,10 @@ struct CardFacts
     /// is false when no script could be read (a token, a face-down card).
     bool adventureCardKnown = false;
     bool adventureCard = false;
+    /// `Card.Adventure`: the showing face is an Adventure half (an Adventure spell, never a permanent). Known when a
+    /// face could be read; a face-down card or one with no script is unknown.
+    bool adventureSpellKnown = false;
+    bool adventureSpell = false;
     /// `DoubleFaced`: the card is a double-faced card (its script has two faces with their own names: transform,
     /// modal or flip cards). doubleFacedKnown is false when no script could be read (a token, a face-down card).
     bool doubleFacedKnown = false;

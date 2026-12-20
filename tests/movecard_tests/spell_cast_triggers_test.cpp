@@ -20,41 +20,42 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -162,9 +163,10 @@ const char *kScripts[][2] = {
     {"devoid", "Name:Test Devoid\nManaCost:3 U\nColors:colorless\nTypes:Creature Eldrazi\nPT:3/3\n"},
     {"growth", "Name:Test Growth\nManaCost:G\nTypes:Instant\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"second", "Name:Test Second Bell\nManaCost:2\nTypes:Artifact\n"
-               "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | ActivatorThisTurnCast$ EQ2 | "
-               "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"second",
+     "Name:Test Second Bell\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | ActivatorThisTurnCast$ EQ2 | "
+     "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"opp_second", "Name:Test Tax Bell\nManaCost:3\nTypes:Artifact\n"
                    "T:Mode$ SpellCast | ValidActivatingPlayer$ Opponent | ActivatorThisTurnCast$ EQ2 | "
                    "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -175,16 +177,56 @@ const char *kScripts[][2] = {
                   "T:Mode$ SpellCast | ValidCard$ Instant | ValidActivatingPlayer$ Player.Opponent | "
                   "ActivatorThisTurnCast$ GT1 | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // An Adventure spell is the Adventure half; the creature half is not one.
+    // Its front face's "when you cast this spell" must not fire for the Adventure half.
+    {"questknight", "Name:Test Questing Knight\nManaCost:2 W\nTypes:Creature Human Knight\nPT:2/2\n"
+                    "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigSelf\n"
+                    "SVar:TrigSelf:DB$ GainLife | LifeAmount$ 1\n"
+                    "AlternateMode:Adventure\n\nALTERNATE\n\nName:Test Quest\nManaCost:W\nTypes:Instant Adventure\n"
+                    "A:SP$ GainLife | LifeAmount$ 2 | Defined$ You\n"},
+    // SpellCastOrCopy listens for copies too; SpellCast does not.
+    {"castorcopy", "Name:Test Cast Or Copy Watcher\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ SpellCastOrCopy | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"copyspell", "Name:Test Copy Spell\nManaCost:1 U\nTypes:Instant\n"
+                  "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | MayChooseTarget$ True\n"},
+    {"spellcopywatcher", "Name:Test Spell Copy Watcher\nManaCost:2\nTypes:Artifact\n"
+                         "T:Mode$ SpellCopy | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                         "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Prowess Bell", "Test Any Watcher", "Test Red Watcher", "Test Colorless Watcher", "Test Multi Watcher",
-          "Test Turn Watcher", "Test Odd Watcher", "Test Bad Chain Watcher", "Test Storm Spell", "Test Swarm Watcher",
-          "Test Second Bell", "Test Tax Bell", "Test First Instant Bell", "Test Extra Instant Bell",
-          "Test Mystery Spell", "Test Bolt", "Test Ritual", "Test Bear", "Test Rock", "Test Gold", "Test Devoid", "Barrage Tyrant", "Fungal Plots", "Test Growth", "Defiler of Vigor"}) {
+    for (const char *name : {"Test Prowess Bell",
+                             "Test Any Watcher",
+                             "Test Red Watcher",
+                             "Test Colorless Watcher",
+                             "Test Multi Watcher",
+                             "Test Turn Watcher",
+                             "Test Odd Watcher",
+                             "Test Bad Chain Watcher",
+                             "Test Storm Spell",
+                             "Test Swarm Watcher",
+                             "Test Second Bell",
+                             "Test Tax Bell",
+                             "Test First Instant Bell",
+                             "Test Extra Instant Bell",
+                             "Test Mystery Spell",
+                             "Test Bolt",
+                             "Test Ritual",
+                             "Test Bear",
+                             "Test Rock",
+                             "Test Gold",
+                             "Test Devoid",
+                             "Barrage Tyrant",
+                             "Fungal Plots",
+                             "Test Growth",
+                             "Defiler of Vigor",
+                             "Test Questing Knight",
+                             "Test Cast Or Copy Watcher",
+                             "Test Copy Spell",
+                             "Test Spell Copy Watcher"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Decimator of the Provinces", "main"); // SPELLCAST-SELF: a real "when you cast this spell" card
@@ -325,9 +367,14 @@ protected:
         return nullptr;
     }
 
-    /// A client's Command_MoveCard of @p card from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to,
-                                   int faceDown = -1)
+    /// A client's Command_MoveCard of @p card from @p from to the same player's @p to, optionally cast as @p
+    /// activeFace.
+    Response::ResponseCode moveCmd(Server_Player *player,
+                                   Server_Card *card,
+                                   const char *from,
+                                   const char *to,
+                                   int faceDown = -1,
+                                   const QString &activeFace = {})
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -338,10 +385,25 @@ protected:
         if (faceDown >= 0) {
             item->set_face_down(faceDown != 0);
         }
+        if (!activeFace.isEmpty()) {
+            item->set_active_face(activeFace.toStdString());
+        }
         cmd->set_target_player_id(player->getPlayerId());
         cmd->set_target_zone(to);
         cmd->set_x(0);
         cmd->set_y(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    /// A client's Command_ResolveCard, so the command's trigger offers run.
+    Response::ResponseCode resolveCmd(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ResolveCard::ext);
+        cmd->set_card_id(card->getId());
         GameEventStorage ges;
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
@@ -469,17 +531,29 @@ TEST_F(SpellCastTriggersTest, OnlyCastsOntoTheStackOffer)
     EXPECT_EQ(offers(players[0]).size(), 2) << "reordering on the stack is not a cast";
 }
 
-TEST_F(SpellCastTriggersTest, NothingOfferedForFaceDownCastsOrUnsupportedShapes)
+TEST_F(SpellCastTriggersTest, NothingOfferedForUnsupportedShapes)
 {
     startGame();
     place(players[0], "Test Any Watcher", ZoneNames::TABLE);
     place(players[0], "Test Odd Watcher", ZoneNames::TABLE);
     place(players[0], "Test Bad Chain Watcher", ZoneNames::TABLE);
-    ASSERT_EQ(cast(players[0], "Test Bear", 1), Response::RespOk);
-    EXPECT_TRUE(offers(players[0]).isEmpty()) << "face-down cast";
     ASSERT_EQ(cast(players[0], "Test Bear"), Response::RespOk);
-    ASSERT_EQ(offers(players[0]).size(), 1) << "only the supported watcher; ValidCard$ wasCastFromExile and a Bogus chain stay manual";
+    ASSERT_EQ(offers(players[0]).size(), 1)
+        << "only the supported watcher; ValidCard$ wasCastFromExile and a Bogus chain stay manual";
     EXPECT_EQ(offers(players[0])[0]->getName(), "Test Any Watcher");
+}
+
+// A face-down cast is still a cast (CR 702.37c): watchers see a nameless 2/2 creature spell, and never the hidden
+// face's own triggers.
+TEST_F(SpellCastTriggersTest, FaceDownCastOffersWatchersAsANamelessCreatureSpell)
+{
+    startGame();
+    place(players[0], "Test Any Watcher", ZoneNames::TABLE);
+    place(players[0], "Test Prowess Bell", ZoneNames::TABLE);
+    ASSERT_EQ(cast(players[0], "Test Bear", 1), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1) << "the any-spell watcher sees it; an instant-or-sorcery watcher does not";
+    EXPECT_EQ(mine[0]->getName(), "Test Any Watcher");
 }
 
 TEST_F(SpellCastTriggersTest, NoOfferWithoutTheFlag)
@@ -756,4 +830,78 @@ TEST(DevoidKeyword, FindsTheKeywordLine)
 {
     EXPECT_TRUE(rules::keywordsHaveDevoid({"Flying", "Devoid"}));
     EXPECT_FALSE(rules::keywordsHaveDevoid({"Flying", "Protection:Card.Red"}));
+}
+
+// The front face's own "when you cast this spell" trigger is not offered for the Adventure half, and is for the
+// creature half cast from exile afterwards.
+TEST_F(SpellCastTriggersTest, AdventureHalfDoesNotOfferTheFrontFacesSelfTrigger)
+{
+    startGame();
+    Server_Card *knight = place(players[0], "Test Questing Knight", ZoneNames::HAND);
+    ASSERT_NE(knight, nullptr);
+    ASSERT_EQ(moveCmd(players[0], knight, ZoneNames::HAND, ZoneNames::STACK, -1, "Test Quest"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the active face is the Adventure half";
+
+    Command_ResolveCard resolve;
+    resolve.set_card_id(knight->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+    Server_Card *exiled = zone(players[0], ZoneNames::EXILE)->getCards().first();
+    ASSERT_EQ(moveCmd(players[0], exiled, ZoneNames::EXILE, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the creature half's own cast trigger";
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Questing Knight");
+}
+
+// SpellCastOrCopy listens for a copied spell too; a plain SpellCast watcher does not.
+TEST_F(SpellCastTriggersTest, SpellCastOrCopyMatchesACopiedSpell)
+{
+    startGame();
+    place(players[0], "Test Cast Or Copy Watcher", ZoneNames::TABLE);
+    place(players[0], "Test Spell Copy Watcher", ZoneNames::TABLE);
+    place(players[0], "Test Any Watcher", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_NE(bolt, nullptr);
+    ASSERT_EQ(moveCmd(players[0], bolt, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    Server_Card *copy = place(players[0], "Test Copy Spell", ZoneNames::HAND);
+    ASSERT_NE(copy, nullptr);
+    ASSERT_EQ(moveCmd(players[0], copy, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+
+    // Point the copy spell at the bolt.
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(copy->getId());
+    arrow.set_target_player_id(players[0]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::STACK);
+    arrow.set_target_card_id(bolt->getId());
+    GameEventStorage arrowGes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowGes), Response::RespOk);
+
+    int castWatchers = 0;
+    int castOrCopyWatchers = 0;
+    for (Server_Card *offer : offers(players[0])) {
+        castWatchers += offer->getName() == QLatin1String("Test Any Watcher") ? 1 : 0;
+        castOrCopyWatchers += offer->getName() == QLatin1String("Test Cast Or Copy Watcher") ? 1 : 0;
+    }
+    ASSERT_EQ(castWatchers, 2) << "the bolt and the copy spell were cast";
+    ASSERT_EQ(castOrCopyWatchers, 2);
+
+    ASSERT_EQ(resolveCmd(players[0], copy), Response::RespOk);
+    int bolts = 0;
+    int copyWatchers = 0;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        bolts += c->getName() == QLatin1String("Test Bolt") ? 1 : 0;
+        copyWatchers += c->getName() == QLatin1String("Test Spell Copy Watcher") ? 1 : 0;
+    }
+    ASSERT_EQ(bolts, 2) << "the copy was made";
+    EXPECT_EQ(copyWatchers, 1) << "the SpellCopy watcher saw it";
+    castWatchers = 0;
+    castOrCopyWatchers = 0;
+    for (Server_Card *offer : offers(players[0])) {
+        castWatchers += offer->getName() == QLatin1String("Test Any Watcher") ? 1 : 0;
+        castOrCopyWatchers += offer->getName() == QLatin1String("Test Cast Or Copy Watcher") ? 1 : 0;
+    }
+    EXPECT_EQ(castWatchers, 2) << "a copy is not cast";
+    EXPECT_EQ(castOrCopyWatchers, 3) << "SpellCastOrCopy sees the copied spell";
 }

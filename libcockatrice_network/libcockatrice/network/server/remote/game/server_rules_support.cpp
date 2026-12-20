@@ -1961,6 +1961,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             card->getCopyMods().applyToTypes(
                 facts.types); // ETB-CLONE-MODS: "except it's also an X", SetCreatureTypes$ ...
+            // `Card.Adventure` on a spell: the face showing is the Adventure half.
+            facts.adventureSpellKnown = true;
+            facts.adventureSpell = facts.types.contains(QStringLiteral("Adventure"));
             const bool creature = facts.types.contains(QStringLiteral("Creature")) ||
                                   facts.types.contains(QStringLiteral("Kindred")) ||
                                   facts.types.contains(QStringLiteral("Tribal"));
