@@ -73,8 +73,8 @@ TEST(DamageRunchainSpecTest, UnsupportedBodiesStayUnsupported)
                                                                     "SVar:Next:DB$ Draw | Defined$ You | NumCards$ 1"));
     EXPECT_EQ(chained.kind, ReplacementSpec::DamageBodyLine);
     EXPECT_EQ(chained.damageBody.api, ReplacementSpec::DamageBody::Chain);
-    // An API the slice does not run.
-    EXPECT_EQ(parseLine(kMill, QStringLiteral("SVar:Hit:DB$ DealDamage | Defined$ Opponent | NumDmg$ X\n"
+    // A reflected damage link that names no player the body can read.
+    EXPECT_EQ(parseLine(kMill, QStringLiteral("SVar:Hit:DB$ DealDamage | Defined$ Targeted | NumDmg$ X\n"
                                               "SVar:X:ReplaceCount$DamageAmount"))
                   .kind,
               ReplacementSpec::Unsupported);
