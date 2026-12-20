@@ -171,9 +171,9 @@ const QSet<QString> &subtypeProps()
         "Wizard", "Snake", "Dragon", "Angel", "Demon", "Beast", "Cat", "Rogue", "Cleric", "Dwarf", "Skeleton", "Rat",
         "Insect", "Hydra", "Horror", "Giant", "Eldrazi", "Faerie", "Pirate", "Dog", "Fish", "Illusion", "Ogre", "Orc",
         "Phyrexian", "Plant", "Treefolk", "Vedalken", "Coward", "Glimmer", "Ox", "Scion", "Wall", "Equipment", "Aura",
-        "Vehicle", "Treasure", "Food", "Clue", "Saga", "Shapeshifter", "Druid", "Shaman", "Warlock", "Monk", "Peasant",
-        "Noble", "Scout", "Advisor", "Assassin", "Archer", "Bear", "Boar", "Elephant", "Frog", "Lizard", "Rhino",
-        "Turtle", "Hound", "Devil", "Gnome", "Eye", "Inkling", "Kraken", "Leviathan", "Octopus", "Serpent",
+        "Curse", "Vehicle", "Treasure", "Food", "Clue", "Saga", "Shapeshifter", "Druid", "Shaman", "Warlock", "Monk",
+        "Peasant", "Noble", "Scout", "Advisor", "Assassin", "Archer", "Bear", "Boar", "Elephant", "Frog", "Lizard",
+        "Rhino", "Turtle", "Hound", "Devil", "Gnome", "Eye", "Inkling", "Kraken", "Leviathan", "Octopus", "Serpent",
         // EXPR-AMOUNTS-3: planeswalker subtypes (the "Triumph" cycle counts `Planeswalker.Chandra+YouCtrl`) and
         // Unicorn.
         "Unicorn", "Ajani", "Chandra", "Garruk", "Gideon", "Jace", "Karn", "Liliana", "Nissa", "Sorin", "Teferi",
@@ -281,13 +281,26 @@ bool parseEnteredProp(const QString &prop, QString &from, bool &negated)
 /// parameterised forms (`withCounterP1P1`) are not keywords.
 bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
 {
+    // A parameterised `hasKeyword` test: `hasKeywordEnchant:Creature` is the keyword `Enchant:Creature`,
+    // `hasKeywordLandwalk:Island` the keyword `Landwalk:Island`.
+    static const QString enchantPrefix = QStringLiteral("hasKeywordEnchant:");
+    static const QString landwalkPrefix = QStringLiteral("hasKeywordLandwalk:");
+    negated = false;
+    if (prop.startsWith(enchantPrefix) && prop.size() > enchantPrefix.size()) {
+        keyword = QStringLiteral("Enchant:") + prop.mid(enchantPrefix.size());
+        return true;
+    }
+    if (prop.startsWith(landwalkPrefix) && prop.size() > landwalkPrefix.size()) {
+        keyword = QStringLiteral("Landwalk:") + prop.mid(landwalkPrefix.size());
+        return true;
+    }
     // `hasKeywordFlash` is the same test as `withFlash`.
     static const QRegularExpression shape(QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z]+)?)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     // J5d: the name may have a second word (`withFirst Strike`, `withDouble Strike`). Player and card-set tests that
-    // share the `with` prefix (`withMostLife`, `withTypeCycling`, `withSharedCardType`) are not keywords.
-    static const QStringList notKeywords = {"Counter", "Total", "Lethal", "Most",       "More",
-                                            "Lowest",  "Types", "Shared", "TypeCycling"};
+    // share the `with` prefix (`withMostLife`, `withSharedCardType`) are not keywords. `withTypeCycling` is one after
+    // all: a type cycling ability is a keyword (`K:TypeCycling:Basic:2`), like `withCycling`.
+    static const QStringList notKeywords = {"Counter", "Total", "Lethal", "Most", "More", "Lowest", "Types", "Shared"};
     if (!m.hasMatch() || std::any_of(notKeywords.cbegin(), notKeywords.cend(),
                                      [&m](const QString &prefix) { return m.captured(2).startsWith(prefix); })) {
         return false;
@@ -1179,6 +1192,15 @@ ValidSelector ValidSelector::parse(const QString &text,
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn",
                                              "dealtDamageThisTurn",
+                                             "dealtDamagetoAny",
+                                             "Damaged",
+                                             "Party",
+                                             "IsSaddled",
+                                             "DoubleFaced",
+                                             "NoAbilities",
+                                             "IsRenowned",
+                                             "Transformed",
+                                             "milledThisTurn",
                                              "firstTurnControlled",
                                              "CastSaSource",
                                              "CastSaSource$CardManaCost",
@@ -1274,6 +1296,50 @@ ValidSelector ValidSelector::parse(const QString &text,
             !isTypeWord(term.base)) {
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
+        // A property the server can answer on its own; @p xOk lets an `X` numeric test count.
+        auto known = [&](const QString &p, bool xOk) {
+            QString s, k, o, ck, ef;
+            bool f = false;
+            bool ix = false;
+            int n = 0;
+            const bool negType = p.startsWith(QLatin1String("non")) &&
+                                 (typeProps().contains(p.mid(3)) || subtypeProps().contains(p.mid(3)));
+            QString named;
+            SharesKind sk = SharesKind::None;
+            QString sref;
+            QString mode;
+            QString ownedWho;
+            bool ownedNegated = false;
+            QString bottomZone;
+            QString bottomType;
+            return props.contains(p) || parseChosenModeProp(p, mode) || stateProps.contains(p) ||
+                   parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
+                   !attachedToWord(p).isEmpty() || negType || parseOwnedByProp(p, ownedWho, ownedNegated) ||
+                   isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
+                   parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
+                   parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
+                   parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
+        };
+        // Forge also separates properties with dots (`Aura.Other.YouOwn`): a compound the server does not know as a
+        // whole is read as its parts when every part is a property it knows. A card name after `named` may hold a dot
+        // itself, so it is never split.
+        {
+            QStringList expanded;
+            for (const QString &prop : std::as_const(term.props)) {
+                if (prop.contains(QLatin1Char('.')) && !prop.startsWith(QLatin1String("named")) &&
+                    !prop.contains(QLatin1Char(' '))) {
+                    const QStringList pieces = prop.split(QLatin1Char('.'));
+                    const bool allKnown = std::all_of(pieces.cbegin(), pieces.cend(),
+                                                      [&known](const QString &piece) { return known(piece, true); });
+                    if (allKnown) {
+                        expanded.append(pieces);
+                        continue;
+                    }
+                }
+                expanded.append(prop);
+            }
+            term.props = expanded;
+        }
         for (const QString &prop : term.props) {
             QString stat;
             bool isX = false;
@@ -1300,31 +1366,6 @@ ValidSelector ValidSelector::parse(const QString &text,
                 }
                 continue;
             }
-            // A property the server can answer on its own; @p xOk lets an `X` numeric test count.
-            auto known = [&](const QString &p, bool xOk) {
-                QString s, k, o, ck, ef;
-                bool f = false;
-                bool ix = false;
-                int n = 0;
-                const bool negType = p.startsWith(QLatin1String("non")) &&
-                                     (typeProps().contains(p.mid(3)) || subtypeProps().contains(p.mid(3)));
-                QString named;
-                SharesKind sk = SharesKind::None;
-                QString sref;
-                QString mode;
-                QString ownedWho;
-                bool ownedNegated = false;
-                QString bottomZone;
-                QString bottomType;
-                return props.contains(p) || parseChosenModeProp(p, mode) || stateProps.contains(p) ||
-                       parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
-                       !attachedToWord(p).isEmpty() || negType || parseOwnedByProp(p, ownedWho, ownedNegated) ||
-                       isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
-                       parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
-                       parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) ||
-                       parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
-                       parseSharesProp(p, sk, sref);
-            };
             // The generic `!` prefix negates any such property (an Unknown stays Unknown), `X` tests included (bound
             // above); combat references are not negated, as their bookkeeping is read from the plain form.
             const bool negatedKnown = prop.size() > 1 && prop.startsWith(QLatin1Char('!')) && known(prop.mid(1), true);
@@ -1626,6 +1667,28 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.dealtDamageKnown                                       ? Match::Unknown
                 : (card.dealtDamage == (prop == QLatin1String("isDamaged"))) ? Match::Yes
                                                                              : Match::No;
+        } else if (prop == QLatin1String("Damaged")) {
+            // Forge's `Damaged`: damage is marked on the card (the same fact as `isDamaged`).
+            m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("dealtDamagetoAny")) {
+            // Damage the card dealt this turn, to any target (the turn history's per-object record).
+            m = !card.dealtDamageByKnown ? Match::Unknown : card.dealtDamageByThisTurn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("Party")) {
+            // A party card is a Cleric, Rogue, Warrior or Wizard (CR 700.5's party classes).
+            m = Match::No;
+            for (const char *partyClass : {"Cleric", "Rogue", "Warrior", "Wizard"}) {
+                const Match t = hasType(card, QLatin1String(partyClass));
+                if (t == Match::Yes) {
+                    m = Match::Yes;
+                    break;
+                }
+                if (t == Match::Unknown) {
+                    m = Match::Unknown;
+                }
+            }
+        } else if (prop == QLatin1String("IsSaddled")) {
+            // Saddled is a designation that lasts until end of turn, the same turn-epoch record SaddledThisTurn reads.
+            m = !card.saddledThisTurnKnown ? Match::Unknown : card.saddledThisTurn ? Match::Yes : Match::No;
         } else if (QString cmpOp; parsePowerVsToughness(prop, cmpOp)) {
             if (!card.powerKnown) { // powerKnown covers both power and toughness
                 m = Match::Unknown;
@@ -1881,6 +1944,16 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("!ExiledWithSource")) {
         m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::No : Match::Yes;
+    } else if (prop == QLatin1String("DoubleFaced")) {
+        m = !card.doubleFacedKnown ? Match::Unknown : card.doubleFaced ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("Transformed")) {
+        m = !card.transformedKnown ? Match::Unknown : card.transformed ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("NoAbilities")) {
+        m = !card.noAbilitiesKnown ? Match::Unknown : card.noAbilities ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("IsRenowned")) {
+        m = !card.renownedKnown ? Match::Unknown : card.renowned ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("milledThisTurn")) {
+        m = !card.milledThisTurnKnown ? Match::Unknown : card.milledThisTurn ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("DiscardedThisTurn")) {
         // Read from the turn history's discard record, like DrawnThisTurn.
         m = !card.discardedThisTurnKnown ? Match::Unknown : card.discardedThisTurn ? Match::Yes : Match::No;

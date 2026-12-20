@@ -1706,6 +1706,18 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             if (lookup.script) {
                 facts.adventureCardKnown = true;
                 facts.adventureCard = lookup.script->alternateMode == QLatin1String("Adventure");
+                // DoubleFaced: a transform, modal or flip card (the faces have their own names). Adventure, split and
+                // prepare cards have two faces too, but are not double-faced cards.
+                const QString &mode = lookup.script->alternateMode;
+                const bool dfcMode = mode == QLatin1String("DoubleFaced") || mode == QLatin1String("Modal") ||
+                                     mode == QLatin1String("Flip");
+                facts.doubleFacedKnown = true;
+                facts.doubleFaced = lookup.script->faces.size() > 1 && dfcMode;
+                // Transformed: the permanent shows a face other than its front one (the active face is the current
+                // face's name).
+                facts.transformedKnown = true;
+                facts.transformed = facts.doubleFaced && !card->getActiveFace().isEmpty() &&
+                                    card->getActiveFace() != lookup.script->faces[0].name;
             }
         }
         facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
@@ -1738,6 +1750,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         facts.monstrousKnown = true;
         facts.monstrous = card->isMonstrous();
+        facts.renownedKnown = true;
+        facts.renowned = card->isRenowned();
         facts.faceDownKnown = true; // FACEDOWN-SELECTOR
         facts.faceDown = card->getFaceDown();
         // `firstTurnControlled`: a permanent is summoning sick until its controller's turn begins (CR 302.6), so one
@@ -1758,6 +1772,15 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             if (history && history->entered.contains(reinterpret_cast<quintptr>(card))) {
                 facts.enteredThisTurn = true;
                 facts.enteredFromZone = history->entered.value(reinterpret_cast<quintptr>(card));
+            }
+            // `milledThisTurn`: it moved from a library to a graveyard this turn and is still in that graveyard. A
+            // truncated history may have lost the move, so it answers nothing then.
+            if (history && !history->movesTruncated) {
+                const Server_CardZone *zone = card->getZone();
+                facts.milledThisTurnKnown = true;
+                facts.milledThisTurn = facts.enteredThisTurn &&
+                                       facts.enteredFromZone == QLatin1String(ZoneNames::DECK) && zone &&
+                                       zone->getName() == ZoneNames::GRAVE;
             }
             // ATTACKED-THIS-TURN: it has a declared attack on record this turn (undeclared attacks leave an empty set).
             facts.attackedKnown = true;
@@ -1943,6 +1966,17 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                   facts.types.contains(QStringLiteral("Tribal"));
             for (const QString &keyword : face->keywords) {
                 facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
+            }
+            // NoAbilities: the face has no abilities and the permanent no keyword (a granted one is in keywords
+            // above). A keyword grant that could not be read leaves it unknown.
+            const bool faceHasAbilities = !face->abilities.isEmpty() || !face->triggers.isEmpty() ||
+                                          !face->statics.isEmpty() || !face->replacements.isEmpty();
+            if (faceHasAbilities || !facts.keywords.isEmpty()) {
+                facts.noAbilitiesKnown = true;
+                facts.noAbilities = false;
+            } else {
+                facts.noAbilitiesKnown = !facts.keywordsIncomplete;
+                facts.noAbilities = facts.noAbilitiesKnown;
             }
         } else if (const auto split = splitAwayFromStack(library, card)) {
             // 709.4: away from the stack (library, hand, graveyard, exile) a split card has both halves'
