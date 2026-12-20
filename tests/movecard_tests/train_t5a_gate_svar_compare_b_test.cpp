@@ -91,13 +91,13 @@ const char *kScripts[][2] = {
     {"gate", "Name:Test Gate\nManaCost:no cost\nTypes:Instant\n"
              "A:SP$ GainLife | LifeAmount$ 2 | CheckSVar$ X | SVarCompare$ GE1\n"
              "SVar:X:Count$Valid Creature.YouCtrl\n"},
-    // #1919: only the SVar pair is the cast gate; the IsPresent$ beside it is judged when the spell resolves.
-    {"mixed", "Name:Test Mixed\nManaCost:no cost\nTypes:Instant\n"
-              "A:SP$ GainLife | LifeAmount$ 2 | CheckSVar$ X | SVarCompare$ GE1 | IsPresent$ Artifact.YouCtrl\n"
-              "SVar:X:Count$Valid Creature.YouCtrl\n"},
-    // A resolution-time condition alone is never a cast gate.
+    // "Cast this spell only if you control an artifact": IsPresent$ on a spell line is a cast restriction too.
     {"present", "Name:Test Present\nManaCost:no cost\nTypes:Instant\n"
                 "A:SP$ GainLife | LifeAmount$ 2 | IsPresent$ Artifact.YouCtrl\n"},
+    // #1919: Condition$ is judged when the spell resolves ("if there are four card types ..."), never at cast.
+    {"delirium", "Name:Test Delirium\nManaCost:no cost\nTypes:Instant\n"
+                 "A:SP$ GainLife | LifeAmount$ 2 | Condition$ Delirium | CheckSVar$ X | SVarCompare$ GE1\n"
+                 "SVar:X:Count$Valid Creature.YouCtrl\n"},
     // A count the board cannot work out: the cast is refused with a reason; the players cast it by hand.
     {"foggy", "Name:Test Foggy\nManaCost:no cost\nTypes:Instant\n"
               "A:SP$ GainLife | LifeAmount$ 2 | CheckSVar$ X\n"
@@ -110,7 +110,7 @@ std::string makeDeck()
     for (int i = 0; i < 24; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Gate", "Test Foggy", "Test Mixed", "Test Present"}) {
+    for (const char *name : {"Test Gate", "Test Foggy", "Test Present", "Test Delirium"}) {
         for (int i = 0; i < 2; ++i) {
             deck.addCard(name, "main");
         }
@@ -255,21 +255,22 @@ TEST_F(CastSVarGateTest, AGateTheBoardCannotJudgeRefusesWithAReason)
     EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
 }
 
-TEST_F(CastSVarGateTest, OnlyTheSVarPairGatesTheCast)
+TEST_F(CastSVarGateTest, PresenceGatesTheCastButConditionWaitsForResolution)
 {
     startGame();
     Server_Player *p = players[0];
     game->setActivePlayer(p->getPlayerId());
-    Server_Card *mixed = put(p, "Test Mixed", ZoneNames::STACK);
     Server_Card *present = put(p, "Test Present", ZoneNames::STACK);
-    ASSERT_NE(mixed, nullptr);
+    Server_Card *delirium = put(p, "Test Delirium", ZoneNames::STACK);
     ASSERT_NE(present, nullptr);
-    // No artifact: IsPresent$ is false, but it is a resolution condition, so it never refuses the cast.
-    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), present).isEmpty());
-    // The SVar pair still gates: no creature refuses, one creature lets it through with no artifact around.
-    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), mixed).isEmpty());
+    ASSERT_NE(delirium, nullptr);
+    // No artifact: the IsPresent$ cast restriction refuses.
+    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), present).isEmpty());
+    // No creature: the SVar pair refuses; Condition$ Delirium plays no part in that.
+    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), delirium).isEmpty());
+    // One creature: the SVar pair holds, and the unmet Delirium (no graveyard) still doesn't refuse the cast.
     ASSERT_NE(put(p, "Test Bear"), nullptr);
-    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), mixed).isEmpty());
+    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), delirium).isEmpty());
 }
 
 } // namespace

@@ -437,11 +437,11 @@ QString castTimingRefusal(Server_Game *game,
     if (const QString why = spellPhaseRefusal(game, *face, spell->getName()); !why.isEmpty()) {
         return why;
     }
-    // CAST-SVAR: "Cast this spell only if ..." (CheckSVar$ / SVarCompare$ on the SP line) is measured when the spell
-    // is cast, like an activated ability's activation gate (server_abilities). Only that pair is the cast gate: the
-    // line's other conditions (Condition$, IsPresent$, ...) are judged when the spell resolves, so they never refuse
-    // the cast (#1919), the same split script_support makes. A gate the board can't judge now (Unknown) refuses
-    // rather than guess: the players cast it by hand.
+    // CAST-SVAR: "Cast this spell only if ..." (CheckSVar$ / SVarCompare$, IsPresent$ / PresentCompare$ ... on the SP
+    // line) is measured when the spell is cast, like an activated ability's activation gate (server_abilities).
+    // `Condition$` (Kicked, Delirium, OptionalCost ...) is not: it is judged when the spell resolves, so it never
+    // refuses the cast (#1919). A gate the board can't judge now (Unknown) refuses rather than guess: the players cast
+    // it by hand.
     for (const rules::ScriptAbility &line : face->abilities) {
         if (line.kind != QLatin1String("SP")) {
             continue;
@@ -449,12 +449,9 @@ QString castTimingRefusal(Server_Game *game,
         rules::ScriptAbility gateOnly = line;
         gateOnly.params.clear();
         for (const auto &pair : line.params) {
-            if (pair.first == QLatin1String("CheckSVar") || pair.first == QLatin1String("SVarCompare")) {
+            if (pair.first != QLatin1String("Condition")) {
                 gateOnly.params.append(pair);
             }
-        }
-        if (gateOnly.params.isEmpty()) {
-            continue;
         }
         const rules::StaticCondition gate = rules::StaticCondition::parseParams(gateOnly);
         if (!gate.conditional || !gate.isSupported()) {
