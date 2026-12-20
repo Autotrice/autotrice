@@ -7018,6 +7018,74 @@ QString runResolveSegment(SegmentContext &seg,
             }
             continue;
         }
+        if (api == QLatin1String("Bookkeeping")) {
+            // MEMORY-BOOKKEEPING: the memory links of a static chain. RememberObjects$ feeds this resolve's
+            // remembered set (later links read it) and is kept on the source permanent so a later line of the card
+            // sees it. A forget needs no run: a remembered card that moved is a new object and is already dropped.
+            const QString remember = link.param(QStringLiteral("RememberObjects")).trimmed();
+            if (remember.isEmpty()) {
+                continue; // a bare Defined$ names nothing to do
+            }
+            QList<Server_Card *> cards;
+            QList<Server_Player *> players;
+            const rules::PlayerSpec who = rules::PlayerSpec::parse(remember);
+            if (who.usesTriggered()) {
+                if (const QString reason = definedresolver::resolvePlayers(who, handlerContext, players);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            } else {
+                QList<EffectTarget> found;
+                if (const QString reason = definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(remember),
+                                                                                 handlerContext, found);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                for (const EffectTarget &each : found) {
+                    if (each.card) {
+                        cards.append(each.card);
+                    }
+                }
+            }
+            for (Server_Card *each : cards) {
+                if (!remembered.cards.contains(each)) {
+                    remembered.cards.append(each);
+                }
+            }
+            remembered.produced = true;
+            for (Server_Player *each : players) {
+                if (!remembered.players.contains(each)) {
+                    remembered.players.append(each);
+                }
+            }
+            remembered.playersProduced = remembered.playersProduced || !players.isEmpty();
+            const bool holdsSource = sourcePermanent && sourcePermanent->getZone() &&
+                                     sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+            if (holdsSource && !sourcePermanent->isRememberedMissed()) {
+                // A known set is added to; an unknown one (nothing automated wrote it) is the visible set, so it
+                // is written out with the new objects and becomes known.
+                const bool known = sourcePermanent->isRememberedKnown();
+                QList<Server_Card *> kept = known ? QList<Server_Card *>() : sourcePermanent->getRememberedCards();
+                QList<int> ids = known ? QList<int>() : sourcePermanent->getRememberedPlayers();
+                for (Server_Card *each : cards) {
+                    if (!kept.contains(each)) {
+                        kept.append(each);
+                    }
+                }
+                for (const Server_Player *each : players) {
+                    if (!ids.contains(each->getPlayerId())) {
+                        ids.append(each->getPlayerId());
+                    }
+                }
+                Step step{Step::Handler, {}, 0};
+                step.effect = effecthandlers::makeRememberEffect(sourcePermanent, kept, ids,
+                                                                 known ? effecthandlers::RememberMode::Append
+                                                                       : effecthandlers::RememberMode::Replace);
+                steps.append(step);
+                ++supportedEffects;
+            }
+            continue;
+        }
         // F1-3: a registered family's condition behind an earlier effect is read when its step runs (GuardedEffect).
         bool guardCheckSvar = false;
         bool guardGate = false;

@@ -452,7 +452,8 @@ face is read).
   tapping are fine).
 - Triggers stay manual (no offer is made) for: unsupported shapes and chains (selectors the server can't judge,
   such as `Card.Self+kicked`, `wasCast*`, `CheckSVar`/`IsPresent`/revolt
-  conditions, `Static$ True`, other trigger modes), face-down and morph entries and turning a card face
+  conditions, `Static$ True` lines whose chain the server cannot run at the end of the command, other trigger modes),
+  face-down and morph entries and turning a card face
   up, tokens and copies, cards another player or a judge puts on your battlefield, control changes,
   split cards, cards with a vetoing `S:` or `R:` line, MDFC and transform back faces, trigger ordering
   and timing, "as enters" replacements, and desktop client users (no Resolve button). A mass move is
