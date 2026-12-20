@@ -183,6 +183,24 @@ struct BoardView
     /// The effect's targeted card as facts (`Targeted$CardToughness`, `Targeted$CardManaCost`); unset when there is
     /// no card target.
     std::optional<CardFacts> targetedCard;
+    /// The damage the effect's targeted card was dealt this turn (`Targeted$TotalDamageReceivedThisTurn`); unset when
+    /// the game keeps no turn history, so the amount stays manual.
+    std::optional<int> targetedDamageReceivedThisTurn;
+    /// The cards a ChooseCard link of this resolve chose, or the ones the source permanent keeps from an earlier
+    /// resolve (`ChosenCard$CardPower`), as the server's Defined$ ChosenCard reader names them; unset when that
+    /// reader refused, so the amount stays manual. An empty list means nothing was chosen.
+    std::optional<QList<CardFacts>> chosenCards;
+    /// The cards an earlier link of this resolve revealed (`Revealed$CardPower`, `RevealedCards$CardPower`, after a
+    /// RememberRevealed$ search or reveal); unset when nothing was revealed, so the amount stays manual.
+    std::optional<QList<CardFacts>> revealedCards;
+    /// The counters of the controller of the effect's targeted card (`TargetedController$Counters.Poison`), by
+    /// lower-case kind; empty without a card target.
+    QMap<QString, int> targetedControllerCounters;
+    /// The cards in the targeted card's controller's graveyard (`TargetedController$LandsInGraveyard`); unset when
+    /// the server did not read that player's graveyard.
+    std::optional<QList<CardFacts>> targetedControllerGraveyardCards;
+    /// That player's speed (`TargetedController$Speed`); unset when the game does not track it.
+    std::optional<int> targetedControllerSpeed;
     /// The card the previous link of the chain targeted (`ParentTargeted$CardManaCost`), as it was when planned; unset
     /// when no earlier link had a card target.
     std::optional<CardFacts> parentTargetedCard;
@@ -321,7 +339,10 @@ struct BoardView
  * `Count$TotalDamage{DoneBy,Received}ThisTurn`, `Count$CountersAddedThisTurn <kind> {You,Player} <sel>`,
  * `TargetedPlayer${LifeTotal,LifeLostThisTurn,CardsDrawn,CreaturesInPlay,DomainPlayer,Valid <sel>,ValidGraveyard
  * <sel>}`, `PlayerCountPropertyYou${Valid <sel>,CardsInLibrary,DomainPlayer,HasPropertyActive,
- * OpponentsAttackedThisCombat}`, each followed by any
+ * OpponentsAttackedThisCombat}`, `TargetedController${CardsInHand,CardsInLibrary,CardsInGraveyard,Counters.<kind>,
+ * Speed,LandsInGraveyard}`, the card lists a Defined form names (`Remembered$<prop>`, `Targeted$<prop>`,
+ * `Sacrificed$<prop>`, `Discarded$<prop>`, `ChosenCard$<prop>`, `Revealed$<prop>`, `Imprinted$<prop>`, ... with
+ * `<prop>` one of the card properties such as CardPower or DifferentCardNames), each followed by any
  * of the suffixes `/Plus.N`, `/Minus.N`, `/Times.N`, `/NMinus.N`, `/LimitMax.N`,
  * `/LimitMin.N`, `/Twice`,
  * `/Thrice`, `/HalfUp`, `/HalfDown` (N an integer or the name of another SVar).
