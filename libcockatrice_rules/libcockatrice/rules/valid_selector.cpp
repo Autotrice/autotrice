@@ -1254,6 +1254,21 @@ ValidSelector::unsupportedWithSVars(const QString &text, const QMap<QString, QSt
     return out;
 }
 
+/// MEMORY-REFS: Forge fuses a card type onto a zone-edge word (`Card.BottomLibrary_Creature`, the bottom card of a
+/// library if it is a creature). True when @p prop is that shape and the suffix names a type or subtype.
+bool parseBottomTypeProp(const QString &prop, QString &zone, QString &type)
+{
+    for (const char *edge : {"BottomLibrary", "BottomGraveyard"}) {
+        const QString prefix = QLatin1String(edge) + QLatin1Char('_');
+        if (prop.startsWith(prefix)) {
+            zone = QLatin1String(edge);
+            type = prop.mid(prefix.size());
+            return typeProps().contains(type) || subtypeProps().contains(type);
+        }
+    }
+    return false;
+}
+
 ValidSelector ValidSelector::parse(const QString &text,
                                    bool allowX,
                                    bool allowY,
@@ -1331,9 +1346,12 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "TriggeredCards",
                                         "!IsRemembered",
                                         "ChosenCard",
+                                        "ChosenCardStrict",
                                         "!ChosenCard",
                                         "nonChosenCard",
                                         "ChosenCtrl",
+                                        "NotDefinedTriggeredCard",
+                                        "NotDefinedTriggeredTarget",
                                         "DrawnThisTurn",
                                         "ThisTurnEnteredYourHand",
                                         "suspended",
@@ -1411,7 +1429,11 @@ ValidSelector ValidSelector::parse(const QString &text,
                                              "IsPrepared",
                                              "TopLibrary",
                                              "TopGraveyard",
-                                             "TopGraveyardCreature"};
+                                             "TopGraveyardCreature",
+                                             "BottomLibrary",
+                                             "BottomGraveyard",
+                                             "DiscardedThisTurn",
+                                             "inRealZoneBattlefield"};
     ValidSelector selector;
     selector.source = text.trimmed();
     // `\,` is a comma inside a card name (`namedToothy\, Imaginary Friend`); it is kept as kEscapedComma until the
@@ -1450,8 +1472,39 @@ ValidSelector ValidSelector::parse(const QString &text,
                 term.props = {part};
             }
         }
+        // MEMORY-REFS: Forge's `<reference>.<attr>` words compare the candidate with the reference card:
+        // `Remembered.sameName` is "shares a name with a remembered card", `Triggered.sameName` is "shares a name with
+        // the trigger's card". Rewrite them to the shares-<attr> tests that name the reference; the base named the
+        // reference, not the candidate, so it is dropped. Other properties stay on the candidate.
+        if (!term.stackAbility &&
+            (term.base == QLatin1String("Remembered") || term.base == QLatin1String("Triggered")) &&
+            !term.props.isEmpty()) {
+            const QString ref = term.base == QLatin1String("Remembered") ? QStringLiteral("Remembered")
+                                                                         : QStringLiteral("TriggeredCard");
+            QStringList props;
+            bool rewritten = false;
+            for (const QString &prop : std::as_const(term.props)) {
+                if (prop == QLatin1String("sameName")) {
+                    props.append(QStringLiteral("sharesNameWith ") + ref);
+                    rewritten = true;
+                } else if (prop == QLatin1String("SharesColorWith")) {
+                    props.append(QStringLiteral("sharesColorWith ") + ref);
+                    rewritten = true;
+                } else {
+                    props.append(prop);
+                }
+            }
+            if (rewritten) {
+                term.base = QStringLiteral("Card");
+                term.props = props;
+            }
+        }
+        // A bare `Remembered` base is the remembered cards of this resolve; with any other property the base is a
+        // reference the property would have to consume, which only the rewrites above read.
+        const bool memoryBase = term.base == QLatin1String("Remembered") && term.props.isEmpty();
         if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isAnyBase(term.base) &&
-            !term.stackAbility && !(allowSpellBase && isSpellBase(term.base)) && !isTypeWord(term.base)) {
+            !term.stackAbility && !(allowSpellBase && isSpellBase(term.base)) && !memoryBase &&
+            !isTypeWord(term.base)) {
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
         for (const QString &prop : term.props) {
@@ -1496,8 +1549,11 @@ ValidSelector ValidSelector::parse(const QString &text,
                 bool ownedNegated = false;
                 QString attachKeyword;
                 QString attachNested;
+                QString bottomZone;
+                QString bottomType;
                 return props.contains(p) || parseChosenModeProp(p, mode) || stateProps.contains(p) ||
-                       triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
+                       parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
+                       !attachedToWord(p).isEmpty() || negType ||
                        (parseAttachmentProp(p, attachKeyword, attachNested) &&
                         attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                     allowSpellBase)) ||
@@ -1656,6 +1712,10 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
     } else if (term.base == QLatin1String("AdventureCard")) {
         // The card has an Adventure half; isTypeWord reads it as a type name otherwise.
         result = !card.adventureCardKnown ? Match::Unknown : card.adventureCard ? Match::Yes : Match::No;
+    } else if (term.base == QLatin1String("Remembered")) {
+        // MEMORY-REFS: the remembered cards of this resolve (Forge's bare `Remembered` base, `ChangeType$ Remembered`);
+        // unanswerable outside a resolve memory rather than "every card".
+        result = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::Yes : Match::No;
     } else if (!card.isEmblem) {
         // On the battlefield every card is a permanent, so Card and Permanent match anything.
         // A spell on the stack is a permanent spell only with a permanent type (an instant or sorcery spell is not).
@@ -1967,7 +2027,8 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.sourceChosenKnown           ? Match::Unknown
                 : card.sourceChosenName.isEmpty() ? Match::No
                                                   : namedMatch(card, card.sourceChosenName);
-        } else if (prop == QLatin1String("ChosenCard")) {
+        } else if (prop == QLatin1String("ChosenCard") || prop == QLatin1String("ChosenCardStrict")) {
+            // `ChosenCardStrict` is the identity test: the card itself, not another card with its name.
             m = !card.chosenCardKnown ? Match::Unknown : card.isChosenCard ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("!ChosenCard") || prop == QLatin1String("nonChosenCard")) {
             m = !card.chosenCardKnown ? Match::Unknown : card.isChosenCard ? Match::No : Match::Yes;
@@ -2027,6 +2088,25 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         } else {
             m = both(card.isTopOfZone ? Match::Yes : Match::No, hasType(card, QStringLiteral("Creature")));
         }
+    } else if (prop == QLatin1String("BottomLibrary") || prop == QLatin1String("BottomGraveyard")) {
+        // The last card of its library / graveyard (the server keeps a library top first, and inserts into a
+        // graveyard at the front, so the bottom is the last card of both); elsewhere a firm No.
+        const QString want = prop == QLatin1String("BottomLibrary") ? QStringLiteral("deck") : QStringLiteral("grave");
+        m = card.zoneName.isEmpty()   ? Match::Unknown
+            : card.zoneName != want   ? Match::No
+            : !card.bottomOfZoneKnown ? Match::Unknown
+            : card.isBottomOfZone     ? Match::Yes
+                                      : Match::No;
+    } else if (QString bottomZone, bottomType; parseBottomTypeProp(prop, bottomZone, bottomType)) {
+        // `BottomLibrary_Creature`: the bottom card of the library, if it is a creature.
+        const QString want =
+            bottomZone == QLatin1String("BottomLibrary") ? QStringLiteral("deck") : QStringLiteral("grave");
+        const Match atBottom = card.zoneName.isEmpty()   ? Match::Unknown
+                               : card.zoneName != want   ? Match::No
+                               : !card.bottomOfZoneKnown ? Match::Unknown
+                               : card.isBottomOfZone     ? Match::Yes
+                                                         : Match::No;
+        m = both(atBottom, hasType(card, bottomType));
     } else if (prop == QLatin1String("inZoneHand") || prop == QLatin1String("inZoneGraveyard") ||
                prop == QLatin1String("inZoneExile")) {
         // Q1c: the zone the caller read for the card (`hand`, `grave`, `rfg`); unknown where it was not read.
@@ -2045,6 +2125,11 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
     } else if (prop == QLatin1String("TriggeredCards")) {
         // One of the ChangesZoneAll batch cards the trigger matched; unanswerable outside such a trigger.
         m = !card.triggeredCardsKnown ? Match::Unknown : card.isTriggeredCardsMember ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("NotDefinedTriggeredCard")) {
+        // `NotDefined$ TriggeredCard`: any card but the trigger's card; unanswerable outside a trigger.
+        m = notType(matchTriggerObject(card, TriggerObject::Card));
+    } else if (prop == QLatin1String("NotDefinedTriggeredTarget")) {
+        m = notType(matchTriggerObject(card, TriggerObject::Target));
     } else if (prop == QLatin1String("IsImprinted")) {
         m = !card.imprintedKnown ? Match::Unknown : card.isImprinted ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("!IsImprinted")) {
@@ -2053,6 +2138,15 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("!ExiledWithSource")) {
         m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::No : Match::Yes;
+    } else if (prop == QLatin1String("DiscardedThisTurn")) {
+        // Read from the turn history's discard record, like DrawnThisTurn.
+        m = !card.discardedThisTurnKnown ? Match::Unknown : card.discardedThisTurn ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("inRealZoneBattlefield")) {
+        // The card is really on the battlefield now, not a last-known copy or a card counted from another zone. The
+        // zone the card is in settles it; without one, the stack/off-battlefield flags stand in.
+        m = !card.zoneName.isEmpty() ? (card.zoneName == QLatin1String("table") ? Match::Yes : Match::No)
+            : (!card.onStackZone && !card.offBattlefield) ? Match::Yes
+                                                          : Match::No;
     } else if (prop == QLatin1String("nonToken") || prop == QLatin1String("!token")) {
         m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
     } else if (prop == QLatin1String("kicked")) {

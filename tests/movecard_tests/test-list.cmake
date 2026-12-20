@@ -163,6 +163,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_once_prevent_body_test
   effect_once_shield_test
   effect_owner_test
+  effect_remember_objects_defined_test
   effect_remember_valid_test
   emblem_card_test
   endturn_test
