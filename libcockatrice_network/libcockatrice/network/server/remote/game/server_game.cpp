@@ -1559,7 +1559,7 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell)
     noteTriggerEvent(event);
 }
 
-void Server_Game::noteDiscard(QObject *card, int playerId)
+void Server_Game::noteDiscard(QObject *card, int playerId, int causeControllerId)
 {
     const auto *c = qobject_cast<const Server_Card *>(card);
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
@@ -1576,6 +1576,7 @@ void Server_Game::noteDiscard(QObject *card, int playerId)
     event.token = c->getDestroyOnZoneChange();
     event.controllerId = playerId; // the discarder, who owns the card
     event.ownerId = playerId;
+    event.sourceControllerId = causeControllerId;   // ValidCause$: who controlled the discarding spell or ability
     event.newCardZoneChanges = c->getZoneChanges(); // noted after the move: the card already is the new object
     event.turnPlayerId = activePlayer;
     if (library) {
@@ -1842,10 +1843,50 @@ void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, 
     if (!automateCardEffects) {
         return;
     }
+    // One dilemma per chooser: a choice's plan may be rebuilt (after its own prompt answer) without facing it twice.
+    if (kind == rules::TriggerSpec::Event::FacesDilemma) {
+        for (const TriggerEvent &pending : pendingTriggerEvents) {
+            if (pending.kind == kind && pending.controllerId == playerId) {
+                return;
+            }
+        }
+    }
     TriggerEvent event;
     event.kind = kind;
     event.controllerId = playerId;
     event.eventAmount = amount;
+    event.turnPlayerId = activePlayer;
+    noteTriggerEvent(event);
+}
+
+void Server_Game::noteControllerChanged(QObject *card, int originalControllerId)
+{
+    if (!automateCardEffects || !card) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::ChangesController;
+    event.subject = card;
+    event.originalControllerId = originalControllerId;
+    event.turnPlayerId = activePlayer;
+    if (const auto *c = qobject_cast<const Server_Card *>(card)) {
+        event.name = c->getName();
+        event.activeFace = c->getActiveFace();
+        event.providerId = c->getProviderId();
+        event.controllerId = c->getZone() && c->getZone()->getPlayer() ? c->getZone()->getPlayer()->getPlayerId() : -1;
+    }
+    noteTriggerEvent(event);
+}
+
+void Server_Game::noteDayTimeChanged(DayTime before, DayTime after, int controllerId)
+{
+    if (!automateCardEffects || before == after || after == DayTime::Neither) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::DayTimeChanges;
+    event.controllerId = controllerId;
+    event.eventAmount = int(after); // TriggerContext::dayTime reads it
     event.turnPlayerId = activePlayer;
     noteTriggerEvent(event);
 }
@@ -3493,6 +3534,9 @@ void Server_Game::setActivePlayer(int _activePlayer)
     event.set_turn_number(turnNumber);
     sendGameEventContainer(prepareGameEvent(event, -1));
 
+    // The turn begins before its untap step: Mode$ TurnBegin triggers (and static reset lines) are offered first.
+    offerTurnBeginTriggers();
+
     if (!rules->pendingDesignations.isEmpty()) {
         GameEventStorage ges;
         for (int designation : rules->pendingDesignations.values()) {
@@ -4183,6 +4227,9 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
         event.phase = phase;
         event.turnPlayerId = turnPlayerId;
         event.controllerId = turnPlayerId;
+        // FirstCombat$: the combat window (beginning of combat through end of combat) of the turn's first combat.
+        event.firstCombat = phase >= combat::FIRST_PHASE - 1 && phase <= combat::LAST_PHASE && rules->turnHistory &&
+                            rules->turnHistory->combatsBegun <= 1;
         events.append(event);
     }
     if (events.isEmpty()) {
@@ -4202,6 +4249,22 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
             offerSagaDrawLore(this, turnPlayerId, ges); // after the draw step: the first main phase
         }
     }
+    flushRulesState(ges);
+    ges.sendToGame(this);
+}
+
+void Server_Game::offerTurnBeginTriggers()
+{
+    if (!automateCardEffects || !gameStarted || activePlayer == -1) {
+        return;
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::TurnBegin;
+    event.turnPlayerId = activePlayer;
+    event.controllerId = activePlayer;
+    GameEventStorage ges;
+    ::offerTriggers(this, {event}, ges);
+    runStaticOffers(ges, false); // a `Static$ True` TurnBegin line runs without the stack
     flushRulesState(ges);
     ges.sendToGame(this);
 }

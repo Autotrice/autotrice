@@ -1249,6 +1249,7 @@ Server_Player::cmdShuffle(const Command_Shuffle &cmd, ResponseContainer & /*rc*/
     }
 
     zone->shuffle(cmd.start(), cmd.end());
+    game->notePlayerEvent(rules::TriggerSpec::Event::Shuffled, playerId); // Mode$ Shuffled
 
     Event_Shuffle event;
     event.set_zone_name(zone->getName().toStdString());

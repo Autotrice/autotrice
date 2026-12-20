@@ -3648,6 +3648,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             game->setDayTime(spec.enterDayTime.value == rules::ReplacementSpec::EnterDayTime::Day
                                  ? Server_Game::DayTime::Day
                                  : Server_Game::DayTime::Night);
+            game->noteDayTimeChanged(before, game->getDayTime(), controller->getPlayerId()); // Mode$ DayTimeChanges
             if (undoSteps) {
                 ResolveUndoStep step;
                 step.kind = ResolveUndoStep::DayTime;
