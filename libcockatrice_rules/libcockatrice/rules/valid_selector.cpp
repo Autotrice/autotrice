@@ -36,6 +36,13 @@ bool isSpellBase(const QString &word)
     return word == QLatin1String("Spell");
 }
 
+/// A base that names a player rather than a card (`Player`, `You`, `Opponent`; `Player.Opponent` splits to
+/// `Player`). The player readers take these words themselves, so a card selector never guesses what they mean.
+bool isPlayerBase(const QString &word)
+{
+    return word == QLatin1String("Player") || word == QLatin1String("You") || word == QLatin1String("Opponent");
+}
+
 bool isTypeWord(const QString &word)
 {
     // Card types, supertypes and subtypes are single capitalised words. Words that name players,
@@ -1904,6 +1911,14 @@ ValidSelector ValidSelector::parse(const QString &text,
         // A bare `Remembered` base is the remembered cards of this resolve; with any other property the base is a
         // reference the property would have to consume, which only the rewrites above read.
         const bool memoryBase = term.base == QLatin1String("Remembered") && term.props.isEmpty();
+        // PLAYER-BASE: a player word handed to the card selector (`Player.EnchantedBy`, `You`, `Opponent.IsCorrupted`)
+        // is one form, read by PlayerSpec at the call sites that name a player. The selector names the whole form
+        // once, so the reason says which property was meant and not only the base.
+        if (isPlayerBase(term.base)) {
+            selector.unsupported.append(part);
+            selector.alternatives.append(term);
+            continue;
+        }
         if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isAnyBase(term.base) &&
             !term.stackAbility && !(allowSpellBase && isSpellBase(term.base)) && !memoryBase &&
             !isTypeWord(term.base)) {

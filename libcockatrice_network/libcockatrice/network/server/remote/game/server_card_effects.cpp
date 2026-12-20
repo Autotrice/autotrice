@@ -4190,10 +4190,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
             } else {
-                for (Server_Player *p : players) {
-                    if (choices.kind != rules::PlayerSpec::Kind::Opponents || p != caster) {
-                        choosable.append(p);
-                    }
+                // CHOICES-PLAYER: the shared player reader names the choosable players from the planning context
+                // (you, each player, opponents, the ones with the most life, ...). A form it refuses stops the
+                // resolve, never a shorter list.
+                choosable = definedPlayers(link.param(QStringLiteral("Choices")));
+                if (!definedRefusal.isEmpty()) {
+                    halted = true;
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                      definedRefusal, QStringLiteral("resolve"));
+                    prompts.refusal = definedRefusal;
+                    return;
                 }
             }
             for (Server_Player *p : choosable) {
