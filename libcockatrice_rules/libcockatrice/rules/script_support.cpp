@@ -160,7 +160,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
         // UnchosenPile$ on each pile.
-        {"Clash", {"Defined", "WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog", "ClashResults"}},
+        // T5A-VALIDTGTS-CARRIED: a Clash may also take an arrow the win/lose branches read ("that creature"), so
+        // ValidTgts$ is judged by the shared target reader and handed to the branches as `Targeted` (checkChain).
+        {"Clash",
+         {"Defined", "WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog", "ClashResults", "ValidTgts",
+          "TgtPrompt"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
           "StackDescription", "PileStep", "Zone", "RememberChosen"}},
@@ -3274,7 +3278,7 @@ void checkChain(const CardFace &face,
         if (!clash && !ability.has(QStringLiteral("Separator"))) {
             reasons.append(QStringLiteral("param:TwoPiles.Separator"));
         }
-        if (ability.has(QStringLiteral("ValidTgts"))) {
+        if (!clash && ability.has(QStringLiteral("ValidTgts"))) {
             reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
         }
         const QStringList keys =
