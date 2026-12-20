@@ -2462,6 +2462,8 @@ QString CombatResolver::deal(Server_Player *dealer,
         /// S5b: a redirect body's planned effects: the damage is sent elsewhere instead of being dealt here.
         QList<std::shared_ptr<PlannedEffect>> effects;
         bool redirect = false;
+        /// t5b: a run-chain body's planned effects (the damage is replaced, not dealt).
+        bool chain = false;
     };
     QMap<int, BodyPlan> bodies;
     {
@@ -2493,10 +2495,11 @@ QString CombatResolver::deal(Server_Player *dealer,
                 return reason;
             };
             using Body = rules::ReplacementSpec::DamageBody;
-            if (hit.body.api == Body::Redirect) {
+            if (hit.body.api == Body::Redirect || hit.body.api == Body::Chain) {
+                const bool chain = hit.body.api == Body::Chain;
                 // S5b: a redirect sends the damage elsewhere: its body is planned as ordinary effects. A split
                 // redirect also deals the rest here, which this path doesn't plan.
-                if (hit.body.split > 0) {
+                if (!chain && hit.body.split > 0) {
                     return refuse(QStringLiteral("%1 would send only part of this damage; send the damage by hand")
                                       .arg(hit.holder->getName()));
                 }
@@ -2510,15 +2513,18 @@ QString CombatResolver::deal(Server_Player *dealer,
                 outer.library = &library;
                 outer.players = players;
                 outer.ask = [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); };
-                effecthandlers::DamageRedirectBodyPlan redirect = effecthandlers::planDamageRedirectBody(
-                    game, library, players, outer, hit.holder, hit.holderController->getPlayerId(), victim, a.amount());
-                if (!redirect.refusal.isEmpty()) {
-                    return redirect.refusal;
+                effecthandlers::DamageRedirectBodyPlan planned = effecthandlers::planDamageRedirectBody(
+                    game, library, players, outer, hit.holder, controller->getPlayerId(), victim, a.amount(), true);
+                if (!planned.refusal.isEmpty()) {
+                    return planned.refusal;
                 }
-                if (!redirect.applied) {
-                    return refuse(QStringLiteral("%1 replaces this damage but the server can't tell where it sends "
-                                                 "it; send the damage by hand")
-                                      .arg(hit.holder->getName()));
+                if (!planned.applied) {
+                    return refuse(chain ? QStringLiteral("%1 replaces this damage but its body can't be run; "
+                                                         "send the damage by hand")
+                                              .arg(hit.holder->getName())
+                                        : QStringLiteral("%1 replaces this damage but the server can't tell where it "
+                                                         "sends it; send the damage by hand")
+                                              .arg(hit.holder->getName()));
                 }
                 if (cursor.needed.valid) {
                     return refuse(QStringLiteral("%1 asks a question this path can't ask; send the damage by hand")
@@ -2526,8 +2532,9 @@ QString CombatResolver::deal(Server_Player *dealer,
                 }
                 BodyPlan body;
                 body.hit = hit;
-                body.redirect = true;
-                body.effects = redirect.effects;
+                body.redirect = !chain;
+                body.chain = chain;
+                body.effects = planned.effects;
                 bodies.insert(i, body);
                 continue;
             }
@@ -2772,14 +2779,18 @@ QString CombatResolver::deal(Server_Player *dealer,
         // C3b: the damage is replaced (planned above): it is not dealt, so no damage event, lifelink or poison.
         if (const auto body = bodies.constFind(assignmentIndex); body != bodies.cend()) {
             using Body = rules::ReplacementSpec::DamageBody;
-            if (body->redirect) {
+            if (body->redirect || body->chain) {
                 // S5b: the redirect body's effects send the damage to the remembered card or player.
+                // t5b: a run-chain body's effects run in its place.
                 for (const std::shared_ptr<PlannedEffect> &effect : body->effects) {
                     effect->execute(ges, record.steps);
                 }
-                summary += QStringLiteral("; %1 redirects %2's %3 damage")
-                               .arg(body->hit.holder->getName(), victim->getPlayerName())
-                               .arg(a.amount());
+                summary += body->chain ? QStringLiteral("; %1 replaces %2's %3 damage")
+                                             .arg(body->hit.holder->getName(), victim->getPlayerName())
+                                             .arg(a.amount())
+                                       : QStringLiteral("; %1 redirects %2's %3 damage")
+                                             .arg(body->hit.holder->getName(), victim->getPlayerName())
+                                             .arg(a.amount());
                 continue;
             }
             QStringList told;
@@ -3530,6 +3541,19 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 }
             }
         }
+        if (step.kind == ResolveUndoStep::Draw) {
+            // t5b: cards a replaced damage drew must still be in hand.
+            Server_Player *p = findLivePlayer(game, step.playerId);
+            Server_CardZone *hand = p ? p->getZones().value(ZoneNames::HAND) : nullptr;
+            if (!hand || !p->getZones().value(ZoneNames::DECK)) {
+                return QStringLiteral("an affected player is no longer in the game");
+            }
+            for (int cardId : step.drawnCardIds) {
+                if (!hand->getCard(cardId)) {
+                    return QStringLiteral("a card drawn by the replaced damage is no longer in their hand");
+                }
+            }
+        }
         if (step.kind == ResolveUndoStep::CreateTokens) {
             Server_Player *p = findLivePlayer(game, step.playerId);
             Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -3614,6 +3638,18 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                     p->changeLife(-step.lifeDelta, ges);
                 }
                 break;
+            case ResolveUndoStep::Draw: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *hand = p ? p->getZones().value(ZoneNames::HAND) : nullptr;
+                Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
+                // Last drawn goes back first, so the first drawn card ends up on top again.
+                for (int k = step.drawnCardIds.size() - 1; hand && deck && k >= 0; --k) {
+                    CardToMove ret;
+                    ret.set_card_id(step.drawnCardIds.at(k));
+                    mutators::moveCard(p, ges, hand, {&ret}, deck, 0, 0, false);
+                }
+                break;
+            }
             case ResolveUndoStep::Handler:
                 if (const EffectHandler *handler = EffectHandlerRegistry::instance().findFamily(step.handler)) {
                     handler->undo(game, step, ges);
