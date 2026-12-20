@@ -184,7 +184,6 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     // would read the wrong card. `ConditionYouCastThisTurn$` ("the second spell you cast") is a fact about one cast,
     // not a count that may change before the recheck at resolution. `Condition*` on a T: line (ConditionCheckSVar$,
     // ConditionPresent$) is read by Forge at resolution, not as a gate. All keep their reasons.
-    QStringList aliased;
     // `Delirium$ True` on a Phase trigger is the Delirium condition; a trigger that already has a Condition$ keeps it
     // manual (the gate holds one condition).
     bool hasNamed = copy.has(QStringLiteral("Condition"));
@@ -264,7 +263,7 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     if (spec.gate.isSupported()) {
         // The mode listed these as unknown; the gate now judges them. `(none)` is a mode's complaint that it has
         // no condition at all, answered by the gate's own.
-        for (const QString &key : present + aliased + QStringList{QStringLiteral("(none)")}) {
+        for (const QString &key : present + QStringList{QStringLiteral("(none)")}) {
             dropReason(key);
         }
         return;
