@@ -96,6 +96,9 @@ const char *kScripts[][2] = {
     {"rise",
      "Name:Test Rise\nManaCost:7 B B\nTypes:Sorcery\n"
      "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True\n"},
+    {"eotrise",
+     "Name:Test EOT Rise\nManaCost:3 B\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Battlefield | AtEOT$ Sacrifice\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ench", "Name:Test Enchantment\nManaCost:1 W\nTypes:Enchantment\n"},
     {"enchbear", "Name:Test Enchantment Bear\nManaCost:1 G\nTypes:Enchantment Creature Bear\nPT:2/2\n"},
@@ -119,6 +122,9 @@ std::string makeDeck()
                              "Test Sacrifice Yours", "Test Rise", "Test Aura", "Mystery Card", "Test Multi Exile",
                              "Test Exile Then Sacrifice", "Test Enchantment Bear"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Test EOT Rise", "main"); // one may sit in the opening hand
     }
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Enchantment", "main");
@@ -315,6 +321,34 @@ TEST_F(ZoneAllTest, ReplenishReturnsOwnEnchantmentsLeavesAurasAndUndoes)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Enchantment"), 2);
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Enchantment"), 1);
+}
+
+TEST_F(ZoneAllTest, AtEotSacrificesTheReturnedPermanentsAtTheEndStep)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test EOT Rise", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+    ASSERT_EQ(game->getEndStepDuties().size(), 2);
+    game->setActivePhase(10); // the end step
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 2);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+TEST_F(ZoneAllTest, AtEotDutyUndoneWithTheSpell)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test EOT Rise", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 2);
+    ASSERT_EQ(game->getEndStepDuties().size(), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 2);
 }
 
 TEST_F(ZoneAllTest, UndoRefusedWhenAMovedCardLeftItsDestination)

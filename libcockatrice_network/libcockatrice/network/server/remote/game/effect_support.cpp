@@ -1,5 +1,6 @@
 #include "effect_support.h"
 
+#include "defined_resolver.h"
 #include "effects/link_condition_gate.h"
 #include "effects/replacement_order.h"
 #include "server_cant_actions.h"
@@ -733,6 +734,22 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
         board.targetedControllerHand = sizeOf(ZoneNames::HAND);
         board.targetedControllerLibrary = sizeOf(ZoneNames::DECK);
         board.targetedControllerGraveyard = sizeOf(ZoneNames::GRAVE);
+        for (const Server_Counter *counter : ctx.targetedController->getCounters()) {
+            board.targetedControllerCounters.insert(counter->getName().toLower(), counter->getCount());
+        }
+        if (const Server_CardZone *grave = ctx.targetedController->getZones().value(ZoneNames::GRAVE)) {
+            QList<rules::CardFacts> cards;
+            for (const Server_Card *card : grave->getCards()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, ctx.targetedController == ctx.caster);
+                facts.ownerKnown = true; // a graveyard belongs to its owner
+                facts.youOwn = ctx.targetedController == ctx.caster;
+                cards.append(facts);
+            }
+            board.targetedControllerGraveyardCards = cards;
+        }
+        if (ctx.targetedController->getGame() && ctx.targetedController->getGame()->getAutomateCardEffects()) {
+            board.targetedControllerSpeed = ctx.targetedController->getSpeed();
+        }
     }
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
         const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
@@ -824,6 +841,38 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
         board.remembered = list;
         board.rememberedAmount = ctx.remembered->amount;
     }
+    // ChosenCard$...: the cards Defined$ ChosenCard names, resolved by the same reader (a ChooseCard link's picks,
+    // else the ones the source permanent keeps). An empty list is a real zero; a refusal leaves it unknown.
+    {
+        QList<EffectTarget> chosen;
+        if (definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(QStringLiteral("ChosenCard")), ctx, chosen)
+                .isEmpty()) {
+            QList<rules::CardFacts> list;
+            for (const EffectTarget &target : chosen) {
+                if (!target.card) {
+                    continue;
+                }
+                const bool mine = target.card->getZone() && target.card->getZone()->getPlayer() == ctx.caster;
+                rules::CardFacts facts = serverrules::factsOf(library, target.card, mine);
+                if (target.card->getFaceDown()) {
+                    facts.typesKnown = false;
+                    facts.powerKnown = false;
+                    facts.cmcKnown = false;
+                }
+                list.append(facts);
+            }
+            board.chosenCards = list;
+        }
+    }
+    // Revealed$...: the cards an earlier link revealed and remembered (RememberRevealed$).
+    if (ctx.remembered && ctx.remembered->produced && ctx.remembered->revealed) {
+        QList<rules::CardFacts> list;
+        for (const Server_Card *card : ctx.remembered->cards) {
+            const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+            list.append(serverrules::factsOf(library, card, mine));
+        }
+        board.revealedCards = list;
+    }
     if (ctx.targetCard) {
         rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
         // A guarded step that runs after an earlier link moved the target reads what it last was on the battlefield.
@@ -839,6 +888,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
         board.targetedCard = target;
         if (target.powerKnown) {
             board.targetPower = target.power + (ctx.plannedPowerDelta ? ctx.plannedPowerDelta(ctx.targetCard) : 0);
+        }
+        // Targeted$TotalDamageReceivedThisTurn: the turn history's per-object damage record, keyed like the attack
+        // record. A truncated history may have lost entries, so it answers nothing then.
+        if (board.turnHistory && !board.turnHistory->damageTruncated) {
+            board.targetedDamageReceivedThisTurn = board.turnHistory->damageReceived.value(
+                qMakePair(reinterpret_cast<quintptr>(ctx.targetCard), ctx.targetCard->getZoneChanges()));
         }
     }
     if (ctx.parentTargetCard) {

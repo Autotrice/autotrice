@@ -34,6 +34,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -92,6 +93,11 @@ const char *kScripts[][2] = {
              "AtEOT$ Destroy\n"},
     {"fade", "Name:Fading Gift\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +1 | "
              "AtEOT$ Library\n"},
+    {"exilepump", "Name:Test Exile Pump\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ Flying | "
+                  "ReplaceDyingDefined$ Targeted\n"},
+    {"keeparound", "Name:Test Keep Around\nManaCost:1 U\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ Flying "
+                   "| LeaveBattlefield$ Exile | Duration$ Permanent\n"},
+    {"smite", "Name:Test Smite\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
     {"bear", "Name:Grizzly Test\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"drake", "Name:Drake Test\nManaCost:1 U\nTypes:Creature Drake\nPT:2/2\nK:Flying\n"},
     {"ground", "Name:Grounding Test\nManaCost:1 U\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | "
@@ -101,8 +107,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Reckless Rush", "Doomed Surge", "Fading Gift", "Grizzly Test", "Drake Test", "Grounding Test"}) {
+    for (const char *name : {"Reckless Rush", "Doomed Surge", "Fading Gift", "Grizzly Test", "Drake Test",
+                             "Grounding Test", "Test Exile Pump", "Test Keep Around", "Test Smite"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -264,6 +270,34 @@ TEST_F(PumpTailTest, PumpAtEotSacrificesThePumpedCreatureAtTheEndStep)
     game->setActivePhase(10);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 2); // the bear and the spell
+}
+
+TEST_F(PumpTailTest, ReplaceDyingExilesTheCreatureInsteadOfDying)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Grizzly Test", ZoneNames::TABLE);
+    Server_Card *pump = put(players[0], "Test Exile Pump", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], pump, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], pump), Response::RespOk);
+    Server_Card *smite = put(players[0], "Test Smite", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], smite, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], smite), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 2); // both spells
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::EXILE)->getCards().size(), 1); // the bear
+}
+
+TEST_F(PumpTailTest, LeaveBattlefieldExilesInsteadOfTheGraveyard)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Grizzly Test", ZoneNames::TABLE);
+    Server_Card *keep = put(players[0], "Test Keep Around", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], keep, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], keep), Response::RespOk);
+    Server_Card *smite = put(players[0], "Test Smite", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], smite, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], smite), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 2); // both spells
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::EXILE)->getCards().size(), 1); // the bear
 }
 
 TEST_F(PumpTailTest, PumpAtEotDestroyDestroysAtTheEndStep)

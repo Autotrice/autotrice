@@ -294,6 +294,13 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay")) {
             spec.untilHostLeaves =
                 true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
+        } else if (key == QLatin1String("AtEOT")) {
+            // The end-step duty on the moved permanents, shared with Token/Animate/Pump: only actions the duty
+            // runner knows.
+            spec.atEot = TokenEffect::endStepFromName(value);
+            if (spec.atEot == TokenEffect::EndStep::None) {
+                refuse(QStringLiteral("param:%1.AtEOT").arg(ability.api));
+            }
         } else if (key == QLatin1String("TargetsWithDefinedController") && !spec.all) {
             spec.targetsController = value;
         } else if (key == QLatin1String("MaxTotalTargetCMC") && !spec.all && !value.trimmed().isEmpty()) {
