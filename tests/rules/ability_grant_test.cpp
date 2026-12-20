@@ -158,7 +158,9 @@ TEST(AbilityGrant, ManaGrantsRunAndNothingElseDoes)
                                 "SVar:Mana:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ D\n"
                                 "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");
     EXPECT_FALSE(grantOf(rider).manaOnly);
-    EXPECT_EQ(checkStaticLine(rider, rider.statics.value(0)), QStringList({"static-param:Continuous.AddAbility.Mana"}));
+    // T5b-CONT-ADDABILITY: the mana path's own reason is named beside the granted API.
+    EXPECT_EQ(checkStaticLine(rider, rider.statics.value(0)),
+              QStringList({"static-param:Continuous.AddAbility.Mana", "granted:grant:Mana.rider"}));
     const CardFace draw = lord("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Dr\n"
                                "SVar:Dr:AB$ Draw | Cost$ T | NumCards$ 1\n");
     EXPECT_FALSE(grantOf(draw).manaOnly);
