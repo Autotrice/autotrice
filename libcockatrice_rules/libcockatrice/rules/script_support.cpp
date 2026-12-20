@@ -2107,8 +2107,9 @@ void checkParams(const ScriptAbility &ability,
             const bool allSacSource =
                 allCost.contains(QStringLiteral("Sac<")) && allCost.contains(QStringLiteral("CARDNAME"));
             const bool groupCombat = combatGroups.contains(ability.api) && !allSacSource;
+            const bool combatRefs = groupCombat || ability.api == QLatin1String("DestroyAll");
             const QStringList badParts =
-                nameFilter ? QStringList() : ValidSelector::unsupportedWithSVars(value, svars, groupCombat);
+                nameFilter ? QStringList() : ValidSelector::unsupportedWithSVars(value, svars, combatRefs);
             for (const QString &part : badParts) {
                 reasons.append(QStringLiteral("valid:") + part);
             }

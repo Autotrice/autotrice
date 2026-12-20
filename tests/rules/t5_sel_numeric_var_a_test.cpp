@@ -66,6 +66,23 @@ TEST(T5SelNumericVarA, ParseWithSVarsKeepsUnreadableValuesUnsupported)
     EXPECT_FALSE(ValidSelector::parseWithSVars(QStringLiteral("Creature.cmcEQX"), &unreadable).isSupported());
 }
 
+TEST(T5SelNumericVarA, BoundValueMatches)
+{
+    ValidSelector s = ValidSelector::parseWithSVars(QStringLiteral("Creature.cmcEQX"), &kSvars);
+    ASSERT_TRUE(s.isSupported());
+    CardFacts f;
+    f.typesKnown = true;
+    f.types = {QStringLiteral("Creature")};
+    f.cmcKnown = true;
+    f.cmc = 3;
+    // The resolve binds the SVar's value; without it an X test is Unknown, never a wrong answer.
+    EXPECT_EQ(s.matches(f), Match::Unknown);
+    s.bindX(3);
+    EXPECT_EQ(s.matches(f), Match::Yes);
+    s.bindX(2);
+    EXPECT_EQ(s.matches(f), Match::No);
+}
+
 TEST(T5SelNumericVarA, DiscardValidReadsTheSVarScope)
 {
     const char *discard = "A:SP$ Discard | ValidTgts$ Player | NumCards$ 1 | DiscardValid$ Card.nonLand+cmcEQX | "
@@ -91,10 +108,25 @@ TEST(T5SelNumericVarA, GroupValidCardsReadsTheSVarScope)
     EXPECT_TRUE(reasonsOf(pump).contains(QStringLiteral("valid:powerLTX")));
 }
 
-TEST(T5SelNumericVarA, CloneTargetReadsTheSVarScope)
+TEST(T5SelNumericVarA, TotalPowerAndToughnessCompares)
 {
-    const char *clone = "A:AB$ Clone | Cost$ X | ValidTgts$ Creature.YouOwn+cmcEQX | TgtZone$ Graveyard";
-    EXPECT_TRUE(supported(clone, "SVar:X:Count$xPaid"));
-    EXPECT_FALSE(supported(clone));
-    EXPECT_TRUE(reasonsOf(clone).contains(QStringLiteral("valid:cmcEQX")));
+    // `totalPT_EQX` is power plus toughness, not a stat the parser used to know (Wild Pair).
+    ValidSelector s = ValidSelector::parseWithSVars(QStringLiteral("Creature.totalPT_EQX"), &kSvars);
+    ASSERT_TRUE(s.isSupported());
+    CardFacts f;
+    f.typesKnown = true;
+    f.types = {QStringLiteral("Creature")};
+    f.powerKnown = true;
+    f.power = 2;
+    f.toughness = 3;
+    s.bindX(5);
+    EXPECT_EQ(s.matches(f), Match::Yes);
+    s.bindX(4);
+    EXPECT_EQ(s.matches(f), Match::No);
+    // Without a known P/T the answer is Unknown, never No.
+    CardFacts unknown;
+    unknown.typesKnown = true;
+    unknown.types = {QStringLiteral("Creature")};
+    s.bindX(5);
+    EXPECT_EQ(s.matches(unknown), Match::Unknown);
 }

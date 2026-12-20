@@ -447,7 +447,9 @@ bool parseNumeric(const QString &prop,
                   QString *var = nullptr)
 {
     static const QRegularExpression shape(QStringLiteral(
-        "^(power|toughness|cmc|basePower|baseToughness|numColors)(GE|LE|EQ|LT|GT)([0-9]+|[A-Z][A-Za-z0-9_]*)$"));
+        // `totalPT` is written `totalPT_EQX` with an underscore in Forge scripts, the others without one.
+        "^(power|toughness|cmc|basePower|baseToughness|numColors|totalPT_?)(GE|LE|EQ|LT|GT)([0-9]+|[A-Z][A-Za-z0-9_]*)"
+        "$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
         return false;
@@ -462,6 +464,9 @@ bool parseNumeric(const QString &prop,
         *var = isX ? rhs : QString();
     }
     stat = m.captured(1);
+    if (stat.endsWith(QLatin1Char('_'))) {
+        stat.chop(1);
+    }
     op = m.captured(2);
     value = isX ? 0 : m.captured(3).toInt();
     return true;
@@ -2531,6 +2536,10 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             } else if (stat == QLatin1String("basePower") || stat == QLatin1String("baseToughness")) {
                 statKnown = card.basePowerKnown;
                 have = stat == QLatin1String("basePower") ? card.basePower : card.baseToughness;
+            } else if (stat == QLatin1String("totalPT")) {
+                // `totalPT_EQX`: power plus toughness, as Forge reads it for Wild Pair and kin.
+                statKnown = card.powerKnown;
+                have = card.power + card.toughness;
             } else if (stat == QLatin1String("numColors")) {
                 statKnown = card.colorsKnown;
                 have = static_cast<int>(card.colors.size());
