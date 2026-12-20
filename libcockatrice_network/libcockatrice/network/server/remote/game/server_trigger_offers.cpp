@@ -1393,11 +1393,12 @@ void offerTriggers(Server_Game *game,
                     if (event.kind == rules::TriggerSpec::Event::Attacks) {
                         // FirstAttack$: the turn history counts every declaration of this attacker, this one included.
                         const auto *attackerCard = qobject_cast<const Server_Card *>(event.subject.data());
-                        const QPair<quintptr, int> attackerKey{
-                            quintptr(attackerCard), attackerCard ? attackerCard->getZoneChanges() : 0};
+                        const QPair<quintptr, int> attackerKey{quintptr(attackerCard),
+                                                               attackerCard ? attackerCard->getZoneChanges() : 0};
                         context.firstAttack =
                             attackerCard && game->getTurnHistory()->attacksDeclaredBySource.value(attackerKey, 0) == 1;
-                        // AttackDifferentPlayers$: another declared attacker of this declaration attacks another player.
+                        // AttackDifferentPlayers$: another declared attacker of this declaration attacks another
+                        // player.
                         context.attackDifferentPlayers = false;
                         const CombatAttack *mine =
                             game->getCombat().findAttack(event.controllerId, attackerCard ? attackerCard->getId() : -1);

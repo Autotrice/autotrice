@@ -67,10 +67,9 @@ TEST(TrainT5bTrigCombatParamsAttacks, OnlyTrueAndFalseAreAnswered)
     EXPECT_EQ(
         specOf("Mode$ Attacks | ValidCard$ Creature | AttackDifferentPlayers$ 1 | Execute$ X").attacks.unsupported,
         QStringList{"trigger-param:Attacks.AttackDifferentPlayers"});
-    EXPECT_EQ(
-        specOf("Mode$ Attacks | ValidCard$ Creature | DefendingPlayerPoisoned$ Player.Opponent | Execute$ X")
-            .attacks.unsupported,
-        QStringList{"trigger-param:Attacks.DefendingPlayerPoisoned"});
+    EXPECT_EQ(specOf("Mode$ Attacks | ValidCard$ Creature | DefendingPlayerPoisoned$ Player.Opponent | Execute$ X")
+                  .attacks.unsupported,
+              QStringList{"trigger-param:Attacks.DefendingPlayerPoisoned"});
 }
 
 TEST(TrainT5bTrigCombatParamsAttacks, FirstAttackNeedsTheFirstDeclaration)
@@ -99,8 +98,7 @@ TEST(TrainT5bTrigCombatParamsAttacks, AttackDifferentPlayersNeedsAnotherDefender
 
 TEST(TrainT5bTrigCombatParamsAttacks, DefendingPlayerPoisonedNeedsThePoisonedDefender)
 {
-    const TriggerSpec spec =
-        specOf("Mode$ Attacks | ValidCard$ Creature | DefendingPlayerPoisoned$ True | Execute$ X");
+    const TriggerSpec spec = specOf("Mode$ Attacks | ValidCard$ Creature | DefendingPlayerPoisoned$ True | Execute$ X");
     TriggerContext context;
     context.facts = attacker();
     EXPECT_FALSE(attackRule().matches(spec, context));
@@ -137,8 +135,8 @@ TEST(TrainT5bTrigCombatParamsAttacks, BatchModesKeepThemManual)
     for (const char *mode : {"AttackersDeclared", "AttackersDeclaredOneTarget"}) {
         const TriggerSpec spec =
             specOf(QStringLiteral("Mode$ %1 | FirstAttack$ True | Execute$ X").arg(QLatin1String(mode)));
-        EXPECT_EQ(spec.attacks.unsupported, QStringList{QStringLiteral("trigger-param:%1.FirstAttack")
-                                                           .arg(QLatin1String(mode))})
+        EXPECT_EQ(spec.attacks.unsupported,
+                  QStringList{QStringLiteral("trigger-param:%1.FirstAttack").arg(QLatin1String(mode))})
             << mode;
     }
 }

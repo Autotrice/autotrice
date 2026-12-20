@@ -87,8 +87,10 @@ struct AttacksSpec
     Who attackingPlayer = Who::Any; ///< `AttackingPlayer$` (AttackersDeclared)
     bool alone = false;             ///< `Alone$ True`: the attacker is the only creature declared
     bool firstAttack = false;       ///< Attacks: `FirstAttack$ True`: this attacker's first attack this turn
-    bool attackDifferentPlayers = false;  ///< Attacks: `AttackDifferentPlayers$ True`: another attacker hit another player
-    bool defendingPlayerPoisoned = false; ///< Attacks: `DefendingPlayerPoisoned$ True`: the defending player is poisoned
+    bool attackDifferentPlayers =
+        false; ///< Attacks: `AttackDifferentPlayers$ True`: another attacker hit another player
+    bool defendingPlayerPoisoned =
+        false; ///< Attacks: `DefendingPlayerPoisoned$ True`: the defending player is poisoned
     bool hasAmount =
         false;        ///< `ValidAttackersAmount$`: how many attackers pass `ValidAttackers$` (EQ/NE/GE/GT/LE/LT + N)
     QString amountOp; ///< the comparison written, "GE"
