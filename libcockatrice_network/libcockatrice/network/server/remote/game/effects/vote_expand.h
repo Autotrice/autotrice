@@ -122,6 +122,7 @@ bool splice(const rules::ScriptAbility &link,
             return true;
         }
     }
+    const bool secret = link.param(QStringLiteral("Secretly")).trimmed() == QLatin1String("True");
     const bool storeVotes = link.param(QStringLiteral("StoreVoteNum")).trimmed() == QLatin1String("True");
     QList<int> votes(options.size(), 0);
     QStringList cast; // "<player>: <choice>", in voting order, shown to the later voters (open voting)
@@ -130,7 +131,7 @@ bool splice(const rules::ScriptAbility &link,
         spec.kind = PromptSpec::PickMode;
         spec.responderId = voter->getPlayerId();
         spec.text = QStringLiteral("Vote for one");
-        if (!cast.isEmpty()) {
+        if (!secret && !cast.isEmpty()) {
             spec.text += QStringLiteral(" (votes so far: %1)").arg(cast.join(QStringLiteral(", ")));
         }
         spec.options = options;

@@ -442,6 +442,50 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
             result.lines.append(granted);
         }
     });
+    // CONT-GRANTS-5: an Animate's `Abilities$` mana lines. The buff is the grant (it ends with its duration, the
+    // permanent leaving or the resolve being undone); the line and its SVars come from the animating card's face.
+    const Server_CardZone *own = card->getZone();
+    if (own && own->getPlayer()) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.addAbilities.isEmpty() || buff.targetCardId != card->getId() ||
+                buff.targetPlayerId != own->getPlayer()->getPlayerId() || buff.sourceName.isEmpty()) {
+                continue;
+            }
+            const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp);
+            if (survival == GrantedSurvival::Lost) {
+                continue;
+            }
+            const auto lookup = library.find(buff.sourceName);
+            if (!lookup) {
+                result.unknown = true;
+                continue;
+            }
+            const int index = lookup.script->faceIndex(buff.sourceName);
+            const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
+            for (const QString &name : buff.addAbilities) {
+                if (!face.svars.contains(name)) {
+                    continue;
+                }
+                const rules::ScriptAbility line = rules::ScriptAbility::parse(face.svars.value(name));
+                if (line.api != QLatin1String("Mana") && line.api != QLatin1String("ManaReflected")) {
+                    continue; // the activate path offers the others
+                }
+                if (survival != GrantedSurvival::Survives) {
+                    result.unknown = true;
+                    continue;
+                }
+                const QString key = QStringLiteral("A:%1:%2:%3:%4")
+                                        .arg(buff.targetPlayerId)
+                                        .arg(buff.targetCardId)
+                                        .arg(face.name, name);
+                if (rules::parseGrantedMana(face, line, key).unsupported.isEmpty()) {
+                    result.lines.append({key, line, &face});
+                } else {
+                    result.unknown = true;
+                }
+            }
+        }
+    }
     for (const GainedAbility &gained : gainedAbilitiesOf(game, library, card)) {
         if (gained.line.api != QLatin1String("Mana") && gained.line.api != QLatin1String("ManaReflected")) {
             continue;
@@ -661,6 +705,9 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
                     seen |= have.key == key;
                 }
                 const rules::ScriptAbility ability = rules::ScriptAbility::parse(face.svars.value(name));
+                if (ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ManaReflected")) {
+                    continue; // a mana line is offered by the mana path (grantedManaOf), not as an activated ability
+                }
                 if (!seen && activationGateHolds(walk, card, face, ability)) {
                     result.append({card, &face, name, key, ability});
                 }
