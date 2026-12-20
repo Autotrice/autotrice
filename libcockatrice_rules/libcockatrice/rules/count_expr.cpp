@@ -67,6 +67,7 @@ struct CountExpr::Node
         Kicked,
         OptionalCostPaid,
         AltCostPaid,     ///< Count$AltCost.A.B
+        Madness,         ///< Count$Madness.A.B: A when the spell was cast for its madness cost, else B
         EachSpentToCast, ///< Count$EachSpentToCast.<colour>: `number` is the colour's index in `manaSpent`
         Adamant,         ///< Count$Adamant.<Color>.A.B: `number` is the colour's index in `manaSpent`
         TriggerRememberedCmc,
@@ -80,6 +81,7 @@ struct CountExpr::Node
         TriggerAttackerCount,          ///< TriggerObjectsAttackers$Amount
         TriggerOpponentsAttackedCount, ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat
         Compare,
+        Random, ///< Count$Random.A.B: a number in [A,B] from the game's RNG (the two branch results are A and B)
         ListProp,
         SourceCounters,
         PlayerCount,
@@ -1890,6 +1892,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = branch(node, *board.altCostPaid, board);
             }
             break;
+        case Node::Madness:
+            if (board.madnessCast) {
+                value = branch(node, *board.madnessCast, board);
+            }
+            break;
         case Node::EachSpentToCast:
             if (board.manaSpent && node.number < board.manaSpent->size()) {
                 value = board.manaSpent->at(node.number);
@@ -1947,6 +1954,16 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 break;
             }
             value = branch(node, passes(node.cmpOp, *tested, *against), board);
+            break;
+        }
+        case Node::Random: {
+            // Count$Random.A.B: the range is rolled once when the amount is read; no RNG (or a backwards range)
+            // stays manual.
+            const std::optional<int> low = branch(node, true, board);
+            const std::optional<int> high = branch(node, false, board);
+            if (low && high && board.randomBetween && *low >= 0 && *low <= *high) {
+                value = board.randomBetween(*low, *high);
+            }
             break;
         }
         case Node::PlayersStatTest: {
@@ -2941,6 +2958,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::AltCostPaid;
         return node;
     }
+    if (keyword.startsWith(QLatin1String("Madness.")) && arg.isEmpty()) {
+        // Count$Madness.<if the madness cost was paid>.<if not>
+        if (!parseResults(keyword.mid(8).split(QLatin1Char('.')), "Madness", svars, depth, reasons, *node)) {
+            return nullptr;
+        }
+        node->kind = Node::Madness;
+        return node;
+    }
     if (keyword.startsWith(QLatin1String("EachSpentToCast.")) && arg.isEmpty()) {
         // CS3: Count$EachSpentToCast.<W|U|B|R|G|C>: how much mana of that type was spent to cast it
         const int color = QStringLiteral("WUBRGC").indexOf(keyword.mid(16));
@@ -3391,6 +3416,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("YourTurns") && arg.isEmpty()) {
         node->kind = Node::YourTurns;
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("Random.")) && arg.isEmpty()) {
+        // Count$Random.<min>.<max>: a number in the range, rolled when the amount is read (`Count$Random.0.X`).
+        if (!parseResults(keyword.mid(7).split(QLatin1Char('.')), "Random", svars, depth, reasons, *node)) {
+            return nullptr;
+        }
+        node->kind = Node::Random;
         return node;
     }
     if ((keyword.startsWith(QLatin1String("StartingPlayer.")) || keyword.startsWith(QLatin1String("Night."))) &&
