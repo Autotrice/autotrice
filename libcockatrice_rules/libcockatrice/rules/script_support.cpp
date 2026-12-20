@@ -222,8 +222,10 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("ExchangeLife") ||
            api == QLatin1String("Goad") || api == QLatin1String("Protection") ||
            api == QLatin1String("ChangeZoneAll") || api == QLatin1String("Manifest") ||
-           api == QLatin1String("Counter") ||  // S1b: counters every arrowed spell
-           api == QLatin1String("ChooseCard"); // Q3b2: `DefinedCards$ Targeted` over several targeted cards
+           api == QLatin1String("Counter") ||    // S1b: counters every arrowed spell
+           api == QLatin1String("ChooseCard") || // Q3b2: `DefinedCards$ Targeted` over several targeted cards
+           // TGT-COUNT-BOUNDS: their handlers plan one action per arrow (multipleTargets).
+           api == QLatin1String("Effect") || api == QLatin1String("GainControl");
 }
 
 /// A4: the player effects that act on each of several target players, one arrow per player ("two target players each
@@ -2243,6 +2245,14 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
                 settled = definedPlayerSupported(what, triggerScope) ||
                           chainTargetPlayerSupported(ability, what, hasTarget) ||
                           parentTargetPlayerSupported(what, hasTarget, ownTarget, loneParentTarget);
+            }
+        } else if (kind == QLatin1String("param") &&
+                   (what == QLatin1String("TargetMin") || what == QLatin1String("TargetMax")) &&
+                   takesSeveralTargets(ability.api)) {
+            // TGT-COUNT-BOUNDS: a family refused a bound it can't count without the face's SVars (GainControl's
+            // `OneEach`, `MaxTgt`, `X`). The resolve reads the bound as an amount when the effect acts on every arrow.
+            if (svars && ability.has(what)) {
+                settled = targetBoundIsComputable(ability, ability.param(what).trimmed(), svars);
             }
         } else if (kind == QLatin1String("param") &&
                    (what == QLatin1String("ConditionCheckSVar") || what == QLatin1String("ConditionSVarCompare") ||

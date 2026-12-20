@@ -462,7 +462,7 @@ struct Parser
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             int n = 0;
             if (!parseInt(value, n)) {
-                refuse(QStringLiteral("expr:") + key);
+                refuse(QStringLiteral("expr:%1.%2").arg(api, key));
             } else {
                 (key == QLatin1String("TargetMin") ? spec.targetMin : spec.targetMax) = n;
             }
