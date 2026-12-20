@@ -3703,7 +3703,10 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
         if (event.damagedPlayer >= 0) {
             facts.triggeredTargetControllerId = event.damagedPlayer;
         } else if (Server_Card *damaged = event.damagedCardPtr();
-                   damaged && damaged->getZone() && damaged->getZone()->getPlayer()) {
+                   damaged && damaged->getZone() && damaged->getZone()->getPlayer() &&
+                   // Only a permanent still on the table has a controller to read: a card that died to the damage
+                   // sits in its owner's graveyard, which would name the owner (Kusari-Gama on a stolen blocker).
+                   damaged->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
             facts.triggeredTargetControllerId = damaged->getZone()->getPlayer()->getPlayerId();
         }
     }
@@ -3775,41 +3778,174 @@ void refreshOfferGroupText(Server_AbstractPlayer *owner, Server_Card *offer, Gam
     }
 }
 
+namespace
+{
+/// Gives back the ActivationLimit$ use that one member of @p card's counted offer took (see withdrawOffers).
+void giveBackUse(const Server_Card *card, Server_Card *source)
+{
+    const int key = card->getOfferedTrigger() == rules::kGrantedTriggerOffer
+                        ? grantedActivationKey(card->getName(), card->getOfferedTriggerSvar())
+                        : rules::TriggerSpec::activationKey(card->getOfferedTrigger());
+    if (source && source->getActivationCount(key, card->getActivationCountedEpoch()) > 0) {
+        source->addActivation(key, card->getActivationCountedEpoch(), -1);
+    }
+}
+
+/// @p releaseId: the id waits for a redo of the undone command; a merge does not release it, because members that came
+/// from this token still name it.
+void removeOfferToken(Server_Player *owner, Server_Card *card, GameEventStorage &ges, bool releaseId = true)
+{
+    Server_CardZone *stack = owner->getZones().value(ZoneNames::STACK);
+    const int offerId = card->getId();
+    CardToMove move;
+    move.set_card_id(offerId);
+    mutators::moveCard(owner, ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
+    if (releaseId) {
+        owner->releaseOfferId(offerId);
+    }
+}
+} // namespace
+
 void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, GameEventStorage &ges, bool keepUse)
 {
     for (const auto &offer : offers) {
         auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(offer.first));
         Server_CardZone *stack = owner ? owner->getZones().value(ZoneNames::STACK) : nullptr;
         Server_Card *card = stack ? stack->getCard(offer.second) : nullptr;
+        if (stack && !keepUse && (!card || card->hasMergedOfferMembers())) {
+            // A merge moved members of this offer onto another token (or this token took in others): take back only
+            // the members this offer made, wherever they are now.
+            for (Server_Card *token : stack->getCards()) {
+                if (!token->isOfferedTrigger() || token->isOfferedAbility()) {
+                    continue;
+                }
+                QList<OfferedMember> removed;
+                const bool someLeft = token->dropOfferedMembersOf(offer.second, removed);
+                if (removed.isEmpty()) {
+                    continue;
+                }
+                if (!keepUse && token->isActivationCounted()) {
+                    for (const OfferedMember &member : removed) {
+                        giveBackUse(token, qobject_cast<Server_Card *>(member.source.data()));
+                    }
+                }
+                if (someLeft) {
+                    refreshOfferGroupText(owner, token, ges);
+                } else {
+                    removeOfferToken(owner, token, ges);
+                }
+            }
+            continue;
+        }
         if (!card || !card->isOfferedTrigger()) {
             continue; // resolved or declined already
         }
         if (!keepUse && card->isActivationCounted()) {
             // ACTIVATION-LIMIT: an offer that never resolved or was undone did not happen, so its use goes back.
-            Server_Card *source = card->getOfferedTriggerSource();
-            const int key = card->getOfferedTrigger() == rules::kGrantedTriggerOffer
-                                ? grantedActivationKey(card->getName(), card->getOfferedTriggerSvar())
-                                : rules::TriggerSpec::activationKey(card->getOfferedTrigger());
-            if (source && source->getActivationCount(key, card->getActivationCountedEpoch()) > 0) {
-                source->addActivation(key, card->getActivationCountedEpoch(), -1);
-            }
+            giveBackUse(card, card->getOfferedTriggerSource());
             // G1a: every other member of a grouped offer counted a use on its own watcher too.
             for (const OfferedMember &member : card->getOfferedQueue()) {
-                auto *other = qobject_cast<Server_Card *>(member.source.data());
-                if (other && other->getActivationCount(key, card->getActivationCountedEpoch()) > 0) {
-                    other->addActivation(key, card->getActivationCountedEpoch(), -1);
-                }
+                giveBackUse(card, qobject_cast<Server_Card *>(member.source.data()));
             }
-            if (!source && !card->getActivationCountedEffectKey().isEmpty()) {
+            if (!card->getOfferedTriggerSource() && !card->getActivationCountedEffectKey().isEmpty()) {
                 game->removeEffectOffer(card->getActivationCountedEffectKey(), card->getActivationCountedEpoch());
             }
         }
-        const int offerId = card->getId();
-        CardToMove move;
-        move.set_card_id(offerId);
-        mutators::moveCard(owner, ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
-        owner->releaseOfferId(offerId);
+        removeOfferToken(owner, card, ges);
     }
+}
+
+namespace
+{
+/// Merge: the shape a trigger offer must have to join or take in others, and whether @p a and @p b are the same
+/// trigger of the same script.
+bool mergeableOffer(const Server_Card *card)
+{
+    if (!card->isOfferedTrigger() || card->isOfferedAbility()) {
+        return false;
+    }
+    const int index = card->getOfferedTrigger();
+    return index < rules::kWardOfferBase || index == rules::kGrantedTriggerOffer;
+}
+
+/// An offer whose trigger counts per watcher permanent (ActivationLimit$ / ResolvedLimit$), or that is not an ordinary
+/// event trigger (a state trigger, a static run), stays out of merges unless it is from the same watcher.
+/// The script face an offer token's trigger line is on (an offer is not a permanent, so faceOf has none for it).
+const rules::CardFace *offerFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const serverrules::FaceChoice choice = serverrules::chooseFace(library, card);
+    return choice ? &choice.script->faces[choice.face] : nullptr;
+}
+
+bool offerNeedsSameWatcher(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (card->isActivationCounted()) {
+        return true;
+    }
+    if (card->getOfferedTrigger() == rules::kGrantedTriggerOffer) {
+        return false;
+    }
+    const rules::CardFace *face = offerFaceOf(library, card);
+    if (!face || card->getOfferedTrigger() >= face->triggers.size()) {
+        return true; // unknown line: keep it apart
+    }
+    const rules::ScriptAbility &line = face->triggers[card->getOfferedTrigger()];
+    return line.has(QStringLiteral("ActivationLimit")) || line.has(QStringLiteral("ResolvedLimit"));
+}
+
+bool offerNeverMerges(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (card->getOfferedTrigger() == rules::kGrantedTriggerOffer) {
+        return false;
+    }
+    const rules::CardFace *face = offerFaceOf(library, card);
+    if (!face || card->getOfferedTrigger() >= face->triggers.size()) {
+        return true;
+    }
+    const rules::ScriptAbility &line = face->triggers[card->getOfferedTrigger()];
+    return line.api == QStringLiteral("Always") || line.has(QStringLiteral("Static"));
+}
+} // namespace
+
+int mergeOffers(Server_Player *owner,
+                Server_Card *survivor,
+                const rules::CardScriptLibrary &library,
+                int memberLimit,
+                GameEventStorage &ges)
+{
+    Server_CardZone *stack = owner->getZones().value(ZoneNames::STACK);
+    if (!stack || !mergeableOffer(survivor) || offerNeverMerges(library, survivor)) {
+        return 0;
+    }
+    const bool pinned = offerNeedsSameWatcher(library, survivor);
+    QList<Server_Card *> absorbed;
+    int total = survivor->getOfferCount();
+    for (Server_Card *other : stack->getCards()) {
+        if (other == survivor || !mergeableOffer(other) || other->getName() != survivor->getName() ||
+            other->getProviderId() != survivor->getProviderId() ||
+            other->getActiveFace() != survivor->getActiveFace() ||
+            other->getOfferedTrigger() != survivor->getOfferedTrigger() ||
+            other->getOfferedTriggerSvar() != survivor->getOfferedTriggerSvar()) {
+            continue;
+        }
+        if ((pinned || offerNeedsSameWatcher(library, other)) &&
+            other->getOfferedTriggerSource() != survivor->getOfferedTriggerSource()) {
+            continue;
+        }
+        if (total + other->getOfferCount() > memberLimit) {
+            continue;
+        }
+        total += other->getOfferCount();
+        absorbed.append(other);
+    }
+    for (Server_Card *other : absorbed) {
+        survivor->absorbOfferedMembers(*other);
+        removeOfferToken(owner, other, ges, false);
+    }
+    if (!absorbed.isEmpty()) {
+        refreshOfferGroupText(owner, survivor, ges);
+    }
+    return int(absorbed.size());
 }
 
 bool tooManyUnchecked(int unchecked, int considered)
@@ -3848,6 +3984,7 @@ struct DrawLine
     int rankClass = 0;
     QString kind;
     const Server_Card *holder = nullptr;
+    bool prevent = false; ///< t5b: `Prevent$ True`: the draw is skipped
 };
 
 enum class DrawOrderFailure
@@ -4165,6 +4302,9 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     }
     const QList<Server_Player *> players =
         noDrawReplacement ? QList<Server_Player *>() : serverrules::livePlayers(game);
+    // t5b: a prevent line that only applies once the library is empty, while it is not empty yet: if this draw runs
+    // past the library, the plan is left to the player rather than guessed.
+    const Server_Card *deferredPrevent = nullptr;
     for (Server_Player *holder : players) {
         const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -4184,8 +4324,19 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                     continue;
                 }
                 if (spec.kind == rules::ReplacementSpec::DrawAmountLine) {
-                    if (holder == drawer) {
-                        const auto &da = spec.drawAmount;
+                    const auto &da = spec.drawAmount;
+                    // t5b: a prevent line may apply to a draw by another player (`ValidPlayer$ Player`), which the
+                    // line filter judges; the amount lines only ever replace the drawer's own draw.
+                    bool applies = holder == drawer;
+                    if (da.prevent) {
+                        bool deferred = false;
+                        applies = drawLineMayApply(game, r, holder, drawer, count, !lines.isEmpty(), ctx,
+                                                   initialHandSize, initialLibrarySize, deferred);
+                        if (deferred) {
+                            deferredPrevent = permanent;
+                        }
+                    }
+                    if (applies) {
                         lines.append({int(lines.size()), da.numCards, da.loseLife, da.notFirstInDrawStep, da.hellbent,
                                       0,
                                       QStringLiteral("%1:%2:%3:%4")
@@ -4193,7 +4344,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                                           .arg(da.loseLife)
                                           .arg(da.notFirstInDrawStep ? 1 : 0)
                                           .arg(da.hellbent ? 1 : 0),
-                                      permanent});
+                                      permanent, da.prevent});
                     }
                 } else {
                     const bool bodyOk = bodies == DrawBodies::Allow && spec.runChain &&
@@ -4204,7 +4355,8 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                         cand.wholeCount = r.api == QLatin1String("DrawCards");
                         if (spec.runChain->body.api == QLatin1String("Draw")) {
                             cand.drawBody = rules::ReplacementSpec::parseDrawBody(*face, spec.runChain->body);
-                            cand.bodyOk = cand.drawBody.has_value();
+                            // t5b: a Draw link with more to it (a SubAbility, another Defined) runs link by link.
+                            cand.bodyOk = cand.drawBody.has_value() || bodyOk;
                         }
                     }
                     unsupported.append(cand);
@@ -4385,6 +4537,22 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                                     .arg(lines.first().holder->getName());
             return out;
         }
+        // t5b: a `Prevent$ True` line skips the draw. Alone, it simply draws nothing; beside another replacement
+        // the order would be the player's to choose, so that stays manual.
+        const bool anyPrevent =
+            std::any_of(lines.cbegin(), lines.cend(), [](const DrawLine &line) { return line.prevent; });
+        if (anyPrevent) {
+            if (lines.size() != 1) {
+                out.refusedBy = lines.first().holder;
+                out.gapApi = QStringLiteral("Draw");
+                out.refusalReason = QStringLiteral("%1 and another draw replacement apply; choose their order and "
+                                                   "draw by hand")
+                                        .arg(lines.first().holder->getName());
+                return out;
+            }
+            out.draws = 0;
+            return out;
+        }
         const bool inDrawStep = game->getActivePlayer() == drawer->getPlayerId() && game->getActivePhase() == 2;
         const auto history = game->getTurnHistory();
         const int initialTurnDrawn =
@@ -4437,6 +4605,11 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     }
 
     // 3. Empty-library draw replacements (Laboratory Maniac) apply if the library runs out before the last draw.
+    if (deferredPrevent && deferredEmptyLibrary.isEmpty() && totalDraws > initialLibrarySize) {
+        // t5b: the skip applies once the library runs out, so the draw takes what is left and the rest is skipped.
+        out.draws = initialLibrarySize;
+        return out;
+    }
     if (!deferredEmptyLibrary.isEmpty() && totalDraws > initialLibrarySize) {
         const Candidate &c = deferredEmptyLibrary.first();
         // C1-4: one body line draws what the library holds, then runs once. Life lost may belong to a replaced draw.

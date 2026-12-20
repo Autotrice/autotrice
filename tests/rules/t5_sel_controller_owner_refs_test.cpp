@@ -110,6 +110,46 @@ TEST(T5SelControllerOwnerRefs, SpawnerFormReadsSpawnerPlayers)
     EXPECT_EQ(matches("Creature.ControlledBy Spawner>TriggeredTarget", f), Match::No);
 }
 
+TEST(T5SelControllerOwnerRefs, SpawnerPlayerFormReadsSpawnerPlayer)
+{
+    // Develop read spawnerPlayerKnown for `Spawner>TriggeredPlayer`; the trigger's own player must not answer it.
+    CardFacts f = permanent();
+    f.triggeredPlayerKnown = true;
+    f.controlledByTriggeredPlayer = true;
+    EXPECT_EQ(matches("Creature.ControlledBy Spawner>TriggeredPlayer", f), Match::Unknown);
+    f.spawnerPlayerKnown = true;
+    f.controlledBySpawnerPlayer = false;
+    EXPECT_EQ(matches("Creature.ControlledBy Spawner>TriggeredPlayer", f), Match::No);
+    f.controlledBySpawnerPlayer = true;
+    EXPECT_EQ(matches("Creature.ControlledBy Spawner>TriggeredPlayer", f), Match::Yes);
+    f = permanent();
+    f.spawnerDefenderKnown = true;
+    f.controlledBySpawnerDefender = true;
+    EXPECT_EQ(matches("Creature.ControlledBy Spawner>TriggeredDefendingPlayer", f), Match::Yes);
+}
+
+TEST(T5SelControllerOwnerRefs, SpawnerFormsWithoutSpawnerFactsAreRefused)
+{
+    // These would read the trigger's own ids, which are the wrong players for a reflexive trigger.
+    for (const char *text :
+         {"Creature.ControlledBy Spawner>TriggeredCardController",
+          "Creature.ControlledBy Spawner>TriggeredSourceController", "Creature.EnteredUnder Spawner>TriggeredPlayer",
+          "Creature.EnteredUnder Spawner>TriggeredTarget", "Card.OwnedBy Spawner>TriggeredPlayer"}) {
+        EXPECT_FALSE(supported(text)) << text;
+    }
+}
+
+TEST(T5SelControllerOwnerRefs, PropertyFormBaseAndNegationAreRefused)
+{
+    for (const char *text : {"Creature.ControlledBy Opponent.Chosen", "Creature.ControlledBy You.Chosen",
+                             "Card.OwnedBy Opponent.EnchantedBy", "Creature.EnteredUnder Opponent.Chosen",
+                             "Creature.ControlledBy Opponent.!IsRemembered"}) {
+        EXPECT_FALSE(supported(text)) << text;
+    }
+    // The every-player base reads as the plain kind.
+    EXPECT_TRUE(supported("Creature.ControlledBy Player.Chosen"));
+}
+
 TEST(T5SelControllerOwnerRefs, EnchantedPlayerAndController)
 {
     CardFacts f = permanent();

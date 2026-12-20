@@ -197,6 +197,8 @@ private:
                     sacFacts.types.clear();
                 }
                 game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
+                // Mode$ Sacrificed / SacrificedOnce: the trigger event, noted before the move while it is what it was.
+                game->noteSacrificed(permanent, battlefield->getPlayerId());
             }
             snaps.append(effectsupport::snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(),
                                                      destination, destX));
@@ -792,8 +794,11 @@ public:
                 }
             }
         }
-        // A remembered card an earlier link of this resolve is about to exile is not in exile yet.
-        if (fromExile && ctx.remembered && ctx.remembered->produced && valid.contains(QLatin1String("IsRemembered"))) {
+        // A remembered card an earlier link of this resolve is about to move into the origin zone is not there yet
+        // (a Surveil's moved cards reach the graveyard only when its step runs). It joins the pool as if it were;
+        // ZoneAllEffect skips it when it is not in the origin zone by the time the move runs.
+        if (!fromBattlefield && ctx.remembered && ctx.remembered->produced &&
+            valid.contains(QLatin1String("IsRemembered"))) {
             for (Server_Card *card : ctx.remembered->cards) {
                 Server_CardZone *zone = card ? card->getZone() : nullptr;
                 Server_Player *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;

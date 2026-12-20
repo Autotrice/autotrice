@@ -45,8 +45,10 @@ QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("valid:Player"));
         }
     } else if (ability.has(QStringLiteral("Defined"))) {
-        const DefinedSpec::Kind kind = DefinedSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind;
-        if (kind != DefinedSpec::Self && kind != DefinedSpec::Targeted && kind != DefinedSpec::TriggeredAttacker) {
+        // The server resolves every card-valued memory form for Debuff (Remembered, Enchanted, ChosenCard,
+        // Sacrificed, Imprinted, Triggered*...): only a form it can't read, or one naming players, stays manual.
+        const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")).trimmed());
+        if (!spec.isSupported() || spec.hasPlayerPart() || !spec.reasons(QStringLiteral("Debuff"), false).isEmpty()) {
             reasons.append(QStringLiteral("defined:Debuff"));
         }
     }

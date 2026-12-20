@@ -631,6 +631,18 @@ TEST_F(PrereleaseEventTest, TheHostOpensTheTradingWindowForPoolUpdates)
     EXPECT_EQ(update("Bear"), Response::RespContextError);
 }
 
+TEST_F(PrereleaseEventTest, ACodeStillInUseCantBeResumed)
+{
+    createLobby(false, 0, 0, 0, "LIVE12"); // that event is still open
+    CommandContainer cont;
+    cont.set_room_id(1);
+    Command_CreateGame cmd;
+    cmd.set_prerelease_event(true);
+    cmd.set_event_resume_code("LIVE12");
+    cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
+    EXPECT_EQ(send(*players[0], cont), Response::RespContextError);
+}
+
 TEST_F(PrereleaseEventTest, LeavingTheLobbyDropsAPlayerFromLaterRounds)
 {
     const int lobby = fullLobby();

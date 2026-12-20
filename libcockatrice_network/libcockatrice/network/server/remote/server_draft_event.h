@@ -40,6 +40,12 @@ public:
     {
         return hostName;
     }
+    /// Follows the lobby game's host when it changes hands (the previous host left).
+    void setHostName(const QString &name)
+    {
+        QMutexLocker locker(&mutex);
+        hostName = name;
+    }
 
     /** Host only: seats everyone in the lobby and starts the draft. A set, or a custom cube. */
     Response_Draft::Status start(const QString &requester,
@@ -99,7 +105,7 @@ private:
 
     Server_Room *room;
     const int gameId;
-    const QString hostName;
+    QString hostName; ///< guarded by @c mutex
     mutable QMutex mutex;
     std::vector<Pod> pods;
     QString setCode;

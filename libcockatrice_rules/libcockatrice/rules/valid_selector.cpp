@@ -1,6 +1,7 @@
 #include "valid_selector.h"
 
 #include "animate_spec.h"
+#include "attach_spec.h"
 #include "cost.h"
 #include "count_expr.h"
 #include "gap_report.h"
@@ -80,7 +81,7 @@ bool isUnsureWord(const QString &word)
 }
 
 /// The card type word of `AttachedTo <type>` (plain card types only: a host with further properties, such as
-/// `AttachedTo Creature.YouCtrl`, is a different property text and is not matched), or empty.
+/// `AttachedTo Creature.YouCtrl`, goes through parseAttachmentProp), or empty.
 QString attachedToWord(const QString &prop)
 {
     static const QString prefix = QStringLiteral("AttachedTo ");
@@ -91,6 +92,52 @@ QString attachedToWord(const QString &prop)
     }
     const QString word = prop.mid(prefix.size());
     return words.contains(word) ? word : QString();
+}
+
+/// A player host of `AttachedTo <word>`: a Curse is attached to a player, not a permanent (`AttachedTo You`,
+/// `AttachedTo Player.EnchantedBy`).
+bool isPlayerHostText(const QString &text)
+{
+    if (text == QLatin1String("You") || text == QLatin1String("Player") || text == QLatin1String("Opponent")) {
+        return true;
+    }
+    static const QSet<QString> props = {"Player.You",         "Player.Opponent",   "Player.Other",
+                                        "Player.EnchantedBy", "Player.EquippedBy", "Player.AttachedBy"};
+    return props.contains(text);
+}
+
+/// The keyword and the nested selector of an attachment property (`AttachedTo Creature.YouCtrl`,
+/// `EnchantedBy Aura.YouCtrl`, `EquippedByValid Equipment.Legendary`). False for the plain forms (`EnchantedBy`,
+/// `AttachedTo Creature`), which have their own readers.
+bool parseAttachmentProp(const QString &prop, QString &keyword, QString &nested)
+{
+    static const QSet<QString> keywords = {"AttachedTo",      "EnchantedBy", "EquippedBy",
+                                           "EquippedByValid", "FortifiedBy", "AttachedBy"};
+    const qsizetype space = prop.indexOf(QLatin1Char(' '));
+    if (space < 0) {
+        return false;
+    }
+    const QString head = prop.left(space);
+    if (!keywords.contains(head)) {
+        return false;
+    }
+    keyword = head;
+    nested = prop.mid(space + 1).trimmed();
+    return !nested.isEmpty();
+}
+
+/// Whether the nested selector after an attachment keyword is one the parser understands: a player host word, or
+/// an ordinary card selector (which may itself carry attachment properties), read with the same allowances as the
+/// selector it sits in.
+bool attachmentSelectorSupported(const QString &text,
+                                 bool allowX,
+                                 bool allowY,
+                                 bool allowCombatRefs,
+                                 bool allowNamedVar,
+                                 bool allowSpellBase)
+{
+    return isPlayerHostText(text) ||
+           ValidSelector::parse(text, allowX, allowY, allowCombatRefs, allowNamedVar, allowSpellBase).isSupported();
 }
 
 Match hasType(const CardFacts &card, const QString &word)
@@ -149,6 +196,174 @@ Match outlawMatch(const CardFacts &card)
 Match permanentPropMatch(const CardFacts &card)
 {
     return (!card.onStackZone && !card.offBattlefield) ? Match::Yes : hasPermanentType(card);
+}
+
+/// `AttachedTo <selector>`: the nested selector is judged on the host's facts (the server reads them beside this
+/// card's). A card attached to nothing is a firm No; a host the caller did not read leaves the question open.
+Match matchAttachedTo(const QString &nested, const CardFacts &card)
+{
+    if (isPlayerHostText(nested)) {
+        if (nested == QLatin1String("Player")) {
+            return !card.attachedToPlayerKnown ? Match::Unknown : Match::Yes;
+        }
+        if (nested == QLatin1String("You") || nested == QLatin1String("Player.You")) {
+            return !card.attachedToPlayerKnown ? Match::Unknown : card.attachedToPlayerIsYou ? Match::Yes : Match::No;
+        }
+        if (nested == QLatin1String("Player.EnchantedBy")) {
+            return !card.attachedToPlayerKnown              ? Match::Unknown
+                   : card.attachedToPlayerEnchantedBySource ? Match::Yes
+                                                            : Match::No;
+        }
+        return Match::Unknown; // another player property: the host player's identity is not read
+    }
+    if (!card.attachedKnown) {
+        return Match::Unknown;
+    }
+    if (!card.attached) {
+        return Match::No; // attached to nothing, or to a player (read above)
+    }
+    if (!card.attachedToFacts) {
+        return Match::Unknown;
+    }
+    return ValidSelector::parse(nested).matches(*card.attachedToFacts);
+}
+
+/// `EnchantedBy <sel>` / `EquippedBy[Valid] <sel>` / `FortifiedBy <sel>` / `AttachedBy <sel>`: Yes when one card
+/// attached to this one matches, with the attachment kind the keyword implies (Aura, Equipment, Fortification, any).
+Match matchAttachedCards(const QString &keyword, const QString &nested, const CardFacts &card)
+{
+    const QString wanted = keyword == QLatin1String("EnchantedBy")           ? QStringLiteral("Aura")
+                           : keyword.startsWith(QLatin1String("EquippedBy")) ? QStringLiteral("Equipment")
+                           : keyword == QLatin1String("FortifiedBy")         ? QStringLiteral("Fortification")
+                                                                             : QString();
+    if (!card.attachedCardsKnown && card.attachedCardFacts.isEmpty()) {
+        // Only a tracked absence is certain without the attachment list.
+        if (wanted == QLatin1String("Aura") && card.enchantedKnown && !card.enchanted) {
+            return Match::No;
+        }
+        if (wanted == QLatin1String("Equipment") && card.equippedKnown && !card.equipped) {
+            return Match::No;
+        }
+        return Match::Unknown;
+    }
+    const ValidSelector selector = ValidSelector::parse(nested);
+    Match result = Match::No;
+    for (const std::shared_ptr<const CardFacts> &attached : card.attachedCardFacts) {
+        if (!attached) {
+            result = Match::Unknown;
+            continue;
+        }
+        if (!wanted.isEmpty()) {
+            if (!attached->typesKnown) {
+                result = Match::Unknown; // might be the kind the keyword reads
+                continue;
+            }
+            if (!attached->types.contains(wanted) && !attached->changeling) {
+                continue;
+            }
+        }
+        const Match m = selector.matches(*attached);
+        if (m == Match::Yes) {
+            return Match::Yes;
+        }
+        if (m == Match::Unknown) {
+            result = Match::Unknown;
+        }
+    }
+    return result;
+}
+
+/// The plain `FortifiedBy`: a Fortification is attached to this card (the plain `EnchantedBy` / `EquippedBy` forms keep
+/// their source-relative reader).
+Match matchFortifiedBy(const CardFacts &card)
+{
+    if (!card.attachedCardsKnown && card.attachedCardFacts.isEmpty()) {
+        return Match::Unknown;
+    }
+    Match result = Match::No;
+    for (const std::shared_ptr<const CardFacts> &attached : card.attachedCardFacts) {
+        if (!attached) {
+            result = Match::Unknown;
+            continue;
+        }
+        if (!attached->typesKnown) {
+            result = Match::Unknown;
+            continue;
+        }
+        if (attached->types.contains(QStringLiteral("Fortification")) || attached->changeling) {
+            return Match::Yes;
+        }
+    }
+    return result;
+}
+
+/// `EquippedByEnchanted`: an Equipment attached to this card is the card the source is attached to (the Aura's
+/// host). Yes only for the Equipment the source enchants.
+Match matchEquippedByEnchanted(const CardFacts &card)
+{
+    if (!card.attachedCardsKnown && card.attachedCardFacts.isEmpty()) {
+        return card.equippedKnown && !card.equipped ? Match::No : Match::Unknown;
+    }
+    Match result = Match::No;
+    for (const std::shared_ptr<const CardFacts> &attached : card.attachedCardFacts) {
+        if (!attached) {
+            result = Match::Unknown;
+            continue;
+        }
+        if (!attached->typesKnown) {
+            result = Match::Unknown;
+            continue;
+        }
+        if (!attached->types.contains(QStringLiteral("Equipment")) && !attached->changeling) {
+            continue;
+        }
+        if (attached->sourceAttachedTo) {
+            return Match::Yes;
+        }
+    }
+    return result;
+}
+
+/// The attach restriction of @p attacher (an Aura's Enchant or an Equipment's Equip keyword) against @p host.
+Match canAttach(const CardFacts &attacher, const CardFacts &host)
+{
+    bool unreadableEnchant = false;
+    for (const QString &keyword : attacher.keywords) {
+        if (!keyword.startsWith(QLatin1String("Enchant:"))) {
+            continue;
+        }
+        AttachSpec::Enchant enchant;
+        if (!AttachSpec::parseEnchant(keyword, enchant)) {
+            continue;
+        }
+        if (!enchant.isSupported()) {
+            // An Enchant restriction that parses but is not read keeps the question open: the host may still be
+            // one the Aura can legally enchant, so it must never fall through to a firm No.
+            unreadableEnchant = true;
+            continue;
+        }
+        return enchant.matchesCard(host);
+    }
+    if (unreadableEnchant) {
+        return Match::Unknown;
+    }
+    for (const QString &keyword : attacher.keywords) {
+        if (!keyword.startsWith(QLatin1String("Equip:"))) {
+            continue;
+        }
+        AttachSpec::Equip equip;
+        if (!AttachSpec::parseEquip(keyword, equip)) {
+            continue;
+        }
+        if (!equip.valid.isEmpty()) {
+            return equip.isSupported() ? equip.selector.matches(host) : Match::Unknown;
+        }
+        // No restriction: any creature you control (CR 301.5).
+        return both(hasType(host, QStringLiteral("Creature")), !host.youControlKnown ? Match::Unknown
+                                                               : host.youControl     ? Match::Yes
+                                                                                     : Match::No);
+    }
+    return attacher.keywordsKnown && !attacher.keywordsIncomplete ? Match::No : Match::Unknown;
 }
 
 /// Type words that may follow a dot as a property (`Land.Snow`, `Creature.Legendary`). Colours and
@@ -1060,9 +1275,31 @@ PlayerSpec controllerSpec(const QString &text)
     return spec;
 }
 
+/// Whether @p spec carries a qualifier the id-reading helpers below would drop: a `Spawner>` prefix (the kind is the
+/// inner Triggered* kind, which reads the trigger's own ids, not its spawner's) or a property form's base and
+/// negation (`Opponent.Chosen`, `Opponent.!IsRemembered`). Such a form is refused rather than read as the plain kind.
+bool hasDroppedQualifier(const PlayerSpec &spec, bool spawnerOk)
+{
+    if (spec.negated || spec.base != PlayerSpec::Kind::Each) {
+        return true;
+    }
+    if (!spec.form.startsWith(QLatin1String("Spawner>"))) {
+        return false;
+    }
+    if (!spawnerOk) {
+        return true;
+    }
+    // Only these have spawner facts (spawnerTargetKnown, spawnerDefenderKnown, spawnerPlayerKnown).
+    return spec.kind != PlayerSpec::Kind::TriggeredTarget && spec.kind != PlayerSpec::Kind::TriggeredDefendingPlayer &&
+           spec.kind != PlayerSpec::Kind::TriggeredPlayer;
+}
+
 /// CONTROLLER-REFS: whether @p spec names players a `ControlledBy` property can resolve from the card facts.
 bool namesController(const PlayerSpec &spec)
 {
+    if (hasDroppedQualifier(spec, true)) {
+        return false;
+    }
     switch (spec.kind) {
         case PlayerSpec::Kind::You:
         case PlayerSpec::Kind::Each:
@@ -1091,6 +1328,9 @@ bool namesController(const PlayerSpec &spec)
 /// ENTERED-UNDER: whether @p spec names players an `EnteredUnder` property can resolve from the card facts.
 bool namesEnteredUnder(const PlayerSpec &spec)
 {
+    if (hasDroppedQualifier(spec, false)) {
+        return false;
+    }
     switch (spec.kind) {
         case PlayerSpec::Kind::You:
         case PlayerSpec::Kind::Each:
@@ -1129,6 +1369,9 @@ bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
         return false;
     }
     const PlayerSpec spec = PlayerSpec::parse(who);
+    if (hasDroppedQualifier(spec, false)) {
+        return false;
+    }
     return spec.namesOwner() || spec.kind == PlayerSpec::Kind::RememberedPlayer ||
            spec.kind == PlayerSpec::Kind::RememberedPlayers || spec.kind == PlayerSpec::Kind::EnchantedPlayer;
 }
@@ -1226,7 +1469,8 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
         case PlayerSpec::Kind::TargetedOrController:
             return known(facts.targetedOrControllerKnown, facts.controlledByTargetedOrController);
         case PlayerSpec::Kind::TriggeredPlayer:
-            return known(facts.triggeredPlayerKnown, facts.controlledByTriggeredPlayer);
+            return spawner ? known(facts.spawnerPlayerKnown, facts.controlledBySpawnerPlayer)
+                           : known(facts.triggeredPlayerKnown, facts.controlledByTriggeredPlayer);
         case PlayerSpec::Kind::TriggeredTarget:
             return spawner ? known(facts.spawnerTargetKnown, facts.controlledBySpawnerTarget)
                            : known(facts.triggeredTargetKnown, facts.controlledByTriggeredTarget);
@@ -1456,6 +1700,11 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "EquippedBy",
                                         "EnchantedBy",
                                         "AttachedBy",
+                                        "FortifiedBy",
+                                        "CanEnchantSource",
+                                        "CanBeEnchantedBy",
+                                        "CanEnchantEquippedBy",
+                                        "EquippedByEnchanted",
                                         "!EquippedBy",
                                         "!EnchantedBy",
                                         "!AttachedBy",
@@ -1591,21 +1840,31 @@ ValidSelector ValidSelector::parse(const QString &text,
     for (const QString &alternative : unsplit.split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
         Term term;
-        const int dot = part.indexOf(QLatin1Char('.'));
+        // An attachment property with no base reads as `Card.<prop>`: it implies a card, and its nested selector
+        // may itself contain dots (`EnchantedBy Aura.YouCtrl`), so it is taken whole before the base split.
         QString who;
         bool negated = false;
+        QString attachKeyword;
+        QString attachNested;
+        const QString bare = part.startsWith(QLatin1Char('!')) ? part.mid(1) : part;
+        const bool bareAttachment =
+            !attachedToWord(bare).isEmpty() || parseAttachmentProp(bare, attachKeyword, attachNested) ||
+            bare == QLatin1String("FortifiedBy") || bare == QLatin1String("CanEnchantSource") ||
+            bare == QLatin1String("CanBeEnchantedBy") || bare == QLatin1String("CanEnchantEquippedBy") ||
+            bare == QLatin1String("EquippedByEnchanted");
         // A bare player-reference property may itself carry a dot (`ControlledBy Player.TriggeredTarget`): read it
         // as Card.<property> before the base split.
-        const bool barePlayerRef = parseOwnedByProp(part, who, negated) || parseControlledByProp(part, who, negated) ||
-                                   parseEnteredUnderProp(part, who, negated);
-        term.base = barePlayerRef ? QStringLiteral("Card") : dot < 0 ? part : part.left(dot);
+        const bool barePlayerRef =
+            !bareAttachment && (parseOwnedByProp(part, who, negated) || parseControlledByProp(part, who, negated) ||
+                                parseEnteredUnderProp(part, who, negated));
+        const int dot = (bareAttachment || barePlayerRef) ? -1 : part.indexOf(QLatin1Char('.'));
+        term.base = (bareAttachment || barePlayerRef) ? QStringLiteral("Card") : dot < 0 ? part : part.left(dot);
         // STACK-OBJECTS: an ability token on a stack, for a ValidStack-style caller.
-        term.stackAbility = allowStackAbilityBase &&
+        term.stackAbility = !bareAttachment && !barePlayerRef && allowStackAbilityBase &&
                             (term.base == QLatin1String("Ability") || term.base == QLatin1String("Activated") ||
                              term.base == QLatin1String("Triggered"));
-        if (barePlayerRef) {
-            // `OwnedBy <spec>` with no base reads as `Card.OwnedBy <spec>`: the property implies a card. The same
-            // holds for `ControlledBy <spec>` and `EnteredUnder <spec>`.
+        if (bareAttachment || barePlayerRef) {
+            // `OwnedBy <spec>` / `ControlledBy <spec>` / `EnteredUnder <spec>` with no base reads as `Card.<prop>`.
             term.props = {part};
         } else if (dot >= 0) {
             term.props = part.mid(dot + 1).split(QLatin1Char('+'));
@@ -1665,11 +1924,17 @@ ValidSelector ValidSelector::parse(const QString &text,
             bool controlledNegated = false;
             QString enteredUnderWho;
             bool enteredUnderNegated = false;
+            QString attachKeyword;
+            QString attachNested;
             QString bottomZone;
             QString bottomType;
             return props.contains(p) || parseChosenModeProp(p, mode) || stateProps.contains(p) ||
                    parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
-                   !attachedToWord(p).isEmpty() || negType || parseOwnedByProp(p, ownedWho, ownedNegated) ||
+                   !attachedToWord(p).isEmpty() || negType ||
+                   (parseAttachmentProp(p, attachKeyword, attachNested) &&
+                    attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
+                                                allowSpellBase)) ||
+                   parseOwnedByProp(p, ownedWho, ownedNegated) ||
                    parseControlledByProp(p, controlledWho, controlledNegated) ||
                    parseEnteredUnderProp(p, enteredUnderWho, enteredUnderNegated) || isColorProp(p) ||
                    typeProps().contains(p) || subtypeProps().contains(p) || parseCounterProp(p, o, n, ck) ||
@@ -1989,13 +2254,21 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         if (prop.startsWith(QLatin1String("greatestPower"))) {
             m = greatestPowerProp(prop, card);
         } else if (prop == QLatin1String("YouCtrl") || prop == QLatin1String("YourTeamCtrl")) {
-            m = card.youControl ? Match::Yes : Match::No;
+            m = !card.youControlKnown ? Match::Unknown : card.youControl ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ActivePlayerCtrl")) {
+            // Controlled by the player whose turn it is; the server reads the active player for permanents only.
+            m = !card.activePlayerKnown ? Match::Unknown : card.controlledByActivePlayer ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ControlledBy TriggeredDefendingPlayer")) {
+            // Controlled by the player (or planeswalker controller) the trigger's attacker is attacking.
+            m = !card.triggeredDefenderKnown         ? Match::Unknown
+                : card.controlledByTriggeredDefender ? Match::Yes
+                                                     : Match::No;
         } else if (prop == QLatin1String("modified") || prop == QLatin1String("!modified")) {
             m = !card.modifiedKnown                                      ? Match::Unknown
                 : (card.modified == (prop == QLatin1String("modified"))) ? Match::Yes
                                                                          : Match::No;
         } else if (prop == QLatin1String("OppCtrl") || prop == QLatin1String("YouDontCtrl")) {
-            m = card.youControl ? Match::No : Match::Yes;
+            m = !card.youControlKnown ? Match::Unknown : card.youControl ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("YouOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("YouDontOwn")) {
@@ -2167,6 +2440,25 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
                 : (card.attached == (prop == QLatin1String("Attached"))) ? Match::Yes
                                                                          : Match::No;
 
+        } else if (prop == QLatin1String("FortifiedBy")) {
+            m = matchFortifiedBy(card);
+        } else if (prop == QLatin1String("CanEnchantSource")) {
+            // An Aura/Equipment that may be attached to the source: its Enchant/Equip restriction against the
+            // source's facts.
+            m = card.sourceFacts ? canAttach(card, *card.sourceFacts) : Match::Unknown;
+        } else if (prop == QLatin1String("CanBeEnchantedBy")) {
+            // The source may be attached to this card: the source's Enchant/Equip restriction against these facts.
+            m = card.sourceFacts ? canAttach(*card.sourceFacts, card) : Match::Unknown;
+        } else if (prop == QLatin1String("CanEnchantEquippedBy")) {
+            // The source is attached to this card's host: the restriction against the source's host.
+            m = card.sourceFacts && card.sourceFacts->attachedToFacts
+                    ? canAttach(card, *card.sourceFacts->attachedToFacts)
+                    : Match::Unknown;
+        } else if (prop == QLatin1String("EquippedByEnchanted")) {
+            m = matchEquippedByEnchanted(card);
+        } else if (QString attachKeyword, attachNested; parseAttachmentProp(prop, attachKeyword, attachNested)) {
+            m = attachKeyword == QLatin1String("AttachedTo") ? matchAttachedTo(attachNested, card)
+                                                             : matchAttachedCards(attachKeyword, attachNested, card);
         } else if (prop == QLatin1String("!EquippedBy") || prop == QLatin1String("!EnchantedBy") ||
                    prop == QLatin1String("!AttachedBy")) {
             m = card.sourceAttachedTo ? Match::No : Match::Yes;

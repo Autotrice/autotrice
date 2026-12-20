@@ -15,9 +15,11 @@
 #include "../server_rules_support.h"
 #include "token_replace.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -620,30 +622,33 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     Server_Player *const replaced = request.replacedPlayer;
     const int sourceControllerId = request.replacedSourceControllerId;
     const QList<Server_Player *> players = outer.players;
-    ctx.definedPlayers = [controller, replaced, sourceControllerId, players](const QString &defined) {
+    ctx.definedPlayers = [controller, replaced, sourceControllerId, players, &ctx](const QString &defined) {
         QList<Server_Player *> result;
         if (defined == QLatin1String("You")) {
             result.append(controller);
-        } else if (defined == QLatin1String("ReplacedPlayer") || defined == QLatin1String("ReplacedTarget")) {
+            return result;
+        }
+        if (defined == QLatin1String("ReplacedPlayer") || defined == QLatin1String("ReplacedTarget")) {
             if (replaced) {
                 result.append(replaced);
             }
-        } else if (defined == QLatin1String("ReplacedSourceController")) {
+            return result;
+        }
+        if (defined == QLatin1String("ReplacedSourceController")) {
             for (Server_Player *p : players) {
                 if (p->getPlayerId() == sourceControllerId) {
                     result.append(p);
                 }
             }
-        } else if (defined == QLatin1String("Opponent")) {
-            for (Server_Player *p : players) {
-                if (p != controller) {
-                    result.append(p);
-                }
-            }
-        } else if (defined == QLatin1String("Player")) {
-            result = players;
+            return result;
         }
-        return result; // anything else names nobody, so the link refuses
+        // Any other player word is read the way the ordinary resolver reads it (`You`, `Opponent`, `Player`, ...),
+        // from this context: the body's controller is the caster, the replacing permanent is the source and the
+        // remembered cards/players are what earlier links of the body produced.
+        if (!definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), ctx, result).isEmpty()) {
+            result.clear();
+        }
+        return result;
     };
     // The question that was not answered yet stops the chain: later links would ask out of order.
     bool pending = false;

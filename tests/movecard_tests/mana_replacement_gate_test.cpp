@@ -324,18 +324,23 @@ bool isTapped(const Server_Card *card)
 
 TEST(ManaGateParseTest, ProduceManaIsNotInertAndKeepsItsFilters)
 {
-    const rules::CardFace face;
+    rules::CardFace face;
+    face.svars.insert("X", "DB$ ReplaceMana | ReplaceType$ B");
     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(
         face, rules::ScriptAbility::parse("Event$ ProduceMana | ValidCard$ Land.YouCtrl | ValidActivator$ You | "
                                           "ManaAmount$ GE2 | ReplaceWith$ X"));
     EXPECT_FALSE(spec.isInert());
-    EXPECT_EQ(spec.kind, rules::ReplacementSpec::Unsupported);
+    EXPECT_EQ(spec.kind, rules::ReplacementSpec::ManaProduceLine);
     EXPECT_TRUE(spec.events & rules::ReplacementSpec::ManaEvent);
     EXPECT_TRUE(spec.manaProduce.present);
     EXPECT_TRUE(spec.manaProduce.hasValidCard);
     EXPECT_EQ(spec.manaProduce.activator, rules::ReplacementSpec::ManaProduce::You);
     EXPECT_TRUE(spec.manaProduce.hasAmount);
     EXPECT_FALSE(spec.manaProduce.unreadable);
+    // A line whose body the server can't read stays manual.
+    EXPECT_EQ(rules::ReplacementSpec::parse(face, rules::ScriptAbility::parse("Event$ ProduceMana | ReplaceWith$ Missing"))
+                  .kind,
+              rules::ReplacementSpec::Unsupported);
     const rules::ReplacementSpec odd = rules::ReplacementSpec::parse(
         face, rules::ScriptAbility::parse("Event$ ProduceMana | ValidCard$ Land | Mystery$ 1 | ReplaceWith$ X"));
     EXPECT_TRUE(odd.manaProduce.unreadable);
@@ -356,15 +361,16 @@ TEST_F(ManaGateTest, NoReplacementLineMeansTheTapWorks)
     EXPECT_EQ(pool(players[0], "g"), 1);
 }
 
-TEST_F(ManaGateTest, ALineThatCouldApplyRefusesTheTapAndChangesNothing)
+TEST_F(ManaGateTest, ALineThatAppliesChangesTheMana)
 {
     startGame();
     put(players[1], "Test Taint"); // another player's permanent: it affects every land
     Server_Card *forest = put(players[0], "Forest");
     GameEventStorage ges;
-    EXPECT_NE(tap(players[0], forest, ges).code, Response::RespOk);
-    EXPECT_FALSE(isTapped(forest));
-    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_EQ(tap(players[0], forest, ges).code, Response::RespOk);
+    EXPECT_TRUE(isTapped(forest));
+    EXPECT_EQ(pool(players[0], "b"), 1);
+    EXPECT_EQ(pool(players[0], "g"), 0);
     // Leaving the permanent frees the tap again (no state is kept).
     GameEventStorage ges2;
     Server_Card *taint = nullptr;
@@ -376,12 +382,13 @@ TEST_F(ManaGateTest, ALineThatCouldApplyRefusesTheTapAndChangesNothing)
     ASSERT_EQ(players[1]->moveCard(ges2, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE),
                                    0, 0),
               Response::RespOk);
+    Server_Card *second = put(players[0], "Forest");
     GameEventStorage ges3;
-    EXPECT_EQ(tap(players[0], forest, ges3).code, Response::RespOk);
+    EXPECT_EQ(tap(players[0], second, ges3).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 1);
 }
 
-TEST_F(ManaGateTest, TheLinesOwnValidCardDecidesWhichLandsAreHeld)
+TEST_F(ManaGateTest, TheLinesOwnValidCardDecidesWhichLandsItChanges)
 {
     startGame();
     put(players[2], "Test Taint Mountain");
@@ -391,8 +398,9 @@ TEST_F(ManaGateTest, TheLinesOwnValidCardDecidesWhichLandsAreHeld)
     EXPECT_EQ(tap(players[0], forest, ges).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 1);
     GameEventStorage ges2;
-    EXPECT_NE(tap(players[0], mountain, ges2).code, Response::RespOk);
-    EXPECT_FALSE(isTapped(mountain));
+    EXPECT_EQ(tap(players[0], mountain, ges2).code, Response::RespOk);
+    EXPECT_TRUE(isTapped(mountain));
+    EXPECT_EQ(pool(players[0], "b"), 1);
     EXPECT_EQ(pool(players[0], "r"), 0);
 }
 
@@ -406,9 +414,9 @@ TEST_F(ManaGateTest, ValidActivatorYouLeavesOtherPlayersLandsAlone)
     EXPECT_EQ(tap(players[0], theirs, ges).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 1);
     GameEventStorage ges2;
-    EXPECT_NE(tap(players[1], mine, ges2).code, Response::RespOk);
-    EXPECT_FALSE(isTapped(mine));
-    EXPECT_EQ(totalPool(players[1]), 0);
+    EXPECT_EQ(tap(players[1], mine, ges2).code, Response::RespOk);
+    EXPECT_TRUE(isTapped(mine));
+    EXPECT_EQ(pool(players[1], "b"), 1);
 }
 
 TEST_F(ManaGateTest, ManaAmountFilterSeparatesOneManaFromTwo)
@@ -419,9 +427,11 @@ TEST_F(ManaGateTest, ManaAmountFilterSeparatesOneManaFromTwo)
     Server_Card *twin = put(players[0], "Test Twin");
     GameEventStorage ges;
     EXPECT_EQ(tap(players[0], forest, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
     GameEventStorage ges2;
-    EXPECT_NE(tap(players[0], twin, ges2).code, Response::RespOk);
-    EXPECT_FALSE(isTapped(twin));
+    EXPECT_EQ(tap(players[0], twin, ges2).code, Response::RespOk);
+    EXPECT_TRUE(isTapped(twin));
+    EXPECT_EQ(pool(players[0], "b"), 2);
     EXPECT_EQ(pool(players[0], "x"), 0);
 }
 
@@ -442,7 +452,7 @@ TEST_F(ManaGateTest, InactiveSpellOnlyAndUnreadableLines)
     EXPECT_FALSE(isTapped(second));
 }
 
-TEST_F(ManaGateTest, TheAutoPayerDoesNotCountAHeldSource)
+TEST_F(ManaGateTest, TheAutoPayerCountsAReplaceableSourceButNotAnUnreadableOne)
 {
     startGame();
     Server_Card *forest = put(players[0], "Forest");
@@ -451,10 +461,10 @@ TEST_F(ManaGateTest, TheAutoPayerDoesNotCountAHeldSource)
     ASSERT_NE(mountain, nullptr);
     const rules::CardScriptLibrary *library = server.getCardScriptLibrary();
     EXPECT_EQ(ManaTapper(game, players[0], *library).sources(nullptr).size(), 2);
-    put(players[1], "Test Taint Mountain");
-    const QList<ManaSource> sources = ManaTapper(game, players[0], *library).sources(nullptr);
-    ASSERT_EQ(sources.size(), 1);
-    EXPECT_EQ(sources.first().cardId, forest->getId());
+    put(players[1], "Test Taint Mountain"); // readable: the Mountain can still be tapped (for B)
+    EXPECT_EQ(ManaTapper(game, players[0], *library).sources(nullptr).size(), 2);
+    put(players[2], "Test Taint Odd"); // unreadable: check() would refuse the Forest too
+    EXPECT_TRUE(ManaTapper(game, players[0], *library).sources(nullptr).isEmpty());
 }
 
 TEST_F(ManaGateTest, ASpellsManaIsNotHeld)
