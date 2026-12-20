@@ -4148,6 +4148,13 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             ability.has(QStringLiteral("ConditionCheckSVar"))) {
             registeredReasons.append(QStringLiteral("param:ChangeZone.ConditionCheckSVar"));
         }
+        // ATTACKING-TRIGGERED-DEFENDER: `Attacking$ TriggeredDefender` (Kaalia of the Vast) reads the defending
+        // player of the trigger's event, so it stands only in an attack trigger's chain.
+        if (ability.api == QLatin1String("ChangeZone") &&
+            ability.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("TriggeredDefender") &&
+            !triggerScope.hasTriggeredDefendingPlayer) {
+            registeredReasons.append(QStringLiteral("param:ChangeZone.Attacking"));
+        }
         // REG-COND-SVAR: the resolver's generic ConditionCheckSVar$ gate is read for every registered family
         // (hasRegisteredCondition); SetState's gate is the same one. Judge it as for any built-in effect.
         if (ability.api == QLatin1String("SetState") || hasRegisteredCondition(ability)) {

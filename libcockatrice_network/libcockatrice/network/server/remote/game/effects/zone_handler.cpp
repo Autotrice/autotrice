@@ -1836,6 +1836,14 @@ public:
             return planStackDefined(link, spec, ctx, out);
         }
         QStringList unsupported = spec.unsupported;
+        // ATTACKING-TRIGGERED-DEFENDER: `Attacking$ TriggeredDefender` (Kaalia of the Vast) enters attacking the
+        // player the trigger's event defended. ZoneMoveSpec keeps only the boolean forms of Attacking$, so the value
+        // is read from the link here.
+        const bool attackingTriggeredDefender =
+            link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("TriggeredDefender");
+        if (attackingTriggeredDefender) {
+            unsupported.removeAll(QStringLiteral("zone-param:Attacking"));
+        }
         // W15-GAINCONTROL: `GainControl$ <player>` names who gets the card; resolved below.
         const QString controller = link.param(QStringLiteral("GainControl")).trimmed();
         const bool namedTaker =
@@ -1957,13 +1965,18 @@ public:
         if (stackLink) {
             unsupported.removeAll(QStringLiteral("zone-param:TargetType")); // the support check allows `Spell` only
         }
+        // DEFINED-ANYWHERE: a move that names its card with `Defined$ TriggeredNewCardLKICopy` and gives no `Origin$`
+        // ("when enchanted creature dies, return that card to the battlefield under your control") moves it from
+        // wherever the trigger left it: planCards finds each card's zone when it runs.
+        const bool definedAnywhere = spec.origins.isEmpty() && !spec.defined.isEmpty();
         if (!unsupported.isEmpty() ||
-            (spec.origins.size() != 1 && !stackLink && !graveOrExile && !handOrGrave && !threeZone && !ownTwoZone &&
-             !otherTwoZonePick) ||
+            (spec.origins.size() != 1 && !definedAnywhere && !stackLink && !graveOrExile && !handOrGrave &&
+             !threeZone && !ownTwoZone && !otherTwoZonePick) ||
             !spec.hasDestination || (stackLink && (spec.gainControl || spec.transformed || spec.imprint))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        const QString origin = graveOrExile                       ? QString(ZoneNames::GRAVE)
+        const QString origin = spec.origins.isEmpty()             ? QString()
+                               : graveOrExile                     ? QString(ZoneNames::GRAVE)
                                : (handOrGrave || threeZone)       ? QString(ZoneNames::HAND)
                                : (ownTwoZone || otherTwoZonePick) ? ownTwoZoneZone
                                                                   : zoneNameFor(spec.origins.first());
@@ -2128,8 +2141,8 @@ public:
         const bool definedCounters =
             !ctx.targeted &&
             (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("ExiledWith")) &&
-            (spec.origins.first() == rules::ZoneMoveSpec::Zone::Any || origin == QLatin1String(ZoneNames::GRAVE) ||
-             origin == QLatin1String(ZoneNames::EXILE)) &&
+            ((!spec.origins.isEmpty() && spec.origins.first() == rules::ZoneMoveSpec::Zone::Any) ||
+             origin == QLatin1String(ZoneNames::GRAVE) || origin == QLatin1String(ZoneNames::EXILE)) &&
             destination == QLatin1String(ZoneNames::TABLE);
         // W13-COUNTERS-PICK: or for a pick from the caster's hand or a graveyard (including ValidTgts$ Player) onto the
         // battlefield. Q6a: a pick across both (hand and graveyard) carries them too (Kastral).
@@ -2176,7 +2189,7 @@ public:
         }
         // BLINK: `Origin$ All` is only read for the remembered cards (a flicker's return link); there is no zone name
         // for it.
-        const bool anyOrigin = spec.origins.first() == rules::ZoneMoveSpec::Zone::Any;
+        const bool anyOrigin = !spec.origins.isEmpty() && spec.origins.first() == rules::ZoneMoveSpec::Zone::Any;
         if (anyOrigin && (ctx.targeted || spec.defined != QLatin1String("Remembered") || spec.transformed)) {
             return QStringLiteral("ChangeZone from any zone is not resolved by the server yet");
         }
@@ -2196,7 +2209,7 @@ public:
             (destination != QLatin1String(ZoneNames::TABLE) || !ctx.caster ||
              (spec.defined != QLatin1String("Remembered") && spec.defined != QLatin1String("ExiledWith") &&
               origin != QLatin1String(ZoneNames::GRAVE) && origin != QLatin1String(ZoneNames::DECK) &&
-              origin != QLatin1String(ZoneNames::HAND) &&
+              origin != QLatin1String(ZoneNames::HAND) && !definedAnywhere &&
               !(origin == QLatin1String(ZoneNames::EXILE) && !ctx.targeted && spec.defined.isEmpty())))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
@@ -2297,7 +2310,7 @@ public:
             (picking && spec.defined.isEmpty() && destination == QLatin1String(ZoneNames::TABLE) &&
              (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE))) ||
             (!playerPick && plainReturnAttacks(link, spec, ctx.targeted, origin, destination));
-        if (spec.attacking && !attackingSupported) {
+        if ((spec.attacking || attackingTriggeredDefender) && !attackingSupported) {
             return QStringLiteral("Attacking$ is only resolved for a card entering the battlefield from a hand or "
                                   "graveyard pick, a plain return from a graveyard, or a "
                                   "Remembered$/ExiledWith$ move");
@@ -2313,7 +2326,7 @@ public:
                 origin == QLatin1String(ZoneNames::DECK) &&
                 (spec.defined == QLatin1String("ChosenCard") || spec.defined == QLatin1String("Imprinted"));
             if (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE) && !handSelf &&
-                !exileSelf && !libraryDefined) {
+                !exileSelf && !libraryDefined && !definedAnywhere) {
                 return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
                     .arg(link.param(QStringLiteral("Origin")));
             }
@@ -2341,7 +2354,9 @@ public:
                     forgetOthers(spec, ctx);
                     return {}; // none of them is still there: nothing happens (CR 603.7c)
                 }
-            } else if (const QString reason = definedresolver::resolveCards(defined, ctx, origin, named);
+            } else if (const QString reason = definedAnywhere
+                                                  ? definedresolver::resolveCardsAnywhere(defined, ctx, named)
+                                                  : definedresolver::resolveCards(defined, ctx, origin, named);
                        !reason.isEmpty()) {
                 return reason;
             }
@@ -2649,7 +2664,10 @@ public:
                     enterItems.append(makePreMoveEnterItem(each.card, each.controller, QString(), false, spec.tapped,
                                                            spec.withCountersType, counterAmount));
                 }
-            } else if (origin == QLatin1String(ZoneNames::GRAVE)) {
+            } else if (origin == QLatin1String(ZoneNames::GRAVE) ||
+                       (definedAnywhere && each.card->getZone() &&
+                        each.card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE))) {
+                // DEFINED-ANYWHERE: the named card was found in a graveyard, planned like an explicit graveyard origin.
                 QString enterFace;
                 if (const QString reason = planFromGraveyard(
                         ctx, each.card, each.controller, destination, x, out, taker, spec.withCountersType,
@@ -3566,6 +3584,10 @@ private:
                 attachHost = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             } else if (spec.attachedTo == QLatin1String("ParentTarget") && ctx.parentTargets.size() == 1) {
                 attachHost = ctx.parentTargets.first().card;
+            } else if (spec.attachedTo == QLatin1String("TriggeredSourceLKICopy")) {
+                // Holy Avenger: the creature that dealt the damage the trigger is about.
+                attachHost = ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().damageSourcePtr()
+                                                                        : nullptr;
             }
             Server_CardZone *hostZone = attachHost ? attachHost->getZone() : nullptr;
             if (hostZone && hostZone->getName() == QLatin1String(ZoneNames::TABLE)) {
@@ -3805,16 +3827,29 @@ private:
             }
         }
         // param:ChangeZone.Attacking: the one defender for every card this link puts onto the battlefield, asked
-        // once (chooseAttackDefender) before any of them move.
+        // once (chooseAttackDefender) before any of them move. `Attacking$ TriggeredDefender` (Kaalia of the Vast)
+        // takes the player the trigger's event defended instead of asking.
+        const bool attackingTriggeredDefender =
+            link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("TriggeredDefender");
         int attackDefenderPlayerId = -1;
-        if (spec.attacking && destination == QLatin1String(ZoneNames::TABLE) && !chosen.isEmpty()) {
-            bool pending = false;
-            if (const QString reason = chooseAttackDefender(ctx, caster, attackDefenderPlayerId, pending);
-                !reason.isEmpty()) {
-                return reason;
-            }
-            if (pending) {
-                return {}; // the resolver reports the question
+        if ((spec.attacking || attackingTriggeredDefender) && destination == QLatin1String(ZoneNames::TABLE) &&
+            !chosen.isEmpty()) {
+            if (attackingTriggeredDefender) {
+                const int defender =
+                    ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().defendingPlayer : -1;
+                if (defender < 0) {
+                    return QStringLiteral("can't tell which player the trigger defended; resolve the attack by hand");
+                }
+                attackDefenderPlayerId = defender;
+            } else {
+                bool pending = false;
+                if (const QString reason = chooseAttackDefender(ctx, caster, attackDefenderPlayerId, pending);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                if (pending) {
+                    return {}; // the resolver reports the question
+                }
             }
         }
         // Each card put on top covers the one before it, so the first of the order moves last.

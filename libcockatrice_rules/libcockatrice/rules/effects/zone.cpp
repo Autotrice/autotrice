@@ -166,15 +166,17 @@ QStringList graveyardCounterReasons(const ScriptAbility &ability, const QMap<QSt
 /// param:ChangeZone.Attacking (non-KW-NINJUTSU): `Attacking$ True` on a move onto the battlefield from the caster's
 /// hand or graveyard, or a Remembered$ / ExiledWith$ card: the card enters attacking a defending player (rule 508.4),
 /// chosen at resolve time (the only opponent, or asked when there is more than one; game/effects/zone_handler.cpp).
-/// Only for a move onto the battlefield, like Tapped$.
-QStringList attackingReasons(const ScriptAbility &ability)
+/// Only for a move onto the battlefield, like Tapped$. `Attacking$ TriggeredDefender` (Kaalia of the Vast) is read
+/// only where @p triggeredDefenderOk says the resolver can find the trigger's defending player: a hand pick.
+QStringList attackingReasons(const ScriptAbility &ability, bool triggeredDefenderOk = false)
 {
     if (!ability.has(QStringLiteral("Attacking"))) {
         return {};
     }
     const QString attacking = ability.param(QStringLiteral("Attacking")).trimmed();
-    if ((attacking != QLatin1String("True") && attacking != QLatin1String("False")) ||
-        (attacking == QLatin1String("True") &&
+    const bool triggeredDefender = triggeredDefenderOk && attacking == QLatin1String("TriggeredDefender");
+    if ((!triggeredDefender && attacking != QLatin1String("True") && attacking != QLatin1String("False")) ||
+        ((triggeredDefender || attacking == QLatin1String("True")) &&
          ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield"))) {
         return {QStringLiteral("param:ChangeZone.Attacking")};
     }
@@ -264,17 +266,19 @@ QStringList targetedAttachedToReasons(const ScriptAbility &ability)
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
 }
 
-/// B3: `AttachedTo$ Self | ParentTarget` on the caster's own pick from their hand onto the battlefield: the one card
-/// picked enters attached to the source or to the parent link's target. The server checks each card the pick may take
-/// can be attached to that host. `Tapped$ True` rides along (it enters tapped). Another host, several cards, another
-/// chooser or any other entering state stays manual.
+/// B3: `AttachedTo$ Self | ParentTarget | TriggeredSourceLKICopy` on the caster's own pick from their hand onto the
+/// battlefield: the one card picked enters attached to the source, the parent link's target or the source of the
+/// trigger's damage (Holy Avenger). The server checks each card the pick may take can be attached to that host.
+/// `Tapped$ True` rides along (it enters tapped). Another host, several cards, another chooser or any other entering
+/// state stays manual.
 QStringList handPickAttachedToReasons(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("AttachedTo"))) {
         return {};
     }
     const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
-    bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget")) &&
+    bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget") ||
+               host == QLatin1String("TriggeredSourceLKICopy")) &&
               ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
               ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
               ability.param(QStringLiteral("ChangeNum"), QStringLiteral("1")).trimmed() == QLatin1String("1");
@@ -738,7 +742,7 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
         (tapped == QLatin1String("True") && destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
     }
-    reasons.append(attackingReasons(ability)); // param:ChangeZone.Attacking (non-KW-NINJUTSU)
+    reasons.append(attackingReasons(ability, true)); // param:ChangeZone.Attacking (non-KW-NINJUTSU)
     reasons.append(forgetOtherReasons(ability));
     return reasons;
 }
@@ -1430,6 +1434,12 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     reasons.append(shuffleReasons(ability)); // CHANGEZONE-V4
     const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    const DefinedSpec::Kind kind = DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind;
+    // DEFINED-ANYWHERE: a move that names its card with `Defined$ TriggeredNewCardLKICopy` and gives no `Origin$`
+    // ("when enchanted creature dies, return that card to the battlefield under your control": Kaya's Ghostform,
+    // Necrogen Communion). The card is wherever the trigger left it (a graveyard, or exile), and the server finds it
+    // there from the trigger record (planCards reads it as an "any zone" origin).
+    const bool originFromDefined = !ability.has(QStringLiteral("Origin")) && kind == DefinedSpec::TriggeredNew;
     // P4b: `Defined$ ValidGraveyard <selector>` moves every matching graveyard card (the server's planCards path).
     // The plain move reads Tapped, GainControl, Attacking and WithCounters; the rest stays manual.
     if (DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::ValidGraveyard) {
@@ -1528,12 +1538,16 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                                   ability.param(QStringLiteral("ForgetChanged")).trimmed() == QLatin1String("True"));
         reasons.append(tappedReasons(ability));
         reasons.append(shuffleReasons(ability));
+    } else if (originFromDefined) {
+        // The card comes from wherever the trigger left it; only a return to the battlefield is read.
+        if (destination != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+        }
     } else {
         reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
     }
     // "Return it transformed": the card that set the trigger off (or the card itself, Skin Invasion) from a graveyard
     // to the battlefield. A copy has no second face the server can return (backFaceToEnter refuses it).
-    const DefinedSpec::Kind kind = DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind;
     const bool transformed = ability.param(QStringLiteral("Transformed")).trimmed() == QLatin1String("True") &&
                              (kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew ||
                               (self && origin == QLatin1String("Graveyard") &&
@@ -1589,10 +1603,11 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     }
     reasons.append(forgetOtherReasons(ability));
     reasons.append(faceDownReasons(ability, origin, destination)); // FACEDOWN
-    // "Return it under your control": only from a graveyard onto the battlefield, as for a targeted move.
+    // "Return it under your control": from a graveyard (or wherever a TriggeredNew card went) onto the battlefield,
+    // as for a targeted move.
     if (ability.has(QStringLiteral("GainControl")) &&
         (!gainControlForm(ability.param(QStringLiteral("GainControl")).trimmed()) ||
-         origin != QLatin1String("Graveyard") || destination != QLatin1String("Battlefield"))) {
+         (origin != QLatin1String("Graveyard") && !originFromDefined) || destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
     reasons.append(attachedToReasons(ability, self, origin, destination)); // CHANGEZONE-ATTACHED
