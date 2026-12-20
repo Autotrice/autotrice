@@ -96,11 +96,26 @@ void checkChangeTypeAlternative(const QString &alt, bool playerTargeted, bool xR
 /// permanents controlled (or owned, with `TargetedPlayerOwn`) by that player on the battlefield.
 QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {
-        "ChangeType", "Origin",          "Destination",     "GainControl", "ValidTgts",
-        "Shuffle",    "RememberChanged", "LibraryPosition", "RandomOrder", "UseAllOriginZones",
-        "Tapped",     "Defined",         "TargetMin",       "TargetMax",   "Duration",
-        "AtEOT"};
+    static const QSet<QString> allowed = {"ChangeType",
+                                          "Origin",
+                                          "Destination",
+                                          "GainControl",
+                                          "ValidTgts",
+                                          "Shuffle",
+                                          "RememberChanged",
+                                          "LibraryPosition",
+                                          "RandomOrder",
+                                          "UseAllOriginZones",
+                                          "Tapped",
+                                          "Defined",
+                                          "TargetMin",
+                                          "TargetMax",
+                                          "Duration",
+                                          "AtEOT",
+                                          "ForgetOtherRemembered",
+                                          "ForgetChanged",
+                                          "RememberLKI",
+                                          "Imprint"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
     // Q2a: the player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
@@ -131,6 +146,14 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     if (ability.has(QStringLiteral("RememberChanged")) &&
         ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZoneAll.RememberChanged"));
+    }
+    // The other link-memory producers: the same "True only" reading (ZoneMoveSpec's zone-param refusal is filtered
+    // out below, so each is reported under its own API here).
+    for (const char *key : {"ForgetOtherRemembered", "ForgetChanged", "RememberLKI", "Imprint"}) {
+        const QString name = QLatin1String(key);
+        if (ability.has(name) && ability.param(name).trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:ChangeZoneAll.") + name);
+        }
     }
     for (const QString &reason : spec.unsupported) {
         // Parameters outside `allowed` were already reported as param:<api>.<key>.

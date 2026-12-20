@@ -401,9 +401,12 @@ QStringList forgetOtherReasons(const ScriptAbility &ability)
     const bool forgetful = (defined == QLatin1String("Imprinted") || defined == QLatin1String("ChosenCard")) &&
                            (origin == QLatin1String("Exile") || origin == QLatin1String("Graveyard"));
     const bool ownHand = defined == QLatin1String("Self") && origin == QLatin1String("Hand"); // nor does this one
+    // The producers that keep what they moved: RememberChanged, RememberLKI and Imprint.
+    const bool remembersMoved = ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True") ||
+                                ability.param(QStringLiteral("RememberLKI")).trimmed() == QLatin1String("True") ||
+                                ability.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True");
     if (ability.param(QStringLiteral("ForgetOtherRemembered")).trimmed() != QLatin1String("True") || forgetful ||
-        ownHand ||
-        (!movesRemembered && ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) ||
+        ownHand || (!movesRemembered && !remembersMoved) ||
         (ability.has(QStringLiteral("DefinedPlayer")) &&
          ability.param(QStringLiteral("DefinedPlayer")).trimmed() != QLatin1String("You"))) {
         return {QStringLiteral("param:ChangeZone.ForgetOtherRemembered")};
@@ -787,6 +790,7 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "Hidden",
                                           "Optional",
                                           "RememberChanged",
+                                          "RememberLKI",
                                           "SelectPrompt",
                                           "ChangeTypeDesc",
                                           "Imprint",
@@ -804,6 +808,11 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
     if (ability.has(QStringLiteral("ForgetChanged")) &&
         ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.ForgetChanged"));
+    }
+    // REANIMATE-LKI: the moved cards are remembered (the server keeps them like RememberChanged).
+    if (ability.has(QStringLiteral("RememberLKI")) &&
+        ability.param(QStringLiteral("RememberLKI")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.RememberLKI"));
     }
     // Q6b: the pick is made among the cards a Defined$ value names (`TriggeredCards`, `Remembered`...), which the
     // server resolves in planChosen. A value it can't read stays manual.
@@ -1112,15 +1121,17 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
 QStringList
 checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Origin",         "Destination",   "LibraryPosition", "ChangeNum",
-                                          "ChangeType",     "Mandatory",     "Hidden",          "SelectPrompt",
-                                          "ChangeTypeDesc", "DefinedPlayer", "RememberChanged", "Optional"};
+    static const QSet<QString> allowed = {
+        "Origin",       "Destination",    "LibraryPosition", "ChangeNum",       "ChangeType",  "Mandatory", "Hidden",
+        "SelectPrompt", "ChangeTypeDesc", "DefinedPlayer",   "RememberChanged", "RememberLKI", "Optional"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     // Q6b: the picked permanents are remembered for the later links of the resolve ("return it to your hand, then
     // draw a card for each card returned this way").
-    if (ability.has(QStringLiteral("RememberChanged")) &&
-        ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
-        reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
+    for (const char *key : {"RememberChanged", "RememberLKI"}) {
+        const QString name = QLatin1String(key);
+        if (ability.has(name) && ability.param(name).trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:ChangeZone.") + name);
+        }
     }
     reasons.append(chooserReasons(ability, false));
     reasons.append(playerTargetPickReasons(ability));
@@ -1158,16 +1169,33 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
                                       bool playerChosen,
                                       const QMap<QString, QString> *svars = nullptr)
 {
-    static const QSet<QString> allowed = {"ForgetOtherRemembered", "Origin",      "Destination",
-                                          "LibraryPosition",       "Defined",     "Tapped",
-                                          "Transformed",           "GainControl", "WithCountersType",
-                                          "WithCountersAmount",    "Attacking",   "RememberChanged",
-                                          "ForgetChanged",         "Imprint",     "AttachedTo",
-                                          "AttachedToPlayer",      "Shuffle"};
+    static const QSet<QString> allowed = {"ForgetOtherRemembered",
+                                          "Origin",
+                                          "Destination",
+                                          "LibraryPosition",
+                                          "Defined",
+                                          "Tapped",
+                                          "Transformed",
+                                          "GainControl",
+                                          "WithCountersType",
+                                          "WithCountersAmount",
+                                          "Attacking",
+                                          "RememberChanged",
+                                          "RememberLKI",
+                                          "ForgetChanged",
+                                          "Imprint",
+                                          "AttachedTo",
+                                          "AttachedToPlayer",
+                                          "Shuffle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("RememberChanged")) &&
         ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
+    }
+    // REANIMATE-LKI: remembering the moved cards for the later links (the server keeps them like RememberChanged).
+    if (ability.has(QStringLiteral("RememberLKI")) &&
+        ability.param(QStringLiteral("RememberLKI")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.RememberLKI"));
     }
     // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set (the remembered return they end).
     if (ability.has(QStringLiteral("ForgetChanged")) &&
