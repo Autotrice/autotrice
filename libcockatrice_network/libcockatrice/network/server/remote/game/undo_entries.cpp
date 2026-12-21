@@ -1,5 +1,6 @@
 #include "undo_entries.h"
 
+#include "effect_support.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -92,9 +93,13 @@ static QString labelWithHiddenFlag(Server_Game *game, int playerId, const GameCo
             }
             return QStringLiteral("Move %1 to %2").arg(what, zoneWord(to));
         }
-        case GameCommand::CREATE_TOKEN:
-            return QStringLiteral("Create token: %1")
-                .arg(QString::fromStdString(command.GetExtension(Command_CreateToken::ext).card_name()));
+        case GameCommand::CREATE_TOKEN: {
+            const auto &create = command.GetExtension(Command_CreateToken::ext);
+            const int count = qBound(1, create.count(), effectsupport::MAX_TOKENS_PER_RESOLVE);
+            const QString name = QString::fromStdString(create.card_name());
+            return count > 1 ? QStringLiteral("Create %1 tokens: %2").arg(count).arg(name)
+                             : QStringLiteral("Create token: %1").arg(name);
+        }
         case GameCommand::SET_CARD_ATTR: {
             const auto &attr = command.GetExtension(Command_SetCardAttr::ext);
             const QString name = cardNameIn(game, playerId, QString::fromStdString(attr.zone()), attr.card_id(), hidden);
