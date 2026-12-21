@@ -41,10 +41,16 @@ bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &sv
         // Shown on the card; the trigger or replacement they stand for stays manual.
         "Riot", "Myriad", "Undying", "Persist", "Dethrone", "Evolve", "Training", "Mentor", "Battle cry", "Flanking",
         "Provoke", "Unleash", "Extort", "Battle Cry",
+        // KW-COMBAT-TEXT: shown on the card; the trigger, restriction or shield each stands for stays manual
+        // (a granted Exploit/Fabricate has no enters trigger, umbra armor no destruction replacement).
+        "Devoid", "Exploit", "Living Weapon", "Umbra armor",
         // Banding keeps combat damage manual (server_combat.cpp); Phasing is read from combatKeywordsOf at untap.
         "Banding", "Phasing"};
-    return grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword) ||
-           isVariableWard(keyword, svars);
+    if (grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword, svars) ||
+        isVariableWard(keyword, svars)) {
+        return true;
+    }
+    return false;
 }
 
 struct AddColorSpec
