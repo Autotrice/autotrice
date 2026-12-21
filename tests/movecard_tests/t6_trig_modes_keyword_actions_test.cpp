@@ -21,7 +21,9 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -88,6 +90,10 @@ const char *kScripts[][2] = {
     {"gift_watcher", "Name:Test Gift Watcher\nManaCost:2\nTypes:Creature Hamster Citizen\nPT:2/3\n"
                      "T:Mode$ GiveGift | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigDraw\n"
                      "SVar:TrigDraw:DB$ Draw\n"},
+    // A gift spell: the gift is promised at cast time and given during the resolve.
+    {"gift_spell", "Name:Test Gift Spell\nManaCost:1 U\nTypes:Sorcery\nK:Gift\n"
+                   "SVar:GiftAbility:DB$ Draw | Defined$ Promised | NumCards$ 1\n"
+                   "A:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -95,6 +101,7 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Gift Watcher", "main");
+    deck.addCard("Test Gift Spell", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -205,6 +212,14 @@ protected:
         return nullptr;
     }
 
+    Response::ResponseCode send(Server_Player *player, const GameCommand &command)
+    {
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
     /// The offered triggers only (not an activated ability token).
     static QList<Server_Card *> triggerOffers(Server_Player *player)
     {
@@ -234,7 +249,27 @@ TEST_F(TrigModesKeywordActionsTest, GiveGiftOffersTheWatcherThatGave)
     place(players[0], "Test Gift Watcher", ZoneNames::TABLE);
     GameEventStorage ges;
     game->notePlayerEvent(rules::TriggerSpec::Event::GiveGift, players[0]->getPlayerId());
-    game->offerTriggers(ges);
+    game->offerZoneBatches(ges); // the filtered path a command's events take
+    EXPECT_EQ(offerNames(players[0]), QStringList{"Test Gift Watcher"});
+}
+
+// The gift is given while the spell resolves, and that is where the mode's event is raised: a spell on the stack
+// with a promised gift offers the watcher's trigger when it resolves.
+TEST_F(TrigModesKeywordActionsTest, ResolvingAGiftSpellOffersGiveGift)
+{
+    startGame();
+    place(players[0], "Test Gift Watcher", ZoneNames::TABLE);
+    Server_Card *gift = place(players[0], "Test Gift Spell", ZoneNames::STACK);
+    ASSERT_NE(gift, nullptr);
+    gift->setGiftPromisedTo(players[1]->getPlayerId()); // what casting with a promise records
+    const int promisedHand = zone(players[1], ZoneNames::HAND)->getCards().size();
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(gift->getId());
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "the resolve finished, so its triggers are offered";
+    EXPECT_FALSE(game->hasPendingTriggerEvents()) << "the event was noted but never offered";
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), promisedHand + 1)
+        << "the promised opponent got the gift";
     EXPECT_EQ(offerNames(players[0]), QStringList{"Test Gift Watcher"});
 }
 
@@ -266,6 +301,11 @@ TEST_F(TrigModesKeywordActionsTest, ResolvingTheGiftOfferDraws)
     GameEventStorage resolveGes;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, resolveGes), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1);
+    // The draw is one undoable resolve.
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
 }
 
 // With automation off nothing is noted, so nothing is offered.

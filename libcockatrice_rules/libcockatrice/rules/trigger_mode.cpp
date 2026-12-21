@@ -554,8 +554,8 @@ void registerKeywordActionTriggers(TriggerModeRegistry &registry)
 {
     auto add = [&registry](const QString &name, TriggerSpec::Event event,
                            bool (*matches)(const TriggerSpec &, const TriggerContext &),
-                           void (*parse)(const ScriptAbility &, TriggerSpec &), const QString &text,
-                           bool subjectIsLive, bool subjectIsPlayer = false) {
+                           void (*parse)(const ScriptAbility &, TriggerSpec &), const QString &text, bool subjectIsLive,
+                           bool subjectIsPlayer = false) {
         TriggerMode mode;
         mode.name = name;
         mode.apis = {name};

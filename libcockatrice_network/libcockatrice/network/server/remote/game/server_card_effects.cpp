@@ -4816,16 +4816,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 expand(expand, rules::ScriptAbility::parse(face.svars.value(QStringLiteral("GiftAbility"))), 0);
                 // Mode$ GiveGift: the gift promised at cast time is given to the promised opponent now. A cast probe
-                // only builds the chain, so it gives nothing; a plan rebuilt after a prompt answer notes it once.
+                // only builds the chain, so it gives nothing.
                 if (game && !prompts.castProbe) {
-                    bool noted = false;
-                    for (const TriggerEvent &pending : game->pendingTriggerEvents) {
-                        noted = noted || pending.kind == rules::TriggerSpec::Event::GiveGift;
-                    }
-                    if (!noted) {
-                        game->notePlayerEvent(rules::TriggerSpec::Event::GiveGift,
-                                              card->getController()->getPlayerId());
-                    }
+                    game->notePlayerEvent(rules::TriggerSpec::Event::GiveGift, caster->getPlayerId());
                 }
             }
         }
