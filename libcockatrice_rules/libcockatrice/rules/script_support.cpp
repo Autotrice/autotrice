@@ -294,7 +294,7 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("AddOrRemoveCounter") || api == QLatin1String("MoveCounter") ||
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
            api == QLatin1String("Airbend") || api == QLatin1String("Manifest") || api == QLatin1String("Effect") ||
-           api == QLatin1String("ChangeText");
+           api == QLatin1String("ChangeText") || api == QLatin1String("TapOrUntap");
 }
 
 /// `Defined$` forms that name exactly this link's own targets: `Targeted` / `ThisTargetedCard` / `TargetedCard` with
@@ -2907,11 +2907,12 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             }
         }
     }
-    // No SacValid$ sacrifices the Defined card, which only Self (the default) is read as: the source itself.
+    // No SacValid$ sacrifices the Defined card, which only Self (the default, also spelled Card.Self) is read as:
+    // the source itself.
     if (api == QLatin1String("Sacrifice") && !ability.has(QStringLiteral("SacValid")) &&
         (ability.has(QStringLiteral("ValidTgts")) ||
          (ability.has(QStringLiteral("Defined")) &&
-          ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")))) {
+          DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind != DefinedSpec::Self))) {
         reasons.append(QStringLiteral("param:Sacrifice.SacValid-missing"));
     }
     if (api == QLatin1String("Sacrifice") && ability.has(QStringLiteral("Random")) &&

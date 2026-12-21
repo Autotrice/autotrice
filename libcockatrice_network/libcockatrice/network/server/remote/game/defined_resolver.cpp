@@ -240,20 +240,30 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         return QString();
     };
     switch (spec.kind) {
-        case Kind::Self:
-            if (ctx.sourcePermanent) {
-                return add(ctx.sourcePermanent);
-            }
-            if (spec.effectSource && ctx.spell && ctx.spell->isOfferedTrigger()) {
+        case Kind::Self: {
+            Server_Card *self = ctx.sourcePermanent;
+            if (!self && spec.effectSource && ctx.spell && ctx.spell->isOfferedTrigger()) {
                 // EffectSource also names a source that has left the battlefield (the offer still records it).
-                if (Server_Card *source = ctx.spell->getOfferedTriggerSource()) {
-                    return add(source);
+                self = ctx.spell->getOfferedTriggerSource();
+            }
+            if (!self && anywhere && ctx.spell && !ctx.spell->isOfferedTrigger()) {
+                self = ctx.spell; // the spell itself, on the stack
+            }
+            if (!self) {
+                return QStringLiteral("this effect needs its own card (Defined$ Self); resolve it by hand");
+            }
+            // `Self.<selector>` keeps the source only when it matches (`Self.nonCreature`).
+            if (!spec.selector.source.isEmpty() && ctx.library) {
+                const rules::Match m = filterMatch(spec, ctx, self);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(self), spec.form);
+                }
+                if (m == rules::Match::No) {
+                    return {};
                 }
             }
-            if (anywhere && ctx.spell && !ctx.spell->isOfferedTrigger()) {
-                return add(ctx.spell); // the spell itself, on the stack
-            }
-            return QStringLiteral("this effect needs its own card (Defined$ Self); resolve it by hand");
+            return add(self);
+        }
         case Kind::OriginalHost: {
             // R6a: the card the ability was printed on. A granted ability token keeps its grantor; a printed one's
             // host is its own source (or the spell itself, for an ability activated off the battlefield).
