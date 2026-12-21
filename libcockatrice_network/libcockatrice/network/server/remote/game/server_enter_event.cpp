@@ -4188,7 +4188,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         break;
                     } else {
                         const QStringList creatureTypes = library.creatureTypes();
-                        const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes);
+                        const QStringList landTypes = library.landTypes();
+                        const rules::ChooseSpec choose =
+                            rules::ChooseSpec::parse(spec.link, &creatureTypes, nullptr, &landTypes);
                         if (!choose.reasons.isEmpty()) {
                             plan.usedLines.insert(chooseKey);
                             plan.manualFallback = true;

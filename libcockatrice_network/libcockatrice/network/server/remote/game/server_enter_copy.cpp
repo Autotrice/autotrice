@@ -158,7 +158,8 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         return Response::RespOk;
     }
     const QStringList creatureTypes = library->creatureTypes();
-    const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes);
+    const QStringList landTypes = library->landTypes();
+    const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes, nullptr, &landTypes);
     // N3: a typed name was checked against the library and the filter when the answer was taken; check it again.
     const bool nameOk =
         !choose.open || keys.isEmpty() ||
@@ -637,7 +638,8 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         return pending;
     }
     const QStringList creatureTypes = library.creatureTypes();
-    const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes);
+    const QStringList landTypes = library.landTypes();
+    const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes, nullptr, &landTypes);
     if (!choose.reasons.isEmpty()) {
         refuse(game, controller, card, choose.reasons.join(QStringLiteral(", ")), ges, what);
         settled = true;
