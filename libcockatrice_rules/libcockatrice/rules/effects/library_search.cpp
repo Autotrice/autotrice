@@ -159,7 +159,7 @@ bool laterLinkShuffles(const ScriptAbility &ability, const QMap<QString, QString
 {
     // Only a shuffle of the library the search acted on settles the search's own shuffle.
     return svars && chainShuffles(ability.param(QStringLiteral("SubAbility")), *svars, 0,
-                                 libraryOwner(ability.param(QStringLiteral("DefinedPlayer"))));
+                                  libraryOwner(ability.param(QStringLiteral("DefinedPlayer"))));
 }
 
 } // namespace

@@ -41,8 +41,8 @@ namespace rules
 // The search shape's support check (defined in effects/library_search.cpp, declared in effects/zone.cpp). It is
 // called directly so the later-link walk behind Shuffle$ False is observed: checkChangeZone settles the final
 // Shuffle/NoShuffle verdict afterwards.
-QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen,
-                                      const QMap<QString, QString> *svars);
+QStringList
+checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars);
 } // namespace rules
 
 namespace
