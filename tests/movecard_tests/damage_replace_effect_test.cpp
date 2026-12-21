@@ -107,6 +107,12 @@ const char *kScripts[][2] = {
      "Name:Test Ward\nManaCost:2 W\nTypes:Enchantment\n"
      "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | "
      "IsPresent$ Creature.YouCtrl+Other | Description$ Prevent all damage to you while you control a creature.\n"},
+    {"aegis", "Name:Test Aegis\nManaCost:1 W\nTypes:Enchantment\n"
+              "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature.YouCtrl | "
+              "Description$ Prevent all damage to creatures you control.\n"},
+    {"witness", "Name:Test Witness\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+                "T:Mode$ DamageDone | ValidTarget$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"duet", "Name:Test Duet\nManaCost:2 W\nTypes:Enchantment\n"
              "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | CheckSVar$ X | "
              "SVarCompare$ GE2 | Description$ Prevent all damage to you while you control two creatures.\n"
@@ -151,6 +157,8 @@ std::string makeDeck()
         deck.addCard("Test Guard", "main");
         deck.addCard("Test Warden", "main");
         deck.addCard("Test Ward", "main");
+        deck.addCard("Test Aegis", "main");
+        deck.addCard("Test Witness", "main");
         deck.addCard("Test Duet", "main");
         deck.addCard("Test Shieldx", "main");
         deck.addCard("Test Staff", "main");
@@ -362,6 +370,36 @@ TEST_F(DamageReplaceEffectTest, BoltAtThePlayerLandsOnTheHolderAndUndoRestores)
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_EQ(guard->getDamage(), 0);
+}
+
+// S2b: prevention applies to the redirected damage too (it is an ordinary damage event).
+TEST_F(DamageReplaceEffectTest, PreventionAppliesToTheRedirectedDamage)
+{
+    startGame();
+    Server_Card *guard = put(players[1], "Test Guard");
+    put(players[1], "Test Aegis");
+    ASSERT_TRUE(guard);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(guard->getDamage(), 0) << "the aegis prevents it";
+}
+
+// S2b: the redirected damage notes a DamageDone event, so "whenever a creature is dealt damage" triggers see it.
+TEST_F(DamageReplaceEffectTest, RedirectedDamageNotesDamageDoneTriggers)
+{
+    startGame();
+    Server_Card *guard = put(players[1], "Test Guard");
+    put(players[1], "Test Witness");
+    ASSERT_TRUE(guard);
+    GameEventStorage ges;
+    ASSERT_EQ(bolt(players[0], players[1], ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(guard->getDamage(), 3);
+    int offers = 0;
+    for (const Server_Card *card : players[1]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offers += card->isOfferedTrigger() ? 1 : 0;
+    }
+    EXPECT_EQ(offers, 1) << "the redirected damage must offer the DamageDone trigger";
 }
 
 TEST_F(DamageReplaceEffectTest, TheRedirectOnlyCoversTheHoldersController)
