@@ -66,8 +66,8 @@ TEST(CastLoyaltyFlashSpecTest, EffectSourceAndOnlySourceAbsAreRead)
 {
     // An Effect-hosted line naming its own source (Comet, Kaito): the selector is the plain card and the server
     // compares it with the line's source.
-    const CastRestrictionStatic s = parse(
-        "Mode$ NumLoyaltyAct | ValidCard$ Card.EffectSource | Additional$ 2 | OnlySourceAbs$ True");
+    const CastRestrictionStatic s =
+        parse("Mode$ NumLoyaltyAct | ValidCard$ Card.EffectSource | Additional$ 2 | OnlySourceAbs$ True");
     EXPECT_TRUE(s.isSupported()) << s.reasons.join(',').toStdString();
     EXPECT_TRUE(s.effectSource);
     EXPECT_TRUE(s.onlySourceAbs);
@@ -76,8 +76,9 @@ TEST(CastLoyaltyFlashSpecTest, EffectSourceAndOnlySourceAbsAreRead)
         coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Card.EffectSource | Additional$ 2 | OnlySourceAbs$ True")
             .isEmpty());
     // A value other than True is not the source-only limit.
-    EXPECT_FALSE(coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Card.EffectSource | Additional$ 2 | OnlySourceAbs$ False")
-                     .isEmpty());
+    EXPECT_FALSE(
+        coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Card.EffectSource | Additional$ 2 | OnlySourceAbs$ False")
+            .isEmpty());
 }
 
 TEST(CastLoyaltyFlashSpecTest, CmcGreaterThanLandsIsRead)

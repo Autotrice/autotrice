@@ -73,9 +73,9 @@ TEST(T6uStaticGrantedD, LoseAbilitiesReadsTheCombatRestrictionBesideIt)
 
 TEST(T6uStaticGrantedD, LoseAbilitiesKeepsAnUnreadHiddenKeywordManual)
 {
-    const ScriptAbility line = ScriptAbility::parse(QStringLiteral(
-        "Mode$ Continuous | Affected$ Card.IsRemembered | AddHiddenKeyword$ CARDNAME is awesome. | "
-        "RemoveAllAbilities$ True"));
+    const ScriptAbility line = ScriptAbility::parse(
+        QStringLiteral("Mode$ Continuous | Affected$ Card.IsRemembered | AddHiddenKeyword$ CARDNAME is awesome. | "
+                       "RemoveAllAbilities$ True"));
     EXPECT_FALSE(LoseAbilitiesStatic::parse(line, {}).supported());
 }
 
