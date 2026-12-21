@@ -131,6 +131,9 @@ struct ManaAbility
     /// `Valid$ Defined.Imprinted` (Chrome Mox): the colours of the cards imprinted on the source, not of permanents on
     /// the table. reflectValid is then unused.
     bool reflectImprinted = false;
+    /// `Valid$ Defined.ValidGraveyard <sel>` (Corrupted Grafstone, The Grey Havens): the colours of the matching cards
+    /// in the activator's graveyard. reflectValid is the selector after `ValidGraveyard`.
+    bool reflectGraveyard = false;
     ValidSelector reflectValid;
     /// MANA-EACHCOLOR: `Produced$ Special EachColorAmong_Valid <sel>`: one mana of each colour among the permanents
     /// matching `eachColorValid`, read from the board at tap time (colourless does not count).
@@ -255,8 +258,10 @@ struct ManaBonus
     /// the tapped permanent just produced, added to the tapping player's pool. `fixed` is then empty.
     bool reflectProduced = false;
     bool reflectType = false; ///< `ColorOrType$ Type`: colourless counts (else colours only)
-    /// `Produced$ Any` / `Combo Any`: one mana of a colour (WUBRG) the tapping player picks. `fixed` is then empty.
+    /// `Produced$ Any` / `Combo Any`: `anyColorAmount` mana of colours (WUBRG) the tapping player picks. `fixed` is
+    /// then empty.
     bool anyColor = false;
+    int anyColorAmount = 1;
     QStringList unsupported; ///< why the server cannot add it
     int triggerIndex = -1;   ///< index of the T: line in CardFace::triggers
 };

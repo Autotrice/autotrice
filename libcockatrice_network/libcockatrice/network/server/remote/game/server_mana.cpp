@@ -474,6 +474,32 @@ QString reflectedOptions(const rules::ManaAbility &ability,
         }
         return ordered;
     }
+    if (ability.reflectGraveyard) {
+        // MANA-REFLECT-GRAVEYARD: the colours among the matching cards in the activator's graveyard.
+        const Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE, nullptr);
+        for (const Server_Card *card : grave ? grave->getCards() : QList<Server_Card *>()) {
+            rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
+            // A card outside the battlefield sits in its owner's zone.
+            facts.ownerKnown = true;
+            facts.ownerId = player->getPlayerId();
+            facts.youOwn = true;
+            const rules::Match match = ability.reflectValid.matches(facts);
+            if (match == rules::Match::Unknown) {
+                known = false;
+                continue;
+            }
+            if (match == rules::Match::Yes) {
+                addColors(facts);
+            }
+        }
+        QString ordered;
+        for (const QChar c : QStringLiteral("WUBRG")) {
+            if (letters.contains(c)) {
+                ordered.append(c);
+            }
+        }
+        return ordered;
+    }
     for (Server_Player *other : serverrules::livePlayers(game)) {
         const Server_CardZone *table = other->getZones().value(ZoneNames::TABLE, nullptr);
         if (!table) {
@@ -670,7 +696,10 @@ QString bonusLetters(Server_Game *game,
                     continue;
                 }
                 if (bonus.anyColor) {
-                    reflectedKinds.append(kAnyColor); // the player picks the colour (BONUS-PICK)
+                    // The player picks a colour for each mana (BONUS-PICK), in any combination.
+                    for (int i = 0; i < qMax(1, bonus.anyColorAmount); ++i) {
+                        reflectedKinds.append(kAnyColor);
+                    }
                     continue;
                 }
                 if (bonus.chosenColor) {
@@ -984,11 +1013,13 @@ namespace
 struct NonManaCost
 {
     int loyalty = 0;
+    /// A loyalty part was there even when it changes nothing (`+0` / `-0`): it is still the turn's loyalty activation.
+    bool loyaltyCost = false;
     int mill = 0;
     int energy = 0;
     [[nodiscard]] bool any() const
     {
-        return loyalty != 0 || mill > 0 || energy > 0;
+        return loyaltyCost || mill > 0 || energy > 0;
     }
 };
 
@@ -1006,7 +1037,11 @@ NonManaCost nonManaCostOf(const rules::CardFace &face, const rules::ManaAbility 
     const rules::Cost cost = rules::Cost::parse(face.abilities[index].param(QStringLiteral("Cost")));
     for (const rules::CostPart &part : cost.parts) {
         if (part.kind == QLatin1String("AddCounter") || part.kind == QLatin1String("SubCounter")) {
-            out.loyalty += part.loyaltyDelta().value_or(0); // negative: a minus loyalty ability
+            // Only a LOYALTY part is a loyalty ability; a charge/storage counter cost is not (loyaltyDelta is null).
+            if (const std::optional<int> delta = part.loyaltyDelta()) {
+                out.loyalty += *delta; // negative: a minus loyalty ability
+                out.loyaltyCost = true;
+            }
         } else if (part.kind == QLatin1String("Mill")) {
             out.mill += part.amount;
         } else if (part.kind == QLatin1String("PayEnergy")) {
@@ -1715,14 +1750,15 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                                .arg(extra.energy));
         }
     }
-    if (extra.loyalty != 0) {
-        // PW-LOYALTY: the same once-a-turn limit a loyalty ability paid through PayCost has.
+    if (extra.loyaltyCost) {
+        // PW-LOYALTY: the same once-a-turn limit a loyalty ability paid through PayCost has. A `+0`/`-0` changes
+        // nothing but is still a loyalty ability.
         if (card->getLoyaltyActCount(game->getTurnEpoch()) >=
             serverrules::loyaltyActivationLimit(game, library, card)) {
             return refused(QStringLiteral("%1 already used a loyalty ability this turn").arg(card->getName()));
         }
         const int have = card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0);
-        if (have + extra.loyalty <= 0) {
+        if (extra.loyalty != 0 && have + extra.loyalty <= 0) {
             // a minus ability that would empty the planeswalker is the state-based death the mana path does not run
             return refused(
                 QStringLiteral("%1 has %2 loyalty and it costs %3").arg(card->getName()).arg(have).arg(-extra.loyalty));
@@ -2161,7 +2197,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (extra.energy > 0) {
         record.counterDeltas[energyCounterId(player)] -= extra.energy;
     }
-    if (extra.loyalty != 0) {
+    if (extra.loyaltyCost) {
         record.loyaltyRecorded = true;
         record.loyaltySourceId = card->getId();
         record.loyaltySourceName = card->getName();
