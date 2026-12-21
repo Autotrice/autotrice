@@ -376,6 +376,14 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // GoadStatic has read the affected set and the zone
         } else if (key == QLatin1String("RemoveAllAbilities")) {
             continue; // judged above
+        } else if (key == QLatin1String("CharacteristicDefining") &&
+                   (color.present || grant.present || typeGrant.present || abilityGrant.present ||
+                    loseAbilities.present || goad.present || block.present || zoneGrant.present || hold.present ||
+                    pt.kind != PtStatic::None)) {
+            // CDA-MARKER: the flag says the line defines a characteristic (AffectedZones reads a CDA as every zone).
+            // It changes nothing by itself: the reader of each layer on the line judges its own keys, and its reasons
+            // name the real blocker.
+            continue;
         } else if (loseAbilities.supported() && !pt.defining &&
                    (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone") ||
                     key == QLatin1String("Secondary"))) {
