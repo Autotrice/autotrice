@@ -148,7 +148,20 @@ bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString
     // `X` is the amount the script defines (Annihilator:X, Bushido:X); without the SVar it is unreadable.
     static const QRegularExpression variable(QStringLiteral(R"(^(Annihilator|Bushido):X$)"));
     static const QRegularExpression bandsWith(QStringLiteral(R"(^Bands with other:[^:]+:[^:]+$)"));
-    if (numbered.match(keyword).hasMatch() || bandsWith.match(keyword).hasMatch()) {
+    // T6-KW-COMBAT-TEXT: `Soulshift:N` is the shape `CalcKeywordN$` fills in. N itself is the other reader's
+    // (the line stays manual when it can't compute it); the keyword is only shown and no server reader acts on it.
+    static const QRegularExpression soulshiftN(QStringLiteral(R"(^Soulshift:N$)"));
+    // T6-KW-COMBAT-TEXT: the sentence forms a Continuous grant or an animation may carry. effectPreventsDamage
+    // matches the granted line exactly like a printed one, so the shield is read for the permanent that has it.
+    static const QSet<QString> damageSentences = {
+        QStringLiteral("Prevent all damage that would be dealt to CARDNAME."),
+        QStringLiteral("Prevent all damage that would be dealt by CARDNAME."),
+        QStringLiteral("Prevent all damage that would be dealt to and dealt by CARDNAME."),
+        QStringLiteral("Prevent all combat damage that would be dealt to CARDNAME."),
+        QStringLiteral("Prevent all combat damage that would be dealt by CARDNAME."),
+        QStringLiteral("Prevent all combat damage that would be dealt to and dealt by CARDNAME.")};
+    if (numbered.match(keyword).hasMatch() || bandsWith.match(keyword).hasMatch() ||
+        soulshiftN.match(keyword).hasMatch() || damageSentences.contains(keyword)) {
         return true;
     }
     if (variable.match(keyword).hasMatch() && svars.contains(QStringLiteral("X")) &&
@@ -409,8 +422,11 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         }
         // Parameterised keywords (`Ward:2`, `Protection from black`, `MustBeBlockedBy Creature.X`) need more
         // than a name to enforce.
+        // KW-COST-FORMS: a permanent's own static may also grant a cost-bearing keyword (Equip:0, Crew:2, ...):
+        // its shape is read and the keyword is shown on the card, the mechanic stays with the players.
         const bool readable =
-            battlefieldStatic && (isGrantableParamKeyword(keyword, svars) || isVariableWard(keyword, svars));
+            battlefieldStatic && (isGrantableParamKeyword(keyword, svars) || isVariableWard(keyword, svars) ||
+                                  grantedCostKeywordReadable(keyword, svars));
         if (!readable &&
             ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
              keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")))) {

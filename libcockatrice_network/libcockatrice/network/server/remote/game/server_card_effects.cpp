@@ -260,6 +260,59 @@ unlessPayment(const rules::Cost &cost, const rules::ManaPool &pool, const rules:
     return {};
 }
 
+/// The mana a payable cost takes when the plan leaves the generic part open: several types could pay it, so
+/// planPayment says NeedsChoice and chooses nothing. The fixed shards are paid first, from mana that may pay them, and
+/// generic from what is left (colourless first). Empty when no such reading pays @p cost.
+rules::ManaPool
+unlessChosenSpend(const rules::Cost &cost, const rules::ManaPool &pool, const rules::ManaConversion &conversion)
+{
+    rules::ManaPool rest = pool;
+    rules::ManaPool spend;
+    int generic = 0;
+    for (const rules::ManaShard &shard : cost.mana.shards) {
+        if (shard.kind == rules::ManaShard::Generic) {
+            generic += shard.generic;
+            continue;
+        }
+        if (shard.kind == rules::ManaShard::X) {
+            continue; // no X is left: the caller priced it (Cost::withX)
+        }
+        if ((shard.kind != rules::ManaShard::Colored && shard.kind != rules::ManaShard::Colorless) ||
+            shard.colors.isEmpty()) {
+            return {}; // hybrid, twobrid, Phyrexian or snow: that choice is the ordinary plan's
+        }
+        const int want = rules::ManaPool::indexOf(shard.colors.at(0));
+        int take = -1;
+        if (want >= 0 && rest.at(want) > 0 && conversion.pays(want, want)) {
+            take = want;
+        }
+        for (int i = 0; take < 0 && i < rules::ManaPool::TypeCount; ++i) {
+            if (rest.at(i) > 0 && want >= 0 && conversion.pays(i, want)) {
+                take = i;
+            }
+        }
+        if (take < 0) {
+            return {};
+        }
+        --rest.at(take);
+        ++spend.at(take);
+    }
+    const int order[] = {5, 0, 1, 2, 3, 4}; // colourless first, then WUBRG
+    for (const int i : order) {
+        const int take = qMin(generic, rest.at(i));
+        rest.at(i) -= take;
+        spend.at(i) += take;
+        generic -= take;
+    }
+    rules::PaymentChoice chosen;
+    chosen.spend = spend;
+    chosen.life = 0;
+    if (generic > 0 || !rules::checkPayment(cost, pool, chosen, conversion).isEmpty()) {
+        return {};
+    }
+    return spend;
+}
+
 /// The ways @p payer may spend mana as though it were another kind on an unless cost or ward (MANA-CONVERT).
 rules::ManaConversion unlessConv(Server_Player *payer, const rules::CardScriptLibrary &library)
 {
@@ -288,6 +341,11 @@ bool unlessOwed(const rules::UnlessSpec &unless,
     }
     if (!unless.variable) {
         cost = unless.cost;
+        if (unless.manaX) {
+            // t6-cost-trigger: an X shard in the trigger's own cost is the announced X, stored on the card by the
+            // X prompt above; price the mana with it.
+            cost = cost.withX(ctx.spell ? qMax(0, ctx.spell->getXPaid()) : 0);
+        }
         text = literalText;
         if (unless.hasPart) {
             // G9c: the mana (when the cost has some) and every part, as one cost.
@@ -2331,6 +2389,9 @@ struct SegmentContext
     /// RepeatEach group -> the cards its passes are on, in pass order. While a pass is planned, its card is the
     /// remembered one (Forge's RepeatEachEffect adds the iteration subject before the pass and removes it after).
     QHash<int, QList<Server_Card *>> repeatPassCards;
+    /// RepeatEach group -> the players its passes are on, in pass order. While a pass is planned, its player is the
+    /// remembered one, so a selector's `RememberedPlayerCtrl` / `IsRemembered` reads it.
+    QHash<int, QList<Server_Player *>> repeatPassPlayers;
     QList<std::shared_ptr<guardedeffect::BranchGate>> branchGates;
     QList<std::pair<Server_Player *, rules::ManaPool>> unlessPayments;
     QStringList skippedWarnings;
@@ -3090,7 +3151,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // first of its steps is reached. Each chain link of an arm is tagged with its gate and arm.
     QHash<int, BranchTag> branchTags;           // chain index -> the Branch gate it belongs to
     QHash<int, std::pair<int, int>> repeatPass; // chain index -> its RepeatEach and the pass: all passes are one part
-    QHash<int, QList<Server_Card *>> repeatPassCards; // RepeatEach group -> its pass subjects, in pass order
+    QHash<int, QList<Server_Card *>> repeatPassCards;     // RepeatEach group -> its pass subjects, in pass order
+    QHash<int, QList<Server_Player *>> repeatPassPlayers; // RepeatEach group -> its pass players, in pass order
     int repeatGroups = 0;
     const auto tagPass = [&](int from, int to, int group, int pass) {
         for (int i = from; i < to; ++i) {
@@ -3480,6 +3542,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                     }
                     tagPass(passFrom, int(chain.size()), repeatGroup, pass++);
+                    repeatPassPlayers[repeatGroup].append(p);
                 }
             }
         } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
@@ -4692,6 +4755,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                                                              sourcePermanent, offerEvent));
                             }
                         }
+                        if (unless.manaX) {
+                            // t6-cost-trigger: an X mana shard is generic, so the pool bounds the announced X. The
+                            // chooser is the one the payment below uses: a value it can pay is offered, no other.
+                            const rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
+                            int low = 0;
+                            int high = pool.total();
+                            while (low < high) {
+                                const int middle = (low + high + 1) / 2;
+                                if (!unlessChosenSpend(unless.cost.withX(middle), pool, unlessConv(payer, library))
+                                         .isEmpty()) {
+                                    low = middle;
+                                } else {
+                                    high = middle - 1;
+                                }
+                            }
+                            capacity = qMin(capacity, low);
+                        }
                         const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
                         bool othersPayable =
                             unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent);
@@ -4797,12 +4877,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
                         }
                         rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
-                        const rules::ManaPool spend = unlessPayment(owedCost, pool, unlessConv(payer, library));
+                        rules::ManaPool spend = unlessPayment(owedCost, pool, unlessConv(payer, library));
+                        if (spend.isEmpty() && unless.manaX) {
+                            // The announced X's generic part may be payable several ways: the same chooser the
+                            // capacity used takes one of them.
+                            spend = unlessChosenSpend(owedCost, pool, unlessConv(payer, library));
+                        }
                         if (!spend.isEmpty()) {
                             for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
                                 pool.at(i) -= spend.at(i);
                             }
                             unlessPayments.append({payer, spend});
+                        } else if (owedCost.mana.manaValue() > 0) {
+                            paid = false; // never run the effect when the mana was not taken
                         }
                     }
                     if (paid) {
@@ -5934,6 +6021,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                        std::move(branchTags),
                        std::move(repeatPass),
                        std::move(repeatPassCards),
+                       std::move(repeatPassPlayers),
                        std::move(branchGates),
                        std::move(unlessPayments),
                        std::move(skippedWarnings)};
@@ -6898,9 +6986,9 @@ QString runResolveSegment(SegmentContext &seg,
             seg.skippedTargetedBefore.insert(marker + i, skippedBefore);
         }
     };
-    // REPEAT-REMEMBERED-SUBJECT: during a RepeatEach pass its subject is the remembered card (Forge's
-    // RepeatEachEffect adds the iteration's card before the pass and removes it after), so an inner link that reads
-    // `Remembered` (AttachedTo, Object, ...) finds the card the iteration is on.
+    // REPEAT-REMEMBERED-SUBJECT: during a RepeatEach pass its subject is the remembered one (Forge's
+    // RepeatEachEffect adds the iteration's card or player before the pass and removes it after), so an inner link
+    // that reads `Remembered` (AttachedTo, Object, ...) or `RememberedPlayerCtrl` / `IsRemembered` finds it.
     struct PassSubjectFrame
     {
         RememberedCards &remembered;
@@ -6908,6 +6996,10 @@ QString runResolveSegment(SegmentContext &seg,
         QList<Server_Card *> savedCards;
         bool savedProduced = false;
         bool added = false;
+        Server_Player *playerSubject = nullptr;
+        QList<Server_Player *> savedPlayers;
+        bool savedPlayersProduced = false;
+        bool playerAdded = false;
         ~PassSubjectFrame()
         {
             release();
@@ -6925,6 +7017,20 @@ QString runResolveSegment(SegmentContext &seg,
             }
             subject = nullptr;
             added = false;
+            if (playerSubject) {
+                if (playerAdded) {
+                    remembered.players.removeAll(playerSubject);
+                }
+                if (remembered.players == savedPlayers) {
+                    remembered.playersProduced = savedPlayersProduced;
+                }
+                if (remembered.cards == savedCards) {
+                    remembered.produced = savedProduced; // the pass itself wrote nothing
+                }
+                savedPlayers.clear();
+            }
+            playerSubject = nullptr;
+            playerAdded = false;
         }
         void bind(Server_Card *card)
         {
@@ -6938,6 +7044,24 @@ QString runResolveSegment(SegmentContext &seg,
             if (added) {
                 remembered.cards.append(card);
             }
+            remembered.produced = true;
+        }
+        void bindPlayer(Server_Player *player)
+        {
+            if (!player) {
+                return;
+            }
+            playerSubject = player;
+            savedCards = remembered.cards;
+            savedProduced = remembered.produced;
+            savedPlayers = remembered.players;
+            savedPlayersProduced = remembered.playersProduced;
+            playerAdded = !remembered.players.contains(player);
+            if (playerAdded) {
+                remembered.players.append(player);
+            }
+            remembered.playersProduced = true;
+            // The pass starts from what the chain kept so far: `IsRemembered` reads that known set.
             remembered.produced = true;
         }
     } passFrame{remembered};
@@ -6954,6 +7078,7 @@ QString runResolveSegment(SegmentContext &seg,
                 framedPass = passNowIndex;
                 if (groupNow >= 0) {
                     passFrame.bind(seg.repeatPassCards.value(groupNow).value(passNowIndex, nullptr));
+                    passFrame.bindPlayer(seg.repeatPassPlayers.value(groupNow).value(passNowIndex, nullptr));
                 }
             }
         }
@@ -10744,6 +10869,7 @@ QString resumeSegment(Server_Game *game,
                        QHash<int, BranchTag>{},
                        QHash<int, std::pair<int, int>>{},
                        QHash<int, QList<Server_Card *>>{},
+                       QHash<int, QList<Server_Player *>>{},
                        QList<std::shared_ptr<guardedeffect::BranchGate>>{},
                        QList<std::pair<Server_Player *, rules::ManaPool>>{},
                        QStringList{}};
