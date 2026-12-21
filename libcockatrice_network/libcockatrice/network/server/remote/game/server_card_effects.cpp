@@ -5587,11 +5587,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     }
 
     // COUNTER-UNLESS: "counter target spell unless its controller pays" (and any targeted link with UnlessPayer$
-    // TargetedController): the controller of the link's own target answers an UNLESS_PAY prompt now that the targets
-    // are read. Paying drops the link (UnlessSwitched$: declining does); the rest of the spell still happens. A payer
-    // who has left the game never pays.
+    // TargetedController): the controller of the target answers an UNLESS_PAY prompt now that the targets are read.
+    // Paying drops the link (UnlessSwitched$: declining does); the rest of the spell still happens. A payer who has
+    // left the game never pays. A link that takes no target of its own pays for the chain's latest target (the check
+    // accepted it only when the parent took a lone one), so the walk tracks that latest set.
     QList<int> droppedSubIdx; // S3a2: UnlessResolveSubs$ links dropped; leave targetedIdx once its loop is done
-    for (const int index : targetedIdx) {
+    const int plannedLinks = int(supportedLinks.size());
+    QList<Target> latestTargets;
+    for (int index = 0; index < plannedLinks; ++index) {
+        if (linkTargets.contains(index)) {
+            latestTargets = linkTargets.value(index);
+        }
         if (fizzled || wardOffer) {
             break;
         }
@@ -5601,7 +5607,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             continue;
         }
         supportedLinks[index] = rules::UnlessSpec::stripped(withUnless);
-        const QList<Target> found = linkTargets.value(index);
+        QList<Target> found = linkTargets.value(index);
+        if (found.isEmpty() && !withUnless.has(QStringLiteral("ValidTgts"))) {
+            found = latestTargets; // no target of its own: the parent link's latest target
+        }
         if (found.isEmpty()) {
             continue; // no legal target left: the link does nothing anyway
         }
@@ -5712,7 +5721,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
         if (unless.switched ? !paid : paid) {
-            linkTargets[index].clear(); // the link is skipped like one whose targets all became illegal
+            if (withUnless.has(QStringLiteral("ValidTgts"))) {
+                linkTargets[index].clear(); // the link is skipped like one whose targets all became illegal
+            } else {
+                // A link with no target of its own is skipped by making it an explicit no-op.
+                const rules::ScriptAbility none = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
+                supportedLinks[index] = none;
+                linkGates[index] = none;
+            }
             choiceResolvedToNoOp = true;
         }
         if (!unless.subsRunWhen(paid)) {
