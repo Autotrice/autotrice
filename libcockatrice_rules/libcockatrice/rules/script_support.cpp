@@ -294,7 +294,7 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("AddOrRemoveCounter") || api == QLatin1String("MoveCounter") ||
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
            api == QLatin1String("Airbend") || api == QLatin1String("Manifest") || api == QLatin1String("Effect") ||
-           api == QLatin1String("ChangeText");
+           api == QLatin1String("ChangeText") || api == QLatin1String("ChangeCombatants");
 }
 
 /// `Defined$` forms that name exactly this link's own targets: `Targeted` / `ThisTargetedCard` / `TargetedCard` with
@@ -2682,7 +2682,7 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
                     (named.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
                     (named.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
                     (named.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
-                    (named.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
+                    (named.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTarget) ||
                     (named.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource);
                 settled = supplied || definedPlayerSupported(what, triggerScope) ||
                           chainTargetPlayerSupported(ability, what, hasTarget) ||
@@ -5013,11 +5013,16 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         const bool newCardForm = ability.api == QLatin1String("ChangeZone") && named.usesTriggered() &&
                                  triggerScope.hasTriggeredNewCard &&
                                  ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
+        // A leave trigger hands the card in its new zone: a ChangeZone link that names it from another origin
+        // cannot find it there, whatever the trigger's record reads.
+        const bool leaveCardForm = ability.api == QLatin1String("ChangeZone") && named.usesTriggered() &&
+                                   triggerScope.newCardInGraveyard &&
+                                   ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Graveyard");
         // A spell-cast trigger's TriggeredCard is the spell on the stack; any reader can name it (the handler decides
         // whether it can act on a stack card).
         const bool spellForm = named.usesTriggered() && triggerScope.hasTriggeredSpell;
         if ((named.usesTriggered() && !triggerScope.readsTriggeredCard() && !newCardForm && !spellForm) ||
-            (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
+            leaveCardForm || (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
             (named.usesTriggeredAttacker() &&
              !(named.plural ? triggerScope.hasTriggeredAttackers : triggerScope.hasTriggeredAttacker)) ||
             (named.usesTriggeredBlocker() &&

@@ -716,7 +716,7 @@ public:
         selectorText.replace(QLatin1String("TriggeredCard.sameName"),
                              QLatin1String("Card.sharesNameWith TriggeredCard"));
         selectorText.replace(QLatin1String("Remembered.sameName"), QLatin1String("Card.sameName"));
-        const QList<SelectorAlt> alts = parseSelectorAlts(selectorText, playerTargeted, ctx.svars);
+        const QList<SelectorAlt> alts = parseSelectorAlts(selectorText, true, ctx.svars);
         bool anyTargetedPlayerOwn = false;
         QStringList xVars;
         for (const SelectorAlt &alt : alts) {
@@ -727,6 +727,11 @@ public:
             if (alt.hasHostSelector && alt.hostSelector.usesX()) {
                 xVars.append(alt.hostSelector.xVar);
             }
+        }
+        if (anyTargetedPlayerOwn && !playerTargeted) {
+            // The owner property names the targeted player; with none the move would silently skip every card,
+            // so hand the link to the player instead.
+            return QStringLiteral("TargetedPlayerOwn needs a targeted player; resolve it by hand");
         }
         xVars.removeDuplicates();
         // VALID-SELECTOR-EXT: cmcLEX style tests read their SVar (X, Y or a named one); one value is bound for the
@@ -930,6 +935,11 @@ public:
                             }
                         }
                         if (alt.needsTargetedPlayerOwn) {
+                            if (!ctx.targetPlayer) {
+                                // The owner property names the targeted player; with none the move would silently
+                                // skip every card, so hand the link to the player instead.
+                                return QStringLiteral("TargetedPlayerOwn needs a targeted player; resolve it by hand");
+                            }
                             if (!cardOwner) {
                                 return QStringLiteral("can't find the owner of %1 named in its annotation")
                                     .arg(nameOf(card));

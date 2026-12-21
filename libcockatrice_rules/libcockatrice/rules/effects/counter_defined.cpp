@@ -211,6 +211,16 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             reasons.append(QStringLiteral("param:PutCounter.MaxFromEffect"));
         }
     }
+    if (ability.has(QStringLiteral("Defined"))) {
+        const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+        // E4: counters on a player are read through the targeted form only; a plain player subject has no card
+        // for the resolver to put them on, so it stays manual.
+        const PlayerSpec::Kind whoKind = PlayerSpec::parse(who).kind;
+        if (whoKind == PlayerSpec::Kind::You || whoKind == PlayerSpec::Kind::Each ||
+            whoKind == PlayerSpec::Kind::Opponents) {
+            reasons.append(QStringLiteral("param:%1.Defined-player").arg(ability.api));
+        }
+    }
     return reasons;
 }
 

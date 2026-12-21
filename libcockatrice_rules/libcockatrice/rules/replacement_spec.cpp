@@ -1571,6 +1571,10 @@ bool parseRememberedCounters(const CardFace &face, const ScriptAbility &r, Repla
         out.needsRemembered = false;
         out.effectSource = true;
         subject = subject.left(dot);
+    } else if (subject == QLatin1String("Remembered")) {
+        // The bare word names the Effect's set with no type to judge: the line cannot say which remembered
+        // cards enter with counters, so it stays manual.
+        return false;
     } else {
         // Any other selector is judged against the entering card directly (it needs no remembered set).
         out.needsRemembered = false;

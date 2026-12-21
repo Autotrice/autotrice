@@ -212,6 +212,16 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     }
     if (!move) {
         // Remove from the one targeted permanent, else from the effect's own permanent (Defined$ Self, the default).
+        // A plain player subject (Defined$ You) names no card the removal can act on: only the targeted player form
+        // (removesPlayerCounters) is read.
+        if (ability.has(QStringLiteral("Defined"))) {
+            const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+            const PlayerSpec::Kind whoKind = PlayerSpec::parse(who).kind;
+            if (whoKind == PlayerSpec::Kind::You || whoKind == PlayerSpec::Kind::Each ||
+                whoKind == PlayerSpec::Kind::Opponents) {
+                reasons.append(QStringLiteral("param:RemoveCounter.Defined-player"));
+            }
+        }
         return reasons;
     }
     // Move: one end is the effect's own permanent (Source$ Self or Defined$ Self), the other the one target,

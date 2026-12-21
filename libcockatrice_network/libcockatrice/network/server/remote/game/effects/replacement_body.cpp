@@ -334,6 +334,18 @@ public:
                 livePlayers.append(live);
             }
         }
+        // CR 614.5: the counters this body puts on go through the same replacement gate as any other counter
+        // placement; a replacement the server can't apply leaves the link to the player.
+        if (library) {
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *library, livePlayers, rules::ReplacementSpec::AddCounterEvent, card)) {
+                const QString reason = QStringLiteral("%1 changes how counters are put on %2; resolve it by hand")
+                                           .arg(nameOf(replacer), nameOf(card));
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {},
+                                  QStringLiteral("PutCounter"), reason, QStringLiteral("resolve"));
+                return;
+            }
+        }
         const int landing =
             effectsupport::replacedCounterCount(*library, livePlayers, card, battlefield, kind, amount, controller);
         if (landing <= 0) {
