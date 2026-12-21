@@ -773,8 +773,8 @@ public:
         }
 
         // PLAY-ANY: "you may cast any number of them" picks which ones (a lone card is the Optional$ confirm's yes/no).
-        const bool anyNumber = castAll && candidates.size() > 1 &&
-                               link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+        const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+        const bool anyNumber = castAll && candidates.size() > 1 && optional;
         QList<Candidate> chosen;
         if (!anyNumber && (castAll || candidates.size() <= amount)) {
             chosen = candidates;
@@ -785,8 +785,10 @@ public:
             const QString free = payCost ? QString() : QStringLiteral(" without paying");
             spec.text = anyNumber     ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
                         : amount == 1 ? QStringLiteral("Choose a card to cast%1").arg(free)
-                                      : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
-            spec.min = anyNumber ? 0 : amount;
+                        : optional   ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
+                                     : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
+            // CR 608.2d style "up to": an optional Play takes any number of the cards, not exactly the amount.
+            spec.min = anyNumber || optional ? 0 : amount;
             spec.max = amount;
             for (int i = 0; i < candidates.size(); ++i) {
                 Server_Card *c = candidates[i].card;
