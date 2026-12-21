@@ -46,6 +46,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -119,7 +120,7 @@ const char *kScripts[][2] = {
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"odd",
      "Name:Test Odd\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Odd | Duration$ UntilYourNextEndStep\n"
-     "SVar:Odd:Mode$ Mutates | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ "
+     "SVar:Odd:Mode$ OddMode | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ "
      "Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"hush", "Name:Test Hush\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ReplacementEffects$ Stop | Duration$ "
              "UntilYourNextEndStep\n"

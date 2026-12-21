@@ -1,0 +1,137 @@
+// T5B-GRANTS-ANIMATE: what an Animate's grant parameters may hand the animated permanent.
+// Abilities$ mana lines are read by the mana path, a per-turn limit / loyalty cost / turn gate is
+// enforced by the activate path, sVars$ only names SVars of the animating face, and the forms no
+// reader takes (Replacements$, triggers from exile, cost statics) stay manual with their reason.
+// Scripts are made-up cards.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/animate_spec.h>
+#include <libcockatrice/rules/card_script.h>
+
+using namespace rules;
+
+namespace
+{
+AnimateSpec parseAnimate(const QString &line, const QString &extra = {})
+{
+    const CardScript script = CardScript::parse(QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + line +
+                                                QLatin1Char('\n') + extra);
+    return AnimateSpec::parse(script.faces[0].abilities.value(0), script.faces[0].svars);
+}
+
+QStringList reasons(const QString &line, const QString &extra = {})
+{
+    return parseAnimate(line, extra).unsupported;
+}
+
+bool supported(const QString &line, const QString &extra = {})
+{
+    const AnimateSpec spec = parseAnimate(line, extra);
+    return spec.isSupported() && spec.unsupported.isEmpty();
+}
+} // namespace
+
+TEST(T5GrantsAnimateSpec, GrantedManaAbilityIsReadByTheManaPath)
+{
+    const AnimateSpec spec = parseAnimate("Animate | Defined$ Self | Types$ Creature | Abilities$ M",
+                                          "SVar:M:AB$ Mana | Cost$ T | Produced$ G");
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(",").toStdString();
+    EXPECT_EQ(spec.abilities, QStringList{"M"});
+}
+
+TEST(T5GrantsAnimateSpec, GrantedManaAbilityWithARiderStaysManual)
+{
+    EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Abilities$ M",
+                        "SVar:M:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ D\nSVar:D:DB$ Draw | NumCards$ 1")
+                    .contains("grants:Abilities.mana"));
+    EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Abilities$ M",
+                        "SVar:M:AB$ Mana | Cost$ T | Produced$ G | ActivationLimit$ 1")
+                    .contains("grants:Abilities.mana"));
+}
+
+TEST(T5GrantsAnimateSpec, GrantedAbilityWithAPerTurnLimitRuns)
+{
+    const AnimateSpec spec = parseAnimate("Animate | Defined$ Self | Types$ Creature | Abilities$ A",
+                                          "SVar:A:AB$ GainLife | Cost$ T | LifeAmount$ 1 | ActivationLimit$ 2");
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(",").toStdString();
+    EXPECT_EQ(spec.abilities, QStringList{"A"});
+}
+
+TEST(T5GrantsAnimateSpec, GrantedLoyaltyAbilityRunsOnlyWithALoyaltyOnlyCost)
+{
+    EXPECT_TRUE(supported("Animate | Defined$ Self | Types$ Creature | Abilities$ A",
+                          "SVar:A:AB$ Pump | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumAtt$ 1"));
+    EXPECT_FALSE(supported("Animate | Defined$ Self | Types$ Creature | Abilities$ A",
+                           "SVar:A:AB$ Pump | Cost$ 1 AddCounter<1/LOYALTY> | Planeswalker$ True | NumAtt$ 1"));
+    EXPECT_FALSE(supported("Animate | Defined$ Self | Types$ Creature | Abilities$ A",
+                           "SVar:A:AB$ Pump | Cost$ T | Planeswalker$ True | NumAtt$ 1"));
+}
+
+TEST(T5GrantsAnimateSpec, GrantedAbilityTurnGateIsJudgedByTheOffer)
+{
+    const AnimateSpec spec =
+        parseAnimate("Animate | Defined$ Self | Types$ Creature | Abilities$ A",
+                     "SVar:A:AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1 | PlayerTurn$ True");
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(",").toStdString();
+    // A gate that can't be measured from the animating face stays manual.
+    EXPECT_FALSE(supported("Animate | Defined$ Self | Types$ Creature | Abilities$ A",
+                           "SVar:A:AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1 | CheckSVar$ Missing"));
+}
+
+TEST(T5GrantsAnimateSpec, GrantedAbilityRestrictionsTheActivatePathDoesNotEnforceStayManual)
+{
+    for (const char *svar : {"AB$ Draw | Cost$ T | NumCards$ 1 | Boast$ True",
+                             "AB$ Draw | Cost$ T | NumCards$ 1 | ActivationZone$ Graveyard",
+                             "AB$ Draw | Cost$ T | NumCards$ 1 | ActivationLimit$ X"}) {
+        EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Abilities$ A",
+                            QStringLiteral("SVar:A:") + QLatin1String(svar))
+                        .contains("grants:Abilities.restricted"))
+            << svar;
+    }
+    // Cost parts the payer can't pay keep the cost reason.
+    EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Abilities$ A",
+                        "SVar:A:AB$ Draw | Cost$ Unattach<OriginalHost> | NumCards$ 1")
+                    .contains("grants:Abilities.cost"));
+}
+
+TEST(T5GrantsAnimateSpec, SvarGrantOnlyNamesSvarsOfTheAnimatingFace)
+{
+    const AnimateSpec spec =
+        parseAnimate("Animate | Defined$ Self | Types$ Creature | Power$ 2 | Toughness$ 2 | sVars$ X",
+                     "SVar:X:Count$Valid Creature.YouCtrl");
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(",").toStdString();
+    EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | sVars$ Missing").contains("svar-missing:Missing"));
+}
+
+TEST(T5GrantsAnimateSpec, ReplacementGrantStaysManual)
+{
+    // No per-object replacement grant from an animation buff is read by the server.
+    EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Replacements$ R",
+                        "SVar:R:R$ Event$ Moved | ValidCard$ Card.Self | Destination$ Exile")
+                    .contains("grants:Replacements"));
+}
+
+TEST(T5GrantsAnimateSpec, TriggerFromExileStaysManual)
+{
+    // The buff's trigger is offered from the battlefield permanent, so a trigger that fires in exile is not run.
+    EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Triggers$ T",
+                        "SVar:T:Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Exile | Execute$ D\n"
+                        "SVar:D:DB$ GainLife | LifeAmount$ 1")
+                    .contains("grants:Triggers.zone:Exile"));
+}
+
+TEST(T5GrantsAnimateSpec, CombatStaticRunsAndUnreadModesNameTheMode)
+{
+    EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | staticAbilities$ St",
+                          "SVar:St:Mode$ MustAttack | ValidCreature$ Card.Self"));
+    EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | staticAbilities$ St",
+                          "SVar:St:Mode$ CantRegenerate | ValidCard$ Card.Self"));
+    // CantSacrifice and ReduceCost from an animation buff have no reader: the mode is named.
+    EXPECT_TRUE(reasons("Animate | ValidTgts$ Creature | staticAbilities$ St",
+                        "SVar:St:Mode$ CantSacrifice | ValidCard$ Card.Self")
+                    .contains("grants:staticAbilities.CantSacrifice"));
+    EXPECT_TRUE(reasons("Animate | ValidTgts$ Creature | staticAbilities$ St",
+                        "SVar:St:Mode$ Continuous | Affected$ Card.Self | ReduceCost$ 1")
+                    .join(",")
+                    .startsWith("grants:staticAbilities"));
+}

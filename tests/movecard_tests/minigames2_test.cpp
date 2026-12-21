@@ -41,7 +41,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// Grouped test: `RNG_Abstract *rng` is defined once for the group (movecard_rng.cpp); flash-gate looks for this
+// mention.
 namespace
 {
 
@@ -409,10 +410,10 @@ TEST_F(MiniTest, TwoPilesOpponentSeparatesCasterChoosesAndEachPileGoesWhereScrip
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(handSize(players[0]), hand0 + 2) << "the chosen pile (two cards) went to the hand";
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave0 + 2) << "the other pile and the spell";
-    // Cards leaving a library are not put back: the undo is refused whole and nothing moves.
+    // Library moves are undoable now: the undo puts the piles back.
     GameEventStorage undoEvents;
-    EXPECT_NE(undoResolve(players[0], undoEvents), Response::RespOk);
-    EXPECT_EQ(handSize(players[0]), hand0 + 2);
+    EXPECT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand0);
 }
 
 TEST_F(MiniTest, ClashedTriggerOffersWinAndLossSubAbilitiesToEachClasher)

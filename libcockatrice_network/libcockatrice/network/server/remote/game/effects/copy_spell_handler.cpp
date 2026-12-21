@@ -94,8 +94,10 @@ public:
                     Server_Player *_caster,
                     Server_Card *_original,
                     const rules::CardScriptLibrary *_library,
-                    int _amount)
-        : game(_game), caster(_caster), original(_original), library(_library), amount(_amount)
+                    int _amount,
+                    bool _nonLegendary)
+        : game(_game), caster(_caster), original(_original), library(_library), amount(_amount),
+          nonLegendary(_nonLegendary)
     {
     }
 
@@ -162,7 +164,12 @@ public:
             const rules::CardFace *face = library ? serverrules::faceOf(*library, original) : nullptr;
             if (face && isPermanentSpellFace(*face) && !original->isOfferedTrigger() && !original->isOfferedAbility()) {
                 copy->setCopyOf(original->getCopyOf().isEmpty() ? original->getName() : original->getCopyOf());
-                copy->setCopyMods(original->getCopyMods());
+                CardRulesState::CopyMods mods = original->getCopyMods();
+                if (nonLegendary) {
+                    // NonLegendary$ True: the copy isn't legendary, so the legend rule skips it (CR 707.9b).
+                    mods.nonLegendary = true;
+                }
+                copy->setCopyMods(mods);
             }
             for (const Server_Arrow *arrow : originalArrows) {
                 Server_ArrowTarget *target = arrow->getTargetItem();
@@ -201,6 +208,9 @@ public:
                 event.name = original->getName();
                 event.activeFace = original->getActiveFace();
                 event.providerId = original->getProviderId();
+                // IsSingleTarget$: the copied spell has exactly one target (its arrows), so a reselect has one to
+                // change.
+                event.spellOnlyTarget = originalArrows.size() == 1;
                 if (library) {
                     event.spell = serverrules::spellFactsOf(*library, original, true);
                     event.facts = event.spell.card;
@@ -222,6 +232,7 @@ private:
     Server_Card *original;
     const rules::CardScriptLibrary *library; ///< to read the original's face (a permanent spell or not)
     int amount;
+    bool nonLegendary; ///< `NonLegendary$ True`: the copy of a legendary permanent spell isn't legendary
 };
 
 class CopySpellHandler : public EffectHandler
@@ -290,6 +301,18 @@ public:
             // STACK-OBJECTS: the ability that spawned this link is the spell or copy now resolving.
             originals.append(ctx.spell);
             copiesParent = true;
+        } else if (spec.defined == QLatin1String("Targeted")) {
+            // COPY-PARENT-TARGET: what the latest targeted link of the chain targeted (Odds, Wild Ricochet).
+            for (const EffectTarget &parent : ctx.parentTargets) {
+                if (!parent.card || !parent.card->getZone() || parent.card->getZone()->getName() != ZoneNames::STACK) {
+                    return QStringLiteral("the spell or ability an earlier part targeted is no longer on the stack; "
+                                          "copy by hand");
+                }
+                originals.append(parent.card);
+            }
+            if (originals.isEmpty()) {
+                return QStringLiteral("this copy needs a spell or ability as its target");
+            }
         } else if (spec.defined == QLatin1String("Remembered")) {
             // STACK-OBJECTS: the cards an earlier link or the source's stored memory remembered. A remembered card
             // that left the stack (a countered spell, an imprinted one) is still copied, but only a stack object or
@@ -311,8 +334,7 @@ public:
                 if (zone && zone->getName() == QLatin1String(ZoneNames::STACK)) {
                     continue;
                 }
-                const rules::CardFace *face =
-                    ctx.library ? serverrules::faceOf(*ctx.library, rememberedCard) : nullptr;
+                const rules::CardFace *face = ctx.library ? serverrules::faceOf(*ctx.library, rememberedCard) : nullptr;
                 const QStringList types =
                     face ? face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts) : QStringList();
                 if (!types.contains(QLatin1String("Instant")) && !types.contains(QLatin1String("Sorcery"))) {
@@ -383,7 +405,8 @@ public:
                 }
             }
             if (amount > 0) {
-                out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount));
+                out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount,
+                                                                     spec.nonLegendary));
             }
         }
         return {};

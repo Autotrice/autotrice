@@ -15,8 +15,10 @@
 #include "../server_rules_support.h"
 #include "token_replace.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -356,6 +358,43 @@ private:
     int amount;
 };
 
+/// t5b: a RemoveCounter link of a DamageDone replacement body. It takes counters off @p card through the ordinary
+/// counter command, so the change is undone like any other counter step.
+class RemoveCounterBodyEffect : public PlannedEffect
+{
+public:
+    RemoveCounterBodyEffect(Server_Card *_card, QString _counterType, int _amount)
+        : card(_card), counterType(std::move(_counterType)), amount(_amount)
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *zone = card ? card->getZone() : nullptr;
+        auto *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+            return;
+        }
+        const QString kind = Server_Card::normalizeCounterType(counterType);
+        const int counterId = card->counterIdForType(kind);
+        const int before = counterId < 0 ? 0 : card->getCounter(counterId);
+        const int take = qMin(before, amount);
+        if (take <= 0) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::CardCounter;
+        step.playerId = controller->getPlayerId();
+        if (mutators::setCardCounterByType(ges, controller->getPlayerId(), zone, card, kind, before - take, &step)) {
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Card *card;
+    QString counterType;
+    int amount;
+};
+
 /// S2b: deals the damage a redirect body (`ReplaceEffect | VarName$ Affected` or `ReplaceSplitDamage`) sent
 /// elsewhere. It uses the ordinary life/damage primitives, so undo takes it back like any other damage step.
 class RedirectDamageEffect : public PlannedEffect
@@ -447,6 +486,18 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
             planFor(who);
             return {};
         }
+        case Body::AttachedTo: {
+            // t6-repl-dmg-redirect: Pariah / Pariah's Shield send the damage to what the aura or equipment enchants
+            // or equips.
+            Server_Card *host = request.source ? request.source->getParentCard() : nullptr;
+            if (!host || !host->getZone() || host->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                return refuse(
+                    request, {},
+                    QStringLiteral("the permanent this redirect is attached to can't be found; deal it by hand"));
+            }
+            planForCard(host);
+            return {};
+        }
         case Body::Remembered: {
             // S5b: an Effect's memory lives in its EffectStatic, not on the source card; the caller passes it in.
             const QList<Server_Card *> cards =
@@ -502,11 +553,85 @@ std::optional<rules::ReplacementSpec> redirectSpecOf(const rules::CardFace &face
     return std::nullopt;
 }
 
+/// #2054: plans a Draw link of a body chain through the draw gate, like any other draw instruction: the line this body
+/// came from is already used (CR 614.5), and a replacement of the new draw applies. A draw the gate leaves manual, or
+/// that another body or a life loss would change, refuses the chain.
+QString planChainDraw(const ReplacementBodyRequest &request,
+                      const EffectPlanContext &ctx,
+                      const QList<Server_Player *> &named,
+                      int amount,
+                      ChainLibraryUse &use,
+                      QList<std::shared_ptr<PlannedEffect>> &out)
+{
+    if (!ctx.library) {
+        return QStringLiteral("this draw can't be checked for replacements; draw by hand");
+    }
+    const auto playerNamed = [&](const Server_Player *wanted) -> Server_Player * {
+        for (Server_Player *candidate : ctx.players) {
+            if (candidate == wanted) {
+                return candidate;
+            }
+        }
+        return nullptr;
+    };
+    for (Server_Player *p : named) {
+        const int planned = ctx.plannedDrawn ? int(ctx.plannedDrawn->value(p).size()) : 0;
+        effectsupport::DrawCheckContext dctx;
+        if (request.usedReplacements) {
+            dctx.usedReplacements = *request.usedReplacements;
+        }
+        if (request.source && request.lineIndex >= 0) {
+            dctx.usedReplacements.insert({request.source, request.source->getZoneChanges(), request.lineIndex});
+        }
+        dctx.bodyDepth = 1;
+        dctx.handSizeDelta = planned + use.drawn.value(p);
+        const int takenBefore = request.libraryTakenBefore ? request.libraryTakenBefore->value(p) : planned;
+        dctx.librarySizeDelta = -(takenBefore + use.drawn.value(p) + use.milled.value(p));
+        dctx.drawnThisTurnDelta = planned + use.drawn.value(p);
+        // The body runs in place of another event, so whether this is a player's first draw of the draw step, or what
+        // their hand holds when it happens, is not read from the board.
+        dctx.assumeUnknownDrawStep = true;
+        dctx.assumeUnknownHand = true;
+        const effectsupport::DrawReplacementPlan plan = effectsupport::planDrawReplacement(
+            ctx.game, *ctx.library, p, amount, dctx, effectsupport::DrawBodies::Allow);
+        if (plan.refusedBy) {
+            return plan.refusalReason;
+        }
+        if (plan.loseLife > 0) {
+            return QStringLiteral("this draw also loses life; draw by hand");
+        }
+        const auto addDraw = [&](Server_Player *who, int draws) {
+            if (draws <= 0) {
+                return;
+            }
+            out.append(std::make_shared<BodyEffect>(
+                request.outer.game, std::make_shared<DrawBodyEffect>(QList<Server_Player *>{who}, draws)));
+            use.drawn[who] += draws;
+        };
+        if (plan.outcomes.isEmpty()) {
+            addDraw(p, plan.draws);
+            continue;
+        }
+        for (const effectsupport::DrawOutcome &outcome : plan.outcomes) {
+            if (outcome.body) {
+                return QStringLiteral("%1 may change this draw; draw by hand").arg(nameOf(outcome.body));
+            }
+            Server_Player *who = outcome.drawer ? playerNamed(outcome.drawer) : p;
+            if (!who) {
+                return QStringLiteral("this draw is replaced by a player the server can't find; draw by hand");
+            }
+            addDraw(who, outcome.draws);
+        }
+    }
+    return {};
+}
+
 /// t5b: plans one link of a DamageDone run chain. Token and Dig links go through the effect registry; the
 /// players-only links are planned here since the resolver runs them itself (no handler family).
 QString planDamageChainLink(const ReplacementBodyRequest &request,
                             const rules::ScriptAbility &link,
                             const EffectPlanContext &ctx,
+                            ChainLibraryUse &use,
                             QList<std::shared_ptr<PlannedEffect>> &out)
 {
     if (link.api == QLatin1String("PutCounter")) {
@@ -535,6 +660,43 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                                                    cards.first().card, type, amount)));
         return {};
     }
+    if (link.api == QLatin1String("DealDamage")) {
+        // t5b: the reflected damage goes to a player the body names; a creature's damage keeps its own path.
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        const QList<Server_Player *> named = ctx.definedPlayers ? ctx.definedPlayers(who) : QList<Server_Player *>();
+        if (named.size() != 1) {
+            return QStringLiteral("this reflected damage names no single player; deal it by hand");
+        }
+        int amount = 0;
+        if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), ctx, &amount) || amount <= 0) {
+            return QStringLiteral("this reflected damage has an amount the server can't work out; deal it by hand");
+        }
+        out.append(std::make_shared<BodyEffect>(request.outer.game,
+                                                std::make_shared<RedirectDamageEffect>(named.first(), amount)));
+        return {};
+    }
+    if (link.api == QLatin1String("RemoveCounter")) {
+        const QString type = link.param(QStringLiteral("CounterType")).trimmed();
+        int amount = 0;
+        if (type.isEmpty() ||
+            !effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &amount, QStringLiteral("1")) ||
+            amount <= 0) {
+            return QStringLiteral("this counter removal has an amount the server can't work out; do it by hand");
+        }
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        QList<EffectTarget> cards;
+        if (const QString reason = definedresolver::resolveCards(
+                rules::DefinedSpec::parse(who.isEmpty() ? QStringLiteral("Self") : who), ctx, ZoneNames::TABLE, cards);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (cards.size() != 1) {
+            return QStringLiteral("this removes counters from %1 cards; do it by hand").arg(cards.size());
+        }
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game, std::make_shared<RemoveCounterBodyEffect>(cards.first().card, type, amount)));
+        return {};
+    }
     if (link.api != QLatin1String("GainLife") && link.api != QLatin1String("Mill") &&
         link.api != QLatin1String("Draw")) {
         return {};
@@ -559,8 +721,18 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
     } else if (link.api == QLatin1String("Mill")) {
         out.append(std::make_shared<BodyEffect>(
             request.outer.game, std::make_shared<MillBodyEffect>(named, amount, ctx.library, request.outer.players)));
+        for (const Server_Player *p : named) {
+            // A mill takes at most what the library still holds after the cards already planned off it.
+            const Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+            const int planned = ctx.plannedDrawn ? int(ctx.plannedDrawn->value(p).size()) : 0;
+            const int takenBefore = request.libraryTakenBefore ? request.libraryTakenBefore->value(p) : planned;
+            const int left = std::max(0, (deck ? int(deck->getCards().size()) : 0) - takenBefore - use.drawn.value(p) -
+                                             use.milled.value(p));
+            use.milled[p] += std::min(amount, left);
+        }
     } else {
-        out.append(std::make_shared<BodyEffect>(request.outer.game, std::make_shared<DrawBodyEffect>(named, amount)));
+        // #2054: the draw goes through the draw gate (CR 614.5), not straight to the library.
+        return planChainDraw(request, ctx, named, amount, use, out);
     }
     return {};
 }
@@ -588,10 +760,11 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     }
 
     // A fresh context: copying the outer one and patching it would let any field added later leak through.
-    RememberedCards remembered;
+    // #2054: shared, so definedPlayers (which guards copy and run later) never reads a destroyed local.
+    const auto remembered = std::make_shared<RememberedCards>();
     // S2a1: the card a Moved replacement already sent elsewhere is the chain's Remembered card for its follow-ups.
-    remembered.cards = request.seededRemembered;
-    remembered.produced = !request.seededRemembered.isEmpty();
+    remembered->cards = request.seededRemembered;
+    remembered->produced = !request.seededRemembered.isEmpty();
     // t5b: a DamageDone body reads the damage it replaces as `ReplaceCount$DamageAmount`: bind it (as `X` too) so
     // the ordinary amount readers can work it out.
     const QMap<QString, QString> boundSvars =
@@ -615,35 +788,50 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     ctx.spell = request.source;
     ctx.sourcePermanent = request.source;
     ctx.svars = &boundSvars;
-    ctx.remembered = &remembered;
+    ctx.remembered = remembered.get();
     Server_Player *const controller = request.controller;
     Server_Player *const replaced = request.replacedPlayer;
     const int sourceControllerId = request.replacedSourceControllerId;
     const QList<Server_Player *> players = outer.players;
-    ctx.definedPlayers = [controller, replaced, sourceControllerId, players](const QString &defined) {
+    // #2054: everything the lambda reads is captured by value (guards copy definedPlayers and run it after this
+    // function returns, so it must not refer to the local ctx).
+    Server_Game *const game = outer.game;
+    Server_Card *const source = request.source;
+    ctx.definedPlayers = [controller, replaced, sourceControllerId, players, game, source,
+                          remembered](const QString &defined) {
         QList<Server_Player *> result;
         if (defined == QLatin1String("You")) {
             result.append(controller);
-        } else if (defined == QLatin1String("ReplacedPlayer") || defined == QLatin1String("ReplacedTarget")) {
+            return result;
+        }
+        if (defined == QLatin1String("ReplacedPlayer") || defined == QLatin1String("ReplacedTarget")) {
             if (replaced) {
                 result.append(replaced);
             }
-        } else if (defined == QLatin1String("ReplacedSourceController")) {
+            return result;
+        }
+        if (defined == QLatin1String("ReplacedSourceController")) {
             for (Server_Player *p : players) {
                 if (p->getPlayerId() == sourceControllerId) {
                     result.append(p);
                 }
             }
-        } else if (defined == QLatin1String("Opponent")) {
-            for (Server_Player *p : players) {
-                if (p != controller) {
-                    result.append(p);
-                }
-            }
-        } else if (defined == QLatin1String("Player")) {
-            result = players;
+            return result;
         }
-        return result; // anything else names nobody, so the link refuses
+        // Any other player word is read the way the ordinary resolver reads it (`You`, `Opponent`, `Player`, ...),
+        // from this context: the body's controller is the caster, the replacing permanent is the source and the
+        // remembered cards/players are what earlier links of the body produced.
+        EffectPlanContext lookup;
+        lookup.game = game;
+        lookup.players = players;
+        lookup.caster = controller;
+        lookup.spell = source;
+        lookup.sourcePermanent = source;
+        lookup.remembered = remembered.get();
+        if (!definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), lookup, result).isEmpty()) {
+            result.clear();
+        }
+        return result;
     };
     // The question that was not answered yet stops the chain: later links would ask out of order.
     bool pending = false;
@@ -657,6 +845,9 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     }
 
     QList<std::shared_ptr<PlannedEffect>> planned;
+    // #2054: shared with the other bodies of this resolve when the caller keeps one.
+    ChainLibraryUse ownChainUse;
+    ChainLibraryUse &chainUse = request.chainUse ? *request.chainUse : ownChainUse;
     QSet<QString> seen;
     rules::ScriptAbility link = request.spec.runChain->body;
     for (int count = 1; !pending; ++count) {
@@ -764,10 +955,11 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             }
         } else if (const EffectHandler *plain = EffectHandlerRegistry::instance().find(link.api);
                    (link.api == QLatin1String("Mill") || link.api == QLatin1String("GainLife") ||
-                    link.api == QLatin1String("Draw") || link.api == QLatin1String("PutCounter")) &&
+                    link.api == QLatin1String("Draw") || link.api == QLatin1String("PutCounter") ||
+                    link.api == QLatin1String("RemoveCounter") || link.api == QLatin1String("DealDamage")) &&
                    (!plain || !plain->handles(link))) {
             // t5b: the links the resolver runs itself have no handler family to plan them.
-            if (const QString reason = planDamageChainLink(request, link, ctx, planned); !reason.isEmpty()) {
+            if (const QString reason = planDamageChainLink(request, link, ctx, chainUse, planned); !reason.isEmpty()) {
                 return refuse(request, link.api, reason);
             }
         } else {
@@ -832,6 +1024,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
         return nullptr;
     };
     QList<std::shared_ptr<PlannedEffect>> planned;
+    ChainLibraryUse chainUse; // #2054: what each body's Draw and Mill links take, seen by the bodies after it
     // C1-10: a Dig body reads the real top of the library, so it is only allowed when nothing else (another link of the
     // resolve, or an outcome before or after it in this plan) draws from or changes a library.
     bool libraryUsed = ctx.libraryChangedBefore;
@@ -846,6 +1039,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
             }
             if (outcome.draws > 0) {
                 planned.append(makeDraw(who, outcome.draws));
+                chainUse.drawn[who] += outcome.draws; // #2054: a later body's Draw link sees these cards gone
             }
             continue;
         }
@@ -871,6 +1065,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
             }
             if (mayKeys.value(0) != QLatin1String("yes")) {
                 planned.append(makeDraw(drawer, std::max(1, outcome.replacedDraws)));
+                chainUse.drawn[drawer] += std::max(1, outcome.replacedDraws);
                 libraryUsed = true;
                 continue;
             }
@@ -879,6 +1074,8 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
             rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
         ReplacementBodyRequest request{ctx, bodyCard, bodyController, drawer, *bodyFace, bodySpec};
         request.enforceAllowList = false; // planDrawReplacement already checked the body against the allow-list
+        request.lineIndex = outcome.lineIndex;
+        request.chainUse = &chainUse;
         request.libraryChangedBefore = libraryUsed;
         request.libraryTouchedLater = ctx.libraryTouchedLater || index + 1 < plan.outcomes.size();
         libraryUsed = true; // whatever the body does to a library, a later outcome can't plan from the real top
@@ -919,8 +1116,17 @@ QString planMoveBodyFollowUp(Server_Game *game,
     outer.library = &library;
     outer.players = players;
     outer.ask = ask;
-    ReplacementBodyRequest request{
-        outer, const_cast<Server_Card *>(followUp.source), controller, replacedPlayer, face, spec, false};
+    ReplacementBodyRequest request{outer,
+                                   const_cast<Server_Card *>(followUp.source),
+                                   controller,
+                                   replacedPlayer,
+                                   face,
+                                   spec,
+                                   /*lineIndex=*/-1,
+                                   /*usedReplacements=*/nullptr,
+                                   /*chainUse=*/nullptr,
+                                   /*libraryTakenBefore=*/nullptr,
+                                   /*enforceAllowList=*/false};
     if (followUp.moved) {
         request.seededRemembered = {const_cast<Server_Card *>(followUp.moved)};
     }

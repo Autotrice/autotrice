@@ -55,6 +55,7 @@ struct TriggerSpec
         Sacrificed,  ///< a permanent was sacrificed by an effect or a mana ability's cost (triggers/sacrificed.cpp)
         TapsForMana, ///< a permanent was tapped for mana through the server's mana path (triggers/taps_for_mana.cpp)
         BecomeMonstrous,  ///< a permanent became monstrous (triggers/become_monstrous.cpp)
+        Mutates,          ///< a permanent was merged with another card through mutate (trigger_mode.cpp)
         TurnFaceUp,       ///< a face-down permanent on a battlefield was turned face up (triggers/turn_face_up.cpp)
         Scry,             ///< a player scried (triggers/library_look.cpp)
         Surveil,          ///< a player surveilled (triggers/library_look.cpp)
@@ -79,14 +80,26 @@ struct TriggerSpec
         CommitCrime,  ///< a player committed a crime: targeted an opponent or their things (triggers/commit_crime.cpp)
         FullyUnlock,  ///< a Room had its second door unlocked (triggers/fully_unlock.cpp)
         TokenCreated, ///< a token permanent was created on a battlefield (triggers/token_created.cpp)
-        TokenCreatedOnce,  ///< one or more matching tokens were created together on a battlefield (same file)
-        ManaExpend,        ///< a player's mana spent casting spells this turn reached N (triggers/mana_expend.cpp)
-        DungeonCompleted,  ///< a player completed a dungeon: the dungeon left and its name is on the player
-                           ///< (venture_handler.cpp notes it; the mode is in trigger_mode.cpp)
-        Attached,          ///< a card became attached to a permanent (Aura/Equipment/Fortification; the mode is in
-                           ///< trigger_mode.cpp, noted by Server_AbstractPlayer::cmdAttachCard)
-        Crewed,            ///< a creature crewed a Vehicle (the Vehicle is the subject; trigger_mode.cpp)
-        BecomesCrewed,     ///< a Vehicle became crewed (trigger_mode.cpp)
+        TokenCreatedOnce, ///< one or more matching tokens were created together on a battlefield (same file)
+        ManaExpend,       ///< a player's mana spent casting spells this turn reached N (triggers/mana_expend.cpp)
+        DungeonCompleted, ///< a player completed a dungeon: the dungeon left and its name is on the player
+                          ///< (venture_handler.cpp notes it; the mode is in trigger_mode.cpp)
+        Attached,         ///< a card became attached to a permanent (Aura/Equipment/Fortification; the mode is in
+                          ///< trigger_mode.cpp, noted by Server_AbstractPlayer::cmdAttachCard)
+        Crewed,           ///< a creature crewed a Vehicle (the Vehicle is the subject; trigger_mode.cpp)
+        BecomesCrewed,    ///< a Vehicle became crewed (trigger_mode.cpp)
+        /// A creature saddled a Mount or crewed a Vehicle (the Mount or Vehicle is the subject, ValidCrew$ the
+        /// creature; trigger_mode.cpp).
+        Saddled,
+        /// A Mount became saddled (trigger_mode.cpp).
+        BecomesSaddled,
+        /// A creature stationed a Spacecraft (the Spacecraft is the subject, ValidCrew$ the creature;
+        /// trigger_mode.cpp).
+        Stationed,
+        /// A creature was devoured (the devoured card is the subject; trigger_mode.cpp).
+        Devoured,
+        /// A player gave a gift promised as a spell was cast (CR 702.174; trigger_mode.cpp).
+        GiveGift,
         Exerted,           ///< a permanent became exerted (attack exert or an exert cost; trigger_mode.cpp)
         Explores,          ///< a creature explored (trigger_mode.cpp; the revealed card is ValidExplored$)
         Proliferate,       ///< a player proliferated (trigger_mode.cpp)
@@ -107,6 +120,8 @@ struct TriggerSpec
         Fight,             ///< a creature fought (fight_handler.cpp)
         FightOnce,         ///< one or more creatures fought, once per watcher (fight_handler.cpp)
         Investigated,      ///< a player investigated (fixed_tokens_handler.cpp)
+        ManifestDread,     ///< a player manifested dread (manifest_handler.cpp)
+        SearchedLibrary,   ///< a player searched a library (library_search_handler.cpp)
         Connives,          ///< a creature connived (connive_handler.cpp)
         Discover,          ///< a player discovered (discover_handler.cpp)
         Countered,         ///< a spell or ability was countered (server_card_effects.cpp Step::Counter)
@@ -126,12 +141,27 @@ struct TriggerSpec
                                ///< controls a card the effect remembered
     };
 
+    /// Once/All batch variants (AttackerBlockedOnce, TapAll, MilledAll, ...): several events of one command are one
+    /// offer, either per watcher or per player the events happened to.
+    enum class BatchScope
+    {
+        None,
+        Watcher,
+        Player
+    };
+
     Event event = Event::None;
+    BatchScope batchScope = BatchScope::None; ///< None: one offer per event, as the event rule says
     int phase = -1; ///< Phase triggers: Cockatrice phase number (Upkeep 1, Draw 2, Main1 3, BeginCombat 4, EndCombat 8,
                     ///< Main2 9, End 10)
     int secondPhase = -1; ///< Phase triggers: Main2 when `Phase$ Main` names both main phases (`phase` is Main1)
     PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
+    /// Event triggers: a `+Active` / `+!Active` qualifier on `ValidPlayer$` (1: only the turn player, -1: only
+    /// someone else, 0: either), which the event's context answers beside the base filter.
+    int playerActive = 0;
     int phaseCount = 0; ///< Phase triggers: `PhaseCount$ N`, only the Nth such phase of the turn; 0 for every one
+    /// Phase triggers: `FirstUpkeepThisGame$ True`, only the game's first upkeep (the server keeps the count).
+    bool firstUpkeepThisGame = false;
     /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
     /// LifeGained triggers: `FirstTime$ True`, only the first time its player gains life each turn.
@@ -258,6 +288,12 @@ struct TriggerSpec
     bool firstTimeCrewed = false;
     bool hasCrewAmount = false;
     ConditionCompare crewAmount;
+    /// Saddled / Stationed: `ValidCrew$`, judged against the creature that saddled, crewed or stationed (the same
+    /// crew facts Crewed reads). anyCrew is true when the trigger names none: every creature matches.
+    ValidSelector validCrew;
+    bool anyCrew = true;
+    /// BecomesSaddled: `FirstTimeSaddled$ True`, only the first time the Mount became saddled this turn.
+    bool firstTimeSaddled = false;
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     bool damagedBySource =
         false; ///< ChangesZone (dies): `DamagedBy` lifted out of `ValidCard$`; this turn's damage from the watcher
@@ -271,7 +307,14 @@ struct TriggerSpec
                                 ///< chain asks nothing is staticTriggerRuns; the server then lifts staticCleanup.
     ValidSelector
         validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
-    ValidSelector validBlocked; ///< Blocks: `ValidBlocked$`, judged against the attacker the creature blocks
+    ValidSelector validBlocked; ///< Blocks / AttackerBlockedByCreature: `ValidBlocked$`, judged against the blocked
+                                ///< attacker
+    /// AttackerBlocked: `ValidBlockerAmount$` (a literal `GE2`-style compare) against how many of the attacker's
+    /// blockers pass `ValidBlocker$`.
+    bool hasBlockerAmount = false;
+    ConditionCompare blockerAmount;
+    /// AttackerUnblocked: `ValidDefender$`, the attacked player or planeswalker, with the words `Attacked$` uses.
+    AttackTargets validDefender;
     bool staticMana =
         false; ///< TapsForMana: `Static$ True`, a triggered mana ability the mana path resolves at once (never offered)
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
@@ -300,6 +343,10 @@ struct TriggerSpec
     /// SpellCast triggers: `ValidSA$ Spell` / `Spell.<props>`, the props judged against the spell like `ValidCard$`.
     SpellFilter spellAbilityFilter;
     bool hasSpellAbilityFilter = false;
+    /// SpellAbilityCast: the ValidSA$ named a spell alternative (false: a cast never matches this trigger).
+    bool saNamesSpell = true;
+    /// SpellAbilityCast: the ValidSA$ named an activated-ability alternative (false: an activation never matches).
+    bool saNamesAbility = true;
     /// SpellCast triggers: `ValidSA$ Spell.ManaSpent <op><N>` / `Spell.Kicked` read what the caster paid, which the
     /// server only knows once the cost is paid. Such a trigger is judged on that event (TriggerContext::spellPaidEvent)
     /// and never on the cast itself.
@@ -311,6 +358,8 @@ struct TriggerSpec
     /// (Court Hussar: "sacrifice it unless W was spent"); -1 when the trigger has none.
     int movedManaNotSpentColor = -1;
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
+    /// AttackerUnblockedOnce: `ValidAttackingPlayer$`, whose creature attacked (You, Opponent or any player).
+    PlayerFilter attackingPlayer = PlayerFilter::Any;
     /// SpellCast triggers: `ValidActivatingPlayer$ Player.!Active` / `Opponent.!Active`, the caster is not the player
     /// whose turn it is (TriggerContext::casterIsTurnPlayer); no offer when the turn player is unknown.
     bool activatorNotActive = false;
@@ -366,6 +415,8 @@ struct TriggerSpec
     QStringList destinationZones;
     /// ChangesZone: `ExcludedDestinations$` as zone names; a card that moves to one of these does not trigger it.
     QStringList excludedDestinations;
+    /// ChangesZone: `ExcludedOrigins$` as zone names; a card that moves from one of these does not trigger it.
+    QStringList excludedOrigins;
     /// ChangesZone (Static$ True): `TriggerController$ TriggeredCardController` on a card the watcher does not
     /// control, so the stackless run belongs to that card's controller rather than the watcher's.
     bool triggerControllerIsCard = false;
@@ -399,6 +450,8 @@ struct TriggerSpec
     };
     QList<RollTest> rolledResults; ///< empty: any result
     int rolledSides = 0;           ///< RolledDie: `ValidSides$ N`, only a die with N sides; 0 for any die
+    /// RolledDie: `ValidResult$ Highest`, only a die's highest face (the result equals its sides).
+    bool rolledHighest = false;
     /// FlippedCoin: `ValidResult$ Win` / `Lose`, narrowing to a won or lost called flip; Any matches every flip.
     enum class CoinResult
     {

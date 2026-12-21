@@ -108,11 +108,22 @@ struct TriggerEvent
         int defenderPlayerId = -1; ///< what it attacks, as the event's own fields name it
         int defenderCardId = -1;
         rules::CardFacts facts;
+        bool defenderIsPlaneswalker = false; ///< as the event's own fields of the same name
+        bool defenderIsBattle = false;
     };
     QList<DeclaredAttacker> declared;
     // AttackerBlocked / AttackerBlockedByCreature events: the subject is the attacker; this is one of its blockers.
     QPointer<QObject> blockerCard; ///< the blocking Server_Card
     int blockerControllerId = -1;
+    /// AttackerBlocked events: one record per blocker of the attacker, for `ValidBlockerAmount$` (the event itself is
+    /// offered once per pair).
+    struct BlockerRecord
+    {
+        QPointer<QObject> card; ///< the blocking Server_Card
+        rules::CardFacts facts; ///< its facts when the blocks were confirmed
+        int controllerId = -1;
+    };
+    QList<BlockerRecord> blockers;
     // Blocks events: the subject is the blocker; blockerCard / blockerControllerId / blockerFacts describe the attacker
     // it blocks.
     QString produced;              ///< TapsForMana events: the mana letters the tap added
@@ -142,11 +153,12 @@ struct TriggerEvent
     bool firstCombat = false;      ///< Phase events: this is the turn's first combat phase (FirstCombat$)
     int originalControllerId = -1; ///< ChangesController: who controlled the card before the change; -1 unknown
     // Crewed events: the subject is the Vehicle; this is the creature that crewed it (one event per crewer).
-    QPointer<QObject> crewCard;   ///< the crewing Server_Card
-    int crewControllerId = -1;    ///< who controlled it then
-    rules::CardFacts crewFacts;   ///< its facts, captured when the crew cost was paid
-    int crewCount = 0;            ///< Crewed / BecomesCrewed: how many creatures crewed the Vehicle
-    bool firstTimeCrewed = false; ///< BecomesCrewed: the first crew of the turn
+    QPointer<QObject> crewCard;    ///< the crewing Server_Card
+    int crewControllerId = -1;     ///< who controlled it then
+    rules::CardFacts crewFacts;    ///< its facts, captured when the crew cost was paid
+    int crewCount = 0;             ///< Crewed / BecomesCrewed: how many creatures crewed the Vehicle
+    bool firstTimeCrewed = false;  ///< BecomesCrewed: the first crew of the turn
+    bool firstTimeSaddled = false; ///< BecomesSaddled: the first saddle of the turn
     // Explores events: the card the exploring creature revealed, captured before it left the library.
     QPointer<QObject> exploredCard; ///< the revealed Server_Card
     rules::CardFacts exploredFacts; ///< its facts at event time

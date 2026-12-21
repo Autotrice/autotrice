@@ -58,6 +58,9 @@ struct AttackTargets
 
     /// Whether anything attacked passes one alternative with every fact it names.
     [[nodiscard]] bool accepts(const Facts &facts) const;
+    /// Parses a comma-separated list of the same alternatives; false when one is not a shape the server can answer.
+    /// `Attacked$` / `AttackedTarget$` and an AttackerUnblocked's `ValidDefender$` share it.
+    static bool parse(const QString &text, AttackTargets &out);
     /// The bare kind and whose it is, with no property facts.
     [[nodiscard]] bool accepts(Kind kind, bool controlledByYou) const
     {
@@ -95,7 +98,8 @@ struct AttacksSpec
     bool attackDifferentPlayers =
         false; ///< Attacks: `AttackDifferentPlayers$ True`: another attacker hit another player
     bool defendingPlayerPoisoned =
-        false; ///< Attacks: `DefendingPlayerPoisoned$ True`: the defending player is poisoned
+        false;                ///< Attacks: `DefendingPlayerPoisoned$ True`: the defending player is poisoned
+    bool firstCombat = false; ///< `FirstCombat$ True`: only the turn's first combat phase
     bool hasAmount =
         false;        ///< `ValidAttackersAmount$`: how many attackers pass `ValidAttackers$` (EQ/NE/GE/GT/LE/LT + N)
     QString amountOp; ///< the comparison written, "GE"

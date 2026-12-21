@@ -237,6 +237,7 @@ void IslInterface::initClient()
     server->islLock.lockForWrite();
     if (server->islConnectionExists(serverId)) {
         qCDebug(IslInterfaceLog) << "Duplicate connection to #" << serverId << "terminating connection";
+        server->islLock.unlock();
         deleteLater();
         return;
     }

@@ -75,7 +75,10 @@ public:
     {
         QList<QPair<Server_AbstractPlayer *, Server_Card *>> subjects; // (controller, card)
         if (link.has(QStringLiteral("ValidTgts"))) {
-            if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
+            if (!ctx.targeted) {
+                return {}; // TargetMin$ 0 with nothing chosen: it resolves doing nothing
+            }
+            if (!ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
             for (const EffectTarget &target : ctx.targets) {

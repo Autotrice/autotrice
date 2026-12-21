@@ -21,8 +21,10 @@ LocalServer::LocalServer(QObject *parent) : Server(parent)
 
 LocalServer::~LocalServer()
 {
-    // LocalServer is single threaded so it doesn't need locks on this
-    for (auto *client : clients) {
+    // LocalServer is single threaded so it doesn't need locks on this, but
+    // prepareDestroy() removes each client from `clients`: iterate a copy.
+    const QList<Server_ProtocolHandler *> clientsToDestroy = clients;
+    for (auto *client : clientsToDestroy) {
         client->prepareDestroy();
     }
 

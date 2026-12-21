@@ -233,6 +233,10 @@ struct EffectPlanContext
     /// leave (the chain is a plain list and this link runs unconditionally). A handler whose second half reads what
     /// its first half changed (a connive's discard reads the drawn card) returns that half as a continuation then.
     bool canPauseAfter = false;
+    /// PLANNED-LINK: this link's index in the resolve's expanded chain. A RepeatEach pass or a Repeat loop plans
+    /// the same link once per iteration, so a draw kept for a replan is keyed by this and every planned invocation
+    /// draws its own value. Stable across replans of one resolve (the expansion is deterministic); -1 outside one.
+    int plannedLinkIndex = -1;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
@@ -434,6 +438,12 @@ bool enterPermanentSpell(Server_Game *game,
                          GameEventStorage &ges,
                          QList<ResolveUndoStep> &undoSteps);
 
+/// The undo step for a permanent spell that @p moverId moved from their stack onto a battlefield with a plain move
+/// (the card is already there; @p stackIndex and @p globalIndex are its slots on the stack before the move).
+/// Undo takes it back to @p moverId's stack (effects/permanent_handler.cpp).
+ResolveUndoStep
+movedPermanentSpellStep(Server_Game *game, int moverId, const Server_Card *spell, int stackIndex, int globalIndex);
+
 /// W10-AURA-ATTACH: the `SP$ Attach | ValidTgts$ <Enchant>` link an Aura spell with only `K:Enchant:` resolves as
 /// (303.4a). False, leaving @p link alone, when @p face isn't an Aura, enchants a player, has several Enchant
 /// keywords, or the restriction isn't one the server reads (effects/permanent_handler.cpp).
@@ -442,6 +452,7 @@ bool auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link);
 /// Built-in families, one file each under effects/.
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
+std::shared_ptr<const EffectHandler> makeDayTimeHandler();
 std::shared_ptr<const EffectHandler> makePhasesHandler();
 std::shared_ptr<const EffectHandler> makeExtraTurnHandler();
 std::shared_ptr<const EffectHandler> makeProliferateHandler();
@@ -496,6 +507,7 @@ std::shared_ptr<const EffectHandler> makeCounterPickHandler();
 std::shared_ptr<const EffectHandler> makeCounterDefinedHandler();
 std::shared_ptr<const EffectHandler> makeMultiplyCounterHandler();
 std::shared_ptr<const EffectHandler> makeZoneHandler();
+std::shared_ptr<const EffectHandler> makeAirbendHandler();
 std::shared_ptr<const EffectHandler> makeZoneAllHandler();
 std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
 /// Explore (CR 701.44, effects/explore_handler.cpp).
@@ -527,6 +539,8 @@ std::shared_ptr<const EffectHandler> makeCharmMemoryHandler();
 std::shared_ptr<const EffectHandler> makeAlterAttributeHandler();
 /// COMBAT-REQS: MustBlock (effects/must_block_handler.cpp).
 std::shared_ptr<const EffectHandler> makeMustBlockHandler();
+/// t5b-api-combat-small: BecomesBlocked, Block and SwitchBlock (effects/combat_block_handler.cpp).
+std::shared_ptr<const EffectHandler> makeCombatBlockHandler();
 /// API-SMALL-2: Learn, EachDamage and RemoveFromCombat (effects/learn_handler.cpp, each_damage_handler.cpp,
 /// remove_from_combat_handler.cpp).
 std::shared_ptr<const EffectHandler> makeLearnHandler();

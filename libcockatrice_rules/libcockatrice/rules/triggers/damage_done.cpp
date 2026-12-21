@@ -3,6 +3,7 @@
 
 #include "damage_done.h"
 
+#include "../player_spec.h"
 #include "../script_support.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -13,42 +14,66 @@
 namespace rules
 {
 
-bool DamageParty::acceptsPlayer(bool controlledByYou) const
+bool DamageParty::acceptsPlayer(bool controlledByYou, bool isDefendingPlayer) const
 {
     if (any) {
+        return true;
+    }
+    if (triggeredDefendingPlayer && isDefendingPlayer) {
         return true;
     }
     return anyPlayer || (you && controlledByYou) || (opponent && !controlledByYou);
 }
 
-bool DamageDoneSpec::amountMatches(int amount) const
+bool DamageDoneSpec::amountMatches(int amount, const CardFacts *damagedTarget) const
 {
     const QString &op = amountCompare;
     if (op.isEmpty()) {
         return true;
     }
+    int operand = amountOperand;
+    if (amountTargetToughness) {
+        // EQTargetToughness: an unreadable toughness (`*/*`, a player) is never a clear yes.
+        if (!damagedTarget || !damagedTarget->powerKnown) {
+            return false;
+        }
+        operand = damagedTarget->toughness;
+    }
     if (op == QLatin1String("EQ") || op == QLatin1String("NE")) {
-        return (amount == amountOperand) == (op == QLatin1String("EQ"));
+        return (amount == operand) == (op == QLatin1String("EQ"));
     }
     if (op == QLatin1String("GE") || op == QLatin1String("LT")) {
-        return (amount >= amountOperand) == (op == QLatin1String("GE"));
+        return (amount >= operand) == (op == QLatin1String("GE"));
     }
-    return (amount > amountOperand) == (op == QLatin1String("GT"));
+    return (amount > operand) == (op == QLatin1String("GT"));
 }
 
 namespace
 {
 
-/// False when an alternative can't be read; the card alternatives are then not trustworthy either.
-bool parseParty(const QString &text, DamageParty &out)
+/// T6-PLAYER-BASE: the shared player reader reads a player term, also when it is written with the every-player base
+/// (`Player.TriggeredDefendingPlayer` is the bare property).
+PlayerSpec playerForm(const QString &term)
+{
+    PlayerSpec who = PlayerSpec::parse(term);
+    if (who.kind == PlayerSpec::Kind::Unsupported && term.startsWith(QLatin1String("Player."))) {
+        who = PlayerSpec::parse(term.mid(7));
+    }
+    return who;
+}
+
+/// The alternatives of @p text that can't be read (empty when every one can). A player form is read by the shared
+/// player reader; the ones the damage trigger can judge are kept, the rest are returned so the caller names the
+/// parameter that sent them.
+QStringList parseParty(const QString &text, DamageParty &out)
 {
     out = DamageParty();
     if (text.trimmed().isEmpty()) {
-        return true;
+        return {};
     }
     out.any = false;
     QStringList cardTerms;
-    bool ok = true;
+    QStringList unreadable;
     for (const QString &raw : text.split(QLatin1Char(','))) {
         const QString term = raw.trimmed();
         if (term == QLatin1String("Player")) {
@@ -60,7 +85,13 @@ bool parseParty(const QString &text, DamageParty &out)
             out.opponent = true;
         } else if (term.startsWith(QLatin1String("Player")) || term.startsWith(QLatin1String("You.")) ||
                    term.startsWith(QLatin1String("Opponent."))) {
-            ok = false; // a player with a property (EnchantedBy, TriggeredDefendingPlayer, ...)
+            // A player with a property (EnchantedBy, TriggeredDefendingPlayer, ...). The defending player is the
+            // one a damage trigger can judge; another property stays manual.
+            if (playerForm(term).kind == PlayerSpec::Kind::TriggeredDefendingPlayer) {
+                out.triggeredDefendingPlayer = true;
+            } else {
+                unreadable.append(term);
+            }
         } else if (term == QLatin1String("Emblem") || term.startsWith(QLatin1String("Emblem."))) {
             continue; // emblems are not modelled, so this alternative matches nothing
         } else if (!term.isEmpty()) {
@@ -71,12 +102,12 @@ bool parseParty(const QString &text, DamageParty &out)
         out.cards = true;
         const QString joined = cardTerms.join(QLatin1Char(','));
         out.selfOnly = joined == QLatin1String("Card.Self");
-        out.card = ValidSelector::parse(joined);
-        if (!out.card.isSupported()) {
-            ok = false;
-        }
+        // A damage source may be a spell on the stack (`Spell.Instant+YouCtrl`): the Spell base reads the stack flag
+        // the facts carry, and matches nothing off the stack.
+        out.card = ValidSelector::parse(joined, false, false, false, false, true);
+        unreadable.append(out.card.unsupported);
     }
-    return ok;
+    return unreadable;
 }
 
 } // namespace
@@ -89,8 +120,9 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     spec.all = trigger.api == QLatin1String("DamageAll");
     const QString prefix = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.');
 
-    static const QSet<QString> known = {"Execute",      "OptionalDecider", "TriggerZones", "ValidSource", "ValidTarget",
-                                        "CombatDamage", "PlayerTurn",      "OpponentTurn", "DamageAmount"};
+    static const QSet<QString> known = {"Execute",      "OptionalDecider",   "TriggerZones", "ValidSource",
+                                        "ValidTarget",  "CombatDamage",      "PlayerTurn",   "OpponentTurn",
+                                        "DamageAmount", "TriggerController", "ActiveZones"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
@@ -101,21 +133,42 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     }
 
     const QString source = trigger.param(QStringLiteral("ValidSource")).trimmed();
-    if (!parseParty(source, spec.source)) {
-        spec.unsupported.append(QStringLiteral("trigger-valid:") + source);
+    for (const QString &term : parseParty(source, spec.source)) {
+        spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + term);
     }
     const QString target = trigger.param(QStringLiteral("ValidTarget")).trimmed();
-    if (!parseParty(target, spec.target)) {
-        spec.unsupported.append(QStringLiteral("trigger-valid:") + target);
+    for (const QString &term : parseParty(target, spec.target)) {
+        spec.unsupported.append(QStringLiteral("trigger-valid:ValidTarget.") + term);
+    }
+    // TriggerController$ TriggeredSourceController: the trigger belongs to the damage source's controller. When the
+    // source is the watcher itself that is the watcher's controller, so the ordinary offer already is that one; any
+    // other source could be another player's, which the offer can't route.
+    const QString controller = trigger.param(QStringLiteral("TriggerController")).trimmed();
+    if (!controller.isEmpty() && (controller != QLatin1String("TriggeredSourceController") || !spec.source.selfOnly)) {
+        spec.unsupported.append(prefix + QStringLiteral("TriggerController"));
+    }
+    // ActiveZones$ is where the trigger is active, the same idea as TriggerZones$; the battlefield is the default, so
+    // only that (alone) reads as nothing new. Another zone would change where the watcher sits.
+    const QString activeZones = trigger.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!activeZones.isEmpty() && (activeZones != QLatin1String("Battlefield") ||
+                                   !trigger.param(QStringLiteral("TriggerZones")).trimmed().isEmpty())) {
+        spec.unsupported.append(prefix + QStringLiteral("ActiveZones"));
     }
 
     if (trigger.has(QStringLiteral("DamageAmount"))) {
         static const QRegularExpression compare(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)(\\d+)$"));
-        const auto match = compare.match(trigger.param(QStringLiteral("DamageAmount")).trimmed());
-        // The Once and All forms judge a batch's total, which is not known when each hit is matched: they stay manual.
-        if (match.hasMatch() && !spec.once && !spec.dealtOnce && !spec.all) {
+        static const QRegularExpression targetToughness(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)TargetToughness$"));
+        const QString amount = trigger.param(QStringLiteral("DamageAmount")).trimmed();
+        const auto match = compare.match(amount);
+        const auto toughness = targetToughness.match(amount);
+        // DamageDoneOnce judges the batch's total, which the offer knows once it is complete. DamageDealtOnce and
+        // DamageAll judge totals of their own and stay manual; TargetToughness is one card's, so not a batch's.
+        if (match.hasMatch() && !spec.dealtOnce && !spec.all) {
             spec.amountCompare = match.captured(1);
             spec.amountOperand = match.captured(2).toInt();
+        } else if (toughness.hasMatch() && !spec.once && !spec.dealtOnce && !spec.all) {
+            spec.amountCompare = toughness.captured(1);
+            spec.amountTargetToughness = true;
         } else {
             spec.unsupported.append(prefix + QStringLiteral("DamageAmount"));
         }
@@ -172,7 +225,8 @@ bool damageMatches(const TriggerSpec &spec, const TriggerContext &context)
         (d.combat == DamageDoneSpec::Combat::NonCombat && context.damageCombat)) {
         return false;
     }
-    if (!d.amountMatches(context.damageAmount)) {
+    // DamageDoneOnce's DamageAmount is the batch's total: the server checks it when the offer is complete.
+    if (!d.amountJudgedOnTotal() && !d.amountMatches(context.damageAmount, &context.damageTarget)) {
         return false;
     }
     if (!d.source.any && (!d.source.cards || d.source.card.matches(context.facts) != Match::Yes)) {
@@ -182,7 +236,8 @@ bool damageMatches(const TriggerSpec &spec, const TriggerContext &context)
         return true;
     }
     if (context.damageToPlayer) {
-        return d.target.acceptsPlayer(context.damageTargetYours);
+        // Combat damage dealt to a player is dealt to the defending player: the one the source attacks.
+        return d.target.acceptsPlayer(context.damageTargetYours, context.damageCombat);
     }
     return d.target.cards && d.target.card.matches(context.damageTarget) == Match::Yes;
 }

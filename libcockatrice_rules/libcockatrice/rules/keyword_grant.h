@@ -49,9 +49,9 @@ struct KeywordGrant
     }
 
     /// @p svars resolves `CheckSVar$ X` (the face's SVars); without them a gated grant is unsupported.
-    /// @p battlefieldStatic: the line is a permanent's own `S:` line, so the parameterised keywords the server reads
-    /// live from the board (isGrantableParamKeyword) are accepted. Animate's `Keywords$` and an Effect's statics keep
-    /// the plain-keyword rule.
+    /// @p battlefieldStatic: the grant lands on a battlefield permanent (a permanent's own `S:` line, or the buff
+    /// Animate's `Keywords$` applies), so the parameterised keywords the server reads live from the board
+    /// (isGrantableParamKeyword) are accepted. An Effect's statics keep the plain-keyword rule.
     /// @p anyZone: read the line even when its `AffectedZone$` names no battlefield (the server's cross-zone reader).
     static KeywordGrant parse(const ScriptAbility &ability,
                               const QMap<QString, QString> &svars = {},
@@ -167,10 +167,12 @@ bool effectZonesWalked(const ScriptAbility &ability);
  * `Protection:<ValidCard>[:<text>]` (no trailing exception: a fourth section stays manual),
  * `Protection:Card.ChosenColor` (the grantor's chosen colour, resolved by grantedKeywordsOf),
  * `Protection:<selector with ChosenType>[:<text>]` (the grantor's chosen type),
- * `Hexproof:<ValidCard>[:<text>]`, `Toxic:<N>`, `Landwalk:<land type|ChosenType|YourBasic>`, `Ward:PayLife<N>`,
- * and `Ward:<SVar>` (resolved from the permanent's SVars). Fixed-mana Ward is isFixedWard's.
+ * `Hexproof:<ValidCard>[:<text>]`, `Toxic:<N>`, `Landwalk:<ValidLand>[:<text>]`, `MustBeBlockedBy <ValidCard>`,
+ * the numbered families shown on the card (`Annihilator`, `Bushido`, `Bloodthirst`, `Firebending`, `Fabricate`, ...),
+ * `Ward:PayLife<N>`, and `Ward:<SVar>` (resolved from the permanent's SVars). Fixed-mana Ward is isFixedWard's.
+ * @p svars resolves an `X` amount (`Annihilator:X`, `Bushido:X`): without the SVar the amount is unreadable.
  */
-bool isGrantableParamKeyword(const QString &keyword);
+bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString> &svars = {});
 
 /// `Protection:Card.ChosenColor[:text]`: grantedKeywordsOf turns it into `Protection from <colour>` for each grantor.
 bool isChosenColorProtection(const QString &keyword);

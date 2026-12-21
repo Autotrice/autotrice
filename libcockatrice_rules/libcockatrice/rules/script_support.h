@@ -175,6 +175,12 @@ QString hiddenPumpKeyword(const QString &keyword);
 /// (protection, `Hexproof:Card.Red`, unknown words) is appended to @p unsupported when given.
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);
 
+/// KW-COST-FORMS: whether a cost-bearing keyword (`Equip:0`, `Crew:2`, `Outlast:GW`, `Cumulative upkeep:PayLife<1>`,
+/// `Ward:Sac<1/Permanent>`, ...) has a shape the cost readers understand. A granted copy is shown on the card and the
+/// mechanic behind it stays with the players (KCOV), so only the shape is judged. @p svars resolves `X` and a
+/// `ReduceCost$` amount.
+bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars = {});
+
 /// PLAYER-PROTECTION: the keyword a player-subject Pump gives the player.
 inline constexpr const char *kPlayerProtectionKeyword = "Protection from everything";
 /// True for `DB$ Pump | Defined$ You | KW$ Protection from everything`: the caster gains protection from everything
@@ -200,8 +206,8 @@ bool isIgnoredParam(const QString &key);
 QString attributedParamReason(const QString &api, const QString &reason);
 
 /// DR2h: a GenericChoice with `TempRemember$ Chooser` remembers the chooser for the picked branch. The branch's
-/// `Defined$ Remembered` and `UnlessPayer$ Remembered` become that player (the RepeatEach player word, with
-/// @p playerId when it is known; -1 for the support check). Nothing else in the branch changes.
+/// `Defined$` / `UnlessPayer$` `Remembered` (or `Player.IsRemembered`) become that player (the RepeatEach player word,
+/// with @p playerId when it is known; -1 for the support check). Nothing else in the branch changes.
 ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId = -1);
 
 /// ACTIVATION-LIMIT: the generic timing params of an activated ability, read the same for every API.

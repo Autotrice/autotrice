@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -97,6 +98,8 @@ const char *kScripts[][2] = {
             "Choice | Choices$ AnyColor\n"},
     {"bad", "Name:Test Bad Ward\nManaCost:W\nTypes:Instant\nA:SP$ Protection | ValidTgts$ Creature.YouCtrl | Gains$ "
             "Choice | Choices$ AnyColor,Vampire\n"},
+    {"opt", "Name:Test Opt Ward\nManaCost:W\nTypes:Instant\nA:SP$ Protection | ValidTgts$ Creature.YouCtrl | "
+            "TargetMin$ 0 | TargetMax$ 1 | Gains$ red\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:3\nTypes:Artifact Creature Golem\nPT:3/3\n"},
     {"drone", "Name:Test Drone\nManaCost:3\nTypes:Creature Eldrazi\nPT:3/3\n"},
@@ -114,8 +117,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Mix Ward", "Test Mix Ward", "Test Type Ward", "Test Color Ward", "Test Bad Ward",
-                             "Test Bear", "Test Golem", "Test Drone", "Test Red Bolt", "Test Red Burn", "Test Art Bolt",
-                             "Test Clear Bolt", "Test Clear Bolt"}) {
+                             "Test Opt Ward", "Test Bear", "Test Golem", "Test Drone", "Test Red Bolt", "Test Red Burn",
+                             "Test Art Bolt", "Test Clear Bolt", "Test Clear Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -260,6 +263,19 @@ protected:
             if (event.HasExtension(Event_PromptRequest::ext) &&
                 item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) == toOthers) {
                 return event.GetExtension(Event_PromptRequest::ext);
+            }
+        }
+        return {};
+    }
+
+    static QString refusalOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                    Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
             }
         }
         return {};
@@ -438,6 +454,18 @@ TEST_F(ProtectionChoicesTest, TheGrantEndsAtCleanupAndUndoRemovesIt)
     game->nextTurn();
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_EQ(protectedFrom(server.library, bear2, golem), rules::Match::No);
+}
+
+// TargetMin$ 0: resolving with no target chosen does nothing instead of refusing.
+TEST_F(ProtectionChoicesTest, NoTargetResolvesDoingNothing)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Opt Ward", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 } // namespace
