@@ -41,10 +41,10 @@ BoardView boardWithHands()
 
 TEST(T6uCountExprB, NamedHandSelectorsParse)
 {
-    for (const char *text : {"Count$ValidHand Card.ChosenCtrl", "Count$ValidHand Card.ChosenCtrl/Minus.4",
-                             "Count$ValidHand Card.RememberedPlayerCtrl",
-                             "Count$ValidHand Card.OwnedBy EnchantedController",
-                             "Count$ValidHand Card.OwnedBy TriggeredAttackingPlayer"}) {
+    for (const char *text :
+         {"Count$ValidHand Card.ChosenCtrl", "Count$ValidHand Card.ChosenCtrl/Minus.4",
+          "Count$ValidHand Card.RememberedPlayerCtrl", "Count$ValidHand Card.OwnedBy EnchantedController",
+          "Count$ValidHand Card.OwnedBy TriggeredAttackingPlayer"}) {
         const CountExpr expr = CountExpr::parseAmount(QString::fromLatin1(text), {});
         EXPECT_TRUE(expr.isSupported()) << text << ": " << joined(expr.unsupported).toStdString();
     }
@@ -56,9 +56,8 @@ TEST(T6uCountExprB, FilteredHandSelectorsStayManual)
 {
     for (const char *text : {"Count$ValidHand Mountain.TargetedPlayerCtrl,Card.TargetedPlayerCtrl+Red",
                              "Count$ValidHand Creature.Legendary+IsRemembered",
-                             "Count$ValidHand Artifact.RememberedPlayerCtrl",
-                             "Count$ValidHand Card.IsRemembered", "Count$ValidHand Card.NamedCard",
-                             "Count$ValidHand Creature.OwnedBy TargetedController"}) {
+                             "Count$ValidHand Artifact.RememberedPlayerCtrl", "Count$ValidHand Card.IsRemembered",
+                             "Count$ValidHand Card.NamedCard", "Count$ValidHand Creature.OwnedBy TargetedController"}) {
         const CountExpr expr = CountExpr::parseAmount(QString::fromLatin1(text), {});
         EXPECT_FALSE(expr.isSupported()) << text;
         EXPECT_TRUE(expr.unsupported.contains(QStringLiteral("count:ValidHand")))

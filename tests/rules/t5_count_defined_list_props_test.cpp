@@ -270,15 +270,14 @@ TEST(T5CountDefinedListProps, HandAndLibrarySelectorsKeepToTheCastersOwnCards)
           "Count$ValidHand Creature.YouCtrl", "Count$ValidHand Permanent.YouCtrl+cmcGE5",
           "Count$ValidHand Card.TargetedPlayerOwn", "Count$ValidHand Card.RememberedPlayerCtrl",
           "Count$ValidHand Card.ChosenCtrl", "Count$ValidLibrary Card.YouOwn",
-          "Count$ValidLibrary Creature.Elf+YouCtrl",
-          "Count$ValidLibrary Instant.Red+YouOwn,Sorcery.Red+YouOwn"}) {
+          "Count$ValidLibrary Creature.Elf+YouCtrl", "Count$ValidLibrary Instant.Red+YouOwn,Sorcery.Red+YouOwn"}) {
         EXPECT_TRUE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
     for (const char *text :
-         {"Count$ValidHand Card", "Count$ValidHand Card.nonLand",
-          "Count$ValidHand Creature.Legendary+IsRemembered", "Count$ValidLibrary Creature.IsRemembered",
-          "Count$ValidLibrary Land.YourTeamCtrl", "Count$ValidLibrary Creature.YouOwn,Artifact",
-          "Count$ValidHand Card.!YouOwn", "Count$ValidHand Card.YouDontOwn", "Count$ValidHand Card.nonYouOwn"}) {
+         {"Count$ValidHand Card", "Count$ValidHand Card.nonLand", "Count$ValidHand Creature.Legendary+IsRemembered",
+          "Count$ValidLibrary Creature.IsRemembered", "Count$ValidLibrary Land.YourTeamCtrl",
+          "Count$ValidLibrary Creature.YouOwn,Artifact", "Count$ValidHand Card.!YouOwn",
+          "Count$ValidHand Card.YouDontOwn", "Count$ValidHand Card.nonYouOwn"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
 }
