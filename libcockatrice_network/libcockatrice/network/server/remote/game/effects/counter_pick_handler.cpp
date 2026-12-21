@@ -380,7 +380,10 @@ public:
         if (pick.options.size() > kMaxChoices) {
             return QStringLiteral("too many permanents to choose from; do it by hand");
         }
-        int most = 1;
+        // ChoiceOptional$ with no ChoiceAmount$ is "any number" (Forge sets max to every card in the pool).
+        int most = link.param(QStringLiteral("ChoiceOptional")).trimmed() == QLatin1String("True")
+                       ? int(pick.options.size())
+                       : 1;
         if (link.has(QStringLiteral("ChoiceAmount")) &&
             !effectsupport::amountOf(link, QStringLiteral("ChoiceAmount"), ctx, &most, QStringLiteral("1"))) {
             return QStringLiteral("this effect has no pick amount the server can read");

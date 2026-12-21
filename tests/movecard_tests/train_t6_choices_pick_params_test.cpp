@@ -99,12 +99,15 @@ const char *kScripts[][2] = {
     {"zoned", "Name:Test Zoned\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ RemoveCounter | Cost$ 0 | Choices$ Creature.YouCtrl | ChoiceZone$ Battlefield | "
               "CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"gatherer", "Name:Test Gatherer\nManaCost:2\nTypes:Artifact\n"
+                 "A:AB$ RemoveCounter | Cost$ 0 | Choices$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ 1 | "
+                 "ChoiceOptional$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Taker", "Test Stripper", "Test Zoned", "Test Bear", "Test Owl"}) {
+    for (const char *name : {"Test Taker", "Test Stripper", "Test Zoned", "Test Gatherer", "Test Bear", "Test Owl"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -367,6 +370,37 @@ TEST_F(ChoicesPickParamsT6Test, AnOptionalPickMayBeEmptyAndAFixedNumberComesOffT
     EXPECT_EQ(requestOf(done).prompt().options_size(), 0);
     EXPECT_EQ(countersOf(bear), 2);
     EXPECT_EQ(countersOf(owl), 0);
+}
+
+TEST_F(ChoicesPickParamsT6Test, AnOptionalPickWithoutACapTakesAnyNumber)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *owl = put(players[0], QStringLiteral("Test Owl"));
+    Server_Card *gatherer = put(players[0], QStringLiteral("Test Gatherer"));
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(owl, nullptr);
+    ASSERT_NE(gatherer, nullptr);
+    setCounter(players[0], bear, 2);
+    setCounter(players[0], owl, 2);
+
+    GameEventStorage activated;
+    ASSERT_EQ(activate(gatherer, activated), Response::RespOk);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(stackTop(), asked), Response::RespOk);
+    // ChoiceOptional$ with no ChoiceAmount$ is "any number": both permanents may be picked.
+    const Event_PromptRequest pick = requestOf(asked);
+    ASSERT_EQ(pick.prompt().options_size(), 2);
+    EXPECT_EQ(pick.prompt().min(), 0);
+    EXPECT_EQ(pick.prompt().max(), 2);
+    Command_PromptResponse reply;
+    reply.set_prompt_id(pick.prompt().prompt_id());
+    reply.add_option(0);
+    reply.add_option(1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(reply, done), Response::RespOk);
+    EXPECT_EQ(countersOf(bear), 1);
+    EXPECT_EQ(countersOf(owl), 1);
 }
 
 TEST_F(ChoicesPickParamsT6Test, AnExplicitBattlefieldChoiceZoneIsThePool)
