@@ -188,10 +188,10 @@ struct LinkGate
                link.has(QStringLiteral("PresentZone")) || link.has(QStringLiteral("PresentDefined"));
     }
 
-    /// Whether the generic link gate owns the Forge presence keys of @p link. Only a non-activated link:
-    /// an activated ability's presence keys are its activation condition (the activation command reads them
-    /// through StaticCondition), a DelayedTrigger hands them to the trigger line it registers, and an
-    /// ImmediateTrigger reads its own condition.
+    /// Whether the generic link gate owns the Forge presence keys of @p link. Only a link whose presence keys are
+    /// not read by another reader: an activated ability's are its activation condition (the activation command reads
+    /// them through StaticCondition), a spell's are its cast restriction (castTimingRefusal), a DelayedTrigger hands
+    /// them to the trigger line it registers, and an ImmediateTrigger reads its own condition.
     static bool ownsForgePresence(const ScriptAbility &link)
     {
         // A link carrying both spellings keeps both for its own parser: one count can't stand for two gates.
@@ -199,12 +199,12 @@ struct LinkGate
     }
 
     /// Whether @p link's Forge presence keys are read by something other than the generic link gate (an
-    /// activated ability's activation command, a DelayedTrigger's trigger line, an ImmediateTrigger's own
-    /// condition).
+    /// activated ability's activation command, a spell's cast-time restriction, a DelayedTrigger's trigger
+    /// line, an ImmediateTrigger's own condition).
     static bool forgePresenceBelongsToAnotherReader(const ScriptAbility &link)
     {
-        return link.kind == QLatin1String("AB") || link.api == QLatin1String("DelayedTrigger") ||
-               link.api == QLatin1String("ImmediateTrigger");
+        return link.kind == QLatin1String("AB") || link.kind == QLatin1String("SP") ||
+               link.api == QLatin1String("DelayedTrigger") || link.api == QLatin1String("ImmediateTrigger");
     }
 
     static bool hasBlessingCondition(const ScriptAbility &link)
@@ -383,7 +383,8 @@ struct LinkGate
         const QString prefix = QStringLiteral("param:%1.").arg(link.api);
         // Two presence spellings on one link: the Condition* gate is measured, but nothing here reads the Forge
         // keys (ownsForgePresence is false), so the effect parser would ignore them. Name them and stay manual:
-        // one count can't stand for two gates. Another reader (an AB, a DelayedTrigger) keeps its own keys.
+        // one count can't stand for two gates. Another reader (an AB, a spell's cast restriction, a DelayedTrigger)
+        // keeps its own keys.
         if (!forge && !forgePresenceBelongsToAnotherReader(link) && hasForgePresenceKeys(link) &&
             hasPresenceKeys(link)) {
             for (const QString &key : {QStringLiteral("IsPresent"), QStringLiteral("PresentCompare"),

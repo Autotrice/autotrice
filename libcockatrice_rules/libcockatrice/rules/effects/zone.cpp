@@ -284,7 +284,7 @@ QStringList handPickAttachedToReasons(const ScriptAbility &ability)
               ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
               ability.param(QStringLiteral("ChangeNum"), QStringLiteral("1")).trimmed() == QLatin1String("1");
     for (const char *key : {"DefinedPlayer", "Chooser", "Reorder", "Attacking", "Imprint", "Shuffle", "AtRandom",
-                            "RememberChanged", "ForgetOtherRemembered"}) {
+                            "ForgetOtherRemembered"}) {
         ok = ok && !ability.has(QLatin1String(key));
     }
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
@@ -1642,13 +1642,17 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                    (hasType && ability.param(QStringLiteral("WithCountersType")).trimmed().isEmpty())) {
             reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
         }
-    } else if ((kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew || self) &&
+    } else if ((kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew || self ||
+                ((kind == DefinedSpec::Targeted || kind == DefinedSpec::ValidGraveyard) &&
+                 destination == QLatin1String("Battlefield"))) &&
                origin == QLatin1String("Graveyard") &&
                (destination == QLatin1String("Battlefield") || destination == QLatin1String("Exile"))) {
         // B3: the card's own return (`Defined$ Self`) may carry counters too, with or without `AttachedTo$`.
         // ZONE-COUNTERS (triggered return): "when this dies, return it to the battlefield with a counter on it"
         // (Luminous Broodmoth, Kastral's finality counter), with or without Transformed$ (Ojer Axonil).
         // Q2d: or it is exiled from a graveyard with counters (a time or hit counter on the exiled card).
+        // T6: the target of an earlier link (`Defined$ Targeted`, Vigor Mortis) or every matching graveyard card
+        // (`Defined$ ValidGraveyard`, Pyrrhic Revival) enters with them the same way.
         reasons.append(counterShapeReasons(ability, {QStringLiteral("Graveyard")}, destination, svars));
     } else if (hasType || ability.has(QStringLiteral("WithCountersAmount"))) {
         reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
@@ -1678,7 +1682,16 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
          (origin != QLatin1String("Graveyard") && !originFromDefined) || destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
-    reasons.append(attachedToReasons(ability, self, origin, destination)); // CHANGEZONE-ATTACHED
+    // T6: a card named by the trigger returns transformed from a graveyard and enters attached to the parent link's
+    // target or the triggering permanent (Vengeful Strangler). planCards finds the host and the Aura back face, as it
+    // does for the remembered exile return.
+    const QString attachHost = ability.param(QStringLiteral("AttachedTo")).trimmed();
+    const bool transformedAttached =
+        transformed && (kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew) &&
+        (attachHost == QLatin1String("ParentTarget") || attachHost == QLatin1String("TriggeredCardLKICopy"));
+    if (!transformedAttached) {
+        reasons.append(attachedToReasons(ability, self, origin, destination)); // CHANGEZONE-ATTACHED
+    }
     return reasons;
 }
 

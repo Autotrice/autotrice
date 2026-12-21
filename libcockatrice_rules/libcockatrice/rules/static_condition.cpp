@@ -441,9 +441,47 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
             }
         }
     }
+    // CONDITION-GATE: `ConditionDefined$ Self | ConditionPresent$ <selector>` counts the objects the selector names
+    // for the source, like `IsPresent$`: the activation gate of a granted ability reads the permanent that received
+    // it, so `Self` is that permanent. Without `ConditionDefined$` the battlefield is counted, as Forge does. The
+    // zone has to be the battlefield (the default): the other forms need a zone walk this gate doesn't carry. A line
+    // that also carries `IsPresent$` keeps both keys for their own readers: one count can't stand for two gates.
+    const bool hasConditionPresent = ability.has(QStringLiteral("ConditionPresent"));
+    const bool hasConditionDefined = ability.has(QStringLiteral("ConditionDefined"));
+    const bool hasConditionCompare = ability.has(QStringLiteral("ConditionCompare"));
+    const bool hasConditionZone = ability.has(QStringLiteral("ConditionZone"));
+    bool conditionGateRead = false;
+    if (hasConditionPresent && !ability.has(QStringLiteral("IsPresent")) &&
+        (!hasConditionZone ||
+         ability.param(QStringLiteral("ConditionZone")).trimmed() == QLatin1String("Battlefield"))) {
+        const QString defined =
+            hasConditionDefined ? ability.param(QStringLiteral("ConditionDefined")).trimmed() : QString();
+        if (defined.isEmpty() || defined == QLatin1String("Self") || defined == QLatin1String("EffectSource")) {
+            conditionGateRead = true;
+            result.conditional = true;
+            result.hasPresence = true;
+            result.presentSelfOnly = !defined.isEmpty();
+            result.presentSelector =
+                ValidSelector::parse(ability.param(QStringLiteral("ConditionPresent")), false, false, true);
+            for (const QString &part : result.presentSelector.unsupported) {
+                result.reasons.append(QStringLiteral("selector:") + part);
+            }
+            if (hasConditionCompare &&
+                !parseCompare(ability.param(QStringLiteral("ConditionCompare")), result.presentCompare)) {
+                result.reasons.append(QStringLiteral("compare:") +
+                                      ability.param(QStringLiteral("ConditionCompare")).trimmed());
+            }
+        }
+    }
     for (const auto &param : ability.params) {
         const QString &key = param.first;
         if (isOtherConditionKey(key)) {
+            const bool read = conditionGateRead &&
+                              (key == QLatin1String("ConditionDefined") || key == QLatin1String("ConditionPresent") ||
+                               key == QLatin1String("ConditionCompare") || key == QLatin1String("ConditionZone"));
+            if (read) {
+                continue;
+            }
             result.conditional = true;
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }

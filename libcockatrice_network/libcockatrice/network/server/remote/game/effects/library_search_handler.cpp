@@ -535,12 +535,12 @@ QString planSearchBy(const rules::ScriptAbility &link,
     if (!deck) {
         return QStringLiteral("the library is unavailable");
     }
-    // B3 `AttachedTo$ Self | ParentTarget`: the permanent the found card enters attached to, worked out now.
+    // B3 `AttachedTo$ Self | ParentTarget`: the permanent the found card enters attached to, worked out now. T6: an
+    // alternative origin (graveyard/hand beside the library) changes nothing: the host is fixed before the search.
     Server_Card *attachHost = nullptr;
     Server_Player *attachController = nullptr;
     if (!spec.attachedTo.isEmpty()) {
-        if (spec.destination != Zone::Battlefield || otherChooser || !spec.originAlternatives.isEmpty() ||
-            wanted != 1) {
+        if (spec.destination != Zone::Battlefield || otherChooser || wanted != 1) {
             return manual;
         }
         if (spec.attachedTo == QLatin1String("Self")) {

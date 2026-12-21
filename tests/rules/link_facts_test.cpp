@@ -4,6 +4,7 @@
 #include <QMap>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -289,4 +290,14 @@ TEST(LinkFacts, PlayerContainsWithoutDefinedStaysManual)
                   {{"B", QStringLiteral("DB$ Draw | Optional$ True | ConditionPlayerContains$ You")}});
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:Draw.ConditionPlayerDefined")))
         << reasons.join(' ').toStdString();
+}
+
+// #1974: a spell line's Forge presence keys are its cast restriction (castTimingRefusal), not a resolve gate the
+// generic link gate owns; a sub-ability's or a trigger's are still owned there.
+TEST(LinkFacts, ForgePresenceIsOwnedEverywhereButOnASpellLine)
+{
+    const auto link = [](const char *text) { return ScriptAbility::parse(QString::fromLatin1(text)); };
+    EXPECT_FALSE(LinkGate::ownsForgePresence(link("SP$ GainLife | LifeAmount$ 1 | IsPresent$ Creature.YouCtrl")));
+    EXPECT_TRUE(LinkGate::ownsForgePresence(link("DB$ GainLife | LifeAmount$ 1 | IsPresent$ Creature.YouCtrl")));
+    EXPECT_TRUE(LinkGate::ownsForgePresence(link("Mode$ ChangesZone | IsPresent$ Creature.YouCtrl")));
 }
