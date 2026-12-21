@@ -10,6 +10,7 @@
 #include "game/server_game.h"
 #include "game/server_play_permissions.h"
 #include "game/server_player.h"
+#include "game/server_top_card_statics.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -135,7 +136,8 @@ rules::LookTopStatic lookLineOf(const char *rel)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Oracle of Mul Daya", "Traveling Chocobo", "Realmwalker"}) {
+    for (const char *name : {"Oracle of Mul Daya", "Traveling Chocobo", "Realmwalker", "Test Command Seer",
+                             "Test Gated Seer", "Test Opponent Seer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -168,6 +170,23 @@ protected:
             ASSERT_FALSE(text.isEmpty()) << rel;
             server.library.addScript(QString::fromLatin1(rel), text);
         }
+        // Made-up hosts for the shapes no real card in the deck has: a command-zone host, and a host whose
+        // IsPresent$ condition holds or fails.
+        server.library.addScript(
+            "command_seer", "Name:Test Command Seer\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"
+                            "S:Mode$ Continuous | EffectZone$ Command | Affected$ Card.TopLibrary | "
+                            "AffectedZone$ Library | MayLookAt$ Player | Description$ Players play with the top "
+                            "card of their libraries revealed.\n");
+        server.library.addScript(
+            "gated_seer", "Name:Test Gated Seer\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"
+                          "S:Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | "
+                          "MayLookAt$ Player | IsPresent$ Creature.YouCtrl | Secondary$ True | Description$ Play "
+                          "with the top card of your library revealed.\n");
+        server.library.addScript(
+            "opponent_seer", "Name:Test Opponent Seer\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"
+                             "S:Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | "
+                             "MayLookAt$ Player | IsPresent$ Creature.OppCtrl | Secondary$ True | Description$ "
+                             "Play with the top card of your library revealed.\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -184,7 +203,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame(bool automate = true)
+    void startGame(bool automate = true, bool commander = false)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -201,7 +220,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commander,
                           .automateCardEffects = automate};
         game = new Server_Game(config, &room);
         for (auto *ui : uis) {
@@ -314,14 +333,15 @@ TEST(LookTopParser, ReadsTheRealCardsAndRefusesTheRest)
                     .contains(QStringLiteral("maylookat:look-other-library")));
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | IsPresent$ Card.Self+IsSolved | "
                           "AffectedZone$ Library | MayLookAt$ You")
-                    .contains(QStringLiteral("maylookat:param.IsPresent")));
-    // A private look at hidden exiled cards is read when they may be played; a shared one (which would have to turn
-    // them face up for everyone), a look with nothing to play, and a look at a hand are not.
+                    .contains(QStringLiteral("maylookat:selector:IsSolved")));
+    // A private look at hidden exiled cards is read (with or without something to play); a shared one (which would
+    // have to turn them face up for everyone), a look at a hand are not.
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | MayLookAt$ You | "
                           "MayPlay$ True")
                     .isEmpty());
-    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | MayLookAt$ You")
-                    .contains(QStringLiteral("maylookat:exile-alone")));
+    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.ExiledWithSource | AffectedZone$ Exile | "
+                          "MayLookAt$ You")
+                    .isEmpty());
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | MayLookAt$ Player | "
                           "MayPlay$ True")
                     .contains(QStringLiteral("maylookat:exile-shared")));
@@ -333,10 +353,15 @@ TEST(LookTopParser, ReadsTheRealCardsAndRefusesTheRest)
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Creature.TopLibrary+YouCtrl | AffectedZone$ Library | "
                           "MayLookAt$ You")
                     .contains(QStringLiteral("maylookat:selector")));
+    // `All` is a host that may sit anywhere, a command-zone host is the vanguard / plane case: both are read.
     EXPECT_TRUE(
         reasonsOf("Mode$ Continuous | Affected$ Card.Self+TopLibrary | AffectedZone$ Library | EffectZone$ All | "
                   "MayLookAt$ You")
-            .contains(QStringLiteral("maylookat:effect-zone.All")));
+            .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("Mode$ Continuous | Affected$ Card.TopLibrary | AffectedZone$ Library | EffectZone$ Command | "
+                  "MayLookAt$ Player")
+            .isEmpty());
 
     // A combined line: the look part no longer keeps the play part manual.
     const auto both = rules::PlayPermissionStatic::parse(
@@ -493,6 +518,57 @@ TEST_F(MayLookAtTest, TurningTheSettingOnWhileAStaticHoldsItIsAcceptedAndStored)
     ASSERT_EQ(setManual(me, true), Response::RespOk);
     EXPECT_TRUE(deck->getOwnAlwaysRevealTopCard());
     ASSERT_EQ(move(me, ZoneNames::TABLE, oracle->getId(), ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_TRUE(deck->getAlwaysRevealTopCard());
+}
+
+TEST_F(MayLookAtTest, ACommandZoneHostRevealsEveryTopCard)
+{
+    startGame(true, /*commander=*/true); // the command zone exists only in a Commander game
+    Server_Player *me = players[0];
+    Server_CardZone *myDeck = zone(me, ZoneNames::DECK);
+    Server_CardZone *theirDeck = zone(players[1], ZoneNames::DECK);
+    EXPECT_FALSE(myDeck->getAlwaysRevealTopCard());
+
+    // Put the command-zone host there from wherever it is (hand or library), as a commander would be.
+    Server_Card *seer = nullptr;
+    Server_CardZone *from = nullptr;
+    for (const char *name : {ZoneNames::HAND, ZoneNames::DECK}) {
+        for (Server_Card *card : zone(me, name)->getCards()) {
+            if (!seer && card->getName() == QLatin1String("Test Command Seer")) {
+                seer = card;
+                from = zone(me, name);
+            }
+        }
+    }
+    ASSERT_NE(seer, nullptr);
+    Server_CardZone *command = zone(me, ZoneNames::COMMAND);
+    ASSERT_NE(command, nullptr);
+    // A command runs this pass at its end; here the zones are changed directly to keep the host in the command zone.
+    from->removeCard(seer);
+    command->insertCard(seer, -1, 0);
+    GameEventStorage ges;
+    serverrules::applyTopCardStatics(game, ges);
+    EXPECT_TRUE(myDeck->getAlwaysRevealTopCard());
+    EXPECT_TRUE(theirDeck->getAlwaysRevealTopCard()); // no owner word: every library
+
+    command->removeCard(seer);
+    zone(me, ZoneNames::GRAVE)->insertCard(seer, -1, 0);
+    GameEventStorage back;
+    serverrules::applyTopCardStatics(game, back);
+    EXPECT_FALSE(myDeck->getAlwaysRevealTopCard());
+    EXPECT_FALSE(theirDeck->getAlwaysRevealTopCard());
+}
+
+TEST_F(MayLookAtTest, AHostConditionGatesTheTopCardReveal)
+{
+    startGame();
+    Server_Player *me = players[0];
+    Server_CardZone *deck = zone(me, ZoneNames::DECK);
+    // No opponent creature: `IsPresent$ Creature.OppCtrl` does not hold, so the look does not apply.
+    ASSERT_NE(cast(me, QStringLiteral("Test Opponent Seer")), nullptr);
+    EXPECT_FALSE(deck->getAlwaysRevealTopCard());
+    // The host itself is a creature you control: this condition holds.
+    ASSERT_NE(cast(me, QStringLiteral("Test Gated Seer")), nullptr);
     EXPECT_TRUE(deck->getAlwaysRevealTopCard());
 }
 
