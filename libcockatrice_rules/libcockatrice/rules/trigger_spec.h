@@ -120,6 +120,8 @@ struct TriggerSpec
         Fight,             ///< a creature fought (fight_handler.cpp)
         FightOnce,         ///< one or more creatures fought, once per watcher (fight_handler.cpp)
         Investigated,      ///< a player investigated (fixed_tokens_handler.cpp)
+        ManifestDread,     ///< a player manifested dread (manifest_handler.cpp)
+        SearchedLibrary,   ///< a player searched a library (library_search_handler.cpp)
         Connives,          ///< a creature connived (connive_handler.cpp)
         Discover,          ///< a player discovered (discover_handler.cpp)
         Countered,         ///< a spell or ability was countered (server_card_effects.cpp Step::Counter)
@@ -356,6 +358,8 @@ struct TriggerSpec
     /// (Court Hussar: "sacrifice it unless W was spent"); -1 when the trigger has none.
     int movedManaNotSpentColor = -1;
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
+    /// AttackerUnblockedOnce: `ValidAttackingPlayer$`, whose creature attacked (You, Opponent or any player).
+    PlayerFilter attackingPlayer = PlayerFilter::Any;
     /// SpellCast triggers: `ValidActivatingPlayer$ Player.!Active` / `Opponent.!Active`, the caster is not the player
     /// whose turn it is (TriggerContext::casterIsTurnPlayer); no offer when the turn player is unknown.
     bool activatorNotActive = false;

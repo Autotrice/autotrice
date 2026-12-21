@@ -754,6 +754,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5b_trig_combat_params_blocks_test
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
+  t6_trig_modes_handler_events_test
   train_t6_choices_pick_params_test
   t6_api_look_zone_small_test
   train_t6_defcard_memory_zone_forms_b2_test

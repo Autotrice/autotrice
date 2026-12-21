@@ -3568,3 +3568,183 @@ TEST(ScriptSupport, UnattachedModeReadsAttachmentAndObject)
                   .unsupported,
               QStringList{"trigger-param:Unattached.Origin"});
 }
+
+// T6 handler events: AttackerUnblockedOnce is the batch form of AttackerUnblocked; ValidDefenders$ is the plural
+// spelling of ValidDefender$ and ValidAttackingPlayer$ judges whose attacker it was.
+TEST(ScriptSupport, AttackerUnblockedOnceReadsTheBatchAndAttackingPlayer)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    const QString line = "Mode$ AttackerUnblockedOnce | ValidAttackingPlayer$ Player.Opponent | ValidDefenders$ You | "
+                         "TriggerZones$ Battlefield | Execute$ TrigDraw";
+    const TriggerSpec once = spec(line);
+    EXPECT_TRUE(once.supported()) << once.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(supportForTrigger(line).abilities[0].supported);
+    EXPECT_TRUE(once.matches(TriggerSpec::Event::AttackerUnblocked));
+    EXPECT_EQ(once.batchScope, TriggerSpec::BatchScope::Watcher);
+    EXPECT_EQ(once.attackingPlayer, TriggerSpec::PlayerFilter::Opponent);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerUnblocked);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Creature"};
+    context.attackerIsController = false; // an opponent's attacker
+    context.attackedKnown = true;
+    context.attackedYours = true;
+    EXPECT_TRUE(rule->matches(once, context));
+    context.attackerIsController = true;
+    EXPECT_FALSE(rule->matches(once, context)); // ValidAttackingPlayer$ Player.Opponent
+    context.attackerIsController = false;
+    context.attackedYours = false;
+    EXPECT_FALSE(rule->matches(once, context)); // ValidDefenders$ You
+    // The base mode keeps its per-attacker offer and reads ValidDefender$ only.
+    const TriggerSpec base = spec("Mode$ AttackerUnblocked | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw");
+    EXPECT_TRUE(base.supported()) << base.unsupported.join(", ").toStdString();
+    EXPECT_EQ(base.batchScope, TriggerSpec::BatchScope::None);
+    // A player word the server can't answer keeps its reason.
+    EXPECT_EQ(spec("Mode$ AttackerUnblockedOnce | ValidAttackingPlayer$ Player.Team | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-param:AttackerUnblockedOnce.ValidAttackingPlayer"});
+}
+
+// T6 handler events: BlockersDeclared rides the blocked-attacker event as a batch, one offer per watcher.
+TEST(ScriptSupport, BlockersDeclaredRidesTheBlockedAttackerEvent)
+{
+    const TriggerSpec spec = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ BlockersDeclared | TriggerZones$ Battlefield | Execute$ TrigDraw"));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::AttackerBlocked));
+    EXPECT_EQ(spec.batchScope, TriggerSpec::BatchScope::Watcher);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerBlocked);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Creature"};
+    context.blocker.typesKnown = true;
+    context.blocker.types = {"Creature"};
+    EXPECT_TRUE(rule->matches(spec, context));
+    // ValidCard$ narrows the batch to the attackers it accepts.
+    const TriggerSpec narrowed = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ BlockersDeclared | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw"));
+    EXPECT_TRUE(narrowed.supported()) << narrowed.unsupported.join(", ").toStdString();
+    context.facts.youControl = true;
+    EXPECT_TRUE(rule->matches(narrowed, context));
+    context.facts.youControl = false;
+    EXPECT_FALSE(rule->matches(narrowed, context));
+    // An unknown parameter keeps its reason.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ BlockersDeclared | Origin$ Battlefield | "
+                                                      "Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:BlockersDeclared.Origin"});
+}
+
+// T6 handler events: SpellAbilityCopy is SpellCopy's other spelling; IsSingleTarget$ asks for a one-target copy.
+TEST(ScriptSupport, SpellAbilityCopyReadsSingleTargetCopies)
+{
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(
+        "Mode$ SpellAbilityCopy | IsSingleTarget$ True | TriggerZones$ Battlefield | Execute$ TrigDraw"));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::SpellCopy));
+    EXPECT_TRUE(spec.singleTarget);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::SpellCopy);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.spell.card.typesKnown = true;
+    context.spell.card.types = {"Instant"};
+    context.spell.card.onStackZone = true; // a spell on the stack
+    context.casterIsController = true;
+    context.spellOnlyTarget = false;
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.spellOnlyTarget = true;
+    EXPECT_TRUE(rule->matches(spec, context));
+    // Any other value of IsSingleTarget$ keeps its reason.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ SpellAbilityCopy | IsSingleTarget$ Maybe | "
+                                                      "Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:SpellAbilityCopy.IsSingleTarget"});
+}
+
+// T6 handler events: Destroyed rides the Dies event the server already notes for every card leaving a battlefield.
+TEST(ScriptSupport, DestroyedModeRidesTheDiesEvent)
+{
+    const QString line = "Mode$ Destroyed | ValidCard$ Permanent.nonCreature+YouCtrl | Execute$ TrigDraw";
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(supportForTrigger(line).abilities[0].supported);
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::Dies));
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies);
+    ASSERT_NE(rule, nullptr);
+    // A destroyed permanent goes to the graveyard: the mode narrows the Dies event to that destination.
+    EXPECT_EQ(spec.destinationZones, QStringList{"grave"});
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Artifact"};
+    context.facts.youControl = true;
+    context.destinationZone = "grave";
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.destinationZone = "hand"; // bounced, exiled or put into the command zone: not destroyed
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.destinationZone = "rfg";
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.destinationZone = "grave";
+    context.facts.youControl = false;
+    EXPECT_FALSE(rule->matches(spec, context));
+    // ValidCauser$ is not on the event: it keeps its reason.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Destroyed | ValidCauser$ Player.Opponent | "
+                                                      "Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:Destroyed.ValidCauser"});
+}
+
+// T6 handler events: ManifestDread and SearchedLibrary are noted by the handler that performs the action.
+TEST(ScriptSupport, ManifestDreadAndSearchedLibraryReadTheirEvents)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    const TriggerSpec dread = spec("Mode$ ManifestDread | ValidPlayer$ You | Execute$ TrigDraw");
+    EXPECT_TRUE(dread.supported()) << dread.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(dread.matches(TriggerSpec::Event::ManifestDread));
+    EXPECT_EQ(dread.player, TriggerSpec::PlayerFilter::You);
+    const TriggerSpec search = spec("Mode$ SearchedLibrary | ValidPlayer$ Player.Opponent | "
+                                    "SearchOwnLibrary$ True | Execute$ TrigDraw");
+    EXPECT_TRUE(search.supported()) << search.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(search.matches(TriggerSpec::Event::SearchedLibrary));
+    EXPECT_EQ(search.player, TriggerSpec::PlayerFilter::Opponent);
+    // SearchOwnLibrary$ False names a search of someone else's library: not read.
+    EXPECT_EQ(spec("Mode$ SearchedLibrary | SearchOwnLibrary$ False | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-param:SearchedLibrary.SearchOwnLibrary"});
+}
+
+// T6 handler events: ManaAdded is TapsForMana's other spelling, with Forge's names for the same parts.
+TEST(ScriptSupport, ManaAddedReadsTheTapForManaEvent)
+{
+    const TriggerSpec added = TriggerSpec::parse(ScriptAbility::parse(
+        "Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.ManaAbility | Produced$ ChosenColor | "
+        "Player$ You | Static$ True | Execute$ TrigMana"));
+    EXPECT_TRUE(added.supported()) << added.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(added.matches(TriggerSpec::Event::TapsForMana));
+    EXPECT_TRUE(added.staticMana);
+    EXPECT_TRUE(added.producedChosen);
+    EXPECT_EQ(added.player, TriggerSpec::PlayerFilter::You);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TapsForMana);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Land"};
+    context.facts.youControl = true;
+    context.produced = "G";
+    context.sourceChosenColor = "Green";
+    context.sourceChosenKnown = true;
+    EXPECT_FALSE(rule->matches(added, context)); // Static$ True: added by the mana path, never offered
+    const TriggerSpec any = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ ManaAdded | ValidSource$ Land | Player$ You | Produced$ G | Execute$ TrigMana"));
+    EXPECT_TRUE(any.supported()) << any.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(rule->matches(any, context));
+    context.facts.youControl = false;
+    EXPECT_FALSE(rule->matches(any, context)); // Player$ You
+    context.facts.youControl = true;
+    context.produced = "R";
+    EXPECT_FALSE(rule->matches(any, context)); // Produced$ G
+    // A non-mana ability is not what the event notes.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ManaAdded | ValidSA$ SpellAbility.!ManaAbility | "
+                                                      "Execute$ TrigMana"))
+                  .unsupported,
+              QStringList{"trigger-param:ManaAdded.ValidSA"});
+}
