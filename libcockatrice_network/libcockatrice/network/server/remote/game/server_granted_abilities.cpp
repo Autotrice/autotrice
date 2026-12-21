@@ -562,7 +562,9 @@ gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
                                                           {QStringLiteral("Forest"), QStringLiteral("G")}};
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        if (line.effect || line.uncertain || !line.ability->has(QStringLiteral("GainsAbilitiesOf"))) {
+        if (line.effect || line.uncertain ||
+            (!line.ability->has(QStringLiteral("GainsAbilitiesOf")) &&
+             !line.ability->has(QStringLiteral("GainsAbilitiesOfDefined")))) {
             return; // cheap test first: most statics grant nothing
         }
         const rules::GainedAbilities gains = rules::GainedAbilities::parse(*line.ability, *line.face);
@@ -601,14 +603,23 @@ gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
                         facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
                         facts.youOwn = player == line.player;
                     }
-                    if (gains.from.matches(facts) != rules::Match::Yes) {
+                    if (gains.fromDefined == rules::GainedAbilities::FromDefined::Self) {
+                        if (from != line.source) {
+                            continue;
+                        }
+                    } else if (gains.fromDefined == rules::GainedAbilities::FromDefined::ChosenCard) {
+                        // factsOf is asked with the static's source, so the chosen cards are known here.
+                        if (!facts.chosenCardKnown || !facts.isChosenCard) {
+                            continue;
+                        }
+                    } else if (gains.from.matches(facts) != rules::Match::Yes) {
                         continue;
                     }
                     if (!table || !serverrules::losesIntrinsicAbilities(library, from)) {
                         for (int i = 0; i < face->abilities.size(); ++i) {
                             const QString svar = QStringLiteral("#%1").arg(i);
                             const rules::ScriptAbility ability = rules::grantedAbilityLine(*face, svar);
-                            if (ability.kind == QLatin1String("AB")) {
+                            if (ability.kind == QLatin1String("AB") && gains.filter.accepts(ability)) {
                                 add(face, svar, ability);
                             }
                         }
@@ -616,9 +627,11 @@ gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
                     if (facts.types.contains(QLatin1String("Land"))) {
                         for (const auto &[type, letter] : basics) {
                             if (facts.types.contains(type)) {
-                                add(face, QLatin1Char('#') + letter,
-                                    rules::ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ ") +
-                                                                letter));
+                                const rules::ScriptAbility mana = rules::ScriptAbility::parse(
+                                    QStringLiteral("AB$ Mana | Cost$ T | Produced$ ") + letter);
+                                if (gains.filter.accepts(mana)) {
+                                    add(face, QLatin1Char('#') + letter, mana);
+                                }
                             }
                         }
                     }
