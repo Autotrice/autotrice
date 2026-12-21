@@ -151,12 +151,6 @@ bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString
     if (numbered.match(keyword).hasMatch() || bandsWith.match(keyword).hasMatch()) {
         return true;
     }
-    // KW-COST-FORMS: a cost-bearing keyword (Equip, Crew, Saddle, Outlast, Cumulative upkeep, Ward, Morph, Mobilize)
-    // is read when its shape is: the granted copy is shown on the card and the mechanic behind it stays with the
-    // players, like a printed `K:` line's.
-    if (grantedCostKeywordReadable(keyword, svars)) {
-        return true;
-    }
     if (variable.match(keyword).hasMatch() && svars.contains(QStringLiteral("X")) &&
         CountExpr::parseAmount(QStringLiteral("X"), svars).isSupported()) {
         return true;
@@ -415,8 +409,11 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         }
         // Parameterised keywords (`Ward:2`, `Protection from black`, `MustBeBlockedBy Creature.X`) need more
         // than a name to enforce.
+        // KW-COST-FORMS: a permanent's own static may also grant a cost-bearing keyword (Equip:0, Crew:2, ...):
+        // its shape is read and the keyword is shown on the card, the mechanic stays with the players.
         const bool readable =
-            battlefieldStatic && (isGrantableParamKeyword(keyword, svars) || isVariableWard(keyword, svars));
+            battlefieldStatic && (isGrantableParamKeyword(keyword, svars) || isVariableWard(keyword, svars) ||
+                                   grantedCostKeywordReadable(keyword, svars));
         if (!readable &&
             ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
              keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")))) {
