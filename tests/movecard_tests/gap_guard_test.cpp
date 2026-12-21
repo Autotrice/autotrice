@@ -258,8 +258,10 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
 TEST(GapGuardTest, MatchUnknownProducersReport)
 {
     const QMap<QString, QString> allowed = {
-        // none: valid_selector.cpp and restricted_mana.cpp each report at one central exit (checked above);
-        // everything else reports before returning
+        // matchEnterCause only judges a ValidCause$ alternative; its caller (server_enter_event.cpp) marks the
+        // entry uncertain and records the tapped-unknown gap when the line stays manual.
+        {QStringLiteral("replacement_spec.cpp|return Match::Unknown;"),
+         QStringLiteral("matchEnterCause: the server records the tapped-unknown gap")},
     };
     QStringList bad;
     for (const QString &dir : {guard::kRulesDir, guard::kGameDir}) {

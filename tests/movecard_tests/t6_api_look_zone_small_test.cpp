@@ -303,6 +303,16 @@ TEST_F(LookZoneSmallTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ReorderZone | Zone$ Library | Defined$ You")).isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ ReorderZone | Zone$ Graveyard | Defined$ Opponent")).isEmpty());
+
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ UnlockDoor | Mode$ Unlock | ValidTgts$ Room.YouCtrl | TargetMin$ 0 | TargetMax$ 1")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ UnlockDoor | Mode$ LockOrUnlock | ValidTgts$ Room.YouCtrl | "
+                                                    "SorcerySpeed$ True")),
+              QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ UnlockDoor | Mode$ Unlock | Choices$ Room.YouCtrl")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ UnlockDoor | ValidTgts$ Room.YouCtrl")).isEmpty());
 }
 
 TEST_F(LookZoneSmallTest, AFaceDownPermanentIsShownToTheCasterAlone)

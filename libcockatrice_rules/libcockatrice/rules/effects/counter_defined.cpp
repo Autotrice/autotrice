@@ -254,7 +254,10 @@ QStringList checkRemoveCounterAll(const ScriptAbility &ability, bool playerChose
     }
     bool ok = false;
     const int number = ability.param(QStringLiteral("CounterNum")).trimmed().toInt(&ok);
-    if (allOfKind == ability.has(QStringLiteral("CounterNum")) || (!allOfKind && (!ok || number < 1))) {
+    // CounterNum$ defaults to one (Forge: RemoveCounterAll with no amount takes one of the kind), so only the
+    // contradictory AllCounters$ True with an explicit amount, or an unreadable amount, is refused.
+    const bool amountOk = !ability.has(QStringLiteral("CounterNum")) || (ok && number >= 1);
+    if ((allOfKind && ability.has(QStringLiteral("CounterNum"))) || (!allOfKind && !amountOk)) {
         reasons.append(QStringLiteral("param:RemoveCounterAll.CounterNum"));
     }
     return reasons;

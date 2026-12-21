@@ -763,11 +763,14 @@ set(MOVECARD_STANDARD_TESTS
   train_t6_defcard_memory_zone_forms_b1_test
   train_t6_repl_etb_prompts_test
   t6_repl_dmg_body_b_test
+  t6_repl_etb_tapped_counters_test
   train_t6_repl_dmg_redirect_test
   t6_trig_modes_keyword_actions_test
   t6_repl_draw_bodies_test
   t6_tgt_constraints_b_test
+  t6u_counters_test
   t6u_library_hand_test
+  t6_zone_origin_destination_b_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test
