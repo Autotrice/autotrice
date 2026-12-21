@@ -97,6 +97,11 @@ const char *kScripts[][2] = {
     {"clash_host", "Name:Test Clash Host\nManaCost:1\nTypes:Creature Bear\nPT:2/2\nSVar:X:1\n"},
     {"clash_component", "Name:Test Clash Component\nManaCost:1\nTypes:Creature Bird\nPT:1/1\nSVar:X:2\n"},
     {"equal_component", "Name:Test Equal Component\nManaCost:1\nTypes:Creature Bird\nPT:1/1\nSVar:X:1\n"},
+    {"count_host", "Name:Test Count Host\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                   "T:Mode$ Mutates | ValidCard$ Card.Self | Execute$ TrigCount\n"
+                   "SVar:TrigCount:DB$ GainLife | LifeAmount$ Count$TimesMutated\n"},
+    {"count_component", "Name:Test Count Component\nManaCost:1 G\nTypes:Creature Bird\nPT:1/1\n"},
+    {"count_component_two", "Name:Test Count Component Two\nManaCost:1 G\nTypes:Creature Insect\nPT:1/1\n"},
 };
 
 std::string makeDeck()
@@ -104,7 +109,8 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 10; ++i) {
         for (const char *name : {"Test Host", "Test Component", "Test Third", "Test Clash Host",
-                                 "Test Clash Component", "Test Equal Component"}) {
+                                 "Test Clash Component", "Test Equal Component", "Test Count Host",
+                                 "Test Count Component", "Test Count Component Two"}) {
             deck.addCard(name, "main");
         }
     }
@@ -331,6 +337,45 @@ TEST_F(T6uMechMutateTest, EveryComponentOffersItsOwnMutatesTrigger)
     }
     EXPECT_EQ(resolved, 2);
     EXPECT_EQ(lifeOf(players[0]) - life, 5) << "2 from the host's trigger and 3 from the component's";
+}
+
+TEST_F(T6uMechMutateTest, TimesMutatedCountsTheMergedCards)
+{
+    startGame();
+    Server_Card *host = put(players[0], "Test Count Host");
+    Server_Card *first = put(players[0], "Test Count Component", ZoneNames::HAND);
+    ASSERT_TRUE(host);
+    ASSERT_TRUE(first);
+
+    const int life = lifeOf(players[0]);
+    QString reason;
+    ASSERT_TRUE(serverrules::mergeCardInto(game, server.library, host, first, true, &reason))
+        << reason.toStdString();
+    {
+        GameEventStorage ges;
+        game->offerTriggers(ges);
+    }
+    ASSERT_EQ(memberCount(players[0]), 1);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk);
+    }
+    EXPECT_EQ(lifeOf(players[0]) - life, 1) << "one merge means TimesMutated is 1";
+
+    Server_Card *second = put(players[0], "Test Count Component Two", ZoneNames::HAND);
+    ASSERT_TRUE(second);
+    ASSERT_TRUE(serverrules::mergeCardInto(game, server.library, host, second, false, &reason))
+        << reason.toStdString();
+    {
+        GameEventStorage ges;
+        game->offerTriggers(ges);
+    }
+    ASSERT_EQ(memberCount(players[0]), 1);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk);
+    }
+    EXPECT_EQ(lifeOf(players[0]) - life, 3) << "a second merge makes TimesMutated 2";
 }
 
 } // namespace
