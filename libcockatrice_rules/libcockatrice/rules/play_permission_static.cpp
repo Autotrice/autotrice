@@ -362,6 +362,16 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     return result;
 }
 
+bool LookTopStatic::coversZone(const QString &zoneWord) const
+{
+    for (const QString &word : zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        if (word.trimmed() == zoneWord) {
+            return true;
+        }
+    }
+    return false;
+}
+
 LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
 {
     LookTopStatic result;
@@ -381,107 +391,155 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
         result.reasons.append(QStringLiteral("maylookat:who.") + who);
     }
 
+    // EffectZone$: where the host may sit. Battlefield is the default; All is a host that may be anywhere (a card
+    // that works while it is on top of a library); Command is a vanguard, plane or emblem.
+    const QString effectZones = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    for (const QString &raw : effectZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString effectZone = raw.trimmed();
+        if (effectZone != QLatin1String("Battlefield") && effectZone != QLatin1String("All") &&
+            effectZone != QLatin1String("Command")) {
+            result.reasons.append(QStringLiteral("maylookat:effect-zone.") + effectZone);
+        }
+    }
+
+    if (ability.has(QStringLiteral("GameStage"))) {
+        // Every game the server runs is in the play stage (Forge's other stages are setup screens).
+        const QString stage = ability.param(QStringLiteral("GameStage")).trimmed();
+        if (stage != QLatin1String("Play")) {
+            result.reasons.append(QStringLiteral("maylookat:param.GameStage"));
+        }
+    }
+
+    const QString zoneParam = ability.param(QStringLiteral("AffectedZone")).trimmed();
+    result.zone = zoneParam.isEmpty() ? QStringLiteral("none") : zoneParam;
+
     // On a line that also says MayPlay$ the selector, condition and price words are the play part's, judged by
     // PlayPermissionStatic: only the look itself (who sees it, and where) is read here.
     if (ability.has(QStringLiteral("MayPlay"))) {
-        const QString zone = ability.param(QStringLiteral("AffectedZone")).trimmed();
-        result.zone = zone.isEmpty() ? QStringLiteral("none") : zone;
-        const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-        // `All` is a host that may sit anywhere (a card that works while it is on top of a library).
-        if (effectZone != QLatin1String("Battlefield") && effectZone != QLatin1String("All")) {
-            result.reasons.append(QStringLiteral("maylookat:effect-zone.") + effectZone);
-        }
-        if (zone == QLatin1String("Exile")) {
-            // A shared look would have to turn the hidden exiled cards face up for everyone.
-            if (result.show != Show::Look) {
-                result.reasons.append(QStringLiteral("maylookat:exile-shared"));
+        for (const QString &raw : result.zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString zone = raw.trimmed();
+            if (zone == QLatin1String("Exile")) {
+                // A shared look would have to turn the hidden exiled cards face up for everyone.
+                if (result.show != Show::Look) {
+                    result.reasons.append(QStringLiteral("maylookat:exile-shared"));
+                }
+            } else if (zone == QLatin1String("Library")) {
+                const QString selector = ability.param(QStringLiteral("Affected")).trimmed();
+                // A selector naming an owner word (or the host itself) is about one player's library; one without
+                // any could be every player's, and a private look there cannot be shown.
+                result.allLibraries = !selector.contains(QLatin1String("YouCtrl")) &&
+                                      !selector.contains(QLatin1String("YouOwn")) &&
+                                      !selector.contains(QLatin1String("Self"));
+                if (result.allLibraries && result.show == Show::Look) {
+                    result.reasons.append(QStringLiteral("maylookat:look-other-library"));
+                }
+            } else {
+                result.reasons.append(QStringLiteral("maylookat:zone.") + zone);
             }
-            return result;
-        }
-        if (zone != QLatin1String("Library")) {
-            result.reasons.append(QStringLiteral("maylookat:zone.") + result.zone);
-            return result;
-        }
-        const QString selector = ability.param(QStringLiteral("Affected")).trimmed();
-        // A selector naming an owner word (or the host itself) is about one player's library; one without any
-        // could be every player's, and a private look there cannot be shown.
-        result.allLibraries = !selector.contains(QLatin1String("YouCtrl")) &&
-                              !selector.contains(QLatin1String("YouOwn")) && !selector.contains(QLatin1String("Self"));
-        if (result.allLibraries && result.show == Show::Look) {
-            result.reasons.append(QStringLiteral("maylookat:look-other-library"));
         }
         return result;
     }
 
+    // The condition is this line's own: the server judges it when it applies the look.
+    result.condition = StaticCondition::parseParams(ability);
+    for (const QString &reason : result.condition.reasons) {
+        result.reasons.append(reason.startsWith(QLatin1String("param:"))
+                                  ? QStringLiteral("maylookat:param.") + reason.mid(6)
+                                  : QStringLiteral("maylookat:") + reason);
+    }
+
     // MayPlay$ and its price words belong to PlayPermissionStatic, which judges them on the same line.
-    static const QSet<QString> allowed = {"Affected",  "AffectedZone", "EffectZone",
+    static const QSet<QString> allowed = {"Affected",  "AffectedZone", "EffectZone", "GameStage",
                                           "MayLookAt", "Secondary",    "MayPlay"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
-        if (isIgnoredParam(key) || allowed.contains(key) || key.startsWith(QLatin1String("MayPlay")) ||
-            key == QLatin1String("RaiseCost") || key == QLatin1String("ValidSA")) {
+        if (isIgnoredParam(key) || allowed.contains(key) || StaticCondition::isGateKey(key) ||
+            key.startsWith(QLatin1String("MayPlay")) || key == QLatin1String("RaiseCost") ||
+            key == QLatin1String("ValidSA")) {
             continue;
         }
         result.reasons.append(QStringLiteral("maylookat:param.") + key);
     }
 
-    const QString zone = ability.param(QStringLiteral("AffectedZone")).trimmed();
-    result.zone = zone.isEmpty() ? QStringLiteral("none") : zone;
-    const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (effectZone != QLatin1String("Battlefield")) {
-        result.reasons.append(QStringLiteral("maylookat:effect-zone.") + effectZone);
-    }
     const QString selector = ability.param(QStringLiteral("Affected")).trimmed();
-
-    if (zone == QLatin1String("Exile")) {
-        // A private look at hidden exiled cards (a face-down card an effect remembered or exiled with itself). A
-        // shared look is not read: the server cannot turn face-down cards face up for everyone from a static. The
-        // look is only run where a MayPlay line needs it (the play-permission listing marks the card), so a look
-        // with nothing to play stays manual.
-        if (result.show != Show::Look) {
-            result.reasons.append(QStringLiteral("maylookat:exile-shared"));
-            return result;
-        }
-        if (!ability.has(QStringLiteral("MayPlay"))) {
-            result.reasons.append(QStringLiteral("maylookat:exile-alone"));
-            return result;
-        }
-        if (selector.isEmpty()) {
-            result.reasons.append(QStringLiteral("maylookat:selector"));
-            return result;
-        }
-        const ValidSelector affected = ValidSelector::parse(selector);
-        for (const QString &part : affected.unsupported) {
-            result.reasons.append(QStringLiteral("maylookat:selector.") + part);
-        }
-        return result;
+    QStringList topAlternatives;
+    QStringList otherAlternatives;
+    for (const QString &raw : selector.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString one = raw.trimmed();
+        (one.contains(QLatin1String("TopLibrary")) ? topAlternatives : otherAlternatives).append(one);
     }
 
-    if (zone != QLatin1String("Library")) {
-        result.reasons.append(QStringLiteral("maylookat:zone.") + result.zone);
-        return result;
-    }
+    for (const QString &raw : result.zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = raw.trimmed();
+        if (zone == QLatin1String("Exile")) {
+            // A private look at hidden exiled cards (a face-down card an effect remembered or exiled with itself).
+            // A shared look is not read: the server cannot turn face-down cards face up for everyone from a static.
+            if (result.show != Show::Look) {
+                result.reasons.append(QStringLiteral("maylookat:exile-shared"));
+                continue;
+            }
+            if (selector.isEmpty()) {
+                result.reasons.append(QStringLiteral("maylookat:selector"));
+                continue;
+            }
+            result.exileSelector = ValidSelector::parse(selector);
+            for (const QString &part : result.exileSelector.unsupported) {
+                result.reasons.append(QStringLiteral("maylookat:selector.") + part);
+            }
+            continue;
+        }
 
-    // The library properties show the whole top card, so the selector must name the top card and nothing narrower:
-    // `Card.TopLibrary` plus at most one owner word, in either order.
-    if (!selector.startsWith(QLatin1String("Card.")) || selector.contains(QLatin1Char(','))) {
-        result.reasons.append(QStringLiteral("maylookat:selector"));
-        return result;
-    }
-    QStringList words = selector.mid(5).split(QLatin1Char('+'));
-    if (!words.removeOne(QStringLiteral("TopLibrary"))) {
-        result.reasons.append(QStringLiteral("maylookat:not-top"));
-        return result;
-    }
-    if (words.isEmpty()) {
-        result.allLibraries = true;
-    } else if (words.size() != 1 ||
-               (words.first() != QLatin1String("YouCtrl") && words.first() != QLatin1String("YouOwn"))) {
-        result.reasons.append(QStringLiteral("maylookat:selector.") + words.join(QLatin1Char('+')));
-    }
-    if (result.allLibraries && result.show == Show::Look) {
-        // "look at the top card of each library" has no per-player library property to stand on
-        result.reasons.append(QStringLiteral("maylookat:look-other-library"));
+        if (zone == QLatin1String("Battlefield")) {
+            // A private look at face-down permanents: the card is sent to the looker with its face.
+            if (otherAlternatives.isEmpty()) {
+                continue; // nothing on the line is about the battlefield
+            }
+            result.battlefieldSelector = ValidSelector::parse(otherAlternatives.join(QLatin1Char(',')));
+            for (const QString &part : result.battlefieldSelector.unsupported) {
+                result.reasons.append(QStringLiteral("maylookat:selector.") + part);
+            }
+            continue;
+        }
+
+        if (zone != QLatin1String("Library")) {
+            // The hand is a hidden zone the server sends only to its owner, so a hand reveal stays manual with its
+            // own reason; any other zone has nothing to show.
+            result.reasons.append(QStringLiteral("maylookat:zone.") + zone);
+            continue;
+        }
+
+        // The library properties show the whole top card, so each top alternative must name the top card and
+        // nothing narrower: `Card.TopLibrary` plus at most one owner word, in either order.
+        if (topAlternatives.isEmpty()) {
+            result.reasons.append(QStringLiteral("maylookat:not-top"));
+            continue;
+        }
+        QStringList supported;
+        for (const QString &one : topAlternatives) {
+            if (!one.startsWith(QLatin1String("Card."))) {
+                result.reasons.append(QStringLiteral("maylookat:selector"));
+                continue;
+            }
+            QStringList words = one.mid(5).split(QLatin1Char('+'));
+            if (!words.removeOne(QStringLiteral("TopLibrary"))) {
+                result.reasons.append(QStringLiteral("maylookat:not-top"));
+                continue;
+            }
+            if (words.isEmpty()) {
+                result.allLibraries = true;
+            } else if (words.size() != 1 ||
+                       (words.first() != QLatin1String("YouCtrl") && words.first() != QLatin1String("YouOwn") &&
+                        words.first() != QLatin1String("Self"))) {
+                result.reasons.append(QStringLiteral("maylookat:selector.") + words.join(QLatin1Char('+')));
+                continue;
+            }
+            supported.append(one);
+        }
+        result.librarySelector = ValidSelector::parse(supported.join(QLatin1Char(',')));
+        if (result.allLibraries && result.show == Show::Look) {
+            // "look at the top card of each library" has no per-player library property to stand on
+            result.reasons.append(QStringLiteral("maylookat:look-other-library"));
+        }
     }
     return result;
 }

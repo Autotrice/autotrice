@@ -112,7 +112,7 @@ const char *kScripts[][2] = {
                "SVar:DBD:DB$ DestroyAll | ValidCards$ Card.NamedCard\n"},
     {"late", "Name:Test Late\nManaCost:2\nTypes:Sorcery\n"
              "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBL\n"
-             "SVar:DBL:DB$ GainLife | LifeAmount$ X\nSVar:X:Count$Valid Card.NamedCard\n"},
+             "SVar:DBL:DB$ Pump | ValidTgts$ Card.NamedCard\n"},
     {"yarder", "Name:Test Yarder\nManaCost:3 B\nTypes:Sorcery\n"
                "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBYard\n"
                "SVar:DBYard:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Player | "
