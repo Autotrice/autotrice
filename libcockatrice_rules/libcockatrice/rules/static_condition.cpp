@@ -238,8 +238,22 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
         }
         return life ? std::optional<bool>(*life <= 5) : std::nullopt;
     }
-    // EnduringStory: a story designation the server does not track, so the gate stays Unknown (callers apply an
-    // Unknown gate, as they do for any other unmeasured condition).
+    // Storied: three or more artifacts, legendaries and/or Sagas you control give you an enduring story for the
+    // rest of the game. The board can prove it holds (count >= 3); a smaller board cannot prove it doesn't (the
+    // story may be latched from an earlier turn the server doesn't track), so that stays Unknown.
+    if (name == QLatin1String("EnduringStory")) {
+        int count = 0;
+        for (const CardFacts &card : board.battlefield) {
+            if (!card.youControl || !card.typesKnown) {
+                continue;
+            }
+            if (card.types.contains(QLatin1String("Artifact")) || card.types.contains(QLatin1String("Legendary")) ||
+                card.types.contains(QLatin1String("Saga"))) {
+                ++count;
+            }
+        }
+        return count >= 3 ? std::optional<bool>(true) : std::nullopt;
+    }
     return std::nullopt;
 }
 

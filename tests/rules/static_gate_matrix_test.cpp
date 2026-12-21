@@ -29,7 +29,9 @@ TEST(StaticGateMatrix, EveryGateReadsOnTheLayersTheServerRuns)
                            "CheckSVar$ X | SVarCompare$ GE1",
                            "CheckSVar$ X | SVarCompare$ GE1 | CheckSecondSVar$ X | SecondSVarCompare$ LE5",
                            "IsPresent$ Creature | PresentPlayer$ Opponent | IsPresent2$ Land.YouCtrl | "
-                           "PresentCompare2$ GE2"};
+                           "PresentCompare2$ GE2",
+                           // Storied: provable from the board (3+ artifacts/legendaries/Sagas); else Unknown.
+                           "Condition$ EnduringStory"};
     const char *layers[] = {"Mode$ Continuous | AffectedDefined$ Self | AddPower$ 2 | AddToughness$ 2",
                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample",
                             "Mode$ Continuous | AffectedDefined$ Self | SetPower$ 5 | SetToughness$ 5",
@@ -54,7 +56,7 @@ TEST(StaticGateMatrix, UnreadableGatesStayManual)
     const char *layer = "Mode$ Continuous | AffectedDefined$ Self | AddAbility$ Pi | ";
     const QMap<QString, QString> svars{{"Pi", "AB$ Mana | Cost$ T | Produced$ G"}};
     // A condition the server cannot measure, a compare against an SVar that is not there, a player word it does not know.
-    for (const char *gate : {"Condition$ EnduringStory", "IsPresent$ Creature | PresentCompare$ GTY",
+    for (const char *gate : {"Condition$ NotARealCondition", "IsPresent$ Creature | PresentCompare$ GTY",
                              "IsPresent$ Creature | PresentPlayer$ Each", "CheckSVar$ Count$Nonsense | SVarCompare$ GE1"}) {
         EXPECT_FALSE(refused((QString::fromLatin1(layer) + gate).toLatin1().constData(), svars).isEmpty()) << gate;
     }
