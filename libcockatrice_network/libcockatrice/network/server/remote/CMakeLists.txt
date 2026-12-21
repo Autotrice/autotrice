@@ -11,6 +11,7 @@ set(HEADERS
     game/server_card_state.h
     game/game_state_same.h
     game/game_state_snapshot.h
+    game/undo_entries.h
     game/server_card_effects.h
     game/server_effect_statics.h
     game/server_combat.h
@@ -78,6 +79,7 @@ add_library(
   game/defined_resolver.cpp
   game/effect_support.cpp
   game/game_state_snapshot.cpp
+  game/undo_entries.cpp
   game/effects/animate_handler.cpp
   game/effects/copy_permanent_handler.cpp
   game/effects/copy_spell_handler.cpp

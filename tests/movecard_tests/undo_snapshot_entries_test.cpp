@@ -1,0 +1,472 @@
+/** @file undo_snapshot_entries_test.cpp
+ *  @brief UNDO-S3: a command of an automated game that pushes no resolve record gets a Snapshot entry holding its
+ *  reverse delta; the server's untap and turn draw do too. Undo and undo-to-point apply the deltas (and records, in
+ *  between) newest first. Made-up cards.
+ */
+
+#include "game/game_config.h"
+#include "game/game_state_snapshot.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "game/undo_entries.h"
+#include "game_state_dump.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QElapsedTimer>
+#include <gtest/gtest.h>
+#include <iostream>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+#include <optional>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"gain1", "Name:Test Gain1\nManaCost:1 G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
+    {"meadow", "Name:Test Meadow\nTypes:Land\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"elf", "Name:Test Elf\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\n"
+            "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+            "Execute$ TrigLife | TriggerDescription$ When CARDNAME enters, gain 1 life.\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Gain1", "Test Bear", "Test Elf"}) {
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard(name, "main");
+        }
+    }
+    for (int i = 0; i < 60; ++i) {
+        deck.addCard("Test Meadow", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class UndoSnapshotEntriesTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &script : kScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+        game->setActivePhase(3); // the first main phase, where lands are played
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    /// Moves the first library card called @p name to @p zone (outside any command, so no entry).
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *to = player->getZones().value(zone);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                const QList<Server_Card *> already = to->getCards();
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
+                for (Server_Card *card : to->getCards()) { // a zone may put the card at either end
+                    if (!already.contains(card)) {
+                        return card;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static Response::ResponseCode run(Server_Player *player, const GameCommand &command)
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->processGameCommand(command, rc, ges);
+    }
+
+    static GameCommand moveCommand(Server_Player *player, const char *from, const char *to, Server_Card *card)
+    {
+        GameCommand command;
+        auto *move = command.MutableExtension(Command_MoveCard::ext);
+        move->set_start_player_id(player->getPlayerId());
+        move->set_start_zone(from);
+        move->set_target_player_id(player->getPlayerId());
+        move->set_target_zone(to);
+        move->set_x(0);
+        move->set_y(0);
+        move->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        return command;
+    }
+
+    static GameCommand tokenCommand(const char *name)
+    {
+        GameCommand command;
+        auto *token = command.MutableExtension(Command_CreateToken::ext);
+        token->set_zone(ZoneNames::TABLE);
+        token->set_card_name(name);
+        token->set_pt("1/1");
+        token->set_destroy_on_zone_change(true);
+        token->set_x(2);
+        token->set_y(1);
+        return command;
+    }
+
+    static GameCommand resolveCommand(Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        return command;
+    }
+
+    Response::ResponseCode undo(Server_Player *player, std::optional<int> toId = std::nullopt)
+    {
+        GameCommand command;
+        auto *undoCmd = command.MutableExtension(Command_UndoResolve::ext);
+        if (toId) {
+            undoCmd->set_to_record_id(*toId);
+        }
+        return run(player, command);
+    }
+
+    QStringList dump() const
+    {
+        return gamedump::dumpState(game);
+    }
+
+    void expectSame(const QStringList &want)
+    {
+        EXPECT_TRUE(dump() == want) << gamedump::firstDifference(want, dump()).toStdString();
+    }
+
+    int entries() const
+    {
+        return game->resolveRecordCount();
+    }
+
+    const ResolveRecord &newest() const
+    {
+        return game->lastUndoEntry();
+    }
+
+    static int handIndex(Server_Player *player, const Server_Card *card)
+    {
+        return int(player->getZones().value(ZoneNames::HAND)->getCards().indexOf(const_cast<Server_Card *>(card)));
+    }
+
+    /// The player whose turn it is (the one whose commands the manual-play checks allow).
+    Server_Player *active() const
+    {
+        return players[game->getActivePlayer()];
+    }
+};
+
+TEST_F(UndoSnapshotEntriesTest, PlayingALandRecordsOneEntryAndUndoReturnsItToHandAtTheSameIndex)
+{
+    Server_Player *p = active();
+    put(p, "Test Gain1", ZoneNames::HAND);
+    Server_Card *land = put(p, "Test Meadow", ZoneNames::HAND);
+    put(p, "Test Bear", ZoneNames::HAND);
+    const int index = handIndex(p, land);
+    const QStringList before = dump();
+    const int entriesBefore = entries();
+
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk);
+    ASSERT_EQ(entries(), entriesBefore + 1);
+    EXPECT_EQ(newest().kind, ResolveRecord::Snapshot);
+    EXPECT_EQ(newest().spellName, QStringLiteral("Play Test Meadow"));
+    EXPECT_EQ(newest().casterPlayerId, p->getPlayerId());
+    EXPECT_EQ(land->getZone()->getName(), QString(ZoneNames::TABLE));
+
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(entries(), entriesBefore);
+    EXPECT_EQ(land->getZone()->getName(), QString(ZoneNames::HAND));
+    EXPECT_EQ(handIndex(p, land), index);
+    expectSame(before);
+}
+
+TEST_F(UndoSnapshotEntriesTest, GraveyardCreatureToTheBattlefieldUndoRestoresTheGraveyardOrder)
+{
+    Server_Player *p = active();
+    put(p, "Test Bear", ZoneNames::GRAVE);
+    put(p, "Test Elf", ZoneNames::GRAVE);
+    put(p, "Test Gain1", ZoneNames::GRAVE);
+    Server_Card *middle = p->getZones().value(ZoneNames::GRAVE)->getCards().at(1);
+    const QStringList before = dump();
+
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::GRAVE, ZoneNames::TABLE, middle)), Response::RespOk);
+    EXPECT_EQ(p->getZones().value(ZoneNames::GRAVE)->getCards().size(), 2);
+    EXPECT_TRUE(p->getZones().value(ZoneNames::TABLE)->getCards().contains(middle)) << "same object on the table";
+    ASSERT_GE(entries(), 1);
+    EXPECT_EQ(newest().kind, ResolveRecord::Snapshot);
+
+    ASSERT_EQ(undo(p), Response::RespOk);
+    expectSame(before);
+    EXPECT_EQ(p->getZones().value(ZoneNames::GRAVE)->getCards().at(1), middle);
+}
+
+TEST_F(UndoSnapshotEntriesTest, CreatingATokenRecordsAnEntryAndUndoRemovesTheToken)
+{
+    Server_Player *p = active();
+    const QStringList before = dump();
+    const int tableBefore = int(p->getZones().value(ZoneNames::TABLE)->getCards().size());
+
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    EXPECT_EQ(p->getZones().value(ZoneNames::TABLE)->getCards().size(), tableBefore + 1);
+    EXPECT_EQ(newest().kind, ResolveRecord::Snapshot);
+    EXPECT_EQ(newest().spellName, QStringLiteral("Create token: Goblin"));
+
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(p->getZones().value(ZoneNames::TABLE)->getCards().size(), tableBefore);
+    expectSame(before);
+}
+
+TEST_F(UndoSnapshotEntriesTest, TheUntapStepAndTheTurnDrawEachRecordAnEntryAndEachUndoes)
+{
+    Server_Player *next = players[1 - game->getActivePlayer()]; // the player the turn passes to
+    Server_Card *land = put(next, "Test Meadow", ZoneNames::TABLE);
+    GameEventStorage tapEvents;
+    ASSERT_EQ(next->setCardAttrHelper(tapEvents, next->getPlayerId(), ZoneNames::TABLE, land->getId(), AttrTapped,
+                                      QStringLiteral("1")),
+              Response::RespOk);
+    ASSERT_TRUE(land->getTapped());
+    const int entriesBefore = entries();
+
+    game->nextTurn(); // untap step, outside any command
+    ASSERT_EQ(game->getActivePlayer(), next->getPlayerId());
+    EXPECT_FALSE(land->getTapped());
+    ASSERT_EQ(entries(), entriesBefore + 1);
+    EXPECT_EQ(newest().spellName, QStringLiteral("Untap step"));
+    const QStringList beforeDraw = dump();
+
+    GameEventStorage ges;
+    game->autoPassSteps(ges, false, false, true); // the draw step draws the turn's card
+    ASSERT_EQ(entries(), entriesBefore + 2);
+    EXPECT_EQ(newest().spellName, QStringLiteral("Turn draw"));
+    EXPECT_FALSE(dump() == beforeDraw);
+
+    ASSERT_EQ(undo(next), Response::RespOk);
+    expectSame(beforeDraw);
+    ASSERT_EQ(undo(next), Response::RespOk);
+    EXPECT_TRUE(land->getTapped());
+    EXPECT_EQ(entries(), entriesBefore);
+}
+
+TEST_F(UndoSnapshotEntriesTest, RewindingAcrossMixedEntriesRestoresTheStartingState)
+{
+    Server_Player *p = active();
+    Server_Card *land = put(p, "Test Meadow", ZoneNames::HAND);
+    Server_Card *spell = put(p, "Test Gain1", ZoneNames::STACK);
+    const QStringList start = dump();
+    const int entriesBefore = entries();
+
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk); // Snapshot
+    const int firstId = newest().id;
+    ASSERT_EQ(run(p, resolveCommand(spell)), Response::RespOk);  // a record
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk); // Snapshot
+    ASSERT_EQ(entries(), entriesBefore + 3);
+    EXPECT_EQ(game->resolveRecordAt(entriesBefore).kind, ResolveRecord::Snapshot);
+    EXPECT_NE(game->resolveRecordAt(entriesBefore + 1).kind, ResolveRecord::Snapshot);
+    EXPECT_EQ(game->resolveRecordAt(entriesBefore + 2).kind, ResolveRecord::Snapshot);
+    EXPECT_FALSE(dump() == start);
+
+    ASSERT_EQ(undo(p, firstId), Response::RespOk);
+    EXPECT_EQ(entries(), entriesBefore);
+    expectSame(start);
+}
+
+TEST_F(UndoSnapshotEntriesTest, RewindingARunOfSnapshotEntriesRestoresTheKeyframe)
+{
+    Server_Player *p = active();
+    ASSERT_FALSE(game->undoState().keyframes.isEmpty()); // taken as the game started
+    const QStringList start = dump();
+    const int entriesBefore = entries();
+
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    const int firstId = newest().id;
+    ASSERT_EQ(run(p, tokenCommand("Soldier")), Response::RespOk);
+    ASSERT_EQ(run(p, tokenCommand("Elemental")), Response::RespOk);
+    ASSERT_EQ(entries(), entriesBefore + 3);
+
+    ASSERT_EQ(undo(p, firstId), Response::RespOk);
+    EXPECT_EQ(entries(), entriesBefore);
+    expectSame(start);
+}
+
+TEST_F(UndoSnapshotEntriesTest, AnEtbCreatureStillMakesExactlyOneEntryAndItIsNotASnapshot)
+{
+    Server_Player *p = active();
+    Server_Card *elf = put(p, "Test Elf", ZoneNames::STACK);
+    const int entriesBefore = entries();
+
+    ASSERT_EQ(run(p, resolveCommand(elf)), Response::RespOk);
+    ASSERT_EQ(entries(), entriesBefore + 1);
+    EXPECT_NE(newest().kind, ResolveRecord::Snapshot);
+}
+
+TEST_F(UndoSnapshotEntriesTest, TheHistoryKeepsFiftyEntriesAndReleasesWhatTheOldOnesPinned)
+{
+    Server_Player *p = active();
+    for (int i = 0; i < 40; ++i) {
+        ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+        Server_Card *token = p->getZones().value(ZoneNames::TABLE)->getCards().last();
+        ASSERT_EQ(run(p, moveCommand(p, ZoneNames::TABLE, ZoneNames::GRAVE, token)), Response::RespOk);
+    }
+    EXPECT_EQ(entries(), 50);
+    // The tokens the 50 held entries name are parked; the ones that fell off were deleted.
+    EXPECT_LE(game->snapshotRegistry().parkedCount(), 25);
+    EXPECT_GT(game->snapshotRegistry().parkedCount(), 0);
+    game->clearResolveHistory();
+    EXPECT_EQ(game->snapshotRegistry().parkedCount(), 0);
+}
+
+TEST_F(UndoSnapshotEntriesTest, CostOfOneCommandOnALargeBoard)
+{
+    Server_Player *p = active();
+    for (int i = 0; i < 2; ++i) {
+        for (int n = 0; n < 40; ++n) {
+            put(players[i], "Test Meadow", ZoneNames::TABLE);
+        }
+    }
+    const int rounds = 20;
+    QElapsedTimer timer;
+    timer.start();
+    for (int i = 0; i < rounds; ++i) {
+        const auto before = gamestate::GameStateSnapshot::capture(game);
+        const auto after = gamestate::GameStateSnapshot::capture(game);
+        (void)gamestate::GameStateDelta::diff(before, after);
+    }
+    const double ms = double(timer.nsecsElapsed()) / 1e6 / rounds;
+    std::cout << "[cost] 80 battlefield cards: two captures and a diff take " << ms << " ms per command" << std::endl;
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    EXPECT_EQ(newest().kind, ResolveRecord::Snapshot);
+}
+
+} // namespace

@@ -38,6 +38,7 @@
 #include "server_prerelease_deck_validation.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "undo_entries.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -2761,7 +2762,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
     };
     // F1-6: a resolve waiting for its last pick is not in the history yet; undo takes back what it did so far.
     const bool paused = resolvepause::isPaused(game);
-    if (!paused && !game->hasResolveHistory()) {
+    if (!paused && !game->hasUndoEntries()) {
         fail({}, QStringLiteral("there is no resolved spell to undo"));
         return Response::RespContextError;
     }
@@ -2780,12 +2781,26 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         }
         count = game->resolveRecordCount() - index;
         // All or nothing: everyone in the range must be allowed before anything changes.
+        bool onlySnapshots = true;
         for (int i = index; i < game->resolveRecordCount(); ++i) {
             const ResolveRecord &queued = game->resolveRecordAt(i);
             if (queued.casterPlayerId != playerId && !isJudge()) {
                 fail(queued.spellName, QStringLiteral("only the caster or a judge can undo this resolve"));
                 return Response::RespFunctionNotAllowed;
             }
+            onlySnapshots = onlySnapshots && queued.kind == ResolveRecord::Snapshot;
+        }
+        // A long rewind over Snapshot entries only: the keyframe taken before the oldest one is the state to go back
+        // to.
+        if (onlySnapshots && count > 1 && undoentries::restoreKeyframeBefore(game, game->resolveRecordAt(index).id)) {
+            Event_GameLogNotice event;
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_UNDONE);
+            event.set_card_name(game->resolveRecordAt(index).spellName.toStdString());
+            for (int done = 0; done < count; ++done) {
+                game->popResolveRecord();
+            }
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespOk;
         }
     }
 
@@ -2811,7 +2826,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         const std::shared_ptr<resolvepause::PausedResolve> pausedState =
             paused ? game->getPendingResolve()->paused : nullptr;
         // A copy: popping the record below must not leave this dangling.
-        const ResolveRecord record = pausedState ? pausedState->record : game->lastResolveRecord();
+        const ResolveRecord record = pausedState ? pausedState->record : game->lastUndoEntry();
         if (record.casterPlayerId != playerId && !isJudge()) {
             fail(record.spellName, QStringLiteral("only the caster or a judge can undo the last resolve"));
             return Response::RespFunctionNotAllowed;
@@ -2819,9 +2834,11 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
 
         const QString spellName = record.spellName;
         const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
-        QString reason = paused         ? resolvepause::undoPausedResolve(game, ges)
-                         : combatDamage ? CombatResolver::undo(game, record, ges)
-                                        : CardEffectResolver::undo(game, record, ges);
+        // UNDO-S3: an entry of a command that made no record is undone by applying its reverse delta.
+        QString reason = paused                                   ? resolvepause::undoPausedResolve(game, ges)
+                         : record.kind == ResolveRecord::Snapshot ? undoentries::undoEntry(game, record)
+                         : combatDamage                           ? CombatResolver::undo(game, record, ges)
+                                                                  : CardEffectResolver::undo(game, record, ges);
         // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
         for (auto member = record.members.rbegin(); reason.isEmpty() && member != record.members.rend(); ++member) {
             reason = CardEffectResolver::undo(game, *member, ges);

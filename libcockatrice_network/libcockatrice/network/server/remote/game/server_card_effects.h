@@ -19,6 +19,11 @@
 #include <memory>
 #include <vector>
 
+namespace gamestate
+{
+struct GameStateDelta;
+}
+
 namespace rules
 {
 class CountExpr;
@@ -399,7 +404,11 @@ struct ResolveRecord
     {
         Spell,
         CombatDamage,
+        /// A command that pushed no record of its own: undo applies `delta` (the reverse of what it changed).
+        Snapshot,
     } kind = Spell;
+    /// Snapshot: what the command changed, as the values to put back (game_state_snapshot.h).
+    std::shared_ptr<const gamestate::GameStateDelta> delta;
     int combatStepBefore = 0;                     ///< CombatDamage: CombatState damage step before the deal
     int combatStepAfter = 0;                      ///< CombatDamage: and after it
     QSet<QPair<int, int>> dealtFirstStrikeBefore; ///< CombatDamage: CombatState::getDealtFirstStrike() before the deal

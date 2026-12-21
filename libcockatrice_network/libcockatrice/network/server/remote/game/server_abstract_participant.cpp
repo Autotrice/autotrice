@@ -23,6 +23,7 @@
 #include "server_shortcut.h"
 #include "server_top_card_statics.h"
 #include "serverinfo_user_container.h"
+#include "undo_entries.h"
 
 #include <QDebug>
 #include <QElapsedTimer>
@@ -32,6 +33,7 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_change_zone_properties.pb.h>
+#include <libcockatrice/protocol/pb/command_commander_party.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -74,7 +76,6 @@
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_set_player_order.pb.h>
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
-#include <libcockatrice/protocol/pb/command_commander_party.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
@@ -889,6 +890,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     QList<QPair<int, int>> sagaOffers; // offers made after a resolve or mana tap; undo withdraws them with the rest
     const serverrules::PlayCheck playCheck = serverrules::beginManualPlay(g, getPlayerId(), command);
     const ServerJournal::Pending journaled = ServerJournal::begin(g, getPlayerId(), command);
+    // UNDO-S3: a command that pushes no record of its own is undone from the difference it made. An undo, a mana tap
+    // and the mana undo have their own stacks.
+    std::optional<undoentries::Scope> undoScope;
+    if (type != GameCommand::UNDO_RESOLVE && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA) {
+        undoScope.emplace(g, getPlayerId(), undoentries::labelForCommand(g, getPlayerId(), command));
+    }
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
     const qint64 dispatchNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
@@ -1001,6 +1008,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
             active->pendingDrawHopEpoch =
                 (stillWaiting && (handDraw || drawHopPending)) ? g->getTurnHistoryEpoch() : -1;
         }
+    }
+    if (undoScope) {
+        // Not while a resolve waits on a prompt (its own paused record is what undo takes back), nor after a mana
+        // action
+        undoScope->finish(response == Response::RespOk && !justPaused && !g->getPendingResolve() &&
+                          getManaActionsRecorded() == manaBefore);
     }
     if (response == Response::RespOk && journaled.gated && g->getGameStarted()) {
         g->getJournal().record(g, getPlayerId(), command, journaled); // L1: after this command's own offers and prompts
