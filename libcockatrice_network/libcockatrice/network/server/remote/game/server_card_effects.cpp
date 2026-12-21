@@ -3197,6 +3197,40 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         return false;
     };
+    // A player stat a RepeatEach iteration (or an EachVote$ vote) reads for player @p p: a count of their cards (read
+    // with them as the targeted player), their life total or a zone's size.
+    const auto repeatPlayerStat = [&](Server_Player *p, const QString &name) {
+        if (name.contains(QLatin1Char('$'))) {
+            // REPEAT-COUNTS: a count of this player's cards, read with them as the targeted player.
+            EffectPlanContext countContext;
+            countContext.game = game;
+            countContext.caster = caster;
+            countContext.library = &library;
+            countContext.spell = card;
+            countContext.svars = &face.svars;
+            countContext.sourcePermanent = sourcePermanent;
+            countContext.players = players;
+            countContext.targetPlayer = p;
+            rules::ScriptAbility counted;
+            counted.params.append({QStringLiteral("Amount"), name});
+            int value = 0;
+            if (!effectsupport::amountOf(counted, QStringLiteral("Amount"), countContext, &value)) {
+                halted = true;
+                prompts.refusal = QStringLiteral("can't count the cards of %1 this effect asks about; "
+                                                 "resolve it by hand")
+                                      .arg(QString::fromStdString(p->getUserInfo()->name()));
+            }
+            return qMax(0, value);
+        }
+        if (name == QLatin1String("LifeTotal")) {
+            return p->getLifeTotal();
+        }
+        const char *zoneName = name == QLatin1String("CardsInHand")      ? ZoneNames::HAND
+                               : name == QLatin1String("CardsInLibrary") ? ZoneNames::DECK
+                                                                         : ZoneNames::GRAVE;
+        const Server_CardZone *zone = p->getZones().value(zoneName);
+        return zone ? int(zone->getCards().size()) : 0;
+    };
     auto expand = [&](auto &&self, const rules::ScriptAbility &rawLink, int depth) -> void {
         if (halted) {
             return;
@@ -3531,38 +3565,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 int pass = 0;
                 for (Server_Player *p : each) {
                     const int passFrom = int(chain.size());
-                    const auto stat = [&](const QString &name) {
-                        if (name.contains(QLatin1Char('$'))) {
-                            // REPEAT-COUNTS: a count of this player's cards, read with them as the targeted player.
-                            EffectPlanContext countContext;
-                            countContext.game = game;
-                            countContext.caster = caster;
-                            countContext.library = &library;
-                            countContext.spell = card;
-                            countContext.svars = &face.svars;
-                            countContext.sourcePermanent = sourcePermanent;
-                            countContext.players = players;
-                            countContext.targetPlayer = p;
-                            rules::ScriptAbility counted;
-                            counted.params.append({QStringLiteral("Amount"), name});
-                            int value = 0;
-                            if (!effectsupport::amountOf(counted, QStringLiteral("Amount"), countContext, &value)) {
-                                halted = true;
-                                prompts.refusal = QStringLiteral("can't count the cards of %1 this effect asks about; "
-                                                                 "resolve it by hand")
-                                                      .arg(QString::fromStdString(p->getUserInfo()->name()));
-                            }
-                            return qMax(0, value);
-                        }
-                        if (name == QLatin1String("LifeTotal")) {
-                            return p->getLifeTotal();
-                        }
-                        const char *zoneName = name == QLatin1String("CardsInHand")      ? ZoneNames::HAND
-                                               : name == QLatin1String("CardsInLibrary") ? ZoneNames::DECK
-                                                                                         : ZoneNames::GRAVE;
-                        const Server_CardZone *zone = p->getZones().value(zoneName);
-                        return zone ? int(zone->getCards().size()) : 0;
-                    };
+                    const auto stat = [&](const QString &name) { return repeatPlayerStat(p, name); };
                     for (const rules::ScriptAbility &each_link : plan.instantiate(p->getPlayerId(), stat)) {
                         self(self, each_link, depth + 1);
                         if (halted) {
@@ -4444,8 +4447,54 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                        link, face, library, caster, players, chain, ask,
                        [&](const auto &b) { self(self, b, depth + 1); }, definedPlayers, halted, prompts.refusal)) {
         } else if (voteexpand::splice(
-                       link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); }, halted,
-                       prompts.refusal)) {
+                       link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); },
+                       [&](const QList<voteexpand::VotePass> &passes) {
+                           // EachVote$: each vote's choice is planned as a RepeatEach iteration over its voter, so
+                           // `Remembered` (Defined$, RememberedPlayerOwn / Ctrl choices) names the voter, and the pass is
+                           // framed with the voter as the remembered player while it runs.
+                           // The counts are read before anything runs, so they are judged against the chain
+                           // before the vote, as a RepeatEach judges them before its first pass.
+                           const QList<rules::ScriptAbility> beforeVote = chain;
+                           // StoreVoteNum$: `VoteNum` is inlined per pass below; the plan reads it as a number, as
+                           // the support check does.
+                           QMap<QString, QString> votedSvars = face.svars;
+                           if (!votedSvars.contains(QStringLiteral("VoteNum"))) {
+                               votedSvars.insert(QStringLiteral("VoteNum"), QStringLiteral("Number$0"));
+                           }
+                           const int group = repeatGroups++;
+                           int pass = 0;
+                           for (const voteexpand::VotePass &vote : passes) {
+                               const rules::RepeatEachPlan plan =
+                                   voteexpand::eachVotePlan(vote.key, vote.votes >= 0 ? votedSvars : face.svars);
+                               if (!plan.isSupported() || plan.over != rules::RepeatEachPlan::Over::Players ||
+                                   plan.deferred) {
+                                   halted = true;
+                                   prompts.refusal =
+                                       QStringLiteral("this vote's choice can't be run for each vote; resolve it by hand");
+                                   return;
+                               }
+                               if (plan.countsDisturbedBy(beforeVote)) {
+                                   halted = true;
+                                   prompts.refusal = QStringLiteral(
+                                       "this counts cards an earlier part of the effect may change; resolve it by hand");
+                                   return;
+                               }
+                               const int passFrom = int(chain.size());
+                               for (const rules::ScriptAbility &voted :
+                                    plan.instantiate(vote.voter->getPlayerId(), [&](const QString &name) {
+                                        return repeatPlayerStat(vote.voter, name);
+                                    })) {
+                                   self(self, vote.votes >= 0 ? voteexpand::withVoteNum(voted, vote.votes) : voted,
+                                        depth + 1);
+                                   if (halted) {
+                                       return;
+                                   }
+                               }
+                               tagPass(passFrom, int(chain.size()), group, pass++);
+                               repeatPassPlayers[group].append(vote.voter);
+                           }
+                       },
+                       halted, prompts.refusal)) {
         } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickPlayer;

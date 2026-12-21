@@ -163,7 +163,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secretly$ True hides the votes so far.
-        // VoteMessage$ is the prompt's text. EachVote$ True runs every choice that got a vote, not only the most-voted.
+        // VoteMessage$ is the prompt's text. EachVote$ True runs a choice once per vote for it, the voter remembered.
         // VoteSubAbility$ is spliced in after the vote's branches. Card and player votes stay manual.
         {"Vote",
          {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
@@ -2243,7 +2243,7 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (ability.api == QLatin1String("Vote") && key == QLatin1String("EachVote")) {
-            // EachVote$: every choice that got a vote runs, instead of only the most-voted one.
+            // EachVote$: each vote runs its choice once, with the voter remembered (checked as a RepeatEach below).
             if (value.trimmed() != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:Vote.EachVote"));
             }
@@ -3868,7 +3868,14 @@ void checkChain(const CardFace &face,
             ChainFlow choiceFlow = flowAfterLink(oneChoice ? before : flow, ability);
             choiceFlow.plain = plainHere; // T6: the voted choice is spliced into the chain
             choiceFlow.branchRoot = oneChoice && choiceFlow.earlier == QLatin1String("vote");
-            checkChain(choiceIndex == tiedIndex ? face : votedFace, choiceLink, reasons, choiceTargeted, choiceChosen,
+            // EachVote$: the choice runs once for each vote cast for it, with the voter remembered; the server plans
+            // each vote as a RepeatEach iteration over its voter (voteexpand::VotePass), so it is checked as one.
+            const ScriptAbility checkedLink =
+                eachVote && choiceIndex != tiedIndex
+                    ? ScriptAbility::parse(
+                          QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ %1").arg(name))
+                    : choiceLink;
+            checkChain(choiceIndex == tiedIndex ? face : votedFace, checkedLink, reasons, choiceTargeted, choiceChosen,
                        choiceFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
                 flow.hand = choiceFlow.hand;
