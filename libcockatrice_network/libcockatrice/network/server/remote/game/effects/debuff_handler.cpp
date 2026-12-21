@@ -1,8 +1,9 @@
 // Debuff: the resolve side. The support side is libcockatrice/rules/effects/debuff.cpp.
 //
-// The permanent loses combat keywords until end of turn (or until its resolver's next turn). The loss is an
-// EndOfTurnBuff::removeKeywords entry that combatKeywordsOf applies after every grant; the buff is dropped with the
-// others at the turn's end or when the permanent leaves the battlefield, and undone by removing it.
+// The permanent loses keywords until end of turn, until its resolver's next turn, or, with `Duration$ Permanent`,
+// until it leaves the battlefield. The loss is an EndOfTurnBuff::removeKeywords entry that combatKeywordsOf (and
+// keywordsSoFar for the statics) applies after every grant; the buff is dropped at the turn's end unless it is
+// permanent, when the permanent leaves the battlefield, and undone by removing it.
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
@@ -32,9 +33,10 @@ public:
                 int _casterId,
                 const QString &_sourceName,
                 const QStringList &_keywords,
-                bool _untilNextTurn)
+                bool _untilNextTurn,
+                bool _permanent)
         : game(_game), card(_card), controller(_controller), casterId(_casterId), sourceName(_sourceName),
-          keywords(_keywords), untilNextTurn(_untilNextTurn)
+          keywords(_keywords), untilNextTurn(_untilNextTurn), permanent(_permanent)
     {
     }
 
@@ -45,7 +47,9 @@ public:
         buff.targetCardId = card->getId();
         buff.sourceName = sourceName;
         buff.removeKeywords = keywords;
-        if (untilNextTurn) {
+        if (permanent) {
+            buff.duration = serverrules::Duration::permanent(); // kept until the permanent leaves the battlefield
+        } else if (untilNextTurn) {
             buff.duration = serverrules::Duration::untilTurnOf(casterId); // lapses when the caster's next turn begins
         }
         game->addEotBuffs({buff});
@@ -66,6 +70,7 @@ private:
     QString sourceName;
     QStringList keywords;
     bool untilNextTurn;
+    bool permanent;
 };
 
 class Handler : public EffectHandler
@@ -119,12 +124,14 @@ public:
         if (keywords.isEmpty()) {
             return QStringLiteral("this effect names no keyword to remove");
         }
-        const bool untilNextTurn =
-            link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextTurn");
+        const QString duration = link.param(QStringLiteral("Duration")).trimmed();
+        const bool untilNextTurn = duration == QLatin1String("UntilYourNextTurn");
+        const bool permanent = duration == QLatin1String("Permanent");
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         for (const EffectTarget &each : subjects) {
-            out.effects.append(std::make_shared<GrantEffect>(
-                ctx.game, each.card, each.controller, ctx.caster->getPlayerId(), source, keywords, untilNextTurn));
+            out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
+                                                             ctx.caster->getPlayerId(), source, keywords, untilNextTurn,
+                                                             permanent));
         }
         return {};
     }
