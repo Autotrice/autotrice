@@ -38,13 +38,14 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
     const QString amountText = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
     int amount = amountText.toInt(&amountOk);
     if (!out.xCounter.isEmpty() && !out.xAddsBase) {
-        // STORAGE-MANA: the amount is the X paid, so only `Amount$ X` of one fixed letter or a choice of colours.
-        const bool paidX = amountText == QLatin1String("X") &&
-                           svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
+        // STORAGE-MANA: the amount is the X paid, so only an `Amount$` SVar that is `Count$xPaid`, of one fixed letter,
+        // a choice of colours, or `Any`.
+        const bool paidX = svars.value(amountText).trimmed() == QLatin1String("Count$xPaid");
         const bool oneLetter = tokens.size() == 1 && allSymbols(tokens);
+        const bool anyOne = tokens == QStringList{QStringLiteral("Any")};
         const bool combo = tokens.size() > 1 && tokens.first() == QLatin1String("Combo") &&
                            (allSymbols(tokens.mid(1)) || tokens.mid(1) == QStringList{QStringLiteral("Any")});
-        if (!paidX || (!oneLetter && !combo)) {
+        if (!paidX || (!oneLetter && !combo && !anyOne)) {
             out.unsupported << QStringLiteral("mana-x:%1 %2").arg(amountText, produced);
             return;
         }
@@ -79,9 +80,13 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
                 out.options = kColors;
                 out.anyDifferent = true;
             }
-        } else if (rest == QStringList{QStringLiteral("ColorIdentity")}) {
+        } else if (rest == QStringList{QStringLiteral("ColorIdentity")} ||
+                   rest == QStringList{QStringLiteral("ColorID")}) {
             out.choose = true;
             out.commanderIdentity = true;
+        } else if (rest == QStringList{QStringLiteral("Chosen")}) {
+            out.choose = true; // `Combo Chosen`: one mana of the colour the permanent chose
+            out.chosenColor = true;
         } else if (allSymbols(rest)) {
             out.choose = true;
             out.options = rest.join(QString());
@@ -155,6 +160,14 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
     if (valid == QLatin1String("Defined.Imprinted") && out.reflectIs) {
         // MANA-REFLECT-IMPRINT: the card imprinted on this permanent (Chrome Mox), read by the server at tap time.
         out.reflectImprinted = true;
+    } else if (valid.startsWith(QLatin1String("Defined.ValidGraveyard ")) && out.reflectIs) {
+        // MANA-REFLECT-GRAVEYARD: a colour among the matching cards in the activator's graveyard (Corrupted Grafstone,
+        // The Grey Havens), read by the server at tap time.
+        out.reflectGraveyard = true;
+        out.reflectValid = ValidSelector::parse(valid.mid(int(QStringLiteral("Defined.ValidGraveyard ").size())));
+        for (const QString &part : out.reflectValid.unsupported) {
+            out.unsupported << QStringLiteral("valid:") + part;
+        }
     } else if (valid.startsWith(QLatin1String("Defined")) || valid.isEmpty()) {
         out.unsupported << QStringLiteral("reflect-valid:%1").arg(valid);
         return;
@@ -202,6 +215,9 @@ struct CostShape
     int counterAmount = 0;
     /// `AddCounter<N/LOYALTY>`, `Mill<N>`, `PayEnergy<N>` (fixed N >= 1): the server reads them back from the cost.
     bool loyaltyGain = false;
+    /// `AddCounter<0/LOYALTY>` / `SubCounter<0/LOYALTY>`: a loyalty ability that changes nothing, but is still a cost
+    /// (and still the turn's one loyalty activation).
+    bool loyaltyNoop = false;
     bool mill = false;
     bool energy = false;
     bool hasMana = false;
@@ -259,6 +275,12 @@ CostShape costShape(const ScriptAbility &ability)
             // MANA-BATTERY: a charge counter put on the permanent is a cost too; a negative amount adds it.
             shape.counterType = part.selector;
             shape.counterAmount = -part.amount;
+        } else if ((part.kind == QLatin1String("AddCounter") || part.kind == QLatin1String("SubCounter")) &&
+                   !shape.loyaltyGain && !part.amountIsX && part.selector == QLatin1String("LOYALTY") &&
+                   part.amount == 0 && part.amountText.trimmed() == QLatin1String("0") &&
+                   ability.api == QLatin1String("Mana")) {
+            // `+0` / `-0`: a loyalty cost that changes nothing (Ugin, Eye of the Storms).
+            shape.loyaltyNoop = true;
         } else if ((part.kind == QLatin1String("AddCounter") || part.kind == QLatin1String("SubCounter")) &&
                    !shape.loyaltyGain && !part.amountIsX && part.selector == QLatin1String("LOYALTY") &&
                    part.loyaltyDelta().value_or(0) != 0 && isFixedAmount(part) &&
@@ -361,7 +383,7 @@ CostShape costShape(const ScriptAbility &ability)
     }
     if (!shape.tap && !shape.sacSelf && shape.sacValid.isEmpty() && shape.tapValid.isEmpty() && !shape.hasMana &&
         shape.life == 0 && shape.xCounter.isEmpty() && shape.counterType.isEmpty() && !shape.loyaltyGain &&
-        !shape.mill && !shape.energy && shape.pickKind.isEmpty()) {
+        !shape.loyaltyNoop && !shape.mill && !shape.energy && shape.pickKind.isEmpty()) {
         shape.blocker = QStringLiteral("none");
     }
     return shape;
@@ -704,6 +726,10 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         if (ability.has(key)) {
             mana.unsupported << QStringLiteral("param:%1.%2").arg(ability.api, key);
         }
+    }
+    if (ability.has(QStringLiteral("UnlessCost"))) {
+        // A sacrifice-or-nothing rider ("you may pay ... if you do, add ...") is a payment the mana path does not run.
+        mana.unsupported << attributedParamReason(ability.api, QStringLiteral("param:UnlessCost"));
     }
     if (ability.has(QStringLiteral("ActivationLimit"))) {
         // MANA-ACTIVATION-LIMIT: an integer count of activations a turn; anything else stays manual.
@@ -1195,7 +1221,8 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             }
             const QString defined =
                 effect.param(QStringLiteral("Defined"), QStringLiteral("TriggeredActivator")).trimmed();
-            if (defined != QLatin1String("TriggeredActivator") &&
+            // A mana ability is activated by the permanent's controller, so the card's controller is the activator.
+            if (defined != QLatin1String("TriggeredActivator") && defined != QLatin1String("TriggeredCardController") &&
                 !(defined == QLatin1String("You") && bonus.activatorYou)) {
                 bonus.unsupported << QStringLiteral("defined:") + defined;
             }
@@ -1211,12 +1238,13 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             // `DB$ Mana | Produced$ Chosen` (Utopia Sprawl): one mana of the trigger source's chosen colour.
             bonus.chosenColor = true;
         } else if (parsed.unsupported.isEmpty()) {
-            // `Produced$ Any` / `Combo Any`: one mana of a colour the player picks at tap time (BONUS-PICK).
-            const bool anyOne = parsed.choose && parsed.options == kColors && !parsed.chosenColor &&
-                                !parsed.commanderIdentity && !parsed.anyDifferent && !parsed.counted &&
-                                parsed.amount == 1 && parsed.fixed.isEmpty();
-            if (anyOne) {
+            // `Produced$ Any` / `Combo Any`: mana of colours the player picks at tap time (BONUS-PICK).
+            const bool anyColors = parsed.choose && parsed.options == kColors && !parsed.chosenColor &&
+                                   !parsed.commanderIdentity && !parsed.anyDifferent && !parsed.counted &&
+                                   !parsed.doublePool && parsed.amount >= 1 && parsed.fixed.isEmpty();
+            if (anyColors) {
                 bonus.anyColor = true;
+                bonus.anyColorAmount = parsed.amount;
             } else if (parsed.choose || parsed.counted || parsed.fixed.isEmpty()) {
                 bonus.unsupported << QStringLiteral("produced:%1").arg(effect.param(QStringLiteral("Produced")));
             }

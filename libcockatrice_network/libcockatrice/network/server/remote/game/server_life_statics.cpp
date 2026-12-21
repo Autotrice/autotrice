@@ -20,7 +20,14 @@ namespace serverrules
 namespace
 {
 
-bool locked(const Server_Player *player, bool gain)
+enum class LifeLock
+{
+    Gain,
+    Loss,
+    Pay
+};
+
+bool locked(const Server_Player *player, LifeLock lock)
 {
     Server_Game *game = player ? player->getGame() : nullptr;
     if (!game || !game->getAutomateCardEffects()) {
@@ -31,13 +38,16 @@ bool locked(const Server_Player *player, bool gain)
         return false;
     }
     BoardEvalScope evalScope(game, *library);
-    const auto covers = [player, gain](const rules::ScriptAbility &ability, const Server_Player *controller) {
-        const rules::LifeStatic lock = rules::LifeStatic::parse(ability);
-        if (!lock.supported() || !(gain ? lock.stopsGain : lock.stopsLoss)) {
+    const auto covers = [player, lock](const rules::ScriptAbility &ability, const Server_Player *controller) {
+        const rules::LifeStatic spec = rules::LifeStatic::parse(ability);
+        const bool stops = lock == LifeLock::Gain   ? spec.stopsGain
+                           : lock == LifeLock::Loss ? spec.stopsLoss
+                                                    : spec.stopsPay;
+        if (!spec.supported() || !stops) {
             return false;
         }
-        return lock.players == rules::LifeStatic::Everyone ||
-               (lock.players == rules::LifeStatic::You) == (controller == player);
+        return spec.players == rules::LifeStatic::Everyone ||
+               (spec.players == rules::LifeStatic::You) == (controller == player);
     };
     for (const Server_Player *controller : livePlayers(game)) {
         const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
@@ -75,17 +85,22 @@ bool locked(const Server_Player *player, bool gain)
 
 bool canGainLife(const Server_Player *player)
 {
-    return !locked(player, true);
+    return !locked(player, LifeLock::Gain);
 }
 
 bool canLoseLife(const Server_Player *player)
 {
-    return !locked(player, false);
+    return !locked(player, LifeLock::Loss);
+}
+
+bool canPayLife(const Server_Player *player)
+{
+    return !locked(player, LifeLock::Pay);
 }
 
 int payableLife(const Server_Player *player)
 {
-    return canLoseLife(player) ? player->getLifeTotal() : 0;
+    return canLoseLife(player) && canPayLife(player) ? player->getLifeTotal() : 0;
 }
 
 } // namespace serverrules

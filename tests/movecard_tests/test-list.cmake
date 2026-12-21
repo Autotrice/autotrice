@@ -566,6 +566,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_order_test
   replacement_other_redirect_test
   replacement_untap_remembered_test
+  resolve_history_permanent_test
   resolve_pause_test
   resolved_limit_test
   restricted_mana_effect_test

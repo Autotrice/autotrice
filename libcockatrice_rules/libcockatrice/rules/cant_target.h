@@ -33,6 +33,8 @@ struct CantTargetStatic
     bool hasActivator = false;
     ValidSelector::PlayerWord activator =
         ValidSelector::PlayerWord::Player; ///< Activator$, relative to the static's controller
+    bool fromStack = false;                ///< EffectZone$ Stack: the static works while its own spell is on the stack
+    bool sourceIsSpell = false;            ///< ValidSource$ named Spell: a spell source, never an ability's
     QStringList zones;                     ///< AffectedZone$ words, lower case; battlefield when absent
     StaticCondition condition;
     QStringList reasons;
