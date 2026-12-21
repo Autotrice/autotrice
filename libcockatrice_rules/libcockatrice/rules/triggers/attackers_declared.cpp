@@ -41,22 +41,8 @@ bool declaredMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (attacks.attackingPlayer == AttacksSpec::Who::EnchantedBy && !context.attackerControllerIsEnchantedPlayer) {
         return false;
     }
-    if (!attacks.attacked.any) {
-        AttackTargets::Facts facts;
-        facts.kind = !context.attackedKnown           ? AttackTargets::Kind::Battle
-                     : context.attackedIsPlaneswalker ? AttackTargets::Kind::Planeswalker
-                                                      : AttackTargets::Kind::Player;
-        facts.controlledByYou = context.attackedYours;
-        facts.isMonarch = context.attackedIsMonarch;
-        facts.hasMostLife = context.attackedHasMostLife;
-        facts.hasMoreLifeThanYou = context.attackedHasMoreLifeThanYou;
-        facts.enchantedByYou = context.attackedEnchantedByYou;
-        facts.isEffectSource = context.attackedIsEffectSource;
-        facts.isPoisoned = context.attackedIsPoisoned;
-        facts.hasInitiative = context.attackedHasInitiative;
-        if (!attacks.attacked.accepts(facts)) {
-            return false;
-        }
+    if (!attacks.attacked.any && !attacks.attacked.accepts(attackedFactsOf(context))) {
+        return false;
     }
     // `EnchantedBy Aura.YouCtrl`: the server repeats the event once per controller of an Aura on the attacker, naming
     // that player as the event's source; Once keeps the trigger to one offer.
@@ -68,8 +54,11 @@ bool declaredMatches(const TriggerSpec &spec, const TriggerContext &context)
     }
     if (attacks.hasAmount) {
         int count = 0;
-        for (const CardFacts &attacker : context.declared) {
-            count += spec.validCard.matches(attacker) == Match::Yes ? 1 : 0;
+        for (int i = 0; i < context.declared.size(); ++i) {
+            count +=
+                declaredAttackerCounts(attacks, context, i) && spec.validCard.matches(context.declared[i]) == Match::Yes
+                    ? 1
+                    : 0;
         }
         return attacks.amountHolds(count);
     }
@@ -77,6 +66,32 @@ bool declaredMatches(const TriggerSpec &spec, const TriggerContext &context)
 }
 
 } // namespace
+
+AttackTargets::Facts attackedFactsOf(const TriggerContext &context)
+{
+    AttackTargets::Facts facts;
+    facts.kind = !context.attackedKnown           ? AttackTargets::Kind::Battle
+                 : context.attackedIsPlaneswalker ? AttackTargets::Kind::Planeswalker
+                                                  : AttackTargets::Kind::Player;
+    facts.controlledByYou = context.attackedYours;
+    facts.isMonarch = context.attackedIsMonarch;
+    facts.hasMostLife = context.attackedHasMostLife;
+    facts.hasMoreLifeThanYou = context.attackedHasMoreLifeThanYou;
+    facts.enchantedByYou = context.attackedEnchantedByYou;
+    facts.isEffectSource = context.attackedIsEffectSource;
+    facts.isPoisoned = context.attackedIsPoisoned;
+    facts.hasInitiative = context.attackedHasInitiative;
+    return facts;
+}
+
+bool declaredAttackerCounts(const AttacksSpec &attacks, const TriggerContext &context, int index)
+{
+    if (attacks.attacked.any) {
+        return true;
+    }
+    return index >= 0 && index < context.declaredAttacked.size() &&
+           attacks.attacked.accepts(context.declaredAttacked[index]);
+}
 
 void registerAttackersDeclaredTrigger(TriggerModeRegistry &registry)
 {

@@ -79,6 +79,12 @@ struct ReplacementSpec
         /// "that creature enters with additional counters"). The server applies it in
         /// Server_Game::applyEnterReplacements, reading the entering card against the Effect's remembered set.
         RememberedEntersWithCounters,
+        /// `Event$ Moved | ValidCard$ Card.Self[+props] | Destination$ Battlefield | ReplaceWith$ <SVar: DB$
+        /// PutCounter | Defined$ Self | ETB$ True | CounterType[s]$ T[,T...] | CounterNum$ N>` on the card itself
+        /// (optionally `ActiveZones$ Battlefield`), with a follow-up chain it keeps: a conditional tap and/or a
+        /// permanent Animate (`Keywords$`, `staticAbilities$`). The server applies the counters in
+        /// Server_Game::applyEnterReplacements.
+        SelfEntersWithCounters,
         /// `Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect |
         /// VarName$ LifeGained | VarValue$ <SVar: ReplaceCount$LifeGained/Plus.<N> or /Twice>>` on a permanent
         /// (Angel of Vitality, Boon Reflection style). The server applies it in mutators::changeLife to every gain it
@@ -135,6 +141,11 @@ struct ReplacementSpec
         /// <colour>>` (Horizon Stone, Kruphix, Omnath, Ozai): unspent mana that would be lost becomes that type
         /// instead. The server applies it in emptyManaPools.
         LoseManaConvertLine,
+        /// MANA-PRODUCE-REPLACE: `Event$ ProduceMana | ... | ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$ B |
+        /// ReplaceColor$ White | ReplaceAmount$ 2 | ReplaceOnly$ W>>` whose body the server applies to the mana a
+        /// mana ability makes (Contamination, Mana Reflection, Nyxbloom Ancient, Quarum Trench Gnomes style). A body
+        /// that needs a colour choice (`Any`, `Chosen`) or a filter the server can't judge stays Unsupported.
+        ManaProduceLine,
         /// S5c: `Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$ CantHappen`
         /// ("you can't lose the game", "your opponents can't lose the game"). The life-end handler leaves that player
         /// in the game when a `LosesGame` effect would make them lose. A `ValidLoseReason$` narrows it to one cause.
@@ -143,6 +154,11 @@ struct ReplacementSpec
         /// IsDamage$ True | ReplaceWith$ ReduceLoss` where the body limits the loss to the player's life above a
         /// floor (Worship, Ali from Cairo, Elderscale Wurm, Angel of Grace). Applied by lifeReplace's loss path.
         LifeReducedLine,
+        /// T5B: `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <SVar>` where the body is one of the
+        /// questions the enter prompt queue asks as the permanent enters (see @ref enterPrompt). The ETB readers
+        /// (EtbDevour::parseFace, EtbCopySpec::parse, EtbChooseSpec::parse) read @ref enterPrompt and the server
+        /// asks and applies it in EnterPromptQueue / EnterBatch.
+        EnterPromptLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -193,6 +209,10 @@ struct ReplacementSpec
      *   (shocklands `PayLife<2>`, bolt-land MDFCs `PayLife<3>`).
      * - `UnlessReveal`: prompts the controller (`UNLESS_PAY`) to reveal a hand card matching `selector` or enter
      *   tapped (`Reveal<1/Plains;Swamp/...>`, `Reveal<1/Elf>`); with no such card in hand it enters tapped.
+     * - `UnlessRevealOrControl`: like `UnlessReveal`, but a matching permanent the controller already controls also
+     *   keeps it untapped (`Reveal<1/Soldier>` with a Soldier on the battlefield): no prompt then.
+     * - `ConditionSVar`: `ConditionCheckSVar$ checkSvar` (an expression one of the count expressions reads)
+     *   satisfies `compare` (`LandTapped`'s turn checks).
      */
     struct EnterTapped
     {
@@ -206,16 +226,20 @@ struct ReplacementSpec
             ConditionStartingPlayerTurns,
             UnlessPayLife,
             UnlessReveal,
+            UnlessRevealOrControl,
+            ConditionSVar,
         };
         Mode mode = Unconditional;
-        ValidSelector selector;   ///< ConditionPresent; UnlessReveal: the hand cards that may be revealed
+        ValidSelector selector; ///< ConditionPresent; UnlessReveal/UnlessRevealOrControl: what may be revealed or held
         ConditionCompare compare; ///< ConditionPresent / ConditionOpponents / ConditionLowestLife / StartingPlayerTurns
+                                  ///< / ConditionSVar
         /// ConditionStartingPlayerTurns: `Count$StartingPlayer.<starting>.<otherwise>`: the value added for the
         /// starting player and for anyone else.
         int startingValue = 0;
         int otherwiseValue = 0;
         bool usesYourTurns = false; ///< the expression also added the controller's own turn count (`Count$YourTurns`)
         int payLife = 0;            ///< UnlessPayLife (> 0)
+        QString checkSvar;          ///< ConditionSVar: the SVar whose expression is evaluated on entry
         QString counterType;        ///< Unconditional: it also enters with `counterCount` counters of this type
         int counterCount = 0;       ///< 0 when the line puts no counters
     } enterTapped;
@@ -483,13 +507,17 @@ struct ReplacementSpec
             Minus,          ///< `ReplaceCount$DamageAmount/Minus.N` as a new amount (not prevention); never below 0
             HalfUp,         ///< `ReplaceDamage` prevention of half, rounded up (the damage left is rounded down)
             PreventAllButN, ///< `ReplaceDamage` prevention of `Minus.N` of it: all but `amount` is prevented
+            HalfDown,       ///< `ReplaceCount$DamageAmount/HalfDown`: half, rounded down, is dealt (half rounded up
+                            ///< is prevented)
+            SetTo,          ///< `VarValue$ <n>`: the damage becomes n
         };
         Mode mode = Double;
-        int amount = 0;      ///< PreventN: how much of the damage is prevented; Plus: how much is added;
-                             ///< Minus: how much is taken off; PreventAllButN: how much still gets through
-        QString counterType; ///< ToCounters: `+1/+1` or `-1/-1`
-        /// PreventN: a count (`Amount$ X` with `SVar:X:Count$...`) the server evaluates from the holder's side each
-        /// time instead of `amount`; empty for a literal. A count that can't be worked out prevents nothing.
+        bool present = false; ///< set when the line's body is an understood damage amount
+        int amount = 0;       ///< PreventN: how much of the damage is prevented; Plus: how much is added;
+                              ///< Minus: how much is taken off; PreventAllButN: how much still gets through
+        QString counterType;  ///< ToCounters: `+1/+1` or `-1/-1`
+        /// PreventN or Plus: a count (`Amount$ X` with `SVar:X:Count$...`) the server evaluates from the holder's
+        /// side each time instead of `amount`; empty for a literal. A count that can't be worked out applies nothing.
         QString amountVar;
         Prevention filter; ///< `filter.condition` holds an `IsPresent$` / `CheckSVar$` gate, measured by the server
     } damageAmount;
@@ -583,6 +611,8 @@ struct ReplacementSpec
         int loseLife = 0;
         bool notFirstInDrawStep = false; ///< `NotFirstCardInDrawStep$ True`
         bool hellbent = false;           ///< `Hellbent$ True`
+        /// t5b: `Prevent$ True`: the draw is skipped instead of drawn (numCards is then 0).
+        bool prevent = false;
     } drawAmount;
 
     /// C1-2: a `ReplaceWith$ <DB$ ...>` body on a Draw/DrawCards line that no other parser took. `kind` stays
@@ -618,6 +648,46 @@ struct ReplacementSpec
         QString newDestination; ///< `Exile` or `Library`
         bool shuffle = false;   ///< `Shuffle$ True` (Library)
     } enterRedirect;
+
+    /**
+     * T5B: an `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <SVar>` line whose body asks something as the
+     * permanent enters. The kind is EnterPromptLine. The body is one of:
+     * - `Devour`: `DB$ Sacrifice | Defined$ You | SacValid$ <selector> | Optional$ True | RememberSacrificed$ True |
+     *   SubAbility$ <DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ P1P1 | CounterNum$ <Remembered>>`
+     *   (Devouring Hellion, Shimatsu the Bloodcloaked): the controller may sacrifice any number of matching
+     *   permanents and the card enters with @ref perSacrifice counters for each.
+     * - `Copy`: `DB$ Clone | Choices$ <selector>` with the enter-copy exceptions (Protean Raider): the card becomes a
+     *   copy of a chosen permanent. @ref optional and @ref checkSvar are read.
+     * - `Choice`: `DB$ GenericChoice | Choices$ <SVar,...>` where each SVar is a `DB$ Clone | Defined$ Self` with
+     *   P/T, keyword or type changes (Primal Clay, Aquamorph Entity, Primal Plasma, Corrupted Shapeshifter): the
+     *   controller picks one form.
+     * - `ChoosePlayer`: `DB$ ChoosePlayer | Choices$ Player.Opponent | SubAbility$ <DB$ ChangeZone | Destination$
+     *   Battlefield | Defined$ ReplacedCard | GainControl$ ChosenPlayer>` (Captive Audience, Xantcha): the permanent
+     *   enters under an opponent's control.
+     * The reasons are empty when the server can ask and apply it; otherwise they say what it can't read.
+     */
+    struct EnterPrompt
+    {
+        enum class Kind
+        {
+            None,
+            Devour,
+            Copy,
+            Choice,
+            ChoosePlayer,
+        };
+        Kind kind = Kind::None;
+        QString svar;        ///< the ReplaceWith$ name
+        QStringList reasons; ///< why the recognized shape can't be automated; empty when it can
+        /// Devour: what may be sacrificed and the counters each sacrificed permanent gives.
+        QString sacrificeSelector;
+        int perSacrifice = 0;
+        /// Copy: "you may" (Optional$ True) and the CountExpr gate (CheckSVar$) the line names.
+        bool optional = false;
+        QString checkSvar;
+        /// Choice: the SVars the chooser picks from.
+        QStringList choices;
+    } enterPrompt;
 
     /// `EnterDayTime`: a `DayTime$ Neither` enter line makes it day (or night) as the card enters.
     struct EnterDayTime
@@ -738,17 +808,27 @@ struct ReplacementSpec
         ValidSelector validCard;     ///< the entering card must match (empty when the subject is only `.IsRemembered`)
         bool needsRemembered = true; ///< the subject was `<selector>.IsRemembered`: the card is in the Effect's set
         bool effectSource = false;   ///< the subject was `Card.EffectSource`: the card is the Effect's source card
+        bool selfProps = false; ///< the subject was `Card.Self+props`: `validCard` is judged against the entering card
         QStringList counterTypes;
         int counterNum = 0;          ///< literal `CounterNum$`
         QString counterExpr;         ///< `CounterNum$` as a `CountExpr` when not a literal (`Count$ChosenNumber`, ...)
         bool afterSelfExile = false; ///< the body's `SubAbility$` is the self-exile tail
+        /// The chain then taps the card (`DB$ Tap | ETB$ True | Defined$ ReplacedCard`), when `tapCheckSvar` holds
+        /// (`ConditionCheckSVar$`/`ConditionSVarCompare$`; empty means unconditionally).
+        bool tapAfter = false;
+        QString tapCheckSvar;
+        ConditionCompare tapCompare;
+        /// The chain then animates the card permanently (`DB$ Animate | Defined$ Self | Duration$ Permanent`):
+        /// keywords it gains and `staticAbilities$` SVars of its own face it keeps.
+        QStringList animateKeywords;
+        QStringList animateStatics;
     } rememberedCounters;
 
     /**
-     * MANA-PRODUCE-GATE: the filters of an `Event$ ProduceMana` line ("if a land is tapped for mana, it produces B
-     * instead", Contamination, Mana Reflection, Ritual of Subdual style). The kind stays Unsupported (nothing is
-     * replaced automatically); the server reads these filters only to tell a line that certainly doesn't apply to a
-     * tap (so the mana works as before) from one that could (so automation adds no mana and the player does it).
+     * MANA-PRODUCE-GATE / MANA-PRODUCE-REPLACE: the filters and `ReplaceWith$` body of an `Event$ ProduceMana` line
+     * ("if a land is tapped for mana, it produces B instead", Contamination, Mana Reflection, Ritual of Subdual
+     * style). A line whose filters and body the server reads is applied to the mana a mana ability makes
+     * (@ref ManaProduceLine); one it can't read stays Unsupported and the tap is refused when it could apply.
      * Anything not read sets @c unreadable, which counts as "could apply".
      */
     struct ManaProduce
@@ -767,15 +847,43 @@ struct ReplacementSpec
         bool hasAmount = false;
         ConditionCompare amount; ///< ManaAmount$ (GE2): how much mana the ability makes
         bool spellOnly = false;  ///< ValidSA$ names only spells: mana abilities are not meant
-        bool unreadable = false; ///< a parameter or value the server does not read
-        QStringList activeZones; ///< ActiveZones$; empty = the line works where its card is on the battlefield
+        /// ValidSA$ `SpellAbility.YouCtrl`: only the line controller's spells and abilities, so a mana ability
+        /// tapped by another player is not meant.
+        bool controllerOnly = false;
+        bool saUnreadable = false; ///< a ValidSA$ form the server does not read
+        bool unreadable = false;   ///< a parameter or value the server does not read
+        QStringList activeZones;   ///< ActiveZones$; empty = the line works where its card is on the battlefield
+        /// MANA-PRODUCE-REPLACE: the `ReplaceWith$` body, read so the tap path can apply it instead of refusing.
+        bool bodyRead = false;    ///< the body is a `ReplaceMana` the server read
+        int type = -1;            ///< ReplaceType$/ReplaceMana$: WUBRGC index every produced mana becomes, -1 none
+        int color = -1;           ///< ReplaceColor$: WUBRGC index every coloured mana becomes, -1 none
+        int only = -1;            ///< ReplaceOnly$: only produced mana of this type is replaced, -1 every type
+        int amountMultiplier = 1; ///< ReplaceAmount$: the produced amount is multiplied by this
+        bool needsChoice = false; ///< ReplaceType$ Any / ReplaceColor$ Chosen: a colour the server does not pick
+        /// True when the server can apply this line to a tap: a body it read that changes something and needs no
+        /// colour choice, and no filter it could not read.
+        [[nodiscard]] bool replacesMana() const
+        {
+            // A line active only somewhere else (a graveyard) never sees the mana a mana ability makes.
+            const bool activeWhereManaIsMade = activeZones.isEmpty() ||
+                                               activeZones.contains(QStringLiteral("Battlefield")) ||
+                                               activeZones.contains(QStringLiteral("Command"));
+            return present && bodyRead && !unreadable && !needsChoice && activeWhereManaIsMade &&
+                   (type >= 0 || color >= 0 || amountMultiplier > 1);
+        }
     } manaProduce;
 
     /// `Event$ Untap` on a permanent: which permanents (read against the card carrying the line) don't untap.
     struct UntapBlock
     {
         ValidSelector validCard;
-        bool hasPresent = false; ///< `IsPresent$`: the line works only while enough permanents match `present`
+        /// The line's gate (`CheckSVar$`/`SVarCompare$`, `IsPresent$`/`PresentCompare$`/`PresentZone$`,
+        /// `Condition$`...): the permanent doesn't untap only while it holds. The untap walks judge it from the
+        /// holder's side, as the shared StaticCondition reader does everywhere else.
+        StaticCondition condition;
+        /// The plain `IsPresent$` count as written, kept for the untap-effect walk (tap_untap_handler.cpp), which
+        /// reads it without a StaticCondition. hasPresent is false when the line has no IsPresent$.
+        bool hasPresent = false;
         ValidSelector present;
         QString presentOp = QStringLiteral("GE"); ///< `PresentCompare$`: LE, LT, GE, GT or EQ
         int presentN = 1;
@@ -858,11 +966,12 @@ struct ReplacementSpec
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
-               kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
-               kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine || kind == DrawAmountLine ||
-               kind == SelfCantBeCountered || kind == GrantedCantBeCountered || kind == DamageRedirectLine ||
-               kind == DamageBodyLine || kind == MoveBodyLine || kind == EnterDayTimeLine ||
-               kind == LoseManaConvertLine || kind == GameLossShieldLine || kind == LifeReducedLine;
+               kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
+               kind == LifeGainAmountLine || kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine ||
+               kind == DrawAmountLine || kind == SelfCantBeCountered || kind == GrantedCantBeCountered ||
+               kind == DamageRedirectLine || kind == DamageBodyLine || kind == MoveBodyLine ||
+               kind == EnterDayTimeLine || kind == LoseManaConvertLine || kind == ManaProduceLine ||
+               kind == GameLossShieldLine || kind == LifeReducedLine || kind == EnterPromptLine;
     }
     [[nodiscard]] QString reason() const
     {

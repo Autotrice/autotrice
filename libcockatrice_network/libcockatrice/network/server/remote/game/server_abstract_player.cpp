@@ -934,14 +934,16 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     yCoord = resolveTableRow(game, card, targetzone, yCoord);
 
     bool sourceBeingLookedAt;
+    // Mode$ Unattached: an attachment that leaves its host is unattached while it is still in its zone, so the
+    // event (noted by setParentCard, which needs the card on a battlefield) names a card that is still there.
+    const bool zoneChanging = startzone->getName() != targetzone->getName();
+    if (zoneChanging && card->getParentCard()) {
+        card->setParentCard(nullptr);
+    }
     int position = startzone->removeCard(card, sourceBeingLookedAt);
 
     // Attachment relationships can be retained when moving a card onto the opponent's table
-    if (startzone->getName() != targetzone->getName()) {
-        // Delete all attachment relationships
-        if (card->getParentCard()) {
-            card->setParentCard(nullptr);
-        }
+    if (zoneChanging) {
 
         // Make a copy of the list because the original one gets modified during the loop
         QList<Server_Card *> attachedCards = card->getAttachedCards();
@@ -1388,6 +1390,12 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
                 }
                 continue;
             }
+            // #2013: the server's untap step kept this tapped this turn; an old client's untap-all echo leaves it so.
+            if (attribute == AttrTapped && attrValue != QLatin1String("1") && game->getAutomateCardEffects() &&
+                each->getTapped() && game->keptTappedByServerUntap(getPlayerId(), each)) {
+                keptTapped.append(each);
+                continue;
+            }
             // PUMP-HIDDEN-KW: "doesn't untap during its controller's next untap step" uses up this untap-all: the
             // permanent stays as it is and the mark is gone.
             if (attribute == AttrTapped && attrValue != QLatin1String("1") && game->getAutomateCardEffects() &&
@@ -1404,6 +1412,9 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
             if (result.isNull()) {
                 return Response::RespInvalidCommand;
             }
+        }
+        if (attribute == AttrTapped && attrValue != QLatin1String("1")) {
+            game->forgetServerUntapKeep(getPlayerId()); // #2013: only the first untap-all is taken as the echo
         }
     } else {
         Server_Card *card = unzonedCard == nullptr ? zone->getCard(cardId) : unzonedCard;
@@ -2149,6 +2160,8 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     card->setFaceDown(faceDown);
     if (!faceDown) {
         card->setPtOverride(false);
+    } else {
+        card->setCloaked(false); // #1986: turned face down by hand, it is not cloaked (no ward {2}, CR 701.58)
     }
     card->setManualPtDelta(0, 0); // #1212: a hand adjustment belonged to the face that was showing
 

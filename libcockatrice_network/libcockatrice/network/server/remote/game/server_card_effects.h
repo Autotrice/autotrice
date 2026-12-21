@@ -408,6 +408,9 @@ struct ResolveRecord
     /// CombatDamage: what the automatic step changes after the deal did (COMBAT-UNDO); null until one happened.
     std::shared_ptr<CombatAdvance> advance;
     int casterPlayerId = -1;
+    int id = -1;    ///< stable id from the game's counter, set when pushed (Server_Game::pushResolveRecord)
+    int turn = 0;   ///< turn number when it resolved
+    int phase = -1; ///< phase when it resolved
     /// A state-based action the server did (zero toughness): there is no spell on the stack to put back, and
     /// casterPlayerId is the controller of the first creature moved.
     bool noSpell = false;

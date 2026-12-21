@@ -138,6 +138,7 @@ void registerUnattachedTrigger(TriggerModeRegistry &registry)
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::Unattached;
     rule.matches = unattachedMatches;
+    rule.watchesLeavers = true; // an Equipment or Aura that left the battlefield sees itself become unattached
     rule.defaultText = QStringLiteral("Whenever a card becomes unattached.");
     mode.events.append(rule);
     registry.add(mode);
@@ -898,6 +899,8 @@ void registerPhasingTriggers(TriggerModeRegistry &registry)
     allRule.event = TriggerSpec::Event::PhaseOutAll;
     allRule.matches = phasingAllMatches;
     allRule.subjectIsBatch = true;
+    // A permanent phasing out with the batch no longer exists for the board scan: it watches as a leaver (CR 603.10a).
+    allRule.watchesLeavers = true;
     allRule.once = TriggerEventRule::Once::PerWatcher;
     allRule.defaultText = QStringLiteral("Whenever one or more permanents phase out.");
     phaseOutAll.events.append(allRule);
@@ -965,6 +968,7 @@ void parseCountered(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::Countered;
     eventparams::checkParams(trigger, spec, QStringLiteral("Countered"),
                              {"ValidCard", "ValidSA", "ValidCause", "Execute", "TriggerZones", "OptionalDecider"});
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
     const QString cause = trigger.param(QStringLiteral("ValidCause")).trimmed();
     if (!cause.isEmpty()) {
         const QString base = cause.section(QLatin1Char('.'), 0, 0);

@@ -272,6 +272,16 @@ bool zoneChangedMatches(const TriggerSpec &spec, const TriggerContext &context)
         (!spec.destinationZones.isEmpty() && !spec.destinationZones.contains(context.destinationZone))) {
         return false;
     }
+    // ValidPlayer$ (Milled): the player the card came from, judged as its controller in the zone it went to.
+    if (spec.player != TriggerSpec::PlayerFilter::Any &&
+        (spec.player == TriggerSpec::PlayerFilter::You) != context.facts.youControl) {
+        return false;
+    }
+    // PlayerTurn$ / OpponentTurn$ (Milled): whose turn it is.
+    if ((spec.turn == TriggerSpec::TurnFilter::YourTurn && !context.controllerIsTurnPlayer) ||
+        (spec.turn == TriggerSpec::TurnFilter::OpponentTurn && context.controllerIsTurnPlayer)) {
+        return false;
+    }
     return spec.validCard.matches(context.facts) == Match::Yes && spec.selfState.matches(context.facts);
 }
 

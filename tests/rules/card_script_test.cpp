@@ -1928,7 +1928,6 @@ TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Missing",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | Condition$ Hellbent | CheckSVar$ Missing",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | EffectZone$ Graveyard",
-          "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | AddType$ Artifact",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | Affected$ Creature",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ AffectedX"}) {
         const PtStatic s = PtStatic::parse(ScriptAbility::parse(line), svars);
@@ -1939,6 +1938,12 @@ TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself
         EXPECT_EQ(s.affected.matches(self), Match::Yes) << line;
         EXPECT_EQ(s.affected.matches(known({"Creature"})), Match::No) << line;
     }
+    // CDA-LAYERS: a type grant on the line is another layer's (TypeGrant reads it), so the P/T half is still read.
+    const PtStatic typed = PtStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | AddType$ Artifact"),
+        svars);
+    EXPECT_EQ(typed.kind, PtStatic::Cda);
+    EXPECT_TRUE(typed.defining);
 }
 
 TEST(PtStaticParse, AdditiveAmountsMayBeCounts)

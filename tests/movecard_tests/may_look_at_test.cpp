@@ -346,7 +346,8 @@ TEST(LookTopParser, ReadsTheRealCardsAndRefusesTheRest)
     const auto typed = rules::PlayPermissionStatic::parse(
         rules::ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Creature.TopLibrary+YouCtrl | "
                                                    "AffectedZone$ Library | MayLookAt$ You | MayPlay$ True")));
-    EXPECT_TRUE(typed.reasons.contains(QStringLiteral("mayplay:look-at")));
+    EXPECT_TRUE(typed.isSupported()) << typed.reasons.join(',').toStdString();
+    EXPECT_TRUE(typed.mayLookPrivate);
     const auto privately = rules::PlayPermissionStatic::parse(
         rules::ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | "
                                                    "AffectedZone$ Library | MayLookAt$ You | MayPlay$ True")));

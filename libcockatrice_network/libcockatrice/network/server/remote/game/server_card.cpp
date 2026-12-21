@@ -801,7 +801,8 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
     // Mode$ Unattached: this card leaves the permanent it was attached to (a moved host, a moved attachment or a
     // re-attach all pass here). Noted before the link is cleared, so the event still names the host.
     if (parentCard && parentCard != _parentCard && zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() &&
-        zone->getPlayer()->getGame()) {
+        zone->getPlayer()->getGame() && !zone->getPlayer()->getGame()->isGameClosed()) {
+        // A closing game is tearing its zones down: the attachments it frees note no event for a game that is going.
         Server_Game *game = zone->getPlayer()->getGame();
         const rules::CardScriptLibrary *library =
             game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;

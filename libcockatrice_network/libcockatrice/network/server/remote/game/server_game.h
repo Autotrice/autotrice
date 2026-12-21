@@ -224,6 +224,8 @@ private:
     int maxPlayers;
     QList<int> gameTypes;
     int activePlayer, activePhase;
+    int serverUntapTurn = -1;                        ///< #2013: the turn whose untap step the server ran
+    QSet<int> serverUntapKeptTapped;                 ///< #2013: ids of the active player's permanents it left tapped
     int turnNumber = 0; ///< turns the current game has had, the current one included (0 before the first)
     /// S2a2: day or night (CR 730), set by a `DayTime$ Neither` enter line; neither before the first such card.
     DayTime dayTime = DayTime::Neither;
@@ -289,6 +291,18 @@ private:
     /// REPL-UNTAP: marks the active player's tapped permanents that a supported `Event$ Untap` replacement line keeps
     /// tapped as "doesn't untap" for the untap step (their untap-all skips them), and later takes the mark off again.
     void phaseInActivePlayer();
+    void untapActivePlayer();
+
+public:
+    /// #2013: whether a player's untap-all should leave this permanent tapped because the server's own untap step just
+    /// left it tapped (held, phased out or a one-shot "doesn't untap" mark). Old clients still send their untap-all
+    /// after Command_NextTurn; this keeps that echo from untapping what the untap step kept tapped. It holds only for
+    /// the active player, in the turn the server untapped, up to the first main phase.
+    bool keptTappedByServerUntap(int playerId, const Server_Card *card) const;
+    /// #2013: the first untap-all after the server's untap step has been answered; later ones untap as usual.
+    void forgetServerUntapKeep(int playerId);
+
+private:
     void holdUntapRestricted();
     void releaseUntapHolds();
     int inactivityCounter;
@@ -515,6 +529,11 @@ public:
     void addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps);
     bool hasResolveHistory() const;
     const ResolveRecord &lastResolveRecord() const;
+    /// QOL-UNDO-TO-POINT: how many records are in the history, and which one has @p id (-1: none; folded members
+    /// have no id of their own).
+    int resolveRecordCount() const;
+    int findResolveRecord(int id) const;
+    const ResolveRecord &resolveRecordAt(int index) const;
     void popResolveRecord();
     /// G1b: folds the last @p count records into one (the earlier ones become members of the newest) so one undo takes
     /// them all back.
@@ -532,6 +551,8 @@ public:
     void flushRulesState(GameEventStorage &ges);
     /// Same, for changes outside a command: sends straight to the game.
     void flushRulesState();
+    /// QOL-UNDO-TO-POINT: the resolve list differs from what the last flush sent.
+    bool resolveHistoryChanged() const;
     void clearResolveHistory();
     /// EVENT-CARD-AMOUNTS: fills @p event.facts with the subject card's last-known facts (as it is now, at event time)
     /// when the mode reads them (TriggeredCard$CardPower) and the event did not already carry them. Face-down cards,
@@ -920,7 +941,12 @@ public:
     /// @p combatConfirmed after a confirm or unconfirm of the combat (only then does it move back a step).
     /// A player's stop on the draw step or end of combat keeps the game there. Before the first step change the
     /// command's events queued in @p ges are sent, so clients see them before the new step.
-    void autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed = false);
+    /// @p turnStart: a turn just began (pass turn); untap, upkeep and draw then run by themselves up to main 1, the
+    /// server drawing the turn's card, and stop only where something waits or a player has a stop. A held chain resumes
+    /// from where it stopped, and so does one begun by a manual step into a draw step that has not drawn yet.
+    void autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed = false, bool turnStart = false);
+    /// True once after a turn began, then false: the command that passed the turn runs the begin chain.
+    bool takeTurnStart();
     /// COMBAT-UNDO: the capture of the step hops autoPassSteps is making after a combat damage deal (null otherwise).
     CombatAdvance *activeCombatAdvance() const;
     /// Starts the capture before the first automatic hop out of the combat damage step, when the last resolve is the

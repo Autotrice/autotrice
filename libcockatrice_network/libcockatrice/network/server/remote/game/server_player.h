@@ -12,6 +12,11 @@
 struct PendingResolve;
 struct CrewCandidate;
 
+namespace rules
+{
+class CardScriptLibrary;
+}
+
 class GameEventStorage;
 class ServerInfo_User;
 class Server_AbstractUserInterface;
@@ -352,6 +357,9 @@ public:
                                           const QList<QStringList> &answers,
                                           GameEventStorage &ges,
                                           const QString &faceName = {});
+    /// #1748: merges the other offers of @p card's trigger on this player's stack into its group.
+    Response::ResponseCode
+    mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary &library, GameEventStorage &ges);
     /// PROMPT-AFTER: @p pending (already closed unanswered) listed cards an earlier Draw link would draw. Performs the
     /// links up to and including that draw as one undoable resolve and leaves the spell on the stack for the rest.
     /// MODES-AT-CAST: asks the caster of @p spell (just put on the stack) for the modes a Charm spell takes, as part of

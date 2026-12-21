@@ -71,7 +71,7 @@ TEST(ValidSelectorKeyword, WithAndWithout)
 TEST(ValidSelectorKeyword, CounterFormsStayUnsupported)
 {
     EXPECT_FALSE(ValidSelector::parse("Creature.withCounterP1P1").isSupported());
-    EXPECT_FALSE(ValidSelector::parse("Creature.cmcNE3").isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcZZ3").isSupported());
 }
 
 TEST(ValidSelectorState, AttackingBlockingTokenTapped)

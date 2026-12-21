@@ -202,7 +202,7 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
     }
     if (name == QLatin1String("Delirium")) {
         static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
-                                              "Kindred",  "Land",   "Planeswalker", "Sorcery"};
+                                              "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
         QSet<QString> seen;
         for (const CardFacts &card : board.yourGraveyard) {
             if (!card.typesKnown) {

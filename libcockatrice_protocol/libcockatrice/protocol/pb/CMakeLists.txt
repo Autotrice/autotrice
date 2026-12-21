@@ -148,6 +148,7 @@ set(PROTO_FILES
     event_player_order_changed.proto
     event_prompt_closed.proto
     event_prompt_request.proto
+    event_resolve_history_changed.proto
     event_stack_changed.proto
     event_prerelease.proto
     event_draft.proto

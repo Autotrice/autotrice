@@ -54,6 +54,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeMultiplyCounterHandler());
     add(effecthandlers::makeShuffleHandler());
     add(effecthandlers::makeTapUntapAllHandler());
+    add(effecthandlers::makeDayTimeHandler());
     add(effecthandlers::makePhasesHandler());
     add(effecthandlers::makeExtraTurnHandler());
     add(effecthandlers::makeManaHandler());
@@ -69,6 +70,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeProtectionHandler());
     add(effecthandlers::makeSetStateHandler());
     add(effecthandlers::makeZoneHandler());
+    add(effecthandlers::makeAirbendHandler());
     add(effecthandlers::makeExploreHandler());
     add(effecthandlers::makeAttachHandler());
     add(effecthandlers::makePermanentEntersHandler());
@@ -114,6 +116,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeCharmMemoryHandler());
     add(effecthandlers::makeAlterAttributeHandler());
     add(effecthandlers::makeMustBlockHandler());
+    add(effecthandlers::makeCombatBlockHandler());
     add(effecthandlers::makeLearnHandler());
     add(effecthandlers::makeConniveHandler());       // API-SMALL-3
     add(effecthandlers::makeSoulbondHandler());      // E5

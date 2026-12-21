@@ -44,6 +44,7 @@
 #include "game/server_trigger_offers.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
+#include "libcockatrice/protocol/pb/event_resolve_history_changed.pb.h"
 #include "libcockatrice/protocol/pb/game_event.pb.h"
 #include "libcockatrice/protocol/pb/game_event_container.pb.h"
 #include "libcockatrice/protocol/pb/response.pb.h"
@@ -206,6 +207,8 @@ struct Server_Game::RulesState
     mutable std::unique_ptr<gaplog::GapRecorder> gapRecorderPtr;
     int gapFlushDeadline = -1;
     QList<ResolveRecord> resolveHistory;
+    int nextResolveRecordId = 1;    ///< QOL-UNDO-TO-POINT: next ResolveRecord::id
+    QList<int> publishedResolveIds; ///< ids last sent in Event_ResolveHistoryChanged (empty: none sent / cleared)
     int resolvesRecorded = 0;
     std::optional<PendingResolve> pendingResolve;
     int nextPromptId = 1;
@@ -274,6 +277,9 @@ struct Server_Game::RulesState
     int stopsNotifiedThisTurn = 0;
     int heldHopPhase = -1;
     int heldHopEpoch = -1;
+    int autoDrawTurn = -1;         ///< the turn number whose draw step the server already drew (or skipped) for
+    bool beginChainHeld = false;   ///< the held hop was the begin chain's own (not a prompt in manual play)
+    bool turnStartPending = false; ///< a turn began since the last command ended; NEXT_TURN runs the begin chain
     std::shared_ptr<CombatAdvance> combatAdvance;
     QList<std::pair<int, int>> untapHolds;
     QList<PendingExtraTurn> extraTurnQueue;
@@ -751,6 +757,30 @@ QList<Server_AbstractParticipant *> Server_Game::getParticipantsInSeatOrder() co
     return ordered;
 }
 
+/// QOL-UNDO-TO-POINT: the undoable resolves, oldest first, the 50 most recent.
+static void fillResolveHistoryEntries(const QList<ResolveRecord> &history,
+                                      google::protobuf::RepeatedPtrField<ServerInfo_ResolveHistoryEntry> *out)
+{
+    constexpr int MAX_PUBLISHED = 50;
+    for (int i = qMax(0, int(history.size()) - MAX_PUBLISHED); i < history.size(); ++i) {
+        const ResolveRecord &record = history.at(i);
+        ServerInfo_ResolveHistoryEntry *entry = out->Add();
+        entry->set_id(record.id);
+        if (record.kind == ResolveRecord::CombatDamage) {
+            entry->set_kind(ServerInfo_ResolveHistoryEntry::COMBAT_DAMAGE);
+            entry->set_label("Combat damage");
+        } else {
+            entry->set_kind(record.noSpell ? ServerInfo_ResolveHistoryEntry::STATE_BASED
+                                           : ServerInfo_ResolveHistoryEntry::SPELL);
+            entry->set_label(record.spellName.isEmpty() && record.noSpell ? "State-based action"
+                                                                          : record.spellName.toStdString());
+        }
+        entry->set_controller_player_id(record.casterPlayerId);
+        entry->set_turn(record.turn);
+        entry->set_phase(record.phase);
+    }
+}
+
 void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
                                      const Server_AbstractParticipant *recipient,
                                      bool omniscient) const
@@ -781,6 +811,7 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
         event.set_last_resolve_card_name(last.spellName.toStdString());
         event.set_last_resolve_player_id(last.casterPlayerId);
     }
+    fillResolveHistoryEntries(rules->resolveHistory, event.mutable_resolve_history());
     if (rules->pendingResolve) {
         fillPrompt(event.mutable_pending_prompt(), *rules->pendingResolve,
                    omniscient || (recipient && recipient->getPlayerId() == rules->pendingResolve->responderId));
@@ -998,6 +1029,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     rules->resolveHistory.clear();
     combat::discard(this);
     nextTurn();
+    rules->turnStartPending = false; // the game's first turn is not passed to: mulligans come before it runs
     room->getServer()->observeGameStartDurationMs(startupTimer.nsecsElapsed() / 1000000);
 
     locker.unlock();
@@ -3015,6 +3047,23 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         if (newHostId != -1) {
             hostId = newHostId;
             sendGameEventContainer(prepareGameEvent(Event_GameHostChanged(), hostId));
+            // The event lobby's host follows the game's, or its host commands would stop working.
+            // Queued: this runs under the game's locks and the event takes its own.
+            if ((prereleaseEvent || draftEvent) && participants.value(newHostId)) {
+                const QString newHostName =
+                    QString::fromStdString(participants.value(newHostId)->getUserInfo()->name());
+                QMetaObject::invokeMethod(
+                    room,
+                    [room = room, id = gameId, newHostName] {
+                        if (QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(id)) {
+                            event->setHostName(newHostName);
+                        }
+                        if (QSharedPointer<Server_DraftEvent> draftEvent = room->getDraftEvent(id)) {
+                            draftEvent->setHostName(newHostName);
+                        }
+                    },
+                    Qt::QueuedConnection);
+            }
         } else {
             gameClosed = true;
             deleteLater();
@@ -3633,6 +3682,22 @@ void Server_Game::setActivePlayer(int _activePlayer)
     // attackedYouTheirLastTurn: the outgoing player's attacks are now their last turn's; every other player keeps
     // what their own last turn left.
     rules->turnHistory->attackedPlayersLastTurn = rules->lastTurnHistory->attackedPlayersLastTurn;
+    // attackedLastTurn: the outgoing player's attackers are now their last turn's; every other player keeps what their
+    // own last turn left.
+    rules->turnHistory->attackersLastTurnByController = rules->lastTurnHistory->attackersLastTurnByController;
+    rules->turnHistory->attackersLastTurnTruncated = rules->lastTurnHistory->attackersLastTurnTruncated;
+    if (rules->turnChange.outgoingPlayer >= 0) {
+        QSet<QPair<quintptr, int>> attackedWith;
+        for (const rules::TurnAttacker &attacker : rules->lastTurnHistory->attackers) {
+            if (attacker.controllerId == rules->turnChange.outgoingPlayer) {
+                attackedWith.insert(attacker.card);
+            }
+        }
+        rules->turnHistory->attackersLastTurnByController[rules->turnChange.outgoingPlayer] = attackedWith;
+        if (rules->lastTurnHistory->attackersTruncated) {
+            rules->turnHistory->attackersLastTurnTruncated = true;
+        }
+    }
     if (rules->turnChange.outgoingPlayer >= 0) {
         QSet<int> defenders;
         const auto &byDefender =
@@ -3690,8 +3755,15 @@ void Server_Game::setActivePlayer(int _activePlayer)
     }
     setActivePhase(skipUntap ? UPKEEP_PHASE : 0);
     if (!skipUntap) {
+        untapActivePlayer();
         untapForOtherPlayerStatics();
     }
+    rules->turnStartPending = true;
+}
+
+bool Server_Game::takeTurnStart()
+{
+    return std::exchange(rules->turnStartPending, false);
 }
 
 void Server_Game::phaseInActivePlayer()
@@ -3707,6 +3779,64 @@ void Server_Game::phaseInActivePlayer()
     GameEventStorage ges;
     phasing::phaseInForPlayer(this, player, ges);
     ges.sendToGame(this);
+}
+
+void Server_Game::untapActivePlayer()
+{
+    // #2013: with automation on, the server untaps the active player's permanents in the untap step (CR 502.3), after
+    // phasing in and the untap holds and while the holds still stand (they are released when the step ends), so upkeep
+    // triggers and their intervening-if checks see the untapped board. It is
+    // the same untap-all a player sends: held and "doesn't untap" permanents stay tapped, and a one-shot mark is spent.
+    // CapTurnStartSteps tells clients not to send their own untap-all after Command_NextTurn.
+    if (!automateCardEffects || !gameStarted) {
+        return;
+    }
+    auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+    if (!player || player->getConceded() || !player->getZones().value(ZoneNames::TABLE)) {
+        return;
+    }
+    // Each permanent this untaps "becomes untapped" (Mode$ Untaps), as with a player's own untap-all.
+    QList<Server_Card *> candidates;
+    for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
+            candidates.append(card);
+        }
+    }
+    GameEventStorage ges;
+    serverUntapTurn = -1; // the helper below must not see last turn's kept set
+    serverUntapKeptTapped.clear();
+    if (player->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, -1, AttrTapped, QStringLiteral("0")) ==
+        Response::RespOk) {
+        for (Server_Card *card : candidates) {
+            if (!card->getTapped()) {
+                noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+            }
+        }
+    }
+    // What stayed tapped stays tapped against an old client's untap-all echo (keptTappedByServerUntap).
+    for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getTapped()) {
+            serverUntapKeptTapped.insert(card->getId());
+        }
+    }
+    serverUntapTurn = turnNumber;
+    // Offered now: Command_NextTurn's own tail does not offer, and clears what is still pending.
+    offerTriggers(ges);
+    flushRulesState(ges);
+    ges.sendToGame(this);
+}
+
+bool Server_Game::keptTappedByServerUntap(int playerId, const Server_Card *card) const
+{
+    return serverUntapTurn == turnNumber && playerId == activePlayer && activePhase <= UPKEEP_PHASE + 2 &&
+           serverUntapKeptTapped.contains(card->getId());
+}
+
+void Server_Game::forgetServerUntapKeep(int playerId)
+{
+    if (playerId == activePlayer) {
+        serverUntapKeptTapped.clear();
+    }
 }
 
 void Server_Game::holdUntapRestricted()
@@ -3988,6 +4118,8 @@ void Server_Game::untapForOtherPlayerStatics()
                                  QStringLiteral("0"));
         noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
     }
+    offerTriggers(ges); // #2013: as untapActivePlayer; the turn's command would clear them unoffered
+    flushRulesState(ges);
     ges.sendToGame(this);
 }
 
@@ -4207,7 +4339,7 @@ void Server_Game::setActivePhase(int newPhase)
     rules->turnHooks.runPhaseBegan(*this, previousPhase, newPhase);
 }
 
-void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed)
+void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed, bool turnStart)
 {
     QMutexLocker locker(&gameMutex);
 
@@ -4249,9 +4381,14 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         rules->heldHopPhase = activePhase;
         rules->heldHopEpoch = rules->turnHistoryEpoch;
     };
-    rules->heldHopPhase = -1;
     constexpr int drawPhase = 2;
     constexpr int main1Phase = 3;
+    // A beginning-phase hop a trigger or prompt held back, whatever still waits (checked again below).
+    const bool resumedBeginning = rules->beginChainHeld && rules->heldHopPhase >= 0 &&
+                                  rules->heldHopPhase == activePhase &&
+                                  rules->heldHopEpoch == rules->turnHistoryEpoch && activePhase <= drawPhase;
+    rules->heldHopPhase = -1;
+    rules->beginChainHeld = false;
     constexpr int combatDamagePhase = combat::DECLARE_BLOCKERS_PHASE + 1;
     constexpr int endOfCombatPhase = combat::LAST_PHASE;
     constexpr int main2Phase = 9;
@@ -4270,6 +4407,50 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         }
     }
 
+    // The server draws the turn's card when the draw step begins (a hand draw in the step is the player's own, extra).
+    // CR 103.8a: in a two-player game the player who goes first skips the first draw.
+    const auto drawDue = [this, drawPhase]() {
+        if (activePhase != drawPhase || rules->autoDrawTurn == turnNumber) {
+            return false;
+        }
+        const auto history = getTurnHistory();
+        return !history ||
+               history->drawn.value(activePlayer, 0) <= history->drawnAtDrawStepStart.value(activePlayer, 0);
+    };
+    const auto drawTurnCard = [this, &ges, &drawDue]() {
+        if (!drawDue()) {
+            return;
+        }
+        rules->autoDrawTurn = turnNumber;
+        auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+        if (!player || player->getConceded() || (turnNumber == 1 && getPlayers().size() == 2)) {
+            return;
+        }
+        const int before = player->getZones().value(ZoneNames::HAND)->getCards().size();
+        player->drawCards(ges, 1);
+        player->noteDrawEvents(player->getZones().value(ZoneNames::HAND)->getCards().size() - before, &ges);
+        offerTriggers(ges); // the draw's own triggers, as a hand draw offers them
+    };
+    // Untap, upkeep and draw run by themselves up to the first main phase. Each step entered is re-checked for what
+    // waits on a player (its phase hooks offer triggers) and for a stop; a wait is resumed by whatever clears it.
+    if (!handDraw && activePhase <= drawPhase && (turnStart || resumedBeginning || drawDue())) {
+        while (activePhase <= drawPhase) {
+            drawTurnCard();
+            if (stepsWaitOnPlayer()) {
+                hold();
+                rules->beginChainHeld = true;
+                return;
+            }
+            if (hasStop(activePhase)) {
+                return;
+            }
+            const int before = activePhase;
+            if (!advance(activePhase + 1) || activePhase == before) {
+                return;
+            }
+        }
+        return;
+    }
     if (stepsWaitOnPlayer()) {
         hold();
         return;
@@ -4928,7 +5109,22 @@ void Server_Game::nextTurn()
     int listPos = -1;
     if (activePlayer != -1) {
         // The seat order resumes after the last regular turn, not after an extra turn.
-        listPos = keys.indexOf(rules->lastRegularTurnPlayer != -1 ? rules->lastRegularTurnPlayer : activePlayer);
+        const int fromSeat = rules->lastRegularTurnPlayer != -1 ? rules->lastRegularTurnPlayer : activePlayer;
+        listPos = keys.indexOf(fromSeat);
+        if (listPos < 0) {
+            // The seat left the game: continue from the next remaining seat after it, in the turn direction.
+            const int leftAt = seatHistory.indexOf(fromSeat);
+            for (int step = 1; leftAt >= 0 && step < seatHistory.size(); ++step) {
+                const int at = turnOrderReversed ? (leftAt + seatHistory.size() - step) % seatHistory.size()
+                                                 : (leftAt + step) % seatHistory.size();
+                const int target = keys.indexOf(seatHistory.at(at));
+                if (target >= 0) {
+                    // Step from the seat before it so the loop below lands on it.
+                    listPos = target + (turnOrderReversed ? 1 : -1);
+                    break;
+                }
+            }
+        }
     } else if (keys.contains(rolledFirstPlayer)) {
         // Step from the seat before the roll-off winner so the loop below lands on them.
         listPos = keys.indexOf(rolledFirstPlayer) + (turnOrderReversed ? 1 : -1);
@@ -5382,9 +5578,31 @@ int Server_Game::globalStackIndexOf(int playerId, int cardId) const
     return int(rules->stackOrder.indexOf(StackRef{playerId, cardId}));
 }
 
+bool Server_Game::resolveHistoryChanged() const
+{
+    if (rules->resolveHistory.size() != rules->publishedResolveIds.size()) {
+        return true;
+    }
+    for (int i = 0; i < rules->resolveHistory.size(); ++i) {
+        if (rules->resolveHistory.at(i).id != rules->publishedResolveIds.at(i)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Server_Game::flushRulesState(GameEventStorage &ges)
 {
     rules->hasLastRemovedStack = false;
+    if (resolveHistoryChanged()) {
+        rules->publishedResolveIds.clear();
+        for (const ResolveRecord &record : rules->resolveHistory) {
+            rules->publishedResolveIds.append(record.id);
+        }
+        Event_ResolveHistoryChanged event;
+        fillResolveHistoryEntries(rules->resolveHistory, event.mutable_entries());
+        ges.enqueueGameEvent(event, -1);
+    }
     if (rules->stackDirty) {
         rules->stackDirty = false;
         Event_StackChanged event;
@@ -5418,7 +5636,7 @@ void Server_Game::flushRulesState(GameEventStorage &ges)
 
 void Server_Game::flushRulesState()
 {
-    if (!rules->stackDirty && !rules->extraPhasesDirty) {
+    if (!rules->stackDirty && !rules->extraPhasesDirty && !resolveHistoryChanged()) {
         rules->hasLastRemovedStack = false;
         return;
     }
@@ -6063,6 +6281,9 @@ void Server_Game::pushResolveRecord(const ResolveRecord &record)
     ++rules->resolvesRecorded;
     ++rules->resolveDepth;
     rules->resolveHistory.append(record);
+    rules->resolveHistory.last().id = rules->nextResolveRecordId++;
+    rules->resolveHistory.last().turn = turnNumber;
+    rules->resolveHistory.last().phase = activePhase;
     if (!rules->resolveHistory.last().turnHistoryBefore) {
         rules->resolveHistory.last().turnHistoryBefore = rules->historyAtCommandStart;
         rules->resolveHistory.last().turnHistoryEpoch = rules->turnHistoryEpoch;
@@ -6164,6 +6385,9 @@ void Server_Game::foldResolveRecords(int count)
     // Undoing the unit takes back the turn history as it was before its first resolve.
     merged.turnHistoryBefore = rules->resolveHistory[first].turnHistoryBefore;
     merged.turnHistoryEpoch = rules->resolveHistory[first].turnHistoryEpoch;
+    merged.id = rules->resolveHistory[first].id; // the unit is listed under its oldest member's id
+    merged.turn = rules->resolveHistory[first].turn;
+    merged.phase = rules->resolveHistory[first].phase;
     rules->resolveHistory.erase(rules->resolveHistory.begin() + first, rules->resolveHistory.end());
     rules->resolveHistory.append(merged);
     rules->resolveDepth -= count - 1;
@@ -6172,6 +6396,26 @@ void Server_Game::foldResolveRecords(int count)
 const ResolveRecord &Server_Game::lastResolveRecord() const
 {
     return rules->resolveHistory.last();
+}
+
+int Server_Game::resolveRecordCount() const
+{
+    return int(rules->resolveHistory.size());
+}
+
+int Server_Game::findResolveRecord(int id) const
+{
+    for (int i = 0; i < rules->resolveHistory.size(); ++i) {
+        if (rules->resolveHistory.at(i).id == id) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+const ResolveRecord &Server_Game::resolveRecordAt(int index) const
+{
+    return rules->resolveHistory.at(index);
 }
 
 void Server_Game::popResolveRecord()
