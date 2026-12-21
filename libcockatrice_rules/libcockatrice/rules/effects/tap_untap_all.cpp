@@ -28,8 +28,9 @@ QStringList checkTapUntapAll(const ScriptAbility &ability, bool playerChosen)
     static const QSet<QString> tapOrUntapAllowed = {"ValidCards", "ValidTgts", "ValidMessage"};
     QStringList reasons = checkLinkParams(ability, tapOrUntapAll ? tapOrUntapAllowed : tapAllowed, playerChosen);
     for (const char *key : {"RememberTapped", "RememberUntapped"}) {
-        const bool own = QLatin1String(key) == (ability.api == QLatin1String("TapAll") ? QLatin1String("RememberTapped")
-                                                                                        : QLatin1String("RememberUntapped"));
+        const bool own =
+            QLatin1String(key) == (ability.api == QLatin1String("TapAll") ? QLatin1String("RememberTapped")
+                                                                          : QLatin1String("RememberUntapped"));
         if (ability.has(QLatin1String(key)) &&
             (!own || ability.param(QLatin1String(key)).trimmed() != QLatin1String("True"))) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, QLatin1String(key)));

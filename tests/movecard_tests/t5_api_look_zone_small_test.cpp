@@ -92,7 +92,7 @@ const char *kScripts[][2] = {
     {"twilight", "Name:Test Twilight\nManaCost:1 U\nTypes:Sorcery\nA:SP$ DayTime | Value$ Twilight\n"},
     {"flipall", "Name:Test Flip All\nManaCost:2 U\nTypes:Sorcery\nA:SP$ TapOrUntapAll | ValidCards$ Creature\n"},
     {"oldflip", "Name:Test Old Flip\nManaCost:2 U\nTypes:Sorcery\n"
-               "A:SP$ TaporUntapAll | ValidCards$ Creature | ValidMessage$ creatures\n"},
+                "A:SP$ TaporUntapAll | ValidCards$ Creature | ValidMessage$ creatures\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -101,8 +101,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
-        for (const char *name : {"Test Day", "Test Night", "Test Switch", "Test Twilight", "Test Flip All",
-                                 "Test Old Flip"}) {
+        for (const char *name :
+             {"Test Day", "Test Night", "Test Switch", "Test Twilight", "Test Flip All", "Test Old Flip"}) {
             deck.addCard(name, "main");
         }
     }
@@ -275,7 +275,8 @@ TEST_F(LookZoneSmallTest, SupportCheck)
               QStringList{QStringLiteral("param:DayTime.Bogus")});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DayTime | Value$ Twilight")),
               QStringList{QStringLiteral("param:DayTime.Value")});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DayTime")), QStringList{QStringLiteral("param:DayTime.Value")});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DayTime")),
+              QStringList{QStringLiteral("param:DayTime.Value")});
 
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ TapOrUntapAll | ValidCards$ Creature")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
@@ -283,8 +284,9 @@ TEST_F(LookZoneSmallTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TaporUntapAll | ValidCards$ Creature")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ TapOrUntapAll")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ TapOrUntapAll | ValidCards$ Creature | RememberTapped$ True"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ TapOrUntapAll | ValidCards$ Creature | RememberTapped$ True"))
+            .isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ TapOrUntapAll | ValidCards$ Creature | ValidTgts$ Creature"))
             .isEmpty());
