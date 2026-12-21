@@ -495,6 +495,17 @@ bool Server_Player::isCommanderDamageCounter(int counterId) const
                        [counterId](int id) { return id == counterId; });
 }
 
+bool Server_Player::isGameCounter(int counterId) const
+{
+    if (counterId == LIFE_COUNTER_ID || counterId == speedCounterId || manaTypeForCounter(counterId) >= 0 ||
+        isCommanderDamageCounter(counterId) || commanderTaxCounters.values().contains(counterId)) {
+        return false;
+    }
+    // The storm tally kept beside the mana counters is a display number, not a counter (CR 122.1).
+    const Server_Counter *counter = counters.value(counterId, nullptr);
+    return counter && counter->getName() != QStringLiteral("storm");
+}
+
 void Server_Player::syncRestrictedMana()
 {
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
