@@ -269,7 +269,7 @@ private:
     void registerTurnHooks();
     /// D4: runs the EndStepDuty entries due at @p moment, in one undoable record.
     void runDuties(DutyMoment moment);
-    static constexpr int MAX_RESOLVE_HISTORY = 10;
+    static constexpr int MAX_RESOLVE_HISTORY = 50;
     void runEndStepHooks();
     /// Offers the Phase triggers of every phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not offered
     /// yet this turn; going backward only reaches @p toPhase itself. Sends its own events, like the end-step hooks.
