@@ -178,6 +178,19 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Sacrifice",
          {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed", "Exploit",
           "Random"}},
+        // LIFE-MANA-SMALL: the long-tail APIs. Balance settles the battlefield (Valid$) or a hand (Zone$) at the
+        // smallest count among the players; BidLife bids life in turn order and runs the winner's BidSubAbility$;
+        // ChangeX sets the X of the spell ability a trigger is about; ChooseEvenOdd is the caster's even/odd pick;
+        // DrainMana empties a player's pool (DrainMana$ True adds it to the caster's, RememberDrainedMana$ remembers
+        // it); ExchangeLifeVariant swaps a life total with the source's power or toughness; ExchangePower swaps two
+        // creatures' power for a duration.
+        {"Balance", {"Valid", "Zone"}},
+        {"BidLife", {"ValidTgts", "OtherBidder", "StartBidding", "AIBidMax", "BidSubAbility"}},
+        {"ChangeX", {"Defined", "Value"}},
+        {"ChooseEvenOdd", {"Defined"}},
+        {"DrainMana", {"Defined", "DrainMana", "RememberDrainedMana"}},
+        {"ExchangeLifeVariant", {"Defined", "Mode", "ValidTgts"}},
+        {"ExchangePower", {"ValidTgts", "TargetMin", "TargetMax", "TargetUnique", "BasePower", "Duration", "Defined"}},
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
         {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
@@ -1393,6 +1406,123 @@ QStringList discardDefinedReasons(const ScriptAbility &ability)
     return reasons;
 }
 
+/// LIFE-MANA-SMALL: the parameters of the long-tail APIs that need more than their name in the allowed set
+/// (Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant, ExchangePower). Returns true when it
+/// judged @p key, adding a reason when the value is not one the effect reads.
+bool checkLifeManaSmallParam(const ScriptAbility &ability,
+                             const QString &key,
+                             const QString &value,
+                             QStringList &reasons,
+                             const QMap<QString, QString> *svars,
+                             const TriggerScope &triggerScope)
+{
+    const QString api = ability.api;
+    if (api == QLatin1String("Balance")) {
+        if (key == QLatin1String("Valid")) {
+            for (const QString &part : ValidSelector::parse(value).unsupported) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
+        } else if (key == QLatin1String("Zone")) {
+            const QString zone = value.trimmed();
+            if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Hand")) {
+                reasons.append(QStringLiteral("param:Balance.Zone"));
+            }
+        } else {
+            return false;
+        }
+        return true;
+    }
+    if (api == QLatin1String("BidLife")) {
+        if (key == QLatin1String("StartBidding")) {
+            bool ok = false;
+            value.trimmed().toInt(&ok);
+            if (!ok && value.trimmed().compare(QLatin1String("Any"), Qt::CaseInsensitive) != 0) {
+                reasons.append(QStringLiteral("param:BidLife.StartBidding"));
+            }
+        } else if (key == QLatin1String("BidSubAbility")) {
+            if (!svars || !svars->contains(value.trimmed())) {
+                reasons.append(QStringLiteral("param:BidLife.BidSubAbility"));
+            }
+        } else {
+            return false; // ValidTgts / OtherBidder / AIBidMax are read by the shared readers
+        }
+        return true;
+    }
+    if (api == QLatin1String("ChangeX")) {
+        if (key == QLatin1String("Defined")) {
+            const DefinedSpec spec = DefinedSpec::parse(value);
+            const bool triggered =
+                spec.kind == DefinedSpec::StackObject && spec.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
+            if (!triggered || !triggerScope.hasTriggeredSpell) {
+                reasons.append(QStringLiteral("defined:ChangeX.") + value.trimmed());
+            }
+        } else if (key == QLatin1String("Value")) {
+            bool ok = false;
+            value.trimmed().toInt(&ok);
+            if (!ok) {
+                reasons.append(QStringLiteral("expr:ChangeX.Value")); // an expression over X is not read yet
+            }
+        } else {
+            return false;
+        }
+        return true;
+    }
+    if (api == QLatin1String("ChooseEvenOdd")) {
+        if (key != QLatin1String("Defined")) {
+            return false;
+        }
+        if (value.trimmed() != QLatin1String("You")) {
+            reasons.append(QStringLiteral("param:ChooseEvenOdd.Defined"));
+        }
+        return true;
+    }
+    if (api == QLatin1String("DrainMana")) {
+        if (key != QLatin1String("DrainMana") && key != QLatin1String("RememberDrainedMana")) {
+            return false; // Defined is a player the shared reader judges
+        }
+        if (value.trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:DrainMana.") + key);
+        }
+        return true;
+    }
+    if (api == QLatin1String("ExchangeLifeVariant")) {
+        if (key != QLatin1String("Mode")) {
+            return false;
+        }
+        const QString mode = value.trimmed();
+        if (mode != QLatin1String("Power") && mode != QLatin1String("Toughness")) {
+            reasons.append(QStringLiteral("param:ExchangeLifeVariant.Mode"));
+        }
+        return true;
+    }
+    if (api == QLatin1String("ExchangePower")) {
+        if (key == QLatin1String("Duration")) {
+            static const QSet<QString> runs = {"UntilEndOfCombat", "Perpetual", "EOT", "EndOfTurn", "UntilEndOfTurn"};
+            if (!runs.contains(value.trimmed())) {
+                reasons.append(QStringLiteral("param:ExchangePower.Duration"));
+            }
+        } else if (key == QLatin1String("BasePower")) {
+            if (value.trimmed() != QLatin1String("True") && value.trimmed() != QLatin1String("False")) {
+                reasons.append(QStringLiteral("param:ExchangePower.BasePower"));
+            }
+        } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
+            if (ability.has(QStringLiteral("ValidTgts")) && value.trimmed() != QLatin1String("2")) {
+                reasons.append(QStringLiteral("param:ExchangePower.") + key);
+            }
+        } else if (key == QLatin1String("Defined")) {
+            const DefinedSpec spec = DefinedSpec::parse(value);
+            if (spec.kind != DefinedSpec::Self && spec.kind != DefinedSpec::Targeted &&
+                spec.kind != DefinedSpec::Remembered) {
+                reasons.append(QStringLiteral("defined:ExchangePower.") + value.trimmed());
+            }
+        } else {
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 void checkParams(const ScriptAbility &ability,
                  const QSet<QString> &allowed,
                  QStringList &reasons,
@@ -1556,6 +1686,17 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (isIgnoredParam(key)) {
+            continue;
+        }
+        // LIFE-MANA-SMALL: the long-tail APIs' own parameter values.
+        if (checkLifeManaSmallParam(ability, key, value, reasons, svars, triggerScope)) {
+            continue;
+        }
+        if (key == QLatin1String("OtherBidder") && ability.api == QLatin1String("BidLife")) {
+            // BID-LIFE: who bids against the caster.
+            if (!playerSupported(value.trimmed())) {
+                reasons.append(QStringLiteral("param:BidLife.OtherBidder"));
+            }
             continue;
         }
         // H4a: the resolver measures a GenericChoice's own ConditionCheckSVar$ before it asks (the splicer gate in
@@ -2129,7 +2270,7 @@ void checkParams(const ScriptAbility &ability,
                                 CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
             // J5c: a single-card target of these APIs is judged with the source's combat entry (cardTargetLegality). An
             // ability whose cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal.
-            static const QSet<QString> combatTargets = {"Destroy", "DealDamage", "Pump", "Tap"};
+            static const QSet<QString> combatTargets = {"Destroy", "DealDamage", "Pump", "Tap", "ExchangePower"};
             const QString cost = ability.param(QStringLiteral("Cost"));
             const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
             const bool combatRefs = combatTargets.contains(ability.api) && !sacSource;
@@ -2350,6 +2491,10 @@ void checkParams(const ScriptAbility &ability,
             appendAmountReasons(reasons, ability, key, value, svars,
                                 QStringLiteral("expr:%1.%2").arg(ability.api, key));
         }
+    }
+    if (ability.api == QLatin1String("ExchangeLifeVariant") && !ability.has(QStringLiteral("Mode"))) {
+        // EXCHANGE-LIFE-VARIANT: what of the source is exchanged with the life total.
+        reasons.append(QStringLiteral("param:ExchangeLifeVariant.Mode"));
     }
 }
 
@@ -3350,6 +3495,18 @@ void checkChain(const CardFace &face,
             if (flow.board.isEmpty()) {
                 flow.board = subFlow.board;
             }
+            flow.writes.merge(subFlow.writes);
+        }
+    }
+    if (ability.api == QLatin1String("BidLife") && ability.has(QStringLiteral("BidSubAbility"))) {
+        // BID-LIFE: the winning bid's chain is spliced after the bid, like a Clash's branch.
+        const QString name = ability.param(QStringLiteral("BidSubAbility")).trimmed();
+        if (face.svars.contains(name)) {
+            int subTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
+            bool subChosen = playerChosen;
+            ChainFlow subFlow = flowAfterLink(flow, ability);
+            checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
+                       depth + 1, triggerScope);
             flow.writes.merge(subFlow.writes);
         }
     }
