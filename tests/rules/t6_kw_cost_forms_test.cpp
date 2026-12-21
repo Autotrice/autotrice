@@ -37,7 +37,10 @@ TEST(T6KwCostForms, AGrantedEquipCostAndSelectorAreRead)
 {
     for (const char *kw :
          {"Equip:0", "Equip:1", "Equip:2", "Equip:3", "Equip:1 R", "Equip:0:Creature.YouCtrl+Knight:Knight",
-          "Equip:1:Creature.Pirate+YouCtrl:Pirate", "Equip:X:::XAlternative$ Number$ConvertedManaCost"}) {
+          "Equip:1:Creature.Pirate+YouCtrl:Pirate", "Equip:X:::XAlternative$ Number$ConvertedManaCost",
+          // The named (flavour) third field is not a selector, and the non-mana costs are paid by hand.
+          "Equip:1:Flavor Murasame", "Equip:4:Flavor Lightbringer and Hero's Shield", "Equip:PayLife<3>",
+          "Equip:Sac<1/Creature>", "Equip:Discard<1/Card>", "Equip:PayEnergy<2>"}) {
         EXPECT_TRUE(grantRead(QString::fromUtf8(kw))) << kw;
     }
 }
@@ -90,6 +93,19 @@ TEST(T6KwCostForms, AGrantedMobilizeXIsReadWhenXIsDefined)
 {
     EXPECT_TRUE(grantRead(QStringLiteral("Mobilize:X"), QStringLiteral("SVar:X:Count$CardPower\n")));
     EXPECT_FALSE(grantRead(QStringLiteral("Mobilize:X")));
+}
+
+TEST(T6KwCostForms, AGrantedMorphOrDisguiseCardManaCostIsRead)
+{
+    // Disguise Agent: the granted card's own mana cost is known when the keyword is applied, so the
+    // shape reads like a printed `K:Disguise:CardManaCost` (the turn-face-up itself stays manual).
+    for (const char *kw : {"Morph:CardManaCost", "Megamorph:CardManaCost", "Disguise:CardManaCost"}) {
+        EXPECT_TRUE(grantRead(QString::fromUtf8(kw))) << kw;
+    }
+    const QStringList reasons =
+        staticReasons(QStringLiteral("S:Mode$ Continuous | Affected$ Card.YouOwn+IsCommander | AffectedZone$ All | "
+                                     "AddKeyword$ Disguise:CardManaCost | Description$ Test\n"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
 TEST(T6KwCostForms, AGrantedKeywordOnAnEnchantedCreatureIsRead)

@@ -4831,9 +4831,11 @@ bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope)
 bool isActivationRestrictionKey(const QString &key)
 {
     static const QSet<QString> keys = {
-        "PlayerTurn",       "OpponentTurn",          "ActivationZone",         "Activator",
-        "ActivationLimit",  "SorcerySpeed",          "GameActivationLimit",    "Activation",
-        "ActivationPhases", "ActivationFirstCombat", "ActivationAfterBlockers"};
+        "PlayerTurn", "OpponentTurn", "ActivationZone", "Activator", "ActivationLimit", "SorcerySpeed",
+        "GameActivationLimit", "Activation",
+        // `Activate$ False` marks a sub-ability that is not activated separately (Forge's AlterAttribute
+        // un-suspect/prepare lines); it restricts activation like the keys above.
+        "Activate", "ActivationPhases", "ActivationFirstCombat", "ActivationAfterBlockers"};
     return keys.contains(key);
 }
 
@@ -4850,10 +4852,52 @@ QString ownParamKey(const QString &reason, const ScriptAbility &ability)
     return parts[1].startsWith(prefix) ? parts[1].mid(prefix.size()) : QString();
 }
 
+/// Whether an activation-restriction key's value is one this engine can interpret: the activation command
+/// reads it (or skips that part of the gate), but it never changes what the effect does. A value we can't
+/// interpret stays a reason even on an activated ability. Keep the accepted values in step with
+/// ActivationRestriction::parse and StaticCondition::parseParams.
+bool activationKeyValueReadable(const ScriptAbility &ability, const QString &key)
+{
+    const QString value = ability.param(key).trimmed();
+    if (key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn")) {
+        // Two turn words name conditions one gate can't hold together (the server skips it), so neither is
+        // accepted beside the other.
+        const QString other =
+            key == QLatin1String("PlayerTurn") ? QStringLiteral("OpponentTurn") : QStringLiteral("PlayerTurn");
+        return !ability.has(other) && value.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    }
+    if (key == QLatin1String("Activation")) {
+        return value == QLatin1String("Blessing") || value == QLatin1String("Threshold") ||
+               value == QLatin1String("Delirium") || value == QLatin1String("Hellbent") ||
+               value == QLatin1String("Metalcraft");
+    }
+    if (key == QLatin1String("ActivationLimit")) {
+        bool ok = false;
+        return value.toInt(&ok) >= 1 && ok;
+    }
+    if (key == QLatin1String("SorcerySpeed")) {
+        return value.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0 ||
+               value.compare(QLatin1String("False"), Qt::CaseInsensitive) == 0;
+    }
+    if (key == QLatin1String("GameActivationLimit")) {
+        return value == QLatin1String("1");
+    }
+    if (key == QLatin1String("ActivationZone")) {
+        return !value.isEmpty();
+    }
+    if (key == QLatin1String("Activator")) {
+        return value == QLatin1String("Player") || value == QLatin1String("Player.Opponent") ||
+               value == QLatin1String("Opponent") || value == QLatin1String("You.!Active") ||
+               value == QLatin1String("You");
+    }
+    return false;
+}
+
 /// ACTIVATION-RESTRICTION: drops reasons naming an activation key of a link that is never activated or cast.
-/// A sub-ability is neither, so Forge ignores the key there; a spell is cast, so its own block keeps the
-/// turn-word gate manual (the cast gate does not read it yet) and lets readable ActivationPhases$ go (they
-/// are judged at the cast step). An activated ability is judged by checkSupport against the activation gate.
+/// A sub-ability is neither, so Forge ignores the key there; a spell is cast, so it keeps only the keys that
+/// shape an activation a cast does not have, while readable ActivationPhases$ go (they are judged at the
+/// cast step) and PlayerTurn$ / OpponentTurn$ go too (cast timing, never an effect). An activated ability is
+/// judged by checkSupport against the activation gate.
 void dropUnreadActivationReasons(const ScriptAbility &ability, QStringList &reasons)
 {
     if (ability.kind == QLatin1String("AB")) {
@@ -4866,11 +4910,13 @@ void dropUnreadActivationReasons(const ScriptAbility &ability, QStringList &reas
         if (key.isEmpty() || !isActivationRestrictionKey(key)) {
             continue;
         }
-        if (spell && (key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn") ||
-                      key == QLatin1String("Activation") || key == QLatin1String("GameActivationLimit") ||
+        // PlayerTurn$ / OpponentTurn$ on a spell only say when it may be cast; the cast step does not read
+        // them, and they never change what the effect does (t6-gate-activation-restrictions-b). The other
+        // keys stay manual on a spell: they shape an activation a cast does not have.
+        if (spell && (key == QLatin1String("Activation") || key == QLatin1String("GameActivationLimit") ||
                       key == QLatin1String("ActivationZone") || key == QLatin1String("Activator") ||
                       key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed"))) {
-            continue; // the cast gate does not read these: kept manual (no spell script uses the last four)
+            continue;
         }
         if (spell && (key == QLatin1String("ActivationPhases") || key == QLatin1String("ActivationFirstCombat"))) {
             if (!timing.phases.isEmpty() && (key == QLatin1String("ActivationPhases") ||
@@ -6034,9 +6080,12 @@ bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QStr
     }
     if (family == QLatin1String("Morph") || family == QLatin1String("Megamorph") ||
         family == QLatin1String("Disguise")) {
-        // `CardManaCost` is the card's own cost, which a grant does not carry: it stays manual there.
-        return !rest.isEmpty() && !rest.contains(QLatin1String("CardManaCost")) &&
-               keywordCostReadable(Cost::parse(rest), svars);
+        // `CardManaCost` is the recipient's own mana cost, known when the keyword is applied: the shape is read
+        // like the printed line (checkKeywords substitutes the face cost), and turning the card face up stays with
+        // the players.
+        QString costText = rest;
+        costText.replace(QLatin1String("CardManaCost"), QStringLiteral("0"));
+        return !rest.isEmpty() && keywordCostReadable(Cost::parse(costText), svars);
     }
     return false;
 }
@@ -6657,6 +6706,32 @@ FaceSupport checkSupport(const CardFace &face)
                         entry.reasons.removeAt(i);
                     }
                 }
+                // ACTIVATION-RESTRICTION (t6): a registered family has already judged what the effect does, and
+                // an activation key never changes that. A value this engine interprets (the activation command
+                // reads it, or skips that part of the gate) stops being a reason even when the whole gate is one
+                // StaticCondition can't measure (a second named condition, a presence selector it can't read).
+                if (EffectRegistry::instance().find(a.api) || supportedApis().contains(a.api)) {
+                    QSet<QString> accepted;
+                    for (const auto &param : a.params) {
+                        if (isActivationRestrictionKey(param.first) && activationKeyValueReadable(a, param.first)) {
+                            accepted.insert(param.first);
+                        }
+                    }
+                    for (qsizetype i = entry.reasons.size(); i-- > 0;) {
+                        if (accepted.contains(ownParamKey(entry.reasons.at(i), a))) {
+                            entry.reasons.removeAt(i);
+                        }
+                    }
+                    for (qsizetype i = restrictionReasons.size(); i-- > 0;) {
+                        if (accepted.contains(ownParamKey(restrictionReasons.at(i), a))) {
+                            restrictionReasons.removeAt(i);
+                        }
+                    }
+                }
+            } else {
+                // A link that is never activated (a spell, or a chained sub-ability) is judged like a chain link:
+                // the activation keys the cast step does not enforce are dropped.
+                dropUnreadActivationReasons(a, restrictionReasons);
             }
             entry.reasons.append(restrictionReasons);
         }

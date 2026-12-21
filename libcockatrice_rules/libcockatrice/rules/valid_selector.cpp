@@ -806,6 +806,25 @@ bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
     return true;
 }
 
+/// T6U-CAST-FLAGS: Forge's indexed kicker test `kicked <n>` (the n-th kicker was paid). The server records only how
+/// many kickers were paid, so the count is the most it can read. False when @p prop is not that shape.
+bool parseKickedCountProp(const QString &prop, int &count)
+{
+    static const QRegularExpression form(QStringLiteral("^kicked (\\d+)$"));
+    const QRegularExpressionMatch m = form.match(prop);
+    if (!m.hasMatch()) {
+        return false;
+    }
+    count = m.captured(1).toInt();
+    return count > 0;
+}
+
+/// A property answered from a recorded fact: Unknown until the caller set the Known flag.
+Match flagMatch(bool known, bool holds)
+{
+    return !known ? Match::Unknown : holds ? Match::Yes : Match::No;
+}
+
 Match hasKeywordFact(const CardFacts &card, const QString &keyword)
 {
     if (!card.keywordsKnown) {
@@ -2305,65 +2324,18 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "Paired",
                                         "PairedWith"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
-    static const QSet<QString> stateProps = {"madness",
-                                             "PromisedGift",
-                                             "IsUnearthed",
-                                             "ThisTurnCast",
-                                             "SecondSpellCastThisTurn",
-                                             "prowled",
-                                             "sneaked",
-                                             "spectacle",
-                                             "activated",
-                                             "wasDealtDamageThisTurn",
-                                             "dealtDamageThisTurn",
-                                             "dealtDamagetoAny",
-                                             "Damaged",
-                                             "Party",
-                                             "IsSaddled",
-                                             "DoubleFaced",
-                                             "NoAbilities",
-                                             "IsRenowned",
-                                             "Transformed",
-                                             "milledThisTurn",
-                                             "firstTurnControlled",
-                                             "CastSaSource",
-                                             "CastSaSource$CardManaCost",
-                                             "isDamaged",
-                                             "!isDamaged",
-                                             "IsRingbearer",
-                                             "!IsRingbearer",
-                                             "attackedThisTurn",
-                                             "!attackedThisTurn",
-                                             "attackedLastTurn",
-                                             "!attackedLastTurn",
-                                             "attackingYou",
-                                             "!attackingYou",
-                                             "faceDown",
-                                             "!faceDown",
-                                             "faceUp",
-                                             "!faceUp",
-                                             "equipped",
-                                             "Attached",
-                                             "!equipped",
-                                             "!Attached",
-                                             "enchanted",
-                                             "!enchanted",
-                                             "HasCounters",
-                                             "!HasCounters",
-                                             "SaddledThisTurn",
-                                             "IsSuspected",
-                                             "harnessed",
-                                             "FullyUnlocked",
-                                             "foretold",
-                                             "prepared",
-                                             "IsPrepared",
-                                             "TopLibrary",
-                                             "TopGraveyard",
-                                             "TopGraveyardCreature",
-                                             "BottomLibrary",
-                                             "BottomGraveyard",
-                                             "DiscardedThisTurn",
-                                             "inRealZoneBattlefield"};
+    static const QSet<QString> stateProps = {
+        "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast", "SecondSpellCastThisTurn", "prowled", "sneaked",
+        "spectacle", "activated", "wasDealtDamageThisTurn", "dealtDamageThisTurn", "dealtDamagetoAny", "Damaged",
+        "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn",
+        "firstTurnControlled", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged", "IsRingbearer",
+        "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn", "!attackedLastTurn",
+        "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached",
+        "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn",
+        "IsSuspected", "harnessed", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard",
+        "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield",
+        // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
+        "Teamwork", "bargained", "escaped", "surged", "IsSolved"};
     ValidSelector selector;
     selector.source = text.trimmed();
     // `\,` is a comma inside a card name (`namedToothy\, Imaginary Friend`); it is kept as kEscapedComma until the
@@ -2500,11 +2472,12 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString bottomType;
             int manaFromFact = 0;
             int manaFromAtLeast = 0;
+            int kickCount = 0;
             return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
                    parseMostProminentCreatureTypeProp(p, mode) || stateProps.contains(p) ||
                    parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
                    !attachedToWord(p).isEmpty() || negType || !altCostKindWord(p).isEmpty() ||
-                   parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
+                   parseKickedCountProp(p, kickCount) || parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                 allowSpellBase)) ||
@@ -3562,6 +3535,19 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                              : prop == QLatin1String("sneaked") ? QStringLiteral("Sneak")
                                                                : QStringLiteral("Spectacle"),
                              card);
+    } else if (prop == QLatin1String("Teamwork")) {
+        // T6U-CAST-FLAGS: whether the teamwork additional cost was paid. The server never offers it, so a cast it
+        // saw was not cast that way; a manual cast leaves no record.
+        m = flagMatch(card.teamworkKnown, card.teamwork);
+    } else if (prop == QLatin1String("bargained")) {
+        m = flagMatch(card.bargainedKnown, card.bargained);
+    } else if (prop == QLatin1String("escaped")) {
+        // CR 702.138b: cast from a graveyard with an escape ability.
+        m = flagMatch(card.escapedKnown, card.escaped);
+    } else if (prop == QLatin1String("surged")) {
+        m = flagMatch(card.surgedKnown, card.surged);
+    } else if (prop == QLatin1String("IsSolved")) {
+        m = flagMatch(card.solvedKnown, card.solved);
     } else if (prop == QLatin1String("SecondSpellCastThisTurn")) {
         m = !card.castNumberThisTurnKnown ? Match::Unknown
             : card.castNumberThisTurn == 2 ? Match::Yes
@@ -3676,6 +3662,10 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
     } else if (prop == QLatin1String("kicked")) {
         m = !card.kickedKnown ? Match::Unknown : card.kicked ? Match::Yes : Match::No;
+    } else if (int kickCount = 0; parseKickedCountProp(prop, kickCount)) {
+        // T6U-CAST-FLAGS: Forge's `kicked <n>` asks whether the n-th kicker was paid; the server records only how
+        // many were, so it reads the count as "at least n" (what multikicker means) and says No below that.
+        m = !card.kickedKnown ? Match::Unknown : card.timesKicked >= kickCount ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("madness")) {
         m = !card.madnessKnown ? Match::Unknown : card.madness ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("PromisedGift")) {
