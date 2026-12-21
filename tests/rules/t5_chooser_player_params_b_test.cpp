@@ -74,12 +74,12 @@ TEST(ChooserPlayerParamsB, DelayedTriggerDefinedPlayerIsReadForTheController)
     EXPECT_TRUE(isSupported("A:SP$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | "
                             "DelayedTriggerDefinedPlayer$ You | Execute$ TrigDraw\n"
                             "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"));
-    // The trigger fires on another player's turn, which the server does not schedule.
-    EXPECT_TRUE(reasonsOf("A:SP$ DelayedTrigger | ValidTgts$ Player | Mode$ Phase | Phase$ Upkeep | "
-                          "DelayedTriggerDefinedPlayer$ Targeted | RememberObjects$ Targeted | Execute$ TrigDraw\n"
-                          "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n")
-                    .join(QLatin1Char(','))
-                    .contains(QStringLiteral("DelayedTriggerDefinedPlayer")));
+    // The trigger fires on another player's turn, which the server schedules now.
+    EXPECT_FALSE(reasonsOf("A:SP$ DelayedTrigger | ValidTgts$ Player | Mode$ Phase | Phase$ Upkeep | "
+                           "DelayedTriggerDefinedPlayer$ Targeted | RememberObjects$ Targeted | Execute$ TrigDraw\n"
+                           "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n")
+                     .join(QLatin1Char(','))
+                     .contains(QStringLiteral("DelayedTriggerDefinedPlayer")));
 }
 
 TEST(ChooserPlayerParamsB, ChosenPlayerIsReadAfterAChoosePlayerLink)

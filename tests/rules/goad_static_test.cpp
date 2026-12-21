@@ -47,8 +47,8 @@ TEST(GoadStaticTest, OtherGoadValuesStayManual)
 TEST(GoadStaticTest, OtherUnsupportedKeysAreNotHidden)
 {
     const QString base = QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | ");
-    // A hidden keyword the server does not read.
-    EXPECT_FALSE(
+    // The hidden keyword is read now.
+    EXPECT_TRUE(
         reasonsOf(base +
                   QStringLiteral("AddPower$ 3 | Goad$ True | AddHiddenKeyword$ CARDNAME must be blocked if able.\n"))
             .isEmpty());

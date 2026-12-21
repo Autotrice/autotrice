@@ -47,13 +47,13 @@ TEST(AltCostDiscardTapSpec, WhatTheServerCannotPayStaysManual)
 {
     EXPECT_TRUE(alt("Discard<1/Island> Discard<1/Card.Other>").reasons.contains("cost:several-picks"));
     EXPECT_TRUE(alt("Discard<1/Swamp> tapXType<1/Creature>").reasons.contains("cost:several-picks"));
-    for (const char *cost : {"Discard<1/Card.SharesColorWith/color sharing>", "Discard<1/Hand>", "Discard<1/Random>",
-                             "Discard<X/Card>", "Discard<1/CARDNAME>", "tapXType<X/Creature>", "tapXType<1/CARDNAME>",
-                             "tapXType<1/Artifact;Creature>"}) {
+    for (const char *cost : {"Discard<1/Hand>", "Discard<1/Random>", "Discard<X/Card>", "Discard<1/CARDNAME>",
+                             "tapXType<X/Creature>", "tapXType<1/CARDNAME>", "tapXType<1/Artifact;Creature>"}) {
         EXPECT_FALSE(alt(cost).isSupported()) << cost;
     }
-    // sharesCreatureTypeWith Targeted is a readable selector since E3 (#1401).
+    // sharesCreatureTypeWith Targeted is a readable selector since E3 (#1401); sharesColorWith Remembered is too.
     EXPECT_TRUE(alt("tapXType<2/Creature.sharesCreatureTypeWith Targeted>").isSupported());
+    EXPECT_TRUE(alt("Discard<1/Card.SharesColorWith/color sharing>").isSupported());
 }
 
 TEST(AltCostDiscardTapSpec, RealScripts)
@@ -76,5 +76,6 @@ TEST(AltCostDiscardTapSpec, RealScripts)
         EXPECT_TRUE(supported(file)) << file;
     }
     EXPECT_FALSE(supported("f/foil.txt"));
-    EXPECT_FALSE(supported("d/dream_halls.txt"));
+    // Dream Halls' alternative cost is read now.
+    EXPECT_TRUE(supported("d/dream_halls.txt"));
 }

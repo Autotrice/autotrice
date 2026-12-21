@@ -104,11 +104,16 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
             supportFor(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1")
                            .arg(QString::fromLatin1(k)));
         // Continuous AddKeyword reads these forms since J2a (#1523).
-        const bool readNow = QStringLiteral("Protection:Card.Black:black:Card.CardUID_HostCardUID "
-                                            "Protection:Card.ChosenColor:chosenColor:Card.CardUID_HostCardUID "
-                                            "Protection:Card.IsRingbearer:Ring-bearers Afterlife:1 Annihilator:2 "
-                                            "Flanking")
-                                 .split(' ')
+        const bool readNow = QStringList{"Protection:Card.Black:black:Card.CardUID_HostCardUID",
+                                         "Protection:Card.ChosenColor:chosenColor:Card.CardUID_HostCardUID",
+                                         "Protection:Card.IsRingbearer:Ring-bearers",
+                                         "Afterlife:1",
+                                         "Annihilator:2",
+                                         "Flanking",
+                                         "Protection:Card.nonColorless:each color:Aura",
+                                         "Landwalk:Land.nonBasic:Nonbasic land",
+                                         "Landwalk:Land.Artifact:artifact land",
+                                         "Ward:Sac<1/Permanent>"}
                                  .contains(QString::fromLatin1(k));
         EXPECT_EQ(s.vetoedByStatic, !readNow) << k;
     }

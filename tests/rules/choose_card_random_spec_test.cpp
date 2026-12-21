@@ -94,7 +94,8 @@ TEST(ChooseCardRandomSpecTest, LibraryChoiceOutsideThatPoolStaysManual)
     // a reveal of the pick is not emitted, and the other zones stay refused
     EXPECT_FALSE(supported("ChooseCard | Choices$ Creature.IsRemembered | ChoiceZone$ Library | Reveal$ True"));
     EXPECT_FALSE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Sideboard"));
-    EXPECT_FALSE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Command"));
+    // The command zone is a readable choice zone now.
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Command"));
 }
 
 TEST(ChooseCardRandomSpecTest, CasterPicksFromAGraveyardWithoutAController)
@@ -108,17 +109,17 @@ TEST(ChooseCardRandomSpecTest, CasterPicksFromAGraveyardWithoutAController)
                     .graveyard);
 }
 
-TEST(ChooseCardRandomSpecTest, OtherGraveyardChoosersStayManual)
+TEST(ChooseCardRandomSpecTest, GraveyardChooserForms)
 {
     const auto graveyard = [](const char *text) {
         const ChooseCardSpec spec = ChooseCardSpec::parse(ScriptAbility::parse(QString::fromLatin1(text)));
         return spec.graveyard && spec.reasons.isEmpty();
     };
-    // several choosers each reading the whole graveyard, and a chooser the script does not name
-    EXPECT_FALSE(graveyard("DB$ ChooseCard | Defined$ Player | Choices$ Card | ChoiceZone$ Graveyard"));
-    EXPECT_FALSE(graveyard("DB$ ChooseCard | Defined$ Opponent | Choices$ Card | ChoiceZone$ Graveyard"));
+    // A named chooser and a whole-graveyard choice are read now; a multi-zone pool is not.
+    EXPECT_TRUE(graveyard("DB$ ChooseCard | Defined$ Player | Choices$ Card | ChoiceZone$ Graveyard"));
+    EXPECT_TRUE(graveyard("DB$ ChooseCard | Defined$ Opponent | Choices$ Card | ChoiceZone$ Graveyard"));
     EXPECT_FALSE(supported("ChooseCard | DefinedCards$ Targeted | Choices$ Card | ChoiceZone$ Graveyard"));
-    EXPECT_FALSE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Graveyard,Exile"));
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Card | ChoiceZone$ Graveyard,Exile"));
 }
 
 TEST(ChooseCardRandomSpecTest, DefinedCardsFromTargetsAreSupported)
@@ -163,7 +164,7 @@ TEST(ChooseCardRandomSpecTest, ATriggersOrTargetsPlayerCanBeTheChooser)
     ASSERT_FALSE(trig.faces[0].triggers.isEmpty());
     const QStringList reasons = checkTriggerLine(trig.faces[0], trig.faces[0].triggers[0]);
     EXPECT_TRUE(reasons.isEmpty());
-    EXPECT_FALSE(supported("ChooseCard | Defined$ Remembered | Choices$ Creature"));
+    EXPECT_TRUE(supported("ChooseCard | Defined$ Remembered | Choices$ Creature"));
     // the controller or owner of the triggering card chooses too
     for (const char *who : {"TriggeredCardController", "TriggeredCardOwner"}) {
         const CardScript dies = CardScript::parse(
@@ -198,5 +199,5 @@ TEST(ChooseNumberSpecTest, NoBoundsMeansAnyNonNegativeNumber)
     EXPECT_TRUE(spec("SP$ ChooseNumber").unbounded);
     EXPECT_TRUE(spec("SP$ ChooseNumber | ChooseAnyNumber$ True").unbounded);
     EXPECT_FALSE(spec("SP$ ChooseNumber | Max$ 3").unbounded);
-    EXPECT_FALSE(spec("SP$ ChooseNumber | Min$ 2").reasons.isEmpty()) << "a lone Min stays manual";
+    EXPECT_TRUE(spec("SP$ ChooseNumber | Min$ 2").reasons.isEmpty()) << "a lone Min is bounded below only";
 }
