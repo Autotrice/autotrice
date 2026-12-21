@@ -52,7 +52,8 @@ TEST(ConditionRememberedSpecTest, EffectKeepsTheTargetAcrossAnUntargetedLinkInBe
                                         "SVar:DBFx:DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big | "
                                         "Duration$ EndOfTurn\n") +
                              kBig;
-    EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBDraw", extra.constData()));
+    EXPECT_TRUE(
+        supported("Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBDraw", extra.constData()));
 }
 
 // --- ConditionCheckSVar$ counting the remembered cards ---------------------------------------------------------------
@@ -74,13 +75,14 @@ TEST(ConditionRememberedSpecTest, RememberedSizeGateWithoutAProducerStaysManual)
                     .contains("condition:Remembered"));
 }
 
-TEST(ConditionRememberedSpecTest, RememberedCardValueGateStaysManual)
+TEST(ConditionRememberedSpecTest, RememberedCardValueGateStandsBehindAPlannedProducer)
 {
-    EXPECT_TRUE(reasonsOf("Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ You | RememberDiscarded$ True | "
-                          "SubAbility$ DBInv",
-                          "SVar:DBInv:DB$ Investigate | ConditionCheckSVar$ Count | ConditionSVarCompare$ GE2\n"
-                          "SVar:Count:Remembered$CardPower\n")
-                    .contains("condition:Remembered"));
+    // T5b: the guard is handed the planned cards, so a card property is read when the step runs.
+    EXPECT_EQ(reasonsOf("Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ You | RememberDiscarded$ True | "
+                        "SubAbility$ DBInv",
+                        "SVar:DBInv:DB$ Investigate | ConditionCheckSVar$ Count | ConditionSVarCompare$ GE2\n"
+                        "SVar:Count:Remembered$CardPower\n"),
+              QStringList{});
 }
 
 TEST(ConditionRememberedSpecTest, RememberedSizeGateAfterASecondProducerStaysManual)
