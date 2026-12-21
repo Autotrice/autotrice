@@ -19,6 +19,7 @@
 #include "server_keyword_statics.h"
 #include "server_response_containers.h"
 #include "server_rules_capabilities.h"
+#include "server_rules_support.h"
 #include "server_saga.h"
 #include "server_shortcut.h"
 #include "server_top_card_statics.h"
@@ -28,6 +29,7 @@
 #include <QElapsedTimer>
 #include <QMutexLocker>
 #include <QString>
+#include <algorithm>
 #include <libcockatrice/protocol/get_pb_extension.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
@@ -827,7 +829,33 @@ qint64 slowCommandThresholdMs()
     return threshold;
 }
 
-/// The ability token (an activated ability or a trigger offer, ServerInfo_Card.ability_token) that @p command plays
+/// A permanent spell on the stack that has no effect of its own to run (a vanilla creature, a plain artifact): moving
+/// it onto the battlefield is resolving it, so it is recorded (and undone) like any other resolve. Anything else (an
+/// Aura, a spell with an ability line, a copy, a face-down card) stays a plain move.
+bool plainPermanentSpell(Server_Game *game, const Server_Card *card)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library || card->getFaceDown() || card->getDestroyOnZoneChange()) {
+        return false;
+    }
+    const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+    if (!choice) {
+        return false;
+    }
+    const rules::CardFace &face = choice.script->faces[choice.face];
+    const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (types.contains(QLatin1String("Aura")) || types.contains(QLatin1String("Land"))) {
+        return false;
+    }
+    const bool permanent = types.contains(QLatin1String("Creature")) || types.contains(QLatin1String("Artifact")) ||
+                           types.contains(QLatin1String("Enchantment")) || types.contains(QLatin1String("Planeswalker")) ||
+                           types.contains(QLatin1String("Battle"));
+    return permanent && std::none_of(face.abilities.cbegin(), face.abilities.cend(), [](const rules::ScriptAbility &a) {
+               return a.kind == QLatin1String("SP");
+           });
+}
+
+/// The ability token (an activated ability or a trigger offer, ServerInfo_Card.ability_token) or plain permanent spell that @p command plays
 /// from @p playerId's own stack onto a battlefield, or -1. An ability is never a permanent: a client that plays one
 /// like a spell (e.g. one that takes the source's name for a permanent card) means "resolve it".
 int abilityPlayedToTable(Server_Game *game, int playerId, const GameCommand &command)
@@ -844,7 +872,13 @@ int abilityPlayedToTable(Server_Game *game, int playerId, const GameCommand &com
     Server_AbstractPlayer *player = game->getPlayer(playerId);
     Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
     const Server_Card *card = stack ? stack->getCard(move.cards_to_move().card(0).card_id()) : nullptr;
-    return card && card->isOfferedTrigger() ? card->getId() : -1;
+    if (!card) {
+        return -1;
+    }
+    if (card->isOfferedTrigger()) {
+        return card->getId();
+    }
+    return plainPermanentSpell(game, card) ? card->getId() : -1;
 }
 } // namespace
 

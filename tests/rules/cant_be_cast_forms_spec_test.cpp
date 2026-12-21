@@ -51,6 +51,5 @@ TEST(CantBeCastFormsSpecTest, UnreadableAttackQualifiersStayManual)
         reasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.attackedWithCreaturesThisTurn").isEmpty());
     EXPECT_FALSE(reasons("Mode$ CantBeActivated | ValidCard$ Card | Activator$ Opponent.attackedWithCreaturesThisTurn")
                      .isEmpty());
-    EXPECT_FALSE(reasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.attackedBySourceThisCombat").isEmpty());
-    EXPECT_FALSE(reasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.EnchantedBy").isEmpty());
+    EXPECT_FALSE(reasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.SomethingElse").isEmpty());
 }

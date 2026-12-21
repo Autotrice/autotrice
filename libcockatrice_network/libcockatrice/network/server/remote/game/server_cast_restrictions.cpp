@@ -180,6 +180,33 @@ bool casterHasMore(Server_Game *game, const rules::CardScriptLibrary &library, c
     return readable && caster >= 0 && caster > controller;
 }
 
+/// The `Caster$` suffixes that name a player relative to the static's source: the caster is the player the source
+/// Aura enchants, who controls the permanent it enchants, or the player it attacks this combat.
+bool casterSuffixHolds(Server_Game *game, const Provider &p, int casterId)
+{
+    using S = rules::CastRestrictionStatic::CasterSuffix;
+    switch (p.spec.casterSuffix) {
+        case S::None:
+            return true;
+        case S::EnchantedBy:
+            return p.card->getEnchantedPlayerId() == casterId;
+        case S::EnchantedController: {
+            const Server_Card *host = p.card->getParentCard();
+            return host && host->getZone() && host->getZone()->getPlayer()->getPlayerId() == casterId;
+        }
+        case S::AttackedBySourceThisCombat: {
+            const Server_Card *attacker = p.card;
+            if (!attacker->getZone()) {
+                return false;
+            }
+            const CombatAttack *attack =
+                game->getCombat().findAttack(attacker->getZone()->getPlayer()->getPlayerId(), attacker->getId());
+            return attack && attack->defenderPlayerId == casterId;
+        }
+    }
+    return false;
+}
+
 bool cardMatches(const rules::CardScriptLibrary &library,
                  const Provider &p,
                  const Server_Card *card,
@@ -380,6 +407,9 @@ QString castRestriction(Server_Game *game,
             if (!history || history->attackedOpponentsByPlayer.value(casterId).isEmpty()) {
                 return false;
             }
+        }
+        if (!casterSuffixHolds(game, p, casterId)) {
+            return false;
         }
         if (p.spec.combatOnly && (game->getActivePhase() < 4 || game->getActivePhase() > 8)) {
             return false;
