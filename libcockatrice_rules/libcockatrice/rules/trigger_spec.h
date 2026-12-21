@@ -154,7 +154,12 @@ struct TriggerSpec
                     ///< Main2 9, End 10)
     int secondPhase = -1; ///< Phase triggers: Main2 when `Phase$ Main` names both main phases (`phase` is Main1)
     PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
+    /// Event triggers: a `+Active` / `+!Active` qualifier on `ValidPlayer$` (1: only the turn player, -1: only
+    /// someone else, 0: either), which the event's context answers beside the base filter.
+    int playerActive = 0;
     int phaseCount = 0; ///< Phase triggers: `PhaseCount$ N`, only the Nth such phase of the turn; 0 for every one
+    /// Phase triggers: `FirstUpkeepThisGame$ True`, only the game's first upkeep (the server keeps the count).
+    bool firstUpkeepThisGame = false;
     /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
     /// LifeGained triggers: `FirstTime$ True`, only the first time its player gains life each turn.
