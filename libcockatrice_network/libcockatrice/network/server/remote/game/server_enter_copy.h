@@ -52,6 +52,9 @@ public:
     void onCopyAnswered(int promptId, bool copied, bool intoPlayTapped);
     void onPromptAnswered(int promptId);
     void onTapUnlessAnswered(int promptId, bool paidOrRevealed);
+    /// Remembers that the entry was put into its owner's graveyard instead of entering (a sacrifice not paid), so
+    /// its held Entered event is not offered.
+    void markNotEntered(int promptId);
     /// The card the enter question @p pending is about, while it is still the object that entered; else nullptr.
     Server_Card *cardOf(const Server_Game *game, const PendingResolve &pending) const;
     /// Forgets the cards that an undo has just taken off the battlefield.
@@ -78,6 +81,7 @@ private:
         int promptId = 0;            ///< the open prompt, 0 while waiting
         bool settled = false;        ///< answered, fallen back, or nothing left to ask
         bool promptAnswered = false; ///< at least one prompt for this entry has already closed
+        bool neverEntered = false;   ///< the entry went to the graveyard instead (a sacrifice not paid)
         int originRecord = 0;        ///< the resolve that put it there (Server_Game::getCommandResolveDepth), or 0
         int cardAnswerRecord = 0;    ///< latest ResolveRecord pushed by Copy/Choose/Devour/PayLife on this entry
         int recordsAtAnswer = 0;     ///< Server_Game::getResolveDepth right before closed() ran on the last prompt

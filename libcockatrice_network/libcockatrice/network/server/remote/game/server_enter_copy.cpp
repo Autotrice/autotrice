@@ -271,9 +271,11 @@ int sacrificeChosen(Server_Game *game,
     return moved;
 }
 
-/// T6: applies the answer to a sacrifice-or-graveyard question: the card stays only if @p amount permanents were
-/// sacrificed, else it goes to its owner's graveyard ("if you don't, put it into its owner's graveyard").
-void finishPayBefore(Server_Game *game,
+/// T6: applies the answer to a sacrifice-or-graveyard question: the card stays only if exactly @p amount permanents
+/// were sacrificed, else it goes to its owner's graveyard ("if you don't, put it into its owner's graveyard"). A
+/// partial answer sacrifices nothing: the line keeps the card only when all of it was paid, never half. Returns
+/// whether the card stayed.
+bool finishPayBefore(Server_Game *game,
                      const rules::CardScriptLibrary &library,
                      Server_Player *controller,
                      Server_Card *card,
@@ -285,18 +287,37 @@ void finishPayBefore(Server_Game *game,
     record.noSpell = true;
     record.spellName = QStringLiteral("Enter sacrifice");
     record.casterPlayerId = controller->getPlayerId();
-    const int moved = sacrificeChosen(game, library, controller, chosen, record, ges);
-    if (moved < amount) {
+    if (chosen.size() != amount) {
+        // Not paid: no permanent is consumed, and the card never entered (the "if you don't" branch). The move's own
+        // events are dropped: a permanent that was never on the battlefield fires neither enter nor dies triggers.
         QList<QPair<Server_Player *, Server_Card *>> leaving;
         leaving.append({controller, card});
         creaturedamage::moveZeroToughness(game, library, leaving, record, ges, controller->getPlayerId());
+        const QList<TriggerEvent> events = game->takeTriggerEvents();
+        QList<TriggerEvent> kept;
+        for (const TriggerEvent &event : events) {
+            bool mentions = event.subject == card;
+            for (const ZoneBatchCard &batchCard : event.batch) {
+                mentions = mentions || batchCard.cardKey == quintptr(card);
+            }
+            if (!mentions) {
+                kept.append(event);
+            }
+        }
+        game->setTriggerEvents(kept);
+        if (!record.steps.isEmpty()) {
+            game->pushResolveRecord(record);
+        }
+        return false;
     }
+    sacrificeChosen(game, library, controller, chosen, record, ges);
     if (!record.steps.isEmpty()) {
         game->pushResolveRecord(record);
         QList<QPair<int, int>> offers;
         game->offerTriggers(ges, &offers);
         game->addOffersToLastResolve(offers);
     }
+    return true;
 }
 
 /// Applies the answer to a devour prompt: sacrifices the chosen permanents and puts N counters per one that went.
@@ -442,6 +463,9 @@ Response::ResponseCode answerEnterPayBefore(Server_Game *game,
         return Response::RespContextError;
     }
     game->getEnterPrompts().onPromptAnswered(pending.promptId);
+    if (chosen.size() != spec.payAmount) {
+        game->getEnterPrompts().markNotEntered(pending.promptId);
+    }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     finishPayBefore(game, *library, controller, card, chosen, spec.payAmount, ges);
     game->openDeferredEnterPrompt(ges);
@@ -921,7 +945,7 @@ std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
             ? QStringLiteral("%1 enters: sacrifice %2 permanent(s) or it goes to the graveyard (none to sacrifice)")
                   .arg(card->getName())
                   .arg(spec.payAmount)
-            : QStringLiteral("Sacrifice %1 permanent(s) to keep %2, or it goes to the graveyard")
+            : QStringLiteral("Sacrifice exactly %1 permanent(s) to keep %2, or it goes to the graveyard")
                   .arg(spec.payAmount)
                   .arg(card->getName());
     for (const Server_Card *candidate : candidates) {
@@ -1181,6 +1205,14 @@ void EnterPromptQueue::onPromptAnswered(int promptId)
     }
 }
 
+void EnterPromptQueue::markNotEntered(int promptId)
+{
+    const int index = indexOfPrompt(promptId);
+    if (index >= 0) {
+        entries[index].neverEntered = true;
+    }
+}
+
 void EnterPromptQueue::onTapUnlessAnswered(int promptId, bool paidOrRevealed)
 {
     const int index = indexOfPrompt(promptId);
@@ -1221,9 +1253,12 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
         return;
     }
     if (pending.enterPayBefore) {
-        // T6: an unanswered sacrifice question takes the "if you don't" branch: the card goes to the graveyard.
+        // T6: an unanswered sacrifice question takes the "if you don't" branch: the card goes to the graveyard, and
+        // since it never entered, its held Entered event is not offered.
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
-            finishPayBefore(game, *library, controller, card, {}, 1, ges);
+            if (!finishPayBefore(game, *library, controller, card, {}, 1, ges)) {
+                entry.neverEntered = true;
+            }
         }
     } else if (pending.enterAttachHost) {
         entry.plan.manualFallback = true;
@@ -1387,7 +1422,9 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
     const QList<TriggerEvent> commandEvents = game->takeTriggerEvents();
     TriggerEvent event = entry.event;
     event.enterReplaced = true;
-    game->setTriggerEvents({event});
+    if (!entry.neverEntered) {
+        game->setTriggerEvents({event});
+    }
     if (game->getResolveDepth() > entry.recordsAtAnswer) {
         entry.cardAnswerRecord = game->getResolveDepth();
     }

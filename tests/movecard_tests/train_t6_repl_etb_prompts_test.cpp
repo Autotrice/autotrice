@@ -93,6 +93,16 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // Watches anything entering, to prove a PayBefore card that never made it does not fire enter triggers.
+    {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Enchantment\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature,Land | "
+                "TriggerZones$ Battlefield | Execute$ TrigGain | TriggerDescription$ any\n"
+                "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    // Watches anything dying, to prove a PayBefore card that never entered raises no dies/leaves trigger.
+    {"reaper", "Name:Test Reaper\nManaCost:2\nTypes:Enchantment\n"
+               "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature,Land | "
+               "TriggerZones$ Battlefield | Execute$ TrigGain | TriggerDescription$ dies\n"
+               "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     // Lotus Vale / Scorched Ruins: sacrifice two untapped lands or the entering land goes to the graveyard.
     {"vale", "Name:Test Vale\nManaCost:no cost\nTypes:Land\n"
              "R:Event$ Moved | Destination$ Battlefield | ValidCard$ Card.Self | ReplaceWith$ PayBeforeETB\n"
@@ -130,7 +140,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Vale", "Test Vale", "Test Outpost", "Test Bear"}) {
+    for (const char *name : {"Test Vale", "Test Vale", "Test Outpost", "Test Bear", "Test Watcher", "Test Reaper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -289,6 +299,18 @@ protected:
         return count;
     }
 
+    /// The triggers offered to @p player, as the cards waiting on their stack.
+    QList<Server_Card *> offers(Server_Player *player)
+    {
+        QList<Server_Card *> found;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                found.append(card);
+            }
+        }
+        return found;
+    }
+
     /// Answers the open prompt with @p options (empty: decline).
     Response::ResponseCode answer(Server_Player *player, std::initializer_list<unsigned> options)
     {
@@ -309,11 +331,21 @@ const rules::CardFace faceOf(const QString &text)
     return rules::CardScript::parse(text).faces[0];
 }
 
+QString scriptText(const char *path)
+{
+    for (const auto &[name, text] : kScripts) {
+        if (QLatin1String(name) == QLatin1String(path)) {
+            return QString::fromLatin1(text);
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 TEST(ReplEtbPromptsSpec, SacrificeOrGraveyardLineIsAnEnterPrompt)
 {
-    const rules::CardFace face = faceOf(QString::fromLatin1(kScripts[2][1]));
+    const rules::CardFace face = faceOf(scriptText("vale"));
     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements.first());
     ASSERT_EQ(spec.kind, rules::ReplacementSpec::EnterPromptLine);
     EXPECT_EQ(spec.enterPrompt.kind, rules::ReplacementSpec::EnterPrompt::Kind::PayBefore);
@@ -325,7 +357,7 @@ TEST(ReplEtbPromptsSpec, SacrificeOrGraveyardLineIsAnEnterPrompt)
 
 TEST(ReplEtbPromptsSpec, OnePermanentWithoutAnAmountIsTheDefaultOne)
 {
-    const rules::CardFace face = faceOf(QString::fromLatin1(kScripts[3][1]));
+    const rules::CardFace face = faceOf(scriptText("outpost"));
     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements.first());
     ASSERT_EQ(spec.kind, rules::ReplacementSpec::EnterPromptLine);
     EXPECT_EQ(spec.enterPrompt.kind, rules::ReplacementSpec::EnterPrompt::Kind::PayBefore);
@@ -335,7 +367,7 @@ TEST(ReplEtbPromptsSpec, OnePermanentWithoutAnAmountIsTheDefaultOne)
 
 TEST(ReplEtbPromptsSpec, AConditionThatDoesNotCountTheSacrificedCardsStaysVetoed)
 {
-    const rules::CardFace face = faceOf(QString::fromLatin1(kScripts[4][1]));
+    const rules::CardFace face = faceOf(scriptText("odd"));
     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements.first());
     EXPECT_EQ(spec.kind, rules::ReplacementSpec::Unsupported);
     EXPECT_FALSE(spec.enterPrompt.reasons.isEmpty());
@@ -346,6 +378,7 @@ TEST_F(ReplEtbPromptsTest, PayingTheSacrificeKeepsTheCard)
 {
     put(players[0], "Forest");
     put(players[0], "Forest");
+    put(players[0], "Test Watcher");
     Server_Card *vale = put(players[0], "Test Vale");
     ASSERT_NE(vale, nullptr);
     const PendingResolve *pending = game->getPendingResolve();
@@ -353,10 +386,12 @@ TEST_F(ReplEtbPromptsTest, PayingTheSacrificeKeepsTheCard)
     EXPECT_TRUE(pending->enterPayBefore);
     EXPECT_EQ(pending->spec.kind, PromptSpec::PickCards);
     ASSERT_EQ(pending->spec.options.size(), 2);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the Vale's enter trigger waits for the answer";
     EXPECT_EQ(answer(players[0], {0, 1}), Response::RespOk);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Vale"), 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Forest"), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Vale"), 0);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "it did enter, so its enter trigger fires once";
 }
 
 TEST_F(ReplEtbPromptsTest, NotPayingSendsTheCardToItsOwnersGraveyard)
@@ -365,10 +400,36 @@ TEST_F(ReplEtbPromptsTest, NotPayingSendsTheCardToItsOwnersGraveyard)
     put(players[0], "Forest");
     ASSERT_NE(put(players[0], "Test Vale"), nullptr);
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(answer(players[0], {0}), Response::RespOk);
+    EXPECT_EQ(answer(players[0], {}), Response::RespOk);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Vale"), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Vale"), 1);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Forest"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Forest"), 2);
+}
+
+TEST_F(ReplEtbPromptsTest, APartialSacrificeConsumesNothing)
+{
+    // The line keeps the card only when every asked permanent is paid: half an answer loses no land for nothing.
+    put(players[0], "Forest");
+    put(players[0], "Forest");
+    ASSERT_NE(put(players[0], "Test Vale"), nullptr);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.options.size(), 2);
+    EXPECT_EQ(answer(players[0], {0}), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Forest"), 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Vale"), 1);
+}
+
+TEST_F(ReplEtbPromptsTest, NotPayingFiresNoEnterOrDiesTrigger)
+{
+    // The card never entered: neither "whenever a land enters" nor "whenever a land dies" may see it.
+    put(players[0], "Test Watcher");
+    put(players[0], "Test Reaper");
+    ASSERT_NE(put(players[0], "Test Vale"), nullptr);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(answer(players[0], {}), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Vale"), 1);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 TEST_F(ReplEtbPromptsTest, WithNothingToSacrificeTheCardStillGoesToTheGraveyard)
