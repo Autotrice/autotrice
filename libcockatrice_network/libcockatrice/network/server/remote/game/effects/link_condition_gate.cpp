@@ -260,7 +260,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!ctx.game) {
             return manual;
         }
-        if ((ctx.game->getActivePlayer() == ctx.caster->getPlayerId()) != gate.turnWanted) {
+        if (rules::LinkGate::sameTeam(ctx.game->getActivePlayer(), ctx.caster->getPlayerId()) != gate.turnWanted) {
             return skip();
         }
     }
@@ -297,7 +297,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!ctx.game) {
             return manual;
         }
-        if (ctx.game->getActivePlayer() == ctx.caster->getPlayerId()) {
+        if (rules::LinkGate::sameTeam(ctx.game->getActivePlayer(), ctx.caster->getPlayerId())) {
             return skip();
         }
     }
@@ -306,7 +306,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!history) {
             return manual;
         }
-        if (history->combatsBegun > 1) {
+        if (!rules::LinkGate::firstCombatHolds(history->combatsBegun, ctx.game->getActivePhase())) {
             return skip();
         }
     }
@@ -442,7 +442,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
             if (!colors) {
                 colors = facts.colors;
-            } else if (*colors != facts.colors) {
+            } else if (!rules::LinkGate::sameColors(*colors, facts.colors)) {
                 return skip();
             }
         }
@@ -477,8 +477,10 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             !effectsupport::evalAmount(gate.lifeAmount.operandSVar, ctx, &right)) {
             return manual;
         }
-        if (!gate.lifeAmount.test(named.first()->getLifeTotal(), right)) {
-            return skip();
+        for (const Server_Player *player : named) {
+            if (!gate.lifeAmount.test(player->getLifeTotal(), right)) {
+                return skip();
+            }
         }
     }
     if (!gate.hasPresence) {

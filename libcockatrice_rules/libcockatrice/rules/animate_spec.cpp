@@ -590,6 +590,12 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 spec.defineTriggeredForm = value;
             } else if (value == QLatin1String("Remembered")) {
                 spec.defineRemembered = true; // script_support wants an earlier link that remembers
+            } else if (value == QLatin1String("Enchanted") || value == QLatin1String("Equipped") ||
+                       value == QLatin1String("ChosenCard") || value == QLatin1String("Imprinted")) {
+                // MEMORY-DEFINED: the shared Defined reader names the card (an attachment's host or one kept by an
+                // earlier link of the chain or on the source permanent).
+                spec.defineMemory = true;
+                spec.defineMemoryForm = value;
             } else {
                 refuse(spec, QStringLiteral("defined:") + value);
             }
