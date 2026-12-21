@@ -38,8 +38,9 @@ void parseDiscardCause(const ScriptAbility &trigger, TriggerSpec &spec, const QS
 void parseDiscarded(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::Discarded;
-    eventparams::checkParams(trigger, spec, QStringLiteral("Discarded"),
-                             {"ValidCard", "ValidPlayer", "ValidCause", "Execute", "TriggerZones", "OptionalDecider"});
+    eventparams::checkParams(
+        trigger, spec, QStringLiteral("Discarded"),
+        {"ValidCard", "ValidPlayer", "ValidCause", "Execute", "TriggerZones", "OptionalDecider", "TriggerController"});
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Discarded.ValidPlayer"));
     }
@@ -48,6 +49,13 @@ void parseDiscarded(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard =
         eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    // TriggerController$ TriggeredCardController: the trigger belongs to the discarded card's controller. For a card
+    // that is the watcher itself that is the watcher's controller, so the ordinary offer already is that one; any
+    // other card could belong to another player, which the offer can't route.
+    const QString controller = trigger.param(QStringLiteral("TriggerController")).trimmed();
+    if (!controller.isEmpty() && (controller != QLatin1String("TriggeredCardController") || !spec.selfOnly)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Discarded.TriggerController"));
+    }
 }
 
 bool discardedMatches(const TriggerSpec &spec, const TriggerContext &context)

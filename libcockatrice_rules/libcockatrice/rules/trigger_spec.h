@@ -341,6 +341,10 @@ struct TriggerSpec
     /// SpellCast triggers: `ValidSA$ Spell` / `Spell.<props>`, the props judged against the spell like `ValidCard$`.
     SpellFilter spellAbilityFilter;
     bool hasSpellAbilityFilter = false;
+    /// SpellAbilityCast: the ValidSA$ named a spell alternative (false: a cast never matches this trigger).
+    bool saNamesSpell = true;
+    /// SpellAbilityCast: the ValidSA$ named an activated-ability alternative (false: an activation never matches).
+    bool saNamesAbility = true;
     /// SpellCast triggers: `ValidSA$ Spell.ManaSpent <op><N>` / `Spell.Kicked` read what the caster paid, which the
     /// server only knows once the cost is paid. Such a trigger is judged on that event (TriggerContext::spellPaidEvent)
     /// and never on the cast itself.
@@ -442,6 +446,8 @@ struct TriggerSpec
     };
     QList<RollTest> rolledResults; ///< empty: any result
     int rolledSides = 0;           ///< RolledDie: `ValidSides$ N`, only a die with N sides; 0 for any die
+    /// RolledDie: `ValidResult$ Highest`, only a die's highest face (the result equals its sides).
+    bool rolledHighest = false;
     /// FlippedCoin: `ValidResult$ Win` / `Lose`, narrowing to a won or lost called flip; Any matches every flip.
     enum class CoinResult
     {
