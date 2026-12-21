@@ -97,12 +97,16 @@ struct ChooseCardSpec
     int controllerId = -1;           ///< that player; -1 in the support check
     bool chooserCards = false; ///< `ControlledByPlayer$ Chooser`/`You`: only the chooser's own cards are candidates
     QString greatest;          ///< `Power` or `CMC`: only the candidates with the most of it
-    bool graveyard = false;    ///< `ChoiceZone$ Graveyard`
-    bool exile = false;        ///< `ChoiceZone$ Exile`
-    bool hand = false;         ///< `ChoiceZone$ Hand`: the chooser's own hand
+    /// Every `ChoiceZone$` entry, in script order (default `Battlefield`). A list (`Hand,Graveyard`) pools the cards
+    /// of each zone; an unknown zone is named in @ref reasons and left out.
+    QStringList zones;
+    bool graveyard = false; ///< `ChoiceZone$ Graveyard`: a public zone, any chooser reads it
+    bool exile = false;     ///< `ChoiceZone$ Exile`
+    bool hand = false;      ///< `ChoiceZone$ Hand`: the chooser's own hand
     /// `ChoiceZone$ Library`: the caster's own library, read only through the cards this resolve remembered
     /// (@ref fromRemembered) or, with `AtRandom$`, every card of theirs the selector accepts.
     bool library = false;
+    bool command = false; ///< `ChoiceZone$ Command`: the command zone is one of @ref zones
     bool fromRemembered =
         false;                 ///< an exile choice among the cards this resolve remembered (every alternative says so)
     bool forgetOthers = false; ///< `ForgetOtherRemembered$`: only the chosen cards stay remembered
