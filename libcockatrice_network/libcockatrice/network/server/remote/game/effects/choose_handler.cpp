@@ -197,11 +197,12 @@ public:
             return planNumber(link, ctx, out);
         }
         const QStringList creatureTypes = ctx.library ? ctx.library->creatureTypes() : QStringList();
+        const QStringList landTypes = ctx.library ? ctx.library->landTypes() : QStringList();
         // The face's SVars: a colour choice stored for an Animate to read (OrColors, Random) is judged on them.
         const rules::CardFace *spellFace =
             ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
-        const rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes, svars);
+        const rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes, svars, &landTypes);
         if (!spec.reasons.isEmpty()) {
             const QString reason = QStringLiteral("%1 can't be done by the server (%2); choose by hand")
                                        .arg(link.api, spec.reasons.join(QStringLiteral(", ")));
@@ -279,8 +280,11 @@ public:
             if (pool.isEmpty()) {
                 return refuse(QStringLiteral("no card can be named here; choose by hand"));
             }
-            QString shape = link.param(QStringLiteral("ChooseFromList")) + QLatin1Char('|') +
-                            link.param(QStringLiteral("ValidCards"));
+            // The link's place in the expanded chain is part of the key: a RepeatEach pass plans this link again,
+            // and each planned invocation draws its own name while a replan of one invocation reads the kept one.
+            const QString shape = link.param(QStringLiteral("ChooseFromList")) + QLatin1Char('|') +
+                                  link.param(QStringLiteral("ValidCards")) + QLatin1Char('#') +
+                                  QString::number(ctx.plannedLinkIndex);
             const int key = -(7000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
             std::optional<int> rank = ctx.spell->getRolledResult(key);
             if (!rank) {
@@ -289,8 +293,26 @@ public:
             }
             value = pool.at(*rank % int(pool.size()));
         } else if (spec.random) {
-            // The game picks, nobody is asked: one of the options, with the game's own RNG.
-            value = spec.options.value(int(rng->rand(0, int(spec.options.size()) - 1)));
+            // The game picks, nobody is asked: one of the options, with the game's own RNG. The draw is kept on the
+            // spell like the name draw, so a replan or an undo plans the same pick again instead of drawing anew.
+            if (!ctx.spell || !rng) {
+                const QString reason = QStringLiteral("the server can't draw a random choice here; choose by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(source), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            // The link's place in the expanded chain is part of the key: a RepeatEach pass plans this link again,
+            // and each planned invocation draws its own type or colour while a replan of one invocation reads the
+            // kept draw.
+            const QString shape = link.api + QLatin1Char('|') + spec.options.join(QLatin1Char(',')) + QLatin1Char('#') +
+                                  QString::number(ctx.plannedLinkIndex);
+            const int key = -(8000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
+            std::optional<int> rank = ctx.spell->getRolledResult(key);
+            if (!rank) {
+                rank = static_cast<int>(rng->rand(0, 1000000));
+                ctx.spell->setRolledResult(key, *rank);
+            }
+            value = spec.options.value(*rank % int(spec.options.size()));
         } else if (spec.open) {
             // N1: the player types the name; the server checked it against the library and the filter when it
             // took the answer (Server_Player::cmdPromptResponse) and kept the card's own name.
@@ -425,13 +447,15 @@ public:
                     QStringLiteral("the range %1 to %2 is too long to list").arg(spec.min).arg(spec.max));
             }
         }
+        if (spec.unbounded && spec.min > rules::ChooseNumberSpec::kMaxFree) {
+            return refuseBounds(QStringLiteral("the lowest number is above the highest free number"));
+        }
         if (spec.random) {
             // RANDOM-PICKS: the server draws the number itself, nobody is asked (the range was checked above).
             if (!rng) {
                 return refuseBounds(QStringLiteral("the server can't draw a random number here"));
             }
-            const int value = spec.unbounded ? int(rng->rand(0, rules::ChooseNumberSpec::kMaxFree))
-                                             : int(rng->rand(spec.min, spec.max));
+            const int value = int(rng->rand(spec.min, spec.max)); // kMaxFree is the top of an unbounded range
             ctx.remembered->chosenNumber = value;
             out.counts = false;
             return {};
@@ -442,7 +466,7 @@ public:
             // answer is a protocol integer, and anything outside 0..kMaxFree changes nothing).
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickAmounts;
-            prompt.min = 0;
+            prompt.min = qMax(0, spec.min);
             prompt.max = rules::ChooseNumberSpec::kMaxFree;
             const QString title = link.param(QStringLiteral("ListTitle")).trimmed();
             prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(nameOf(ctx.spell));
@@ -457,8 +481,9 @@ public:
             }
             bool ok = false;
             value = keys.value(0).toInt(&ok);
-            if (!ok || keys.size() != 1 || value < 0 || value > rules::ChooseNumberSpec::kMaxFree) {
-                return QStringLiteral("the number chosen is not a whole number from 0 up; choose by hand");
+            if (!ok || keys.size() != 1 || value < prompt.min || value > rules::ChooseNumberSpec::kMaxFree) {
+                return QStringLiteral("the number chosen is not a whole number from %1 up; choose by hand")
+                    .arg(prompt.min);
             }
         } else if (spec.max > spec.min) {
             PromptSpec prompt;
