@@ -116,8 +116,9 @@ TEST(ChoicesPickParams, RemoveCounterFormsKeepTheirVerdicts)
     // The pick family RemoveCounter already reads still stands.
     EXPECT_TRUE(supported("RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 5 | UpTo$ True"))
         << joined(reasonsFor("RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 5 | UpTo$ True"));
-    // A Choices$ pool over several permanents is not read yet.
-    EXPECT_TRUE(reasonsFor("RemoveCounter | Choices$ Creature.YouCtrl+counters_GE1_P1P1 | ChoiceOptional$ True | "
-                           "CounterType$ P1P1 | CounterNum$ Any")
-                    .contains(QStringLiteral("param:RemoveCounter.Choices")));
+    // A Choices$ pool over several permanents is read too (t6-choices-pick-params).
+    EXPECT_TRUE(supported("RemoveCounter | Choices$ Creature.YouCtrl+counters_GE1_P1P1 | ChoiceOptional$ True | "
+                          "CounterType$ P1P1 | CounterNum$ Any"))
+        << joined(reasonsFor("RemoveCounter | Choices$ Creature.YouCtrl+counters_GE1_P1P1 | ChoiceOptional$ True | "
+                             "CounterType$ P1P1 | CounterNum$ Any"));
 }
