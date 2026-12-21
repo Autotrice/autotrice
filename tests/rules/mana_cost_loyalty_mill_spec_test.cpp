@@ -36,7 +36,7 @@ TEST(ManaCostLoyaltyMillSpecTest, VariableOtherCounterAndCombinedCostsStayManual
 {
     EXPECT_FALSE(automated("Cost$ T Mill<X> | Produced$ U"));
     EXPECT_FALSE(automated("Cost$ T PayEnergy<X> | Produced$ R"));
-    EXPECT_FALSE(automated("Cost$ AddCounter<1/CHARGE> | Produced$ G"));
+    EXPECT_TRUE(automated("Cost$ AddCounter<1/CHARGE> | Produced$ G"));
     EXPECT_FALSE(automated("Cost$ AddCounter<X/LOYALTY> | Produced$ G"));
     EXPECT_FALSE(automated("Cost$ SubCounter<X/LOYALTY> | Produced$ G"));
     EXPECT_FALSE(automated("Cost$ T Mill<1> Sac<1/CARDNAME> | Produced$ U"));

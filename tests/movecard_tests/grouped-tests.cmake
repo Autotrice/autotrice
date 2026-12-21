@@ -407,6 +407,7 @@ set(MOVECARD_GROUPED_TESTS
     triggered_mana_spent_test
     triggered_player_poison_test
     triggered_source_counter_test
+    history_entry_card_test
     turn_face_down_test
     turn_history_test
     descend_spent_gate_resolve_test

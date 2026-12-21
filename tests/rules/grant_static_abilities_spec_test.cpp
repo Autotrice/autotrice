@@ -97,8 +97,10 @@ TEST(GrantStaticAbilitiesSpecTest, AdjustLandPlaysIsGranted)
         EXPECT_EQ(s.statics, QStringList{"St"}) << line;
     }
     // A gate, an off-battlefield line or a mode the server can't read stays manual and names the mode.
-    for (const char *line : {"Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | Condition$ PlayerTurn",
-                             "Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | EffectZone$ Graveyard",
+    EXPECT_TRUE(
+        parse(kAnimate, {{"St", "Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | Condition$ PlayerTurn"}})
+            .isSupported());
+    for (const char *line : {"Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | EffectZone$ Graveyard",
                              "Mode$ Continuous | Affected$ Card.Self | AdjustLandPlays$ 1"}) {
         const AnimateSpec s = parse(kAnimate, {{"St", QString::fromUtf8(line)}});
         EXPECT_FALSE(s.isSupported()) << line;
@@ -132,7 +134,7 @@ TEST(GrantStaticAbilitiesSpecTest, OtherReceiverWithSvarIsRefused)
 
 TEST(GrantStaticAbilitiesSpecTest, UnreadModeNamesTheMode)
 {
-    for (const char *mode : {"ReduceCost", "MayPlay", "CantSacrifice", "NoCleanupDamage", "CantBlockBy+x"}) {
+    for (const char *mode : {"MayPlay", "CantSacrifice", "NoCleanupDamage", "CantBlockBy+x"}) {
         const AnimateSpec s = parse(kAnimate, {{"St", QStringLiteral("Mode$ %1 | ValidCard$ Card.Self").arg(mode)}});
         EXPECT_TRUE(s.unsupported.contains(QStringLiteral("grants:staticAbilities.") + mode)) << mode;
     }

@@ -98,7 +98,7 @@ TEST(CopyPermanent, NumCopiesThroughCountExpr)
 TEST(CopyPermanent, ReasonsForEverythingElse)
 {
     const CopySpec eot = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | AtEOT$ ExileCombat");
-    EXPECT_EQ(eot.unsupported, (QStringList{"param:CopyPermanent.AtEOT"}));
+    EXPECT_TRUE(eot.isSupported()) << eot.unsupported.join(",").toStdString();
     const CopySpec nonLegendary =
         parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NonLegendary$ True | SetColor$ ChosenColor");
     EXPECT_EQ(nonLegendary.unsupported, (QStringList{"value:CopyPermanent.SetColor"}));
