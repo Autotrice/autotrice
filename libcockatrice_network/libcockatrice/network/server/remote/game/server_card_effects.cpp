@@ -260,6 +260,59 @@ unlessPayment(const rules::Cost &cost, const rules::ManaPool &pool, const rules:
     return {};
 }
 
+/// The mana a payable cost takes when the plan leaves the generic part open: several types could pay it, so
+/// planPayment says NeedsChoice and chooses nothing. The fixed shards are paid first, from mana that may pay them, and
+/// generic from what is left (colourless first). Empty when no such reading pays @p cost.
+rules::ManaPool
+unlessChosenSpend(const rules::Cost &cost, const rules::ManaPool &pool, const rules::ManaConversion &conversion)
+{
+    rules::ManaPool rest = pool;
+    rules::ManaPool spend;
+    int generic = 0;
+    for (const rules::ManaShard &shard : cost.mana.shards) {
+        if (shard.kind == rules::ManaShard::Generic) {
+            generic += shard.generic;
+            continue;
+        }
+        if (shard.kind == rules::ManaShard::X) {
+            continue; // no X is left: the caller priced it (Cost::withX)
+        }
+        if ((shard.kind != rules::ManaShard::Colored && shard.kind != rules::ManaShard::Colorless) ||
+            shard.colors.isEmpty()) {
+            return {}; // hybrid, twobrid, Phyrexian or snow: that choice is the ordinary plan's
+        }
+        const int want = rules::ManaPool::indexOf(shard.colors.at(0));
+        int take = -1;
+        if (want >= 0 && rest.at(want) > 0 && conversion.pays(want, want)) {
+            take = want;
+        }
+        for (int i = 0; take < 0 && i < rules::ManaPool::TypeCount; ++i) {
+            if (rest.at(i) > 0 && want >= 0 && conversion.pays(i, want)) {
+                take = i;
+            }
+        }
+        if (take < 0) {
+            return {};
+        }
+        --rest.at(take);
+        ++spend.at(take);
+    }
+    const int order[] = {5, 0, 1, 2, 3, 4}; // colourless first, then WUBRG
+    for (const int i : order) {
+        const int take = qMin(generic, rest.at(i));
+        rest.at(i) -= take;
+        spend.at(i) += take;
+        generic -= take;
+    }
+    rules::PaymentChoice chosen;
+    chosen.spend = spend;
+    chosen.life = 0;
+    if (generic > 0 || !rules::checkPayment(cost, pool, chosen, conversion).isEmpty()) {
+        return {};
+    }
+    return spend;
+}
+
 /// The ways @p payer may spend mana as though it were another kind on an unless cost or ward (MANA-CONVERT).
 rules::ManaConversion unlessConv(Server_Player *payer, const rules::CardScriptLibrary &library)
 {
@@ -288,6 +341,11 @@ bool unlessOwed(const rules::UnlessSpec &unless,
     }
     if (!unless.variable) {
         cost = unless.cost;
+        if (unless.manaX) {
+            // t6-cost-trigger: an X shard in the trigger's own cost is the announced X, stored on the card by the
+            // X prompt above; price the mana with it.
+            cost = cost.withX(ctx.spell ? qMax(0, ctx.spell->getXPaid()) : 0);
+        }
         text = literalText;
         if (unless.hasPart) {
             // G9c: the mana (when the cost has some) and every part, as one cost.
@@ -4697,6 +4755,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                                                              sourcePermanent, offerEvent));
                             }
                         }
+                        if (unless.manaX) {
+                            // t6-cost-trigger: an X mana shard is generic, so the pool bounds the announced X. The
+                            // chooser is the one the payment below uses: a value it can pay is offered, no other.
+                            const rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
+                            int low = 0;
+                            int high = pool.total();
+                            while (low < high) {
+                                const int middle = (low + high + 1) / 2;
+                                if (!unlessChosenSpend(unless.cost.withX(middle), pool, unlessConv(payer, library))
+                                         .isEmpty()) {
+                                    low = middle;
+                                } else {
+                                    high = middle - 1;
+                                }
+                            }
+                            capacity = qMin(capacity, low);
+                        }
                         const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
                         bool othersPayable =
                             unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent);
@@ -4802,12 +4877,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
                         }
                         rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
-                        const rules::ManaPool spend = unlessPayment(owedCost, pool, unlessConv(payer, library));
+                        rules::ManaPool spend = unlessPayment(owedCost, pool, unlessConv(payer, library));
+                        if (spend.isEmpty() && unless.manaX) {
+                            // The announced X's generic part may be payable several ways: the same chooser the
+                            // capacity used takes one of them.
+                            spend = unlessChosenSpend(owedCost, pool, unlessConv(payer, library));
+                        }
                         if (!spend.isEmpty()) {
                             for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
                                 pool.at(i) -= spend.at(i);
                             }
                             unlessPayments.append({payer, spend});
+                        } else if (owedCost.mana.manaValue() > 0) {
+                            paid = false; // never run the effect when the mana was not taken
                         }
                     }
                     if (paid) {
