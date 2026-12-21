@@ -1,0 +1,71 @@
+// T5B-API-TURN-STRUCTURE: the turn-structure APIs. EndOfTurn arms an end-step duty, EndCombatPhase ends combat,
+// ReverseTurnOrder flips the turn order, and AddPhase knows the `Beginning` and `End of Turn` phase names.
+// ControlPlayer and ControlSpell need a different seam (redirecting a player's prompts, changing a stack item's
+// controller) and stay manual. Scripts are made-up cards.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
+
+using namespace rules;
+
+namespace
+{
+QStringList reasonsFor(const char *ability, const char *extra = "")
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nA:SP$ ") +
+                         QString::fromLatin1(ability) + QLatin1Char('\n') + QString::fromLatin1(extra);
+    const FaceSupport support = checkSupport(CardScript::parse(text).faces[0]);
+    return support.abilities.isEmpty() ? QStringList{QStringLiteral("no ability read")}
+                                       : support.abilities[0].reasons;
+}
+
+bool supported(const char *ability, const char *extra = "")
+{
+    return reasonsFor(ability, extra).isEmpty();
+}
+} // namespace
+
+TEST(T5ApiTurnStructure, EndOfTurnArmsAnEndStepDuty)
+{
+    EXPECT_TRUE(supported("EndOfTurn | Defined$ Self | AtEOT$ Sacrifice"));
+    EXPECT_TRUE(supported("EndOfTurn | Defined$ Targeted | AtEOT$ Exile"));
+    EXPECT_TRUE(supported("EndOfTurn | Defined$ Remembered | AtEOT$ Destroy"));
+    // A duty runner action it knows: the sacrifice one is the default, but a hand/library destination is manual.
+    EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self | AtEOT$ Hand").isEmpty());
+    // Nothing to do at the end step.
+    EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self").isEmpty());
+    // The activation count (Dragon Whelp's fourth activation) is not kept for an ability with no ActivationLimit$.
+    EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self | AtEOT$ Sacrifice | ConditionActivationLimit$ GE4").isEmpty());
+}
+
+TEST(T5ApiTurnStructure, EndCombatPhaseReadsItsPhaseGate)
+{
+    EXPECT_TRUE(supported("EndCombatPhase"));
+    EXPECT_TRUE(supported("EndCombatPhase | ConditionPhases$ BeginCombat->EndCombat"));
+    EXPECT_TRUE(supported("EndCombatPhase | ConditionPhases$ DeclareAttackers,DeclareBlockers | Optional$ True"));
+    EXPECT_FALSE(reasonsFor("EndCombatPhase | ConditionPhases$ Bogus").isEmpty());
+}
+
+TEST(T5ApiTurnStructure, ReverseTurnOrderTakesNoParameters)
+{
+    EXPECT_TRUE(supported("ReverseTurnOrder | Cost$ T Exile<1/CARDNAME>"));
+    EXPECT_FALSE(reasonsFor("ReverseTurnOrder | Defined$ You").isEmpty());
+}
+
+TEST(T5ApiTurnStructure, AddPhaseKnowsTheBeginningAndEndOfTurnPhases)
+{
+    EXPECT_TRUE(supported("AddPhase | ExtraPhase$ Beginning"));
+    EXPECT_TRUE(supported("AddPhase | ExtraPhase$ End of Turn"));
+    // An extra end step after the end step would begin at the turn change, which does not read the phase queue.
+    EXPECT_FALSE(reasonsFor("AddPhase | ExtraPhase$ End of Turn | AfterPhase$ End of Turn").isEmpty());
+    EXPECT_FALSE(reasonsFor("AddPhase | ExtraPhase$ Bogus").isEmpty());
+}
+
+TEST(T5ApiTurnStructure, ControlPlayerAndControlSpellStayManual)
+{
+    // ControlPlayer would have to redirect every prompt of the controlled player's turn to the master's client;
+    // ControlSpell would have to change a stack item's controller. Neither seam exists yet.
+    EXPECT_FALSE(reasonsFor("ControlPlayer | ValidTgts$ Player").isEmpty());
+    EXPECT_FALSE(reasonsFor("ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain").isEmpty());
+}

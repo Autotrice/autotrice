@@ -693,6 +693,7 @@ set(MOVECARD_STANDARD_TESTS
   token_pump_test
   token_row_test
   token_unread_test
+  train_t5b_api_turn_structure_test
   train_t5b_effect_static_prohibit_a_test
   train_t5b_grants_animate_test
   train_t5b_repl_dmg_redirect_test
