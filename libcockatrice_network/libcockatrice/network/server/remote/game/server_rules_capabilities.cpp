@@ -26,6 +26,9 @@ quint64 rulesCapabilities(const rules::CardScriptLibrary *library, bool automate
 {
     quint64 mask = capabilityBit(CapActiveFace) | capabilityBit(CapCombatModel) | capabilityBit(CapStackOrder) |
                        capabilityBit(CapNamedCounters);
+    if (automateCardEffects) {
+        mask |= capabilityBit(CapTurnStartSteps); // #2013: untap and the turn's draw need no scripts
+    }
     const bool scripts = library && library->size() > 0;
     if (scripts) {
         mask |= capabilityBit(CapForgeScriptsLoaded) | capabilityBit(CapCardSupportQuery);
