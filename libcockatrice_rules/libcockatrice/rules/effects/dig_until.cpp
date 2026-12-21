@@ -52,7 +52,6 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
                                           "NoMoveRevealed",
                                           "ForgetOtherRemembered",
                                           "OptionalFoundMove",
-                                          "OptionalNoDestination",
                                           "MinTotalCMC",
                                           "MaxRevealed",
                                           "NoMoveFound",
@@ -191,13 +190,6 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
     if (ability.has(QStringLiteral("ShuffleCondition")) &&
         ability.param(QStringLiteral("ShuffleCondition")).trimmed() != QLatin1String("NoneFound")) {
         reasons.append(QStringLiteral("param:DigUntil.ShuffleCondition"));
-    }
-    // OptionalNoDestination$ is where a declined OptionalFoundMove$ card goes instead of with the rest.
-    if (ability.has(QStringLiteral("OptionalNoDestination"))) {
-        static const QSet<QString> anyZone = {"Hand", "Graveyard", "Exile", "Battlefield", "Library"};
-        if (!anyZone.contains(ability.param(QStringLiteral("OptionalNoDestination")).trimmed())) {
-            reasons.append(QStringLiteral("param:DigUntil.OptionalNoDestination"));
-        }
     }
     return reasons;
 }
