@@ -151,6 +151,12 @@ bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString
     if (numbered.match(keyword).hasMatch() || bandsWith.match(keyword).hasMatch()) {
         return true;
     }
+    // KW-COST-FORMS: a cost-bearing keyword (Equip, Crew, Saddle, Outlast, Cumulative upkeep, Ward, Morph, Mobilize)
+    // is read when its shape is: the granted copy is shown on the card and the mechanic behind it stays with the
+    // players, like a printed `K:` line's.
+    if (grantedCostKeywordReadable(keyword, svars)) {
+        return true;
+    }
     if (variable.match(keyword).hasMatch() && svars.contains(QStringLiteral("X")) &&
         CountExpr::parseAmount(QStringLiteral("X"), svars).isSupported()) {
         return true;
