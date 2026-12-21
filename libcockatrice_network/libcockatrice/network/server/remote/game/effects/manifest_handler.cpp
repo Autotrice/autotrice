@@ -24,6 +24,7 @@
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
+#include "../server_trigger_offers.h"
 #include "token_replace.h"
 
 #include <QVariant>
@@ -112,9 +113,10 @@ public:
                    QList<int> _looked,
                    QList<int> _manifested,
                    QList<int> _graveyard,
-                   bool _cloaked = false)
+                   bool _cloaked = false,
+                   bool _dread = false)
         : player(_player), looked(std::move(_looked)), manifested(std::move(_manifested)),
-          graveyard(std::move(_graveyard)), cloaked(_cloaked)
+          graveyard(std::move(_graveyard)), cloaked(_cloaked), dread(_dread)
     {
     }
 
@@ -150,6 +152,16 @@ public:
         if (placed.isEmpty()) {
             return;
         }
+        // Mode$ ManifestDread: the player manifested dread, noted once per instruction after the cards were put
+        // where they went (the trigger may read the graveyard card this way).
+        Server_Game *game = player->getGame();
+        if (dread && game && game->getAutomateCardEffects()) {
+            TriggerEvent event;
+            event.kind = rules::TriggerSpec::Event::ManifestDread;
+            event.controllerId = player->getPlayerId();
+            event.turnPlayerId = game->getActivePlayer();
+            game->noteTriggerEvent(event);
+        }
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
         step.handler = kManifest;
@@ -164,6 +176,7 @@ private:
     QList<int> manifested;
     QList<int> graveyard;
     bool cloaked;
+    bool dread;
 };
 
 /// MANIFEST-DEFINED: manifests cards taken from the Remembered set. Each card leaves the zone it is in (usually exile
@@ -489,7 +502,7 @@ public:
                 }
             }
         }
-        out.effects.append(std::make_shared<ManifestEffect>(player, looked, manifested, graveyard, cloak));
+        out.effects.append(std::make_shared<ManifestEffect>(player, looked, manifested, graveyard, cloak, dread));
         return {};
     }
 

@@ -3653,3 +3653,21 @@ TEST(ScriptSupport, DestroyedModeRidesTheDiesEvent)
                   .unsupported,
               QStringList{"trigger-param:Destroyed.ValidCauser"});
 }
+
+// T6 handler events: ManifestDread and SearchedLibrary are noted by the handler that performs the action.
+TEST(ScriptSupport, ManifestDreadAndSearchedLibraryReadTheirEvents)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    const TriggerSpec dread = spec("Mode$ ManifestDread | ValidPlayer$ You | Execute$ TrigDraw");
+    EXPECT_TRUE(dread.supported()) << dread.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(dread.matches(TriggerSpec::Event::ManifestDread));
+    EXPECT_EQ(dread.player, TriggerSpec::PlayerFilter::You);
+    const TriggerSpec search = spec("Mode$ SearchedLibrary | ValidPlayer$ Player.Opponent | "
+                                    "SearchOwnLibrary$ True | Execute$ TrigDraw");
+    EXPECT_TRUE(search.supported()) << search.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(search.matches(TriggerSpec::Event::SearchedLibrary));
+    EXPECT_EQ(search.player, TriggerSpec::PlayerFilter::Opponent);
+    // SearchOwnLibrary$ False names a search of someone else's library: not read.
+    EXPECT_EQ(spec("Mode$ SearchedLibrary | SearchOwnLibrary$ False | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-param:SearchedLibrary.SearchOwnLibrary"});
+}

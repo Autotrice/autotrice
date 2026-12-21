@@ -2712,6 +2712,8 @@ bool offeredByAutomation(const TriggerEvent &event)
         // performed by their handler during a resolve.
         Event::PhaseIn, Event::PhaseOut, Event::PhaseOutAll, Event::Unattached, Event::Fight, Event::FightOnce,
         Event::Investigated, Event::Connives, Event::Discover,
+        // A manifest dread and a library search are performed by their handler during a resolve.
+        Event::ManifestDread, Event::SearchedLibrary,
         // A counterspell resolved by an effect (Step::Counter in the resolver).
         Event::Countered,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
