@@ -53,11 +53,10 @@ TEST(T6GateSvarCompareA, ChangeZoneGateReadsTheOtherComparisonToo)
     // The OrOther form tests the same checked SVar against a second operand.
     const QMap<QString, QString> svars = {{QStringLiteral("X"), QStringLiteral("Targeted$CardPower")},
                                           {QStringLiteral("Y"), QStringLiteral("Count$Valid Creature.YouCtrl")}};
-    const QStringList reasons =
-        linkReasons(QStringLiteral("SP$ ChangeZone | Defined$ Targeted | ValidTgts$ Creature | "
-                                   "ConditionCheckSVar$ X | OrOtherConditionSVarCompare$ GEY | "
-                                   "Origin$ Battlefield | Destination$ Exile"),
-                    svars);
+    const QStringList reasons = linkReasons(QStringLiteral("SP$ ChangeZone | Defined$ Targeted | ValidTgts$ Creature | "
+                                                           "ConditionCheckSVar$ X | OrOtherConditionSVarCompare$ GEY | "
+                                                           "Origin$ Battlefield | Destination$ Exile"),
+                                            svars);
     EXPECT_FALSE(hasReason(reasons, QStringLiteral("param:ChangeZone.OrOtherConditionSVarCompare")))
         << reasons.join(' ').toStdString();
 }
@@ -102,9 +101,9 @@ TEST(T6GateSvarCompareA, BranchReadsAReadableCount)
     CardFace face;
     face.svars.insert(QStringLiteral("X"), QStringLiteral("Count$Valid Land.YouCtrl"));
     face.svars.insert(QStringLiteral("Side"), QStringLiteral("DB$ Draw | NumCards$ 1"));
-    const QStringList reasons = chainReasons(
-        face, QStringLiteral("DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | "
-                             "TrueSubAbility$ Side"));
+    const QStringList reasons =
+        chainReasons(face, QStringLiteral("DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | "
+                                          "TrueSubAbility$ Side"));
     EXPECT_FALSE(hasReason(reasons, QStringLiteral("param:Branch.BranchConditionSVar")))
         << reasons.join(' ').toStdString();
 }
@@ -113,16 +112,15 @@ TEST(T6GateSvarCompareA, BranchLegacyCountFormsStayManual)
 {
     // The dotless legacy SVar forms (a count head with no dot, a list head followed by `Valid`) are not read by
     // CountExpr yet: they need the count-expression / selector seams, not the gate. Listed in the PR's Still manual.
-    for (const char *body : {"Count$ChosenSize", "Count$Foretold.1.0", "Count$Intensity",
-                             "PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn",
-                             "Count$ValidCommand Effect.YouCtrl+namedWandering Effect",
-                             "Remembered$Valid Card.cmcLEY"}) {
+    for (const char *body :
+         {"Count$ChosenSize", "Count$Foretold.1.0", "Count$Intensity",
+          "PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn",
+          "Count$ValidCommand Effect.YouCtrl+namedWandering Effect", "Remembered$Valid Card.cmcLEY"}) {
         CardFace face;
         face.svars.insert(QStringLiteral("X"), QLatin1String(body));
         face.svars.insert(QStringLiteral("Side"), QStringLiteral("DB$ Draw | NumCards$ 1"));
-        EXPECT_TRUE(hasReason(chainReasons(face,
-                                          QStringLiteral("DB$ Branch | BranchConditionSVar$ X | "
-                                                         "TrueSubAbility$ Side")),
+        EXPECT_TRUE(hasReason(chainReasons(face, QStringLiteral("DB$ Branch | BranchConditionSVar$ X | "
+                                                                "TrueSubAbility$ Side")),
                               QStringLiteral("param:Branch.BranchConditionSVar")))
             << body;
     }
@@ -132,11 +130,10 @@ TEST(T6GateSvarCompareA, RuntimeStoredSVarGates)
 {
     // A StoreSVar earlier in the chain writes the SVar, so a later gate on it is readable...
     CardFace face;
-    face.svars.insert(QStringLiteral("Gate"),
-                      QStringLiteral("DB$ GainLife | LifeAmount$ 2 | ConditionCheckSVar$ X | "
-                                     "ConditionSVarCompare$ EQ1"));
-    const QStringList stored = chainReasons(
-        face, QStringLiteral("DB$ StoreSVar | SVar$ X | Type$ Number | Expression$ 1 | SubAbility$ Gate"));
+    face.svars.insert(QStringLiteral("Gate"), QStringLiteral("DB$ GainLife | LifeAmount$ 2 | ConditionCheckSVar$ X | "
+                                                             "ConditionSVarCompare$ EQ1"));
+    const QStringList stored =
+        chainReasons(face, QStringLiteral("DB$ StoreSVar | SVar$ X | Type$ Number | Expression$ 1 | SubAbility$ Gate"));
     EXPECT_FALSE(hasReason(stored, QStringLiteral("param:GainLife.ConditionCheckSVar")))
         << stored.join(' ').toStdString();
     // ... but an SVar the face never defines (a runtime-only name) is not guessed.
