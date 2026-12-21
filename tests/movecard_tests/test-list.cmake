@@ -820,6 +820,7 @@ set(MOVECARD_STANDARD_TESTS
   undo_rewind_vote_test
   undo_rewind_resync_test
   undo_snapshot_entries_test
+  undo_top_rewind_test
   undo_to_point_test
   unearth_timing_test
   unless_nonmana_test
