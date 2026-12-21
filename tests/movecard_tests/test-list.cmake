@@ -741,6 +741,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5b_trig_combat_params_blocks_test
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
+  train_t6_sel_numeric_var_a_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

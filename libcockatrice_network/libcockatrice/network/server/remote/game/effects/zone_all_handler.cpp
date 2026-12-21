@@ -416,7 +416,8 @@ struct SelectorAlt
     rules::ValidSelector hostSelector;
 };
 
-QList<SelectorAlt> parseSelectorAlts(const QString &valid, bool allowTargetedPlayerOwn)
+QList<SelectorAlt>
+parseSelectorAlts(const QString &valid, bool allowTargetedPlayerOwn, const QMap<QString, QString> *svars)
 {
     QList<SelectorAlt> alts;
     for (const QString &rawAlt : valid.split(QLatin1Char(','))) {
@@ -430,7 +431,8 @@ QList<SelectorAlt> parseSelectorAlts(const QString &valid, bool allowTargetedPla
             prefix = altText.left(attachedIdx);
             const QString host = altText.mid(attachedIdx + 1 + QStringLiteral("AttachedTo ").size()).trimmed();
             alt.hasHostSelector = true;
-            alt.hostSelector = rules::ValidSelector::parse(host.isEmpty() ? QStringLiteral("Card") : host, true);
+            alt.hostSelector =
+                rules::ValidSelector::parseWithSVars(host.isEmpty() ? QStringLiteral("Card") : host, svars);
         }
         QString checkPrefix = prefix;
         if (allowTargetedPlayerOwn) {
@@ -444,7 +446,8 @@ QList<SelectorAlt> parseSelectorAlts(const QString &valid, bool allowTargetedPla
                 }
             }
         }
-        alt.selector = rules::ValidSelector::parse(checkPrefix.isEmpty() ? QStringLiteral("Card") : checkPrefix, true);
+        alt.selector =
+            rules::ValidSelector::parseWithSVars(checkPrefix.isEmpty() ? QStringLiteral("Card") : checkPrefix, svars);
         alts.append(alt);
     }
     return alts;
@@ -713,19 +716,30 @@ public:
         selectorText.replace(QLatin1String("TriggeredCard.sameName"),
                              QLatin1String("Card.sharesNameWith TriggeredCard"));
         selectorText.replace(QLatin1String("Remembered.sameName"), QLatin1String("Card.sameName"));
-        const QList<SelectorAlt> alts = parseSelectorAlts(selectorText, playerTargeted);
+        const QList<SelectorAlt> alts = parseSelectorAlts(selectorText, playerTargeted, ctx.svars);
         bool anyTargetedPlayerOwn = false;
-        bool usesX = false;
+        QStringList xVars;
         for (const SelectorAlt &alt : alts) {
             anyTargetedPlayerOwn = anyTargetedPlayerOwn || alt.needsTargetedPlayerOwn;
-            usesX = usesX || alt.selector.usesX() || (alt.hasHostSelector && alt.hostSelector.usesX());
+            if (alt.selector.usesX()) {
+                xVars.append(alt.selector.xVar);
+            }
+            if (alt.hasHostSelector && alt.hostSelector.usesX()) {
+                xVars.append(alt.hostSelector.xVar);
+            }
         }
-        // VALID-SELECTOR-EXT: cmcLEX style tests read X from the ability's SVar.
+        xVars.removeDuplicates();
+        // VALID-SELECTOR-EXT: cmcLEX style tests read their SVar (X, Y or a named one); one value is bound for the
+        // whole selector, so every alternative must name the same one.
         std::optional<int> selectorX;
-        if (usesX) {
+        if (!xVars.isEmpty()) {
+            if (xVars.size() > 1) {
+                return QStringLiteral("ChangeZoneAll reads two different SVars for %1; resolve it by hand").arg(valid);
+            }
             int xv = 0;
-            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
-                return QStringLiteral("ChangeZoneAll can't work out X for %1; resolve it by hand").arg(valid);
+            if (!effectsupport::evalAmount(xVars.first(), ctx, &xv)) {
+                return QStringLiteral("ChangeZoneAll can't work out %1 for %2; resolve it by hand")
+                    .arg(xVars.first(), valid);
             }
             selectorX = xv;
         }
