@@ -648,9 +648,9 @@ public:
     /// it; everywhere else they stay unsupported, so the ability is reported manual.
     /// @p allowNamedVar also accepts a stat test against any SVar name (`cmcLEFoo`); xVar then names that SVar. Only a
     /// caller that evaluates xVar (not a hardcoded `X`) may pass it.
-    /// @p allowSpellBase accepts the `Spell` base (a card spell on the stack): only a caller whose facts are built for
-    /// an object that is on the stack when judged may pass it (the target of a link's `ConditionPresent$` gate, which
-    /// is planned before any link moves it); a cost-modifier or static caller's card may still be in hand.
+    /// @p allowSpellBase is kept for callers that name their intent, but no longer gates the `Spell` base: every
+    /// caller reads it (T6-SEL-SPELL-BASE). A stack card spell is judged exactly; away from the stack `Spell` is an
+    /// instant or sorcery card, the meaning Forge gives it there (`ChangeValid$ Land,Spell.!Aura`).
     /// @p allowStackAbilityBase accepts the `Ability`, `Activated` and `Triggered` bases (an ability token on a
     /// stack): only a caller that scans stack objects may pass it.
     static ValidSelector parse(const QString &text,

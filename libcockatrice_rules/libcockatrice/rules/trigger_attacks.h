@@ -98,7 +98,8 @@ struct AttacksSpec
     bool attackDifferentPlayers =
         false; ///< Attacks: `AttackDifferentPlayers$ True`: another attacker hit another player
     bool defendingPlayerPoisoned =
-        false; ///< Attacks: `DefendingPlayerPoisoned$ True`: the defending player is poisoned
+        false;                ///< Attacks: `DefendingPlayerPoisoned$ True`: the defending player is poisoned
+    bool firstCombat = false; ///< `FirstCombat$ True`: only the turn's first combat phase
     bool hasAmount =
         false;        ///< `ValidAttackersAmount$`: how many attackers pass `ValidAttackers$` (EQ/NE/GE/GT/LE/LT + N)
     QString amountOp; ///< the comparison written, "GE"
