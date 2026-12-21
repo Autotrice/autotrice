@@ -112,13 +112,18 @@ const char *kScripts[][2] = {
                   "graveyard | AtEOT$ Exile\n"},
     {"catacombs", "Name:Test Catacombs\nManaCost:1\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | "
                   "Destination$ Battlefield | ValidTgts$ Creature | LeaveBattlefield$ Exile\n"},
+    {"skeletonize", "Name:Test Skeletonize\nManaCost:1\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | "
+                    "Destination$ Battlefield | ValidTgts$ Creature | StaticEffect$ Animate\n"
+                    "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Skeleton | "
+                    "RemoveAllAbilities$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Eot", "Test EotSac", "Test CombatX", "Test CombatS", "Test YourSac", "Test YourX",
-                             "Test Upkeep", "Test Keeper", "Test Bear", "Test Reanimate", "Test Catacombs"}) {
+                             "Test Upkeep", "Test Keeper", "Test Bear", "Test Reanimate", "Test Catacombs",
+                             "Test Skeletonize"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -504,4 +509,17 @@ TEST_F(DurationDutiesTest, ChangeZoneAtEotArmsADutyOnTheEnteredPermanent)
     EXPECT_EQ(duties(), 0);
     EXPECT_NE(players[0]->getZones().value(ZoneNames::EXILE)->getCard(bear->getId()), nullptr);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
+}
+
+TEST_F(DurationDutiesTest, ChangeZoneStaticEffectAppliesRemoveAllAbilities)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(players[0], "Test Skeletonize", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    // The animation's "loses all abilities" is part of the buff, not only its type change.
+    EXPECT_TRUE(game->getEotBuffs().first().removeAllAbilities);
 }

@@ -47,8 +47,9 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
     if (who.isEmpty()) {
         return {};
     }
-    // A `.Creature` suffix names the creatures among the targets; this arm marks creatures only anyway.
+    // A `.Creature` suffix names the creatures among the targets: mark only those.
     const QString cardSet = who.section(QLatin1Char('.'), 0, 0);
+    const bool creaturesOnly = who.section(QLatin1Char('.'), 1).trimmed() == QLatin1String("Creature");
     const bool remembered = cardSet == QLatin1String("Remembered");
     const bool targeted = cardSet == QLatin1String("Targeted") || cardSet == QLatin1String("ThisTargetedCard");
     if (!remembered && !targeted) {
@@ -78,6 +79,9 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
     } else {
         for (const Target &each : arm.allTargets) {
             if (!each.card || !onBattlefield(each.card) || !each.controller) {
+                continue;
+            }
+            if (creaturesOnly && !isCreature(each.card)) {
                 continue;
             }
             // Remembered holds the creatures the damage reached; Targeted holds the target whether or not it was hurt.

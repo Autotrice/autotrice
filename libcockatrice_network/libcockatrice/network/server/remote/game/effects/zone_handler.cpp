@@ -2946,6 +2946,7 @@ public:
         buff.removeCreatureTypes = animate.removeCreatureTypes;
         buff.removeLandTypes = animate.removeLandTypes;
         buff.removeTypes = animate.removeTypes;
+        buff.removeAllAbilities = animate.removeAllAbilities;
         buff.allCreatureTypes = animate.addAllCreatureTypes;
         buff.changesColors = !animate.colors.isEmpty() || animate.overwriteColors;
         buff.overwriteColors = animate.overwriteColors;
