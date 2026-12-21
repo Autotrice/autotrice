@@ -181,9 +181,10 @@ struct CopySpec
     /// `ParentTarget`), the cards a selector names (`Valid <selector>`, `ValidExile` / `ValidHand` /
     /// `ValidLibrary`, `ValidGraveyard`), the trigger's event object (`Triggered*LKICopy`; `CloneTarget$` also
     /// reads the live forms) or the triggering spell's targets (`TriggeredSpellAbilityTargets`). `Exiled` is
-    /// Forge's other spelling of `ExiledWith`. CopySpec::parse reads it for every copy API; effects/copy_permanent.cpp's
-    /// support check narrows it for CopyPermanent to the subjects that handler plans (#2305) and keeps the whole list
-    /// for Clone, so a form read here but not copied there stays manual with a defined reason.
+    /// Forge's other spelling of `ExiledWith`. CopySpec::parse reads it for every copy API;
+    /// effects/copy_permanent.cpp's support check narrows it for CopyPermanent to the subjects that handler plans
+    /// (#2305) and keeps the whole list for Clone, so a form read here but not copied there stays manual with a defined
+    /// reason.
     static bool isSubjectForm(const QString &value);
 };
 
