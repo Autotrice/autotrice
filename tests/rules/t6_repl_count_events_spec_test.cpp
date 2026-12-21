@@ -24,9 +24,9 @@ TEST(T6ReplCountEvents, MillAmountReadsAnOpponentsMill)
 {
     // Bruvac the Grandiloquent: "If an opponent would mill one or more cards, they mill twice that many cards instead."
     const ReplacementSpec twice = parseLine(
-        "Event$ Mill | ActiveZones$ Battlefield | ValidPlayer$ Player.Opponent | ReplaceWith$ MillTwice | Description$ x",
-        {{"MillTwice", "DB$ ReplaceEffect | VarName$ Number | VarValue$ X"},
-         {"X", "ReplaceCount$Number/Twice"}});
+        "Event$ Mill | ActiveZones$ Battlefield | ValidPlayer$ Player.Opponent | ReplaceWith$ MillTwice | Description$ "
+        "x",
+        {{"MillTwice", "DB$ ReplaceEffect | VarName$ Number | VarValue$ X"}, {"X", "ReplaceCount$Number/Twice"}});
     EXPECT_EQ(twice.kind, ReplacementSpec::MillAmountLine);
     EXPECT_TRUE(twice.events & ReplacementSpec::MillEvent);
     EXPECT_TRUE(twice.millAmount.opponent);
@@ -36,9 +36,9 @@ TEST(T6ReplCountEvents, MillAmountReadsAnOpponentsMill)
 
     // The Water Crystal: "If an opponent would mill one or more cards, they mill that many cards plus four instead."
     const ReplacementSpec plus = parseLine(
-        "Event$ Mill | ActiveZones$ Battlefield | ValidPlayer$ Player.Opponent | ReplaceWith$ MillPlus4 | Description$ x",
-        {{"MillPlus4", "DB$ ReplaceEffect | VarName$ Number | VarValue$ X"},
-         {"X", "ReplaceCount$Number/Plus.4"}});
+        "Event$ Mill | ActiveZones$ Battlefield | ValidPlayer$ Player.Opponent | ReplaceWith$ MillPlus4 | Description$ "
+        "x",
+        {{"MillPlus4", "DB$ ReplaceEffect | VarName$ Number | VarValue$ X"}, {"X", "ReplaceCount$Number/Plus.4"}});
     EXPECT_EQ(plus.kind, ReplacementSpec::MillAmountLine);
     EXPECT_EQ(plus.millAmount.multiplier, 1);
     EXPECT_EQ(plus.millAmount.add, 4);
@@ -61,11 +61,10 @@ TEST(T6ReplCountEvents, MillAmountReadsAnOpponentsMill)
 TEST(T6ReplCountEvents, GainLifeLosesInstead)
 {
     // Plague Drone: "If an opponent would gain life, that player loses that much life instead."
-    const ReplacementSpec s =
-        parseLine("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RLoseLife | "
-                  "AILogic$ LoseLife | Description$ x",
-                  {{"RLoseLife", "DB$ LoseLife | LifeAmount$ X | Defined$ ReplacedPlayer"},
-                   {"X", "ReplaceCount$LifeGained"}});
+    const ReplacementSpec s = parseLine(
+        "Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RLoseLife | "
+        "AILogic$ LoseLife | Description$ x",
+        {{"RLoseLife", "DB$ LoseLife | LifeAmount$ X | Defined$ ReplacedPlayer"}, {"X", "ReplaceCount$LifeGained"}});
     EXPECT_EQ(s.kind, ReplacementSpec::LifeGainAmountLine);
     EXPECT_TRUE(s.lifeGain.loseInstead);
     EXPECT_TRUE(s.lifeGain.opponent);
@@ -78,11 +77,11 @@ TEST(T6ReplCountEvents, GainLifeLosesInstead)
                   .kind,
               ReplacementSpec::Unsupported);
     // Nor one that loses someone else's life.
-    EXPECT_EQ(parseLine("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RLoseLife",
-                        {{"RLoseLife", "DB$ LoseLife | LifeAmount$ X | Defined$ You"},
-                         {"X", "ReplaceCount$LifeGained"}})
-                  .kind,
-              ReplacementSpec::Unsupported);
+    EXPECT_EQ(
+        parseLine("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RLoseLife",
+                  {{"RLoseLife", "DB$ LoseLife | LifeAmount$ X | Defined$ You"}, {"X", "ReplaceCount$LifeGained"}})
+            .kind,
+        ReplacementSpec::Unsupported);
 }
 
 TEST(T6ReplCountEvents, MillAmountRefusesWhatTheServerCannotApply)

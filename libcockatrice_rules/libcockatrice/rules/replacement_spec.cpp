@@ -1965,7 +1965,8 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
     // "That player loses that much life instead" (Plague Drone, Tainted Remedy) names the replaced player.
     static const QSet<QString> loseKeys = {"Defined", "LifeAmount"};
     if (body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("LoseLife") &&
-        onlyKeys(body, loseKeys) && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ReplacedPlayer")) {
+        onlyKeys(body, loseKeys) &&
+        body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ReplacedPlayer")) {
         QString lost = body.param(QStringLiteral("LifeAmount")).trimmed();
         if (!lost.startsWith(QLatin1String("ReplaceCount$"))) {
             lost = face.svars.value(lost).trimmed();
@@ -2005,7 +2006,8 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
 /// ReplaceCount$Number/Twice|Plus.<N>` (Bruvac the Grandiloquent, The Water Crystal). Anything else is not read.
 static bool parseMillAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::MillAmount &out)
 {
-    static const QSet<QString> lineKeys = {"Event", "ActiveZones", "ValidPlayer", "ReplaceWith", "Description", "AILogic"};
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer",
+                                           "ReplaceWith", "Description", "AILogic"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Mill") || !onlyKeys(r, lineKeys) ||
         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
         return false;

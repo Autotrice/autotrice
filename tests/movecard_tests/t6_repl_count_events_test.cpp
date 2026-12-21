@@ -85,10 +85,11 @@ public:
 
 const char *kScripts[][2] = {
     // Bruvac the Grandiloquent: an opponent mills twice as many cards.
-    {"millDoubler", "Name:Test Mill Doubler\nManaCost:2 U\nTypes:Legendary Creature Human Advisor\nPT:1/4\n"
-                    "R:Event$ Mill | ActiveZones$ Battlefield | ValidPlayer$ Player.Opponent | ReplaceWith$ MillTwice | "
-                    "Description$ x\n"
-                    "SVar:MillTwice:DB$ ReplaceEffect | VarName$ Number | VarValue$ X\nSVar:X:ReplaceCount$Number/Twice\n"},
+    {"millDoubler",
+     "Name:Test Mill Doubler\nManaCost:2 U\nTypes:Legendary Creature Human Advisor\nPT:1/4\n"
+     "R:Event$ Mill | ActiveZones$ Battlefield | ValidPlayer$ Player.Opponent | ReplaceWith$ MillTwice | "
+     "Description$ x\n"
+     "SVar:MillTwice:DB$ ReplaceEffect | VarName$ Number | VarValue$ X\nSVar:X:ReplaceCount$Number/Twice\n"},
     // The Water Crystal: an opponent mills that many cards plus four.
     {"millPlusFour", "Name:Test Mill Plus Four\nManaCost:2 U U\nTypes:Legendary Artifact\n"
                      "R:Event$ Mill | ActiveZones$ Battlefield | ValidPlayer$ Player.Opponent | ReplaceWith$ MillPlus4 "

@@ -2122,8 +2122,7 @@ int replacedMillCount(const rules::CardScriptLibrary &library,
                 if (spec.kind == rules::ReplacementSpec::MillAmountLine) {
                     // A `You` line is about its holder's mill, an `Opponent` line about anyone else's, and a line
                     // with no player filter about every mill.
-                    if ((spec.millAmount.you && holder != miller) ||
-                        (spec.millAmount.opponent && holder == miller)) {
+                    if ((spec.millAmount.you && holder != miller) || (spec.millAmount.opponent && holder == miller)) {
                         continue;
                     }
                     multiplier *= spec.millAmount.multiplier;
