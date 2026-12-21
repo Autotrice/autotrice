@@ -76,17 +76,16 @@ TEST(T5KwZoneGrantsTest, TheKeywordKeepsItsCost)
 // The keywords a zone reader actually runs keep passing through their own readers.
 TEST(T5KwZoneGrantsTest, TheZoneReadersStillRun)
 {
-    for (const auto &[zone, keyword] :
-         {std::pair<const char *, const char *>{"Hand", "Cycling:R"},
-          {"Hand", "TypeCycling:Plains:2"},
-          {"Hand", "Miracle:2"},
-          {"Stack", "Convoke"},
-          {"Stack", "Affinity:Artifact"},
-          {"Stack", "Cascade"},
-          {"Stack", "Lifelink"},
-          {"Graveyard", "Unearth:2 B"},
-          {"Graveyard", "Escape:CardManaCost ExileFromGrave<3/Card.Other/other>"},
-          {"Graveyard", "Flashback"}}) {
+    for (const auto &[zone, keyword] : {std::pair<const char *, const char *>{"Hand", "Cycling:R"},
+                                        {"Hand", "TypeCycling:Plains:2"},
+                                        {"Hand", "Miracle:2"},
+                                        {"Stack", "Convoke"},
+                                        {"Stack", "Affinity:Artifact"},
+                                        {"Stack", "Cascade"},
+                                        {"Stack", "Lifelink"},
+                                        {"Graveyard", "Unearth:2 B"},
+                                        {"Graveyard", "Escape:CardManaCost ExileFromGrave<3/Card.Other/other>"},
+                                        {"Graveyard", "Flashback"}}) {
         const ZoneKeywordGrant g = grant(zone, keyword);
         EXPECT_TRUE(g.supported()) << zone << " " << keyword << ": " << g.unsupported.join(',').toStdString();
         const QStringList veto = vetoOf(zoneLine(zone, keyword));
@@ -98,11 +97,10 @@ TEST(T5KwZoneGrantsTest, TheZoneReadersStillRun)
 // for keywords no reader on the line runs, not for a broken form of one it does.
 TEST(T5KwZoneGrantsTest, AReaderKeywordWithABadShapeStaysManual)
 {
-    for (const auto &[zone, keyword] :
-         {std::pair<const char *, const char *>{"Stack", "Convoke:extra"},
-          {"Stack", "Affinity"},
-          {"Graveyard", "Escape:1 R"},
-          {"Hand", "Cycling:CardManaCost"}}) {
+    for (const auto &[zone, keyword] : {std::pair<const char *, const char *>{"Stack", "Convoke:extra"},
+                                        {"Stack", "Affinity"},
+                                        {"Graveyard", "Escape:1 R"},
+                                        {"Hand", "Cycling:CardManaCost"}}) {
         const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(zoneLine(zone, keyword)));
         EXPECT_FALSE(g.supported()) << zone << " " << keyword << ": " << g.unsupported.join(',').toStdString();
     }
@@ -111,11 +109,10 @@ TEST(T5KwZoneGrantsTest, AReaderKeywordWithABadShapeStaysManual)
 // Families outside the informational set still keep their own reason: this slice widens the set, it does not drop it.
 TEST(T5KwZoneGrantsTest, OtherKeywordsStillRefuse)
 {
-    for (const auto &[zone, keyword] :
-         {std::pair<const char *, const char *>{"Hand", "Foretell"},
-          {"Hand", "Madness:ManaCost"},
-          {"Stack", "Flash"},
-          {"Graveyard", "Embalm:3 W"}}) {
+    for (const auto &[zone, keyword] : {std::pair<const char *, const char *>{"Hand", "Foretell"},
+                                        {"Hand", "Madness:ManaCost"},
+                                        {"Stack", "Flash"},
+                                        {"Graveyard", "Embalm:3 W"}}) {
         const QString line = zoneLine(zone, keyword);
         const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(line));
         EXPECT_FALSE(g.supported()) << zone << " " << keyword;
