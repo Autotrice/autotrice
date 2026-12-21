@@ -317,7 +317,7 @@ TEST_F(TrigCombatParamsAttackersDeclaredTest, EnchantedPlayerTargetOffersOnlyFor
 
 TEST_F(TrigCombatParamsAttackersDeclaredTest, PoisonedTargetNeedsPoisonOnTheDefender)
 {
-    commanderRules = true; // the poison counter is a commander-rules counter
+    // #2282: poison exists in every format, so no Commander rules are needed for the counter.
     startGame();
     game->setActivePhase(kDeclareAttackers);
     place(players[2], "Test Sentry", ZoneNames::TABLE);

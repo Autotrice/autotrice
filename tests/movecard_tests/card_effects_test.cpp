@@ -2804,7 +2804,7 @@ TEST_F(CardEffectsTest, PutCounterAllMarksEveryMatchingPermanentAndUndoClearsThe
 
 TEST_F(CardEffectsTest, PlayerPoisonCounterIsPutByTheServer)
 {
-    startGame(true, true); // the poison counter is a commander-rules counter
+    startGame(true, true); // automate card effects; Commander rules on, though poison exists in every game
     const int poisonId = players[0]->getPoisonCounterId();
     ASSERT_NE(poisonId, -1);
     Server_Card *toxin = put(players[0], "Test Toxin", ZoneNames::STACK);

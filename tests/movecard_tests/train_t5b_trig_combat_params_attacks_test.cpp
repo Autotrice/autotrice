@@ -345,9 +345,8 @@ TEST_F(TrigCombatParamsAttacksTest, AttackDifferentPlayersNeedsAnotherAttackerOn
 
 TEST_F(TrigCombatParamsAttacksTest, DefendingPlayerPoisonedNeedsPoisonOnTheDefender)
 {
-    // The server keeps a poison counter only under Commander rules (Server_Player::setupZones), as the other poison
-    // tests (combat_toxic_test) assume; without one addPoison has nothing to raise.
-    startGame(true);
+    // #2282: poison exists in every format, so this runs in an ordinary game (no Commander rules).
+    startGame();
     game->setActivePhase(kDeclareAttackers);
     Server_Card *rat = place(players[0], "Test Rat", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], rat, 1), Response::RespOk);
