@@ -20,8 +20,10 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_del_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
@@ -248,6 +250,38 @@ protected:
         ASSERT_EQ(player->cmdSetCounter(cmd, rc, ges), Response::RespOk);
     }
 
+    /// A new named player counter; returns its id (newCounterId is max+1, so a deleted id is handed out again).
+    int addCounter(Server_Player *player, const QString &name, int value)
+    {
+        Command_CreateCounter cmd;
+        cmd.set_counter_name(name.toStdString());
+        cmd.mutable_counter_color()->set_r(10);
+        cmd.mutable_counter_color()->set_g(20);
+        cmd.mutable_counter_color()->set_b(30);
+        cmd.set_radius(20);
+        cmd.set_value(value);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdCreateCounter(cmd, rc, ges), Response::RespOk);
+        int id = -1;
+        for (auto it = player->getCounters().constBegin(); it != player->getCounters().constEnd(); ++it) {
+            if (it.value()->getName() == name) {
+                id = it.key();
+            }
+        }
+        EXPECT_GE(id, 0);
+        return id;
+    }
+
+    void deleteCounter(Server_Player *player, int id)
+    {
+        Command_DelCounter cmd;
+        cmd.set_counter_id(id);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdDelCounter(cmd, rc, ges), Response::RespOk);
+    }
+
     /// A held snapshot: the registry keeps the cards it names alive for the test.
     GameStateSnapshot &hold(GameStateSnapshot &snapshot)
     {
@@ -342,6 +376,45 @@ TEST_F(GameStateSnapshotTest, TokenDestroyedAfterSnapshotComesBackAndIsParkedNot
     ASSERT_TRUE(delta.apply(game));
     EXPECT_EQ(token->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
     EXPECT_FALSE(game->snapshotRegistry().isParked(token));
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+}
+
+TEST_F(GameStateSnapshotTest, RestoreKeepsTheCounterTypeWhenAnIdIsReused)
+{
+    // newCounterId is max+1, so after a delete the next counter gets the same id with another type.
+    const int id = addCounter(players[0], QStringLiteral("poison"), 1);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+
+    deleteCounter(players[0], id);
+    ASSERT_EQ(addCounter(players[0], QStringLiteral("Tax: X"), 4), id);
+
+    ASSERT_TRUE(before.restore(game));
+    const Server_Counter *counter = players[0]->getCounters().value(id, nullptr);
+    ASSERT_NE(counter, nullptr);
+    EXPECT_EQ(counter->getName(), QStringLiteral("poison"));
+    EXPECT_EQ(counter->getCount(), 1);
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+}
+
+TEST_F(GameStateSnapshotTest, ApplyDiffKeepsTheCounterTypeWhenAnIdIsReused)
+{
+    const int id = addCounter(players[0], QStringLiteral("poison"), 1);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+
+    deleteCounter(players[0], id);
+    ASSERT_EQ(addCounter(players[0], QStringLiteral("Tax: X"), 4), id);
+    GameStateSnapshot after = GameStateSnapshot::capture(game);
+    hold(after);
+
+    GameStateDelta delta = GameStateDelta::diff(before, after);
+    game->snapshotRegistry().hold(&delta, delta.referencedCards());
+    ASSERT_TRUE(delta.apply(game));
+    const Server_Counter *counter = players[0]->getCounters().value(id, nullptr);
+    ASSERT_NE(counter, nullptr);
+    EXPECT_EQ(counter->getName(), QStringLiteral("poison"));
+    EXPECT_EQ(counter->getCount(), 1);
     EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
 }
 

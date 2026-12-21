@@ -237,9 +237,15 @@ void Access::restoreCounters(Server_Player &p, const QList<CounterValue> &counte
     QSet<int> kept;
     for (const CounterValue &value : counters) {
         kept.insert(value.id);
-        if (Server_Counter *existing = p.counters.value(value.id, nullptr)) {
+        Server_Counter *existing = p.counters.value(value.id, nullptr);
+        // An id does not name a counter: newCounterId is max+1, so a deleted counter's id is handed to the next
+        // created one (cmdDelCounter). Keep the object only while its type matches, or the restored state would
+        // carry the wrong counter type (name, colour, radius) under the right id.
+        if (existing && existing->getName() == value.name && same(existing->getColor(), value.counterColor) &&
+            existing->getRadius() == value.radius) {
             (void)existing->setCount(value.count);
         } else {
+            delete existing;
             p.counters.insert(value.id,
                               new Server_Counter(value.id, value.name, value.counterColor, value.radius, value.count));
         }
