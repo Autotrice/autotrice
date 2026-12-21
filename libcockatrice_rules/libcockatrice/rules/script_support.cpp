@@ -178,9 +178,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"Mode", "NumCards", "Defined", "DefinedCards", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid",
           "RememberDiscarded", "RememberDiscardingPlayers", "RevealNumber"}},
         // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
+        // T6u: ValidCard$ is Forge's other name for the sacrificed card set (read as SacValid$ when that is absent),
+        // ChangeNum$ is its generic amount (read as Amount$ when that is absent), and Mode$ TgtChoose is the default
+        // pick the arm already asks (the affected player chooses).
         {"Sacrifice",
-         {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed", "Exploit",
-          "Random"}},
+         {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
+          "RememberSacrificed", "Exploit", "Random"}},
         // LIFE-MANA-SMALL: the long-tail APIs. Balance settles the battlefield (Valid$) or a hand (Zone$) at the
         // smallest count among the players; BidLife bids life in turn order and runs the winner's BidSubAbility$;
         // ChangeX sets the X of the spell ability a trigger is about; ChooseEvenOdd is the caster's even/odd pick;
@@ -2391,9 +2394,33 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("ChangeNum") && ability.api == QLatin1String("Sacrifice")) {
+            // T6u: ChangeNum$ is Forge's generic amount modifier; discard_sacrifice_arm reads it as the
+            // amount when Amount$ is absent. Only a non-negative integer is read for now.
+            bool ok = false;
+            const int n = value.trimmed().toInt(&ok);
+            if (ability.has(QStringLiteral("Amount")) || !ok || n < 0) {
+                reasons.append(QStringLiteral("param:Sacrifice.ChangeNum"));
+            }
+            continue;
+        }
+        if (key == QLatin1String("Mode") && ability.api == QLatin1String("Sacrifice")) {
+            // T6u: TgtChoose is the pick the arm already asks (each affected player chooses). Other modes
+            // (SacEachValid aside) change who picks or how, so they stay manual.
+            if (value.trimmed() != QLatin1String("TgtChoose")) {
+                reasons.append(QStringLiteral("param:Sacrifice.Mode"));
+            }
+            continue;
+        }
         if ((key == QLatin1String("ValidCards") || key == QLatin1String("DiscardValid") ||
-             key == QLatin1String("SacValid")) &&
+             key == QLatin1String("SacValid") ||
+             (key == QLatin1String("ValidCard") && ability.api == QLatin1String("Sacrifice"))) &&
             allowed.contains(key)) {
+            if (key == QLatin1String("ValidCard") && ability.has(QStringLiteral("SacValid"))) {
+                // T6u: two sacrificed card sets: the arm reads SacValid$ and would ignore this one.
+                reasons.append(QStringLiteral("param:Sacrifice.ValidCard"));
+                continue;
+            }
             // VALID-TAIL: these group parameters may read SVar X for `cmcEQX` style tests, but only when the resolve
             // binds X: DestroyAll (server_card_effects), Discard and Sacrifice (discard_sacrifice_arm) do; the other
             // group handlers (PumpAll, TapAll, UntapAll, DamageAll, PutCounterAll, ProtectionAll, ...) parse the
