@@ -21,6 +21,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -236,6 +237,14 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
     static int zoneSize(Server_Player *player, const char *zoneName)
     {
         return zone(player, zoneName)->getCards().size();
@@ -294,6 +303,18 @@ TEST_F(T6ReplCountEventsTest, AYouLineIsTheHoldersOwnMill)
     ASSERT_EQ(run(players[1], "Test Mill Three", other), Response::RespOk);
     EXPECT_EQ(zoneSize(players[0], ZoneNames::GRAVE), holderBefore + 6 + 1 + 6);
     EXPECT_EQ(zoneSize(players[2], ZoneNames::GRAVE), 3);
+}
+
+TEST_F(T6ReplCountEventsTest, AMillWithReplacementsIsUndoneAsOneUnit)
+{
+    startGame();
+    table(players[0], "Test Mill Doubler");
+    GameEventStorage ges;
+    ASSERT_EQ(run(players[0], "Test Mill Three", ges), Response::RespOk);
+    EXPECT_EQ(zoneSize(players[2], ZoneNames::GRAVE), 6);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zoneSize(players[2], ZoneNames::GRAVE), 0);
+    EXPECT_EQ(zoneSize(players[1], ZoneNames::GRAVE), 0);
 }
 
 TEST_F(T6ReplCountEventsTest, AnOpponentsGainBecomesThatMuchLoss)
