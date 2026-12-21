@@ -255,12 +255,9 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
     const QStringList items = line.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     int abilityCount = 0;
     int triggerCount = 0;
-    int staticCount = 0;
     for (const QString &item : items) {
         if (item.startsWith(QLatin1String("T:"))) {
             ++triggerCount;
-        } else if (item.startsWith(QLatin1String("S:"))) {
-            ++staticCount;
         } else if (!item.startsWith(QLatin1String("SVar:"))) {
             ++abilityCount;
         }
@@ -270,7 +267,6 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
     if (it != cache.end() && it->second.name == copied->name &&
         it->second.abilities.size() == copied->abilities.size() + abilityCount &&
         it->second.triggers.size() == copied->triggers.size() + triggerCount &&
-        it->second.statics.size() == copied->statics.size() + staticCount &&
         it->second.svars.size() >= copied->svars.size()) {
         return &it->second;
     }
@@ -278,8 +274,6 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
     for (const QString &item : items) {
         if (item.startsWith(QLatin1String("T:"))) {
             merged.triggers.append(rules::ScriptAbility::parse(item.mid(2)));
-        } else if (item.startsWith(QLatin1String("S:"))) {
-            merged.statics.append(rules::ScriptAbility::parse(item.mid(2)));
         } else if (item.startsWith(QLatin1String("SVar:"))) {
             const int colon = item.indexOf(QLatin1Char(':'), 5);
             if (colon > 5) {

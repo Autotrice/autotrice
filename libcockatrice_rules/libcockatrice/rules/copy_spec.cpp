@@ -85,12 +85,12 @@ struct Parser
             "NumCopies",      "TokenTapped",  "TokenAttacking", "PumpKeywords",     "AddTypes",        "SetPower",
             "SetToughness",   "PumpDuration", "Populate",       "AddKeywords",      "NonLegendary",    "AtEOT",
             "Controller",     "DefinedName",  "SetColor",       "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
-            "RememberTokens", "TgtZone",      "NewName",        "Choices",          "AddStaticAbilities",
-            "WithCountersType", "WithCountersAmount"};
+            "RememberTokens", "TgtZone",      "NewName",        "Choices",          "WithCountersType",
+            "WithCountersAmount"};
         static const QSet<QString> clone = {
             "Choices",        "CloneTarget",  "Duration", "AddTypes",         "SetPower",        "SetToughness",
             "AddKeywords",    "NonLegendary", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
-            "IntoPlayTapped", "ChoiceZone",   "NewName",  "TargetUnique",     "TgtZone",         "AddStaticAbilities"};
+            "IntoPlayTapped", "ChoiceZone",   "NewName",  "TargetUnique",     "TgtZone"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
         if (common.contains(key)) {
             return true;
@@ -323,9 +323,8 @@ struct Parser
         };
         const QStringList triggers = list(line.param(QStringLiteral("AddTriggers")));
         const QStringList abilities = list(line.param(QStringLiteral("AddAbilities")));
-        const QStringList statics = list(line.param(QStringLiteral("AddStaticAbilities")));
         const QStringList addSvars = list(line.param(QStringLiteral("AddSVars")));
-        if (triggers.isEmpty() && abilities.isEmpty() && statics.isEmpty()) {
+        if (triggers.isEmpty() && abilities.isEmpty()) {
             if (!addSvars.isEmpty() && !spec.gainThisAbility) {
                 refuse(QStringLiteral("param:%1.AddSVars").arg(api));
             }
@@ -356,19 +355,6 @@ struct Parser
                 continue;
             }
             granted.append(text);
-        }
-        for (const QString &svar : statics) {
-            const QString text = svars.value(svar).trimmed();
-            // The SVar holds the static line itself (`Mode$ Continuous | ...`, as an S: line is parsed), or the same
-            // with the `S:` prefix some cards write.
-            const ScriptAbility parsed = ScriptAbility::parse(text.startsWith(QLatin1String("S:")) ? text.mid(2) : text);
-            const bool isStatic = parsed.kind == QLatin1String("Mode") && parsed.api == QLatin1String("Continuous");
-            if (!name.match(svar).hasMatch() || !svars.contains(svar) || text.contains(QLatin1Char('\n')) ||
-                !isStatic) {
-                refuse(QStringLiteral("value:%1.AddStaticAbilities").arg(api));
-                continue;
-            }
-            granted.append(QStringLiteral("S:") + (text.startsWith(QLatin1String("S:")) ? text.mid(2) : text));
         }
         for (const QString &svar : addSvars) {
             const QString text = svars.value(svar);
@@ -729,7 +715,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         }
         if (key == QLatin1String("GainThisAbility") ||
             ((key == QLatin1String("AddSVars") || key == QLatin1String("AddTriggers") ||
-              key == QLatin1String("AddAbilities") || key == QLatin1String("AddStaticAbilities")) &&
+              key == QLatin1String("AddAbilities")) &&
              out.api != Api::CopySpellAbility)) {
             continue; // read by Parser::gainThisAbility / grantedModifiers once every parameter is known
         }

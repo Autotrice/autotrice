@@ -1,6 +1,5 @@
-// T6-ETB-MODIFIERS-B: the copy exceptions a token copy or a Clone keeps, second pass: counters the new tokens enter
-// with (WithCountersType$ / WithCountersAmount$) and static abilities granted to the copy (AddStaticAbilities$).
-// Scripts are made-up cards.
+// T6-ETB-MODIFIERS-B: the copy exceptions a token copy keeps, second pass: the counters the new tokens enter with
+// (WithCountersType$ / WithCountersAmount$). Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -27,7 +26,6 @@ CopySpec parseLine(const QString &abilityText, const QMap<QString, QString> &sva
     return spec;
 }
 
-const char *kBuff = "SVar:ConstructBuff:Mode$ Continuous | Affected$ Card.Self | AddPower$ 1\n";
 } // namespace
 
 // A token copy enters with the counters the line names; the amount defaults to one.
@@ -53,29 +51,3 @@ TEST(EtbModifiersB, CopyPermanentWithCountersRefusesWhatItCannotRead)
     EXPECT_FALSE(supported("Clone | ValidTgts$ Creature.Other | WithCountersType$ P1P1"));
 }
 
-// AddStaticAbilities$ names an SVar holding a static ability line; the copy keeps it.
-TEST(EtbModifiersB, AddStaticAbilitiesIsSupported)
-{
-    EXPECT_TRUE(supported("CopyPermanent | Defined$ Self | AddStaticAbilities$ ConstructBuff", kBuff));
-    const CopySpec spec = parseLine("DB$ CopyPermanent | Defined$ Self | AddStaticAbilities$ ConstructBuff",
-                                    {{QStringLiteral("ConstructBuff"),
-                                      QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1")}});
-    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
-    EXPECT_TRUE(spec.grantedAbility.contains(QStringLiteral("S:Mode$ Continuous")))
-        << spec.grantedAbility.toStdString();
-    // A Clone keeps it too (a card that becomes a copy of another creature).
-    EXPECT_TRUE(supported("Clone | ValidTgts$ Creature.Other | SetPower$ 1 | SetToughness$ 4 | "
-                          "AddStaticAbilities$ ConstructBuff | Duration$ UntilEndOfTurn",
-                          kBuff));
-}
-
-// A name the face does not define, or a line that is not a static, stays manual.
-TEST(EtbModifiersB, UnreadableAddStaticAbilitiesStaysManual)
-{
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ Self | AddStaticAbilities$ Nope"));
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ Self | AddStaticAbilities$ NotAStatic",
-                           "SVar:NotAStatic:DB$ Draw | Defined$ You | NumCards$ 1\n"));
-    // A copied spell has no face to grant a static to.
-    EXPECT_FALSE(supported("CopySpellAbility | ValidTgts$ Spell | TargetType$ Spell | AddStaticAbilities$ Buff",
-                           kBuff));
-}
