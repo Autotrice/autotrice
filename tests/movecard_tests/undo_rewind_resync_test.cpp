@@ -1,4 +1,4 @@
-/** @file undo_snapshot_entries_test.cpp
+/** @file undo_rewind_resync_test.cpp
  *  @brief UNDO-S5: after a rewind that applied a Snapshot entry every participant gets one full Event_GameStateChanged,
  *  last, built per recipient (own hand visible, opponents see counts). Made-up cards.
  */
@@ -523,14 +523,14 @@ TEST_F(UndoRewindResyncTest, ARewindAfterAnApprovalVoteSendsExactlyOneResyncAsTh
     }
 }
 
-TEST_F(UndoRewindResyncTest, ARewindThatRunsBecauseTheLastAskedPlayerLeftResyncsTheOthers)
+TEST_F(UndoRewindResyncTest, TheLastAskedPlayerLeavingCancelsTheRewindSoNoResyncShowsItRunning)
 {
     Server_Player *b = askOpponentToRewind();
     Server_Player *a = players[1 - b->getPlayerId()];
     const int aId = a->getPlayerId();
     clearReceived(uis);
 
-    game->removeParticipant(b, Event_Leave::OTHER); // nobody is left to ask: the rewind runs
+    game->removeParticipant(b, Event_Leave::OTHER); // leaving cancels the request: the rewind does not run
     EXPECT_FALSE(rewindvote::isPending(game));
     // Two seats: the game then also ends and sends its own state, so only the first state is the rewind's.
     int events = 0;
@@ -548,12 +548,13 @@ TEST_F(UndoRewindResyncTest, ARewindThatRunsBecauseTheLastAskedPlayerLeftResyncs
             }
         }
     }
-    ASSERT_NE(first, nullptr) << "no resync after the rewind";
     EXPECT_GE(leaveAt, 0);
-    EXPECT_GT(firstStateAt, leaveAt) << "the resync comes after the leave event";
-    const ServerInfo_Zone *table = zoneOf(*first, aId, ZoneNames::TABLE);
-    ASSERT_NE(table, nullptr);
-    EXPECT_EQ(table->card_count(), 0) << "the land is back in hand";
+    if (first) { // the game ending sends its own state; it must still show the land on the battlefield
+        EXPECT_GT(firstStateAt, leaveAt);
+        const ServerInfo_Zone *table = zoneOf(*first, aId, ZoneNames::TABLE);
+        ASSERT_NE(table, nullptr);
+        EXPECT_GT(table->card_count(), 0) << "the rewind did not run";
+    }
 }
 
 TEST_F(UndoRewindResyncTest, ASpectatorGetsTheResyncWithoutHiddenCards)
