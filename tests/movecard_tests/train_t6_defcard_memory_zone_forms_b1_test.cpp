@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -263,6 +264,14 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
     static Server_Card *activate(Server_Player *player, Server_Card *card, int index)
     {
         Command_ActivateAbility cmd;
@@ -302,7 +311,7 @@ TEST(DefcardMemoryZoneFormsB1SpecTest, AnimateReadsMemoryForms)
 /// GainControl names cards with the same memory forms DefinedSpec already reads.
 TEST(DefcardMemoryZoneFormsB1SpecTest, GainControlReadsMemoryForms)
 {
-    for (const char *form : {"ChosenCard", "CorrectedSelf"}) {
+    for (const char *form : {"ChosenCard", "CorrectedSelf", "Imprinted"}) {
         const rules::ScriptAbility link =
             linkOf((std::string("AB$ GainControl | Defined$ ") + form + " | NewController$ You").c_str());
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
@@ -326,6 +335,9 @@ TEST_F(DefcardMemoryZoneFormsB1Test, AnimateReadsTheEnchantedHost)
     ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QString("3/3")) << refusalOf(ges).toStdString();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    game->recomputeStatics(ges);
+    EXPECT_EQ(bear->getPT(), QString("2/2"));
 }
 
 TEST_F(DefcardMemoryZoneFormsB1Test, AnimateReadsTheChosenCard)

@@ -61,6 +61,7 @@ bool isCardRef(const QString &v)
         // source with the controller corrected to the effect's.
         QStringLiteral("ChosenCard"),
         QStringLiteral("CorrectedSelf"),
+        QStringLiteral("Imprinted"),
     };
     return refs.contains(v);
 }
