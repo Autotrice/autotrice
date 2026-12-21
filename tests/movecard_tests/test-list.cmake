@@ -631,6 +631,7 @@ set(MOVECARD_STANDARD_TESTS
   swflash_test
   t5_animate_spec_keys_test
   t5_api_airbend_test
+  t5_api_villainous_choice_test
   t5_api_combat_small_test
   t5_cont_gains_abilities_of_test
   t5_api_look_zone_small_test
