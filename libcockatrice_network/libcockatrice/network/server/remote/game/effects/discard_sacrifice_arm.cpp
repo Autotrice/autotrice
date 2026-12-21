@@ -110,6 +110,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     if (!discard && valid == QLatin1String("Self")) {
         valid = QStringLiteral("Card.Self");
     }
+    // CR 118.3: an unless-cost payment link (PayerIsYou$, UnlessSpec::paymentLinks) judges "you" in its filter against
+    // the affected player paying it, so `Sac<1/Creature.YouCtrl>` paid by an opponent names that opponent's creature.
+    const bool payerIsYou = link.param(QStringLiteral("PayerIsYou")).trimmed() == QLatin1String("True");
     const QString discardMode = discard ? link.param(QStringLiteral("Mode")).trimmed() : QString();
     // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names; nobody is asked.
     const bool definedMode = discard && discardMode == QLatin1String("Defined");
@@ -268,6 +271,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         affected = definedOrder;
     }
     for (Server_Player *p : affected) {
+        const bool yours = payerIsYou || p == caster; // whom "you" in the filter names
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
         QList<Server_Card *> candidates;
         QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
@@ -284,11 +288,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 const rules::ValidSelector filter =
                     rules::ValidSelector::parse(definedCards.mid(QStringLiteral("ValidHand ").size()).trimmed());
                 for (Server_Card *c : pool) {
-                    rules::CardFacts facts = factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent);
+                    rules::CardFacts facts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
                     facts.offBattlefield = true;
                     facts.ownerKnown = true;
                     facts.ownerId = p->getPlayerId();
-                    facts.youOwn = p == caster;
+                    facts.youOwn = yours;
                     // OWNED-BY: the ids an `OwnedBy <spec>` word can name in this resolve; an id it does not have
                     // stays -1, which answers Unknown rather than No.
                     facts.ownedBy.chosen =
@@ -375,7 +379,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 pool = revealed;
             }
             for (Server_Card *c : pool) {
-                rules::CardFacts pickFacts = factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent);
+                rules::CardFacts pickFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
                 // `SacValid$ ...ControlledByTargeted`: the affected player is the link's player target.
                 pickFacts.targetPlayerKnown = targeted && target.player != nullptr;
                 pickFacts.controlledByTarget = target.player != nullptr && p == target.player;
@@ -414,8 +418,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                             .arg(amount);
             bool revealsDrawn = false;
             for (Server_Card *c : candidates) {
-                rules::CardFacts unlessFacts =
-                    factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent);
+                rules::CardFacts unlessFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
                 effectsupport::applySpellChosenType(unlessFacts, &remembered);
                 const rules::Match m = unlessSelector.matches(unlessFacts);
                 if (m == rules::Match::Unknown) {
