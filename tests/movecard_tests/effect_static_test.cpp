@@ -132,7 +132,7 @@ const char *kScripts[][2] = {
              "Amount$ Count$ChosenNumber\n"},
     {"heft", "Name:Test Heft\nManaCost:3 W\nTypes:Instant\n"},
     {"odd", "Name:Test Odd\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Odd | Duration$ EOT\n"
-            "SVar:Odd:Mode$ Mutates | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ "
+            "SVar:Odd:Mode$ OddMode | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ "
             "Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     // FX-REPL: an Effect that redirects graveyard moves to exile until end of turn, and one with two statics.
     {"pall", "Name:Test Pall\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ Void | Duration$ EOT\n"
@@ -857,7 +857,7 @@ TEST_F(EffectStaticTest, TriggersSupportCheck)
         {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
         {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | MayLookAt$ Top"},
         {"Up", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal"},
-        {"Bad", "Mode$ Mutates | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal"},
+        {"Bad", "Mode$ OddMode | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal"},
         {"Elsewhere", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Graveyard | Execute$ Heal"},
         {"NoChain", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Missing"},
         {"Heal", "DB$ GainLife | Defined$ You | LifeAmount$ 2"},
