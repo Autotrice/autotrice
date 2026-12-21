@@ -352,6 +352,14 @@ bool GainedAbilities::AbilityFilter::accepts(const ScriptAbility &line) const
     return true;
 }
 
+bool GainedAbilities::ownsKey(const QString &key)
+{
+    static const QSet<QString> owned = {"Affected",           "AffectedDefined",         "EffectZone",
+                                        "GainsAbilitiesOf",   "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
+                                        "GainsValidAbilities"};
+    return owned.contains(key) || StaticCondition::isGateKey(key);
+}
+
 GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardFace &face)
 {
     GainedAbilities result;
@@ -360,6 +368,15 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         return result;
     }
     result.present = true;
+    // Records a key this parse did not read and why; unsupported stays the aggregate supported() reads.
+    const auto refuse = [&result](const QString &key, const QStringList &why) {
+        result.unreadKeys.insert(key, why);
+        for (const QString &reason : why) {
+            if (!result.unsupported.contains(reason)) {
+                result.unsupported.append(reason);
+            }
+        }
+    };
     // Everything else on such a line (a per-turn limit, loyalty-only, spend-any-colour, triggers, P/T) is not read.
     static const QSet<QString> allowed = {"Affected",           "AffectedDefined",         "EffectZone",
                                           "GainsAbilitiesOf",   "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
@@ -367,21 +384,36 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first)) {
-            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
+            refuse(param.first, {attributedParamReason(ability.api, QStringLiteral("param:") + param.first)});
         }
     }
     result.condition = StaticCondition::parse(ability);
     if (result.condition.conditional) {
-        result.unsupported.append(result.condition.reasons);
+        QStringList why = result.condition.reasons;
         if (result.condition.isSupported()) {
-            result.unsupported.append(result.condition.unmeasurable(face.svars));
+            why.append(result.condition.unmeasurable(face.svars));
+        }
+        if (!why.isEmpty()) {
+            for (const auto &param : ability.params) {
+                if (StaticCondition::isGateKey(param.first)) {
+                    refuse(param.first, why); // every gate key of the line reads the same condition
+                }
+            }
         }
     }
     // EffectZone$ is where the line is hosted; the walk reads it from any zone it hosts statics in.
     if (!effectZonesWalked(ability)) {
-        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:EffectZone")));
+        refuse(QStringLiteral("EffectZone"), {attributedParamReason(ability.api, QStringLiteral("param:EffectZone"))});
     }
-    result.affected = ValidSelector::parse(continuousAffectedSelector(ability, result.unsupported));
+    QStringList affectedWhy;
+    result.affected = ValidSelector::parse(continuousAffectedSelector(ability, affectedWhy));
+    if (!affectedWhy.isEmpty()) {
+        if (ability.has(QStringLiteral("AffectedDefined"))) {
+            refuse(QStringLiteral("AffectedDefined"), affectedWhy);
+        } else {
+            result.unsupported.append(affectedWhy); // Affected$ is judged by continuous.cpp's own selector check
+        }
+    }
     // GainsValidAbilities$: Forge's `Activated[.Loyalty|.!Loyalty|.ManaAbility|.!ManaAbility]`. The offer path keeps
     // exactly these; a category or predicate it doesn't know keeps the line manual.
     if (ability.has(QStringLiteral("GainsValidAbilities"))) {
@@ -403,13 +435,15 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
             }
         }
         if (!read) {
-            result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:GainsValidAbilities")));
+            refuse(QStringLiteral("GainsValidAbilities"),
+                   {attributedParamReason(ability.api, QStringLiteral("param:GainsValidAbilities"))});
         }
     }
     const bool hasFrom = ability.has(QStringLiteral("GainsAbilitiesOf"));
     const bool hasDefined = ability.has(QStringLiteral("GainsAbilitiesOfDefined"));
     if (hasFrom && hasDefined) {
-        result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesOfDefined")));
+        refuse(QStringLiteral("GainsAbilitiesOfDefined"),
+               {attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesOfDefined"))});
     } else if (hasDefined) {
         const QString defined = ability.param(QStringLiteral("GainsAbilitiesOfDefined")).trimmed();
         if (defined == QLatin1String("Self")) {
@@ -417,32 +451,42 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         } else if (defined == QLatin1String("ChosenCard")) {
             result.fromDefined = FromDefined::ChosenCard;
         } else {
-            result.unsupported.append(
-                attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesOfDefined")));
+            refuse(QStringLiteral("GainsAbilitiesOfDefined"),
+                   {attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesOfDefined"))});
         }
     } else {
         const QString from = ability.param(QStringLiteral("GainsAbilitiesOf")).trimmed();
         result.from = ValidSelector::parse(from);
-        for (const QString &part : result.affected.unsupported + result.from.unsupported) {
-            result.unsupported.append(QStringLiteral("valid:") + part);
+        QStringList why;
+        for (const QString &part : result.from.unsupported) {
+            why.append(QStringLiteral("valid:") + part);
         }
-        // The links between the source and a card (exiled with it, imprinted, chosen) are not recorded for these
-        // statics.
-        for (const char *link : {"ExiledWith", "Imprinted", "Chosen", "Remembered", "TopLibrary"}) {
+        // The links between the source and a card (exiled with it, imprinted, remembered, the top of a library) are
+        // not recorded for these statics. Chosen* properties are: factsOf reads the source's chosen cards and state.
+        for (const char *link : {"ExiledWith", "Imprinted", "Remembered", "TopLibrary"}) {
             if (from.contains(QLatin1String(link))) {
-                result.unsupported.append(QStringLiteral("valid:") + from);
+                why.append(QStringLiteral("valid:") + from);
+                break;
             }
+        }
+        why.removeDuplicates();
+        if (!why.isEmpty()) {
+            refuse(QStringLiteral("GainsAbilitiesOf"), why);
         }
     }
     static const QSet<QString> readable = {"Battlefield", "Graveyard", "Exile"};
+    QStringList zoneWhy;
     for (const QString &raw : ability.param(QStringLiteral("GainsAbilitiesOfZones"), QStringLiteral("Battlefield"))
                                   .split(QLatin1Char(','))) {
         const QString zone = raw.trimmed();
         if (readable.contains(zone)) {
             result.zones.append(zone);
         } else {
-            result.unsupported.append(QStringLiteral("zone:") + zone);
+            zoneWhy.append(QStringLiteral("zone:") + zone);
         }
+    }
+    if (!zoneWhy.isEmpty()) {
+        refuse(QStringLiteral("GainsAbilitiesOfZones"), zoneWhy);
     }
     result.zones.removeDuplicates();
     result.unsupported.removeDuplicates();

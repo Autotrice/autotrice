@@ -60,9 +60,11 @@ TEST(TwoPilesZonesSpecTest, TargetedNeedsAZoneAndATargetingLink)
                            QStringLiteral("SVar:DBHand:DB$ GainLife | LifeAmount$ 1\n")));
 }
 
-TEST(TwoPilesZonesSpecTest, ZoneWithoutTargetedStaysManual)
+TEST(TwoPilesZonesSpecTest, ZoneIsReadBesideRememberedCardsInTheUsualZones)
 {
-    EXPECT_FALSE(targetedPiles("Defined$ You | Zone$ Battlefield | DefinedCards$ Remembered | Separator$ Opponent"));
+    EXPECT_TRUE(targetedPiles("Defined$ You | Zone$ Battlefield | DefinedCards$ Remembered | Separator$ Opponent"));
+    EXPECT_TRUE(targetedPiles("Defined$ You | Zone$ Library | DefinedCards$ Remembered | Separator$ Opponent"));
+    EXPECT_FALSE(targetedPiles("Defined$ You | Zone$ Command | DefinedCards$ Remembered | Separator$ Opponent"));
 }
 
 TEST(TwoPilesZonesSpecTest, RememberChosenFalseAndFaceDownStayManual)

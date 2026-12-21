@@ -186,10 +186,20 @@ struct ControlEffect
 };
 
 class SnapshotRegistry;
+namespace gamestate
+{
+struct GameStateDelta;
+struct RulesAccess;
+}
+namespace undoentries
+{
+struct State;
+}
 
 class Server_Game : public QObject
 {
     Q_OBJECT
+    friend struct gamestate::RulesAccess; // game_state_rules.cpp: whole game and rules state capture and restore
     friend struct SimGameAccess; // tests/sim/sim_runner reads the reconnect snapshot
 public:
     /// S2a2: the game's day/night state (CR 730). Only a `DayTime$ Neither` enter line changes it so far; it is kept
@@ -209,9 +219,12 @@ public:
     {
         return snapshotRegistryPtr;
     }
+    /// UNDO-S3: the keyframes and capture scope of this game (created on first use).
+    undoentries::State &undoState();
 
 private:
     SnapshotRegistry *snapshotRegistryPtr = nullptr; ///< a child of this game, deleted with it
+    undoentries::State *undoStatePtr = nullptr;      ///< keyframes and the open capture scope (undo_entries.h)
     struct RulesState;
     std::unique_ptr<RulesState> rules;
     ServerJournal journal; ///< L1: this turn's gated commands
@@ -281,7 +294,8 @@ private:
     void registerTurnHooks();
     /// D4: runs the EndStepDuty entries due at @p moment, in one undoable record.
     void runDuties(DutyMoment moment);
-    static constexpr int MAX_RESOLVE_HISTORY = 50;
+    static constexpr int MAX_RESOLVE_HISTORY = 50; ///< records (spells, combat damage); Snapshot entries not counted
+    static constexpr int MAX_UNDO_ENTRIES = 50;    ///< records and Snapshot entries together
     void runEndStepHooks();
     /// Offers the Phase triggers of every phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not offered
     /// yet this turn; going backward only reaches @p toPhase itself. Sends its own events, like the end-step hooks.
@@ -539,8 +553,33 @@ public:
     int getCommandResolveDepth() const;
     /// Adds offers and undo steps to record @p number (getResolveDepth), if it is still in the history.
     void addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps);
+    /// A record (spell, combat damage) is in the history. Snapshot entries are not counted: the callers that look at
+    /// "the last record" mean the last resolve, whatever commands came after it.
     bool hasResolveHistory() const;
     const ResolveRecord &lastResolveRecord() const;
+    /// UNDO-S3: pushes a Snapshot entry holding the reverse @p delta of one command (or server action) by @p actorId.
+    /// Evicts the oldest entries beyond MAX_UNDO_ENTRIES and releases what they pinned.
+    /// @p step marks a server step entry (a rewind point at the start of a step): it does not count toward the cap.
+    void pushSnapshotEntry(int actorId,
+                           const QString &label,
+                           std::shared_ptr<const gamestate::GameStateDelta> delta,
+                           bool step = false,
+                           bool nameHidden = false);
+    /// Replaces the newest Snapshot entry's delta (a later segment of the same chain joined it).
+    void replaceLastSnapshotDelta(std::shared_ptr<const gamestate::GameStateDelta> delta);
+    /// UNDO-S5: a rewind applied a Snapshot entry; the command's end sends every participant one full game state.
+    void markRewindResync()
+    {
+        rewindResyncPending = true;
+    }
+    /// UNDO-S5: sends the events @p ges holds so far, then (once) the full state as Event_GameStateChanged, so a
+    /// client's final state after a rewind is the resync. Does nothing unless markRewindResync was called.
+    void flushRewindResync(GameEventStorage &ges);
+    /// The newest entry of any kind (what Command_UndoResolve takes back), if there is one.
+    bool hasUndoEntries() const;
+    const ResolveRecord &lastUndoEntry() const;
+    /// The id the next pushed entry gets (a keyframe remembers it).
+    int nextUndoEntryId() const;
     /// QOL-UNDO-TO-POINT: how many records are in the history, and which one has @p id (-1: none; folded members
     /// have no id of their own).
     int resolveRecordCount() const;
@@ -565,6 +604,8 @@ public:
     void flushRulesState();
     /// QOL-UNDO-TO-POINT: the resolve list differs from what the last flush sent.
     bool resolveHistoryChanged() const;
+    void trimResolveHistory();
+    void releaseEntry(const ResolveRecord &entry);
     void clearResolveHistory();
     /// EVENT-CARD-AMOUNTS: fills @p event.facts with the subject card's last-known facts (as it is now, at event time)
     /// when the mode reads them (TriggeredCard$CardPower) and the event did not already carry them. Face-down cards,
@@ -1071,6 +1112,7 @@ public:
     prepareGameEvent(const ::google::protobuf::Message &gameEvent, int playerId, GameEventContext *context = nullptr);
     GameEventContext prepareGameEventContext(const ::google::protobuf::Message &gameEventContext);
 
+    bool rewindResyncPending = false;
     void sendGameStateToPlayers();
     void sendGameEventContainer(GameEventContainer *cont,
                                 GameEventStorageItem::EventRecipients recipients = GameEventStorageItem::SendToPrivate |

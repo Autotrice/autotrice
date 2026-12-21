@@ -436,13 +436,20 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
                                            "ChooseType2",
                                            "ChooseNoted"};
     static const QSet<QString> colorKeys = {"Defined",    "Exclude",           "Random",  "TwoColors", "OrColors",
-                                            "ColorsFrom", "ExcludeColorsFrom", "Choices", "UpTo"};
+                                            "ColorsFrom", "ExcludeColorsFrom", "Choices", "UpTo",      "InstantSpeed"};
     static const QSet<QString> nameKeys = {
         "Defined",       "ChooseFromList",   "AtRandom",    "ValidCards", "ChooseFromDefinedCards",
         "ExcludeChosen", "ValidDescription", "SelectPrompt"};
     const bool color = ability.api == QLatin1String("ChooseColor");
     const bool name = ability.api == QLatin1String("NameCard");
     QStringList reasons = checkLinkParams(ability, name ? nameKeys : color ? colorKeys : typeKeys, playerChosen);
+    // CHOOSE-TYPE-SPELLS: `InstantSpeed$` is a timing hint (Rhystic Cave's mana ability may be activated as an
+    // instant), which the server's prompt does not restrict; only the two flags are read.
+    const QString instant = ability.param(QStringLiteral("InstantSpeed")).trimmed();
+    if (color && ability.has(QStringLiteral("InstantSpeed")) && instant != QLatin1String("True") &&
+        instant != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:ChooseColor.InstantSpeed"));
+    }
     // Another player making the choice, or one made from a target, would need a prompt for someone else.
     const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
     if (defined != QLatin1String("You")) {
@@ -1024,8 +1031,13 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, con
 /// CHOOSESOURCE-PREVENT: `ChooseSource | Defined$ You | Choices$ ...`: see ChooseSourceSpec.
 QStringList checkChooseSource(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> keys = {"Defined", "Choices", "ChoiceTitle", "AILogic"};
+    static const QSet<QString> keys = {"Defined", "Choices", "ChoiceTitle", "AILogic", "RememberChosen"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
+    if (ability.has(QStringLiteral("RememberChosen")) &&
+        ability.param(QStringLiteral("RememberChosen")).trimmed() != QLatin1String("True") &&
+        ability.param(QStringLiteral("RememberChosen")).trimmed() != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:ChooseSource.RememberChosen"));
+    }
     if (ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
         reasons.append(QStringLiteral("choosesource:defined"));
     }
@@ -1177,19 +1189,31 @@ namespace
 
 QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> keys = {"Defined", "Min", "Max", "ListTitle", "Random"};
+    static const QSet<QString> keys = {"Defined",        "Min", "Max", "ListTitle", "Random", "RememberChosen",
+                                       "RememberHighest"};
     QSet<QString> allowed = keys;
     if (!ability.has(QStringLiteral("Min")) && !ability.has(QStringLiteral("Max"))) {
         allowed.insert(QStringLiteral("ChooseAnyNumber"));
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(ChooseNumberSpec::parse(ability, svars).reasons);
+    // RememberChosen$ / RememberHighest$: flags that remember the chosen number (`Count$RememberedNumber`).
+    for (const QString &key : {QStringLiteral("RememberChosen"), QStringLiteral("RememberHighest")}) {
+        const QString value = ability.param(key).trimmed();
+        if (ability.has(key) && value != QLatin1String("True") && value != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:ChooseNumber.") + key);
+        }
+    }
     // The number is only kept for the rest of this resolve, so a later link of the chain must read it.
     bool read = !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty();
+    // A remembering ChooseNumber keeps it as a remembered number too, which the later links read that way.
+    const bool remembers = ability.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
+                           ability.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True");
     if (read && svars) {
         read = false;
         for (const QString &text : *svars) {
-            read = read || text.contains(QLatin1String("Count$ChosenNumber"));
+            read = read || text.contains(QLatin1String("Count$ChosenNumber")) ||
+                   (remembers && text.contains(QLatin1String("Count$RememberedNumber")));
         }
     }
     if (!read) {

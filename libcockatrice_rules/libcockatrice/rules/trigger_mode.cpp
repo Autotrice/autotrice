@@ -144,6 +144,43 @@ void registerUnattachedTrigger(TriggerModeRegistry &registry)
     registry.add(mode);
 }
 
+/// Mode$ Mutates: a permanent was merged with another card through mutate (CR 702.140, 730). ValidCard$ is judged
+/// against the merged permanent. The server notes the event when a card is merged into a host
+/// (server_merged_face.cpp), so every component's trigger sees it, including the card that just merged.
+void parseMutates(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Mutates;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Mutates"),
+                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
+                                               QStringLiteral("ValidCard"));
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+    spec.execute = trigger.param(QStringLiteral("Execute")).trimmed();
+}
+
+bool mutatesMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
+void registerMutatesTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Mutates");
+    mode.apis = {QStringLiteral("Mutates")};
+    mode.parse = parseMutates;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Mutates;
+    rule.matches = mutatesMatches;
+    rule.subjectIsLive = true;
+    rule.defaultText = QStringLiteral("Whenever this permanent mutates.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
 void registerDungeonCompletedTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
@@ -159,7 +196,6 @@ void registerDungeonCompletedTrigger(TriggerModeRegistry &registry)
     mode.events.append(rule);
     registry.add(mode);
 }
-
 /// `Phase$` as Cockatrice phase numbers, for the modes that narrow by phase (Crewed, ...). The same names
 /// changes_zone.cpp reads: a comma list of steps, each a name or an `A->B` range in turn order. False when a name is
 /// unknown or a range runs backwards.
@@ -1291,6 +1327,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerCommitCrimeTrigger(*this);
     registerFullyUnlockTrigger(*this);
     registerBecomeMonstrousTrigger(*this);
+    registerMutatesTrigger(*this);
     registerAlwaysTrigger(*this);
     registerLibraryLookTriggers(*this);
     registerLandPlayedTrigger(*this);

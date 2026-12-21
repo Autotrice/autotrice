@@ -271,6 +271,20 @@ struct CardFacts
     /// did not see paid (manual play), which makes the property unanswerable.
     bool kickedKnown = false;
     bool kicked = false;
+    /// T6U-CAST-FLAGS: how many kickers were paid, for Forge's indexed `kicked <n>` (read with kickedKnown).
+    int timesKicked = 0;
+    /// T6U-CAST-FLAGS: the other how-it-was-cast flags a selector can name. Each Known flag is set only where the
+    /// server recorded that part of the cast; a manual cast leaves it unknown and the property unanswerable.
+    bool teamworkKnown = false; ///< `Teamwork`: the teamwork additional cost was paid (CR 702.194b)
+    bool teamwork = false;
+    bool bargainedKnown = false; ///< `bargained`: the bargain additional cost was paid (CR 702.166b)
+    bool bargained = false;
+    bool escapedKnown = false; ///< `escaped`: cast from a graveyard with an escape ability (CR 702.138b)
+    bool escaped = false;
+    bool surgedKnown = false; ///< `surged`: cast for its surge cost (CR 702.117a)
+    bool surged = false;
+    bool solvedKnown = false; ///< `IsSolved`: a Case's solved designation
+    bool solved = false;
     /// KW-EVOKE: `evoked`: the spell was cast for its evoke cost (CR 702.74). evokedKnown is false where the server's
     /// card state is not read; on the server a card it never saw evoked is not evoked.
     bool evokedKnown = false;
@@ -280,6 +294,10 @@ struct CardFacts
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
     bool castFromKnown = false;
     QString castFromZone;
+    /// Which alternative cost the cast paid, as the keyword that made it (`Prowl`, `Sneak`, `Mayhem`, ...); empty
+    /// when the printed cost was paid. altCostKindKnown is false for a card whose cast the server did not price.
+    bool altCostKindKnown = false;
+    QString altCostKind;
     /// CAST-RECORD: `madness`: the spell was cast for its madness cost (the card's madness record). madnessKnown is
     /// false where the server did not see the cast.
     bool madnessKnown = false;
@@ -295,6 +313,10 @@ struct CardFacts
     /// the history is not kept or was truncated.
     bool castThisTurnKnown = false;
     bool castThisTurn = false;
+    /// `SecondSpellCastThisTurn`: which spell of its caster's this was this turn (1 for the first), from the turn
+    /// history's cast record. castNumberThisTurnKnown is false where the history is not kept or was truncated.
+    bool castNumberThisTurnKnown = false;
+    int castNumberThisTurn = 0;
     /// `activated`: the permanent had an activated ability activated this turn. Read for planeswalkers, whose
     /// activations are their loyalty abilities (recorded per turn epoch); activatedKnown is false elsewhere.
     bool activatedKnown = false;
@@ -303,6 +325,12 @@ struct CardFacts
     /// on the entering permanent); empty when the server did not record a payment, which leaves the question
     /// unanswered.
     QList<int> manaSpent;
+    /// CS8: where the mana spent to cast the card came from, as low/high counts for the facts a selector reads
+    /// (`ManaFromTreasure`, `ManaFromArtifact`, `ManaFromCreature`, in that order). spentFromKnown is false when the
+    /// server recorded no payment, which leaves the question unanswered.
+    bool spentFromKnown = false;
+    int spentFromLow[3] = {0, 0, 0};
+    int spentFromHigh[3] = {0, 0, 0};
     bool commanderKnown = false; ///< isCommander is meaningful (the server knows the card's commander flag)
     bool isCommander = false;
     bool ringbearerKnown = false; ///< isRingbearer is meaningful (the server tracks the Ring-bearer designation)
@@ -349,6 +377,9 @@ struct CardFacts
     QMap<QString, int> counters;
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.
     std::optional<int> xValue;
+    /// `cmcChosenEvenOdd`: the even/odd quality a ChooseEvenOdd link picked (true: even). Unset until a caller records
+    /// it, which leaves the test unanswered.
+    std::optional<bool> chosenEvenOdd;
     bool countersKnown = false; ///< every counter on the card appears in counters (none unnamed)
     /// VALID-SELECTOR-EXT: `wasDealtDamageThisTurn`: damage is marked on the card (the server keeps no separate "was
     /// dealt damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
@@ -481,6 +512,12 @@ struct CardFacts
     /// `SaddledThisTurn`: the Mount/Vehicle was saddled this turn (the same kind of turn-epoch record as crew).
     bool saddledThisTurnKnown = false;
     bool saddledThisTurn = false;
+    /// `harnessed`: the Mount/Vehicle is harnessed (a designation the server keeps on the permanent).
+    bool harnessedKnown = false;
+    bool harnessed = false;
+    /// `FullyUnlocked`: a Room whose doors are all unlocked (CR 709.5), from the permanent's unlocked doors.
+    bool fullyUnlockedKnown = false;
+    bool fullyUnlocked = false;
     /// `IsSuspected`: the permanent is suspected (CR 701.58, a designation the server keeps on the card).
     bool suspectedKnown = false;
     bool isSuspected = false;

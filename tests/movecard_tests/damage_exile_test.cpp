@@ -100,6 +100,9 @@ const char *kScripts[][2] = {
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:3/3\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
+    {"relic", "Name:Test Relic\nManaCost:2\nTypes:Artifact\n"},
+    {"suffix", "Name:Test Suffix\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Permanent | NumAtt$ +1 | "
+               "ReplaceDyingDefined$ ThisTargetedCard.Creature\n"},
 };
 
 /// Real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
@@ -117,7 +120,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 6; ++i) {
-        for (const char *name : {"Test Bear", "Test Golem", "Test Wolf", "Test Doom"}) {
+        for (const char *name : {"Test Bear", "Test Golem", "Test Wolf", "Test Doom", "Test Relic",
+                                 "Test Suffix"}) {
             deck.addCard(name, "main");
         }
     }
@@ -341,6 +345,7 @@ protected:
 TEST_F(ExileTest, SupportCheckReadsTheParameter)
 {
     for (const char *line : {"DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 4 | ReplaceDyingDefined$ Targeted",
+                             "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | ReplaceDyingDefined$ ThisTargetedCard.Creature",
                              "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | RememberDamaged$ True | "
                              "ReplaceDyingDefined$ Remembered.Creature",
                              "SP$ DamageAll | ValidCards$ Creature | NumDmg$ 3 | RememberDamaged$ True | "
@@ -390,6 +395,25 @@ TEST_F(ExileTest, RememberDamagedFillsTheRememberedList)
         reasonsFor("A:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 3 | RememberDamaged$ True | "
                    "ReplaceDyingDefined$ Remembered | SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True\n")
             .isEmpty());
+}
+
+TEST_F(ExileTest, TheCreatureSuffixMarksOnlyCreatures)
+{
+    startGame();
+    auto marked = [&] {
+        for (const auto &buff : game->getEotBuffs()) {
+            if (buff.exileIfDies) {
+                return true;
+            }
+        }
+        return false;
+    };
+    Server_Card *relic = put(players[1], "Test Relic", ZoneNames::TABLE);
+    cast(players[0], "Test Suffix", relic);
+    EXPECT_FALSE(marked()) << "an artifact target is not a creature";
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    cast(players[0], "Test Suffix", golem);
+    EXPECT_TRUE(marked()) << "a creature target is still marked";
 }
 
 TEST_F(ExileTest, AgateAssaultExilesALethallyDamagedCreatureAndUndoReturnsIt)

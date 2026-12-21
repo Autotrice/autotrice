@@ -126,6 +126,10 @@ const char *kScripts[][2] = {
      "TriggerDescription$ When CARDNAME enters, create a Monster Role token attached to it.\n"
      "SVar:TrigToken:DB$ Token | TokenScript$ role_monster | AttachedTo$ Self\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"livingweapon", "Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"
+                     "S:Mode$ Continuous | Affected$ Creature.EquippedBy | AddPower$ 1 | AddToughness$ 1\n"},
+    {"steal", "Name:Test Steal\nManaCost:1 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Artifact | "
+              "TgtPrompt$ Select target artifact\n"},
     {"remember",
      "Name:Test Remember Role\nManaCost:1 B\nTypes:Sorcery\n"
      "A:SP$ ChooseCard | Choices$ Creature | Mandatory$ True | RememberChosen$ True | SubAbility$ DBToken | "
@@ -141,7 +145,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Wicked Spell", "Test Optional Role", "Test Land Role", "Test Troll", "Test Bear", "Test Monster Spell",
-          "Test Hammer", "Test Squire", "Test Remember Role", "Test Valid Role"}) {
+          "Test Hammer", "Test Squire", "Test Remember Role", "Test Valid Role", "Test Living Weapon", "Test Steal"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -183,6 +187,10 @@ protected:
                                       "Name:Shield\nManaCost:no cost\nTypes:Artifact Equipment\nK:Equip:1\n");
         server.library.addTokenScript("role_land", "Name:Land Role\nManaCost:no cost\nTypes:Enchantment Aura Role\n"
                                                    "K:Enchant:Land\n");
+        // Forge's Germ token: black 0/0, so only the Equipment's bonus keeps it alive.
+        server.library.addTokenScript("b_0_0_phyrexian_germ",
+                                      "Name:Phyrexian Germ Token\nManaCost:no cost\nColors:black\n"
+                                      "Types:Creature Phyrexian Germ\nPT:0/0\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -297,23 +305,25 @@ protected:
         return resolve(caster, onStack);
     }
 
-    /// Enters a card from hand onto the battlefield by a move, as a client would, and returns it.
-    Server_Card *enter(Server_Player *player, const QString &name)
+    /// Enters a card from hand onto @p controller's battlefield by a move, as a client would (the controller is the
+    /// player it enters under, the mover when null), and returns it.
+    Server_Card *enter(Server_Player *player, const QString &name, Server_Player *controller = nullptr)
     {
         Server_Card *card = put(player, name, ZoneNames::HAND);
+        Server_Player *to = controller ? controller : player;
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
         cmd->set_start_player_id(player->getPlayerId());
         cmd->set_start_zone(ZoneNames::HAND);
         cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
-        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_player_id(to->getPlayerId());
         cmd->set_target_zone(ZoneNames::TABLE);
         cmd->set_x(0);
         cmd->set_y(0);
         ResponseContainer rc(0);
         GameEventStorage ges;
         EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
-        return player->getZones().value(ZoneNames::TABLE)->getCard(card->getId());
+        return to->getZones().value(ZoneNames::TABLE)->getCard(card->getId());
     }
 
     static Server_Card *offerOn(Server_Player *player)
@@ -332,6 +342,18 @@ protected:
         QList<Server_Card *> out;
         for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
             if (card->getTokenScript().startsWith(QLatin1String("role_"))) {
+                out.append(card);
+            }
+        }
+        return out;
+    }
+
+    /// The Phyrexian Germ tokens on @p player's battlefield.
+    static QList<Server_Card *> germs(Server_Player *player)
+    {
+        QList<Server_Card *> out;
+        for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (card->getTokenScript() == QLatin1String("b_0_0_phyrexian_germ")) {
                 out.append(card);
             }
         }
@@ -581,6 +603,61 @@ TEST_F(TokenAttachedTest, ARoleAttachesToTheOnlyPermanentAValidHostNames)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(roles(players[0]).isEmpty());
     EXPECT_TRUE(bear->getAttachedCards().isEmpty());
+}
+
+// LIVING WEAPON (CR 702.92): the Equipment enters, makes the Germ and goes onto it in one resolve. The Germ is 0/0,
+// so an attach that failed (or came a resolve later) would leave it dead to the state-based action.
+TEST_F(TokenAttachedTest, LivingWeaponPutsTheEquipmentOntoTheGermItMakes)
+{
+    startGame();
+    Server_Card *equipment = enter(players[0], "Test Living Weapon");
+    ASSERT_NE(equipment, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr) << "K:Living Weapon is an enters trigger";
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_EQ(germs(players[0]).size(), 1);
+    Server_Card *germ = germs(players[0]).first();
+    EXPECT_EQ(equipment->getParentCard(), germ) << "the Equipment goes onto the Germ, not the other way round";
+    EXPECT_EQ(germ->getAttachedCards(), QList<Server_Card *>{equipment});
+    EXPECT_TRUE(sbasOfKind(SbaFinding::ZeroToughness).isEmpty()) << "the Equipment's +1/+1 keeps the 0/0 Germ alive";
+
+    // The cleanup step leaves the pair alone.
+    game->markCommandStart();
+    game->endTurnToCleanup();
+    EXPECT_EQ(equipment->getParentCard(), germ);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().contains(germ));
+}
+
+TEST_F(TokenAttachedTest, LivingWeaponStaysAttachedWhenTheEquipmentChangesController)
+{
+    // A later control change moves the Equipment but not the Germ it is attached to: the pair stays attached.
+    startGame();
+    Server_Card *equipment = enter(players[0], "Test Living Weapon");
+    ASSERT_NE(equipment, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_EQ(germs(players[0]).size(), 1);
+    Server_Card *germ = germs(players[0]).first();
+
+    ASSERT_EQ(castAt(players[1], "Test Steal", equipment), Response::RespOk);
+    EXPECT_EQ(equipment->getZone()->getPlayer(), players[1]) << "the Equipment changed controller";
+    EXPECT_EQ(equipment->getParentCard(), germ);
+    EXPECT_TRUE(germ->getAttachedCards().contains(equipment));
+}
+
+TEST_F(TokenAttachedTest, UndoOfLivingWeaponRemovesTheGermAndDetaches)
+{
+    startGame();
+    Server_Card *equipment = enter(players[0], "Test Living Weapon");
+    ASSERT_NE(equipment, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_EQ(germs(players[0]).size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(germs(players[0]).isEmpty());
+    EXPECT_EQ(equipment->getParentCard(), nullptr);
 }
 
 TEST_F(TokenAttachedTest, WhenTheHostLeavesTheRoleIsLeftForTheStateBasedAction)

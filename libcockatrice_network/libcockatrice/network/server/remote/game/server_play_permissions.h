@@ -11,6 +11,11 @@
 #include <QString>
 #include <memory>
 
+namespace gamestate
+{
+struct RulesAccess;
+}
+
 class Server_Game;
 class Server_Card;
 class GameEventStorage;
@@ -121,6 +126,7 @@ struct SpendAllowance
 /// Stored grants. One per game, owned by Server_Game. Not serialized itself: clients get the derived list.
 class PlayPermissionBook
 {
+    friend struct gamestate::RulesAccess; // game_state_rules.cpp: undo snapshots copy and compare the book
 public:
     /// Adds a grant (the caller sets epoch from the game). Duplicates of the same player+card+source are replaced.
     void add(const PlayPermission &grant);
