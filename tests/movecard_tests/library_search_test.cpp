@@ -487,10 +487,10 @@ TEST_F(LibrarySearchTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ True")),
               QStringList{});
-    // What stays manual, and why.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ "
-                                                    "Hand | ChangeType$ Creature | ChangeNum$ 2 | Mandatory$ False")),
-              QStringList{});
+    // What stays manual, and why: Mandatory$ False would ask, and the search resolver asks nothing.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ "
+                                                      "Hand | ChangeType$ Creature | ChangeNum$ 2 | Mandatory$ False"))
+                    .contains(QStringLiteral("param:ChangeZone.Mandatory")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Graveyard | ChangeType$ Creature")),
               QStringList{});
@@ -530,9 +530,10 @@ TEST_F(LibrarySearchTest, SupportCheck)
     EXPECT_TRUE(checkAbilityLink(
                     ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Land"))
                     .contains(QStringLiteral("zone:ChangeZone.Destination.Library")));
-    EXPECT_TRUE(
-        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False"))
-            .contains(QStringLiteral("zone:ChangeZone.Shuffle")));
+    // T6-LIBPOS-SHUFFLE: the search handler reads Shuffle$ False itself and does not shuffle.
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False")),
+        QStringList{});
     EXPECT_FALSE(checkAbilityLink(
                      ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Defined$ Targeted"))
                      .isEmpty());
@@ -1013,7 +1014,7 @@ TEST_F(LibrarySearchTest, FindingNothingAsksNothingMoreAndShuffles)
     EXPECT_TRUE(hasShuffle(done));
 }
 
-TEST_F(LibrarySearchTest, ASplitSearchNeedsALinkThatAlwaysShuffles)
+TEST_F(LibrarySearchTest, ASplitSearchDoesNotNeedALinkThatShuffles)
 {
     const auto reasonsOf = [](const QString &last) {
         const rules::CardScript card = rules::CardScript::parse(
@@ -1025,11 +1026,13 @@ TEST_F(LibrarySearchTest, ASplitSearchNeedsALinkThatAlwaysShuffles)
         return rules::checkSupport(card.faces.at(0)).abilities.first().reasons;
     };
     EXPECT_EQ(reasonsOf(" | Shuffle$ True"), QStringList{});
-    EXPECT_TRUE(reasonsOf("").contains("zone:ChangeZone.Shuffle"));
-    // A link that may be skipped may skip the shuffle.
-    EXPECT_TRUE(reasonsOf(" | Shuffle$ True | Optional$ True").contains("zone:ChangeZone.Shuffle"));
-    EXPECT_TRUE(reasonsOf(" | Shuffle$ True | ConditionDefined$ Remembered | ConditionPresent$ Land")
-                    .contains("zone:ChangeZone.Shuffle"));
+    // T6-LIBPOS-SHUFFLE: the search handler honours Shuffle$ False itself, so the split does not need a later
+    // link that always shuffles.
+    EXPECT_FALSE(reasonsOf("").contains("zone:ChangeZone.Shuffle"));
+    // A link that may be skipped no longer matters: the shuffle is not a requirement.
+    EXPECT_FALSE(reasonsOf(" | Shuffle$ True | Optional$ True").contains("zone:ChangeZone.Shuffle"));
+    EXPECT_FALSE(reasonsOf(" | Shuffle$ True | ConditionDefined$ Remembered | ConditionPresent$ Land")
+                     .contains("zone:ChangeZone.Shuffle"));
 }
 
 } // namespace
@@ -1114,9 +1117,9 @@ TEST_F(LibrarySearchTest, RampSearchSupportCheck)
         checkAbilityLink(ScriptAbility::parse(
             "SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature")),
         QStringList{});
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False"))
-            .isEmpty());
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False")),
+        QStringList{});
 }
 
 TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
@@ -1139,18 +1142,17 @@ TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
             ScriptAbility::parse(
                 "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | DifferentNames$ True"))
             .isEmpty());
-    // A NoShuffle search needs a later link to shuffle; alone or chained with another NoShuffle$ True link it stays
-    // manual.
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True"))
-            .isEmpty());
+    // T6-LIBPOS-SHUFFLE: a NoShuffle search is read by the handler itself; no later link has to shuffle.
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True")),
+              QStringList{});
     {
         const QMap<QString, QString> chainNoShuffle = {
             {QStringLiteral("Next"),
              QStringLiteral(
                  "DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | NoShuffle$ True")},
         };
-        EXPECT_TRUE(
+        EXPECT_FALSE(
             checkAbilityLink(
                 ScriptAbility::parse(
                     "SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True | SubAbility$ Next"),

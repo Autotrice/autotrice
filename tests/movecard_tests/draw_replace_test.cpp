@@ -498,7 +498,10 @@ TEST_F(DrawReplaceTest, MonarchEmptyLibraryWithLaboratoryManiacIsNotALoss)
     game->setActivePhase(kEndStep);
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 0);
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::MONARCH_DRAW), 0);
-    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 1);
+    // CY2: the Win body replaces the draw, so it is offered on the stack instead of being refused.
+    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::TRIGGER_OFFERED), 1);
+    EXPECT_EQ(size(players[0], ZoneNames::STACK), 1);
 }
 
 TEST_F(DrawReplaceTest, LearnDrawIsReplaced)
