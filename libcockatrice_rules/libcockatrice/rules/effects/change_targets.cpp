@@ -3,11 +3,13 @@
 // Supported (CHANGE-TARGETS): change the targets of a spell on the stack, named by one target (`ValidTgts$` with
 // `TargetType$ Spell`, `Spell.singleTarget`, `SpellAbility.singleTarget`, ...) or by `Defined$ TriggeredSpellAbility`,
 // `Targeted` or `Remembered`, optionally "you may" (`Optional$ True`). `TargetRestriction$` narrows the new target by
-// player words and/or card selectors. The link's controller picks the new target from what the spell could legally
-// target. Everything else (DefinedMagnet$, ChangeSingleTarget$, RandomTarget$, Chooser$, UnlessCost$,
+// player words and/or card selectors, `ChangeSingleTarget$ True` changes one target of a multi-target spell,
+// `RandomTarget$ True` has the server pick (with `RandomTargetRestriction$` narrowing that pick), and `Chooser$ You`
+// names the link's controller, who chooses anyway. Everything else (DefinedMagnet$, another Chooser$, UnlessCost$,
 // TargetValidTargeting$, numTargets / IsTargeting filters, other Defined$ forms) stays manual.
 
 #include "../change_targets.h"
+
 #include "../effect_registry.h"
 #include "../script_support.h"
 
@@ -21,8 +23,8 @@ namespace
 
 bool isAbilityLevel(const QString &key)
 {
-    static const QSet<QString> keys = {"Cost",       "SubAbility",  "SorcerySpeed", "ActivationLimit",
-                                       "Planeswalker", "Ultimate", "Secondary"};
+    static const QSet<QString> keys = {"Cost",         "SubAbility", "SorcerySpeed", "ActivationLimit",
+                                       "Planeswalker", "Ultimate",   "Secondary"};
     return keys.contains(key);
 }
 
@@ -66,8 +68,8 @@ bool ChangeTargetsSpec::parse(const ScriptAbility &line, ChangeTargetsSpec &out)
             }
         } else if (key == QLatin1String("ValidTgts")) {
             out.validTgts = value;
-            // The link's source may be a card or an emblem; the server's stack objects all come from cards, so the Emblem
-            // alternative reads as one that never matches.
+            // The link's source may be a card or an emblem; the server's stack objects all come from cards, so the
+            // Emblem alternative reads as one that never matches.
             QStringList parts = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
             parts.removeIf([](const QString &part) { return part.trimmed() == QLatin1String("Emblem"); });
             out.tgts = ValidSelector::parse(parts.join(QLatin1Char(',')));
@@ -118,25 +120,48 @@ bool ChangeTargetsSpec::parse(const ScriptAbility &line, ChangeTargetsSpec &out)
             if (out.targetingText.isEmpty()) {
                 refuse(QStringLiteral("value:ChangeTargets.TargetValidTargeting"));
             }
-        } else if (key == QLatin1String("TargetRestriction")) {
+        } else if (key == QLatin1String("TargetRestriction") || key == QLatin1String("RandomTargetRestriction")) {
             // Player words and card selectors (Meddle's `Creature.Other`): a player new target must be one of the
             // words, a card one must match the selector. A part read as neither refuses the whole link.
-            out.restrictText = value;
+            const bool random = key == QLatin1String("RandomTargetRestriction");
+            QString &text = random ? out.randomRestrictText : out.restrictText;
+            QList<ValidSelector::PlayerWord> &players = random ? out.randomRestrictPlayers : out.restrictPlayers;
+            ValidSelector &selector = random ? out.randomRestrict : out.restrict;
+            bool &restrictsCards = random ? out.randomRestrictsCards : out.restrictsCards;
+            text = value;
             QStringList cardParts;
             for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                 const auto word = ValidSelector::parsePlayerWord(part.trimmed());
                 if (word == ValidSelector::PlayerWord::None) {
                     cardParts.append(part.trimmed());
                 } else {
-                    out.restrictPlayers.append(word);
+                    players.append(word);
                 }
             }
             if (!cardParts.isEmpty()) {
-                out.restrictsCards = true;
-                out.restrict = ValidSelector::parse(cardParts.join(QLatin1Char(',')));
-                for (const QString &bad : out.restrict.unsupported) {
-                    refuse(QStringLiteral("param:ChangeTargets.TargetRestriction"));
+                restrictsCards = true;
+                selector = ValidSelector::parse(cardParts.join(QLatin1Char(',')));
+                for (const QString &bad : selector.unsupported) {
+                    refuse(QStringLiteral("param:ChangeTargets.%1").arg(key));
                 }
+            }
+        } else if (key == QLatin1String("ChangeSingleTarget")) {
+            if (value == QLatin1String("True")) {
+                out.changeSingleTarget = true;
+            } else if (value != QLatin1String("False")) {
+                refuse(QStringLiteral("value:ChangeTargets.ChangeSingleTarget"));
+            }
+        } else if (key == QLatin1String("RandomTarget")) {
+            if (value == QLatin1String("True")) {
+                out.randomTarget = true;
+            } else if (value != QLatin1String("False")) {
+                refuse(QStringLiteral("value:ChangeTargets.RandomTarget"));
+            }
+        } else if (key == QLatin1String("Chooser")) {
+            // Who picks the new target. The server always has the link's controller pick, so only `You` is read.
+            out.chooser = value;
+            if (value != QLatin1String("You")) {
+                refuse(QStringLiteral("param:ChangeTargets.Chooser"));
             }
         } else if (key == QLatin1String("Optional")) {
             if (value == QLatin1String("True")) {
@@ -149,6 +174,10 @@ bool ChangeTargetsSpec::parse(const ScriptAbility &line, ChangeTargetsSpec &out)
         }
     }
     Q_UNUSED(sawType);
+    if (!out.randomTarget && out.hasRandomRestriction()) {
+        // The restriction only narrows a random pick; without RandomTarget$ it would be ignored.
+        refuse(QStringLiteral("param:ChangeTargets.RandomTargetRestriction"));
+    }
     if (out.validTgts.isEmpty() && out.defined.isEmpty()) {
         refuse(QStringLiteral("source:ChangeTargets"));
     }
