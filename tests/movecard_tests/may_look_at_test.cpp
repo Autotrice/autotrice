@@ -172,21 +172,21 @@ protected:
         }
         // Made-up hosts for the shapes no real card in the deck has: a command-zone host, and a host whose
         // IsPresent$ condition holds or fails.
-        server.library.addScript(
-            "command_seer", "Name:Test Command Seer\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"
-                            "S:Mode$ Continuous | EffectZone$ Command | Affected$ Card.TopLibrary | "
-                            "AffectedZone$ Library | MayLookAt$ Player | Description$ Players play with the top "
-                            "card of their libraries revealed.\n");
+        server.library.addScript("command_seer",
+                                 "Name:Test Command Seer\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"
+                                 "S:Mode$ Continuous | EffectZone$ Command | Affected$ Card.TopLibrary | "
+                                 "AffectedZone$ Library | MayLookAt$ Player | Description$ Players play with the top "
+                                 "card of their libraries revealed.\n");
         server.library.addScript(
             "gated_seer", "Name:Test Gated Seer\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"
                           "S:Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | "
                           "MayLookAt$ Player | IsPresent$ Creature.YouCtrl | Secondary$ True | Description$ Play "
                           "with the top card of your library revealed.\n");
-        server.library.addScript(
-            "opponent_seer", "Name:Test Opponent Seer\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"
-                             "S:Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | "
-                             "MayLookAt$ Player | IsPresent$ Creature.OppCtrl | Secondary$ True | Description$ "
-                             "Play with the top card of your library revealed.\n");
+        server.library.addScript("opponent_seer",
+                                 "Name:Test Opponent Seer\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"
+                                 "S:Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | "
+                                 "MayLookAt$ Player | IsPresent$ Creature.OppCtrl | Secondary$ True | Description$ "
+                                 "Play with the top card of your library revealed.\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);

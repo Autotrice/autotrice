@@ -1389,10 +1389,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     // outlive the Effect. When the link imprints exactly one card (Self) and every permission grants
                     // only imprinted cards from exile, a cast trigger on it is read as an ordinary ending trigger:
                     // the cast removes the card from exile, and with it the grant.
-                    bool grantsLeaveWithTrigger = spec.imprintObjects == QLatin1String("Self") &&
-                                                  trigger.api == QLatin1String("SpellCast") &&
-                                                  trigger.param(QStringLiteral("ValidCard"))
-                                                      .contains(QLatin1String("IsImprinted"));
+                    bool grantsLeaveWithTrigger =
+                        spec.imprintObjects == QLatin1String("Self") && trigger.api == QLatin1String("SpellCast") &&
+                        trigger.param(QStringLiteral("ValidCard")).contains(QLatin1String("IsImprinted"));
                     for (int i = 0; grantsLeaveWithTrigger && i < linkPermissions.size(); ++i) {
                         grantsLeaveWithTrigger = linkPermissions[i].coversZone(QStringLiteral("Exile")) &&
                                                  linkPermissionLines[i].contains(QLatin1String("IsImprinted"));

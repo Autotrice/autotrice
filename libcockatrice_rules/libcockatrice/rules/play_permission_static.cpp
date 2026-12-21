@@ -527,9 +527,9 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
             }
             if (words.isEmpty()) {
                 result.allLibraries = true;
-            } else if (words.size() != 1 || (words.first() != QLatin1String("YouCtrl") &&
-                                            words.first() != QLatin1String("YouOwn") &&
-                                            words.first() != QLatin1String("Self"))) {
+            } else if (words.size() != 1 ||
+                       (words.first() != QLatin1String("YouCtrl") && words.first() != QLatin1String("YouOwn") &&
+                        words.first() != QLatin1String("Self"))) {
                 result.reasons.append(QStringLiteral("maylookat:selector.") + words.join(QLatin1Char('+')));
                 continue;
             }
@@ -543,6 +543,5 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
     }
     return result;
 }
-
 
 } // namespace rules

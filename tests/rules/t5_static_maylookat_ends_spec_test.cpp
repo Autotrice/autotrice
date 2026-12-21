@@ -91,8 +91,9 @@ TEST(T5StaticMayLookAtEnds, ACommandZoneHostMayRevealTheTopCard)
 // face-down creatures.
 TEST(T5StaticMayLookAtEnds, AZoneListReadsEachPart)
 {
-    const LookTopStatic lens = lookOf("Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl,Creature.faceDown+YouDontCtrl "
-                                      "| AffectedZone$ Library,Battlefield | MayLookAt$ You");
+    const LookTopStatic lens =
+        lookOf("Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl,Creature.faceDown+YouDontCtrl "
+               "| AffectedZone$ Library,Battlefield | MayLookAt$ You");
     EXPECT_TRUE(lens.isSupported()) << joined(lens.reasons).toStdString();
     EXPECT_TRUE(lens.coversZone(QStringLiteral("Library")));
     EXPECT_TRUE(lens.coversZone(QStringLiteral("Battlefield")));

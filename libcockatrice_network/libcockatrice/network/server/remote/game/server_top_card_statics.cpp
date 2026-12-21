@@ -69,9 +69,8 @@ bool hostMayApply(const rules::ScriptAbility &ability, const QString &zoneName)
 }
 
 /// The players a look shows the cards to: the controller for a private look, everyone for a reveal.
-QList<Server_Player *> lookersOf(const rules::LookTopStatic &spec,
-                                 Server_Player *controller,
-                                 const QList<Server_Player *> &players)
+QList<Server_Player *>
+lookersOf(const rules::LookTopStatic &spec, Server_Player *controller, const QList<Server_Player *> &players)
 {
     if (spec.show == rules::LookTopStatic::Show::Reveal) {
         return players;
@@ -81,10 +80,10 @@ QList<Server_Player *> lookersOf(const rules::LookTopStatic &spec,
 
 /// Shows matching face-down permanents to the lookers (`MayLookAt$ ... | AffectedZone$ Battlefield`).
 void markFaceDownPermanents(const rules::CardScriptLibrary &library,
-                           const rules::LookTopStatic &spec,
-                           Server_Player *controller,
-                           const Server_Card *host,
-                           const QList<Server_Player *> &players)
+                            const rules::LookTopStatic &spec,
+                            Server_Player *controller,
+                            const Server_Card *host,
+                            const QList<Server_Player *> &players)
 {
     const QList<Server_Player *> lookers = lookersOf(spec, controller, players);
     for (Server_Player *owner : players) {
@@ -197,8 +196,7 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
                 // IsPresent$ / CheckSVar$ on the host: the same gate a Continuous static carries, judged here.
                 if (spec.condition.conditional) {
                     const std::shared_ptr<const rules::BoardView> board =
-                        buildBoardShared(players, *library, controller, host,
-                                         anyTypeChangingStatic(players, *library),
+                        buildBoardShared(players, *library, controller, host, anyTypeChangingStatic(players, *library),
                                          conditionReadsKeywords(spec.condition, face->svars));
                     if (spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
                         continue;
