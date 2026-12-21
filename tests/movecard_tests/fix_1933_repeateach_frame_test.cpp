@@ -96,12 +96,11 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"elf", "Name:Test Elf\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\n"},
-    {"frame",
-     "Name:Test Frame\nManaCost:B\nTypes:Sorcery\n"
-     "A:SP$ TargetOnly | ValidTgts$ Creature.Elf | TargetMin$ 1 | TargetMax$ 1 | RememberObjects$ Targeted | "
-     "SubAbility$ DBEach\n"
-     "SVar:DBEach:DB$ RepeatEach | RepeatCards$ Creature.Bear | RepeatSubAbility$ DBRole\n"
-     "SVar:DBRole:DB$ Token | TokenScript$ role_cursed | AttachedTo$ Remembered\n"},
+    {"frame", "Name:Test Frame\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ TargetOnly | ValidTgts$ Creature.Elf | TargetMin$ 1 | TargetMax$ 1 | RememberObjects$ Targeted | "
+              "SubAbility$ DBEach\n"
+              "SVar:DBEach:DB$ RepeatEach | RepeatCards$ Creature.Bear | RepeatSubAbility$ DBRole\n"
+              "SVar:DBRole:DB$ Token | TokenScript$ role_cursed | AttachedTo$ Remembered\n"},
     {"imprint both",
      "Name:Test Imprint Both\nManaCost:B\nTypes:Sorcery\n"
      "A:SP$ TargetOnly | ValidTgts$ Creature.Elf | TargetMin$ 1 | TargetMax$ 1 | RememberObjects$ Targeted | "
@@ -349,8 +348,7 @@ TEST_F(Fix1933RepeateachFrameTest, SingleObjectKeyWithTwoFramedCardsIsRefused)
     aim(players[0], spell, players[0], second);
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_TRUE(noticeText(ges).contains(QLatin1String("more than one card")))
-        << noticeText(ges).toStdString();
+    EXPECT_TRUE(noticeText(ges).contains(QLatin1String("more than one card"))) << noticeText(ges).toStdString();
     EXPECT_TRUE(tokensOn(players[0]).isEmpty()) << "a refusal changes nothing";
 }
 

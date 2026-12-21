@@ -7211,7 +7211,7 @@ QString runResolveSegment(SegmentContext &seg,
                 group = qMax(group, it.value().first + 1);
             }
             QList<rules::ScriptAbility> spliced;
-            QList<int> passOf;             // for each spliced link, its pass
+            QList<int> passOf;              // for each spliced link, its pass
             QList<Server_Card *> passCards; // each pass's own subject, recorded as the pass is built
             int pass = 0;
             for (Server_Card *each : subjects) {

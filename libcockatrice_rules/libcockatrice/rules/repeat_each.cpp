@@ -682,8 +682,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     // The iteration card's controller stands in for the remembered player (as Defined above).
                     value = QString::fromLatin1(kRememberedController);
                 } else if (namesIterationCard(key) &&
-                           (isRememberedCardForm(trimmed) ||
-                            (plan.useImprinted && isImprintedCardForm(trimmed)))) {
+                           (isRememberedCardForm(trimmed) || (plan.useImprinted && isImprintedCardForm(trimmed)))) {
                     // The iteration card is the remembered one (or, with UseImprinted$, the imprinted one); the
                     // resolver frames the pass with it.
                 } else if (readsIterationCard(key) &&
