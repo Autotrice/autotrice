@@ -1450,6 +1450,11 @@ bool isNonTokenPermanent(const rules::CardScriptLibrary &library, const Server_C
 void fillNameRefFromFacts(const rules::CardFacts &src, rules::CardFacts::NameRef &out)
 {
     out.known = src.nameless || src.nameKnown;
+    // SharesCMCWith reads the same reference set's mana values; each ref is filled once per facts build.
+    out.manaValues.known = src.cmcKnown;
+    if (src.cmcKnown && !out.manaValues.values.contains(src.cmc)) {
+        out.manaValues.values.append(src.cmc);
+    }
     if (!src.nameKnown) {
         return;
     }
@@ -2302,6 +2307,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             bool namesKnown = true;
             typeRef.known = true;
             colorRef.known = true;
+            names.manaValues.known = true;
             for (const Server_Card *c : cards) {
                 if (!c || !exists(c)) {
                     continue;
@@ -2322,6 +2328,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     if (!colorRef.colors.contains(color)) {
                         colorRef.colors.append(color);
                     }
+                }
+                // SharesCMCWith reads the set's mana values; one unreadable card only costs the definite No.
+                if (cf.cmcKnown) {
+                    if (!names.manaValues.values.contains(cf.cmc)) {
+                        names.manaValues.values.append(cf.cmc);
+                    }
+                } else {
+                    names.manaValues.known = false;
                 }
             }
             names.known = namesKnown;
@@ -2393,6 +2407,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             const auto fillFactsSetRef = [](const QList<rules::CardFacts> &list, rules::CardFacts::CardSetRef &out) {
                 bool namesKnown = true;
                 out.types.known = true;
+                out.names.manaValues.known = true;
                 for (const rules::CardFacts &cf : list) {
                     if (cf.nameKnown) {
                         if (!out.names.names.contains(cf.name)) {
@@ -2400,6 +2415,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                         }
                     } else if (!cf.nameless) {
                         namesKnown = false;
+                    }
+                    if (cf.cmcKnown) {
+                        if (!out.names.manaValues.values.contains(cf.cmc)) {
+                            out.names.manaValues.values.append(cf.cmc);
+                        }
+                    } else {
+                        out.names.manaValues.known = false;
                     }
                     out.types.known = out.types.known && cf.typesKnown;
                     out.types.typesMutable = out.types.typesMutable || cf.typesMutable;
@@ -2429,6 +2451,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                              rules::CardFacts::ColorRef *colors = nullptr) {
                     bool namesKnown = true;
                     out.types.known = true;
+                    out.names.manaValues.known = true;
                     if (colors) {
                         colors->known = true;
                     }
@@ -2438,6 +2461,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                         }
                         appendCardName(library, c, out.names, namesKnown);
                         const rules::CardFacts cf = buildFacts(library, c, false, false, false, nullptr, false);
+                        if (cf.cmcKnown) {
+                            if (!out.names.manaValues.values.contains(cf.cmc)) {
+                                out.names.manaValues.values.append(cf.cmc);
+                            }
+                        } else {
+                            out.names.manaValues.known = false;
+                        }
                         out.types.known = out.types.known && cf.typesKnown;
                         out.types.typesMutable = out.types.typesMutable || cf.typesMutable;
                         out.types.changeling = out.types.changeling || cf.changeling;
@@ -2754,6 +2784,7 @@ void attachPowerExtremes(const rules::CardScriptLibrary &library, rules::CardFac
     const std::shared_ptr<const rules::BoardView> board =
         buildBoardShared(players, library, nullptr, nullptr, anyTypeChangingStatic(players, library), false);
     facts.powerExtremes = board->powerExtremes;
+    facts.boardSummary = board->boardSummary;
 }
 
 /// The player "you" for one facts build: the card's controller when it is yours, else the source's controller.
@@ -3182,16 +3213,30 @@ imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *sourc
     return imprinted;
 }
 
-/// greatestPower: the board's creature powers, from the facts already built for its battlefield. A card whose types
-/// or power can't be read might be a greater creature, so its controller's set (and every set) becomes unknown.
+/// greatestPower / leastPower / MostProminentColor: the board's creature powers and most common colours, from the
+/// facts already built for its battlefield. A card whose types or power can't be read might be a greater (or lesser)
+/// creature, so its controller's set (and every set) becomes unknown; an unreadable colour could change the most
+/// prominent one the same way.
 void fillBoardPowerExtremes(rules::BoardView &board)
 {
     rules::PowerExtremes extremes;
     extremes.allKnown = true;
     std::optional<int> allMax;
+    std::optional<int> allMin;
+    static const QStringList colorOrder = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
+                                           QStringLiteral("Red"), QStringLiteral("Green")};
+    QHash<QString, int> colorCounts;
+    bool colorsKnown = true;
     for (qsizetype i = 0; i < board.battlefield.size(); ++i) {
         const rules::CardFacts &card = board.battlefield.at(i);
         const int controller = board.battlefieldControllers.value(i, -1);
+        if (!card.colorsKnown) {
+            colorsKnown = false;
+        } else {
+            for (const QString &color : card.colors) {
+                ++colorCounts[color];
+            }
+        }
         if (card.typesKnown && !card.types.contains(QStringLiteral("Creature"))) {
             continue; // Forge compares creatures only
         }
@@ -3203,6 +3248,7 @@ void fillBoardPowerExtremes(rules::BoardView &board)
             continue;
         }
         allMax = allMax ? qMax(*allMax, card.power) : card.power;
+        allMin = allMin ? qMin(*allMin, card.power) : card.power;
         if (controller < 0) {
             continue;
         }
@@ -3212,12 +3258,34 @@ void fillBoardPowerExtremes(rules::BoardView &board)
         } else {
             it.value() = qMax(it.value(), card.power);
         }
+        const auto least = extremes.minByController.find(controller);
+        if (least == extremes.minByController.end()) {
+            extremes.minByController.insert(controller, card.power);
+        } else {
+            least.value() = qMin(least.value(), card.power);
+        }
     }
     extremes.allMax = allMax.value_or(0);
+    extremes.allMin = allMin.value_or(std::numeric_limits<int>::max());
     board.powerExtremes = extremes;
-    const auto apply = [&extremes](QList<rules::CardFacts> &cards) {
+    rules::BoardSummary summary;
+    summary.known = colorsKnown;
+    int mostCommon = 0;
+    for (const QString &color : colorOrder) {
+        mostCommon = qMax(mostCommon, colorCounts.value(color));
+    }
+    if (summary.known) {
+        for (const QString &color : colorOrder) {
+            if (mostCommon > 0 && colorCounts.value(color) == mostCommon) {
+                summary.mostProminentColors.append(color); // ties are all prominent
+            }
+        }
+    }
+    board.boardSummary = summary;
+    const auto apply = [&extremes, &summary](QList<rules::CardFacts> &cards) {
         for (rules::CardFacts &card : cards) {
             card.powerExtremes = extremes;
+            card.boardSummary = summary;
         }
     };
     apply(board.battlefield);
