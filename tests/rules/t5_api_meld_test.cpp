@@ -73,3 +73,15 @@ TEST(T5ApiMeld, DoesNotClaimTheSetStateModeMeld)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ SetState | Mode$ Meld"))).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ SetState | Mode$ Unspecialize"))).isEmpty());
 }
+
+TEST(T5ApiMeld, ReadsTheMeldLineOfATwoFaceMeldCard)
+{
+    // The shape the server resolves: the melded card is the ALTERNATE face and the line names the pair.
+    const QString text =
+        QStringLiteral("Name:Test Left\nManaCost:3\nTypes:Creature\nA:AB$ Meld | Cost$ 3 | ") +
+        QString::fromLatin1(kPair) +
+        QStringLiteral("\nAlternateMode:Meld\n\nALTERNATE\n\nName:Test Big\nTypes:Creature\nPT:9/10\n");
+    const FaceSupport support = supportOf(text);
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_EQ(support.abilities[0].reasons, QStringList{});
+}
