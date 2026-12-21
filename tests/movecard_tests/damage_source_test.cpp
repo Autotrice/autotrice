@@ -363,7 +363,7 @@ TEST_F(DamageSourceFlowTest, J5eAnyAndSpellFormsAreSupported)
     EXPECT_EQ(link("DB$ DealDamage | ValidTgts$ Any.!EnchantedBy | NumDmg$ 2"), QStringList{});
     // A property only a card answers would drop the players: refused with its reason.
     EXPECT_TRUE(link("DB$ DealDamage | ValidTgts$ Any.wasDealtDamageThisTurn | NumDmg$ 1")
-                    .contains("valid:Any.wasDealtDamageThisTurn"));
+                    .contains("valid:ValidTgts.Any.wasDealtDamageThisTurn"));
     EXPECT_EQ(link("DB$ Counter | TargetType$ Spell | ValidTgts$ Card | ConditionDefined$ Targeted | "
                    "ConditionPresent$ Spell.Blue"),
               QStringList{});
