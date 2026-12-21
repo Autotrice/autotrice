@@ -3548,6 +3548,31 @@ rules::Match gateConditionHolds(Server_Game *game,
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
         board.yourLife = life->getCount();
     }
+    // PresentDefined$ Remembered: the cards the source remembers, as the board's facts. A card's ThisTurnCast
+    // property is answered from the turn history when the game keeps it.
+    if (source && source->isRememberedKnown()) {
+        QList<rules::CardFacts> remembered;
+        for (const Server_Card *card : source->getRememberedCards()) {
+            if (!card) {
+                continue;
+            }
+            const Server_AbstractPlayer *cardController = card->getZone() ? card->getZone()->getPlayer() : nullptr;
+            rules::CardFacts facts =
+                factsOf(library, card, cardController && cardController->getPlayerId() == controller->getPlayerId(),
+                        card == source);
+            if (board.turnHistory && !board.turnHistory->castsTruncated) {
+                facts.castThisTurnKnown = true;
+                for (const rules::TurnCast &cast : board.turnHistory->casts) {
+                    if (cast.card == reinterpret_cast<quintptr>(card)) {
+                        facts.castThisTurn = true;
+                        break;
+                    }
+                }
+            }
+            remembered.append(facts);
+        }
+        board.remembered = remembered;
+    }
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
     }
