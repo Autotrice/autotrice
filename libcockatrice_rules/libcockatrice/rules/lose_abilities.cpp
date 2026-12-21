@@ -1,5 +1,6 @@
 #include "lose_abilities.h"
 
+#include "combat_restriction.h"
 #include "keyword_grant.h"
 #include "pt_static.h"
 #include "script_support.h"
@@ -75,8 +76,17 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
         "AddType", "SetColor", "RemoveType", "RemoveCardTypes", "RemoveCreatureTypes", "RemoveArtifactTypes",
         // CONT-BECOMES: a land-type removal rides on the same line (Alpine Moon); TypeGrant applies it first.
         "RemoveLandTypes"};
+    // HIDDEN-KW: "loses all abilities and can't attack or block" - the combat restriction beside the removal is
+    // CombatRestriction's, judged from the same line (without the removal, which is this parser's).
+    ScriptAbility combatLine = ability;
+    combatLine.params.removeIf([](const auto &param) { return param.first == QLatin1String("RemoveAllAbilities"); });
+    const bool hiddenKeyword =
+        ability.has(QStringLiteral("AddHiddenKeyword")) && CombatRestriction::parse(combatLine).isSupported();
     bool hasDisallowedParam = false;
     for (const auto &param : ability.params) {
+        if (hiddenKeyword && param.first == QLatin1String("AddHiddenKeyword")) {
+            continue;
+        }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first)) {
             hasDisallowedParam = true;

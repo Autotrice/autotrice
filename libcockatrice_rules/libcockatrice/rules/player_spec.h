@@ -91,6 +91,9 @@ struct PlayerSpec
         OpponentOf,
         /// `Player.LostLifeThisTurn`: the players who lost life this turn, read from the turn history.
         LostLifeThisTurn,
+        /// `Player.lifeEQ<N>`: the players whose life total is exactly N. (`lifeEQX` is HighestLife above: the SVar
+        /// is what names X, which the parser cannot see.)
+        LifeEquals,
         /// `Player.withMoreLandsThanYou` / `Opponent.withMoreLandsThanYou` (also `Player.Opponent+...`): the players
         /// who control more lands than the source's controller. `opponentsOnly` keeps it to the caster's opponents.
         MoreLandsThanYou,
@@ -114,6 +117,14 @@ struct PlayerSpec
         ControlsCreature,
         /// `Player.controlsPermanent.<selector>`: the players controlling a permanent matching `selector`.
         ControlsPermanent,
+        /// `Player.withMostType<Type>`: the players controlling the most permanents matching `selector`. The `Only`
+        /// spelling (`withMostTypeCreatureOnly`) names one only when no one is tied.
+        MostOfType,
+        /// `Player.withMostCardsInHand`: the players holding the most cards.
+        MostCardsInHand,
+        /// `Player.HasCardsInHand.<selector>`: the players holding a matching number of cards (a count comparison
+        /// when the form carries `_GE1` / `_EQ0` / `_LE2`).
+        HandCount,
         /// `A & B`: every player the parts name, in order, once. Parsed only when each part is `You` or a
         /// Triggered* form, so a chain-target combination (`Targeted & You`) keeps its own slice.
         Combined
@@ -134,7 +145,23 @@ struct PlayerSpec
     /// (ControlsCreature / ControlsPermanent / IsCorrupted read it; the other kinds name their player themselves).
     Kind base = Kind::Each;
     /// ControlsCreature / ControlsPermanent: the permanent the player must control.
+    /// MostOfType: the permanents counted.
     ValidSelector selector;
+    /// MostOfType: the `Only` spelling, which names a player only when no one is tied for the most.
+    bool uniqueOnly = false;
+    /// LifeEquals: the life total compared with.
+    int amount = -1;
+    /// A trailing count on a player property (`controlsCreature.White_GE1`, `HasCardsInHand_Card_EQ0`,
+    /// `controlsPermanent.Elf_LE2`): how many matching cards the player must have.
+    enum class CountCompare
+    {
+        None,    ///< no suffix: at least one (the property alone)
+        AtLeast, ///< `_GE<n>`
+        AtMost,  ///< `_LE<n>`
+        Exactly, ///< `_EQ<n>`
+    };
+    CountCompare countCompare = CountCompare::None;
+    int countAmount = 0;
     /// Combined: the parts, in the order written.
     QList<PlayerSpec> parts;
 

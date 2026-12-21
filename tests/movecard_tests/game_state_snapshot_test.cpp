@@ -16,6 +16,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QCoreApplication>
+#include <QEvent>
+#include <QPointer>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -240,6 +243,41 @@ protected:
         return nullptr;
     }
 
+    /// A token that transforms @p target: the target leaves its zone and is stashed behind the token.
+    Server_Card *transformInto(Server_Player *player, Server_Card *target)
+    {
+        Command_CreateToken cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_name("Shapeshifter");
+        cmd.set_pt("2/2");
+        cmd.set_destroy_on_zone_change(true);
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(target->getId());
+        cmd.set_target_mode(Command_CreateToken::TRANSFORM_INTO);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdCreateToken(cmd, rc, ges), Response::RespOk);
+        for (Server_Card *c : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (c->getName() == "Shapeshifter") {
+                return c;
+            }
+        }
+        return nullptr;
+    }
+
+    /// The game destroying a card without first taking its stash out (as removeCardFromGameZone does).
+    void destroyKeepingStash(Server_Card *card)
+    {
+        card->getZone()->removeCard(card);
+        SnapshotRegistry::retire(game, card);
+    }
+
+    /// Carries out pending deleteLater calls (needs a QCoreApplication).
+    static void flushDeletes()
+    {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+
     void setLife(Server_Player *player, int value)
     {
         Command_SetCounter cmd;
@@ -377,6 +415,129 @@ TEST_F(GameStateSnapshotTest, TokenDestroyedAfterSnapshotComesBackAndIsParkedNot
     EXPECT_EQ(token->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
     EXPECT_FALSE(game->snapshotRegistry().isParked(token));
     EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+}
+
+#define WITH_APP                                                                                                       \
+    int argc = 1;                                                                                                      \
+    char name[] = "game_state_snapshot_test";                                                                          \
+    char *argv[] = {name, nullptr};                                                                                    \
+    QCoreApplication app(argc, argv) // deleteLater is only carried out while there is one
+
+// #2143: restoring past a token that stashes a captured card retires the token, and must not free the card with it.
+TEST_F(GameStateSnapshotTest, RestorePastATokenThatStashesACapturedCardKeepsTheCard)
+{
+    WITH_APP;
+    QPointer<Server_Card> land = put(players[0], ZoneNames::TABLE);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+    QPointer<Server_Card> token = transformInto(players[0], land);
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(land->getZone(), nullptr);
+
+    ASSERT_TRUE(before.restore(game));
+    flushDeletes();
+    EXPECT_TRUE(token.isNull()) << "the token is not in the snapshot, so it is deleted";
+    ASSERT_FALSE(land.isNull()) << "the land is back in play and must outlive the token";
+    EXPECT_EQ(land->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+    game->snapshotRegistry().release(&before);
+    flushDeletes();
+    EXPECT_FALSE(land.isNull());
+}
+
+// #2143: the game destroying a token parks the held card stashed behind it rather than freeing it with the token.
+TEST_F(GameStateSnapshotTest, DestroyingATokenParksTheHeldCardStashedBehindIt)
+{
+    WITH_APP;
+    QPointer<Server_Card> land = put(players[0], ZoneNames::TABLE);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+    QPointer<Server_Card> token = transformInto(players[0], land);
+    ASSERT_NE(token, nullptr);
+
+    destroyKeepingStash(token);
+    flushDeletes();
+    EXPECT_TRUE(token.isNull()) << "nothing holds the token";
+    ASSERT_FALSE(land.isNull()) << "the held land is parked, not freed with the token";
+    EXPECT_TRUE(game->snapshotRegistry().isParked(land));
+
+    ASSERT_TRUE(before.restore(game));
+    EXPECT_FALSE(game->snapshotRegistry().isParked(land));
+    EXPECT_EQ(land->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+}
+
+// #2143: release() deletes a parked token; the card once stashed behind it is back in play and must survive.
+TEST_F(GameStateSnapshotTest, ReleasingAParkedTokenKeepsTheCardOnceStashedBehindIt)
+{
+    WITH_APP;
+    QPointer<Server_Card> land = put(players[0], ZoneNames::TABLE);
+    GameStateSnapshot first = GameStateSnapshot::capture(game);
+    hold(first);
+    QPointer<Server_Card> token = transformInto(players[0], land);
+    ASSERT_NE(token, nullptr);
+    GameStateSnapshot second = GameStateSnapshot::capture(game);
+    hold(second);
+    ASSERT_TRUE(second.cards.contains(token));
+
+    destroyKeepingStash(token);
+    EXPECT_TRUE(game->snapshotRegistry().isParked(token));
+    EXPECT_TRUE(game->snapshotRegistry().isParked(land));
+
+    ASSERT_TRUE(first.restore(game));
+    EXPECT_EQ(land->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+    game->snapshotRegistry().release(&second);
+    flushDeletes();
+    EXPECT_TRUE(token.isNull()) << "only the released snapshot named the token";
+    ASSERT_FALSE(land.isNull()) << "the land is in play and must outlive the token";
+    EXPECT_EQ(land->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+    EXPECT_TRUE(first.sameAs(GameStateSnapshot::capture(game)));
+}
+
+// A parked token comes back with its stash: restoring the snapshot that names both puts the pointer back.
+TEST_F(GameStateSnapshotTest, RestoringADestroyedTokenPutsItsStashBack)
+{
+    WITH_APP;
+    QPointer<Server_Card> land = put(players[0], ZoneNames::TABLE);
+    QPointer<Server_Card> token = transformInto(players[0], land);
+    ASSERT_NE(token, nullptr);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+
+    destroyKeepingStash(token);
+    flushDeletes();
+    ASSERT_FALSE(token.isNull());
+    ASSERT_FALSE(land.isNull());
+    ASSERT_TRUE(before.restore(game));
+    EXPECT_EQ(token->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+    EXPECT_EQ(gamestate::Access::stashOf(token), land.data());
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+}
+
+// #2143: a delta that names a card but not its unchanged stash still keeps the stash alive, since apply() points
+// the card back at it.
+TEST_F(GameStateSnapshotTest, ADeltaHoldsTheUnchangedStashOfACardItNames)
+{
+    WITH_APP;
+    QPointer<Server_Card> land = put(players[0], ZoneNames::TABLE);
+    QPointer<Server_Card> token = transformInto(players[0], land);
+    ASSERT_NE(token, nullptr);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    tap(players[0], token);
+    GameStateDelta delta = GameStateDelta::diff(before, GameStateSnapshot::capture(game));
+    ASSERT_TRUE(delta.cards.contains(token));
+    ASSERT_FALSE(delta.cards.contains(land)) << "the stash did not change";
+    EXPECT_TRUE(delta.referencedCards().contains(land));
+
+    game->snapshotRegistry().hold(&delta, delta.referencedCards());
+    destroyKeepingStash(token);
+    flushDeletes();
+    ASSERT_FALSE(land.isNull()) << "the delta needs the stash";
+    EXPECT_TRUE(game->snapshotRegistry().isParked(land));
+    game->snapshotRegistry().release(&delta);
+    flushDeletes();
+    EXPECT_TRUE(token.isNull());
+    EXPECT_TRUE(land.isNull());
 }
 
 TEST_F(GameStateSnapshotTest, RestoreKeepsTheCounterTypeWhenAnIdIsReused)
