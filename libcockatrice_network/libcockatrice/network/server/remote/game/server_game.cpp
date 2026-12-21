@@ -2087,8 +2087,8 @@ Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStri
         return Response::RespOk;
     }
     const bool wantsPay = !keys.isEmpty() && keys.first() == QLatin1String("pay");
-    const bool paid =
-        wantsPay && controller->hasLifeCounter() && serverrules::payableLife(controller, rules::LifePayment::NotACost) >= pending.enterTapUnlessLife;
+    const bool paid = wantsPay && controller->hasLifeCounter() &&
+                      serverrules::payableLife(controller, rules::LifePayment::NotACost) >= pending.enterTapUnlessLife;
     rules->enterPrompts.onTapUnlessAnswered(pending.promptId, paid);
     closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     if (paid) {
