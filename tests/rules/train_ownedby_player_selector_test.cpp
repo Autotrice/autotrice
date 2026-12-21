@@ -125,9 +125,11 @@ TEST(OwnedBySelector, ReadsBareFormsAndKeepsOtherBaseProps)
 TEST(OwnedBySelector, OnlyTheFormsTheFactsCarryAreSupported)
 {
     for (const char *form : {"Card.OwnedBy TriggeredCardOwner", "Card.OwnedBy TriggeredActivator",
-                             "Card.OwnedBy Remembered", "Card.OwnedBy", "Card.OwnedBy BogusPlayer"}) {
+                             "Card.OwnedBy RememberedController", "Card.OwnedBy", "Card.OwnedBy BogusPlayer"}) {
         EXPECT_FALSE(ValidSelector::parse(QString::fromLatin1(form)).isSupported()) << form;
     }
+    // The source's remembered players are read from the facts now (automated by #1990).
+    EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Card.OwnedBy Remembered")).isSupported());
 }
 
 TEST(OwnedBySelector, PlayerSpecNamesTheOwnerForms)

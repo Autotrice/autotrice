@@ -413,10 +413,13 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
         // GraveyardRedirect / RememberedEntersWithCounters: `ValidCard$` (or `ValidLKI$`) judges the moving card
         // itself. Unlike ValidSource$ / ValidTarget$ above, the `.IsRemembered` suffix stays on the line:
         // ReplacementSpec::parse reads it to tell the kind apart (and matches the remembered set itself, at runtime,
-        // by card identity).
-        out.cardRemembered = onlyIsRemembered(out.line.param(QStringLiteral("ValidCard"))) ||
-                             onlyIsRemembered(out.line.param(QStringLiteral("ValidLKI"))) ||
-                             onlyIsRemembered(out.line.param(QStringLiteral("ValidLKICard")));
+        // by card identity). A bare `Remembered` is the same read spelled without the type word.
+        const auto readsRememberedCard = [](const QString &value) {
+            return onlyIsRemembered(value) || value.trimmed() == QLatin1String("Remembered");
+        };
+        out.cardRemembered = readsRememberedCard(out.line.param(QStringLiteral("ValidCard"))) ||
+                             readsRememberedCard(out.line.param(QStringLiteral("ValidLKI"))) ||
+                             readsRememberedCard(out.line.param(QStringLiteral("ValidLKICard")));
     }
     return out;
 }
@@ -1102,7 +1105,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
     }
     // F3-7: `ParentTarget` is the parent link's target, which `Targeted` already means on a link with no ValidTgts of
-    // its own. With its own ValidTgts it stays refused (the link's target is a different object from the parent's).
+    // its own. With its own ValidTgts it stays `ParentTarget` (the link's target is a different object from the
+    // parent's), which the resolver reads from the parent's targets (#1941).
     if (spec.rememberObjects == QLatin1String("ParentTarget") && !link.has(QStringLiteral("ValidTgts"))) {
         spec.rememberObjects = QStringLiteral("Targeted");
     }

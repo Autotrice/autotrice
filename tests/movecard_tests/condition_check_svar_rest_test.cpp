@@ -329,9 +329,10 @@ TEST(ConditionCheckSvarRestSupport, UnreadableConditionsStayRefused)
 
 TEST(ConditionCheckSvarRestSupport, OptionalBesideTheConditionStaysRefused)
 {
+    // A Dig's "may" is its own pick, asked after the gate (automated by #1871).
     QString text = scriptFor(kForms[5], true); // Dig
     text.replace(QStringLiteral("| ConditionCheckSVar$"), QStringLiteral("| Optional$ True | ConditionCheckSVar$"));
-    EXPECT_FALSE(supported(text));
+    EXPECT_TRUE(supported(text)) << reasonsOf(text).join(",").toStdString();
     QString choice = scriptFor(kForms[4], true);
     choice.replace(QStringLiteral("| ConditionCheckSVar$"), QStringLiteral("| Optional$ True | ConditionCheckSVar$"));
     EXPECT_FALSE(supported(choice));

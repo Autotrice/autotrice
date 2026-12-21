@@ -221,15 +221,19 @@ rules::CostModifier parse(const char *line, const QMap<QString, QString> &svars 
     return rules::CostModifier::parse(rules::ScriptAbility::parse(QString::fromLatin1(line)), svars);
 }
 
-TEST(ReduceCostRelativeParse, OnlyReadableForASelfPricingStatic)
+TEST(ReduceCostRelativeParse, ReadableUnlessTheCountIsPaidWhileCasting)
 {
     const QMap<QString, QString> svars = {{"X", "Count$ValidGraveyard Creature.YouOwn"}, {"Y", "SVar$X/Times.2"}};
     const auto self = parse("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ Y | Relative$ True", svars);
     EXPECT_TRUE(self.isSupported()) << self.reasons.join(",").toStdString();
-    // The reading is against the spell being priced: another card's static can't be read that way.
-    EXPECT_FALSE(
-        parse("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ Y | Relative$ True", svars)
-            .isSupported());
+    // Another card's static reads a board count from the caster's side of the table (automated by #1806)...
+    const auto other =
+        parse("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ Y | Relative$ True", svars);
+    EXPECT_TRUE(other.isSupported()) << other.reasons.join(",").toStdString();
+    // ...but not a count of what is paid while casting the spell being priced.
+    EXPECT_FALSE(parse("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ Z | Relative$ True",
+                       {{"Z", "Count$xPaid"}})
+                     .isSupported());
     // Counts read at cast time of the spell's own costs stay manual.
     EXPECT_FALSE(
         parse("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ Z | Relative$ True", {{"Z", "Count$xPaid"}})

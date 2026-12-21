@@ -32,14 +32,35 @@ TEST(SelfUncounterableSpecTest, PlainSelfFormIsApplied)
 
 TEST(SelfUncounterableSpecTest, ConditionalAndGlobalFormsStayUnsupported)
 {
-    for (const char *line : {"Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | CheckSVar$ "
-                             "X | SVarCompare$ GE5",
-                             "Event$ Counter | ValidSA$ Spell | Layer$ CantHappen",
-                             "Event$ Counter | ValidCard$ Card.Other | ValidSA$ Spell | Layer$ CantHappen",
-                             "Event$ Counter | ValidSA$ Spell.YouCtrl | Layer$ CantHappen",
-                             "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell,Activated | Layer$ CantHappen"}) {
+    for (const char *line :
+         {// A condition whose comparison is not read.
+          "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | CheckSVar$ X | SVarCompare$ XX5",
+          // A zone where the shield never is.
+          "Event$ Counter | ValidSA$ Spell | Layer$ CantHappen | ActiveZones$ Graveyard",
+          // An ability kind in ValidSA$.
+          "Event$ Counter | ValidCard$ Card.Other | ValidSA$ Activated | Layer$ CantHappen",
+          "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell,Activated | Layer$ CantHappen"}) {
         CardFace face;
         EXPECT_EQ(parseReplacement(line, face).kind, ReplacementSpec::Unsupported) << line;
+    }
+}
+
+TEST(SelfUncounterableSpecTest, ReadableConditionalAndGlobalFormsAreApplied)
+{
+    // automated by #1793: a readable condition on the self form, and battlefield grants without ActiveZones$.
+    {
+        CardFace face;
+        EXPECT_EQ(parseReplacement("Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | "
+                                   "CheckSVar$ X | SVarCompare$ GE5",
+                                   face)
+                      .kind,
+                  ReplacementSpec::SelfCantBeCountered);
+    }
+    for (const char *line : {"Event$ Counter | ValidSA$ Spell | Layer$ CantHappen",
+                             "Event$ Counter | ValidCard$ Card.Other | ValidSA$ Spell | Layer$ CantHappen",
+                             "Event$ Counter | ValidSA$ Spell.YouCtrl | Layer$ CantHappen"}) {
+        CardFace face;
+        EXPECT_EQ(parseReplacement(line, face).kind, ReplacementSpec::GrantedCantBeCountered) << line;
     }
 }
 
