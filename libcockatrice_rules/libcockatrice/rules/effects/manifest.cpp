@@ -30,8 +30,9 @@ bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QM
 /// repeats (`Times$`) stay manual.
 QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> base = {"Amount",    "DefinedPlayer", "RememberManifested",
-                                       "ValidTgts", "TargetMin",     "TargetMax"};
+    // Shuffle$ is judged below (it is only a no-op on a remembered pile).
+    static const QSet<QString> base = {"Amount",    "DefinedPlayer", "RememberManifested", "ValidTgts", "TargetMin",
+                                       "TargetMax", "Shuffle"};
     QSet<QString> allowed = base;
     const bool cloak = ability.api == QLatin1String("Cloak");
     const bool incubate = ability.api == QLatin1String("Incubate");
@@ -62,6 +63,14 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     if (cloak && ability.has(QStringLiteral("Tapped")) && tapped != QLatin1String("True") &&
         tapped != QLatin1String("False")) {
         reasons.append(QStringLiteral("param:Cloak.Tapped"));
+    }
+    // PILE-SHUFFLE: `Shuffle$ True` on a remembered pile (Manifest or Cloak) shuffles cards that all enter face
+    // down: their order changes nothing the game reads, so it is a no-op. Shuffling a library after taking its top
+    // card would break the effect's undo, so that form stays manual.
+    const QString shuffle = ability.param(QStringLiteral("Shuffle")).trimmed();
+    if (ability.has(QStringLiteral("Shuffle")) && shuffle != QLatin1String("False") &&
+        !(shuffle == QLatin1String("True") && defined == QLatin1String("Remembered"))) {
+        reasons.append(QStringLiteral("param:%1.Shuffle").arg(ability.api));
     }
     // RememberManifested is Manifest's and RememberCloaked is Cloak's: each stays manual on the other.
     if (cloak && ability.has(QStringLiteral("RememberManifested"))) {
