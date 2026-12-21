@@ -699,9 +699,11 @@ set(MOVECARD_STANDARD_TESTS
   token_unread_test
   train_t5b_api_turn_structure_test
   t5_effect_static_combat_test
+  train_t5b_duration_tail_test
   train_t5b_effect_static_prohibit_a_test
   train_t5b_effect_static_prohibit_b_test
   train_t5b_grants_animate_test
+  train_t5b_kw_debuff_test
   train_t5b_repl_dmg_redirect_test
   train_t5b_repl_untap_turn_test
   train_t5b_trig_modes_batch_test
@@ -730,6 +732,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_token_params_test
   train_t5b_trig_combat_params_damage_done_test
   train_t5b_trig_modes_handler_events_test
+  train_t5b_trig_modes_keyword_actions_test
   train_t5b_trig_spell_params_ability_cast_test
   train_t5b_trig_central_limits_test
   train_t5b_trig_combat_params_attackers_declared_test
