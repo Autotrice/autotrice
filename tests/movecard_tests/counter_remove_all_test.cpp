@@ -20,11 +20,13 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
@@ -96,7 +98,11 @@ const char *kScripts[][2] = {
               "A:AB$ RemoveCounter | Cost$ 0 | CounterType$ P1P1 | CounterNum$ All\n"
               "A:AB$ RemoveCounter | Cost$ 0 | ValidTgts$ Creature | CounterType$ Any | CounterNum$ Any\n"
               "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DBStrip\n"
-              "SVar:DBStrip:DB$ RemoveCounter | Defined$ Targeted | CounterType$ OIL | CounterNum$ All\n"},
+              "SVar:DBStrip:DB$ RemoveCounter | Defined$ Targeted | CounterType$ OIL | CounterNum$ All\n"
+              "A:AB$ RemoveCounter | Cost$ 0 | ValidTgts$ Player | CounterType$ All | CounterNum$ All\n"
+              "A:AB$ PutCounter | Cost$ 0 | ValidTgts$ Creature | CounterType$ CHARGE | CounterNum$ 1 | "
+              "SubAbility$ DBWipe\n"
+              "SVar:DBWipe:DB$ RemoveCounter | Defined$ Targeted | CounterType$ All | CounterNum$ All\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -330,6 +336,51 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
+    /// An arrow to a player: no target zone or card (server_abstract_player reads that as a player target).
+    static Response::ResponseCode arrowToPlayer(Server_Player *player, const Server_Card *from, Server_Player *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(from->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(from->getId());
+        cmd.set_target_player_id(target->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static int playerCounter(const Server_Player *player, const char *name)
+    {
+        for (const Server_Counter *counter : player->getCounters()) {
+            if (counter->getName() == QLatin1String(name)) {
+                return counter->getCount();
+            }
+        }
+        return 0;
+    }
+
+    /// A player counter kind (experience, energy, ...) through the public command the client sends.
+    static void createPlayerCounter(Server_Player *player, const QString &name, int value)
+    {
+        Command_CreateCounter cmd;
+        cmd.set_counter_name(name.toStdString());
+        cmd.set_radius(20);
+        cmd.set_value(value);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdCreateCounter(cmd, rc, ges), Response::RespOk);
+    }
+
+    static void setPlayerCounter(Server_Player *player, int id, int value)
+    {
+        Command_SetCounter cmd;
+        cmd.set_counter_id(id);
+        cmd.set_value(value);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdSetCounter(cmd, rc, ges), Response::RespOk);
+    }
+
     static QString refusalOf(const GameEventStorage &ges)
     {
         const QList<Event_GameLogNotice> refused = noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED);
@@ -456,4 +507,41 @@ TEST_F(CounterRemoveAllTest, AnyNumberAsksHowMany)
     GameEventStorage answered;
     ASSERT_EQ(answerAmounts(players[0], pendingId(), {2}, answered), Response::RespOk);
     EXPECT_EQ(countOf(bear, "OIL"), 1);
+}
+
+// Life, the mana pool and the other bookkeeping entries share the counter map but are not counters (CR 119.1, 122.1).
+TEST_F(CounterRemoveAllTest, PlayerRemovalKeepsLifeManaAndBookkeeping)
+{
+    startGame();
+    Server_Card *hexer = put(players[0], "Test Hexer", ZoneNames::TABLE);
+    Server_Player *victim = players[1];
+    createPlayerCounter(victim, QStringLiteral("experience"), 2);
+    createPlayerCounter(victim, QStringLiteral("energy"), 3);
+    setPlayerCounter(victim, 1, 5); // the white mana counter
+    const int life = victim->getLifeTotal();
+
+    Server_Card *ability = activate(players[0], hexer, 4);
+    ASSERT_EQ(arrowToPlayer(players[0], ability, victim), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk);
+    EXPECT_EQ(refusalOf(ges), QString());
+    EXPECT_EQ(victim->getLifeTotal(), life) << "life is not a counter";
+    EXPECT_EQ(victim->getCounters().value(1)->getCount(), 5) << "the mana pool is not a counter";
+    EXPECT_EQ(playerCounter(victim, "experience"), 0);
+    EXPECT_EQ(playerCounter(victim, "energy"), 0);
+}
+
+// CounterType$ All reads every kind when the step runs, so a counter an earlier link of the same resolve added is
+// removed too.
+TEST_F(CounterRemoveAllTest, AllKindsRemovesCountersAnEarlierLinkAdded)
+{
+    startGame();
+    Server_Card *hexer = put(players[0], "Test Hexer", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ability = activate(players[0], hexer, 5);
+    ASSERT_EQ(arrow(players[0], ability, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk);
+    EXPECT_EQ(refusalOf(ges), QString());
+    EXPECT_EQ(countOf(bear, "CHARGE"), 0);
 }
