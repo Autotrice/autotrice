@@ -305,6 +305,18 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.revolt = true;
         removeUnsupported(spec, {QStringLiteral("Revolt")});
     }
+    // `Revolt$ None`: the inverse of `Revolt$ True` ("if no permanent left the battlefield this turn"), read as the
+    // count that answers it: `Count$Revolt.0.1` is 1 when none left. One gate holds one condition, so a trigger with
+    // another gate expression keeps the Phase mode's reason. The mode's reason is dropped once the count is read.
+    if (trigger.param(QStringLiteral("Revolt")).trimmed() == QLatin1String("None") &&
+        !copy.has(QStringLiteral("CheckSVar")) && !copy.has(QStringLiteral("SVarCompare")) &&
+        !copy.has(QStringLiteral("Condition")) && !copy.has(QStringLiteral("IsPresent")) &&
+        !copy.has(QStringLiteral("IsPresent2")) && !copy.has(QStringLiteral("CheckSecondSVar")) &&
+        !copy.has(QStringLiteral("CheckThirdSVar"))) {
+        copy.params.append({QStringLiteral("CheckSVar"), QStringLiteral("Count$Revolt.0.1")});
+        copy.params.append({QStringLiteral("SVarCompare"), QStringLiteral("EQ1")});
+        present.append(QStringLiteral("Revolt"));
+    }
     readZoneSizeAsCount(copy, spec.event);
     if (copy.params.isEmpty()) {
         return;

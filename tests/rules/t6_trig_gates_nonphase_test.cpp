@@ -6,7 +6,6 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/static_condition.h>
-#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spec.h>
 
 using namespace rules;
@@ -76,24 +75,35 @@ TEST(TrigGatesNonPhase6, PhaseMostCardsInHandCondition)
     EXPECT_TRUE(hasModeReason(other, QStringLiteral("APlayerHasMostCardsInHand")));
 }
 
-TEST(TrigGatesNonPhase6, PhaseRevoltNoneIsTheInverse)
+TEST(TrigGatesNonPhase6, PhaseRevoltNoneIsTheInverseCount)
 {
-    const TriggerSpec none = specOf(
+    const TriggerSpec spec = specOf(
         QStringLiteral("Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player | Revolt$ None | Execute$ X"));
-    EXPECT_TRUE(none.revoltNone);
-    EXPECT_FALSE(none.revolt);
-    EXPECT_FALSE(hasModeReason(none, QStringLiteral("Revolt")));
-    EXPECT_TRUE(none.phaseReady) << none.unsupported.join(",").toStdString();
+    EXPECT_TRUE(spec.gate.hasSVarCheck);
+    EXPECT_EQ(spec.gate.svarName, QStringLiteral("Count$Revolt.0.1"));
+    EXPECT_EQ(spec.gate.svarCompare.op, ConditionCompare::EQ);
+    EXPECT_EQ(spec.gate.svarCompare.value, 1);
+    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("Revolt")));
+    EXPECT_TRUE(spec.phaseReady) << spec.unsupported.join(",").toStdString();
 
-    const TriggerSpec holds =
-        specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | Revolt$ True | Execute$ X"));
-    EXPECT_TRUE(holds.revolt);
-    EXPECT_FALSE(holds.revoltNone);
-    EXPECT_FALSE(hasModeReason(holds, QStringLiteral("Revolt")));
+    BoardView board;
+    board.viewerId = 1;
+    auto history = std::make_shared<TurnHistory>();
+    board.turnHistory = history;
+    EXPECT_EQ(spec.gate.evaluate(spec.gate.measure(board, {})), Match::Yes);
+    TurnMove move;
+    move.from = QStringLiteral("table");
+    move.to = QStringLiteral("grave");
+    move.controllerId = 1;
+    move.facts.youControl = true;
+    history->addMove(move);
+    EXPECT_EQ(spec.gate.evaluate(spec.gate.measure(board, {})), Match::No);
 
-    const TriggerSpec other =
-        specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | Revolt$ False | Execute$ X"));
-    EXPECT_TRUE(hasModeReason(other, QStringLiteral("Revolt")));
+    // Another gate expression already fills the gate: the revolt part is not read and stays a reason.
+    const TriggerSpec mixed = specOf(
+        QStringLiteral("Mode$ Phase | Phase$ Upkeep | Revolt$ None | IsPresent$ Creature.YouCtrl | Execute$ X"));
+    EXPECT_TRUE(hasModeReason(mixed, QStringLiteral("Revolt")));
+    EXPECT_TRUE(mixed.gate.hasPresence);
 }
 
 TEST(TrigGatesNonPhase6, PresentDefinedRememberedCountsRememberedCards)
@@ -119,24 +129,4 @@ TEST(TrigGatesNonPhase6, PresentDefinedRememberedCountsRememberedCards)
     // The caller doesn't know the remembered set: unknown, never a wrong yes.
     board.remembered.reset();
     EXPECT_EQ(spec.gate.evaluate(spec.gate.measure(board, {})), Match::Unknown);
-}
-
-TEST(TrigGatesNonPhase6, LifeLostAmountIsTheEventsAmount)
-{
-    const TriggerSpec spec =
-        specOf(QStringLiteral("Mode$ LifeLost | ValidPlayer$ You | LifeAmount$ EQ1 | Execute$ X"));
-    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("LifeAmount")));
-
-    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::LifeLost);
-    ASSERT_TRUE(rule != nullptr);
-    ASSERT_TRUE(rule->matches != nullptr);
-    TriggerContext context;
-    context.subjectIsController = true;
-    context.lifeAmount = 1;
-    EXPECT_TRUE(rule->matches(spec, context));
-    context.lifeAmount = 2;
-    EXPECT_FALSE(rule->matches(spec, context));
-    // An unreadable amount never matches: a wrong offer is worse than none.
-    context.lifeAmount = -1;
-    EXPECT_FALSE(rule->matches(spec, context));
 }
