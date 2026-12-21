@@ -263,14 +263,15 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Cave",       "Test Elf",        "Test Bear",        "Test Adaptive",   "Test Hue",
-          "Test Solo",       "Test Culler",     "Test Fancy",       "Test Player",     "Test Goblin",
-          "Test Mox",        "Test Picker",     "Test Dicer",       "Test Handpicker", "Test Bouncer",
-          "Test Banner",     "Test Permpicker", "Test Bolt",        "Test Pol",        "Test Handputter",
-          "Test Graveback",  "Test Sweep",      "Test Purge",       "Test Tgtpurge",   "Test Tgthand",
-          "Test Barepicker", "Test Digpicker",  "Test Landchooser", "Test Randomizer", "Test Repeater",
-          "Test Random Charm", "Test Random Target Charm", "Test Min Charm", "Test Freechooser"}) {
+    for (const char *name : {"Test Cave",       "Test Elf",        "Test Bear",         "Test Adaptive",
+                             "Test Hue",        "Test Solo",       "Test Culler",       "Test Fancy",
+                             "Test Player",     "Test Goblin",     "Test Mox",          "Test Picker",
+                             "Test Dicer",      "Test Handpicker", "Test Bouncer",      "Test Banner",
+                             "Test Permpicker", "Test Bolt",       "Test Pol",          "Test Handputter",
+                             "Test Graveback",  "Test Sweep",      "Test Purge",        "Test Tgtpurge",
+                             "Test Tgthand",    "Test Barepicker", "Test Digpicker",    "Test Landchooser",
+                             "Test Randomizer", "Test Repeater",   "Test Random Charm", "Test Random Target Charm",
+                             "Test Min Charm",  "Test Freechooser"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {

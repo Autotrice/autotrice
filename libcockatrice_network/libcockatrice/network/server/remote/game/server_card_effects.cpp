@@ -3867,8 +3867,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // RANDOM-PICKS (#1925): the draws stay on the spell, keyed by this link's place in the expanded
                 // chain (a RepeatEach pass plans it at another place) and by what each draw is for, so a replan or
                 // an undo-and-redo picks the same modes instead of drawing anew. Negative: dice rolls count from 0.
-                const QString drawShape = link.api + QLatin1Char('|') + modes.join(QLatin1Char(',')) + QLatin1Char('#') +
-                                          QString::number(chain.size()) + QLatin1Char('.') +
+                const QString drawShape = link.api + QLatin1Char('|') + modes.join(QLatin1Char(',')) +
+                                          QLatin1Char('#') + QString::number(chain.size()) + QLatin1Char('.') +
                                           QString::number(randomCharmsPlanned++);
                 bool drew = false;
                 const auto draw = [&](const QString &what, int span) {
@@ -3895,8 +3895,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (candidates.isEmpty()) {
                         break;
                     }
-                    const int chosen =
-                        candidates[draw(QStringLiteral("pick%1").arg(pick), int(candidates.size()))];
+                    const int chosen = candidates[draw(QStringLiteral("pick%1").arg(pick), int(candidates.size()))];
                     keys.append(pool[chosen].key);
                     budgetLeft -= pool[chosen].weight;
                     if (!spec.repeatable) {
@@ -3921,7 +3920,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             label.chop(1); // mode descriptions end with a period; the sentence adds its own
                         }
                         Event_GameSay said;
-                        said.set_message(QStringLiteral("%1 chooses %2 at random.").arg(nameOf(card), label).toStdString());
+                        said.set_message(
+                            QStringLiteral("%1 chooses %2 at random.").arg(nameOf(card), label).toStdString());
                         ges.enqueueGameEvent(said, caster->getPlayerId());
                     }
                 }
