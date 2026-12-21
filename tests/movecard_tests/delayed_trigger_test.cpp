@@ -175,11 +175,12 @@ const char *kScripts[][2] = {
      "SVar:Clean:DB$ Cleanup | ClearRemembered$ True\n"},
     {"wizard", "Name:Test Wizard\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"},
     {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/3\n"},
-    // DELAYED-CONDITION: the condition is judged when the delayed link resolves, not when the trigger is offered.
+    // DELAYED-CONDITION: the condition is judged over the board when the delayed link resolves, not against the
+    // carried cards and not when the trigger is offered.
     {"wizard delay", "Name:Test Wizard Delay\nManaCost:1 U\nTypes:Sorcery\n"
-                     "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ Delay\n"
+                     "A:SP$ Tap | ValidTgts$ Creature | SubAbility$ Delay\n"
                      "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
-                     "RememberObjects$ Valid Creature | ConditionPresent$ Wizard\n"
+                     "RememberObjects$ Targeted | ConditionPresent$ Wizard\n"
                      "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     // The Valid scan of a delayed RememberObjects$ reads face-down permanents as what they show.
     {"imp delay", "Name:Test Imp Delay\nManaCost:2 B\nTypes:Sorcery\n"
@@ -858,16 +859,21 @@ TEST_F(DelayedTriggerTest, DefinedPlayerTargetedWaitsForThatPlayersPhase)
     EXPECT_EQ(offersOn(players[0]), 1) << "the delayed trigger belongs to the caster";
 }
 
-// DELAYED-CONDITION: a bare ConditionPresent$ is judged when the delayed link resolves, not when it fires.
+// DELAYED-CONDITION: a bare ConditionPresent$ reads the board when the delayed link resolves, not the carried
+// cards and not the trigger's offer.
 TEST_F(DelayedTriggerTest, AConditionTrueAtResolveStillFiresAfterItTurnsFalse)
 {
     startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *wizard = put(players[0], "Test Wizard", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Wizard Delay", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], put(players[0], "Test Wizard Delay", ZoneNames::STACK), ges), Response::RespOk)
-        << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEffectStatics().size(), 1) << "the Wizard was there when the delayed link resolved";
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << partialOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1) << "the board had a Wizard when the delayed link resolved";
     ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
+    EXPECT_EQ(game->getEffectStatics()[0].remembered[0].cardId, bear->getId())
+        << "the carried card is the tapped Bear, not the Wizard the condition read";
 
     moveTo(game, players[0], wizard, ZoneNames::GRAVE);
     game->setActivePhase(10);
@@ -881,10 +887,12 @@ TEST_F(DelayedTriggerTest, AConditionTrueAtResolveStillFiresAfterItTurnsFalse)
 TEST_F(DelayedTriggerTest, AConditionFalseAtResolveDoesNotFireWhenItTurnsTrue)
 {
     startGame();
-    // No creature at all: the carried set is empty and the condition fails.
+    // No Wizard on the board: the condition fails, whatever the link carried.
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Wizard Delay", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], put(players[0], "Test Wizard Delay", ZoneNames::STACK), ges), Response::RespOk)
-        << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << partialOf(ges).toStdString();
     EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "nothing is registered once the condition fails";
 
     put(players[0], "Test Wizard", ZoneNames::TABLE);

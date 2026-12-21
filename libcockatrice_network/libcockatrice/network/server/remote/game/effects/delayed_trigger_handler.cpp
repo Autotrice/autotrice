@@ -311,8 +311,13 @@ public:
                 return refuse(QStringLiteral("this RememberObjects$ form is not read; do it by hand"));
             }
         }
-        // The condition reads the cards the chain remembered when the trigger carries none of its own: "if a land was
-        // put onto the battlefield this way". Without them the trigger is not registered.
+        // DELAYED-CONDITION: a `ConditionPresent$` with no `ConditionDefined$` is judged against the cards in
+        // `ConditionZone$` (the battlefield by default) when the link resolves, as Forge's SpellAbilityCondition
+        // reads it - independent of what `RememberObjects$` carries. A defined one reads the cards it names.
+        const bool conditionOnBoard =
+            link.has(QStringLiteral("ConditionPresent")) && !link.has(QStringLiteral("ConditionDefined"));
+        // The defined condition reads the cards the chain remembered when the trigger carries none of its own: "if a
+        // land was put onto the battlefield this way". Without them the trigger is not registered.
         QList<Server_Card *> judged = cards;
         if (spec.conditionOnChain) {
             if (!ctx.remembered || !ctx.remembered->produced) {
@@ -325,13 +330,35 @@ public:
             }
             judged = ctx.remembered->cards;
         }
-        // `ConditionZone$`: a carried card is judged only where the condition looks for it ("if it's still on the
+        // `ConditionZone$`: a card is judged only where the condition looks for it ("if it's still on the
         // battlefield"). A card in another zone fails the condition.
         const QString conditionZone = spec.conditionZone.isEmpty() ? QString() : serverZoneName(spec.conditionZone);
         const auto inConditionZone = [&](const Server_Card *card) {
             return conditionZone.isEmpty() || (card->getZone() && card->getZone()->getName() == conditionZone);
         };
-        if (!spec.conditionSelector.isEmpty() || !conditionZone.isEmpty()) {
+        if (conditionOnBoard) {
+            const QString zone = conditionZone.isEmpty() ? QString(ZoneNames::TABLE) : conditionZone;
+            const rules::ValidSelector condition = rules::ValidSelector::parse(spec.conditionSelector);
+            bool anyMatch = false;
+            for (Server_Player *player : ctx.players) {
+                Server_CardZone *cardsInZone = player->getZones().value(zone);
+                for (Server_Card *card : cardsInZone ? cardsInZone->getCards() : QList<Server_Card *>()) {
+                    const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+                    const rules::Match match = condition.matches(serverrules::factsOf(*ctx.library, card, mine));
+                    if (match == rules::Match::Unknown) {
+                        const QString reason =
+                            QStringLiteral("can't tell whether this delayed trigger's condition holds; do it by hand");
+                        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                          reason, QStringLiteral("resolve"));
+                        return reason;
+                    }
+                    anyMatch = anyMatch || match == rules::Match::Yes;
+                }
+            }
+            if (!anyMatch) {
+                return {}; // the condition fails: nothing is registered
+            }
+        } else if (!spec.conditionSelector.isEmpty() || !conditionZone.isEmpty()) {
             const rules::ValidSelector condition = rules::ValidSelector::parse(spec.conditionSelector);
             bool anyMatch = false;
             for (Server_Card *card : judged) {

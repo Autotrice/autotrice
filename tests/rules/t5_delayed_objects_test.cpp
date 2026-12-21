@@ -240,26 +240,27 @@ TEST(DelayedObjects, ConditionDefinedRememberedReadsAnyCarriedCardForm)
     EXPECT_TRUE(spec.onlyIfRemembered);
 }
 
-TEST(DelayedObjects, ABareConditionPresentIsJudgedOnTheCarriedCards)
+TEST(DelayedObjects, ABareConditionPresentIsNotTheTriggersGate)
 {
-    // A bare `ConditionPresent$` is the condition the delayed link judges when it resolves, not the trigger's
-    // intervening-if: it is not turned into `IsPresent$`, so it is not judged again when the trigger is offered.
+    // A bare `ConditionPresent$` is the condition the delayed link judges when it resolves (over `ConditionZone$`,
+    // the battlefield by default), not the trigger's intervening-if: it is not turned into `IsPresent$`, so it is not
+    // judged when the trigger is offered. It is not an "if the card is still there" condition either.
     const QString line = QStringLiteral("DB$ DelayedTrigger | %1 | Execute$ Act | RememberObjects$ RememberedLKI | "
                                         "ConditionPresent$ Wizard.YouCtrl")
                              .arg(kEndStep);
     const DelayedTriggerSpec spec = parse(line);
     EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
     EXPECT_EQ(spec.conditionSelector, QString("Wizard.YouCtrl"));
-    EXPECT_TRUE(spec.onlyIfRemembered);
+    EXPECT_FALSE(spec.onlyIfRemembered);
     const ScriptAbility trigger = effectTriggerLine(line);
     EXPECT_FALSE(trigger.has(QStringLiteral("IsPresent")));
     EXPECT_FALSE(trigger.has(QStringLiteral("ConditionPresent")));
 }
 
-TEST(DelayedObjects, AConditionWithNoSetToJudgeStaysManual)
+TEST(DelayedObjects, AConditionWithoutADefinedSetStaysManual)
 {
-    // Neither `ConditionDefined$` nor `RememberObjects$`: the compare would measure two empty sets and the trigger
-    // would silently never happen.
+    // Neither `ConditionDefined$` nor `RememberObjects$`: the line names no set for its Execute to act on, so it
+    // stays manual for now (the bare form's board reading alone is not automated).
     const DelayedTriggerSpec spec =
         parse(QStringLiteral("DB$ DelayedTrigger | %1 | Execute$ Act | ConditionPresent$ Card | ConditionCompare$ GE1")
                   .arg(kEndStep));
