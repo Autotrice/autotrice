@@ -311,6 +311,22 @@ TEST_F(MiracleTest, TheFirstCardDrawnWithMiracleAsksItsOwner)
     EXPECT_TRUE(pending->spec.text.contains(QStringLiteral("(R)"))) << pending->spec.text.toStdString();
 }
 
+// A draw from an effect can't interrupt the resolve: its miracle offer opens once the spell has finished.
+TEST_F(MiracleTest, ADrawFromAnEffectIsOfferedAfterTheResolve)
+{
+    startGame();
+    game->nextTurn();
+    ASSERT_NE(put(players[0], "Test Historian"), nullptr); // grants miracle {2} to instants and sorceries in hand
+    Server_Card *drawn = onTop(QStringLiteral("Test Miracle"));
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
+    ASSERT_NE(bolt, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the drawn card's miracle was not offered";
+    EXPECT_TRUE(game->getPendingResolve()->miracle);
+    EXPECT_EQ(game->getPendingResolve()->cardId, drawn->getId());
+}
+
 TEST_F(MiracleTest, PayingCastsItFromHandAtTheMiracleCost)
 {
     startGame();

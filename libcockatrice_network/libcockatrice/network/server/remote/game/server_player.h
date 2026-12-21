@@ -51,6 +51,13 @@ private:
         QString keyword;
     };
     QList<MiracleCast> miracleCasts;
+    /// KW-MIRACLE: offers waiting for the current resolve or question to finish (a draw during a resolve).
+    struct DeferredMiracle
+    {
+        int cardId;
+        QString keyword;
+    };
+    QList<DeferredMiracle> deferredMiracles;
     /// KW-MIRACLE: the `Miracle:<cost>` keyword @p card has in hand (printed first, then granted), or empty; @p unsure
     /// is set when a grant the server can't decide might give it one.
     QString miracleKeywordInHand(const Server_Card *card, bool &unsure) const;
@@ -313,6 +320,10 @@ public:
     /// KW-MIRACLE (CR 702.94): the first card this player drew this turn, still in hand, asks them to reveal it and
     /// cast it for @p keyword (`Miracle:<cost>`, printed or granted in hand). False when the question can't be asked.
     bool openMiraclePrompt(Server_Card *card, const QString &keyword, GameEventStorage &ges);
+    /// KW-MIRACLE: keeps an offer for the drawn card until the current resolve or question is done.
+    void deferMiracle(Server_Card *card, const QString &keyword);
+    /// KW-MIRACLE: opens the oldest deferred offer when nothing else is pending.
+    void openDeferredMiraclePrompt(GameEventStorage &ges);
     Response::ResponseCode answerMiracle(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// KW-MIRACLE: the `Miracle:<cost>` keyword @p spell was cast for from hand by its miracle question, or empty. Only
     /// while the spell is still the object that went onto the stack (its zone-change count is unchanged).

@@ -693,6 +693,8 @@ public:
     /// EnterPromptQueue::advance: finishes the entry of each card whose question is settled, then asks the next one
     /// once no prompt is open.
     void openDeferredEnterPrompt(GameEventStorage &ges);
+    /// Opens the next miracle offer a draw left waiting (a draw during a resolve can't interrupt it), in turn order.
+    void openDeferredMiraclePrompt(GameEventStorage &ges);
     /// Applies the player's answer to a "pay N life or enter tapped" replacement prompt (pending.enterTapUnlessLife),
     /// or to a "reveal a card from your hand or enter tapped" one (pending.enterTapUnlessReveal, SNARL).
     Response::ResponseCode
