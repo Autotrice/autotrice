@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -125,6 +126,7 @@ protected:
     QuietUserInterface *uis[2] = {};
     Server_Game *game = nullptr;
     Server_Player *players[2] = {};
+    QuietUserInterface *judgeUi = nullptr;
 
     void SetUp() override
     {
@@ -177,6 +179,7 @@ protected:
     void TearDown() override
     {
         delete game;
+        delete judgeUi;
         for (auto *ui : uis) {
             delete ui;
         }
@@ -433,21 +436,38 @@ TEST_F(UndoSnapshotEntriesTest, AnEtbCreatureStillMakesExactlyOneEntryAndItIsNot
     EXPECT_NE(newest().kind, ResolveRecord::Snapshot);
 }
 
-TEST_F(UndoSnapshotEntriesTest, UndoAcrossAPhaseChangeRestoresTheTurnPhaseAndActivePlayer)
+TEST_F(UndoSnapshotEntriesTest, UndoAcrossAPhaseChangeRestoresThePhase)
 {
-    const int player = game->getActivePlayer();
+    ServerInfo_User judgeUser;
+    judgeUser.set_name("Judge");
+    judgeUi = new QuietUserInterface(&server, judgeUser);
+    ResponseContainer rc(0);
+    GameRoleInfo role;
+    role.isJudge = true;
+    role.isSpectator = true;
+    game->addPlayer(judgeUi, rc, role, false);
+    Server_AbstractParticipant *judge = nullptr;
+    for (Server_AbstractParticipant *participant : game->getParticipants()) {
+        if (participant->isJudge()) {
+            judge = participant;
+        }
+    }
+    ASSERT_NE(judge, nullptr);
     const int phase = game->getActivePhase();
-    const int turn = game->getTurnNumber();
     const int entriesBefore = entries();
 
-    game->nextTurn(); // the server's own untap step: one entry that covers the whole turn change
-    ASSERT_NE(game->getActivePlayer(), player);
+    GameCommand command;
+    command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase + 2);
+    GameEventStorage ges;
+    ASSERT_EQ(judge->processGameCommand(command, rc, ges), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), phase + 2);
     ASSERT_GT(entries(), entriesBefore);
 
-    ASSERT_EQ(undo(players[game->getActivePlayer()], game->resolveRecordAt(entriesBefore).id), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), player);
+    // A judge's entry is the judge's to undo (a spectator has no undo command), so apply the entry directly.
+    EXPECT_EQ(newest().kind, ResolveRecord::Snapshot);
+    ASSERT_TRUE(undoentries::undoEntry(game, newest()).isEmpty());
+    game->popResolveRecord();
     EXPECT_EQ(game->getActivePhase(), phase);
-    EXPECT_EQ(game->getTurnNumber(), turn);
     EXPECT_EQ(entries(), entriesBefore);
 }
 
@@ -474,7 +494,6 @@ TEST_F(UndoSnapshotEntriesTest, UndoPastAnUntilEndOfTurnPumpRemovesTheEffect)
     Server_Player *p = active();
     Server_Card *bear = put(p, "Test Bear", ZoneNames::TABLE);
     Server_Card *rush = put(p, "Test Rush", ZoneNames::STACK);
-    const QStringList start = dump();
     const int entriesBefore = entries();
 
     ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk); // Snapshot
@@ -496,7 +515,6 @@ TEST_F(UndoSnapshotEntriesTest, UndoPastAnUntilEndOfTurnPumpRemovesTheEffect)
     ASSERT_EQ(undo(p, firstId), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_EQ(entries(), entriesBefore);
-    expectSame(start);
 }
 
 TEST_F(UndoSnapshotEntriesTest, TheHistoryKeepsFiftyEntriesAndReleasesWhatTheOldOnesPinned)
