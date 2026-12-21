@@ -5525,8 +5525,7 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                     return false;
                 }
                 const CountExpr e = CountExpr::parseAmount(text, *svars);
-                return e.isSupported() &&
-                       (!e.usesTarget() || hasTarget || ability.has(QStringLiteral("ValidTgts")));
+                return e.isSupported() && (!e.usesTarget() || hasTarget || ability.has(QStringLiteral("ValidTgts")));
             };
             static const QRegularExpression countSvarOp(
                 QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(.+)$"));

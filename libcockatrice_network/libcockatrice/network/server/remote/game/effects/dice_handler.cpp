@@ -201,7 +201,7 @@ public:
                 }
                 value = m.captured(2) == QLatin1String("Plus")    ? base + operand
                         : m.captured(2) == QLatin1String("Minus") ? base - operand
-                                                                 : base * operand;
+                                                                  : base * operand;
             } else if (!effectsupport::evalAmount(expr, ctx, &base)) {
                 return QStringLiteral("this stored number can't be worked out; resolve it by hand");
             } else {
@@ -214,10 +214,9 @@ public:
                 return QStringLiteral("this stored number reads a target that is not chosen; resolve it by hand");
             }
             // Forge's Type$ Count writes `Count$` in front of the expression (`Delirium.1.0`).
-            if (expr.isEmpty() ||
-                (!effectsupport::evalAmount(expr, ctx, &value) &&
-                 !(type == QLatin1String("Count") &&
-                   effectsupport::evalAmount(QStringLiteral("Count$") + expr, ctx, &value)))) {
+            if (expr.isEmpty() || (!effectsupport::evalAmount(expr, ctx, &value) &&
+                                   !(type == QLatin1String("Count") &&
+                                     effectsupport::evalAmount(QStringLiteral("Count$") + expr, ctx, &value)))) {
                 return QStringLiteral("this stored number can't be worked out; resolve it by hand");
             }
         } else if (type == QLatin1String("Calculate")) {
@@ -236,7 +235,7 @@ public:
             } else {
                 value = m.captured(2) == QLatin1String("Plus")    ? base + operand
                         : m.captured(2) == QLatin1String("Minus") ? base - operand
-                                                                 : base * operand;
+                                                                  : base * operand;
             }
         } else {
             return QStringLiteral("this SVar store is not automated; resolve it by hand");

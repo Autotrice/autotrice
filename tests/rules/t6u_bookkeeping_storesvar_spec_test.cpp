@@ -78,8 +78,7 @@ TEST(BookkeepingStoresvar, BookkeepingFormsThatStayManual)
 {
     // Notes are Forge's per-player note store, which the server does not keep.
     for (const char *line : {"DB$ Bookkeeping | NoteCards$ Self | NoteCardsFor$ BattleBolas",
-                             "DB$ Bookkeeping | ClearNotedCardsFor$ BattleBolas",
-                             "DB$ Bookkeeping | NoteNumber$ 2"}) {
+                             "DB$ Bookkeeping | ClearNotedCardsFor$ BattleBolas", "DB$ Bookkeeping | NoteNumber$ 2"}) {
         EXPECT_FALSE(supported(line)) << line;
     }
     // A forget of an Effect's memory needs the Effect's state, which the server keeps elsewhere.

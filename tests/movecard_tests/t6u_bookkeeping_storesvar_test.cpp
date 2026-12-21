@@ -19,10 +19,10 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -119,10 +119,11 @@ const char *kScripts[][2] = {
                   "SVar:X:Number$0\n"
                   "SVar:DBLife:DB$ GainLife | LifeAmount$ X\n"},
     // Count reads Forge's bare expression with the `Count$` prefix (Cosima, To the Slaughter).
-    {"countprefix", "Name:Store Count Prefix Spell\nManaCost:G\nTypes:Sorcery\n"
-                    "A:SP$ StoreSVar | SVar$ X | Type$ Count | Expression$ Valid Creature.YouCtrl | SubAbility$ DBLife\n"
-                    "SVar:X:Number$0\n"
-                    "SVar:DBLife:DB$ GainLife | LifeAmount$ X\n"},
+    {"countprefix",
+     "Name:Store Count Prefix Spell\nManaCost:G\nTypes:Sorcery\n"
+     "A:SP$ StoreSVar | SVar$ X | Type$ Count | Expression$ Valid Creature.YouCtrl | SubAbility$ DBLife\n"
+     "SVar:X:Number$0\n"
+     "SVar:DBLife:DB$ GainLife | LifeAmount$ X\n"},
     // Bookkeeping RememberAll$ (Day of Black Sun): remember every matching permanent, then act on Remembered.
     {"remember", "Name:Remember All Spell\nManaCost:G\nTypes:Sorcery\n"
                  "A:SP$ Bookkeeping | RememberAll$ Creature.YouCtrl | SubAbility$ DBMove\n"
