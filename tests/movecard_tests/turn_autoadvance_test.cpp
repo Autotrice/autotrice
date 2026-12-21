@@ -460,4 +460,6 @@ TEST_F(TurnAutoAdvance, AnOldClientsUntapAllEchoKeepsWhatTheUntapStepKeptTapped)
     ASSERT_EQ(untapAll(players[1]), Response::RespOk);
     EXPECT_TRUE(marked->getTapped()) << "the echo leaves the kept permanent tapped";
     EXPECT_FALSE(tappedSince->getTapped()) << "a permanent tapped after the untap step still untaps";
+    ASSERT_EQ(untapAll(players[1]), Response::RespOk);
+    EXPECT_FALSE(marked->getTapped()) << "only the first untap-all is taken as the echo";
 }

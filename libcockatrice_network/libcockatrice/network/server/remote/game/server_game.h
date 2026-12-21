@@ -225,7 +225,7 @@ private:
     QList<int> gameTypes;
     int activePlayer, activePhase;
     int serverUntapTurn = -1;                        ///< #2013: the turn whose untap step the server ran
-    QSet<const Server_Card *> serverUntapKeptTapped; ///< #2013: what that untap step left tapped (compared only)
+    QSet<int> serverUntapKeptTapped;                 ///< #2013: ids of the active player's permanents it left tapped
     int turnNumber = 0; ///< turns the current game has had, the current one included (0 before the first)
     /// S2a2: day or night (CR 730), set by a `DayTime$ Neither` enter line; neither before the first such card.
     DayTime dayTime = DayTime::Neither;
@@ -299,6 +299,8 @@ public:
     /// after Command_NextTurn; this keeps that echo from untapping what the untap step kept tapped. It holds only for
     /// the active player, in the turn the server untapped, up to the first main phase.
     bool keptTappedByServerUntap(int playerId, const Server_Card *card) const;
+    /// #2013: the first untap-all after the server's untap step has been answered; later ones untap as usual.
+    void forgetServerUntapKeep(int playerId);
 
 private:
     void holdUntapRestricted();

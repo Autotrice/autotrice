@@ -1413,6 +1413,9 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
                 return Response::RespInvalidCommand;
             }
         }
+        if (attribute == AttrTapped && attrValue != QLatin1String("1")) {
+            game->forgetServerUntapKeep(getPlayerId()); // #2013: only the first untap-all is taken as the echo
+        }
     } else {
         Server_Card *card = unzonedCard == nullptr ? zone->getCard(cardId) : unzonedCard;
         if (!card) {

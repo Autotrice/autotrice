@@ -3800,7 +3800,7 @@ void Server_Game::untapActivePlayer()
     // What stayed tapped stays tapped against an old client's untap-all echo (keptTappedByServerUntap).
     for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
         if (card->getTapped()) {
-            serverUntapKeptTapped.insert(card);
+            serverUntapKeptTapped.insert(card->getId());
         }
     }
     serverUntapTurn = turnNumber;
@@ -3813,7 +3813,14 @@ void Server_Game::untapActivePlayer()
 bool Server_Game::keptTappedByServerUntap(int playerId, const Server_Card *card) const
 {
     return serverUntapTurn == turnNumber && playerId == activePlayer && activePhase <= UPKEEP_PHASE + 2 &&
-           serverUntapKeptTapped.contains(card);
+           serverUntapKeptTapped.contains(card->getId());
+}
+
+void Server_Game::forgetServerUntapKeep(int playerId)
+{
+    if (playerId == activePlayer) {
+        serverUntapKeptTapped.clear();
+    }
 }
 
 void Server_Game::holdUntapRestricted()
