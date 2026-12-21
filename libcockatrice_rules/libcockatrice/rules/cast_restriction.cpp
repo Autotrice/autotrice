@@ -134,7 +134,10 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             out.who = ValidSelector::parsePlayerWord(pieces.first());
             for (int i = 1; i < pieces.size() && out.who != ValidSelector::PlayerWord::None; ++i) {
                 const QString &word = pieces[i];
-                if (word == QLatin1String("Active") && out.activeFilter == ActiveFilter::Any) {
+                if (out.casterSuffix != CasterSuffix::None) {
+                    // One source-relative suffix only: a further property would not be enforced.
+                    out.who = ValidSelector::PlayerWord::None;
+                } else if (word == QLatin1String("Active") && out.activeFilter == ActiveFilter::Any) {
                     out.activeFilter = ActiveFilter::Active;
                 } else if (word == QLatin1String("!Active") && out.activeFilter == ActiveFilter::Any) {
                     out.activeFilter = ActiveFilter::NotActive;
@@ -164,6 +167,15 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                             out.who == ValidSelector::PlayerWord::You) &&
                            word == QLatin1String("attackedWithCreaturesThisTurn")) {
                     out.casterAttackedThisTurn = true;
+                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
+                           word == QLatin1String("EnchantedBy")) {
+                    out.casterSuffix = CasterSuffix::EnchantedBy;
+                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
+                           word == QLatin1String("EnchantedController")) {
+                    out.casterSuffix = CasterSuffix::EnchantedController;
+                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
+                           word == QLatin1String("attackedBySourceThisCombat")) {
+                    out.casterSuffix = CasterSuffix::AttackedBySourceThisCombat;
                 } else {
                     out.who = ValidSelector::PlayerWord::None;
                 }
