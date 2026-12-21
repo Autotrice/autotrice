@@ -3919,10 +3919,17 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::Ref;
         return node;
     }
-    // `CastSA>Count$...`: the count read off the spell that was cast (`CastSA>Count$xPaid`, `...$Adamant_...`,
+    // `CastSA>Count$...`: the count read off the spell that was cast (`...$Adamant_...`,
     // `...$OptionalGenericCostPaid.0.1`). The operand is the same count, evaluated with the cast spell's facts.
     if (head.startsWith(QLatin1String("CastSA>"))) {
         const QString inner = head.mid(7).trimmed();
+        if (inner == QLatin1String("Count$xPaid")) {
+            // #2307: the only card that reads it (Plumb the Forbidden) pays its X as `Sac<X/Creature>`, which the
+            // server never records, and no trigger-gate board fills the cast spell's X. Read as unknown, the gate
+            // failed open and offered the copy trigger when X was 0, so it stays manual.
+            reasons.append(QStringLiteral("count:CastSA>xPaid"));
+            return nullptr;
+        }
         if (inner.startsWith(QLatin1String("Count$"))) {
             return parseHead(inner, svars, depth, reasons);
         }
