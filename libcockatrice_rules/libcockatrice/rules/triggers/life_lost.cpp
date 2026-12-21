@@ -21,16 +21,30 @@ void parseLifeLost(const ScriptAbility &trigger, TriggerSpec &spec, bool all)
     const QString mode = all ? QStringLiteral("LifeLostAll") : QStringLiteral("LifeLost");
     eventparams::checkParams(
         trigger, spec, mode,
-        {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn", "OpponentTurn"});
+        {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn", "OpponentTurn", "LifeAmount"});
     if (!trigger.has(QStringLiteral("ValidPlayer")) ||
         !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
+    }
+    // LifeAmount$ <op><number>: the life this event lost, compared. An SVar operand would need the face's SVars
+    // when the event is judged, so only a literal compare is read.
+    if (trigger.has(QStringLiteral("LifeAmount"))) {
+        if (ConditionCompare::parse(trigger.param(QStringLiteral("LifeAmount")), spec.lifeAmount) &&
+            spec.lifeAmount.operandSVar.isEmpty()) {
+            spec.hasLifeAmount = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".LifeAmount"));
+        }
     }
     eventparams::parseTurnFilter(trigger, spec, mode);
 }
 
 bool lifeLostMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
+    if (spec.hasLifeAmount &&
+        (context.lifeAmount < 0 || !spec.lifeAmount.test(context.lifeAmount, spec.lifeAmount.value))) {
+        return false;
+    }
     if ((spec.turn == TriggerSpec::TurnFilter::YourTurn && !context.controllerIsTurnPlayer) ||
         (spec.turn == TriggerSpec::TurnFilter::OpponentTurn && context.controllerIsTurnPlayer)) {
         return false;

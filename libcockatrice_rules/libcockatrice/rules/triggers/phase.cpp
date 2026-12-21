@@ -212,17 +212,20 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     } else if (trigger.param(QStringLiteral("WerewolfUntransformCondition")).trimmed() == QLatin1String("True")) {
         spec.werewolf = TriggerSpec::WerewolfCondition::TwoSpellsLastTurn;
     }
-    // Revolt$ True / Delirium$ True: "if a permanent you controlled left the battlefield this turn" / "if there are
-    // four or more card types in your graveyard". Only the True form is judged; Delirium is read by the shared gate.
+    // Revolt$ True / None / Delirium$ True: "if a permanent you controlled left the battlefield this turn" / its
+    // inverse / "if there are four or more card types in your graveyard". Delirium is read by the shared gate.
     for (const char *key : {"Revolt", "Delirium"}) {
         const QString name = QString::fromLatin1(key);
-        if (trigger.has(name) && (trigger.param(name).trimmed() != QLatin1String("True") ||
-                                  (name == QLatin1String("Delirium") && trigger.has(QStringLiteral("Condition"))))) {
+        const QString value = trigger.param(name).trimmed();
+        const bool read =
+            value == QLatin1String("True") || (name == QLatin1String("Revolt") && value == QLatin1String("None"));
+        if (trigger.has(name) && (!read || (name == QLatin1String("Delirium") && trigger.has(QStringLiteral("Condition"))))) {
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.") + name);
             ready = false;
         }
     }
     spec.revolt = trigger.param(QStringLiteral("Revolt")).trimmed() == QLatin1String("True");
+    spec.revoltNone = trigger.param(QStringLiteral("Revolt")).trimmed() == QLatin1String("None");
     if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
         // A designation is read beside the gate by serverrules::phaseGateHolds; anything else stays manual.
         if (!eventparams::designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), spec.designation)) {

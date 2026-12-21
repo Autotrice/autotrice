@@ -171,6 +171,30 @@ std::optional<int> evalSVar(const QString &name, const BoardView &board, const Q
     return CountExpr::parseAmount(name, svars).evaluate(board);
 }
 
+/// Whether exactly one player has the highest @p value (life, or cards in hand): "a player has more than each other
+/// player". Unset when a life total is unknown or no player is listed.
+std::optional<bool> uniqueHighest(const QList<PlayerStats> &players, bool life)
+{
+    if (players.isEmpty()) {
+        return std::nullopt;
+    }
+    std::optional<int> best;
+    int count = 0;
+    for (const PlayerStats &player : players) {
+        if (life && !player.life) {
+            return std::nullopt; // one unknown life total makes the comparison unknown
+        }
+        const int value = life ? *player.life : player.hand;
+        if (!best || value > *best) {
+            best = value;
+            count = 1;
+        } else if (value == *best) {
+            ++count;
+        }
+    }
+    return count == 1;
+}
+
 /// The named Forge conditions, from the controller's side of the board. Unset when a needed fact is unknown.
 std::optional<bool> measureNamed(const QString &name, const BoardView &board)
 {
@@ -228,6 +252,12 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
     }
     if (name == QLatin1String("Blessing")) {
         return board.youHaveCitysBlessing;
+    }
+    if (name == QLatin1String("MostLife")) {
+        return uniqueHighest(board.playerStats, true);
+    }
+    if (name == QLatin1String("MostCardsInHand")) {
+        return uniqueHighest(board.playerStats, false);
     }
     if (name == QLatin1String("FatefulHour")) { // 5 or less life
         std::optional<int> life = board.yourLife;
@@ -393,7 +423,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         const QString name = ability.param(QStringLiteral("Condition")).trimmed();
         static const QStringList known = {"PlayerTurn", "NotPlayerTurn", "Threshold",    "Hellbent",
                                           "Metalcraft", "Delirium",      "Monarch",      "FatefulHour",
-                                          "Blessing",   "MaxSpeed",      "EnduringStory"};
+                                          "Blessing",   "MaxSpeed",      "EnduringStory", "MostLife",
+                                          "MostCardsInHand"};
         result.conditional = true;
         if (known.contains(name)) {
             result.named = name;

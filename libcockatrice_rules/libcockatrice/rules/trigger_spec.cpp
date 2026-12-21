@@ -258,6 +258,14 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
             modeListsUnknown(spec, QStringLiteral("OpponentTurn"))) {
             words.append({QStringLiteral("OpponentTurn"), QStringLiteral("NotPlayerTurn")});
         }
+        // The Phase player conditions: a player has strictly the most life / the most cards in hand (the named
+        // conditions count the players the board lists).
+        for (const auto &form : {qMakePair(QStringLiteral("APlayerHasMoreLifeThanEachOther"), QStringLiteral("MostLife")),
+                                qMakePair(QStringLiteral("APlayerHasMostCardsInHand"), QStringLiteral("MostCardsInHand"))}) {
+            if (trigger.param(form.first).trimmed() == QLatin1String("True") && modeListsUnknown(spec, form.first)) {
+                words.append({form.first, form.second});
+            }
+        }
         if (words.size() == 1) {
             copy.params.append({QStringLiteral("Condition"), words.first().second});
             dropReason(words.first().first);

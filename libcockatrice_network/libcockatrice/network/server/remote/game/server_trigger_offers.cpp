@@ -1304,6 +1304,10 @@ void offerTriggers(Server_Game *game,
             } else if (rule->subjectIsPlayer) {
                 // A player drew or gained life: no card is named, only whose it happened to.
                 context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();
+                context.lifeAmount = event.kind == rules::TriggerSpec::Event::LifeLost ||
+                                             event.kind == rules::TriggerSpec::Event::LifeGained
+                                         ? event.eventAmount
+                                         : -1;
                 context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
                 context.firstCardInDrawStep =
                     event.kind == rules::TriggerSpec::Event::Drawn ? event.firstCardInDrawStep : -1;
@@ -1671,13 +1675,14 @@ void offerTriggers(Server_Game *game,
                          !game->aPlayerCastTwoSpellsLastTurn())) {
                         continue; // a werewolf transforms only on its own condition
                     }
-                    if (spec.revolt) {
-                        // Revolt: a permanent its controller had left the battlefield this turn (CR 603.4).
+                    if (spec.revolt || spec.revoltNone) {
+                        // Revolt: a permanent its controller had left the battlefield this turn (CR 603.4);
+                        // Revolt$ None is the inverse ("if no permanent left").
                         const auto left =
                             game->getTurnHistory()->anyMove(QString(), QStringLiteral("table"),
                                                             rules::ValidSelector::parse(QStringLiteral("Card.YouCtrl")),
                                                             watcher.controller->getPlayerId());
-                        if (left && !*left) {
+                        if (left && (spec.revolt ? !*left : *left)) {
                             continue;
                         }
                     }
