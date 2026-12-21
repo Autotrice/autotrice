@@ -557,18 +557,14 @@ ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk)
                 }
                 continue;
             }
-            // A bare `ConditionPresent$` (no `ConditionDefined$`, no `ConditionCompare$`) is the trigger's
-            // intervening-if, not a test of the carried cards: it becomes the gate's `IsPresent$` and is judged when
-            // the trigger is offered.
-            if (!line.has(QStringLiteral("ConditionDefined")) && !line.has(QStringLiteral("ConditionCompare"))) {
-                if (pair.first == QLatin1String("ConditionPresent")) {
-                    trigger.params.append({QStringLiteral("IsPresent"), pair.second});
-                    continue;
-                }
-                if (pair.first == QLatin1String("ConditionZone")) {
-                    trigger.params.append({QStringLiteral("PresentZone"), pair.second});
-                    continue;
-                }
+            // A bare `ConditionPresent$` (no `ConditionDefined$`, no `ConditionCompare$`) is the delayed trigger's
+            // resolution condition, not a gate on the trigger it creates: DelayedTriggerSpec carries it on the entry
+            // and judges it when the delayed link resolves (DELAYED-CONDITION), so it is not turned into
+            // `IsPresent$` here. Its `ConditionZone$` is carried with it.
+            if (!line.has(QStringLiteral("ConditionPresent")) && !line.has(QStringLiteral("ConditionDefined")) &&
+                !line.has(QStringLiteral("ConditionCompare")) && pair.first == QLatin1String("ConditionZone")) {
+                trigger.params.append({QStringLiteral("PresentZone"), pair.second});
+                continue;
             }
             if (delayedOnlyKey(pair.first)) {
                 continue;
@@ -940,10 +936,10 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         r << QStringLiteral("delayed:RememberObjects.") + spec.rememberObjects;
     }
     const QString conditionDefined = link.param(QStringLiteral("ConditionDefined")).trimmed();
-    if (!conditionDefined.isEmpty() ||
-        (link.has(QStringLiteral("ConditionPresent")) && link.has(QStringLiteral("ConditionCompare")))) {
+    if (!conditionDefined.isEmpty() || link.has(QStringLiteral("ConditionPresent"))) {
         // DELAYED-CONDITION: "if that creature is still a Vehicle / creature": the carried cards must match the
-        // selector when the link resolves, at least one of them (`ConditionCompare$ GE1`, the default).
+        // selector when the link resolves, at least one of them (`ConditionCompare$ GE1`, the default). A bare
+        // `ConditionPresent$` reads the trigger's own carried set, like `ConditionDefined$ Remembered` does.
         const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
         const QString compare = link.param(QStringLiteral("ConditionCompare")).trimmed();
         const QString zone = link.param(QStringLiteral("ConditionZone")).trimmed();
@@ -952,11 +948,15 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         // `ConditionDefined$ Remembered` reads the one remembered set `RememberObjects$` fills (whatever form it
         // names); with no `RememberObjects$` it reads the chain's own remembered cards.
         const bool chainOnly = conditionDefined == QLatin1String("Remembered") && spec.rememberObjects.isEmpty();
+        // No `ConditionDefined$`: the condition judges the set the trigger carries.
+        const bool carriedOnly = conditionDefined.isEmpty() && !spec.rememberObjects.isEmpty();
         const bool sameSet =
-            conditionDefined == spec.rememberObjects ||
+            carriedOnly || (!conditionDefined.isEmpty() && conditionDefined == spec.rememberObjects) ||
             (conditionDefined == QLatin1String("Remembered") && link.has(QStringLiteral("RememberObjects")));
         static const QSet<QString> zones = {"Battlefield", "Graveyard", "Exile", "Hand", "Stack", "Library"};
         const bool zoneOk = zone.isEmpty() || zones.contains(zone);
+        // The compared set must exist: with neither `ConditionDefined$` nor `RememberObjects$` the compare measures
+        // two empty sets and the trigger silently never happens.
         if (present.isEmpty() || !(sameSet || chainOnly) || !compareOk || !zoneOk ||
             (present != QLatin1String("Card") && !selector.isSupported())) {
             r << QStringLiteral("delayed:Condition");
@@ -989,6 +989,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         // F3-10: a delayed trigger's `ValidPlayer$ Remembered` filter reads the players it carries: a player part of
         // `RememberObjects$` (ChosenPlayer, TargetedOwner, ...), a `Targeted` part (the target may be a player, as the
         // handler reads it), or DelayedTriggerDefinedPlayer$ Targeted. Without one the filter has nothing to read.
+        // Whether a `Targeted` part is a card is only known at resolve (the link's `ValidTgts$` is the parent's), so
+        // the handler refuses a remembered-player filter with no carried player there.
         const bool carriesTarget =
             std::any_of(spec.rememberParts.cbegin(), spec.rememberParts.cend(), [](const RememberPart &part) {
                 return part.form == QLatin1String("Targeted") || part.form.startsWith(QLatin1String("Targeted.")) ||
