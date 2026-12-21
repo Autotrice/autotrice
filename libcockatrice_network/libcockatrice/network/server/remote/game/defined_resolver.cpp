@@ -256,7 +256,8 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             if (!spec.selector.source.isEmpty() && ctx.library) {
                 const rules::Match m = filterMatch(spec, ctx, self);
                 if (m == rules::Match::Unknown) {
-                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(self), spec.form);
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(self), spec.form);
                 }
                 if (m == rules::Match::No) {
                     return {};

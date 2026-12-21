@@ -114,8 +114,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Target Animator", "Test Equipment Animator", "Test Chosen Tapper",
-                             "Test Host Tapper"}) {
+    for (const char *name :
+         {"Test Target Animator", "Test Equipment Animator", "Test Chosen Tapper", "Test Host Tapper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -381,9 +381,8 @@ TEST(DefcardMemoryZoneFormsB2SpecTest, AnimateReadsTheSharedMemoryForms)
 {
     for (const char *form : {"Targeted.Creature", "Targeted.nonVehicle", "Targeted.nonCreature+nonVehicle",
                              "Targeted.!Creature", "Self.nonCreature", "RememberedLKI"}) {
-        const rules::ScriptAbility link =
-            rules::ScriptAbility::parse(QStringLiteral("AB$ Animate | Defined$ %1 | Power$ 1 | Toughness$ 1")
-                                            .arg(QString::fromLatin1(form)));
+        const rules::ScriptAbility link = rules::ScriptAbility::parse(
+            QStringLiteral("AB$ Animate | Defined$ %1 | Power$ 1 | Toughness$ 1").arg(QString::fromLatin1(form)));
         const rules::AnimateSpec spec = rules::AnimateSpec::parse(link, {});
         EXPECT_TRUE(spec.isSupported()) << form << ": " << spec.unsupported.join(", ").toStdString();
         EXPECT_TRUE(spec.defineMemory) << form;
