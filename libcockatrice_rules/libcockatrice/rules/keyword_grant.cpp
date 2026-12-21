@@ -426,7 +426,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         // its shape is read and the keyword is shown on the card, the mechanic stays with the players.
         const bool readable =
             battlefieldStatic && (isGrantableParamKeyword(keyword, svars) || isVariableWard(keyword, svars) ||
-                                   grantedCostKeywordReadable(keyword, svars));
+                                  grantedCostKeywordReadable(keyword, svars));
         if (!readable &&
             ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
              keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")))) {

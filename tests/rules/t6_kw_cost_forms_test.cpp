@@ -25,18 +25,19 @@ QStringList staticReasons(const QString &body)
 
 bool grantRead(const QString &keyword, const QString &extra = {})
 {
-    return staticReasons(QStringLiteral("S:Mode$ Continuous | Affected$ Creature | AddKeyword$ %1 | Description$ Test\n")
-                             .arg(keyword) +
-                         extra)
+    return staticReasons(
+               QStringLiteral("S:Mode$ Continuous | Affected$ Creature | AddKeyword$ %1 | Description$ Test\n")
+                   .arg(keyword) +
+               extra)
         .isEmpty();
 }
 } // namespace
 
 TEST(T6KwCostForms, AGrantedEquipCostAndSelectorAreRead)
 {
-    for (const char *kw : {"Equip:0", "Equip:1", "Equip:2", "Equip:3", "Equip:1 R",
-                           "Equip:0:Creature.YouCtrl+Knight:Knight", "Equip:1:Creature.Pirate+YouCtrl:Pirate",
-                           "Equip:X:::XAlternative$ Number$ConvertedManaCost"}) {
+    for (const char *kw :
+         {"Equip:0", "Equip:1", "Equip:2", "Equip:3", "Equip:1 R", "Equip:0:Creature.YouCtrl+Knight:Knight",
+          "Equip:1:Creature.Pirate+YouCtrl:Pirate", "Equip:X:::XAlternative$ Number$ConvertedManaCost"}) {
         EXPECT_TRUE(grantRead(QString::fromUtf8(kw))) << kw;
     }
 }
@@ -72,9 +73,8 @@ TEST(T6KwCostForms, AGrantedCrewAndSaddleXNeedADefinedX)
 
 TEST(T6KwCostForms, AGrantedCumulativeUpkeepNonManaIsRead)
 {
-    for (const char *kw :
-         {"Cumulative upkeep:1", "Cumulative upkeep:U", "Cumulative upkeep:PayLife<1>:Pay 1 life.",
-          "Cumulative upkeep:PayLife<2>:Pay 2 life."}) {
+    for (const char *kw : {"Cumulative upkeep:1", "Cumulative upkeep:U", "Cumulative upkeep:PayLife<1>:Pay 1 life.",
+                           "Cumulative upkeep:PayLife<2>:Pay 2 life."}) {
         EXPECT_TRUE(grantRead(QString::fromUtf8(kw))) << kw;
     }
 }
@@ -95,16 +95,16 @@ TEST(T6KwCostForms, AGrantedMobilizeXIsReadWhenXIsDefined)
 TEST(T6KwCostForms, AGrantedKeywordOnAnEnchantedCreatureIsRead)
 {
     // Mana Chains shape: the grant names the enchanted creature.
-    const QStringList reasons = staticReasons(
-        QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
-                       "AddKeyword$ Cumulative upkeep:1 | Description$ Test\n"));
+    const QStringList reasons =
+        staticReasons(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
+                                     "AddKeyword$ Cumulative upkeep:1 | Description$ Test\n"));
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
 TEST(T6KwCostForms, MalformedGrantedCostKeywordsStayManual)
 {
-    for (const char *kw : {"Equip:X", "Crew:X", "Saddle:X", "Mobilize:X", "Ward:", "Outlast:", "Cumulative upkeep:",
-                           "Equip:notacost"}) {
+    for (const char *kw :
+         {"Equip:X", "Crew:X", "Saddle:X", "Mobilize:X", "Ward:", "Outlast:", "Cumulative upkeep:", "Equip:notacost"}) {
         EXPECT_FALSE(grantRead(QString::fromUtf8(kw))) << kw;
     }
 }

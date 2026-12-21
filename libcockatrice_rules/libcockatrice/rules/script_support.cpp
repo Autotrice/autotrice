@@ -5948,9 +5948,8 @@ static bool keywordCostReadable(const Cost &cost, const QMap<QString, QString> &
     if (cost.empty || !cost.mana.valid || !cost.unknownTokens.isEmpty()) {
         return false;
     }
-    const bool xKnown = xIsManaValue ||
-                        (svars.contains(QStringLiteral("X")) &&
-                         CountExpr::parseAmount(QStringLiteral("X"), svars).isSupported());
+    const bool xKnown = xIsManaValue || (svars.contains(QStringLiteral("X")) &&
+                                         CountExpr::parseAmount(QStringLiteral("X"), svars).isSupported());
     if (!xKnown) {
         for (const ManaShard &shard : cost.mana.shards) {
             if (shard.kind == ManaShard::X) {
@@ -5987,8 +5986,7 @@ static bool keywordExtraAmountReadable(const QString &extras, const QString &key
 static bool keywordXAmountReadable(const QString &line, const QMap<QString, QString> &svars)
 {
     return line.section(QLatin1Char(':'), 1, 1).trimmed() == QLatin1String("X") &&
-           svars.contains(QStringLiteral("X")) &&
-           CountExpr::parseAmount(QStringLiteral("X"), svars).isSupported();
+           svars.contains(QStringLiteral("X")) && CountExpr::parseAmount(QStringLiteral("X"), svars).isSupported();
 }
 
 bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars)
