@@ -109,12 +109,13 @@ const char *kScripts[][2] = {
     {"madman", "Name:Test Madman\nManaCost:3 B\nTypes:Creature Imp\nPT:2/2\nK:Madness:B\n"},
     {"plainimp", "Name:Test Plain Imp\nManaCost:3 B\nTypes:Creature Imp\nPT:2/2\n"},
     {"rummage", "Name:Test Rummage\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ Random\n"},
+    {"choice", "Name:Test Choice\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Madman", "Test Plain Imp", "Test Rummage"}) {
+    for (const char *name : {"Test Madman", "Test Plain Imp", "Test Rummage", "Test Choice"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -386,6 +387,46 @@ TEST_F(MadnessTest, ADiscardedMadnessCardIsExiledAndItsOwnerAsked)
     EXPECT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
     EXPECT_EQ(pending->responderId, players[0]->getPlayerId());
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().first()->getMadness(), Server_Card::MadnessPending);
+}
+
+// A madness card discarded through a pick prompt (a hand of 2+) is still exiled and asked about, not binned.
+TEST_F(MadnessTest, AChosenDiscardOfAMadnessCardStillExilesIt)
+{
+    startGame();
+    Server_Card *choice = take("Test Choice", ZoneNames::STACK);
+    Server_Card *madman = take("Test Madman", ZoneNames::HAND);
+    Server_Card *other = take("Test Plain Imp", ZoneNames::HAND);
+    ASSERT_TRUE(choice && madman && other);
+    for (Server_Card *c : zone(players[0], ZoneNames::HAND)->getCards()) {
+        if (c == madman || c == other) {
+            continue;
+        }
+        CardToMove move;
+        move.set_card_id(c->getId());
+        GameEventStorage g;
+        ASSERT_EQ(players[0]->moveCard(g, zone(players[0], ZoneNames::HAND), {&move},
+                                       zone(players[0], ZoneNames::DECK), 0, 0),
+                  Response::RespOk);
+    }
+    ResponseContainer rc(0);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(choice->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    int madmanOption = -1;
+    const QList<PromptOption> &options = game->getPendingResolve()->spec.options;
+    for (int i = 0; i < options.size(); ++i) {
+        if (options[i].label == QLatin1String("Test Madman")) {
+            madmanOption = i;
+        }
+    }
+    ASSERT_GE(madmanOption, 0);
+    ASSERT_EQ(answer(madmanOption), Response::RespOk);
+    EXPECT_EQ(count(ZoneNames::EXILE, "Test Madman"), 1);
+    EXPECT_EQ(count(ZoneNames::GRAVE, "Test Madman"), 0);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the madness question follows the resolve";
+    EXPECT_TRUE(game->getPendingResolve()->madness);
 }
 
 TEST_F(MadnessTest, DecliningPutsTheCardInTheGraveyard)
