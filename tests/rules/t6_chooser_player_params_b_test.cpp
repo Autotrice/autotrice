@@ -102,6 +102,16 @@ TEST(T6ChooserPlayerParamsB, CopyPermanentReadsTheRememberedCardsController)
                     .unsupported.contains("param:CopyPermanent.Controller"));
 }
 
+TEST(T6ChooserPlayerParamsB, CopyPermanentReadsTheIterationCardsController)
+{
+    // Parallel Evolution: RepeatEach over the creature tokens, each controller copies its own token.
+    const QStringList reasons = chainReasons(
+        QStringLiteral("A:SP$ RepeatEach | RepeatCards$ Creature.token | RepeatSubAbility$ DBClone\n"
+                       "SVar:DBClone:DB$ CopyPermanent | Defined$ Remembered | Controller$ RememberedController\n"));
+    EXPECT_FALSE(reasons.contains(QStringLiteral("param:CopyPermanent.Controller")))
+        << reasons.join(QLatin1Char(',')).toStdString();
+}
+
 TEST(T6ChooserPlayerParamsB, EffectOwnerKeepsUnreadableFormsManual)
 {
     for (const char *link :

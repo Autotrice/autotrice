@@ -423,10 +423,14 @@ struct Parser
             refuse(QStringLiteral("param:%1.Controller").arg(api));
             return;
         }
+        // RepeatEach hands its inner links the iteration player as `RepeatEachPlayer[:id]` (the resolver frames the
+        // pass with it): over the cards it iterates, that is the remembered card's controller.
+        const bool iterationPlayer = who.startsWith(QLatin1String("RepeatEachPlayer"));
         if ((spec.defined == QLatin1String("Remembered") || spec.defined.startsWith(QLatin1String("Valid "))) &&
             who != QLatin1String("You") &&
             !(spec.defined == QLatin1String("Remembered") &&
-              (who == QLatin1String("RememberedController") || who == QLatin1String("RememberedOwner")))) {
+              (who == QLatin1String("RememberedController") || who == QLatin1String("RememberedOwner") ||
+               iterationPlayer))) {
             // one token per remembered card, each possibly copying a different controller's card. The owner or
             // controller of the remembered cards is read when they all agree (definedresolver refuses otherwise);
             // `Remembered` itself (the players a discard remembered) is not a card's controller.
@@ -442,18 +446,17 @@ struct Parser
             // targets a player, then copies the imprinted card for them; RepeatEach hands its player to the inner
             // link). The handler reads the chain's target player, and refuses when there is none.
             const TargetSpec tgt = TargetSpec::parse(spec.validTgts);
-            const bool playerTarget =
-                spec.validTgts.isEmpty()
-                    ? (!spec.defined.isEmpty() || !spec.definedName.isEmpty()) &&
-                          spec.defined != QLatin1String("Targeted")
-                    : tgt.players != TargetSpec::None && !tgt.hasCards && tgt.isSupported();
+            const bool playerTarget = spec.validTgts.isEmpty()
+                                          ? (!spec.defined.isEmpty() || !spec.definedName.isEmpty()) &&
+                                                spec.defined != QLatin1String("Targeted")
+                                          : tgt.players != TargetSpec::None && !tgt.hasCards && tgt.isSupported();
             ok = playerTarget;
         } else if (!ok) {
             // Named players the copy handler resolves: the targeted card's controller, the controller of a card an
             // earlier link remembered, the player a ChoosePlayer picked, and the parent link's target's controller.
             static const QSet<QString> named = {"TargetedController", "RememberedController", "RememberedOwner",
                                                 "ChosenPlayer", "ParentTarget"};
-            ok = named.contains(who);
+            ok = named.contains(who) || (iterationPlayer && spec.defined == QLatin1String("Remembered"));
         }
         if (!ok || spec.populate) {
             refuse(QStringLiteral("param:%1.Controller").arg(api));
