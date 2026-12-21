@@ -3317,6 +3317,17 @@ rules::BoardView costBoard(Server_Game *game,
         board.yourLife = life->getCount();
     }
     board.startingLife = game->getStartingLifeTotal();
+    // The facts only a running game knows, from the controller's side, as the effect board reads them
+    // (effect_support.cpp): `Count$StartingPlayer`, `Count$YourTurns`, `Count$InOwnMainPhase` and `Count$Night`
+    // (#2296).
+    const int starting = game->getStartingPlayer();
+    if (starting >= 0) {
+        board.startingPlayer = starting == controller->getPlayerId();
+    }
+    board.yourTurns = game->getTurnsTaken(controller->getPlayerId());
+    const int phase = game->getActivePhase(); // the two main phases are 3 and 9
+    board.inOwnMainPhase = game->getActivePlayer() == controller->getPlayerId() && (phase == 3 || phase == 9);
+    board.isNight = game->getDayTime() == Server_Game::DayTime::Night;
     return board;
 }
 
