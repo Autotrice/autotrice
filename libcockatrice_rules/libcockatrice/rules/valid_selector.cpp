@@ -935,12 +935,21 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
     if (prop.startsWith(QLatin1String("SharesCMCWith")) || prop.startsWith(QLatin1String("sharesCMCWith"))) {
         const QString refText = prop.mid(13).trimmed();
         ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
-        static const QSet<QString> cmcRefs = {"Self",           "Enchanted",     "Equipped",
-                                              "ChosenCard",     "Imprinted",     "Targeted",
-                                              "TriggeredCard",  "TriggeredCardLKICopy",
-                                              "TriggeredAttacker", "TriggeredAttackerLKICopy",
-                                              "TriggeredCards", "Remembered",    "Sacrificed",
-                                              "Exiled",         "Discarded"};
+        static const QSet<QString> cmcRefs = {"Self",
+                                              "Enchanted",
+                                              "Equipped",
+                                              "ChosenCard",
+                                              "Imprinted",
+                                              "Targeted",
+                                              "TriggeredCard",
+                                              "TriggeredCardLKICopy",
+                                              "TriggeredAttacker",
+                                              "TriggeredAttackerLKICopy",
+                                              "TriggeredCards",
+                                              "Remembered",
+                                              "Sacrificed",
+                                              "Exiled",
+                                              "Discarded"};
         if (!cmcRefs.contains(ref)) {
             return false;
         }
@@ -2270,9 +2279,8 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString bottomZone;
             QString bottomType;
             return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
-                   stateProps.contains(p) ||
-                   parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
-                   !attachedToWord(p).isEmpty() || negType ||
+                   stateProps.contains(p) || parseBottomTypeProp(p, bottomZone, bottomType) ||
+                   triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                 allowSpellBase)) ||

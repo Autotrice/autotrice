@@ -57,8 +57,8 @@ TEST(SuperlativeShares, AllColors)
 
 TEST(SuperlativeShares, SharesLandTypeWith)
 {
-    for (const char *sel : {"Card.sharesLandTypeWith", "Card.!sharesLandTypeWith Remembered",
-                            "Land.sharesLandTypeWith TriggeredCard"}) {
+    for (const char *sel :
+         {"Card.sharesLandTypeWith", "Card.!sharesLandTypeWith Remembered", "Land.sharesLandTypeWith TriggeredCard"}) {
         EXPECT_TRUE(supported(sel)) << sel;
     }
 
@@ -114,9 +114,9 @@ TEST(SuperlativeShares, LeastPower)
 
 TEST(SuperlativeShares, MostProminentColor)
 {
-    for (const char *sel : {"Card.MostProminentColor blue", "Card.!MostProminentColor blue",
-                            "Card.MostProminentColor Black", "Card.SharesColorWith MostProminentColor",
-                            "Card.!SharesColorWith MostProminentColor"}) {
+    for (const char *sel :
+         {"Card.MostProminentColor blue", "Card.!MostProminentColor blue", "Card.MostProminentColor Black",
+          "Card.SharesColorWith MostProminentColor", "Card.!SharesColorWith MostProminentColor"}) {
         EXPECT_TRUE(supported(sel)) << sel;
     }
     EXPECT_FALSE(supported("Card.MostProminentColor bogus"));

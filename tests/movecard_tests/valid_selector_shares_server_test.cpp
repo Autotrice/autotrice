@@ -725,7 +725,7 @@ TEST_F(ValidSelectorSharesServerTest, SharesCMCWithImprintedReadsTheSource)
 {
     startGame();
     Server_Card *source = put(players[0], QStringLiteral("Test Bear"));
-    Server_Card *imprint = put(players[0], QStringLiteral("Test Bear")); // mana value 0
+    Server_Card *imprint = put(players[0], QStringLiteral("Test Bear"));     // mana value 0
     Server_Card *costed = put(players[0], QStringLiteral("Test Blue Bear")); // mana value 2
     ASSERT_TRUE(source && imprint && costed);
     source->setImprintedCards({imprint});
