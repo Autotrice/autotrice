@@ -2833,6 +2833,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
                 game->popResolveRecord();
             }
             ges.enqueueGameEvent(event, playerId);
+            game->markRewindResync();
             return Response::RespOk;
         }
     } else if (askOthers(game->resolveRecordCount() - 1, -1)) {
@@ -2878,6 +2879,9 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
         for (auto member = record.members.rbegin(); reason.isEmpty() && member != record.members.rend(); ++member) {
             reason = CardEffectResolver::undo(game, *member, ges);
+        }
+        if (record.kind == ResolveRecord::Snapshot && !paused && reason.isEmpty()) {
+            game->markRewindResync();
         }
         Event_GameLogNotice event;
         event.set_card_name(spellName.toStdString());
