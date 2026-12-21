@@ -170,12 +170,12 @@ void parseCounterPlayerAddedAll(const ScriptAbility &trigger, TriggerSpec &spec)
 /// Mode$ CounterRemovedOnce / CounterRemoved: counters taken off a permanent (the server notes them from the one
 /// counter mutator, so a removal paid as a cost counts too; a permanent leaving the battlefield, an undo or a copy
 /// of counters is no removal). TriggerZones$ Exile reaches a face-up exiled card (suspend's time counters).
-/// NewCounterAmount$ (CounterRemoved) is tested against the counters of that kind left. ValidPlayer$ (who removed them)
-/// and everything else keep the trigger manual.
+/// NewCounterAmount$ (CounterRemoved) is tested against the counters of that kind left. ValidPlayer$ (who removed
+/// them) is compared with the event's counter actor; everything else keeps the trigger manual.
 void parseCounterRemovedKind(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode, bool perCounter)
 {
     spec.event = perCounter ? TriggerSpec::Event::CounterRemoved : TriggerSpec::Event::CounterRemovedOnce;
-    QSet<QString> known = {"ValidCard", "CounterType", "Execute", "TriggerZones", "OptionalDecider"};
+    QSet<QString> known = {"ValidCard", "CounterType", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"};
     if (perCounter) {
         known.insert(QStringLiteral("NewCounterAmount"));
     }
@@ -198,6 +198,12 @@ void parseCounterRemovedKind(const ScriptAbility &trigger, TriggerSpec &spec, co
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".CounterType"));
     } else {
         spec.counterType = serverCounterType(type);
+    }
+    // ValidPlayer$: who removed them, known from the event's counter actor. A word the filter cannot judge
+    // (a designation, a remembered player) keeps the reason.
+    if (trigger.has(QStringLiteral("ValidPlayer")) &&
+        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
     }
     if (perCounter && trigger.has(QStringLiteral("NewCounterAmount"))) {
         QString text = trigger.param(QStringLiteral("NewCounterAmount")).trimmed();
@@ -233,6 +239,10 @@ bool counterRemovedMatches(const TriggerSpec &spec, const TriggerContext &contex
         return false;
     }
     if (spec.hasCounterAmount && !spec.counterAmount.test(context.counterTotal, spec.counterAmount.value)) {
+        return false;
+    }
+    if (spec.player != TriggerSpec::PlayerFilter::Any &&
+        (!context.sourceKnown || !eventparams::playerAccepts(spec.player, 0, context.sourceIsController, false))) {
         return false;
     }
     return spec.validCard.matches(context.facts) == Match::Yes;

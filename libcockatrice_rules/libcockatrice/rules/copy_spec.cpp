@@ -48,6 +48,25 @@ bool parseInt(const QString &text, int &value)
     return ok;
 }
 
+/// A `Triggered*` form (live or `LKICopy`) names the object a trigger's event hands over. A `CloneTarget$` names the
+/// permanent that becomes the copy, so any of them can be its subject; `Defined$` keeps the LKICopy-only rule in
+/// CopySpec::isSubjectForm.
+bool namesTriggeredPermanent(const QString &value)
+{
+    const DefinedSpec subject = DefinedSpec::parse(value);
+    switch (subject.kind) {
+        case DefinedSpec::Triggered:
+        case DefinedSpec::TriggeredNew:
+        case DefinedSpec::TriggeredAttacker:
+        case DefinedSpec::TriggeredBlocker:
+        case DefinedSpec::TriggeredTarget:
+        case DefinedSpec::TriggeredSource:
+            return true;
+        default:
+            return false;
+    }
+}
+
 QStringList splitList(const QString &text)
 {
     QStringList out;
@@ -134,8 +153,10 @@ struct Parser
         // Valid selector's own unreadable parts are reported here for every API, the same reasons the support
         // check in effects/copy_permanent.cpp asks DefinedSpec for.
         const DefinedSpec subject = DefinedSpec::parse(value);
-        if (subject.kind == DefinedSpec::ValidCards) {
-            for (const QString &reason : subject.reasons(api, true)) {
+        // A subject form's own selector must be fully understood: report its `valid:` parts. The form itself is
+        // judged by isSubjectForm below, so the reader's per-API `defined:` reason is not this check's.
+        for (const QString &reason : subject.reasons(api, true)) {
+            if (reason.startsWith(QLatin1String("valid:"))) {
                 refuse(reason);
             }
         }
@@ -242,7 +263,7 @@ struct Parser
             }
             spec.cloneTargetIsValid = true;
             validOf(text, spec.cloneTargetSelector);
-        } else if (!known.contains(value) && !CopySpec::isSubjectForm(value)) {
+        } else if (!known.contains(value) && !CopySpec::isSubjectForm(value) && !namesTriggeredPermanent(value)) {
             refuse(QStringLiteral("clonetarget:") + value.section(QLatin1Char(' '), 0, 0));
         }
     }
@@ -632,24 +653,35 @@ bool CopySpec::isSubjectForm(const QString &value)
     }
     const DefinedSpec subject = DefinedSpec::parse(value);
     switch (subject.kind) {
+        // T6-COPY-SUBJECT: the card-valued subject forms the shared reader names and a copy can act on: the host of
+        // the source's attachment, an earlier link's chosen / imprinted / remembered / sacrificed card, this link's
+        // own or the previous link's target, and the cards a selector names.
         case DefinedSpec::Enchanted:
+        case DefinedSpec::Equipped:
+        case DefinedSpec::ChosenCard:
         case DefinedSpec::ExiledWith:
-        case DefinedSpec::ValidCards:
+        case DefinedSpec::Imprinted:
+        case DefinedSpec::Remembered:
+        case DefinedSpec::Sacrificed:
             return true;
-        default:
-            break;
-    }
-    // Triggered*LKICopy only: the live Triggered* forms belong to the trigger-context slices.
-    if (!value.endsWith(QLatin1String("LKICopy"))) {
-        return false;
-    }
-    switch (subject.kind) {
+        case DefinedSpec::Targeted:
+            // The exact `Targeted` form is judged by each API's own target checks (a link with no arrow has
+            // nothing to name); the other spellings (ThisTargetedCard, ParentTarget, filters) are subjects here.
+            return value != QLatin1String("Targeted");
+        case DefinedSpec::ValidCards:
+        case DefinedSpec::ValidGraveyard:
+        case DefinedSpec::ValidZone:
+            return true;
+        // The trigger's event object and the triggering spell's targets. The live Triggered* forms stay with the
+        // trigger-context slices here; cloneTarget() reads them too, since a CloneTarget$ names a permanent.
         case DefinedSpec::Triggered:
         case DefinedSpec::TriggeredNew:
         case DefinedSpec::TriggeredAttacker:
         case DefinedSpec::TriggeredBlocker:
         case DefinedSpec::TriggeredTarget:
         case DefinedSpec::TriggeredSource:
+            return subject.lkiCopy;
+        case DefinedSpec::TriggeredSpellAbilityTargets:
             return true;
         default:
             return false;

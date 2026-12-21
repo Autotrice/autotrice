@@ -103,7 +103,7 @@ TEST(CopyPermanent, ReasonsForEverythingElse)
         parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NonLegendary$ True | SetColor$ ChosenColor");
     EXPECT_EQ(nonLegendary.unsupported, (QStringList{"value:CopyPermanent.SetColor"}));
     const CopySpec remembered = parseLine("DB$ CopyPermanent | Defined$ RememberedLKI");
-    EXPECT_EQ(remembered.unsupported, (QStringList{"defined:CopyPermanent.RememberedLKI"}));
+    EXPECT_TRUE(remembered.isSupported()) << remembered.unsupported.join(",").toStdString();
     const CopySpec xPower = parseLine("DB$ CopyPermanent | Defined$ Self | SetPower$ X");
     EXPECT_EQ(xPower.unsupported, (QStringList{"expr:CopyPermanent.SetPower"}));
     const CopySpec longPump =
@@ -259,8 +259,8 @@ TEST(CloneSpec, DefinedCardWithoutTargetOrChoices)
     // A targeted or chosen Clone is not the defined form.
     EXPECT_FALSE(parseLine("DB$ Clone | ValidTgts$ Creature").clonesDefinedCard());
     EXPECT_FALSE(parseLine("DB$ Clone | Choices$ Creature").clonesDefinedCard());
-    // The same Defined$ on CopyPermanent keeps its own set.
-    EXPECT_FALSE(parseLine("DB$ CopyPermanent | Defined$ Imprinted").isSupported());
+    // The same Defined$ on CopyPermanent is a subject too (T6-COPY-SUBJECT).
+    EXPECT_TRUE(parseLine("DB$ CopyPermanent | Defined$ Imprinted").isSupported());
 }
 
 TEST(CloneSpec, ChoiceZoneGraveyardRejectedForNonEtbAbility)

@@ -314,7 +314,7 @@ bool definedAllowsValid(const QString &api)
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("Phases") ||
            api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("PutCounter") ||
-           api == QLatin1String("Airbend") || api == QLatin1String("ChangeZone");
+           api == QLatin1String("Airbend") || api == QLatin1String("ChangeZone") || api == QLatin1String("LookAt");
 }
 
 /// Players a non-targeted effect may name with Defined$.
@@ -972,6 +972,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
 {
     TriggerScope scope = triggerScopeForEvent(spec.event);
+    // UNTAP-ALL-AMOUNT: an UntapAll offer is a batch of untapped permanents, the number TriggerCount$Amount reads.
+    if (spec.event == TriggerSpec::Event::Untaps && spec.batchScope == TriggerSpec::BatchScope::Watcher) {
+        scope.hasTriggerAmount = true;
+    }
     scope.newCardInGraveyard = spec.event == TriggerSpec::Event::Dies || spec.event == TriggerSpec::Event::Discarded ||
                                spec.event == TriggerSpec::Event::Sacrificed ||
                                (spec.event == TriggerSpec::Event::ZoneChanged &&
@@ -1014,13 +1018,13 @@ static bool hasConditionGate(const ScriptAbility &ability)
 }
 
 /// REG-COND-SVAR: a link of a registered family that carries the resolver's generic ConditionCheckSVar$ gate. A Mana
-/// ability (`AB$ Mana`) is resolved by server_mana, and an activated ChangeZone is not shown to be gated by the link
-/// resolver, so only a link (`DB$`/`SP$`) counts for those two.
+/// ability (`AB$ Mana`) is resolved by server_mana, so only a link (`DB$`/`SP$`) counts for it. Every other family,
+/// including an activated ChangeZone, is resolved by the link resolver, which measures the gate before the link runs
+/// (server_card_effects).
 static bool hasRegisteredCondition(const ScriptAbility &ability)
 {
     return EffectRegistry::instance().find(ability.api) != nullptr && hasConditionGate(ability) &&
-           !((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
-             ability.kind == QLatin1String("AB"));
+           !(ability.api == QLatin1String("Mana") && ability.kind == QLatin1String("AB"));
 }
 
 /// The `Condition*` parameters of @p ability as one comparable text; empty when it has none.
@@ -2729,9 +2733,8 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
                     what == QLatin1String("CheckSVar") || what == QLatin1String("SVarCompare") ||
                     (what == QLatin1String("TargetsWithDefinedController") &&
                      ability.api != QLatin1String("ChangeZone")))) {
-            if ((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
-                ability.kind == QLatin1String("AB")) {
-                continue; // server_mana / activation read the gate, not the link resolver (hasRegisteredCondition)
+            if (ability.api == QLatin1String("Mana") && ability.kind == QLatin1String("AB")) {
+                continue; // server_mana reads the gate, not the link resolver (hasRegisteredCondition)
             }
             // A generic gate: judge the parameter alone, with the whole context checkParams reads it in.
             // ChangeZone keeps its family's own judgment (zone.cpp's targetsControllerReasons): checkParams
@@ -2759,7 +2762,11 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
                 }
             }
             QStringList gateReasons;
-            checkParams(gateOnly, allowed, gateReasons, playerChosen, svars, triggerScope, hasTarget);
+            // The link's own ValidTgts$ makes its target available to its own gate, exactly as the main
+            // checkParams call reads it: gateOnly carries no target parameters, so hasTarget alone would
+            // refuse a gate counting the target the link itself takes.
+            checkParams(gateOnly, allowed, gateReasons, playerChosen, svars, triggerScope,
+                        hasTarget || ability.has(QStringLiteral("ValidTgts")));
             settled = gateReasons.isEmpty();
         } else if (kind == QLatin1String("param") && actorParams().contains(what)) {
             // ACTOR-PARAMS: a family that reads its own parameter loop (dice, delayed triggers) leaves the acting
@@ -4831,9 +4838,11 @@ bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope)
 bool isActivationRestrictionKey(const QString &key)
 {
     static const QSet<QString> keys = {
-        "PlayerTurn",       "OpponentTurn",          "ActivationZone",         "Activator",
-        "ActivationLimit",  "SorcerySpeed",          "GameActivationLimit",    "Activation",
-        "ActivationPhases", "ActivationFirstCombat", "ActivationAfterBlockers"};
+        "PlayerTurn", "OpponentTurn", "ActivationZone", "Activator", "ActivationLimit", "SorcerySpeed",
+        "GameActivationLimit", "Activation",
+        // `Activate$ False` marks a sub-ability that is not activated separately (Forge's AlterAttribute
+        // un-suspect/prepare lines); it restricts activation like the keys above.
+        "Activate", "ActivationPhases", "ActivationFirstCombat", "ActivationAfterBlockers"};
     return keys.contains(key);
 }
 
@@ -4850,10 +4859,52 @@ QString ownParamKey(const QString &reason, const ScriptAbility &ability)
     return parts[1].startsWith(prefix) ? parts[1].mid(prefix.size()) : QString();
 }
 
+/// Whether an activation-restriction key's value is one this engine can interpret: the activation command
+/// reads it (or skips that part of the gate), but it never changes what the effect does. A value we can't
+/// interpret stays a reason even on an activated ability. Keep the accepted values in step with
+/// ActivationRestriction::parse and StaticCondition::parseParams.
+bool activationKeyValueReadable(const ScriptAbility &ability, const QString &key)
+{
+    const QString value = ability.param(key).trimmed();
+    if (key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn")) {
+        // Two turn words name conditions one gate can't hold together (the server skips it), so neither is
+        // accepted beside the other.
+        const QString other =
+            key == QLatin1String("PlayerTurn") ? QStringLiteral("OpponentTurn") : QStringLiteral("PlayerTurn");
+        return !ability.has(other) && value.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    }
+    if (key == QLatin1String("Activation")) {
+        return value == QLatin1String("Blessing") || value == QLatin1String("Threshold") ||
+               value == QLatin1String("Delirium") || value == QLatin1String("Hellbent") ||
+               value == QLatin1String("Metalcraft");
+    }
+    if (key == QLatin1String("ActivationLimit")) {
+        bool ok = false;
+        return value.toInt(&ok) >= 1 && ok;
+    }
+    if (key == QLatin1String("SorcerySpeed")) {
+        return value.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0 ||
+               value.compare(QLatin1String("False"), Qt::CaseInsensitive) == 0;
+    }
+    if (key == QLatin1String("GameActivationLimit")) {
+        return value == QLatin1String("1");
+    }
+    if (key == QLatin1String("ActivationZone")) {
+        return !value.isEmpty();
+    }
+    if (key == QLatin1String("Activator")) {
+        return value == QLatin1String("Player") || value == QLatin1String("Player.Opponent") ||
+               value == QLatin1String("Opponent") || value == QLatin1String("You.!Active") ||
+               value == QLatin1String("You");
+    }
+    return false;
+}
+
 /// ACTIVATION-RESTRICTION: drops reasons naming an activation key of a link that is never activated or cast.
-/// A sub-ability is neither, so Forge ignores the key there; a spell is cast, so its own block keeps the
-/// turn-word gate manual (the cast gate does not read it yet) and lets readable ActivationPhases$ go (they
-/// are judged at the cast step). An activated ability is judged by checkSupport against the activation gate.
+/// A sub-ability is neither, so Forge ignores the key there; a spell is cast, so it keeps only the keys that
+/// shape an activation a cast does not have, while readable ActivationPhases$ go (they are judged at the
+/// cast step) and PlayerTurn$ / OpponentTurn$ go too (cast timing, never an effect). An activated ability is
+/// judged by checkSupport against the activation gate.
 void dropUnreadActivationReasons(const ScriptAbility &ability, QStringList &reasons)
 {
     if (ability.kind == QLatin1String("AB")) {
@@ -4866,11 +4917,13 @@ void dropUnreadActivationReasons(const ScriptAbility &ability, QStringList &reas
         if (key.isEmpty() || !isActivationRestrictionKey(key)) {
             continue;
         }
-        if (spell && (key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn") ||
-                      key == QLatin1String("Activation") || key == QLatin1String("GameActivationLimit") ||
+        // PlayerTurn$ / OpponentTurn$ on a spell only say when it may be cast; the cast step does not read
+        // them, and they never change what the effect does (t6-gate-activation-restrictions-b). The other
+        // keys stay manual on a spell: they shape an activation a cast does not have.
+        if (spell && (key == QLatin1String("Activation") || key == QLatin1String("GameActivationLimit") ||
                       key == QLatin1String("ActivationZone") || key == QLatin1String("Activator") ||
                       key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed"))) {
-            continue; // the cast gate does not read these: kept manual (no spell script uses the last four)
+            continue;
         }
         if (spell && (key == QLatin1String("ActivationPhases") || key == QLatin1String("ActivationFirstCombat"))) {
             if (!timing.phases.isEmpty() && (key == QLatin1String("ActivationPhases") ||
@@ -5249,11 +5302,6 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
             registeredReasons.append(QStringLiteral("param:PutCounter.EachFromSource"));
         }
-        // An activated ChangeZone's gate is not shown to be evaluated, so it stays manual.
-        if (ability.api == QLatin1String("ChangeZone") && ability.kind == QLatin1String("AB") &&
-            ability.has(QStringLiteral("ConditionCheckSVar"))) {
-            registeredReasons.append(QStringLiteral("param:ChangeZone.ConditionCheckSVar"));
-        }
         // ATTACKING-TRIGGERED-DEFENDER: `Attacking$ TriggeredDefender` (Kaalia of the Vast) reads the defending
         // player of the trigger's event, so it stands only in an attack trigger's chain.
         if (ability.api == QLatin1String("ChangeZone") &&
@@ -5280,7 +5328,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                     gateOnly.params.append(pair);
                 }
             }
-            checkParams(gateOnly, {}, registeredReasons, playerChosen, svars, triggerScope, hasTarget);
+            checkParams(gateOnly, {}, registeredReasons, playerChosen, svars, triggerScope,
+                        hasTarget || ability.has(QStringLiteral("ValidTgts")));
         }
         // T5a activation gates: IsPresent$ / PresentCompare$ / PresentZone$ / PresentDefined$ on an activated
         // ability are measured by the activation command (server_abilities reads StaticCondition::parseParams),
@@ -6660,6 +6709,32 @@ FaceSupport checkSupport(const CardFace &face)
                         entry.reasons.removeAt(i);
                     }
                 }
+                // ACTIVATION-RESTRICTION (t6): a registered family has already judged what the effect does, and
+                // an activation key never changes that. A value this engine interprets (the activation command
+                // reads it, or skips that part of the gate) stops being a reason even when the whole gate is one
+                // StaticCondition can't measure (a second named condition, a presence selector it can't read).
+                if (EffectRegistry::instance().find(a.api) || supportedApis().contains(a.api)) {
+                    QSet<QString> accepted;
+                    for (const auto &param : a.params) {
+                        if (isActivationRestrictionKey(param.first) && activationKeyValueReadable(a, param.first)) {
+                            accepted.insert(param.first);
+                        }
+                    }
+                    for (qsizetype i = entry.reasons.size(); i-- > 0;) {
+                        if (accepted.contains(ownParamKey(entry.reasons.at(i), a))) {
+                            entry.reasons.removeAt(i);
+                        }
+                    }
+                    for (qsizetype i = restrictionReasons.size(); i-- > 0;) {
+                        if (accepted.contains(ownParamKey(restrictionReasons.at(i), a))) {
+                            restrictionReasons.removeAt(i);
+                        }
+                    }
+                }
+            } else {
+                // A link that is never activated (a spell, or a chained sub-ability) is judged like a chain link:
+                // the activation keys the cast step does not enforce are dropped.
+                dropUnreadActivationReasons(a, restrictionReasons);
             }
             entry.reasons.append(restrictionReasons);
         }
