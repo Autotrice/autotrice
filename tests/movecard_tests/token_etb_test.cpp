@@ -7,8 +7,8 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_gap_recorder.h"
@@ -21,46 +21,45 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
-#include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-
 
 namespace
 {
@@ -138,15 +137,17 @@ const char *kScripts[][2] = {
                   "SVar:DBCounter:DB$ PutCounter | Defined$ Imprinted | CounterType$ P1P1 | CounterNum$ 2\n"},
     // IMPRINT-TOKENS: a reflexive trigger (an ImmediateTrigger offer) resolves without a pause, so a link reading the
     // tokens the Token link imprints can't be planned: the resolve is refused instead of reading none of them.
-    {"quick imprinter", "Name:Test Quick Imprinter\nManaCost:1\nTypes:Artifact\n"
-                        "A:AB$ ImmediateTrigger | Cost$ T | Execute$ DBToken\n"
-                        "SVar:DBToken:DB$ Token | TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBCounter\n"
-                        "SVar:DBCounter:DB$ PutCounter | Defined$ Imprinted | CounterType$ P1P1 | CounterNum$ 2\n"},
+    {"quick imprinter",
+     "Name:Test Quick Imprinter\nManaCost:1\nTypes:Artifact\n"
+     "A:AB$ ImmediateTrigger | Cost$ T | Execute$ DBToken\n"
+     "SVar:DBToken:DB$ Token | TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBCounter\n"
+     "SVar:DBCounter:DB$ PutCounter | Defined$ Imprinted | CounterType$ P1P1 | CounterNum$ 2\n"},
     // IMPRINT-TOKENS: the same inside a RepeatEach pass, which is planned without a pause too.
-    {"each imprinter", "Name:Test Each Imprinter\nManaCost:1\nTypes:Artifact\n"
-                       "A:AB$ RepeatEach | Cost$ T | RepeatPlayers$ Player | RepeatSubAbility$ DBToken\n"
-                       "SVar:DBToken:DB$ Token | TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBCounter\n"
-                       "SVar:DBCounter:DB$ PutCounter | Defined$ Imprinted | CounterType$ P1P1 | CounterNum$ 2\n"},
+    {"each imprinter",
+     "Name:Test Each Imprinter\nManaCost:1\nTypes:Artifact\n"
+     "A:AB$ RepeatEach | Cost$ T | RepeatPlayers$ Player | RepeatSubAbility$ DBToken\n"
+     "SVar:DBToken:DB$ Token | TokenScript$ tok_goblin | ImprintTokens$ True | SubAbility$ DBCounter\n"
+     "SVar:DBCounter:DB$ PutCounter | Defined$ Imprinted | CounterType$ P1P1 | CounterNum$ 2\n"},
 };
 
 /// The real script of @p file ("a/aerid_konstrari.txt"), or an empty string.
@@ -172,8 +173,8 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Gatekeeper", "Test Strict Gate", "Test Imprinter", "Test Quick Imprinter",
-                             "Test Each Imprinter"}) {
+    for (const char *name :
+         {"Test Gatekeeper", "Test Strict Gate", "Test Imprinter", "Test Quick Imprinter", "Test Each Imprinter"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -402,8 +403,8 @@ TEST_F(TokenEtbTest, AnActivatedAbilitysArtifactTokenOffersArtifactEntersTrigger
     startGame();
     Server_Card *aerid = place(players[0], "Aerid Konstrari", ZoneNames::TABLE);
     Server_Card *fireweaver = place(players[0], "Reckless Fireweaver", ZoneNames::TABLE);
-    place(players[0], "Soul Warden", ZoneNames::TABLE);           // the Heartwood is not a creature
-    place(players[1], "Reckless Fireweaver", ZoneNames::TABLE);   // not an artifact its controller controls
+    place(players[0], "Soul Warden", ZoneNames::TABLE);         // the Heartwood is not a creature
+    place(players[1], "Reckless Fireweaver", ZoneNames::TABLE); // not an artifact its controller controls
     ASSERT_NE(aerid, nullptr);
     ASSERT_NE(fireweaver, nullptr);
     ASSERT_EQ(activate(players[0], aerid, 0), Response::RespOk);
@@ -434,8 +435,11 @@ TEST_F(TokenEtbTest, ASpellsCreatureTokensOfferEveryonesCreatureEntersTriggers)
     ASSERT_NE(spell, nullptr);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(tokensNamed(players[0], "Soldier Token").size() + tokensNamed(players[0], "Soldier").size(), 2);
-    EXPECT_EQ(offers(players[0]).size(), 2) << "one Soul Warden offer per Soldier";
-    EXPECT_EQ(offers(players[1]).size(), 2) << "another creature enters, whoever controls it";
+    // G1a: the identical Soul Warden triggers share one offer token that stands for both Soldiers.
+    ASSERT_EQ(offers(players[0]).size(), 1) << "one Soul Warden offer token";
+    EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 2) << "one Soul Warden trigger per Soldier";
+    ASSERT_EQ(offers(players[1]).size(), 1) << "another creature enters, whoever controls it";
+    EXPECT_EQ(offers(players[1]).first()->getOfferCount(), 2);
 
     const int lifeBefore = players[0]->getLifeTotal();
     ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
@@ -449,7 +453,9 @@ TEST_F(TokenEtbTest, UndoingTheResolveWithdrawsTheTokensOffers)
     place(players[0], "Soul Warden", ZoneNames::TABLE);
     ASSERT_EQ(cast(players[0], "Raise the Alarm"), Response::RespOk);
     ASSERT_EQ(resolve(players[0], stackTop(players[0])), Response::RespOk);
-    ASSERT_EQ(offers(players[0]).size(), 2);
+    // G1a: one Soul Warden offer token standing for both Soldiers.
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
@@ -485,7 +491,8 @@ TEST_F(TokenEtbTest, TokensEnteringAttackingOfferEntersButNotAttackTriggers)
     }
     ASSERT_EQ(entered, 1) << "one Human for the one opponent";
     const QList<Server_Card *> after = offers(players[0]);
-    ASSERT_EQ(after.size(), 1) << "Soul Warden for the Human; no attack trigger for a token put onto the battlefield attacking";
+    ASSERT_EQ(after.size(), 1)
+        << "Soul Warden for the Human; no attack trigger for a token put onto the battlefield attacking";
     EXPECT_EQ(after.first()->getName(), QString("Soul Warden"));
 }
 

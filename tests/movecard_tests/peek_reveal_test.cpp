@@ -35,7 +35,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -312,8 +311,9 @@ TEST_F(PeekRevealTest, SupportCheck)
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealValid$ Card.sharesCreatureTypeWith Targeted"))
             .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealOptional$ Maybe")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True"))
-                     .isEmpty());
+    // ImprintRevealed is read on a spell too: the resolve's memory keeps the cards when there is no permanent.
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True")),
               QStringList{});
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("PeekAndReveal")), nullptr);

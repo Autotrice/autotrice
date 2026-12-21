@@ -38,7 +38,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -445,7 +444,10 @@ TEST_F(ChangeZoneSourceTooTest, BothOwnersShuffle)
     EXPECT_EQ(other->getZones().value(ZoneNames::DECK)->getCards().size(), theirs + 1);
     EXPECT_EQ(count(me, ZoneNames::DECK, "Test Stalker"), 1);
     EXPECT_GE(testRng.calls - draws, mine + theirs) << "both libraries were shuffled";
-    EXPECT_EQ(undoResolve(me), Response::RespContextError) << "a shuffle can't be undone";
+    // Whole-state undo puts both libraries back as they were, shuffle included.
+    EXPECT_EQ(undoResolve(me), Response::RespOk) << "the undo restores the shuffled libraries";
+    EXPECT_EQ(me->getZones().value(ZoneNames::DECK)->getCards().size(), mine);
+    EXPECT_EQ(other->getZones().value(ZoneNames::DECK)->getCards().size(), theirs);
 }
 
 TEST_F(ChangeZoneSourceTooTest, GraveyardSourceReturnsWithItsTarget)

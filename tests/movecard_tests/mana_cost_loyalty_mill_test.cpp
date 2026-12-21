@@ -329,7 +329,8 @@ TEST(ManaCostLoyaltyMillParseTest, FixedFormsAreRunAndTheRestStayManual)
     EXPECT_TRUE(reasons("T PayEnergy<1>").isEmpty());
     EXPECT_TRUE(reasons("T Mill<X>").size() == 1);
     EXPECT_FALSE(reasons("T PayEnergy<X>").isEmpty());
-    EXPECT_FALSE(reasons("AddCounter<1/CHARGE>").isEmpty());
+    // MANA-BATTERY: a charge counter put on the source is a cost the server pays.
+    EXPECT_TRUE(reasons("AddCounter<1/CHARGE>").isEmpty());
     EXPECT_FALSE(reasons("AddCounter<X/LOYALTY>").isEmpty());
     EXPECT_TRUE(reasons("SubCounter<2/LOYALTY> | Planeswalker$ True").isEmpty());
     EXPECT_FALSE(reasons("SubCounter<X/LOYALTY>").isEmpty());
