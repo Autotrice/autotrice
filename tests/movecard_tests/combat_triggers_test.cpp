@@ -398,6 +398,20 @@ TEST_F(CombatTriggersTest, AttackersDeclaredOffersOncePerWatcherForYourOwnAttack
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
+// CR 508.3a: the trigger is judged on the declaration, not the face: a face-down attacker still offers.
+TEST_F(CombatTriggersTest, AFaceDownAttackerStillOffersAttackTriggers)
+{
+    startGame();
+    place(players[0], "Test Banner", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    bear->setFaceDown(true);
+    ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the declaration is judged, not the face";
+}
+
 TEST_F(CombatTriggersTest, AttackersDeclaredWithAnAmountConditionStaysManual)
 {
     startGame();

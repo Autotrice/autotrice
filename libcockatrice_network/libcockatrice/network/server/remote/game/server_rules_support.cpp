@@ -842,6 +842,17 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
                 }
             }
             QStringList types = grant.types;
+            if (grant.allNonBasicLandTypes) {
+                // AllNonBasicLandType: every land subtype but the five basics (the library knows them).
+                static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"),
+                                                   QStringLiteral("Swamp"), QStringLiteral("Mountain"),
+                                                   QStringLiteral("Forest")};
+                for (const QString &landType : library.landTypes()) {
+                    if (!basics.contains(landType) && !types.contains(landType)) {
+                        types.append(landType);
+                    }
+                }
+            }
             // CHOSEN-TYPE: only a subtype is added; a chosen card type would change what the card-type tests see.
             static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
                                                   "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};

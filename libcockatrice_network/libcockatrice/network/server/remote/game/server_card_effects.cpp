@@ -236,8 +236,9 @@ private:
     rules::ManaPool spend;
 };
 
-/// What an accepted UnlessCost$ takes from @p pool, or an empty pool when the server can't choose (a colour choice,
-/// a short pool): the payer then pays by hand and nothing is deducted.
+/// What an accepted UnlessCost$ takes from @p pool. Empty when the server can't choose (a hybrid, Phyrexian or snow
+/// shard, or a life payment): the caller falls back to unlessChosenSpend or asks again, never takes the effect for
+/// free.
 rules::ManaPool
 unlessPayment(const rules::Cost &cost, const rules::ManaPool &pool, const rules::ManaConversion &conversion = {})
 {
@@ -4944,11 +4945,37 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
                         }
                         rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
-                        rules::ManaPool spend = unlessPayment(owedCost, pool, unlessConv(payer, library));
-                        if (spend.isEmpty() && unless.manaX) {
-                            // The announced X's generic part may be payable several ways: the same chooser the
-                            // capacity used takes one of them.
-                            spend = unlessChosenSpend(owedCost, pool, unlessConv(payer, library));
+                        const rules::ManaConversion conversion = unlessConv(payer, library);
+                        const auto spendNow = [&]() {
+                            rules::ManaPool spend = unlessPayment(owedCost, pool, conversion);
+                            if (spend.isEmpty()) {
+                                // The plan left the choice open (several types could pay the generic part,
+                                // or the announced X): take the fixed shards first, generic from what is left.
+                                spend = unlessChosenSpend(owedCost, pool, conversion);
+                            }
+                            return spend;
+                        };
+                        rules::ManaPool spend = spendNow();
+                        // After an X question the answers are a pay then an amount: re-asking the pay alone would
+                        // put the amount question out of step, so that case keeps the plain fallback below.
+                        while (!askedBefore && spend.isEmpty() &&
+                               rules::planPayment(owedCost, pool, 0, {}, conversion).status ==
+                                   rules::PaymentPlan::Insufficient) {
+                            // Saying "pay" doesn't take the effect for free, but a short pool is not a dead end:
+                            // ask again so they may tap mana first, or decline.
+                            PromptSpec retry = spec;
+                            retry.text = QStringLiteral("Not enough mana is floating to pay %1; tap your mana "
+                                                        "first, then pay again, or decline.")
+                                             .arg(costText);
+                            keys.clear();
+                            if (!ask(retry, keys)) {
+                                return;
+                            }
+                            if (keys.first() != QLatin1String("pay")) {
+                                paid = false;
+                                break;
+                            }
+                            spend = spendNow();
                         }
                         if (!spend.isEmpty()) {
                             for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {

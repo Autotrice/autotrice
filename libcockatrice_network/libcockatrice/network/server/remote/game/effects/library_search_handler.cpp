@@ -1094,11 +1094,17 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const QString who = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-        if (ctx.targeted || !ctx.caster) {
+        if (!ctx.caster) {
             return QStringLiteral("this Shuffle is not resolved by the server yet");
         }
         Server_Player *shuffler = ctx.caster;
-        if (who != QLatin1String("You")) {
+        if (ctx.targeted) {
+            // T6-VALIDTGTS: `ValidTgts$ Player` names the player who shuffles their library.
+            if (!ctx.targetPlayer) {
+                return QStringLiteral("this Shuffle needs a player target; resolve it by hand");
+            }
+            shuffler = ctx.targetPlayer;
+        } else if (who != QLatin1String("You")) {
             // DR2c: Defined$ Targeted / ParentTarget / TargetedController shuffles the earlier target's player.
             if (!ctx.definedPlayers || (who != QLatin1String("Targeted") && who != QLatin1String("ParentTarget") &&
                                         who != QLatin1String("TargetedController"))) {

@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -93,6 +94,9 @@ const char *kScripts[][2] = {
               "A:SP$ GainControl | AllValid$ Creature.OppCtrl | NewController$ You\n"},
     {"threaten", "Name:Test Threaten All\nManaCost:1 U\nTypes:Sorcery\n"
                  "A:SP$ GainControl | AllValid$ Creature | Untap$ True | AddKWs$ Haste | LoseControl$ EOT\n"},
+    {"gift", "Name:Test Gift\nManaCost:1 U\nTypes:Sorcery\n"
+             "A:SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature | NewController$ TargetedPlayer | "
+             "Untap$ True | AddKWs$ Haste | LoseControl$ EOT\n"},
     {"bear", "Name:Test Bear\nManaCost:1 U\nTypes:Creature Bear\nPT:2/2\n"},
     {"field", "Name:Test Field\nManaCost:1 U\nTypes:Land\n"},
 };
@@ -101,7 +105,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 8; ++i) {
-        for (const char *name : {"Test Seize", "Test Threaten All", "Test Bear", "Test Field"}) {
+        for (const char *name : {"Test Seize", "Test Threaten All", "Test Gift", "Test Bear", "Test Field"}) {
             deck.addCard(name, "main");
         }
     }
@@ -238,6 +242,19 @@ namespace
 Server_CardZone *table(Server_Player *p)
 {
     return p->getZones().value(ZoneNames::TABLE);
+}
+
+void aimAtPlayer(Server_Player *caster, Server_Card *spell, Server_Player *target)
+{
+    Command_CreateArrow cmd;
+    cmd.set_start_player_id(caster->getPlayerId());
+    cmd.set_start_zone(ZoneNames::STACK);
+    cmd.set_start_card_id(spell->getId());
+    cmd.set_target_player_id(target->getPlayerId());
+    cmd.set_target_card_id(-1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(caster->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
 }
 } // namespace
 
@@ -382,6 +399,55 @@ TEST_F(GainControlMassTest, UndoRestoresTappedStateAndRemovesHasteForOwnAndTaken
     EXPECT_TRUE(controls(players[1], theirs));
     EXPECT_TRUE(game->eotKeywordsOf(0, mine->getId()).isEmpty());
     EXPECT_TRUE(game->eotKeywordsOf(0, theirs->getId()).isEmpty());
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(GainControlMassTest, NewControllerTargetedPlayerTakesEveryMatchAndUndoReturnsEachToItsController)
+{
+    // #2306: `NewController$ TargetedPlayer` hands the mass matches to the targeted player, not to the caster.
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse(
+                  "SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature | NewController$ TargetedPlayer")),
+              QStringList{});
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *targets = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Gift", ZoneNames::STACK);
+    aimAtPlayer(players[0], spell, players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(controls(players[1], mine)) << "the targeted player takes the caster's creature";
+    EXPECT_TRUE(controls(players[1], targets));
+    EXPECT_TRUE(controls(players[1], other)) << "and the third player's";
+    EXPECT_FALSE(controls(players[0], mine));
+    EXPECT_FALSE(controls(players[2], other));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(controls(players[0], mine));
+    EXPECT_TRUE(controls(players[1], targets));
+    EXPECT_TRUE(controls(players[2], other));
+}
+
+TEST_F(GainControlMassTest, NewControllerTargetedPlayerUntapsAndHastesItsOwnCardsAndUndoRestoresThem)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *targets = put(players[1], "Test Bear", ZoneNames::TABLE);
+    targets->setTapped(true);
+    Server_Card *spell = put(players[0], "Test Gift", ZoneNames::STACK);
+    aimAtPlayer(players[0], spell, players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(controls(players[1], targets)) << "already the taker's: it stays put";
+    EXPECT_FALSE(targets->getTapped()) << "Untap$ True still applies";
+    EXPECT_TRUE(game->eotKeywordsOf(1, targets->getId()).contains("Haste"));
+    EXPECT_TRUE(controls(players[1], mine));
+    EXPECT_TRUE(game->eotKeywordsOf(1, mine->getId()).contains("Haste"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(controls(players[0], mine));
+    EXPECT_TRUE(controls(players[1], targets));
+    EXPECT_TRUE(targets->getTapped()) << "undo taps it again";
+    EXPECT_TRUE(game->eotKeywordsOf(1, targets->getId()).isEmpty());
+    EXPECT_TRUE(game->eotKeywordsOf(1, mine->getId()).isEmpty());
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
