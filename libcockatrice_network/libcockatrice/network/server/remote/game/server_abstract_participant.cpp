@@ -4,6 +4,8 @@
 #include "../server_abstractuserinterface.h"
 #include "../server_database_interface.h"
 #include "../server_room.h"
+#include "effect_handler.h"
+#include "effect_support.h"
 #include "game/server_abstract_player.h"
 #include "libcockatrice/protocol/pb/event_leave.pb.h"
 #include "libcockatrice/protocol/pb/game_commands.pb.h"
@@ -12,8 +14,6 @@
 #include "server_abilities.h"
 #include "server_card.h"
 #include "server_cardzone.h"
-#include "effect_handler.h"
-#include "effect_support.h"
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -36,6 +36,7 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_change_zone_properties.pb.h>
+#include <libcockatrice/protocol/pb/command_commander_party.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -78,7 +79,6 @@
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_set_player_order.pb.h>
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
-#include <libcockatrice/protocol/pb/command_commander_party.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
@@ -884,7 +884,7 @@ MovedPermanentSpell movedPermanentSpell(Server_Game *game, int playerId, const G
     moved.globalIndex = game->globalStackIndexOf(playerId, card->getId());
     // #2017: the history is published to every player; a face-down spell stays nameless (CR 708.5).
     moved.name = card->getFaceDown() || move.cards_to_move().card(0).face_down() ? QStringLiteral("a face-down spell")
-                                                                                  : card->getName();
+                                                                                 : card->getName();
     moved.snapshot = effectsupport::snapshotCard(card, playerId, playerId, ZoneNames::TABLE, 0);
     return moved;
 }

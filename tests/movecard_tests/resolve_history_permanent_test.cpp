@@ -104,11 +104,11 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("vanilla", "Name:Test Vanilla\nManaCost:1\nTypes:Creature Test\nPT:2/2\n");
-        server.library.addScript("etb",
-                                 "Name:Test Etb\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
-                                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-                                 "Execute$ TrigDraw | TriggerDescription$ When CARDNAME enters, draw a card.\n"
-                                 "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n");
+        server.library.addScript(
+            "etb", "Name:Test Etb\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
+                   "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                   "Execute$ TrigDraw | TriggerDescription$ When CARDNAME enters, draw a card.\n"
+                   "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n");
         server.library.addScript("rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));

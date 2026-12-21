@@ -117,8 +117,11 @@ bool effecthandlers::enterPermanentSpell(Server_Game *game,
     return true;
 }
 
-ResolveUndoStep effecthandlers::movedPermanentSpellStep(
-    Server_Game *game, int moverId, const Server_Card *spell, int stackIndex, int globalIndex)
+ResolveUndoStep effecthandlers::movedPermanentSpellStep(Server_Game *game,
+                                                        int moverId,
+                                                        const Server_Card *spell,
+                                                        int stackIndex,
+                                                        int globalIndex)
 {
     ResolveUndoStep step;
     step.kind = ResolveUndoStep::Handler;
