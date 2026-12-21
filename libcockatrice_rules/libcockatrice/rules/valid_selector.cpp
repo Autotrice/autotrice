@@ -1422,12 +1422,27 @@ Match notType(Match m)
     return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
 }
 
-/// Colour properties: a colour (`White`), its exclusion (`nonBlack`), `Colorless`, `MultiColor`, and `MonoColor`.
+/// `<colour>Source` ("a red source", `Card.RedSource` of a damage watcher): a source of that colour, read as the
+/// colour itself. Returns the colour word, or empty when the property is not one of these.
+QString colorSourceWord(const QString &prop)
+{
+    static const QString suffix = QStringLiteral("Source");
+    if (!prop.endsWith(suffix)) {
+        return QString();
+    }
+    const QString word = prop.left(prop.size() - suffix.size());
+    static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
+    return names.contains(word) ? word : QString();
+}
+
+/// Colour properties: a colour (`White`), its exclusion (`nonBlack`), `Colorless`, `MultiColor`, `MonoColor`, and a
+/// `<colour>Source` ("a red source").
 bool isColorProp(const QString &prop)
 {
     static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green"};
     static const QSet<QString> words = {"MultiColor", "Colorless", "MonoColor"};
     return words.contains(prop) || names.contains(prop) || prop == QLatin1String("nonColorless") ||
+           !colorSourceWord(prop).isEmpty() ||
            (prop.startsWith(QLatin1String("non")) && names.contains(prop.mid(3)));
 }
 
@@ -1435,6 +1450,9 @@ Match colorPropMatch(const QString &prop, const CardFacts &card)
 {
     if (!card.colorsKnown) {
         return Match::Unknown;
+    }
+    if (const QString source = colorSourceWord(prop); !source.isEmpty()) {
+        return colorPropMatch(source, card);
     }
     const int count = card.colors.size();
     if (prop == QLatin1String("MultiColor")) {
@@ -1453,6 +1471,37 @@ Match colorPropMatch(const QString &prop, const CardFacts &card)
         return card.colors.contains(prop.mid(3), Qt::CaseInsensitive) ? Match::No : Match::Yes;
     }
     return card.colors.contains(prop, Qt::CaseInsensitive) ? Match::Yes : Match::No;
+}
+
+/// Mana-cost shape properties: `CostsHybridMana` (a hybrid or twobrid symbol), `CostsPhyrexianMana` (a Phyrexian
+/// symbol) and `ManaCostPartialBlue` (at least one blue mana symbol, hybrid and Phyrexian ones included).
+bool isManaCostShapeProp(const QString &prop)
+{
+    return prop == QLatin1String("CostsHybridMana") || prop == QLatin1String("CostsPhyrexianMana") ||
+           prop == QLatin1String("ManaCostPartialBlue");
+}
+
+Match manaCostShapeMatch(const QString &prop, const CardFacts &card)
+{
+    if (!card.manaCostKnown) {
+        return Match::Unknown;
+    }
+    const ManaCost cost = ManaCost::parse(card.manaCost);
+    if (!cost.valid) {
+        return Match::Unknown;
+    }
+    if (prop == QLatin1String("CostsHybridMana")) {
+        return cost.count(ManaShard::Hybrid) + cost.count(ManaShard::TwoBrid) > 0 ? Match::Yes : Match::No;
+    }
+    if (prop == QLatin1String("CostsPhyrexianMana")) {
+        return cost.count(ManaShard::Phyrexian) > 0 ? Match::Yes : Match::No;
+    }
+    for (const ManaShard &shard : cost.shards) {
+        if (shard.colors.contains(QLatin1Char('U'))) {
+            return Match::Yes;
+        }
+    }
+    return Match::No;
 }
 
 } // namespace
@@ -2370,7 +2419,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                    parseEnteredUnderProp(p, enteredUnderWho, enteredUnderNegated) || isColorProp(p) ||
                    typeProps().contains(p) || subtypeProps().contains(p) || p == QLatin1String("equalPT") ||
                    parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) || parseManaSpentProp(p, o, n) ||
-                   parseManaCostProp(p, n) || parsePowerVsToughness(p, o) ||
+                   isManaCostShapeProp(p) || parseManaCostProp(p, n) || parsePowerVsToughness(p, o) ||
                    parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
                    parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
         };
@@ -3608,6 +3657,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                 }
                 m = compareNumbers(manaOp, spent, number) ? Match::Yes : Match::No;
             }
+        } else if (isManaCostShapeProp(prop)) {
+            m = manaCostShapeMatch(prop, card);
         } else if (isColorProp(prop)) {
             m = colorPropMatch(prop, card);
         } else if (parseNumeric(prop, stat, numOp, number, isX, true, true, true, nullptr, &rhsStat)) {
