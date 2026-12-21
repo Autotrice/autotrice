@@ -634,6 +634,7 @@ set(MOVECARD_STANDARD_TESTS
   t5_api_combat_small_test
   t5_cont_gains_abilities_of_test
   t5_api_look_zone_small_test
+  t5_cont_removals_types_test
   t5_defplayer_selector_forms_test
   t5_etb_modifiers_a_test
   t5_flow_condition_after_test
