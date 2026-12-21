@@ -96,11 +96,12 @@ TEST(T5GateActivationRestrictionsB, ManaAbilitiesKeepLimitsTheManaPathCannotEnfo
     expectSupported("A:AB$ Mana | Cost$ T | Produced$ R | PlayerTurn$ True");
 }
 
-TEST(T5GateActivationRestrictionsB, SpellTurnGateStaysManualUntilCastReadsIt)
+TEST(T5GateActivationRestrictionsB, SpellTurnGateIsNotAnEffectRestriction)
 {
-    // A spell is cast, not activated: the cast step does not read the turn gate yet, so it stays manual.
-    expectManual("A:SP$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True");
-    expectManual("A:SP$ Draw | Cost$ 1 | NumCards$ 1 | OpponentTurn$ True");
+    // A spell is cast, not activated. The turn word is a cast-timing rule, not something the effect does;
+    // t6-gate-activation-restrictions-b stops treating it as a blocker (the cast phase check still runs).
+    expectSupported("A:SP$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True");
+    expectSupported("A:SP$ Draw | Cost$ 1 | NumCards$ 1 | OpponentTurn$ True");
 }
 
 TEST(T5GateActivationRestrictionsB, SpellPhasesAreReadWhereTheyAreEnforced)
@@ -133,9 +134,10 @@ TEST(T5GateActivationRestrictionsB, GateWithACountedConditionIsJudgedAsAWhole)
                     "SVar:X:Count$Valid Creature.YouCtrl");
     expectManual("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | CheckSVar$ X | SVarCompare$ GE3\n"
                  "SVar:X:Count$NoSuchThing");
-    // ConditionCheckSVar$ is the resolver's gate, not the activation's, so the turn gate stays manual beside it.
-    expectManual("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | ConditionCheckSVar$ X | "
-                 "ConditionSVarCompare$ GE3\nSVar:X:Count$Valid Creature.YouCtrl");
+    // ConditionCheckSVar$ is the resolver's gate, not the activation's: the turn gate is read on its own
+    // (t6-gate-activation-restrictions-b) and the resolver measures the condition when the link resolves.
+    expectSupported("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | ConditionCheckSVar$ X | "
+                    "ConditionSVarCompare$ GE3\nSVar:X:Count$Valid Creature.YouCtrl");
 }
 
 TEST(T5GateActivationRestrictionsB, ChainedLinksIgnoreActivationKeys)
