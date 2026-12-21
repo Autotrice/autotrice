@@ -32,6 +32,8 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_resolve_history_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -323,6 +325,53 @@ TEST_F(UndoSnapshotEntriesTest, PlayingALandRecordsOneEntryAndUndoReturnsItToHan
     expectSame(before);
 }
 
+TEST_F(UndoSnapshotEntriesTest, UndoingAMoveFromTheHandNamesNoCardToTheOpponent)
+{
+    Server_Player *p = active();
+    Server_Card *land = put(p, "Test Meadow", ZoneNames::HAND);
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::GRAVE, land)), Response::RespOk);
+    ASSERT_TRUE(newest().spellNameHidden);
+    EXPECT_EQ(newest().displayName(false), QStringLiteral("a face-down spell"));
+    EXPECT_EQ(newest().displayName(true), QStringLiteral("Move Test Meadow to the graveyard"));
+
+    // The published history: each viewer's own copy; only the actor's label has the name.
+    GameEventStorage flushGes;
+    game->flushRulesState(flushGes);
+    int checkedLabels = 0;
+    for (const auto *item : flushGes.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (!event.HasExtension(Event_ResolveHistoryChanged::ext)) {
+            continue;
+        }
+        const auto &list = event.GetExtension(Event_ResolveHistoryChanged::ext).entries();
+        ASSERT_GT(list.size(), 0);
+        const QString label = QString::fromStdString(list[list.size() - 1].label());
+        EXPECT_EQ(label.contains("Test Meadow"), event.player_id() == p->getPlayerId()) << label.toStdString();
+        ++checkedLabels;
+    }
+    EXPECT_GT(checkedLabels, 0);
+
+    // The undo notice: the public (others') copy names no card.
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
+    int notices = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (!event.HasExtension(Event_GameLogNotice::ext)) {
+            continue;
+        }
+        ++notices;
+        const QString name = QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).card_name());
+        if (item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            EXPECT_FALSE(name.contains("Test Meadow")) << name.toStdString();
+        }
+    }
+    EXPECT_GT(notices, 0);
+}
+
 TEST_F(UndoSnapshotEntriesTest, GraveyardCreatureToTheBattlefieldUndoRestoresTheGraveyardOrder)
 {
     Server_Player *p = active();
@@ -380,7 +429,14 @@ TEST_F(UndoSnapshotEntriesTest, TheUntapStepAndTheTurnDrawEachRecordAnEntryAndEa
     GameEventStorage ges;
     const int handBeforeDraw = next->getZones().value(ZoneNames::HAND)->getCards().size();
     game->autoPassSteps(ges, false, false, true); // the draw step draws the turn's card
-    ASSERT_GE(entries(), entriesBefore + 2);      // the untap, the server's step entries, the draw
+    // The server's step entries are rewind points between the two actions; the actions themselves are exactly the
+    // untap and the draw.
+    int actions = 0;
+    for (int i = entriesBefore; i < entries(); ++i) {
+        actions += game->resolveRecordAt(i).step ? 0 : 1;
+    }
+    ASSERT_EQ(actions, 2);
+    ASSERT_GE(entries(), entriesBefore + 2);
     EXPECT_EQ(newest().spellName, QStringLiteral("Turn draw"));
     EXPECT_FALSE(dump() == beforeDraw);
 

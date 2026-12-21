@@ -6335,7 +6335,8 @@ void Server_Game::replaceLastSnapshotDelta(std::shared_ptr<const gamestate::Game
 void Server_Game::pushSnapshotEntry(int actorId,
                                     const QString &label,
                                     std::shared_ptr<const gamestate::GameStateDelta> delta,
-                                    bool step)
+                                    bool step,
+                                    bool nameHidden)
 {
     ResolveRecord entry;
     entry.kind = ResolveRecord::Snapshot;
@@ -6343,6 +6344,7 @@ void Server_Game::pushSnapshotEntry(int actorId,
     entry.activePlayerId = activePlayer;
     entry.casterPlayerId = actorId;
     entry.spellName = label;
+    entry.spellNameHidden = nameHidden; // the label names a card from a hidden zone: only the actor and a judge see it
     entry.noSpell = false;
     entry.delta = std::move(delta);
     snapshotRegistry().hold(entry.delta.get(), entry.delta->referencedCards());

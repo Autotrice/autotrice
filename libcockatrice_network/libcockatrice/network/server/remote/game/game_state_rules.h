@@ -24,6 +24,7 @@
 #include <QMap>
 #include <QPair>
 #include <QSet>
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -203,10 +204,32 @@ inline bool rsame(const serverrules::PlayGate &a, const serverrules::PlayGate &b
     return a.condition.get() == b.condition.get() && a.svars == b.svars;
 }
 
-/// No field-by-field comparison exists for these three (a TriggerEvent and a SpellFacts carry some 250 captured
-/// card facts each, a PendingResolve a whole prompt). They compare by their identifying fields: what happened, to
-/// which object, when, and the sizes of their lists. They are append-only records of one command or one prompt, so a
-/// change that leaves every one of these fields alone is not a change of state.
+/// SpellFacts, TriggerEvent and PendingResolve compare every field except the captured rules::CardFacts blobs
+/// (about 250 facts each: SpellFacts::card, TriggerEvent::facts and the other *Facts members, the facts inside the
+/// nested records). A CardFacts is written once, when the event or spell is recorded, and never changed afterwards;
+/// the records sit in queues and are replaced or removed whole, so a change shows in the fields compared here (a
+/// removed or replaced record differs by its kind, subject, zone-change counts and so on). A card's facts are
+/// identified by the compared (card, zoneChanges) pair that goes with every blob.
+inline bool rsame(const rules::SpentProvenance &a, const rules::SpentProvenance &b)
+{
+    const auto sameSource = [](const rules::SpentProvenance::Source &x, const rules::SpentProvenance::Source &y) {
+        return x.id == y.id && x.zoneChanges == y.zoneChanges && x.low == y.low && x.high == y.high;
+    };
+    if (a.sources.size() != b.sources.size()) {
+        return false;
+    }
+    for (qsizetype i = 0; i < a.sources.size(); ++i) {
+        if (!sameSource(a.sources.at(i), b.sources.at(i))) {
+            return false;
+        }
+    }
+    return a.known == b.known && std::equal(std::begin(a.low), std::end(a.low), std::begin(b.low)) &&
+           std::equal(std::begin(a.high), std::end(a.high), std::begin(b.high)) &&
+           std::equal(std::begin(a.snowLow), std::end(a.snowLow), std::begin(b.snowLow)) &&
+           std::equal(std::begin(a.snowHigh), std::end(a.snowHigh), std::begin(b.snowHigh)) &&
+           a.unknownHigh == b.unknownHigh;
+}
+
 inline bool rsame(const rules::SpellFacts &a, const rules::SpellFacts &b)
 {
     return a.card.name == b.card.name && a.card.cmc == b.card.cmc && a.card.controllerId == b.card.controllerId &&
@@ -214,37 +237,101 @@ inline bool rsame(const rules::SpellFacts &a, const rules::SpellFacts &b)
            a.hasXInCost == b.hasXInCost && a.singleKnown == b.singleKnown && a.takesOneTarget == b.takesOneTarget &&
            a.paidKnown == b.paidKnown && a.manaSpent == b.manaSpent && a.timesKicked == b.timesKicked &&
            a.manaTypesKnown == b.manaTypesKnown && a.coloredManaSpent == b.coloredManaSpent &&
-           a.sourceKnown == b.sourceKnown && a.throughSource == b.throughSource && a.hostKnown == b.hostKnown &&
-           a.hostId == b.hostId && a.hostZoneChanges == b.hostZoneChanges;
+           a.sourceKnown == b.sourceKnown && a.throughSource == b.throughSource && rsame(a.spentFrom, b.spentFrom) &&
+           a.hostKnown == b.hostKnown && a.hostId == b.hostId && a.hostZoneChanges == b.hostZoneChanges;
+}
+
+inline bool rsame(const SpellTargetRecord &a, const SpellTargetRecord &b)
+{
+    return a.card == b.card && a.controllerId == b.controllerId && a.isPlayer == b.isPlayer &&
+           a.playerId == b.playerId && a.facts.name == b.facts.name;
+}
+
+inline bool rsame(const ZoneBatchCard &a, const ZoneBatchCard &b)
+{
+    return a.card == b.card && a.cardKey == b.cardKey && a.name == b.name && a.activeFace == b.activeFace &&
+           a.providerId == b.providerId && a.leftBattlefield == b.leftBattlefield &&
+           a.abilitiesLost == b.abilitiesLost && a.abilitiesLossUnknown == b.abilitiesLossUnknown &&
+           a.controllerId == b.controllerId && a.ownerId == b.ownerId;
+}
+
+inline bool rsame(const TriggerEvent::DeclaredAttacker &a, const TriggerEvent::DeclaredAttacker &b)
+{
+    return a.card == b.card && a.controllerId == b.controllerId && a.defenderPlayerId == b.defenderPlayerId &&
+           a.defenderCardId == b.defenderCardId && a.defenderIsPlaneswalker == b.defenderIsPlaneswalker &&
+           a.defenderIsBattle == b.defenderIsBattle;
+}
+
+inline bool rsame(const TriggerEvent::BlockerRecord &a, const TriggerEvent::BlockerRecord &b)
+{
+    return a.card == b.card && a.controllerId == b.controllerId;
 }
 
 inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
 {
     return a.kind == b.kind && a.subject == b.subject && a.subjectZoneChanges == b.subjectZoneChanges &&
            a.newCardZoneChanges == b.newCardZoneChanges && a.name == b.name && a.activeFace == b.activeFace &&
-           a.faceDown == b.faceDown && a.token == b.token && a.enterReplaced == b.enterReplaced &&
-           a.enterHeld == b.enterHeld && a.controllerId == b.controllerId && a.ownerId == b.ownerId &&
-           a.priorThisTurn == b.priorThisTurn && a.eventAmount == b.eventAmount && a.eventCmc == b.eventCmc &&
-           a.abilityToken == b.abilityToken && a.spellTargetEvent == b.spellTargetEvent &&
-           a.spellPaidEvent == b.spellPaidEvent && rsame(a.spell, b.spell) &&
-           a.priorTargets.size() == b.priorTargets.size() && a.castHistory.size() == b.castHistory.size() &&
-           a.phase == b.phase && a.batch.size() == b.batch.size() && a.originZone == b.originZone &&
-           a.destinationZone == b.destinationZone && a.sourceCard == b.sourceCard && a.turnPlayerId == b.turnPlayerId &&
-           a.declared.size() == b.declared.size() && a.blockers.size() == b.blockers.size() &&
-           a.blockerCard == b.blockerCard && a.attachedTo == b.attachedTo;
+           a.providerId == b.providerId && a.faceDown == b.faceDown && a.abilitiesLost == b.abilitiesLost &&
+           a.abilitiesLossUnknown == b.abilitiesLossUnknown && a.token == b.token &&
+           a.enterReplaced == b.enterReplaced && a.enterHeld == b.enterHeld && a.controllerId == b.controllerId &&
+           a.ownerId == b.ownerId && a.priorThisTurn == b.priorThisTurn && a.rollSides == b.rollSides &&
+           a.eventAmount == b.eventAmount && a.firstCardInDrawStep == b.firstCardInDrawStep &&
+           a.abilityToken == b.abilityToken && rsame(a.spell, b.spell) && a.spellTargetEvent == b.spellTargetEvent &&
+           a.spellPaidEvent == b.spellPaidEvent && rsame(a.target, b.target) &&
+           a.spellOnlyTarget == b.spellOnlyTarget && rsame(a.priorTargets, b.priorTargets) &&
+           a.eventCmc == b.eventCmc && rsame(a.castHistory, b.castHistory) && a.counterType == b.counterType &&
+           a.activationKinds == b.activationKinds && a.phase == b.phase && rsame(a.batch, b.batch) &&
+           a.originZone == b.originZone && a.destinationZone == b.destinationZone &&
+           a.sourceControllerId == b.sourceControllerId && a.playerSubject == b.playerSubject &&
+           a.sourceCard == b.sourceCard && a.turnPlayerId == b.turnPlayerId &&
+           a.defenderPlayerId == b.defenderPlayerId && a.defenderCardId == b.defenderCardId &&
+           a.defenderIsPlaneswalker == b.defenderIsPlaneswalker && a.defenderIsBattle == b.defenderIsBattle &&
+           a.attackAlone == b.attackAlone && rsame(a.declared, b.declared) && a.blockerCard == b.blockerCard &&
+           a.blockerControllerId == b.blockerControllerId && rsame(a.blockers, b.blockers) &&
+           a.produced == b.produced && a.attachedTo == b.attachedTo &&
+           a.attachedToZoneChanges == b.attachedToZoneChanges && a.attachedToControllerId == b.attachedToControllerId &&
+           a.damageToPlayer == b.damageToPlayer && a.damagedPlayerId == b.damagedPlayerId &&
+           a.damagedCard == b.damagedCard && a.combatDamage == b.combatDamage &&
+           a.damageSourceZoneChanges == b.damageSourceZoneChanges && a.damagedZoneChanges == b.damagedZoneChanges &&
+           a.counterPutter == b.counterPutter && a.subjectKey == b.subjectKey && a.damagedBy == b.damagedBy &&
+           a.damageBatch == b.damageBatch && a.tokenBatch == b.tokenBatch && a.firstTokenBatch == b.firstTokenBatch &&
+           a.expendBefore == b.expendBefore && a.firstCombat == b.firstCombat &&
+           a.originalControllerId == b.originalControllerId && a.crewCard == b.crewCard &&
+           a.crewControllerId == b.crewControllerId && a.crewCount == b.crewCount &&
+           a.firstTimeCrewed == b.firstTimeCrewed && a.firstTimeSaddled == b.firstTimeSaddled &&
+           a.exploredCard == b.exploredCard && a.exploredKnown == b.exploredKnown;
 }
 
+inline bool rsame(const PromptOption &a, const PromptOption &b)
+{
+    return a.key == b.key && a.label == b.label && a.playerId == b.playerId && a.zoneName == b.zoneName &&
+           a.cardId == b.cardId && a.suggested == b.suggested && a.max == b.max && a.weight == b.weight &&
+           a.group == b.group;
+}
+
+inline bool rsame(const PromptSpec &a, const PromptSpec &b)
+{
+    return a.kind == b.kind && a.responderId == b.responderId && a.valid == b.valid && a.text == b.text &&
+           a.min == b.min && a.max == b.max && a.total == b.total && a.step == b.step && a.charmMode == b.charmMode &&
+           a.repeatable == b.repeatable && a.budget == b.budget && a.nameFilter == b.nameFilter &&
+           a.declinesOffer == b.declinesOffer && a.shownHandOf == b.shownHandOf && a.shownCardIds == b.shownCardIds &&
+           a.shownToAll == b.shownToAll && a.hidesAmounts == b.hidesAmounts &&
+           a.noPromptIfUnanswered == b.noPromptIfUnanswered && rsame(a.options, b.options);
+}
+
+/// Every PendingResolve field. The PromptCursor of the paused resolve and the CostPayRequest are compared by address:
+/// both are built once and then only replaced, never edited in place.
 inline bool rsame(const PendingResolve &a, const PendingResolve &b)
 {
     return a.promptId == b.promptId && a.casterId == b.casterId && a.cardId == b.cardId && a.cardName == b.cardName &&
            a.faceName == b.faceName && a.responderId == b.responderId && a.answers == b.answers &&
-           a.deadline == b.deadline && a.revealsDraw == b.revealsDraw && a.paused.get() == b.paused.get() &&
-           a.enterCopy == b.enterCopy && a.enterChoice == b.enterChoice && a.enterDevour == b.enterDevour &&
-           a.enterBackup == b.enterBackup && a.enterAttachHost == b.enterAttachHost &&
+           rsame(a.spec, b.spec) && a.deadline == b.deadline && a.revealsDraw == b.revealsDraw &&
+           a.paused.get() == b.paused.get() && a.enterCopy == b.enterCopy && a.enterChoice == b.enterChoice &&
+           a.enterDevour == b.enterDevour && a.enterBackup == b.enterBackup && a.enterAttachHost == b.enterAttachHost &&
            a.enterTapUnlessLife == b.enterTapUnlessLife && a.enterTapUnlessReveal == b.enterTapUnlessReveal &&
-           a.madness == b.madness && a.miracle == b.miracle && a.miracleKeyword == b.miracleKeyword &&
-           a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId && a.spec.kind == b.spec.kind &&
-           a.spec.text == b.spec.text && a.spec.step == b.spec.step && a.spec.options.size() == b.spec.options.size();
+           a.altCostRequest.get() == b.altCostRequest.get() && a.madness == b.madness && a.miracle == b.miracle &&
+           a.miracleKeyword == b.miracleKeyword && a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId &&
+           a.castChoice == b.castChoice;
 }
 
 /// EffectStatic: every field (40).
