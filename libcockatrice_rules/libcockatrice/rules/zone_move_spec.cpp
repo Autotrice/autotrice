@@ -115,7 +115,7 @@ AnimateSpec ZoneMoveSpec::animateOfStaticEffect(const QString &svarName,
         } else if (key == QLatin1String("AddReplacementEffect") && isExileInsteadOfLeaving(value, svars)) {
             exileIfLeaves = true;
         } else if (key == QLatin1String("RemoveCardTypes") || key == QLatin1String("RemoveSubTypes") ||
-                   key == QLatin1String("RemoveCreatureTypes")) {
+                   key == QLatin1String("RemoveCreatureTypes") || key == QLatin1String("RemoveAllAbilities")) {
             animate.params.append({key, value});
         } else {
             reasons.append(bad); // static abilities, other replacements, RemoveAllAbilities, names...: stay manual
@@ -306,6 +306,13 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay")) {
             spec.untilHostLeaves =
                 true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
+        } else if (key == QLatin1String("LeaveBattlefield")) {
+            // CHANGEZONE-LEAVE: "if it would leave the battlefield, exile it instead" on an entering card.
+            if (value == QLatin1String("Exile") && !spec.all) {
+                spec.leaveExile = true;
+            } else {
+                refuse(QStringLiteral("param:%1.LeaveBattlefield").arg(ability.api));
+            }
         } else if (key == QLatin1String("AtEOT")) {
             // The end-step duty on the moved permanents, shared with Token/Animate/Pump: only actions the duty
             // runner knows.
