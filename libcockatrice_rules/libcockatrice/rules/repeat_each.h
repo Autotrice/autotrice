@@ -100,6 +100,9 @@ struct RepeatEachPlan
     /// (read while the chain is planned, spliced in place by the resolver); `DirectRemembered` after a targeted
     /// ChangeZone may instead take that link's targets.
     bool fromRemembered = false;
+    /// `DefinedCards$ ChosenCard`: the cards an earlier ChooseCard of the same chain chose. The resolver plans the
+    /// chooser before this marker, so it splices one pass of the chain per chosen card there, as for fromRemembered.
+    bool fromChosen = false;
     /// `UseImprinted$ True`: `ImprintedController` names the iteration card's controller, as `RememberedController`.
     bool useImprinted = false;
     QList<ScriptAbility> chain; ///< SubAbility$ removed, Defined$ rewritten
