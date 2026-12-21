@@ -29,6 +29,22 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
             return false;
         }
         const ScriptAbility link = ScriptAbility::parse(svars->value(next));
+        // A later link that shuffles the library makes the earlier insertion order irrelevant: an explicit
+        // `DB$ Shuffle`, a move that shuffles into or out of a library, or a plain library search (it shuffles
+        // unless it says not to, and a `Reorder$` search orders the cards instead).
+        const bool searchShuffles = link.api == QLatin1String("ChangeZone") &&
+                                    link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+                                    !link.has(QStringLiteral("Defined")) && !link.has(QStringLiteral("Reorder")) &&
+                                    link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") &&
+                                    link.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True");
+        const bool moveShuffles =
+            (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
+            link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True") &&
+            (link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library") ||
+             link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library"));
+        if (link.api == QLatin1String("Shuffle") || searchShuffles || moveShuffles) {
+            return true;
+        }
         const bool nonLibMove =
             (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
             !link.param(QStringLiteral("Origin")).contains(QLatin1String("Library"));
