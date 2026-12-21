@@ -66,6 +66,16 @@ struct CastRestrictionStatic
     /// I1: `Caster$ Opponent.attackedWithCreaturesThisTurn` / `You.attackedWithCreaturesThisTurn` (CantBeCast): only a
     /// caster who has declared an attack with a creature this turn is restricted.
     bool casterAttackedThisTurn = false;
+    /// A `Caster$` suffix that names a player relative to the static's source (CantBeCast): the server works out
+    /// which player that is when it checks the cast.
+    enum class CasterSuffix
+    {
+        None,
+        EnchantedBy,               ///< `Player.EnchantedBy`: the player the source Aura enchants
+        EnchantedController,       ///< `Player.EnchantedController`: who controls the permanent the source enchants
+        AttackedBySourceThisCombat ///< `Player.attackedBySourceThisCombat`: the player the source attacks
+    };
+    CasterSuffix casterSuffix = CasterSuffix::None;
     /// W23-1: NumLoyaltyAct. `Twice$ True` lets a matching planeswalker activate loyalty abilities twice a turn;
     /// `Additional$ N` adds N more activations. Both are 0 for any other kind.
     bool loyaltyTwice = false;
