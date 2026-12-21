@@ -671,7 +671,11 @@ TEST(DefinedSpecTest, CopyPermanentValidSelectorSupportCheck)
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.Bogus$Prop"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent"));
-    // ValidExile and Clone's Valid subject are read since #2222.
-    EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));
+    // #2305: ValidExile is a zone subject the CopyPermanent handler doesn't copy, so it stays manual with a
+    // defined:CopyPermanent reason. Clone's Valid subject is read since #2222.
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Enchanted"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Imprinted"));
     EXPECT_TRUE(supported("Clone | Defined$ Valid Creature.YouCtrl"));
 }

@@ -81,10 +81,10 @@ inline constexpr const char *kEndsEffectNoopSvar = "EndsEffectNoop";
 /// as `Remembered`, so the chain check must treat them as produced.
 [[nodiscard]] bool effectTriggerRemembers(const QString &svarValue);
 
-/// DELAYED-ABILITY-LINE: the trigger line (`DB$ DelayedTrigger | ...`) an `AB$` / `SP$ DelayedTrigger` line stands for:
-/// the line without what belongs to the activated ability itself (its cost, targets, timing limits and SubAbility
-/// chain). CardScript::parse stores it as a synthetic SVar so the trigger offer path can read the line back from the
-/// face; DelayedTriggerSpec::parse looks it up by the same text. Empty when @p link is not an A: line of that API.
+/// DELAYED-ABILITY-LINE: the trigger line (`DB$ DelayedTrigger | ...`) an `AB$` / `SP$` / `DB$ DelayedTrigger` line
+/// stands for: the line without what belongs to the activated ability itself (its cost, targets, timing limits and
+/// SubAbility chain). CardScript::parse stores it as a synthetic SVar so the trigger offer path can read the line back
+/// from the face; DelayedTriggerSpec::parse looks it up by the same text. Empty when @p link is not a line of that API.
 [[nodiscard]] QString delayedAbilityLineText(const ScriptAbility &link);
 
 /// What a `DelayedTrigger` link registers, as far as the server can run it (DELAY-S1): a one-shot trigger of the

@@ -503,12 +503,14 @@ TEST_F(CumulativeUpkeepTest, AgeCounterEachUpkeepAndThePaymentScalesWithIt)
     EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, wall));
 
     toNextUpkeepOfPlayerZero();
+    floatMana(players[0], 'G', 4); // {1}{G} twice: the 3 left do not cover it
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("x2"))) << game->getPendingResolve()->spec.text.toStdString();
     answer(players[0], 0);
     EXPECT_EQ(ageOf(wall), 2);
+    EXPECT_EQ(pool(players[0], 'G'), 0) << "{1}{G} twice";
     EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, wall));
 }
 

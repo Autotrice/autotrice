@@ -149,6 +149,13 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
         // A `Valid <selector>` host is read like any other card set: the one card it names is attached to, and the
         // handler refuses when it names more than one.
         reasons.append(host.reasons(QStringLiteral("Attach"), true));
+        // ATTACH-SELF (#2285): the host is Self and `Object$` is absent (the handler defaults it to Self) or also
+        // Self: the step would attach the permanent to itself, which the handler can only refuse. A `Choices$` host
+        // is the chosen card (Defined$ Self is then the object), so it is not this shape.
+        if (host.kind == DefinedSpec::Self && !choosing &&
+            (!ability.has(QStringLiteral("Object")) || DefinedSpec::parse(objectForm).kind == DefinedSpec::Self)) {
+            reasons.append(QStringLiteral("defined:Attach.") + defined);
+        }
         if (host.kind == DefinedSpec::Combined) {
             reasons.append(QStringLiteral("defined:Attach.") + defined); // one host only
         }
