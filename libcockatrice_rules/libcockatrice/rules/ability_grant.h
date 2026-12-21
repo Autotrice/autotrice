@@ -5,6 +5,7 @@
 #include "static_condition.h"
 #include "valid_selector.h"
 
+#include <QMap>
 #include <QStringList>
 #include <optional>
 
@@ -24,12 +25,12 @@ struct AbilityGrant
     bool present = false; ///< a Continuous static with AddAbility$, AddTrigger$, AddStaticAbility$ or AddSVar$
     ValidSelector affected;
     StaticCondition condition;
-    QStringList abilities;   ///< SVar names from AddAbility$ (split on " & ")
-    QStringList triggers;    ///< SVar names from AddTrigger$
-    QStringList statics;     ///< SVar names from AddStaticAbility$
+    QStringList abilities;    ///< SVar names from AddAbility$ (split on " & ")
+    QStringList triggers;     ///< SVar names from AddTrigger$
+    QStringList statics;      ///< SVar names from AddStaticAbility$
     QStringList replacements; ///< SVar names from AddReplacementEffect$
-    QStringList addSvars;    ///< names from AddSVar$; fine when each is an SVar of the grantor face
-    QStringList unsupported; ///< stable reasons
+    QStringList addSvars;     ///< names from AddSVar$; fine when each is an SVar of the grantor face
+    QStringList unsupported;  ///< stable reasons
     /// GRANTED-ABILITIES S2: the grant adds only `AB$ Mana` lines the mana path can run for the affected permanent
     /// (no triggers, statics, SVars, riders or conditions), so the server runs it.
     bool manaOnly = false;
@@ -162,14 +163,21 @@ struct GainedAbilities
     ValidSelector from; ///< whose abilities; judged with the static's source as the source
     FromDefined fromDefined = FromDefined::None;
     AbilityFilter filter;
-    QStringList zones;  ///< Battlefield, Graveyard, Exile
+    QStringList zones; ///< Battlefield, Graveyard, Exile
     StaticCondition condition;
     QStringList unsupported;
+    /// The keys this parse did not read, each with the reason it left (an empty list: no reason more specific than
+    /// the key itself). A key missing here was read; keys the gain does not own at all are not listed.
+    QMap<QString, QStringList> unreadKeys;
 
     [[nodiscard]] bool supported() const
     {
         return present && unsupported.isEmpty();
     }
+
+    /// Whether @p key is one this gain judges: the Gains* parameters it reads, Affected / AffectedDefined / EffectZone
+    /// and the static's gate keys. Every other key of the line belongs to another reader.
+    static bool ownsKey(const QString &key);
 
     static GainedAbilities parse(const ScriptAbility &ability, const CardFace &face);
 };
