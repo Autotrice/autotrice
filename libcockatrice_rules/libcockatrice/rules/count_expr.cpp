@@ -327,16 +327,19 @@ std::optional<int> listProp(const QList<CardFacts> &allCards, const Node &node)
         return words;
     }
     if (node.listProp == QLatin1String("SharesCardTypes")) {
-        // `Remembered$SharesCardTypes`: the largest number of cards that share one card type. Rowdy Crew
-        // compares it EQ2 after discarding two cards; All Good Things compares it EQAmount when every
-        // exiled card must share a type (an empty list is 0, which its EQ0 makes vacuously true).
+        // `Remembered$SharesCardTypes`: the largest number of cards that share one card type (CR 205.2a only:
+        // a shared supertype or subtype is not a shared card type). Rowdy Crew compares it EQ2 after
+        // discarding two cards; All Good Things compares it EQAmount when every exiled card must share a
+        // type (an empty list is 0, which its EQ0 makes vacuously true).
         QMap<QString, int> byType;
         for (const CardFacts &card : cards) {
             if (!card.typesKnown || card.typesMutable) {
                 return std::nullopt;
             }
-            for (const QString &type : card.types) {
-                ++byType[type];
+            for (const QString &word : cardTypeWords()) {
+                if (card.types.contains(word)) {
+                    ++byType[word];
+                }
             }
         }
         int best = 0;

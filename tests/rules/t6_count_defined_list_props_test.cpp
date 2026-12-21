@@ -55,6 +55,19 @@ TEST(T6CountDefinedListProps, SharesCardTypesCountsTheLargestTypeGroup)
                                         card("B", 2, 2, {QStringLiteral("Creature"), QStringLiteral("Elf")}),
                                         card("C", 3, 3, {QStringLiteral("Creature")})};
     EXPECT_EQ(eval("Remembered$SharesCardTypes", board), 3);
+    // Only CR 205.2a card types count: a shared supertype (Legendary) or subtype (Elf) is not a shared
+    // card type, so these pairs stay at one card each.
+    board.remembered =
+        QList<CardFacts>{card("Commander", 2, 3, {QStringLiteral("Legendary"), QStringLiteral("Creature")}),
+                         card("Land", 0, 0, {QStringLiteral("Legendary"), QStringLiteral("Land")})};
+    EXPECT_EQ(eval("Remembered$SharesCardTypes", board), 1);
+    board.remembered = QList<CardFacts>{card("Elf1", 1, 1, {QStringLiteral("Creature"), QStringLiteral("Elf")}),
+                                        card("Elf2", 2, 2, {QStringLiteral("Artifact"), QStringLiteral("Elf")})};
+    EXPECT_EQ(eval("Remembered$SharesCardTypes", board), 1);
+    // A real card type in common still groups them.
+    board.remembered = QList<CardFacts>{card("Arti1", 1, 1, {QStringLiteral("Artifact"), QStringLiteral("Creature")}),
+                                        card("Arti2", 2, 2, {QStringLiteral("Artifact")})};
+    EXPECT_EQ(eval("Remembered$SharesCardTypes", board), 2);
     // A type line that can't be read makes the grouping a guess.
     board.remembered->last().typesKnown = false;
     EXPECT_EQ(eval("Remembered$SharesCardTypes", board), std::nullopt);
