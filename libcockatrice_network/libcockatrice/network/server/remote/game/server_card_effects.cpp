@@ -3064,6 +3064,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool optionalRememberAmount = false;
     int rollsPlanned =
         0; // DICE-AND-COINS: rolls made so far in this plan (their results are kept on the spell by number)
+    int offersPlanned =
+        0; // RANDOM-PICKS: NumRandomChoices$ offers made so far in this plan (their shown options are kept by number)
     QMap<QString, QString> expandedSvars = face.svars;
     // EXCESS-DAMAGE: SVars an earlier link of this chain stores (ExcessSVar$), which the links after it read. The value
     // is a placeholder here, as on the support side: only its presence matters while the chain is expanded.
@@ -3940,22 +3942,59 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (!randomCount.isEmpty()) {
                     bool countOk = false;
                     const int n = randomCount.toInt(&countOk);
-                    if (!rng || !countOk || n < 1 || n > int(spec.options.size())) {
+                    const auto refuseOffer = [&]() {
                         halted = true;
                         const QString why =
                             QStringLiteral("can't pick this choice's options at random; resolve it by hand");
                         gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
                                           QStringLiteral("resolve"));
                         prompts.refusal = why;
+                    };
+                    if (!countOk || n < 1 || n > int(spec.options.size())) {
+                        refuseOffer();
                         return;
                     }
-                    QList<PromptOption> pool = spec.options;
-                    spec.options.clear();
-                    for (int i = 0; i < n; ++i) {
-                        const int pick = int(rng->rand(0, int(pool.size()) - 1));
-                        spec.options.append(pool.at(pick));
-                        pool.removeAt(pick);
+                    // The resolver plans the whole chain again after every answer, so the shown subset is kept on the
+                    // spell by offer number: drawing anew would offer different options and the stored answer would
+                    // be refused as stale.
+                    const int offerNumber = offersPlanned++;
+                    const QStringList shown = card->getRandomChoiceOffer(offerNumber);
+                    QStringList picked;
+                    if (!shown.isEmpty()) {
+                        for (const QString &key : shown) {
+                            if (spec.options.end() !=
+                                std::find_if(spec.options.begin(), spec.options.end(),
+                                             [&](const PromptOption &o) { return o.key == key; })) {
+                                picked.append(key);
+                            }
+                        }
+                        if (picked.size() != shown.size()) {
+                            refuseOffer();
+                            return;
+                        }
+                    } else {
+                        if (!rng) {
+                            refuseOffer();
+                            return;
+                        }
+                        QList<PromptOption> pool = spec.options;
+                        for (int i = 0; i < n; ++i) {
+                            const int pick = int(rng->rand(0, int(pool.size()) - 1));
+                            picked.append(pool.at(pick).key);
+                            pool.removeAt(pick);
+                        }
+                        card->setRandomChoiceOffer(offerNumber, picked);
                     }
+                    QList<PromptOption> narrowed;
+                    for (const QString &key : std::as_const(picked)) {
+                        for (const PromptOption &o : std::as_const(spec.options)) {
+                            if (o.key == key) {
+                                narrowed.append(o);
+                                break;
+                            }
+                        }
+                    }
+                    spec.options = narrowed;
                 }
                 if (link.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True")) {
                     // RANDOM-PICKS: the server picks one of the choices itself, for each chooser.

@@ -401,13 +401,16 @@ TEST_F(ChoiceApisTest, FallbackRunsWithoutTempRememberWhenNoChoiceCanBePaid)
 TEST_F(ChoiceApisTest, NumRandomChoicesOffersOnlyThatMany)
 {
     startGame();
+    rng = &seqRng;
+    // The first plan draws A then B. If a re-plan drew again it would show A then C, and the answer B would be
+    // refused as stale: the shown subset must be kept on the spell across plans.
+    seqRng.values = {0, 0, 0, 1};
     CAST(spell, "Test Offers", players[0]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     const Event_PromptRequest request = requestOf(ges);
     ASSERT_TRUE(request.has_prompt());
     ASSERT_EQ(request.prompt().options_size(), 2) << "two of the three choices are shown";
-    // LowestRng takes the first of the remaining pool each time: A then B.
     EXPECT_EQ(request.prompt().options(0).label(), "A");
     EXPECT_EQ(request.prompt().options(1).label(), "B");
     GameEventStorage answered;

@@ -222,6 +222,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.optionalCostPaid, b.optionalCostPaid) &&
            same(a.giftPromisedTo, b.giftPromisedTo) &&
            same(a.rolledResults, b.rolledResults) &&
+           same(a.randomChoiceOffers, b.randomChoiceOffers) &&
            same(a.vanishedTargets, b.vanishedTargets) &&
            same(a.buybackPaid, b.buybackPaid) &&
            same(a.evoked, b.evoked) &&
