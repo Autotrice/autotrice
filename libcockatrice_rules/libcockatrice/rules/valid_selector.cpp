@@ -2152,11 +2152,12 @@ bool answersAttacking(const PlayerSpec &spec)
     }
 }
 
-/// COMBAT-REFS: `blockingValid <selector>` / `blockedByValidThisTurn <selector>`: the creature blocks, or is blocked
-/// by, a card matching the nested selector. @p nested is the selector text; empty when @p prop is not this shape.
+/// COMBAT-REFS: `blockingValid <selector>` / `blockedValidThisTurn <selector>` / `blockedByValidThisTurn
+/// <selector>`: the creature blocks, or is blocked by, a card matching the nested selector. @p nested is the
+/// selector text; empty when @p prop is not this shape.
 bool parseCombatValidProp(const QString &prop, QString &nested)
 {
-    for (const char *head : {"blockingValid", "blockedByValidThisTurn"}) {
+    for (const char *head : {"blockingValid", "blockedValidThisTurn", "blockedByValidThisTurn"}) {
         const QString name = QLatin1String(head);
         if (prop.startsWith(name) && prop.size() > name.size() && prop[name.size()] == QLatin1Char(' ')) {
             nested = prop.mid(name.size()).trimmed();
@@ -2524,6 +2525,11 @@ ValidSelector ValidSelector::parse(const QString &text,
                                                          "blockingRemembered",
                                                          "blockedRemembered",
                                                          "blockedByRemembered",
+                                                         "isBlockedByRemembered",
+                                                         "blockingSelf",
+                                                         "blockingCreatureYouCtrl",
+                                                         "blockingEnchanted",
+                                                         "blockingEquipped",
                                                          "IsGoaded",
                                                          "enlisted",
                                                          "enlistedThisCombat",
@@ -3334,7 +3340,8 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.unblockedKnown ? Match::Unknown : card.unblocked ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blocked")) {
             m = !card.blockedKnown ? Match::Unknown : card.blocked ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockingSource")) {
+        } else if (prop == QLatin1String("blockingSource") || prop == QLatin1String("blockingSelf")) {
+            // blockingSelf is the same reference with the source as the blocked card.
             m = !card.blockingSourceKnown ? Match::Unknown : card.blockingSource ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockedBySource") || prop == QLatin1String("blockedBySourceLKI")) {
             // The LKI form reads the same combat entry; a source that left the battlefield leaves it unknown.
@@ -3345,7 +3352,7 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.blockingRememberedKnown ? Match::Unknown : card.blockingRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockedRemembered")) {
             m = !card.blockedRememberedKnown ? Match::Unknown : card.blockedRemembered ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockedByRemembered")) {
+        } else if (prop == QLatin1String("blockedByRemembered") || prop == QLatin1String("isBlockedByRemembered")) {
             m = !card.blockedByRememberedKnown ? Match::Unknown : card.blockedByRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockingTriggeredAttacker")) {
             m = !card.blockingTriggeredAttackerKnown ? Match::Unknown
@@ -3370,6 +3377,14 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.combat.attackingAloneKnown ? Match::Unknown : card.combat.attackingAlone ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockingAlone")) {
             m = !card.combat.blockingAloneKnown ? Match::Unknown : card.combat.blockingAlone ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockingCreatureYouCtrl")) {
+            m = !card.combat.blockingYouCtrlKnown ? Match::Unknown
+                : card.combat.blockingYouCtrl     ? Match::Yes
+                                                  : Match::No;
+        } else if (prop == QLatin1String("blockingEnchanted") || prop == QLatin1String("blockingEquipped")) {
+            m = !card.combat.blockingAttachedSourceKnown ? Match::Unknown
+                : card.combat.blockingAttachedSource     ? Match::Yes
+                                                         : Match::No;
         } else if (prop == QLatin1String("IsGoaded")) {
             m = !card.combat.goadedKnown ? Match::Unknown : card.combat.goaded ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("enlisted") || prop == QLatin1String("enlistedThisCombat")) {
@@ -3404,7 +3419,8 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.blockedKnown ? Match::Unknown : card.blocked ? Match::Yes : Match::No;
         } else if (QString nested; parseCombatValidProp(prop, nested)) {
             // The blocker's own facts are not carried beside the card's: only "not in that role at all" is certain.
-            const bool blockingForm = prop.startsWith(QLatin1String("blockingValid"));
+            const bool blockingForm = prop.startsWith(QLatin1String("blockingValid")) ||
+                                      prop.startsWith(QLatin1String("blockedValidThisTurn"));
             m = blockingForm ? (!card.blockingKnown ? Match::Unknown
                                 : !card.blocking    ? Match::No
                                                     : Match::Unknown)
