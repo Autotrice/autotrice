@@ -193,19 +193,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
           "RememberSacrificed", "Exploit", "Random"}},
-        // LIFE-MANA-SMALL: the long-tail APIs. Balance settles the battlefield (Valid$) or a hand (Zone$) at the
-        // smallest count among the players; BidLife bids life in turn order and runs the winner's BidSubAbility$;
-        // ChangeX sets the X of the spell ability a trigger is about; ChooseEvenOdd is the caster's even/odd pick;
-        // DrainMana empties a player's pool (DrainMana$ True adds it to the caster's, RememberDrainedMana$ remembers
-        // it); ExchangeLifeVariant swaps a life total with the source's power or toughness; ExchangePower swaps two
-        // creatures' power for a duration.
-        {"Balance", {"Valid", "Zone"}},
-        {"BidLife", {"ValidTgts", "OtherBidder", "StartBidding", "AIBidMax", "BidSubAbility"}},
-        {"ChangeX", {"Defined", "Value"}},
-        {"ChooseEvenOdd", {"Defined"}},
-        {"DrainMana", {"Defined", "DrainMana", "RememberDrainedMana"}},
-        {"ExchangeLifeVariant", {"Defined", "Mode", "ValidTgts"}},
-        {"ExchangePower", {"ValidTgts", "TargetMin", "TargetMax", "TargetUnique", "BasePower", "Duration", "Defined"}},
+        // LIFE-MANA-SMALL (#2059) APIs Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
+        // ExchangePower are not listed: no server handler resolves them yet, so their cards stay manual (#2286).
+        // checkLifeManaSmallParam keeps their parameter readers for when the handlers land.
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
         {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
@@ -1510,9 +1500,9 @@ QStringList discardDefinedReasons(const ScriptAbility &ability)
     return reasons;
 }
 
-/// LIFE-MANA-SMALL: the parameters of the long-tail APIs that need more than their name in the allowed set
-/// (Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant, ExchangePower). Returns true when it
-/// judged @p key, adding a reason when the value is not one the effect reads.
+/// LIFE-MANA-SMALL: the parameters of the long-tail APIs Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana,
+/// ExchangeLifeVariant and ExchangePower. Unused until those APIs have handlers and rejoin the allowed set (#2286).
+/// Returns true when it judged @p key, adding a reason when the value is not one the effect reads.
 bool checkLifeManaSmallParam(const ScriptAbility &ability,
                              const QString &key,
                              const QString &value,

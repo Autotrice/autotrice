@@ -109,11 +109,14 @@ TEST(RegisteredConditionSvar, APlainCounterLinkIsGuardedSinceF15)
                           "condition:after-"));
 }
 
-TEST(RegisteredConditionSvar, ARememberedCountIsRefused)
+TEST(RegisteredConditionSvar, ARememberedCountIsRefusedUnlessItIsAProducersSize)
 {
+    const QString rememberDraw = "AB$ Draw | RememberDrawn$ True | SubAbility$ Gate";
     for (const auto &[api, link] : kApis) {
-        EXPECT_TRUE(hasReason(chain("AB$ Draw | RememberDrawn$ True | SubAbility$ Gate", link, "Count$RememberedSize"),
-                              "condition:Remembered"))
+        // F1 (#1351): the size of what an earlier link remembered is measured when the link is planned.
+        EXPECT_FALSE(hasReason(chain(rememberDraw, link, "Count$RememberedSize"), "condition:Remembered")) << api;
+        // A selector over the resolve's remembered references is not handed to the guard, so it stays manual.
+        EXPECT_TRUE(hasReason(chain(rememberDraw, link, "Count$Valid Card.IsRemembered"), "condition:Remembered"))
             << api;
         EXPECT_TRUE(hasReason(chain(kDraw, link, "Count$RememberedSize"), "condition:Remembered")) << api;
     }

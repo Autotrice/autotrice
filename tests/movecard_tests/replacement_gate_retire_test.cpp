@@ -40,6 +40,7 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/begin_phase_skip.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -106,8 +107,11 @@ const char *kScripts[][2] = {
                      "R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen\n"},
     {"lose_mana", "Name:Test Lose Mana\nManaCost:3\nTypes:Artifact\n"
                   "R:Event$ LoseMana | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ ConvertMana\n"},
+    // A standing "skip your upkeep step" line is automated by rules::BeginPhaseSkip (#1810), so this blocker skips a
+    // step the server can't name: that BeginPhase line still stays manual and blocks.
     {"begin_phase", "Name:Test Begin Phase\nManaCost:2 B\nTypes:Enchantment\n"
-                    "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Upkeep | Skip$ True\n"},
+                    "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ NoSuchPhaseAtAll | "
+                    "Skip$ True\n"},
     {"begin_turn", "Name:Test Begin Turn\nManaCost:2 W\nTypes:Artifact\n"
                    "R:Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True\n"},
     {"game_loss", "Name:Test Game Loss\nManaCost:2 W\nTypes:Creature Angel\nPT:4/4\n"
@@ -555,6 +559,15 @@ TEST_F(ReplacementGateRetireTest, AutomatedManaEmptyingRefusesAndRecordsGapOnLos
 TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGapOnRetiredReplacers)
 {
     startGame();
+
+    // automated by #1810: a standing upkeep skip is applied by Server_Game::takePhaseSkip and does not block.
+    const auto skipLine = [](const char *phase) {
+        return rules::BeginPhaseSkip::parse(rules::ScriptAbility::parse(
+            QStringLiteral("Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ %1 | Skip$ True")
+                .arg(QLatin1String(phase))));
+    };
+    EXPECT_TRUE(skipLine("Upkeep").supported);
+    EXPECT_FALSE(skipLine("NoSuchPhaseAtAll").supported);
 
     // BeginPhase replacer blocks AddPhase, SkipPhase, autoPassSteps, and queued phase skips.
     Server_Card *beginPhase = put(players[0], QStringLiteral("Test Begin Phase"), ZoneNames::TABLE);

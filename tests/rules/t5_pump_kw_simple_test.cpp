@@ -78,9 +78,13 @@ TEST(T5PumpKwSimple, ProtectionFamilyKeepsItsQuality)
     const ProtectionSpec known = ProtectionSpec::parse(QStringLiteral("Protection:Creature"));
     EXPECT_TRUE(known.present);
     EXPECT_TRUE(known.selector.isSupported());
+    // The Spell base is read by every selector since #2170, so protection from instants is a known quality.
     const ProtectionSpec spell = ProtectionSpec::parse(QStringLiteral("Protection:Spell.Instant"));
     EXPECT_TRUE(spell.present);
-    EXPECT_FALSE(spell.selector.isSupported());
+    EXPECT_TRUE(spell.selector.isSupported());
+    const ProtectionSpec bogus = ProtectionSpec::parse(QStringLiteral("Protection:Creature.bogusWord"));
+    EXPECT_TRUE(bogus.present);
+    EXPECT_FALSE(bogus.selector.isSupported());
     const QList<ProtectionSpec> unreadable = ProtectionSpec::allIn({QStringLiteral("Protection")});
     ASSERT_EQ(unreadable.size(), 1);
     EXPECT_TRUE(unreadable[0].unreadable);

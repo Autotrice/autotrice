@@ -1105,7 +1105,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
     }
     // F3-7: `ParentTarget` is the parent link's target, which `Targeted` already means on a link with no ValidTgts of
-    // its own. With its own ValidTgts it stays refused (the link's target is a different object from the parent's).
+    // its own. With its own ValidTgts it stays `ParentTarget` (the link's target is a different object from the
+    // parent's), which the resolver reads from the parent's targets (#1941).
     if (spec.rememberObjects == QLatin1String("ParentTarget") && !link.has(QStringLiteral("ValidTgts"))) {
         spec.rememberObjects = QStringLiteral("Targeted");
     }

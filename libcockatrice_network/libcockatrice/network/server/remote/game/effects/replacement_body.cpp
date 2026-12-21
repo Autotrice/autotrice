@@ -334,6 +334,14 @@ public:
                 livePlayers.append(live);
             }
         }
+        // #2297: the counters are an AddCounter event. A counter line the server can't apply to it keeps this by
+        // hand: nothing is placed and the gap is recorded.
+        if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                game, *library, livePlayers, rules::ReplacementSpec::AddCounterEvent, card, {}, {}, false, false,
+                nameOf(card), QStringLiteral("PutCounter"), QStringLiteral("resolve"));
+            !gate.allowed()) {
+            return;
+        }
         const int landing =
             effectsupport::replacedCounterCount(*library, livePlayers, card, battlefield, kind, amount, controller);
         if (landing <= 0) {
@@ -654,10 +662,20 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         if (type.isEmpty()) {
             return QStringLiteral("this counter has no type; put it on by hand");
         }
+        Server_Card *const placed = cards.first().card;
+        if (ctx.library) {
+            // #2297: the counters are an AddCounter event, so its gate is checked before anything is planned. A
+            // counter line the server can't apply refuses the resolve; the caller records the gap.
+            if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                    nullptr, *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, placed, {}, {}, false,
+                    false, nameOf(request.source), link.api, QStringLiteral("resolve"));
+                !gate.allowed()) {
+                return gate.reason;
+            }
+        }
         out.append(std::make_shared<BodyEffect>(
-            request.outer.game,
-            std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library, request.controller,
-                                                   cards.first().card, type, amount)));
+            request.outer.game, std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library,
+                                                                       request.controller, placed, type, amount)));
         return {};
     }
     if (link.api == QLatin1String("DealDamage")) {
