@@ -1025,9 +1025,10 @@ checkChangeZoneOwnTwoZonePick(const ScriptAbility &ability, bool playerChosen, c
 /// ZONE-EXILE-PICK: the caster picks from their own exile (or, B1, their command zone), untargeted ("you may put a land
 /// card from among the exiled cards onto the battlefield", "return a creature card you own from exile to your hand").
 /// B1: Forge reads a move with no `ValidTgts$` and no `Defined$` as a hidden pick even when `Hidden$` is left out, so
-/// only `Hidden$ False` (or a target or a Defined$ card) leaves this form. `ChangeType$` is required; it may or may not
-/// name the remembered cards. To the hand or the battlefield; `ForgetChanged$ True` drops the picked cards from the
-/// remembered set. Another chooser and any other entering state stay manual.
+/// only `Hidden$ False` (or a target or a Defined$ card) leaves this form. An exile pick needs a `ChangeType$` (it may
+/// or may not name the remembered cards); a command-zone pick may leave it out (every commander is a candidate). To the
+/// hand or the battlefield; `ForgetChanged$ True` drops the picked cards from the remembered set. Another chooser and
+/// any other entering state stay manual.
 bool exilePickForm(const ScriptAbility &ability)
 {
     const QString from = ability.param(QStringLiteral("Origin")).trimmed();
@@ -1037,8 +1038,10 @@ bool exilePickForm(const ScriptAbility &ability)
     }
     const QString hidden = ability.param(QStringLiteral("Hidden")).trimmed();
     // Q6b: `ChooseFromDefined$` names the cards to pick among (`ExiledWithSource`), so no `ChangeType$` is needed.
-    return (!ability.param(QStringLiteral("ChangeType")).trimmed().isEmpty() ||
-            ability.has(QStringLiteral("ChooseFromDefined"))) &&
+    // B1: a command-zone pick names no type either: every commander there is a candidate (the server's commandPick).
+    const bool namesCards = !ability.param(QStringLiteral("ChangeType")).trimmed().isEmpty() ||
+                            ability.has(QStringLiteral("ChooseFromDefined"));
+    return (namesCards || from == QLatin1String("Command")) &&
            (hidden == QLatin1String("True") || !ability.has(QStringLiteral("Hidden")));
 }
 

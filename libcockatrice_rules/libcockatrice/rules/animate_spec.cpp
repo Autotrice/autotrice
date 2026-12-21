@@ -680,10 +680,21 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("Colors")) {
+            static const QStringList allColors = {QStringLiteral("White"), QStringLiteral("Blue"),
+                                                  QStringLiteral("Black"), QStringLiteral("Red"),
+                                                  QStringLiteral("Green")};
             for (const QString &raw : value.split(QLatin1Char(','))) {
                 const QString name = raw.trimmed();
                 if (name == QLatin1String("ChosenColor")) {
                     spec.chosenColor = true;
+                } else if (name == QLatin1String("All")) {
+                    // "becomes all colours": the five colours, added like the named ones (a colourless card becomes
+                    // all five, and a coloured one only gains the rest).
+                    for (const QString &color : allColors) {
+                        if (!spec.colors.contains(color)) {
+                            spec.colors.append(color);
+                        }
+                    }
                 } else if (colorNames.contains(name)) {
                     spec.colors.append(name);
                 } else {
