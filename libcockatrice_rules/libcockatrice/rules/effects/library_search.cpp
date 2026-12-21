@@ -148,15 +148,16 @@ QStringList reorderReasons(const ScriptAbility &ability)
 /// B3: `AttachedTo$ Self | ParentTarget` on a search of the caster's library onto the battlefield: the one card found
 /// enters attached to the source or to the parent link's target ("search your library for an Aura card and put it onto
 /// the battlefield attached to ..."). The server checks that the card can be attached to that host once it is picked.
-/// Another host, several cards, another origin or an `OriginAlternative$` stay manual.
-QStringList attachedToSearchReasons(const ScriptAbility &ability, bool alternatives)
+/// T6: an `OriginAlternative$` (search the library and/or the graveyard) rides along: the host is fixed before the
+/// search, so where the found card came from changes nothing. Another host or several cards stay manual.
+QStringList attachedToSearchReasons(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("AttachedTo"))) {
         return {};
     }
     const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
     const QString num = ability.param(QStringLiteral("ChangeNum"), QStringLiteral("1")).trimmed();
-    bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget")) && !alternatives &&
+    bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget")) &&
               ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
               num == QLatin1String("1");
     for (const char *key : {"DefinedPlayer", "Reorder", "Tapped", "RememberChanged", "DifferentNames"}) {
@@ -284,7 +285,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
     }
     reasons.append(checkChangeNum(ability, svars));
-    reasons.append(attachedToSearchReasons(ability, alternatives));
+    reasons.append(attachedToSearchReasons(ability));
     reasons.append(attachedToPlayerSearchReasons(ability, alternatives));
     if (ability.has(QStringLiteral("ShuffleNonMandatory"))) {
         const QString val = ability.param(QStringLiteral("ShuffleNonMandatory")).trimmed();
