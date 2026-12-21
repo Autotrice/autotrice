@@ -288,6 +288,7 @@ public:
         }
         const int epoch = ctx.game ? ctx.game->getTurnEpoch() : -1;
         QList<std::shared_ptr<PlannedEffect>> planned;
+        QList<Server_Card *> altered; // the cards this link really changes, for RememberAltered$
         for (const EffectTarget &subject : subjects) {
             Server_Card *card = subject.card;
             Server_AbstractPlayer *controller = subject.controller;
@@ -309,9 +310,21 @@ public:
             } else {
                 planned.append(std::make_shared<SuspectEffect>(controller, card));
             }
+            if (!altered.contains(card)) {
+                altered.append(card);
+            }
         }
         for (const auto &effect : planned) {
             out.effects.append(effect);
+        }
+        // RememberAltered: the changed cards, for the later links of this resolve (`Defined$ Remembered`).
+        if (link.param(QStringLiteral("RememberAltered")).trimmed() == QLatin1String("True") && ctx.remembered) {
+            for (Server_Card *card : altered) {
+                if (!ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+            }
+            ctx.remembered->produced = true;
         }
         return {};
     }
