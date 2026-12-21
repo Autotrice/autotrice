@@ -35,10 +35,18 @@ LifeStatic LifeStatic::parse(const ScriptAbility &ability)
         QStringList unknown;
         bool knownCause = false;
         for (const QString &part : cause.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            if (causes.contains(part.trimmed())) {
+            const QString token = part.trimmed();
+            if (causes.contains(token)) {
                 knownCause = true;
+                if (token == QLatin1String("Spell")) {
+                    out.paySpell = true;
+                } else if (token == QLatin1String("Activated")) {
+                    out.payActivated = true;
+                } else {
+                    out.payActivatedNotMana = true;
+                }
             } else {
-                unknown.append(part.trimmed());
+                unknown.append(token);
             }
         }
         if (cause.isEmpty() || !knownCause) {
@@ -52,6 +60,8 @@ LifeStatic LifeStatic::parse(const ScriptAbility &ability)
         if (forCost != QLatin1String("True")) {
             out.reasons.append(QStringLiteral("param:ForCost$ ") +
                                (forCost.isEmpty() ? QStringLiteral("none") : forCost));
+        } else {
+            out.payForCost = true;
         }
     }
     const QString who = ability.param(QStringLiteral("ValidPlayer"), QStringLiteral("Player")).trimmed();
@@ -65,6 +75,30 @@ LifeStatic LifeStatic::parse(const ScriptAbility &ability)
         out.reasons.append(QStringLiteral("player:") + who);
     }
     return out;
+}
+
+bool LifeStatic::stopsPayment(LifePayment payment) const
+{
+    if (!stopsPay) {
+        return false;
+    }
+    if (payment == LifePayment::Any) {
+        return true; // a cause-less query keeps the old, cautious answer
+    }
+    if (!payForCost || payment == LifePayment::NotACost) {
+        return false; // ForCost$ True names only spell and ability costs
+    }
+    switch (payment) {
+        case LifePayment::Spell:
+            return paySpell;
+        case LifePayment::Activated:
+            return payActivated || payActivatedNotMana;
+        case LifePayment::ManaAbility:
+            // A mana ability is an activated ability (CR 605.1a), but not one Activated.!ManaAbility names.
+            return payActivated;
+        default:
+            return false;
+    }
 }
 
 } // namespace rules

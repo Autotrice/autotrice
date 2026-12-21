@@ -7433,24 +7433,63 @@ QString runResolveSegment(SegmentContext &seg,
         if (api == QLatin1String("Bookkeeping")) {
             // MEMORY-BOOKKEEPING: the memory links of a static chain. RememberObjects$ feeds this resolve's
             // remembered set (later links read it) and is kept on the source permanent so a later line of the card
-            // sees it. A forget needs no run: a remembered card that moved is a new object and is already dropped.
+            // sees it. RememberAll$ remembers every card of RememberZone$ matching a selector (the battlefield when
+            // no zone is given), ImprintCards$ keeps cards as imprinted. A forget needs no run: a remembered card
+            // that moved is a new object and is already dropped.
             const QString remember = link.param(QStringLiteral("RememberObjects")).trimmed();
-            if (remember.isEmpty()) {
-                continue; // a bare Defined$ names nothing to do
-            }
+            const QString rememberAll = link.param(QStringLiteral("RememberAll")).trimmed();
+            const QString imprint = link.param(QStringLiteral("ImprintCards")).trimmed();
             QList<Server_Card *> cards;
             QList<Server_Player *> players;
-            const rules::PlayerSpec who = rules::PlayerSpec::parse(remember);
-            if (who.usesTriggered()) {
-                if (const QString reason = definedresolver::resolvePlayers(who, handlerContext, players);
-                    !reason.isEmpty()) {
-                    return reason;
+            if (!remember.isEmpty()) {
+                const rules::PlayerSpec who = rules::PlayerSpec::parse(remember);
+                if (who.usesTriggered()) {
+                    if (const QString reason = definedresolver::resolvePlayers(who, handlerContext, players);
+                        !reason.isEmpty()) {
+                        return reason;
+                    }
+                } else {
+                    QList<EffectTarget> found;
+                    if (const QString reason = definedresolver::resolveCardsAnywhere(
+                            rules::DefinedSpec::parse(remember), handlerContext, found);
+                        !reason.isEmpty()) {
+                        return reason;
+                    }
+                    for (const EffectTarget &each : found) {
+                        if (each.card) {
+                            cards.append(each.card);
+                        }
+                    }
                 }
-            } else {
+            }
+            if (!rememberAll.isEmpty()) {
+                const QString zoneWord = link.param(QStringLiteral("RememberZone")).trimmed();
+                const bool battlefield = zoneWord.isEmpty() || zoneWord == QLatin1String("Battlefield");
+                const QString zoneName = battlefield ? QString::fromLatin1(ZoneNames::TABLE)
+                                         : zoneWord == QLatin1String("Graveyard")
+                                             ? QString::fromLatin1(ZoneNames::GRAVE)
+                                         : zoneWord == QLatin1String("Exile")   ? QString::fromLatin1(ZoneNames::EXILE)
+                                         : zoneWord == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
+                                         : zoneWord == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
+                                                                                : QString();
+                rules::DefinedSpec spec;
+                spec.form = QStringLiteral("RememberAll$ ") + rememberAll;
+                spec.kind = battlefield ? rules::DefinedSpec::ValidCards : rules::DefinedSpec::ValidZone;
+                spec.zone = zoneWord;
+                spec.selector = rules::ValidSelector::parse(rememberAll, true, true, false, true);
+                spec.selectorErrors = spec.selector.unsupported;
+                if (zoneName.isEmpty() || !spec.selector.isSupported()) {
+                    return QStringLiteral("this remember-all selector can't be read; resolve it by hand");
+                }
+                if (const QString bad = effectsupport::bindSelectorX(spec.selector, rememberAll, handlerContext);
+                    !bad.isEmpty()) {
+                    return bad;
+                }
                 QList<EffectTarget> found;
-                if (const QString reason = definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(remember),
-                                                                                 handlerContext, found);
-                    !reason.isEmpty()) {
+                const QString reason = battlefield
+                                           ? definedresolver::resolveCardsAnywhere(spec, handlerContext, found)
+                                           : definedresolver::resolveCards(spec, handlerContext, zoneName, found);
+                if (!reason.isEmpty()) {
                     return reason;
                 }
                 for (const EffectTarget &each : found) {
@@ -7459,21 +7498,44 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
             }
+            QList<Server_Card *> imprinted;
+            if (!imprint.isEmpty()) {
+                QList<EffectTarget> found;
+                if (const QString reason = definedresolver::resolveCardsAnywhere(rules::DefinedSpec::parse(imprint),
+                                                                                 handlerContext, found);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                for (const EffectTarget &each : found) {
+                    if (each.card) {
+                        imprinted.append(each.card);
+                    }
+                }
+            }
             for (Server_Card *each : cards) {
                 if (!remembered.cards.contains(each)) {
                     remembered.cards.append(each);
                 }
             }
-            remembered.produced = true;
+            if (!remember.isEmpty() || !rememberAll.isEmpty()) {
+                remembered.produced = true;
+            }
             for (Server_Player *each : players) {
                 if (!remembered.players.contains(each)) {
                     remembered.players.append(each);
                 }
             }
             remembered.playersProduced = remembered.playersProduced || !players.isEmpty();
+            // The later links of this plan read the imprinted cards now; the source keeps them once the plan runs.
+            for (Server_Card *each : imprinted) {
+                if (!remembered.imprinted.contains(each)) {
+                    remembered.imprinted.append(each);
+                }
+            }
             const bool holdsSource = sourcePermanent && sourcePermanent->getZone() &&
                                      sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-            if (holdsSource && !sourcePermanent->isRememberedMissed()) {
+            const bool writesMemory = !remember.isEmpty() || !rememberAll.isEmpty() || !players.isEmpty();
+            if (holdsSource && !sourcePermanent->isRememberedMissed() && writesMemory) {
                 // A known set is added to; an unknown one (nothing automated wrote it) is the visible set, so it
                 // is written out with the new objects and becomes known.
                 const bool known = sourcePermanent->isRememberedKnown();
@@ -7493,6 +7555,12 @@ QString runResolveSegment(SegmentContext &seg,
                 step.effect = effecthandlers::makeRememberEffect(sourcePermanent, kept, ids,
                                                                  known ? effecthandlers::RememberMode::Append
                                                                        : effecthandlers::RememberMode::Replace);
+                steps.append(step);
+                ++supportedEffects;
+            }
+            if (holdsSource && !imprinted.isEmpty()) {
+                Step step{Step::Handler, {}, 0};
+                step.effect = effecthandlers::makeImprintEffect(sourcePermanent, imprinted);
                 steps.append(step);
                 ++supportedEffects;
             }
