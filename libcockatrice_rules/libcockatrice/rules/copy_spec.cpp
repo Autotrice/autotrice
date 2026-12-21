@@ -102,10 +102,11 @@ struct Parser
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
         static const QSet<QString> permanent = {
-            "NumCopies",      "TokenTapped",  "TokenAttacking", "PumpKeywords",     "AddTypes",        "SetPower",
-            "SetToughness",   "PumpDuration", "Populate",       "AddKeywords",      "NonLegendary",    "AtEOT",
-            "Controller",     "DefinedName",  "SetColor",       "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
-            "RememberTokens", "TgtZone",      "NewName",        "Choices"};
+            "NumCopies",        "TokenTapped",     "TokenAttacking",   "PumpKeywords",      "AddTypes",
+            "SetPower",         "SetToughness",    "PumpDuration",     "Populate",          "AddKeywords",
+            "NonLegendary",     "AtEOT",           "Controller",       "DefinedName",       "SetColor",
+            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",   "RememberTokens",    "TgtZone",
+            "NewName",          "Choices",         "WithCountersType", "WithCountersAmount"};
         static const QSet<QString> clone = {
             "Choices",        "CloneTarget",  "Duration", "AddTypes",         "SetPower",        "SetToughness",
             "AddKeywords",    "NonLegendary", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
@@ -585,6 +586,17 @@ struct Parser
             boolFlag(key, value, spec.nonLegendary);
         } else if (key == QLatin1String("RememberTokens")) {
             boolFlag(key, value, spec.rememberTokens);
+        } else if (key == QLatin1String("WithCountersType")) {
+            // Forge's counter names as written (`P1P1`, `M1M1`, `LOYALTY`), like Dig's WithCounters$.
+            spec.withCountersType = value.toUpper();
+            if (spec.withCountersType.isEmpty()) {
+                refuse(QStringLiteral("value:%1.WithCountersType").arg(api));
+            }
+        } else if (key == QLatin1String("WithCountersAmount")) {
+            // A fixed number only: the server puts them on the tokens it just made.
+            if (!parseInt(value, spec.withCountersAmount) || spec.withCountersAmount < 1) {
+                refuse(QStringLiteral("expr:%1.WithCountersAmount").arg(api));
+            }
         } else if (key == QLatin1String("NewName")) {
             // A literal card name only; a chosen or computed one (`ChosenName`, `Count$...`) stays manual.
             if (value.isEmpty() || value.contains(QLatin1Char('$')) || value == QLatin1String("ChosenName")) {
@@ -824,6 +836,9 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     p.grantedModifiers(line, svars);
     p.targets();
     p.controller();
+    if (!out.withCountersType.isEmpty() && out.withCountersAmount == 0) {
+        out.withCountersAmount = 1; // `WithCountersType$` alone: one counter
+    }
     if (out.rememberTokens) {
         const RememberedTail tail = rememberedTail(line, svars);
         out.tokensReadLater = tail == RememberedTail::CountersOnly;
