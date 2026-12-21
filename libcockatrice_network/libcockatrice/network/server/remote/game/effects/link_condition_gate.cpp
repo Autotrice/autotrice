@@ -536,12 +536,13 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
         } else if (!gate.zone.isEmpty()) {
             // H8: `ConditionZone$ Graveyard|Hand|Exile|Library|Stack`: the matching cards of every player's zone. The
-            // resolving spell is itself on the stack and is not counted; a `Self` test on the stack is left to the
-            // players.
-            if (gate.zone == QLatin1String("Stack") && raw.contains(QLatin1String("Self"))) {
+            // resolving spell is itself on the stack and is not counted; a `Self` test over any zone list that
+            // includes the stack is left to the players.
+            const QStringList zones = gate.zone.split(QLatin1Char(','));
+            if (zones.contains(QLatin1String("Stack")) && raw.contains(QLatin1String("Self"))) {
                 return manual;
             }
-            for (const QString &rawZone : gate.zone.split(QLatin1Char(','))) {
+            for (const QString &rawZone : zones) {
                 const QString zoneName = rawZone.trimmed();
                 if (zoneName.isEmpty()) {
                     continue;
