@@ -1,6 +1,6 @@
 /** @file t6_zone_origin_destination_b_test.cpp
- *  @brief Tests for ChangeZone destination combos: a pick out of exile into a graveyard is planned and undone.
- *         Made-up scripts.
+ *  @brief Tests for ChangeZone destination combos: a pick out of exile into a graveyard, and a triggered card put
+ *         back into its library at a fixed position, are planned and undone. Made-up scripts.
  *  @ingroup Tests
  */
 
@@ -24,7 +24,8 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -90,12 +91,18 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"recall", "Name:Test Recall\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Exile | "
                "Destination$ Graveyard | ChangeType$ Card | Hidden$ True | ChangeNum$ 1\n"},
+    {"returner", "Name:Test Returner\nManaCost:1 G\nTypes:Enchantment\n"
+                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                 "TriggerZones$ Battlefield | Execute$ TrigReturn\n"
+                 "SVar:TrigReturn:DB$ ChangeZone | Defined$ TriggeredNewCardLKICopy | Destination$ Library | "
+                 "LibraryPosition$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Recall", "main");
+    deck.addCard("Test Returner", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -222,6 +229,19 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static Response::ResponseCode moveToGrave(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::GRAVE);
+        ResponseContainer rc(0);
+        return player->processGameCommand(command, rc, ges);
+    }
+
     /// Answers the open prompt with option @p index.
     void answer(Server_Player *player, int index)
     {
@@ -233,6 +253,23 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         EXPECT_EQ(player->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    }
+
+    /// The reason of the first refusal the command left in @p ges.
+    static QString refusalText(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (!event.HasExtension(Event_GameLogNotice::ext)) {
+                continue;
+            }
+            const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+            if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED ||
+                notice.notice_type() == Event_GameLogNotice::UNDO_RESOLVE_FAILED) {
+                return QString::fromStdString(notice.reason());
+            }
+        }
+        return {};
     }
 };
 
@@ -259,7 +296,7 @@ TEST_F(ZoneDestinationTest, ExilePickToGraveyardMovesAndUndoPutsItBack)
     EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Bear"), 0);
     GameEventStorage undoEvents;
-    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk) << refusalText(undoEvents).toStdString();
     EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
     EXPECT_EQ(inZone(players[0], ZoneNames::EXILE, "Test Bear"), 1);
 }
@@ -276,6 +313,35 @@ TEST_F(ZoneDestinationTest, ExilePickFindsAnotherPlayersExile)
     answer(players[0], 0);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(inZone(players[1], ZoneNames::GRAVE, "Test Bear"), 1) << "it goes to its owner's graveyard";
+}
+
+TEST_F(ZoneDestinationTest, TriggeredReturnPutsTheCardThirdFromTheTopAndUndoPutsItBack)
+{
+    startGame();
+    Server_Card *returner = put(players[0], "Test Returner", ZoneNames::TABLE);
+    ASSERT_NE(returner, nullptr);
+    GameEventStorage die;
+    ASSERT_EQ(moveToGrave(players[0], returner, die), Response::RespOk);
+    game->offerTriggers(die);
+    Server_Card *offer = nullptr;
+    for (Server_Card *candidate : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (candidate->isOfferedTrigger()) {
+            offer = candidate;
+        }
+    }
+    ASSERT_NE(offer, nullptr) << "no dies trigger offered";
+    const int libraryBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalText(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    const QList<Server_Card *> &library = zone(players[0], ZoneNames::DECK)->getCards();
+    ASSERT_EQ(library.size(), libraryBefore + 1);
+    ASSERT_GE(library.size(), 3);
+    EXPECT_EQ(library.at(2)->getName(), QStringLiteral("Test Returner")) << "third from the top";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk) << refusalText(undoEvents).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), libraryBefore);
+    EXPECT_EQ(inZone(players[0], ZoneNames::GRAVE, "Test Returner"), 1);
 }
 
 } // namespace
