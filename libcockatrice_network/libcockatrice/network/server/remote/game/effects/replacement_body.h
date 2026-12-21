@@ -38,6 +38,10 @@ struct ReplacementBodyRequest
     Server_Player *replacedPlayer = nullptr; ///< whose event it was
     const rules::CardFace &face;             ///< SVars of the replacing permanent
     const rules::ReplacementSpec &spec;
+    /// #2054: the index of the replacing line in @ref face's replacements, when the body replaces a draw. A Draw link
+    /// of the body is a new draw that goes through the draw gate with this line already used (CR 614.5). -1 when the
+    /// line is not a draw replacement (or not known).
+    int lineIndex = -1;
     /// Production code leaves this true: only APIs ReplacementSpec::bodySupported allows run. Tests that exercise the
     /// planner before any API is enabled switch it off.
     bool enforceAllowList = true;
