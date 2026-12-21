@@ -247,6 +247,12 @@ public:
     {
         return 1000;
     }
+    /// #2325: admins may seat test players (Command_AddTestPlayer) and act for them. Off unless the server's config
+    /// turns it on ([game] allow_test_players); meant for development deployments only.
+    virtual bool getAllowTestPlayers() const
+    {
+        return false;
+    }
     /// L1: the most repeats one Command_ProposeShortcut may run.
     virtual int getShortcutIterationLimit() const
     {
