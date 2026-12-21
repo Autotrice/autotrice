@@ -466,13 +466,27 @@ KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
     return result;
 }
 
-/// GRANTED-INFO: keywords a zone grant may carry without a reader (the player applies them by hand). Storm, Rebound,
-/// Dredge, Delve and Improvise are not here: they have a printed reader that the granted copy does not run, so a grant
-/// of them stays refused with a `zone-keyword:` reason.
+/// GRANTED-INFO: keywords a zone grant may carry without a reader (the player applies them by hand), the same way a
+/// printed `K:` line of them is informational: checkKeywords never vetoes a face. A printed line's rules run from the
+/// card itself (an alternative cost, a cost payment, a cast trigger); a granted copy does not re-create them and no
+/// server reader is wired to it, so the grant changes nothing the server runs and is shown on the card. The keywords a
+/// zone reader does run are judged before this check: Cycling / TypeCycling / Miracle in hand, Convoke / Affinity /
+/// Cascade / Lifelink on the stack, Unearth / Escape in a graveyard, and a bare or costed Flashback by
+/// PlayPermissionStatic. Deathtouch is still read from a stack grant by the damage planner, which leaves the damaging
+/// spell to the players.
 static bool isGrantedInfoKeyword(const QString &keyword)
 {
-    static const QSet<QString> names = {"Replicate", "Demonstrate", "Conspire", "Casualty", "Split second", "Scavenge",
-                                        "Encore",    "Retrace",     "Ripple",   "Prowl",    "Mayhem"};
+    static const QSet<QString> names = {
+        // Families with no granted reader at all.
+        "Replicate", "Demonstrate", "Conspire", "Casualty", "Split second", "Scavenge", "Encore", "Retrace", "Ripple",
+        "Prowl", "Mayhem",
+        // Cost and cast-permission families: the printed line pays or announces them while the granted copy is the
+        // player's to apply by hand. A cost-payment or trigger reader that takes granted keywords is a separate
+        // feature (granted Improvise/Delve/Assist, granted Storm/Rebound).
+        "Assist", "Beam me up", "Blitz", "Delve", "Dredge", "Emerge", "Evoke", "Flashback", "Freerunning", "Improvise",
+        "Miracle", "Ninjutsu", "Offspring", "Rebound", "Storm", "Warp", "Web-slinging",
+        // A damage keyword the stack damage planner already reads (it refuses the damaging spell by hand).
+        "Deathtouch"};
     return names.contains(keyword.section(QLatin1Char(':'), 0, 0).trimmed());
 }
 
