@@ -699,18 +699,20 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
     // when it left (CR 608.2h). It stays with the players.
     if (const rules::LinkGate gate = rules::LinkGate::parse(links.at(index));
         gate.present && !gate.onBattlefield && gate.defined.kind == rules::DefinedSpec::Kind::Targeted) {
-        // A pump or a counter leaves the target where it is, and the guard reads it after they applied; anything
-        // else may have moved it. More than one targeting link makes "the target" ambiguous.
+        // A gate on the chain's target reads it where the earlier links left it. That is only wrong when it may
+        // have left the battlefield (CR 608.2h): damage, counters, a pump, a tap or a move between other zones
+        // leave it where it is, and a selector that reads what a card keeps in every zone (types, colours, name,
+        // mana value) gives the same answer after a move. More than one targeting link makes "the target"
+        // ambiguous.
+        const bool moveStable =
+            rules::linkfacts::selectorSurvivesMove(links.at(index).param(QStringLiteral("ConditionPresent")));
         int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+        rules::linkfacts::Writes writes;
         for (int i = 0; i < index; ++i) {
-            const QString &api = links.at(i).api;
             targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
-            if (!rules::linkfacts::Writes::isNeutral(api) && api != QLatin1String("Pump") &&
-                api != QLatin1String("PutCounter")) {
-                return manual;
-            }
+            writes.add(links.at(i));
         }
-        if (targeting > 1) {
+        if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {
             return manual;
         }
     }

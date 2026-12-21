@@ -548,19 +548,20 @@ QStringList targetsControllerReasons(const ScriptAbility &ability)
     return {};
 }
 
-/// `MaxTotalTargetCMC$` on a targeted card move: the targets' total mana value may not exceed an integer, or an amount
-/// the server works out when it plans the move (`X`, `Count$...`). A limit reading a target or a trigger's values, or
-/// one that does not parse, stays manual (the server refuses a limit it can't work out; it never counts as 0 or none).
-QStringList maxTotalCmcReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+/// `MaxTotalTargetCMC$` / `MaxTotalTargetPower$` on a targeted card move: the targets' total mana value (power) may
+/// not exceed an integer, or an amount the server works out when it plans the move (`X`, `Count$...`). A limit reading
+/// a target or a trigger's values, or one that does not parse, stays manual (the server refuses a limit it can't work
+/// out; it never counts as 0 or none).
+QStringList maxTotalReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars, const QString &key)
 {
-    if (!ability.has(QStringLiteral("MaxTotalTargetCMC"))) {
+    if (!ability.has(key)) {
         return {};
     }
     if (!ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
         targetsPlayersOnly(ability)) {
-        return {QStringLiteral("param:ChangeZone.MaxTotalTargetCMC")}; // only a targeted card move reads it
+        return {QStringLiteral("param:ChangeZone.") + key}; // only a targeted card move reads it
     }
-    const QString text = ability.param(QStringLiteral("MaxTotalTargetCMC")).trimmed();
+    const QString text = ability.param(key).trimmed();
     bool ok = false;
     const int amount = text.toInt(&ok);
     if (ok && amount >= 0) {
@@ -576,19 +577,19 @@ QStringList maxTotalCmcReasons(const ScriptAbility &ability, const QMap<QString,
             return {};
         }
     }
-    return {QStringLiteral("param:ChangeZone.MaxTotalTargetCMC")};
+    return {QStringLiteral("param:ChangeZone.") + key};
 }
 
-/// `TargetsWithDifferentCMC$ True` on a targeted card move: the targets must all have different mana values.
-QStringList targetsWithDifferentCmcReasons(const ScriptAbility &ability)
+/// `TargetsWithDifferentCMC$ True` / `TargetsWithSameCreatureType$ True` / `TargetsWithDifferentNames$ True` on a
+/// targeted card move: the targets are compared with each other, so each needs several arrows and cards.
+QStringList targetsComparedReasons(const ScriptAbility &ability, const QString &key)
 {
-    if (!ability.has(QStringLiteral("TargetsWithDifferentCMC"))) {
+    if (!ability.has(key)) {
         return {};
     }
     if (!ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
-        targetsPlayersOnly(ability) ||
-        ability.param(QStringLiteral("TargetsWithDifferentCMC")).trimmed() != QLatin1String("True")) {
-        return {QStringLiteral("param:ChangeZone.TargetsWithDifferentCMC")};
+        targetsPlayersOnly(ability) || ability.param(key).trimmed() != QLatin1String("True")) {
+        return {QStringLiteral("param:ChangeZone.") + key};
     }
     return {};
 }
@@ -2058,7 +2059,10 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                                           "FaceDownSetType",
                                           "ThisDefinedAndTgts",
                                           "MaxTotalTargetCMC",
+                                          "MaxTotalTargetPower",
                                           "TargetsWithDifferentCMC",
+                                          "TargetsWithSameCreatureType",
+                                          "TargetsWithDifferentNames",
                                           "TargetsForEachPlayer",
                                           "SelectPrompt",
                                           "Optional",
@@ -2101,8 +2105,11 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     }
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(targetsControllerReasons(ability));   // CHANGEZONE-V6
-    reasons.append(maxTotalCmcReasons(ability, svars));
-    reasons.append(targetsWithDifferentCmcReasons(ability));
+    reasons.append(maxTotalReasons(ability, svars, QStringLiteral("MaxTotalTargetCMC")));
+    reasons.append(maxTotalReasons(ability, svars, QStringLiteral("MaxTotalTargetPower")));
+    reasons.append(targetsComparedReasons(ability, QStringLiteral("TargetsWithDifferentCMC")));
+    reasons.append(targetsComparedReasons(ability, QStringLiteral("TargetsWithSameCreatureType")));
+    reasons.append(targetsComparedReasons(ability, QStringLiteral("TargetsWithDifferentNames")));
     reasons.append(graveyardCounterReasons(ability, svars)); // CHANGEZONE-V2 / Q2d
     reasons.append(targetedAttachedToReasons(ability));      // Q2d
     reasons.append(forgetOtherReasons(ability));

@@ -45,13 +45,13 @@ TEST(RepeatUntilLoopSpec, CompositeSVarExpressionReadsItsTerms)
     EXPECT_TRUE(supported(ability, extra)) << reasonsOf(ability, extra).join(',').toStdString();
 }
 
-TEST(RepeatUntilLoopSpec, CompositeSVarExpressionIsMeasuredAgainstThePass)
+TEST(RepeatUntilLoopSpec, CompositeSVarExpressionReadsAWrittenTermAfterThePass)
 {
-    // One term counts your hand, which the pass draws into: the whole expression is measured after the pass.
-    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBDraw | RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1",
-                                    QStringLiteral("SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"
-                                                   "SVar:Z:SVar$H/Plus.1\nSVar:H:Count$InYourHand\n"));
-    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:after-pass"))) << r.join(',').toStdString();
+    // One term counts your hand, which the pass draws into: the marker measures the whole expression after the pass.
+    const char *ability = "Repeat | RepeatSubAbility$ DBDraw | RepeatCheckSVar$ Z | RepeatSVarCompare$ GE1";
+    const QString extra = QStringLiteral("SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"
+                                         "SVar:Z:SVar$H/Plus.1\nSVar:H:Count$InYourHand\n");
+    EXPECT_TRUE(supported(ability, extra)) << reasonsOf(ability, extra).join(',').toStdString();
 }
 
 TEST(RepeatUntilLoopSpec, RememberedSizeIsAPlannedSetOperand)
