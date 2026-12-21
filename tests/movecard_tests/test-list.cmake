@@ -769,6 +769,7 @@ set(MOVECARD_STANDARD_TESTS
   t6_repl_draw_bodies_test
   t6_tgt_constraints_b_test
   t6_zone_origin_destination_b_test
+  t6u_choice_apis_b_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test
