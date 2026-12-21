@@ -24,9 +24,20 @@ bool isTapOrUntapAll(const QString &api)
 QStringList checkTapUntapAll(const ScriptAbility &ability, bool playerChosen)
 {
     const bool tapOrUntapAll = isTapOrUntapAll(ability.api);
-    static const QSet<QString> tapAllowed = {"ValidCards", "ValidTgts", "RememberTapped", "RememberUntapped"};
+    static const QSet<QString> tapAllowed = {"ValidCards",         "ValidTgts", "RememberTapped",
+                                             "RememberUntapped", "ControllerUntaps"};
     static const QSet<QString> tapOrUntapAllowed = {"ValidCards", "ValidTgts", "ValidMessage"};
     QStringList reasons = checkLinkParams(ability, tapOrUntapAll ? tapOrUntapAllowed : tapAllowed, playerChosen);
+    if (ability.has(QStringLiteral("ControllerUntaps"))) {
+        // T6u: "target player untaps all basic lands they control": a player target already limits the sweep to
+        // that player's permanents (tap_untap_all_handler), so the flag changes nothing. Anything else stays manual.
+        const bool playerTarget =
+            ability.api == QLatin1String("UntapAll") && ability.has(QStringLiteral("ValidTgts")) &&
+            TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None;
+        if (!playerTarget || ability.param(QStringLiteral("ControllerUntaps")).trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:%1.ControllerUntaps").arg(ability.api));
+        }
+    }
     for (const char *key : {"RememberTapped", "RememberUntapped"}) {
         const bool own =
             QLatin1String(key) == (ability.api == QLatin1String("TapAll") ? QLatin1String("RememberTapped")
