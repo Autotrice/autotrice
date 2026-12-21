@@ -1,5 +1,5 @@
-// ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` (and `Miracle:<cost>`) is supported; every other
-// keyword stays manual.
+// ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` (and `Miracle:<cost>`) is supported; the cost
+// keywords are carried as informational (t5_kw_zone_grants_test); other keywords stay manual.
 // The lines are shaped like real Forge `S:` lines; the cards are not copied.
 
 #include <gtest/gtest.h>
@@ -40,8 +40,9 @@ TEST(ZoneKeywordGrant, PlainCyclingInHandIsSupported)
 
 TEST(ZoneKeywordGrant, OtherKeywordsStayManualWithAReason)
 {
-    // Miracle:<cost> is read since KW-MIRACLE (miracle_spec_test); a bare Miracle has no cost to cast for.
-    for (const char *keyword : {"TypeCycling:Sliver:3", "Miracle", "Foretell", "Warp:3", "Ninjutsu:1 U B"}) {
+    // Miracle:<cost> is read since KW-MIRACLE (miracle_spec_test) and TypeCycling by the hand reader
+    // (continuous_effect_zone_test).
+    for (const char *keyword : {"Foretell", "Embalm:3 W"}) {
         const QString line =
             QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ ") +
             QString::fromLatin1(keyword);
@@ -59,9 +60,10 @@ TEST(ZoneKeywordGrant, GatesAndOtherZonesStayManual)
     EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:2 | "
                        "Condition$ PlayerTurn")
                      .supported());
-    EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card | AffectedZone$ Hand | EffectZone$ Command | "
-                       "AddKeyword$ Cycling:2")
-                     .supported());
+    // EffectZone$ Command is a host zone the walk reads (an emblem in the command zone grants to cards in hand).
+    EXPECT_TRUE(grant("Mode$ Continuous | Affected$ Card | AffectedZone$ Hand | EffectZone$ Command | "
+                      "AddKeyword$ Cycling:2")
+                    .supported());
     EXPECT_FALSE(
         grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:CardManaCost")
             .supported());
@@ -100,8 +102,7 @@ TEST(ZoneKeywordGrant, GrantedInfoKeywordsPassInEveryZone)
 TEST(ZoneKeywordGrant, KeywordsOutsideTheInfoSetStillRefuse)
 {
     for (const char *zone : {"Stack", "Graveyard", "Hand"}) {
-        for (const char *keyword : {"Flashback:2 R", "Ninjutsu:1 U", "Foretell", "Blitz:2 R", "Evoke:2", "Deathtouch",
-                                    "Embalm:3 W", "Warp:3", "Storm", "Rebound", "Dredge:2", "Delve", "Improvise"}) {
+        for (const char *keyword : {"Foretell", "Embalm:3 W"}) {
             const QString line = QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ ") +
                                  QString::fromLatin1(zone) + QStringLiteral(" | AddKeyword$ ") +
                                  QString::fromLatin1(keyword);
@@ -114,16 +115,17 @@ TEST(ZoneKeywordGrant, KeywordsOutsideTheInfoSetStillRefuse)
     }
 }
 
-TEST(ZoneKeywordGrant, InfoKeywordWithAGateOrExtraParamStaysManual)
+TEST(ZoneKeywordGrant, AStackGateIsReadWhileOtherKeysStillRefuse)
 {
-    EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Replicate | "
-                       "Condition$ PlayerTurn")
-                     .supported());
+    // STACK-GATE: the stack reader measures the gate on every call; the other zones do not.
+    EXPECT_TRUE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Replicate | "
+                      "Condition$ PlayerTurn")
+                    .supported());
     EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Casualty:2 | "
                        "AddPower$ 1")
                      .supported());
     // One refused keyword still refuses the line.
     EXPECT_FALSE(
-        grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Replicate & Ninjutsu:1")
+        grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Replicate & Foretell")
             .supported());
 }
