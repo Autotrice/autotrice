@@ -152,6 +152,9 @@ public:
     {
         return counters;
     }
+    /// True when @p counterId is a counter a rules effect can remove: not the bookkeeping entries kept in
+    /// the same map (life, the mana pool, the storm tally, speed, commander tax and commander damage).
+    bool isGameCounter(int counterId) const;
     int newCounterId() const;
     void addCounter(Server_Counter *counter);
 

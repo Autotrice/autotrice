@@ -8,8 +8,10 @@
 // hand (the existing target path). Copies are not cast. `Controller$ You` (the default) and, with
 // `Defined$ TriggeredSpellAbility`, `Controller$ TriggeredCardController` (the copy goes on the stack of whoever
 // controls the copied spell) are read here: CopySpec refuses every Controller$ on this API, so the check drops that one
-// reason for those two values. Everything else CopySpec refuses (other Controller$ values, RememberNewCard$,
-// NonLegendary$, CopyForEachCanTarget$, numTargets type filters, several targets, ...) stays manual.
+// reason for those two values. `NonLegendary$ True` is read too: the copy of a legendary permanent spell isn't
+// legendary (the copy token's mods carry it). Everything else CopySpec refuses (other Controller$ values,
+// RememberNewCard$, CopyForEachCanTarget$, ChooseOnlyOne$, UseOriginalHost$, CantCopy$, numTargets type filters,
+// several targets, ...) stays manual.
 
 #include "../copy_spec.h"
 #include "../effect_registry.h"
