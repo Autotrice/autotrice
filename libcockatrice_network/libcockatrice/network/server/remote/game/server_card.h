@@ -1907,7 +1907,7 @@ public:
      * holds a stash), its own stashed card (if any) is kept in its place and @p card is handed back
      * instead of being deleted here, so a held snapshot that names it keeps it alive (#2149).
      */
-    Server_Card *setStashedCard(Server_Card *card)
+    [[nodiscard]] Server_Card *setStashedCard(Server_Card *card)
     {
         // setStashedCard should only be called on creation of a new card, so
         // there should never be an already existing stashed card.

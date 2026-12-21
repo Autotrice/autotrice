@@ -1279,11 +1279,13 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     // CHANGEZONE-V4: `Shuffle$ True` on the named cards going into a library: the move shuffles each owner's library
-    // after the cards are put there (zone_handler's planCards reads it for a hand, graveyard or exile origin). It has
+    // after the cards are put there (zone_handler's planCards reads it for a hand, graveyard or exile origin). A
+    // remembered permanent leaving the battlefield is not shuffled by the planner, so that stays manual. It has
     // nothing to shuffle for another destination, and `Shuffle$ False` changes nothing.
+    static const QSet<QString> shuffledOrigins = {"Hand", "Graveyard", "Exile", "All"};
     if (ability.has(QStringLiteral("Shuffle")) &&
         (ability.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True")
-             ? destination != QLatin1String("Library")
+             ? destination != QLatin1String("Library") || !shuffledOrigins.contains(origin)
              : ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Shuffle"));
     }
