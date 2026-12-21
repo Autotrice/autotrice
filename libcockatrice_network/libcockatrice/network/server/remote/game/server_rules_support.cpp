@@ -1942,6 +1942,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
         facts.kicked = card->getTimesKicked() > 0;
+        facts.timesKicked = qMax(0, card->getTimesKicked());
+        facts.solvedKnown = true;
+        facts.solved = card->isSolved();
         facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
         facts.evoked = card->isEvoked();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
@@ -2315,6 +2318,21 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 }
             } else if (zone->getName() == ZoneNames::STACK && !card->getCastFromZone().isEmpty()) {
                 facts.keywords.append(rules::TriggerSelfState::castMarker());
+            }
+            // T6U-CAST-FLAGS: what the cast record says about how the spell was cast. The server never offers the
+            // teamwork additional cost, so a cast it saw was not cast that way; an escape is a graveyard cast of a
+            // card with the Escape ability (CR 702.138b). A manual cast records neither and stays unknown.
+            const QString &castFrom =
+                zone->getName() == ZoneNames::STACK ? card->getCastFromZone() : card->getEnteredCastFrom();
+            if (!castFrom.isEmpty()) {
+                facts.teamworkKnown = true;
+                facts.teamwork = false;
+                facts.escapedKnown = true;
+                bool hasEscape = false;
+                for (const QString &keyword : facts.keywords) {
+                    hasEscape = hasEscape || keyword.startsWith(QLatin1String("Escape"));
+                }
+                facts.escaped = hasEscape && castFrom == QLatin1String(ZoneNames::GRAVE);
             }
         }
     } // end if (!baseHit)
