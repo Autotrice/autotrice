@@ -61,10 +61,10 @@ TEST(RadiationVillainousSpecTest, VillainousChoiceIsAChoiceBetweenSVars)
     EXPECT_EQ(a.param(QStringLiteral("TempRemember")), QStringLiteral("Chooser"));
 }
 
-TEST(RadiationVillainousSpecTest, BookkeepingStaysManual)
+TEST(RadiationVillainousSpecTest, BookkeepingReadsRememberObjectsOnly)
 {
-    // Bookkeeping is out of scope for W23-8: only ForgetObjects/ForgetImprinted are read elsewhere.
-    EXPECT_FALSE(supported("Bookkeeping | RememberObjects$ You"));
+    // RememberObjects$ is read by the bookkeeping memory links; ImprintCards$ is not a parameter the server keeps.
+    EXPECT_TRUE(supported("Bookkeeping | RememberObjects$ You"));
     EXPECT_FALSE(supported("Bookkeeping | ImprintCards$ Self"));
 }
 
