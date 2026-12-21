@@ -310,6 +310,62 @@ Match TargetsFilter::matches(const SpellTargetFacts &target) const
     return hasCards ? cards.matches(target.card) : Match::No;
 }
 
+bool parseActivatedAbilityTerm(const QString &term, TriggerSpec &spec, int &controller)
+{
+    static const QStringList kinds = {"Loyalty", "Boast", "PowerUp"};
+    static const QStringList alsoKinds = {"Exhaust", "SacrificedToPay", "CountersRemovedToPayGE2"};
+    const int dot = term.indexOf(QLatin1Char('.'));
+    const QString base = dot < 0 ? term : term.left(dot);
+    if (base != QLatin1String("Activated") && base != QLatin1String("SpellAbility")) {
+        return false;
+    }
+    QString kind;
+    bool notMana = false;
+    int tapCost = 0;
+    QStringList also;
+    bool valid = true;
+    for (const QString &prop : dot < 0 ? QStringList() : term.mid(dot + 1).split(QLatin1Char('+'))) {
+        if (kinds.contains(prop) && base == QLatin1String("Activated") && kind.isEmpty()) {
+            kind = prop;
+        } else if (alsoKinds.contains(prop) && !also.contains(prop)) {
+            also.append(prop);
+        } else if (prop == QLatin1String("!ManaAbility")) {
+            notMana = true;
+        } else if (prop == QLatin1String("hasTapCost") || prop == QLatin1String("!hasTapCost")) {
+            valid = valid && tapCost == 0;
+            tapCost = prop == QLatin1String("hasTapCost") ? 1 : -1;
+        } else if (prop == QLatin1String("YouCtrl") || prop == QLatin1String("OppCtrl")) {
+            controller = prop == QLatin1String("YouCtrl") ? 1 : -1;
+        } else {
+            valid = false;
+        }
+    }
+    if (valid && !kind.isEmpty()) {
+        spec.activationKind = kind;
+        spec.activationTapCost = tapCost;
+        spec.activationAlsoKinds = also;
+    } else if (valid && notMana) {
+        spec.activationTapCost = tapCost;
+        spec.activationAlsoKinds = also;
+    } else if (valid && base == QLatin1String("SpellAbility")) {
+        // Bare `SpellAbility[.YouCtrl|.OppCtrl]`: a spell ability is never a mana ability.
+        spec.activationTapCost = tapCost;
+        spec.activationAlsoKinds = also;
+    } else if (valid && base == QLatin1String("Activated")) {
+        // Bare `Activated[.YouCtrl|.OppCtrl]`: any activated ability, mana abilities included (as with no ValidSA$).
+        spec.activationTapCost = tapCost;
+        spec.activationAlsoKinds = also;
+        spec.activationIncludesMana = true;
+    } else if (valid && tapCost != 0 && also.isEmpty()) {
+        // `Activated.hasTapCost`: a mana ability is an activated ability too.
+        spec.activationTapCost = tapCost;
+        spec.activationIncludesMana = true;
+    } else {
+        return false;
+    }
+    return true;
+}
+
 void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::SpellCast;
@@ -519,8 +575,9 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
 
 void parseSpellAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    static const QSet<QString> known = {"ValidActivatingPlayer", "ValidSA",      "Execute",
-                                        "TriggerZones",          "HasXManaCost", "OptionalDecider"};
+    static const QSet<QString> known = {"ValidActivatingPlayer", "ValidSA",         "Execute",   "TriggerZones",
+                                        "HasXManaCost",          "OptionalDecider", "ValidCard", "TargetsValid",
+                                        "IsSingleTarget"};
     ScriptAbility asSpellCast;
     asSpellCast.kind = trigger.kind;
     asSpellCast.api = QStringLiteral("SpellCast");
@@ -536,22 +593,84 @@ void parseSpellAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     parseSpellCast(asSpellCast, spec);
-    // Only "a spell cast or an ability activated" and only the ones with {X}: any other mix would copy the wrong thing.
-    QStringList sa = trigger.param(QStringLiteral("ValidSA")).split(QLatin1Char(','));
-    for (QString &part : sa) {
-        part = part.trimmed();
-    }
-    sa.sort();
-    if (sa != QStringList{QStringLiteral("Activated"), QStringLiteral("Spell")}) {
-        spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.ValidSA"));
-    }
-    if (trigger.param(QStringLiteral("HasXManaCost")).trimmed() != QLatin1String("True")) {
-        spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.HasXManaCost"));
-    }
-    spec.requiresXCost = true;
     spec.alsoEvent = TriggerSpec::Event::AbilityActivated;
     spec.player = spec.activator; // an activation is judged against the activating player
-    spec.validCard = ValidSelector::parse(QStringLiteral("Card"));
+    // ValidCard$ narrows the ability's source too; the spell half is the SpellCast filter parseSpellCast read.
+    const QString validCard = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.validCard = ValidSelector::parse(validCard.isEmpty() ? QStringLiteral("Card") : validCard);
+    if (!validCard.isEmpty() && !spec.validCard.isSupported()) {
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.ValidCard"));
+    }
+    // ValidSA$: each comma alternative is a spell form (`Spell[.<props>]`, `Instant`, `Sorcery`), an activated-ability
+    // form (`Activated[.<props>]`, `SpellAbility[.<props>]`) or both (`SpellAbility` is any spell or ability). The
+    // spell forms become the SpellCast filter, the ability forms the activation facts; a side nothing named never
+    // matches its event.
+    const QString validSa = trigger.param(QStringLiteral("ValidSA")).trimmed();
+    QStringList spellParts;
+    bool anySpell = validSa.isEmpty();
+    bool anyAbility = validSa.isEmpty();
+    int control = 0;
+    for (const QString &raw : validSa.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString part = raw.trimmed();
+        const int dot = part.indexOf(QLatin1Char('.'));
+        const QString base = dot < 0 ? part : part.left(dot);
+        if (base == QLatin1String("Spell") || base == QLatin1String("Instant") || base == QLatin1String("Sorcery")) {
+            anySpell = true;
+            if (part == QLatin1String("Spell")) {
+                spellParts.append(QStringLiteral("Card"));
+            } else if (part.startsWith(QLatin1String("Spell.")) && part.size() > 6) {
+                spellParts.append(QStringLiteral("Card") + part.mid(5));
+            } else {
+                spellParts.append(part);
+            }
+        } else if (base == QLatin1String("SpellAbility") || base == QLatin1String("Activated")) {
+            anyAbility = true;
+            if (!parseActivatedAbilityTerm(part, spec, control)) {
+                spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.ValidSA"));
+            }
+            if (base == QLatin1String("SpellAbility")) {
+                // The spell half: any spell, plus a prop that reads on a spell too (mana provenance).
+                anySpell = true;
+                QString spellTerm = QStringLiteral("Spell");
+                for (const QString &prop : dot < 0 ? QStringList() : part.mid(dot + 1).split(QLatin1Char('+'))) {
+                    if (isProvenanceProp(prop)) {
+                        spellTerm += QLatin1Char('.') + prop;
+                    }
+                }
+                spellParts.append(spellTerm == QLatin1String("Spell") ? QStringLiteral("Card")
+                                                                      : QStringLiteral("Card") + spellTerm.mid(5));
+            }
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.ValidSA"));
+        }
+    }
+    if (anySpell && !spellParts.isEmpty()) {
+        spec.spellAbilityFilter = SpellFilter::parse(spellParts.join(QLatin1Char(',')));
+        spec.hasSpellAbilityFilter = true;
+        if (!spec.spellAbilityFilter.isSupported()) {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.ValidSA"));
+        }
+    }
+    spec.saNamesSpell = anySpell;
+    spec.saNamesAbility = anyAbility;
+    if (control != 0) {
+        const TriggerSpec::PlayerFilter controller =
+            control > 0 ? TriggerSpec::PlayerFilter::You : TriggerSpec::PlayerFilter::Opponent;
+        if (spec.player == TriggerSpec::PlayerFilter::Any || spec.player == controller) {
+            spec.player = controller;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.ValidSA"));
+        }
+    }
+    // HasXManaCost$ True: {X} in the spell's mana cost or the ability's activation cost (both events judge it).
+    const QString xCost = trigger.param(QStringLiteral("HasXManaCost")).trimmed();
+    if (!xCost.isEmpty()) {
+        if (xCost == QLatin1String("True")) {
+            spec.requiresXCost = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellAbilityCast.HasXManaCost"));
+        }
+    }
     spec.unsupported.removeDuplicates();
 }
 
