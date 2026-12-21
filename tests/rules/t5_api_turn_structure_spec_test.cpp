@@ -13,11 +13,10 @@ namespace
 {
 QStringList reasonsFor(const char *ability, const char *extra = "")
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nA:SP$ ") +
-                         QString::fromLatin1(ability) + QLatin1Char('\n') + QString::fromLatin1(extra);
+    const QString text = QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
+                         QLatin1Char('\n') + QString::fromLatin1(extra);
     const FaceSupport support = checkSupport(CardScript::parse(text).faces[0]);
-    return support.abilities.isEmpty() ? QStringList{QStringLiteral("no ability read")}
-                                       : support.abilities[0].reasons;
+    return support.abilities.isEmpty() ? QStringList{QStringLiteral("no ability read")} : support.abilities[0].reasons;
 }
 
 bool supported(const char *ability, const char *extra = "")

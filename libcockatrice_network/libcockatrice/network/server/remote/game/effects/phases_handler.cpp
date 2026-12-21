@@ -260,8 +260,7 @@ private:
 
 QString planEndOfTurn(const EffectPlanContext &ctx, const rules::ScriptAbility &link, EffectPlan &out)
 {
-    const rules::TokenEffect::EndStep action =
-        rules::TokenEffect::endStepFromName(link.param(QStringLiteral("AtEOT")));
+    const rules::TokenEffect::EndStep action = rules::TokenEffect::endStepFromName(link.param(QStringLiteral("AtEOT")));
     if (action == rules::TokenEffect::EndStep::None) {
         return QStringLiteral("EndOfTurn has an AtEOT$ the server does not run; resolve it by hand");
     }
@@ -280,9 +279,9 @@ QString planEndOfTurn(const EffectPlanContext &ctx, const rules::ScriptAbility &
         }
     }
     if (!kept.isEmpty()) {
-        const QString source = ctx.spell ? nameOf(ctx.spell)
-                                : ctx.sourcePermanent ? nameOf(ctx.sourcePermanent)
-                                                      : QString();
+        const QString source = ctx.spell             ? nameOf(ctx.spell)
+                               : ctx.sourcePermanent ? nameOf(ctx.sourcePermanent)
+                                                     : QString();
         out.effects.append(std::make_shared<EndOfTurnEffect>(ctx.game, kept, int(action), source));
     }
     return {};
@@ -595,8 +594,7 @@ public:
             return;
         }
         if (step.data.contains(QStringLiteral("endStepDuty"))) {
-            game->removeEndStepDuty(step.playerId, step.cardId,
-                                    step.data.value(QStringLiteral("source")).toString());
+            game->removeEndStepDuty(step.playerId, step.cardId, step.data.value(QStringLiteral("source")).toString());
             return;
         }
         const auto restore = [&](const char *key, bool phasedOut) {
