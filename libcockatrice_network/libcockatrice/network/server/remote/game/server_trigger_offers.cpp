@@ -17,8 +17,10 @@
 #include "server_player.h"
 #include "server_prompt.h"
 #include "server_rules_support.h"
+#include "undo_entries.h"
 
 #include <QHash>
+#include <QMap>
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
@@ -2750,9 +2752,11 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
     ResolveRecord first;
     ResolveRecord all; // what every resolve here recorded, for one undo unit
     QList<QPair<int, int>> madeOffers;
+    QMap<int, QList<QPair<int, int>>> madeOffersByPass; // the offers each pass's zone batches made
     bool any = false;
     int firstPlayerId = -1;
     QString firstName;
+    QList<QPair<int, ResolveRecord>> made; // each resolve on its own, with the pass it ran in
     for (int pass = 0; pass < kMaxPasses && !queue.isEmpty(); ++pass) {
         bool progressed = false;
         for (const QPair<int, int> &entry : queue) {
@@ -2791,6 +2795,16 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
             all.offeredTokens.append(record.offeredTokens);
             all.resolvedLimitUses.append(record.resolvedLimitUses);
             all.citysBlessingGrantedTo.append(record.citysBlessingGrantedTo);
+            {
+                ResolveRecord own = record;
+                own.kind = ResolveRecord::Spell;
+                own.noSpell = true;
+                own.spellCardId = -1;
+                own.spellWasToken = false;
+                own.spellName = cardName;
+                own.casterPlayerId = player->getPlayerId();
+                made.append({pass, own});
+            }
             progressed = true;
             Event_GameLogNotice notice;
             notice.set_card_name(cardName.toStdString());
@@ -2809,6 +2823,7 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
         QList<QPair<int, int>> created;
         offerZoneBatches(ges, &created);
         madeOffers.append(created);
+        madeOffersByPass[pass].append(created);
         queue.clear();
         queue.swap(staticOfferQueue); // static offers this pass made run in the next one
     }
@@ -2824,17 +2839,32 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
         joinToLastResolve(all);
         return;
     }
-    // After combat damage, a manual move or a phase change there is no spell record to join: one of its own, with
-    // no spell to put back (noSpell).
-    first.steps.append(all.steps);
-    first.offeredTokens = all.offeredTokens;
-    first.resolvedLimitUses = all.resolvedLimitUses;
-    first.citysBlessingGrantedTo = all.citysBlessingGrantedTo;
-    first.kind = ResolveRecord::Spell;
-    first.noSpell = true;
-    first.spellCardId = -1;
-    first.spellWasToken = false;
-    first.spellName = firstName;
-    first.casterPlayerId = firstPlayerId;
-    pushResolveRecord(first);
+    // After combat damage, a manual move or a phase change there is no spell record to join: each trigger is a record
+    // of its own, with no spell to put back (noSpell), so each can be undone alone. Triggers one pass resolved
+    // together share a group id, for a client that shows them as one line with a count.
+    undoentries::closeSegment(this); // what the command did before the triggers keeps its own entry
+    // Each pass's offers ride on the last trigger of that pass: undo takes the newest first, so the tokens a pass's
+    // batch offered are withdrawn when its group is taken back, not only with the final trigger.
+    for (int i = 0; i < made.size(); ++i) {
+        const bool lastOfPass = i + 1 == made.size() || made.at(i + 1).first != made.at(i).first;
+        if (lastOfPass) {
+            made[i].second.offeredTokens.append(madeOffersByPass.value(made.at(i).first));
+        }
+    }
+    for (int i = 0; i < made.size(); ++i) {
+        int groupStart = i;
+        int groupEnd = i;
+        while (groupEnd + 1 < made.size() && made.at(groupEnd + 1).first == made.at(i).first) {
+            ++groupEnd;
+        }
+        const int size = groupEnd - groupStart + 1;
+        const int groupId = size > 1 ? undoentries::newGroupId(this) : 0;
+        for (int j = groupStart; j <= groupEnd; ++j) {
+            ResolveRecord record = made.at(j).second;
+            record.groupId = groupId;
+            record.groupSize = size;
+            pushResolveRecord(record);
+        }
+        i = groupEnd;
+    }
 }
