@@ -43,8 +43,10 @@ const QString kManualPower = QStringLiteral("manualPowerDelta");
 const QString kManualToughness = QStringLiteral("manualToughnessDelta");
 // Undo data of a Meld's exiled-with record: the EffectStatic id to drop.
 const QString kExileLinkId = QStringLiteral("exileLinkId");
-// Undo data of an UnlockDoor step: the door lists before and after.
+// Undo data of an UnlockDoor step: the door lists before and after, and the active face when the step moved it.
 const QString kUnlockDoors = QStringLiteral("unlockDoors");
+const QString kDoorFaceBefore = QStringLiteral("doorFaceBefore");
+const QString kDoorFaceAfter = QStringLiteral("doorFaceAfter");
 
 /// Shows the other face of the permanent. The face is worked out when this runs, so two links that name the same
 /// permanent turn it twice. Undo restores the face that was up, and is refused once the face has changed again.
@@ -258,8 +260,9 @@ private:
     QString meldFace;
 };
 
-/// Unlocks or locks one door of a Room (CR 709.5): the door list on the permanent changes and the game notes the
-/// DoorUnlocked (and FullyUnlock) events. Undo puts the list back.
+/// Unlocks or locks one door of a Room (CR 709.5): the door list on the permanent changes, the active face moves to
+/// the door the change leaves showing, and the game notes the DoorUnlocked (and FullyUnlock) events. Undo puts both
+/// the list and the face back.
 class UnlockDoorEffect : public PlannedEffect
 {
 public:
@@ -268,11 +271,31 @@ public:
     {
     }
 
-    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         if (!table || table->getCard(card->getId()) != card || card->getUnlockedDoors() != before) {
             return;
+        }
+        // The evaluated half and its trigger lines come from the active face, so it follows the door that changed: the
+        // door just unlocked, or the one still unlocked after a lock.
+        const QString faceBefore = card->getActiveFace();
+        const QString faceAfter = faceAfterChange(faceBefore);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = controller->getPlayerId();
+        step.cardId = card->getId();
+        step.data.insert(kUnlockDoors, true);
+        step.data.insert(QStringLiteral("before"), before);
+        step.data.insert(QStringLiteral("after"), after);
+        if (!faceAfter.isEmpty() && faceAfter != faceBefore) {
+            if (controller->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrActiveFace,
+                                              faceAfter) != Response::RespOk) {
+                return;
+            }
+            step.data.insert(kDoorFaceBefore, faceBefore);
+            step.data.insert(kDoorFaceAfter, faceAfter);
         }
         card->setUnlockedDoors(after);
         serverrules::invalidateActiveEvalCache(controller->getGame());
@@ -285,18 +308,27 @@ public:
         if (before.size() < 2 && after.size() >= 2) {
             game->noteCardEvent(rules::TriggerSpec::Event::FullyUnlock, card); // CR 709.5i
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = controller->getPlayerId();
-        step.cardId = card->getId();
-        step.data.insert(kUnlockDoors, true);
-        step.data.insert(QStringLiteral("before"), before);
-        step.data.insert(QStringLiteral("after"), after);
         undoSteps.append(step);
     }
 
 private:
+    /// The face the Room shows after this change: the newly unlocked door, else the remaining unlocked door when the
+    /// locked one was showing, else the face that was already up.
+    QString faceAfterChange(const QString &faceBefore) const
+    {
+        for (const QString &door : after) {
+            if (!before.contains(door)) {
+                return door;
+            }
+        }
+        for (const QString &door : before) {
+            if (!after.contains(door)) {
+                return after.contains(faceBefore) ? faceBefore : after.value(0);
+            }
+        }
+        return faceBefore;
+    }
+
     Server_AbstractPlayer *controller;
     Server_Card *card;
     QStringList before;
@@ -427,6 +459,10 @@ public:
             if (permanent->getUnlockedDoors() != step.data.value(QStringLiteral("after")).toStringList()) {
                 return QStringLiteral("%1's doors have changed since the resolve").arg(nameOf(permanent));
             }
+            if (step.data.contains(kDoorFaceBefore) &&
+                permanent->getActiveFace() != step.data.value(kDoorFaceAfter).toString()) {
+                return QStringLiteral("%1 has been turned over since the resolve").arg(nameOf(permanent));
+            }
             return {};
         }
         Server_Player *p = findLivePlayer(game, step.playerId);
@@ -467,6 +503,11 @@ public:
             Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
             if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
                 permanent->setUnlockedDoors(step.data.value(QStringLiteral("before")).toStringList());
+                serverrules::invalidateActiveEvalCache(game);
+                if (step.data.contains(kDoorFaceBefore)) {
+                    p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrActiveFace,
+                                         step.data.value(kDoorFaceBefore).toString());
+                }
             }
             return;
         }
