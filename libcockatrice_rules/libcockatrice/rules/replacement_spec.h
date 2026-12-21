@@ -482,6 +482,12 @@ struct ReplacementSpec
         bool targetYou = false;      ///< `You`: the effect's controller
         bool targetPlayer = false;   ///< `Player`: any player
         bool targetOpponent = false; ///< `Opponent`
+        /// `Player.Chosen`: the damaged player is one the holder chose (a ChoosePlayer link remembers it).
+        bool targetChosenPlayer = false;
+        /// `Player.IsRemembered`: the damaged player is one the holder remembered.
+        bool targetRememberedPlayer = false;
+        /// `Player.EnchantedBy`: the damaged player is the player the holder (an Aura) is attached to.
+        bool targetEnchantedByHolder = false;
         bool hasTargetCard = false;
         ValidSelector targetCard; ///< the card alternatives of ValidTarget$
         QStringList reasons;      ///< why the server can't apply it as an Effect's line; empty when supported

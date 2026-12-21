@@ -347,23 +347,26 @@ TEST(DamageRunchainSpecTest, DoublingBodyReadsTheFilterShapesTheServerEvaluates)
     }
 }
 
-TEST(DamageRunchainSpecTest, DoublingBodyStaysRefusedWhereTheServerCantReadTheFilter)
+TEST(DamageRunchainSpecTest, DoublingBodyReadsTheChosenAndRememberedPlayerFilters)
 {
-    // Curse of Bloodletting: the player the Aura enchants is no target form the damage check reads.
-    EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.EnchantedBy")).kind, ReplacementSpec::Unsupported);
+    // Curse of Bloodletting: the player the Aura enchants.
+    EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.EnchantedBy")).kind, ReplacementSpec::DamageAmountLine);
     // Bitter Feud: a source controlled by a chosen or remembered player, and the other chosen player.
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.RememberedPlayerCtrl,Emblem.RememberedPlayerCtrl | "
                                    "ValidTarget$ Permanent.ChosenCtrl,Player.Chosen"))
                   .kind,
-              ReplacementSpec::Unsupported);
+              ReplacementSpec::DamageAmountLine);
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.ChosenCtrl,Emblem.ChosenCtrl | "
                                    "ValidTarget$ Permanent.RememberedPlayerCtrl,Player.IsRemembered"))
                   .kind,
-              ReplacementSpec::Unsupported);
+              ReplacementSpec::DamageAmountLine);
     // Sawhorn Nemesis, The Countdown Is at One, Lightning, Army of One.
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card,Emblem | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen")).kind,
-              ReplacementSpec::Unsupported);
-    EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.IsRemembered")).kind, ReplacementSpec::Unsupported);
+              ReplacementSpec::DamageAmountLine);
+    EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.IsRemembered")).kind, ReplacementSpec::DamageAmountLine);
+    // A remembered card is not a remembered player, and an unread player form stays manual.
+    EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.IsRemembered")).kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.Other")).kind, ReplacementSpec::Unsupported);
     // Obosh, the Preypiercer: the CMC filter is read now.
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.YouCtrl+cmcM21 | ValidTarget$ Permanent,Player")).kind,
               ReplacementSpec::DamageAmountLine);

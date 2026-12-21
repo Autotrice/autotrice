@@ -1853,6 +1853,11 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     // t5b-repl-prevent-filters: `NamedCard` reads the chosen name of the card that holds the line. A permanent's own
     // line has that holder (factsOf passes it); an Effect's line does not.
     const auto namedCardForm = [](const QString &text) { return text.contains(QLatin1String("NamedCard")); };
+    // A controller word naming a player the holder chose or remembered is not a holder-relative refusal: for an
+    // amount-form line the server fills those facts from the holder's remembered players when the damage is matched.
+    const auto holderPlayerCtrl = [](const QString &text) {
+        return text.contains(QLatin1String("RememberedPlayerCtrl")) || text.contains(QLatin1String("ChosenCtrl"));
+    };
     QString source = r.param(QStringLiteral("ValidSource")).trimmed();
     // The holder's own choice is passed to the damage check on its facts (CardFacts::sourceChosenColor / Type), so
     // `ChosenColor`, `ChosenType` / `IsNotChosenType` are read against the card whose script holds the line - an
@@ -1860,6 +1865,13 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     QString chosenCheck = source;
     static const QRegularExpression holderChosen(QStringLiteral("\\b(ChosenColor|ChosenType|IsNotChosenType)\\b"));
     chosenCheck.remove(holderChosen);
+    QString sourceJudge = source;
+    if (amountForm) {
+        static const QRegularExpression holderPlayerWord(
+            QStringLiteral("\\b(RememberedPlayerCtrl|ChosenCtrl|EnchantedPlayerCtrl)\\b"));
+        chosenCheck.remove(holderPlayerWord);
+        sourceJudge.remove(holderPlayerWord);
+    }
     if (chosenCheck.contains(QLatin1String("Chosen"))) {
         reasons.append(QStringLiteral("prevent:ValidSource"));
     }
@@ -1917,19 +1929,19 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     if (!source.isEmpty()) {
         out.anySource = false;
         out.source = ValidSelector::parse(source);
-        if (!out.source.isSupported() || holderRelative(source)) {
+        if (!out.source.isSupported() || holderRelative(sourceJudge)) {
             reasons.append(QStringLiteral("prevent:ValidSource"));
             perm.append(QStringLiteral("prevent:ValidSource"));
         } else if (namedCardForm(source)) {
             reasons.append(QStringLiteral("prevent:ValidSource")); // no holder on an Effect's line to read the name
-        } else if (source.contains(QLatin1String("Player")) ||
+        } else if (sourceJudge.contains(QLatin1String("Player")) ||
                    // `YouCtrl` / `YouDontCtrl` read against an Effect's controller as well as a permanent's.
-                   QString(source)
+                   QString(sourceJudge)
                        .remove(QStringLiteral("YouCtrl"))
                        .remove(QStringLiteral("YouDontCtrl"))
                        .contains(QLatin1String("You"))) {
             reasons.append(QStringLiteral("prevent:ValidSource"));
-            if (source.contains(QLatin1String("Player")) || source.startsWith(QLatin1String("You"))) {
+            if (sourceJudge.contains(QLatin1String("Player")) || source.startsWith(QLatin1String("You"))) {
                 perm.append(QStringLiteral("prevent:ValidSource"));
             }
         }
@@ -1946,14 +1958,27 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
                 alt.replace(QLatin1String("EffectSource"), QLatin1String("Self"));
                 perm.append(QStringLiteral("prevent:ValidTarget"));
             }
+            // A chosen / remembered player word on a card alternative reads the holder's memory at damage time.
+            QString altJudge = alt;
+            if (amountForm) {
+                static const QRegularExpression holderPlayerWord(
+                    QStringLiteral("\\b(RememberedPlayerCtrl|ChosenCtrl|EnchantedPlayerCtrl)\\b"));
+                altJudge.remove(holderPlayerWord);
+            }
             if (alt == QLatin1String("You")) {
                 out.targetYou = true;
             } else if (alt == QLatin1String("Player")) {
                 out.targetPlayer = true;
             } else if (alt == QLatin1String("Opponent") || alt == QLatin1String("Player.Opponent")) {
                 out.targetOpponent = true;
+            } else if (amountForm && alt == QLatin1String("Player.Chosen")) {
+                out.targetChosenPlayer = true;
+            } else if (amountForm && alt == QLatin1String("Player.IsRemembered")) {
+                out.targetRememberedPlayer = true;
+            } else if (amountForm && alt == QLatin1String("Player.EnchantedBy")) {
+                out.targetEnchantedByHolder = true;
             } else if (alt.startsWith(QLatin1String("Player.")) || alt.startsWith(QLatin1String("Opponent.")) ||
-                       holderRelative(alt)) {
+                       holderRelative(altJudge)) {
                 reasons.append(QStringLiteral("prevent:ValidTarget"));
                 perm.append(QStringLiteral("prevent:ValidTarget"));
             } else if (namedCardForm(alt)) {
@@ -2427,13 +2452,24 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         gate.conditional = true;
         gate.named = QStringLiteral("Delirium");
     }
+    // `Revolt$ True` ("if a permanent you controlled left the battlefield this turn") is read as the count gate the
+    // trigger reader uses: `Count$Revolt.1.0` is 1 when one left, so GE1 holds.
+    if (r.has(QStringLiteral("Revolt"))) {
+        if (r.param(QStringLiteral("Revolt")).trimmed() != QLatin1String("True") || gate.conditional) {
+            return false;
+        }
+        gate.conditional = true;
+        gate.svarName = QStringLiteral("Count$Revolt.1.0");
+        gate.svarCompare = ConditionCompare{ConditionCompare::GE, 1, QString()};
+    }
     if (gate.conditional) {
         if (!gate.isSupported() || !gate.unmeasurable(face.svars).isEmpty()) {
             return false;
         }
         out.filter.condition = gate;
         for (const auto &[key, value] : r.params) {
-            if (StaticCondition::isGateKey(key) || key == QLatin1String("Delirium")) {
+            if (StaticCondition::isGateKey(key) || key == QLatin1String("Delirium") ||
+                key == QLatin1String("Revolt")) {
                 out.filter.permanentReasons.removeAll(QStringLiteral("prevent:") + key);
             }
         }
@@ -2738,7 +2774,8 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
         out.filter.condition = gate;
     }
     const bool redirectToRemembered = redirect == QLatin1String("Remembered");
-    const bool hasVictim = f.targetYou || f.targetPlayer || f.targetOpponent || f.hasTargetCard;
+    const bool hasVictim = f.targetYou || f.targetPlayer || f.targetOpponent || f.hasTargetCard ||
+                           f.targetChosenPlayer || f.targetRememberedPlayer || f.targetEnchantedByHolder;
     // Only a redirect body reads a card victim: the Mill/GainLife/PutCounter bodies name a player.
     if (f.anyTarget || !hasVictim || (f.hasTargetCard && redirect.isEmpty()) ||
         (!f.permanentSupported() && !(effectHost && f.reasons.isEmpty())) ||

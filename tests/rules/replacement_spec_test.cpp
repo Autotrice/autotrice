@@ -661,13 +661,16 @@ TEST(ReplacementDamageDoublers, HellbentDoublerIsAPermanentLine)
     EXPECT_NE(bad.kind, ReplacementSpec::DamageAmountLine);
 }
 
-TEST(ReplacementDamageDoublers, ChosenPlayerAndEnchantedPlayerLinesStayManual)
+TEST(ReplacementDamageDoublers, ChosenPlayerAndEnchantedPlayerLinesAreRead)
 {
-    EXPECT_NE(doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.EnchantedBy").kind,
-              ReplacementSpec::DamageAmountLine);
-    EXPECT_NE(
-        doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen").kind,
-        ReplacementSpec::DamageAmountLine);
+    const ReplacementSpec curse =
+        doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.EnchantedBy");
+    EXPECT_EQ(curse.kind, ReplacementSpec::DamageAmountLine);
+    EXPECT_TRUE(curse.damageAmount.filter.targetEnchantedByHolder);
+    const ReplacementSpec chosen =
+        doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen");
+    EXPECT_EQ(chosen.kind, ReplacementSpec::DamageAmountLine);
+    EXPECT_TRUE(chosen.damageAmount.filter.targetChosenPlayer);
 }
 
 // C1-2: RunChain side field on Draw lines with a `ReplaceWith$ <DB$>` body.

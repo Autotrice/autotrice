@@ -2882,6 +2882,9 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
             return false;
         }
     }
+    // The chosen / remembered player words read the memory of the line's holder: a ChoosePlayer link remembers the
+    // player it picked, so both `ChosenCtrl` and `RememberedPlayerCtrl` look in that set (Bitter Feud).
+    const QList<int> rememberedPlayers = holder ? holder->getRememberedPlayers() : QList<int>();
     if (!p.anySource) {
         if (!source) {
             return false;
@@ -2889,6 +2892,11 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
         rules::CardFacts facts =
             serverrules::factsOf(library, source, sourceControllerId == holderId, holder && source == holder,
                                  holder && holder->getParentCard() == source, holder);
+        facts.rememberedPlayerIds = rememberedPlayers;
+        facts.rememberedPlayerKnown = holder && holder->isRememberedKnown();
+        facts.controlledByRememberedPlayer = rememberedPlayers.contains(sourceControllerId);
+        facts.chosenPlayerKnown = holder && holder->isRememberedKnown();
+        facts.controlledByChosenPlayer = rememberedPlayers.contains(sourceControllerId);
         if (combat) {
             facts.attacking = source->getAttacking();
         }
@@ -2901,12 +2909,21 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
         const bool mine = victim->getPlayerId() == holderId;
         if (victimCard) {
             if (p.hasTargetCard) {
-                hit = p.targetCard.matches(serverrules::factsOf(
-                          library, victimCard, mine, holder && victimCard == holder,
-                          holder && holder->getParentCard() == victimCard, holder)) == rules::Match::Yes;
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, victimCard, mine, holder && victimCard == holder,
+                                         holder && holder->getParentCard() == victimCard, holder);
+                facts.rememberedPlayerIds = rememberedPlayers;
+                facts.rememberedPlayerKnown = holder && holder->isRememberedKnown();
+                facts.controlledByRememberedPlayer = rememberedPlayers.contains(victim->getPlayerId());
+                facts.chosenPlayerKnown = holder && holder->isRememberedKnown();
+                facts.controlledByChosenPlayer = rememberedPlayers.contains(victim->getPlayerId());
+                hit = p.targetCard.matches(facts) == rules::Match::Yes;
             }
         } else {
-            hit = p.targetPlayer || (p.targetYou && mine) || (p.targetOpponent && !mine);
+            const int victimId = victim->getPlayerId();
+            hit = p.targetPlayer || (p.targetYou && mine) || (p.targetOpponent && !mine) ||
+                  ((p.targetChosenPlayer || p.targetRememberedPlayer) && rememberedPlayers.contains(victimId)) ||
+                  (p.targetEnchantedByHolder && holder && holder->getEnchantedPlayerId() == victimId);
         }
         if (!hit) {
             return false;
