@@ -11,9 +11,9 @@
 #include "game/server_combat.h"
 #include "game/server_combat_restrictions.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
-#include "game/server_effect_statics.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -63,6 +63,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every standalone movecard test links it).
 
 namespace
 {
@@ -142,8 +143,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 2; ++i) {
-        for (const char *name :
-             {"Test Swing", "Test Clip", "Test Clip Long", "Test Clip Sub", "Test Mist", "Test Goad", "Test Bat", "Test Ogre"}) {
+        for (const char *name : {"Test Swing", "Test Clip", "Test Clip Long", "Test Clip Sub", "Test Mist", "Test Goad",
+                                 "Test Bat", "Test Ogre"}) {
             deck.addCard(name, "main");
         }
     }
@@ -390,12 +391,12 @@ TEST_F(ApiSmall1Test, SupportCheck)
     EXPECT_TRUE(supported("SP$ TapOrUntap | ValidTgts$ Permanent"));
     EXPECT_TRUE(supported("DB$ Debuff | Defined$ Self | Keywords$ Flying & First Strike"));
     EXPECT_TRUE(supported("DB$ Debuff | ValidTgts$ Creature | Keywords$ Flying | Duration$ UntilYourNextTurn"));
-    EXPECT_FALSE(supported("DB$ Debuff | ValidTgts$ Creature | Keywords$ Indestructible"));
+    EXPECT_TRUE(supported("DB$ Debuff | ValidTgts$ Creature | Keywords$ Indestructible"));
     EXPECT_TRUE(supported("DB$ Debuff | Keywords$ Defender"));
     EXPECT_TRUE(supported("DB$ Debuff | Defined$ Targeted | Keywords$ Flying"));
     EXPECT_TRUE(supported("DB$ Debuff | Defined$ TriggeredAttackerLKICopy | Keywords$ Flying"));
-    EXPECT_FALSE(supported("DB$ Debuff | Defined$ Remembered | Keywords$ Flying"));
-    EXPECT_FALSE(supported("DB$ Debuff | ValidTgts$ Creature | Keywords$ Flying | Duration$ Permanent"));
+    EXPECT_TRUE(supported("DB$ Debuff | Defined$ Remembered | Keywords$ Flying"));
+    EXPECT_TRUE(supported("DB$ Debuff | ValidTgts$ Creature | Keywords$ Flying | Duration$ Permanent"));
     EXPECT_TRUE(supported("SP$ Fog"));
     EXPECT_TRUE(supported("DB$ Goad | ValidTgts$ Creature.OppCtrl"));
     EXPECT_TRUE(supported("DB$ Goad | Defined$ Targeted | Duration$ Permanent"));
