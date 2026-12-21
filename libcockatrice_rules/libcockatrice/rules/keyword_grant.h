@@ -167,10 +167,12 @@ bool effectZonesWalked(const ScriptAbility &ability);
  * `Protection:<ValidCard>[:<text>]` (no trailing exception: a fourth section stays manual),
  * `Protection:Card.ChosenColor` (the grantor's chosen colour, resolved by grantedKeywordsOf),
  * `Protection:<selector with ChosenType>[:<text>]` (the grantor's chosen type),
- * `Hexproof:<ValidCard>[:<text>]`, `Toxic:<N>`, `Landwalk:<land type|ChosenType|YourBasic>`, `Ward:PayLife<N>`,
- * and `Ward:<SVar>` (resolved from the permanent's SVars). Fixed-mana Ward is isFixedWard's.
+ * `Hexproof:<ValidCard>[:<text>]`, `Toxic:<N>`, `Landwalk:<ValidLand>[:<text>]`, `MustBeBlockedBy <ValidCard>`,
+ * the numbered families shown on the card (`Annihilator`, `Bushido`, `Bloodthirst`, `Firebending`, `Fabricate`, ...),
+ * `Ward:PayLife<N>`, and `Ward:<SVar>` (resolved from the permanent's SVars). Fixed-mana Ward is isFixedWard's.
+ * @p svars resolves an `X` amount (`Annihilator:X`, `Bushido:X`): without the SVar the amount is unreadable.
  */
-bool isGrantableParamKeyword(const QString &keyword);
+bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString> &svars = {});
 
 /// `Protection:Card.ChosenColor[:text]`: grantedKeywordsOf turns it into `Protection from <colour>` for each grantor.
 bool isChosenColorProtection(const QString &keyword);

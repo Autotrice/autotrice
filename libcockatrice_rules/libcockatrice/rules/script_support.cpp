@@ -5713,6 +5713,54 @@ QString attributedParamReason(const QString &api, const QString &reason)
     return prefix + api + QLatin1Char('.') + detail;
 }
 
+/// KW-COMBAT-TEXT: the `K:` families whose line is combat text rather than a parameter the server resolves: the
+/// numbered families (`K:Bushido:<N|X>`, `K:Bloodthirst:<N>`, `K:Annihilator:<N|X>`, `K:Firebending:<N>`,
+/// `K:Soulshift:<N>`, `K:Toxic:<N>`), the `MustBeBlockedBy <ValidCard>` restriction and the sentence forms
+/// (`Living Weapon`, `Umbra armor`, `Prevent all ... damage ... CARDNAME.`). True when the line belongs to one of
+/// them; @p reason names a shape the parser cannot read. `X` is an amount only when the script defines it.
+static bool combatTextKeyword(const CardFace &face, const QString &line, QString &reason)
+{
+    const QString text = line.trimmed();
+    const QString family = text.section(QLatin1Char(':'), 0, 0).trimmed();
+    static const QSet<QString> numbered = {"Annihilator", "Bloodthirst", "Bushido",
+                                           "Firebending", "Soulshift",   "Toxic"};
+    if (numbered.contains(family)) {
+        const QStringList parts = text.split(QLatin1Char(':'));
+        const QString amount = parts.size() == 2 ? parts[1].trimmed() : QString();
+        bool isInt = false;
+        const int n = amount.toInt(&isInt);
+        const bool x = amount == QLatin1String("X") && face.svars.contains(QStringLiteral("X"));
+        if (parts.size() != 2 || (!x && (!isInt || n < 1))) {
+            reason = QStringLiteral("keyword:%1.amount").arg(family);
+        }
+        return true;
+    }
+    if (text.startsWith(QLatin1String("MustBeBlockedBy"))) {
+        QString selector = text.mid(16).trimmed();
+        if (selector.startsWith(QLatin1Char(':'))) {
+            selector = selector.mid(1).trimmed();
+        }
+        if (selector.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
+            reason = QStringLiteral("keyword:MustBeBlockedBy.selector");
+        }
+        return true;
+    }
+    static const QSet<QString> markers = {"Living Weapon", "Umbra armor"};
+    if (markers.contains(family)) {
+        if (text != family) {
+            reason = QStringLiteral("keyword:%1.shape").arg(family);
+        }
+        return true;
+    }
+    static const QSet<QString> sentences = {"Prevent all damage that would be dealt to CARDNAME.",
+                                            "Prevent all damage that would be dealt by CARDNAME.",
+                                            "Prevent all damage that would be dealt to and dealt by CARDNAME.",
+                                            "Prevent all combat damage that would be dealt to CARDNAME.",
+                                            "Prevent all combat damage that would be dealt by CARDNAME.",
+                                            "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
+    return sentences.contains(text);
+}
+
 /// KW-COST-FORMS: whether a keyword's cost is one the cost reader understands. The `K:` line is reported only
 /// (KCOV): the mechanic behind it (crewing for X, a non-mana ward, turning a morph up for a non-mana cost) is still
 /// the players' to apply. X is read when the face defines it as a supported count, or when the keyword itself says
@@ -5782,6 +5830,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         };
         AttachSpec::Enchant enchant;
         AttachSpec::Equip equip;
+        QString reason; // a shape the line's own family parser could not read
         const AltCastSpec alt = AltCastSpec::parse(line);
         const EtbCounter etb = EtbCounter::parse(line, face.svars);
         if (AttachSpec::parseEnchant(line, enchant)) {
@@ -6069,6 +6118,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             const QString selector = landwalkSelectorText(line);
             if (selector.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
                 entry.reasons.append(QStringLiteral("keyword:Landwalk.selector"));
+            }
+        } else if (combatTextKeyword(face, line, reason)) {
+            // KW-COMBAT-TEXT: the numbered combat families, `MustBeBlockedBy` and the sentence keywords. The line is
+            // understood; what the keyword stands for (a trigger, a restriction, a shield) stays with the players.
+            entry.recognised = true;
+            if (!reason.isEmpty()) {
+                entry.reasons.append(reason);
             }
         } else if (line.trimmed() == QLatin1String("Ascend")) {
             // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
