@@ -4831,6 +4831,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     return QStringLiteral("the player the gift was promised to has left; resolve it by hand");
                 }
                 expand(expand, rules::ScriptAbility::parse(face.svars.value(QStringLiteral("GiftAbility"))), 0);
+                // Mode$ GiveGift: the gift promised at cast time is given to the promised opponent now. A cast probe
+                // only builds the chain, so it gives nothing.
+                if (game && !prompts.castProbe) {
+                    game->notePlayerEvent(rules::TriggerSpec::Event::GiveGift, caster->getPlayerId());
+                }
             }
         }
         expand(expand, firstLink, 0);
