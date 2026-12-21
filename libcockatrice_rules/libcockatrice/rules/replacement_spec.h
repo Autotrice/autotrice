@@ -654,6 +654,10 @@ struct ReplacementSpec
         int handMax = -1;
         /// C1-9: `Number$` verbatim (`GE2` is the only value a draw body reads).
         QString number;
+        /// T6: any other `IsPresent$` / `CheckSVar$` gate of the line (Archmage Ascension's "as long as CARDNAME has
+        /// six or more quest counters"). The draw gate measures it against the holder's board before the line applies;
+        /// an unmeasurable gate keeps the line manual.
+        StaticCondition condition;
     };
     std::optional<RunChain> runChain;
 

@@ -285,8 +285,29 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
     if (notFirst && line.param(QStringLiteral("NotFirstCardInDrawStep")).trimmed() != QLatin1String("True")) {
         return std::nullopt;
     }
+    // The empty-library check is all three keys with exactly the values the draw gate reads, or none of them.
+    const bool anyPresent = line.has(QStringLiteral("IsPresent")) || line.has(QStringLiteral("PresentZone")) ||
+                            line.has(QStringLiteral("PresentCompare"));
+    const bool emptyLibraryCheck = line.has(QStringLiteral("IsPresent")) && line.has(QStringLiteral("PresentZone")) &&
+                                   line.has(QStringLiteral("PresentCompare")) &&
+                                   line.param(QStringLiteral("PresentZone")).trimmed() == QLatin1String("Library") &&
+                                   line.param(QStringLiteral("PresentCompare")).trimmed() == QLatin1String("EQ0") &&
+                                   line.param(QStringLiteral("IsPresent")).trimmed() == QLatin1String("Card.YouOwn");
     int handMax = -1;
-    if (line.has(QStringLiteral("CheckSVar")) || line.has(QStringLiteral("SVarCompare"))) {
+    StaticCondition condition;
+    if (anyPresent && !emptyLibraryCheck) {
+        // T6: another board gate (Archmage Ascension: "as long as CARDNAME has six or more quest counters"). It is
+        // read as a static condition the draw gate measures; a zone/compare pair without IsPresent says nothing.
+        if (!line.has(QStringLiteral("IsPresent")) || line.has(QStringLiteral("PresentZone")) ||
+            line.has(QStringLiteral("PresentCompare")) || line.has(QStringLiteral("CheckSVar")) ||
+            line.has(QStringLiteral("SVarCompare"))) {
+            return std::nullopt;
+        }
+        condition = StaticCondition::parseParams(line);
+        if (!condition.conditional || !condition.isSupported() || !condition.unmeasurable(face.svars).isEmpty()) {
+            return std::nullopt;
+        }
+    } else if (line.has(QStringLiteral("CheckSVar")) || line.has(QStringLiteral("SVarCompare"))) {
         static const QRegularExpression compare(QStringLiteral("^LE(\\d{1,3})$"));
         const QRegularExpressionMatch m = compare.match(line.param(QStringLiteral("SVarCompare")).trimmed());
         if (!m.hasMatch() || face.svars.value(line.param(QStringLiteral("CheckSVar")).trimmed()).trimmed() !=
@@ -294,14 +315,6 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
             return std::nullopt;
         }
         handMax = m.captured(1).toInt();
-    }
-    // The empty-library check is all three keys with exactly the values the draw gate reads, or none of them.
-    const bool anyPresent = line.has(QStringLiteral("IsPresent")) || line.has(QStringLiteral("PresentZone")) ||
-                            line.has(QStringLiteral("PresentCompare"));
-    if (anyPresent && (line.param(QStringLiteral("PresentZone")).trimmed() != QLatin1String("Library") ||
-                       line.param(QStringLiteral("PresentCompare")).trimmed() != QLatin1String("EQ0") ||
-                       line.param(QStringLiteral("IsPresent")).trimmed() != QLatin1String("Card.YouOwn"))) {
-        return std::nullopt;
     }
     const QString svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
@@ -316,6 +329,7 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
     out.notFirstInDrawStep = notFirst;
     out.handMax = handMax;
     out.number = line.param(QStringLiteral("Number")).trimmed();
+    out.condition = condition;
     return out;
 }
 
