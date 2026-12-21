@@ -44,7 +44,12 @@ QString zoneWord(const QString &zone)
 
 /// The name of a card for a label. @p hidden is set when the name was read from a zone only its owner may look into
 /// (hand, library): the entry then names it to its actor and a judge only, like a face-down spell.
-QString cardNameIn(Server_Game *game, int playerId, const QString &zoneName, int cardId, bool &hidden)
+QString cardNameIn(Server_Game *game,
+                   int playerId,
+                   const QString &zoneName,
+                   int cardId,
+                   bool &hidden,
+                   CardIdentity *identity = nullptr)
 {
     const Server_AbstractPlayer *player = game->getPlayer(playerId);
     Server_CardZone *zone = player ? player->getZones().value(zoneName, nullptr) : nullptr;
@@ -55,23 +60,29 @@ QString cardNameIn(Server_Game *game, int playerId, const QString &zoneName, int
     if (zone->getType() != ServerInfo_Zone::PublicZone) {
         hidden = true;
     }
+    if (identity) {
+        identity->name = card->getName();
+        identity->providerId = card->getProviderId();
+    }
     return card->getName();
 }
 } // namespace
 
-static QString labelWithHiddenFlag(Server_Game *game, int playerId, const GameCommand &command, bool &hidden);
+static QString
+labelWithHiddenFlag(Server_Game *game, int playerId, const GameCommand &command, bool &hidden, CardIdentity *card);
 
-QString labelForCommand(Server_Game *game, int playerId, const GameCommand &command, bool *hidden)
+QString labelForCommand(Server_Game *game, int playerId, const GameCommand &command, bool *hidden, CardIdentity *card)
 {
     bool nameHidden = false;
-    const QString label = labelWithHiddenFlag(game, playerId, command, nameHidden);
+    const QString label = labelWithHiddenFlag(game, playerId, command, nameHidden, card);
     if (hidden) {
         *hidden = nameHidden;
     }
     return label;
 }
 
-static QString labelWithHiddenFlag(Server_Game *game, int playerId, const GameCommand &command, bool &hidden)
+static QString
+labelWithHiddenFlag(Server_Game *game, int playerId, const GameCommand &command, bool &hidden, CardIdentity *card)
 {
     const auto type = static_cast<GameCommand::GameCommandType>(getPbExtension(command));
     switch (type) {
@@ -81,8 +92,13 @@ static QString labelWithHiddenFlag(Server_Game *game, int playerId, const GameCo
             const QString to = QString::fromStdString(move.target_zone());
             const int startId = move.start_player_id() >= 0 ? move.start_player_id() : playerId;
             const int count = move.cards_to_move().card_size();
-            const QString name = count > 0 ? cardNameIn(game, startId, from, move.cards_to_move().card(0).card_id(), hidden)
-                                           : QStringLiteral("a card");
+            CardIdentity identity;
+            const QString name =
+                count > 0 ? cardNameIn(game, startId, from, move.cards_to_move().card(0).card_id(), hidden, &identity)
+                          : QStringLiteral("a card");
+            if (card && count == 1) {
+                *card = identity;
+            }
             const QString what = count > 1 ? QStringLiteral("%1 cards").arg(count) : name;
             if (from == ZoneNames::HAND && to == ZoneNames::TABLE) {
                 return QStringLiteral("Play %1").arg(what);
@@ -97,7 +113,8 @@ static QString labelWithHiddenFlag(Server_Game *game, int playerId, const GameCo
                 .arg(QString::fromStdString(command.GetExtension(Command_CreateToken::ext).card_name()));
         case GameCommand::SET_CARD_ATTR: {
             const auto &attr = command.GetExtension(Command_SetCardAttr::ext);
-            const QString name = cardNameIn(game, playerId, QString::fromStdString(attr.zone()), attr.card_id(), hidden);
+            const QString name =
+                cardNameIn(game, playerId, QString::fromStdString(attr.zone()), attr.card_id(), hidden, card);
             if (attr.attribute() == AttrTapped) {
                 return QStringLiteral("%1 %2").arg(attr.attr_value() == "1" ? "Tap" : "Untap", name);
             }
@@ -162,7 +179,8 @@ void closeChainSegment(Server_Game *game,
                        const QString &label,
                        int actorId,
                        bool force,
-                       bool labelHidden = false)
+                       bool labelHidden = false,
+                       const CardIdentity &card = CardIdentity())
 {
     if (!state.cursor) {
         return;
@@ -174,7 +192,7 @@ void closeChainSegment(Server_Game *game,
         return;
     }
     std::shared_ptr<gamestate::GameStateSnapshot> old = state.cursor;
-    game->pushSnapshotEntry(actorId, label, std::move(delta), false, labelHidden);
+    game->pushSnapshotEntry(actorId, label, std::move(delta), false, labelHidden, card.name, card.providerId);
     if (state.lastBefore && state.lastBefore != old) {
         game->snapshotRegistry().release(state.lastBefore.get());
     }
@@ -193,12 +211,17 @@ void flushCommandWork(Server_Game *game, State &state)
     }
     const bool force = !state.commandFlushed && state.outerKind == ScopeKind::Command;
     state.commandFlushed = true;
-    closeChainSegment(game, state, state.outerLabel, state.outerActor, force, state.outerHidden);
+    closeChainSegment(game, state, state.outerLabel, state.outerActor, force, state.outerHidden, state.outerCard);
 }
 } // namespace
 
-Scope::Scope(Server_Game *_game, int _actorId, const QString &_label, ScopeKind _kind, bool _labelHidden)
-    : game(_game), actorId(_actorId), label(_label), kind(_kind), labelHidden(_labelHidden)
+Scope::Scope(Server_Game *_game,
+             int _actorId,
+             const QString &_label,
+             ScopeKind _kind,
+             bool _labelHidden,
+             const CardIdentity &_card)
+    : game(_game), actorId(_actorId), label(_label), kind(_kind), labelHidden(_labelHidden), card(_card)
 {
     if (!game->getAutomateCardEffects() || !game->getGameStarted()) {
         return;
@@ -225,6 +248,7 @@ Scope::Scope(Server_Game *_game, int _actorId, const QString &_label, ScopeKind 
     state.outerActor = actorId;
     state.outerLabel = label;
     state.outerHidden = labelHidden;
+    state.outerCard = card;
     state.outerKind = kind;
 }
 
@@ -248,7 +272,8 @@ void Scope::finish(bool keep)
     }
     state.scopeDepth = 0;
     if (keep && game->getResolvesRecorded() == resolvesBefore) {
-        closeChainSegment(game, state, label, actorId, !state.commandFlushed && kind == ScopeKind::Command, labelHidden);
+        closeChainSegment(game, state, label, actorId, !state.commandFlushed && kind == ScopeKind::Command, labelHidden,
+                          card);
     }
     releaseChain(game, state);
     before.reset();
