@@ -1774,6 +1774,17 @@ PlayerSpec controllerSpec(const QString &text)
     return spec;
 }
 
+/// OWNED-BY: the player spec of an `OwnedBy` property, reading `Player.<property>` as the bare property.
+PlayerSpec ownerSpec(const QString &text)
+{
+    const QString who = text.trimmed();
+    const PlayerSpec spec = PlayerSpec::parse(who);
+    if (spec.kind == PlayerSpec::Kind::Unsupported && who.startsWith(QLatin1String("Player."))) {
+        return PlayerSpec::parse(who.mid(7));
+    }
+    return spec;
+}
+
 /// Whether @p spec carries a qualifier the id-reading helpers below would drop: a `Spawner>` prefix (the kind is the
 /// inner Triggered* kind, which reads the trigger's own ids, not its spawner's) or a property form's base and
 /// negation (`Opponent.Chosen`, `Opponent.!IsRemembered`). Such a form is refused rather than read as the plain kind.
@@ -1867,12 +1878,13 @@ bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
     if (who.isEmpty()) {
         return false;
     }
-    const PlayerSpec spec = PlayerSpec::parse(who);
+    PlayerSpec spec = ownerSpec(who);
     if (hasDroppedQualifier(spec, false)) {
         return false;
     }
     return spec.namesOwner() || spec.kind == PlayerSpec::Kind::RememberedPlayer ||
-           spec.kind == PlayerSpec::Kind::RememberedPlayers || spec.kind == PlayerSpec::Kind::EnchantedPlayer;
+           spec.kind == PlayerSpec::Kind::RememberedPlayers || spec.kind == PlayerSpec::Kind::EnchantedPlayer ||
+           spec.kind == PlayerSpec::Kind::EnchantedController;
 }
 
 /// CONTROLLER-REFS: `ControlledBy <player spec>` / `!ControlledBy <player spec>`: the card's controller is one of
@@ -2020,6 +2032,9 @@ Match ownedByMatch(const PlayerSpec &spec, const CardFacts &facts)
     switch (spec.kind) {
         case PlayerSpec::Kind::EnchantedPlayer:
             return single(facts.sourceEnchantedPlayerId);
+        case PlayerSpec::Kind::EnchantedController:
+            // The owner of the card is the controller of the permanent the source is attached to.
+            return single(facts.sourceHostControllerId);
         case PlayerSpec::Kind::RememberedPlayer:
         case PlayerSpec::Kind::RememberedPlayers:
             if (!facts.ownerKnown || facts.ownerId < 0 || facts.rememberedPlayerIds.isEmpty()) {
@@ -3188,7 +3203,7 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         } else if (prop.startsWith(QLatin1String("OwnedBy ")) || prop.startsWith(QLatin1String("!OwnedBy "))) {
             // OWNED-BY: the owner is one of the players the spec names; parse() accepted only the forms facts carry.
             const bool negated = prop.startsWith(QLatin1Char('!'));
-            const Match owned = ownedByMatch(PlayerSpec::parse(prop.mid(negated ? 9 : 8).trimmed()), card);
+            const Match owned = ownedByMatch(ownerSpec(prop.mid(negated ? 9 : 8)), card);
             m = negated ? notType(owned) : owned;
         } else if (parseControlledByProp(prop, controlledWho, controlledNegated)) {
             // CONTROLLER-REFS: the controller is one of the players the spec names.

@@ -80,6 +80,28 @@ TEST(T6uValidB, RealZoneGraveyardAndLibrary)
     EXPECT_EQ(match("Card.inZoneLibrary", f), Match::Yes);
 }
 
+// OwnedBy EnchantedController and OwnedBy Player.TriggeredTarget read the owner against a player the facts carry
+// (the host's controller, the trigger's damage target).
+TEST(T6uValidB, OwnedByEnchantedControllerAndTriggeredTarget)
+{
+    EXPECT_TRUE(ValidSelector::parse("Card.OwnedBy EnchantedController").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Card.OwnedBy Player.TriggeredTarget").isSupported());
+
+    CardFacts f = creature();
+    f.ownerKnown = true;
+    f.ownerId = 2;
+    EXPECT_EQ(match("Card.OwnedBy EnchantedController", f), Match::Unknown);
+    f.sourceHostControllerId = 2;
+    EXPECT_EQ(match("Card.OwnedBy EnchantedController", f), Match::Yes);
+    f.sourceHostControllerId = 3;
+    EXPECT_EQ(match("Card.OwnedBy EnchantedController", f), Match::No);
+
+    f.ownedBy.triggeredTarget = 2;
+    EXPECT_EQ(match("Card.OwnedBy Player.TriggeredTarget", f), Match::Yes);
+    f.ownedBy.triggeredTarget = 1;
+    EXPECT_EQ(match("Card.OwnedBy Player.TriggeredTarget", f), Match::No);
+}
+
 // Forms from the same spec list that the current parser already reads: keep them supported.
 TEST(T6uValidB, AlreadySupportedFormsStaySupported)
 {
