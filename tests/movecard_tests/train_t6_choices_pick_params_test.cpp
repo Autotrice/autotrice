@@ -96,12 +96,15 @@ const char *kScripts[][2] = {
     {"stripper", "Name:Test Stripper\nManaCost:2\nTypes:Artifact\n"
                  "A:AB$ RemoveCounter | Cost$ 0 | Choices$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ 1 | "
                  "ChoiceAmount$ 2 | ChoiceOptional$ True\n"},
+    {"zoned", "Name:Test Zoned\nManaCost:2\nTypes:Artifact\n"
+              "A:AB$ RemoveCounter | Cost$ 0 | Choices$ Creature.YouCtrl | ChoiceZone$ Battlefield | "
+              "CounterType$ P1P1 | CounterNum$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Taker", "Test Stripper", "Test Bear", "Test Owl"}) {
+    for (const char *name : {"Test Taker", "Test Stripper", "Test Zoned", "Test Bear", "Test Owl"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -364,6 +367,24 @@ TEST_F(ChoicesPickParamsT6Test, AnOptionalPickMayBeEmptyAndAFixedNumberComesOffT
     EXPECT_EQ(requestOf(done).prompt().options_size(), 0);
     EXPECT_EQ(countersOf(bear), 2);
     EXPECT_EQ(countersOf(owl), 0);
+}
+
+TEST_F(ChoicesPickParamsT6Test, AnExplicitBattlefieldChoiceZoneIsThePool)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *zoned = put(players[0], QStringLiteral("Test Zoned"));
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(zoned, nullptr);
+    setCounter(players[0], bear, 2);
+
+    // One permanent in the pool: the pick is not asked, but ChoiceZone$ Battlefield must still resolve.
+    GameEventStorage activated;
+    ASSERT_EQ(activate(zoned, activated), Response::RespOk);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(stackTop(), asked), Response::RespOk);
+    EXPECT_EQ(requestOf(asked).prompt().options_size(), 0);
+    EXPECT_EQ(countersOf(bear), 1);
 }
 
 } // namespace

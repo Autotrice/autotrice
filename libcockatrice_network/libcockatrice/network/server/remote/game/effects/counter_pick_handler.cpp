@@ -325,7 +325,8 @@ public:
         if (!ctx.library || !selector.unsupported.isEmpty()) {
             return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
         }
-        if (link.param(QStringLiteral("ChoiceZone"), ZoneNames::TABLE).trimmed() != ZoneNames::TABLE) {
+        if (link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed() !=
+            QLatin1String("Battlefield")) {
             return QStringLiteral("counters are only picked on the battlefield; do it by hand");
         }
         const QString kind = Server_Card::normalizeCounterType(link.param(QStringLiteral("CounterType")).trimmed());
