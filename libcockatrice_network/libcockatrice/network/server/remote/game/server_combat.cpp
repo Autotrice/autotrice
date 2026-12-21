@@ -166,7 +166,9 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                     buff.targetCardId != card->getId()) {
                     continue;
                 }
-                const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp);
+                // A keyword granted by the same Animate line that removed the abilities is one effect: the removal
+                // applies first, the grant after it.
+                const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities);
                 if (survival == GrantedSurvival::Survives) {
                     for (const QString &granted : buff.addKeywords) {
                         if (!keywords.contains(granted)) {

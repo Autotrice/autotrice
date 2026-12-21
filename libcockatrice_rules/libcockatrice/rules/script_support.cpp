@@ -147,9 +147,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "RandomCompareSVar", "RandomCompare"}},
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
         // RANDOM-PICKS: AtRandom$ True makes that pick with the server's RNG.
+        // T6u: TargetMin$ / TargetMax$ are the link's own arrow range (up to one target artifact), read by the shared
+        // target prompt (server_card_effects targetRange) like on every other link with ValidTgts$.
         {"GenericChoice",
          {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode", "ValidTgts", "TempRemember",
-          "FallbackAbility", "Secretly", "AtRandom", "Guess", "NumRandomChoices", "DamageMap"}},
+          "FallbackAbility", "Secretly", "AtRandom", "TargetMin", "TargetMax", "Guess", "NumRandomChoices",
+          "DamageMap"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
@@ -1937,7 +1940,8 @@ void checkParams(const ScriptAbility &ability,
         }
         // A flag that only turns the remembering on: True remembers, False (or absent) does not.
         if ((key == QLatin1String("RememberPumped") || key == QLatin1String("RememberAmount") ||
-             key == QLatin1String("RememberPut")) &&
+             key == QLatin1String("RememberPut") || key == QLatin1String("RememberAffected") ||
+             key == QLatin1String("RememberValids") || key == QLatin1String("RememberAltered")) &&
             allowed.contains(key) && value.trimmed() != QLatin1String("True") &&
             value.trimmed() != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
@@ -3096,13 +3100,15 @@ struct ChainFlow
 /// wherever they are (RememberedCards in game/effect_handler.h). Only the remember forms whose handler plans the
 /// card list are listed, mirroring the server: a move, dig, mill, reveal, destroy, sacrifice, discard, draw, choose or
 /// counter of cards, a PutCounter's RememberPut, a Goad's RememberGoaded, an AddOrRemoveCounter's
-/// RememberRemovedCards, and a Surveil's RememberMoved/RememberKept. Everything else stays manual: Token remembers
+/// RememberRemovedCards, a Surveil's RememberMoved/RememberKept, a Phases' RememberAffected/RememberValids and an
+/// AlterAttribute's RememberAltered. Everything else stays manual: Token remembers
 /// the token groups it makes (they only exist once the plan runs), RememberRemoved/RememberAmount remember a number,
 /// MakeCard's RememberMade has no card yet, and RememberObjects on an Effect belongs to that effect's own static,
 /// not to this chain.
 static bool plansRememberedCards(const ScriptAbility &ability)
 {
-    static const QSet<QString> planned = {QStringLiteral("RememberAllObjects"), QStringLiteral("RememberChanged"),
+    static const QSet<QString> planned = {QStringLiteral("RememberAffected"),   QStringLiteral("RememberAllObjects"),
+                                          QStringLiteral("RememberAltered"),    QStringLiteral("RememberChanged"),
                                           QStringLiteral("RememberChosen"),     QStringLiteral("RememberControlled"),
                                           QStringLiteral("RememberCountered"),  QStringLiteral("RememberCounteredSA"),
                                           QStringLiteral("RememberDestroyed"),  QStringLiteral("RememberDiscarded"),
@@ -3114,7 +3120,7 @@ static bool plansRememberedCards(const ScriptAbility &ability)
                                           QStringLiteral("RememberPeeked"),     QStringLiteral("RememberPumped"),
                                           QStringLiteral("RememberPut"),        QStringLiteral("RememberRemovedCards"),
                                           QStringLiteral("RememberRevealed"),   QStringLiteral("RememberSacrificed"),
-                                          QStringLiteral("RememberTargets")};
+                                          QStringLiteral("RememberTargets"),    QStringLiteral("RememberValids")};
     bool remembers = false;
     for (const auto &[key, value] : ability.params) {
         if (!key.startsWith(QLatin1String("Remember")) || value.trimmed() == QLatin1String("False")) {
@@ -3122,6 +3128,11 @@ static bool plansRememberedCards(const ScriptAbility &ability)
         }
         remembers = true;
         if (!planned.contains(key)) {
+            return false;
+        }
+        // ChooseNumber remembers a number and ChoosePlayer a player: not the cards `Defined$ Remembered` reads.
+        if (key == QLatin1String("RememberChosen") &&
+            (ability.api == QLatin1String("ChooseNumber") || ability.api == QLatin1String("ChoosePlayer"))) {
             return false;
         }
     }
