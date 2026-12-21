@@ -423,8 +423,12 @@ struct Parser
             return;
         }
         if ((spec.defined == QLatin1String("Remembered") || spec.defined.startsWith(QLatin1String("Valid "))) &&
-            who != QLatin1String("You")) {
-            // one token per remembered card, each possibly copying a different controller's card
+            who != QLatin1String("You") &&
+            !(spec.defined == QLatin1String("Remembered") &&
+              (who == QLatin1String("RememberedController") || who == QLatin1String("RememberedOwner")))) {
+            // one token per remembered card, each possibly copying a different controller's card. The owner or
+            // controller of the remembered cards is read when they all agree (definedresolver refuses otherwise);
+            // `Remembered` itself (the players a discard remembered) is not a card's controller.
             refuse(QStringLiteral("param:%1.Controller").arg(api));
             return;
         }
@@ -438,8 +442,8 @@ struct Parser
         } else if (!ok) {
             // Named players the copy handler resolves: the targeted card's controller, the controller of a card an
             // earlier link remembered, the player a ChoosePlayer picked, and the parent link's target's controller.
-            static const QSet<QString> named = {"TargetedController", "RememberedController", "ChosenPlayer",
-                                                "ParentTarget"};
+            static const QSet<QString> named = {"TargetedController", "RememberedController", "RememberedOwner",
+                                                "ChosenPlayer", "ParentTarget"};
             ok = named.contains(who);
         }
         if (!ok || spec.populate) {
