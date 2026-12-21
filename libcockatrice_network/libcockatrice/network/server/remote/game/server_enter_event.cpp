@@ -1400,6 +1400,23 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
     if (item.card) {
         facts.kickedKnown = item.card->getTimesKicked() >= 0;
         facts.kicked = item.card->getTimesKicked() > 0;
+        facts.timesKicked = qMax(0, item.card->getTimesKicked());
+        facts.solvedKnown = true;
+        facts.solved = item.card->isSolved();
+        // T6U-CAST-FLAGS: the server never offers the teamwork additional cost, so a cast it saw was not cast
+        // that way; an escape is a graveyard cast of a card with the Escape ability (CR 702.138b).
+        const QString castFrom =
+            !item.card->getEnteredCastFrom().isEmpty() ? item.card->getEnteredCastFrom() : item.card->getCastFromZone();
+        if (!castFrom.isEmpty()) {
+            facts.teamworkKnown = true;
+            facts.teamwork = false;
+            facts.escapedKnown = true;
+            bool hasEscape = false;
+            for (const QString &keyword : facts.keywords) {
+                hasEscape = hasEscape || keyword.startsWith(QLatin1String("Escape"));
+            }
+            facts.escaped = hasEscape && castFrom == QLatin1String(ZoneNames::GRAVE);
+        }
         facts.evokedKnown = true;
         facts.evoked = item.card->isEvoked();
         facts.castFromKnown = !item.card->getCastFromZone().isEmpty();
@@ -1501,12 +1518,27 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     }
     facts.kickedKnown = card->getTimesKicked() >= 0;
     facts.kicked = card->getTimesKicked() > 0;
+    facts.timesKicked = qMax(0, card->getTimesKicked());
+    facts.solvedKnown = true;
+    facts.solved = card->isSolved();
     facts.evokedKnown = true;
     facts.evoked = card->isEvoked();
     const QString castZone =
         !card->getEnteredCastFrom().isEmpty() ? card->getEnteredCastFrom() : card->getCastFromZone();
     facts.castFromKnown = !castZone.isEmpty();
     facts.castFromZone = castZone;
+    if (!castZone.isEmpty()) {
+        // T6U-CAST-FLAGS: the server never offers the teamwork additional cost, so a cast it saw was not cast
+        // that way; an escape is a graveyard cast of a card with the Escape ability (CR 702.138b).
+        facts.teamworkKnown = true;
+        facts.teamwork = false;
+        facts.escapedKnown = true;
+        bool hasEscape = false;
+        for (const QString &keyword : facts.keywords) {
+            hasEscape = hasEscape || keyword.startsWith(QLatin1String("Escape"));
+        }
+        facts.escaped = hasEscape && castZone == QLatin1String(ZoneNames::GRAVE);
+    }
     facts.manaSpent = card->getManaSpent();
     facts.commanderKnown = true;
     facts.isCommander = card->isCommander();

@@ -314,7 +314,7 @@ bool definedAllowsValid(const QString &api)
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("Phases") ||
            api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("PutCounter") ||
-           api == QLatin1String("Airbend") || api == QLatin1String("ChangeZone");
+           api == QLatin1String("Airbend") || api == QLatin1String("ChangeZone") || api == QLatin1String("LookAt");
 }
 
 /// Players a non-targeted effect may name with Defined$.
@@ -1014,13 +1014,13 @@ static bool hasConditionGate(const ScriptAbility &ability)
 }
 
 /// REG-COND-SVAR: a link of a registered family that carries the resolver's generic ConditionCheckSVar$ gate. A Mana
-/// ability (`AB$ Mana`) is resolved by server_mana, and an activated ChangeZone is not shown to be gated by the link
-/// resolver, so only a link (`DB$`/`SP$`) counts for those two.
+/// ability (`AB$ Mana`) is resolved by server_mana, so only a link (`DB$`/`SP$`) counts for it. Every other family,
+/// including an activated ChangeZone, is resolved by the link resolver, which measures the gate before the link runs
+/// (server_card_effects).
 static bool hasRegisteredCondition(const ScriptAbility &ability)
 {
     return EffectRegistry::instance().find(ability.api) != nullptr && hasConditionGate(ability) &&
-           !((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
-             ability.kind == QLatin1String("AB"));
+           !(ability.api == QLatin1String("Mana") && ability.kind == QLatin1String("AB"));
 }
 
 /// The `Condition*` parameters of @p ability as one comparable text; empty when it has none.
@@ -2729,9 +2729,8 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
                     what == QLatin1String("CheckSVar") || what == QLatin1String("SVarCompare") ||
                     (what == QLatin1String("TargetsWithDefinedController") &&
                      ability.api != QLatin1String("ChangeZone")))) {
-            if ((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
-                ability.kind == QLatin1String("AB")) {
-                continue; // server_mana / activation read the gate, not the link resolver (hasRegisteredCondition)
+            if (ability.api == QLatin1String("Mana") && ability.kind == QLatin1String("AB")) {
+                continue; // server_mana reads the gate, not the link resolver (hasRegisteredCondition)
             }
             // A generic gate: judge the parameter alone, with the whole context checkParams reads it in.
             // ChangeZone keeps its family's own judgment (zone.cpp's targetsControllerReasons): checkParams
@@ -2759,7 +2758,11 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
                 }
             }
             QStringList gateReasons;
-            checkParams(gateOnly, allowed, gateReasons, playerChosen, svars, triggerScope, hasTarget);
+            // The link's own ValidTgts$ makes its target available to its own gate, exactly as the main
+            // checkParams call reads it: gateOnly carries no target parameters, so hasTarget alone would
+            // refuse a gate counting the target the link itself takes.
+            checkParams(gateOnly, allowed, gateReasons, playerChosen, svars, triggerScope,
+                        hasTarget || ability.has(QStringLiteral("ValidTgts")));
             settled = gateReasons.isEmpty();
         } else if (kind == QLatin1String("param") && actorParams().contains(what)) {
             // ACTOR-PARAMS: a family that reads its own parameter loop (dice, delayed triggers) leaves the acting
@@ -5295,11 +5298,6 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
             registeredReasons.append(QStringLiteral("param:PutCounter.EachFromSource"));
         }
-        // An activated ChangeZone's gate is not shown to be evaluated, so it stays manual.
-        if (ability.api == QLatin1String("ChangeZone") && ability.kind == QLatin1String("AB") &&
-            ability.has(QStringLiteral("ConditionCheckSVar"))) {
-            registeredReasons.append(QStringLiteral("param:ChangeZone.ConditionCheckSVar"));
-        }
         // ATTACKING-TRIGGERED-DEFENDER: `Attacking$ TriggeredDefender` (Kaalia of the Vast) reads the defending
         // player of the trigger's event, so it stands only in an attack trigger's chain.
         if (ability.api == QLatin1String("ChangeZone") &&
@@ -5326,7 +5324,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                     gateOnly.params.append(pair);
                 }
             }
-            checkParams(gateOnly, {}, registeredReasons, playerChosen, svars, triggerScope, hasTarget);
+            checkParams(gateOnly, {}, registeredReasons, playerChosen, svars, triggerScope,
+                        hasTarget || ability.has(QStringLiteral("ValidTgts")));
         }
         // T5a activation gates: IsPresent$ / PresentCompare$ / PresentZone$ / PresentDefined$ on an activated
         // ability are measured by the activation command (server_abilities reads StaticCondition::parseParams),

@@ -332,9 +332,9 @@ TEST(LookTopParser, ReadsTheRealCardsAndRefusesTheRest)
             .isEmpty());
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.TopLibrary | AffectedZone$ Library | MayLookAt$ You")
                     .contains(QStringLiteral("maylookat:look-other-library")));
-    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | IsPresent$ Card.Self+IsSolved | "
-                          "AffectedZone$ Library | MayLookAt$ You")
-                    .contains(QStringLiteral("maylookat:selector:IsSolved")));
+    EXPECT_FALSE(reasonsOf("Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | IsPresent$ Card.Self+IsSolved | "
+                           "AffectedZone$ Library | MayLookAt$ You")
+                     .contains(QStringLiteral("maylookat:selector:IsSolved")));
     // A private look at hidden exiled cards is read (with or without something to play); a shared one (which would
     // have to turn them face up for everyone), a look at a hand are not.
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | MayLookAt$ You | "

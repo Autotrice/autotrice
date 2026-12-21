@@ -19,7 +19,7 @@ void parseDrawn(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(
         trigger, spec, QStringLiteral("Drawn"),
         {"ValidCard", "ValidPlayer", "Number", "Execute", "TriggerZones", "OptionalDecider", "FirstCardInDrawStep"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Drawn.ValidPlayer"));
     }
     if (trigger.has(QStringLiteral("FirstCardInDrawStep"))) {
@@ -56,7 +56,7 @@ void parseDrawn(const ScriptAbility &trigger, TriggerSpec &spec)
 
 bool filterAccepts(TriggerSpec::PlayerFilter filter, bool isController)
 {
-    return filter == TriggerSpec::PlayerFilter::Any || (filter == TriggerSpec::PlayerFilter::You) == isController;
+    return eventparams::playerAccepts(filter, 0, isController, false);
 }
 
 bool drawnMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -68,7 +68,8 @@ bool drawnMatches(const TriggerSpec &spec, const TriggerContext &context)
         (spec.drawStep == TriggerSpec::DrawStepFilter::NotFirst && context.firstCardInDrawStep == 1)) {
         return false;
     }
-    return filterAccepts(spec.player, context.subjectIsController) &&
+    return eventparams::playerAccepts(spec.player, spec.playerActive, context.subjectIsController,
+                                      context.subjectIsTurnPlayer) &&
            filterAccepts(spec.activator, context.subjectIsController) &&
            (spec.drawNumber == 0 || spec.drawNumber == context.drawNumber);
 }
