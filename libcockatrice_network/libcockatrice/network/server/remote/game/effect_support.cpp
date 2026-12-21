@@ -3937,31 +3937,66 @@ int mergeOffers(Server_Player *owner,
                 Server_Card *survivor,
                 const rules::CardScriptLibrary &library,
                 int memberLimit,
-                GameEventStorage &ges)
+                GameEventStorage &ges,
+                const std::function<bool(const Server_Card *)> &keepApart)
 {
     Server_CardZone *stack = owner->getZones().value(ZoneNames::STACK);
     if (!stack || !mergeableOffer(survivor) || offerNeverMerges(library, survivor)) {
         return 0;
     }
     const bool pinned = offerNeedsSameWatcher(library, survivor);
-    QList<Server_Card *> absorbed;
-    int total = survivor->getOfferCount();
-    for (Server_Card *other : stack->getCards()) {
-        if (other == survivor || !mergeableOffer(other) || other->getName() != survivor->getName() ||
+    const auto sameTrigger = [&](const Server_Card *other) {
+        if (!mergeableOffer(other) || other->getName() != survivor->getName() ||
             other->getProviderId() != survivor->getProviderId() ||
             other->getActiveFace() != survivor->getActiveFace() ||
             other->getOfferedTrigger() != survivor->getOfferedTrigger() ||
             other->getOfferedTriggerSvar() != survivor->getOfferedTriggerSvar()) {
-            continue;
+            return false;
         }
         if ((pinned || offerNeedsSameWatcher(library, other)) &&
             other->getOfferedTriggerSource() != survivor->getOfferedTriggerSource()) {
-            continue;
+            return false;
         }
-        if (total + other->getOfferCount() > memberLimit) {
-            continue;
+        return !(keepApart && keepApart(other)); // asked last, so it only hears about offers of this group
+    };
+    // #2018: a merge never moves an offer past another stack object (CR 405.5). It walks the game-wide stack order
+    // (every player's stack) out from the survivor and takes in only the unbroken run of offers of its own group on
+    // either side: any other object (an opponent's spell, an activated ability, another trigger, an offer held apart or
+    // one that would take the group past its limit) ends the run on that side.
+    Server_Game *game = owner->getGame();
+    if (!game) {
+        return 0;
+    }
+    const QList<StackRef> &order = game->getStackOrder();
+    const int at = int(order.indexOf(StackRef{owner->getPlayerId(), survivor->getId()}));
+    if (at < 0) {
+        return 0;
+    }
+    int total = survivor->getOfferCount();
+    const auto joins = [&](const StackRef &ref) -> Server_Card * {
+        if (ref.playerId != owner->getPlayerId()) {
+            return nullptr;
+        }
+        Server_Card *other = stack->getCard(ref.cardId);
+        if (!other || !sameTrigger(other) || total + other->getOfferCount() > memberLimit) {
+            return nullptr;
         }
         total += other->getOfferCount();
+        return other;
+    };
+    QList<Server_Card *> absorbed; // bottom to top
+    for (int i = at - 1; i >= 0; --i) {
+        Server_Card *other = joins(order[i]);
+        if (!other) {
+            break;
+        }
+        absorbed.prepend(other);
+    }
+    for (int i = at + 1; i < order.size(); ++i) {
+        Server_Card *other = joins(order[i]);
+        if (!other) {
+            break;
+        }
         absorbed.append(other);
     }
     for (Server_Card *other : absorbed) {
