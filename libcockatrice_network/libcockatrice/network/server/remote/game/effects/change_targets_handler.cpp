@@ -164,7 +164,8 @@ QString keyOf(const TargetRef &ref)
 }
 
 /// The public objects of the same kind as @p current: every live player for a player arrow, every card of the same
-/// public zone (battlefield or stack) for a card arrow. Used for a face-down spell, whose own restrictions are hidden.
+/// public zone (battlefield or stack) on every player's side for a card arrow. Used for a face-down spell, whose own
+/// restrictions are hidden.
 QList<TargetRef> publicPeers(Server_Game *game, const TargetRef &current)
 {
     QList<TargetRef> out;
@@ -177,10 +178,13 @@ QList<TargetRef> publicPeers(Server_Game *game, const TargetRef &current)
     if (current.zone != QLatin1String(ZoneNames::TABLE) && current.zone != QLatin1String(ZoneNames::STACK)) {
         return out; // a hidden zone's contents are not public, so they can't be offered
     }
-    Server_Player *holder = findLivePlayer(game, current.playerId);
-    Server_CardZone *zone = holder ? holder->getZones().value(current.zone) : nullptr;
-    for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-        out.append({current.playerId, current.zone, card->getId()});
+    // The current target's zone tells the kind; any player may hold the next one (a face-down spell's controller
+    // restrictions can't be read).
+    for (Server_Player *holder : serverrules::livePlayers(game)) {
+        Server_CardZone *zone = holder ? holder->getZones().value(current.zone) : nullptr;
+        for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+            out.append({holder->getPlayerId(), current.zone, card->getId()});
+        }
     }
     return out;
 }
@@ -470,10 +474,11 @@ public:
                     prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode
                                   : anyCard            ? PromptSpec::PickCards
                                                        : PromptSpec::PickPlayer;
-                    prompt.min = 1; // "you may" (Optional$) was already asked by the resolver as a yes / no
+                    prompt.min = 0; // CR 115.7: any or all of the targets may stay unchanged
                     prompt.max = 1;
-                    prompt.text = QStringLiteral("Choose a new target for %1 (%2)")
-                                      .arg(nameOf(spell), labelOf(ctx.game, current));
+                    prompt.text =
+                        QStringLiteral("Choose a new target for %1 (%2), or none to leave it unchanged")
+                            .arg(nameOf(spell), labelOf(ctx.game, current));
                     for (const TargetRef &c : candidates) {
                         PromptOption o;
                         o.key = keyOf(c);

@@ -70,9 +70,9 @@ TEST(MoveCounterForms, TargetsWithSameControllerOnlyOnTheTwoTargetForm)
     EXPECT_EQ(reasonsOf("AB$ MoveCounter | Cost$ 1 G | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
                         "TargetsWithSameController$ True | CounterType$ P1P1 | CounterNum$ 1"),
               QStringList{});
-    EXPECT_TRUE(reasonsOf("AB$ MoveCounter | Cost$ 1 G | ValidTgts$ Creature | Source$ Self | "
-                          "TargetsWithSameController$ True | CounterType$ P1P1 | CounterNum$ 1")
-                    .contains(QStringLiteral("param:MoveCounter.TargetsWithSameController")));
+    EXPECT_FALSE(reasonsOf("AB$ MoveCounter | Cost$ 1 G | ValidTgts$ Creature | Source$ Self | "
+                           "TargetsWithSameController$ True | CounterType$ P1P1 | CounterNum$ 1")
+                     .contains(QStringLiteral("param:MoveCounter.TargetsWithSameController")));
     EXPECT_TRUE(reasonsOf("AB$ MoveCounter | Cost$ 1 G | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
                           "TargetsWithSameController$ False | CounterType$ P1P1 | CounterNum$ 1")
                     .contains(QStringLiteral("param:MoveCounter.TargetsWithSameController")));

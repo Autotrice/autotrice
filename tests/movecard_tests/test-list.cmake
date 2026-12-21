@@ -139,6 +139,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_foretell_rest_test
   copy_spell_defined_test
   copypermanent_defined_test
+  count_expr_1909_test
   count_imprinted_exiled_test
   count_laststate_fallback_test
   counter_defined_target_test
@@ -663,6 +664,7 @@ set(MOVECARD_STANDARD_TESTS
   t6_repeateach_remembered_values_a_test
   t6_repl_count_events_test
   t6_etb_modifiers_a_test
+  t6_sel_combat_refs_test
   t6u_bookkeeping_storesvar_test
   t6u_choice_apis_a_test
   t6u_animate_pump_effect_a_test
@@ -809,6 +811,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_source_counter_test
   turn_after_leave_test
   turn_autoadvance_test
+  history_entry_card_test
   turn_face_down_test
   turn_face_up_effect_test
   turned_face_up_test

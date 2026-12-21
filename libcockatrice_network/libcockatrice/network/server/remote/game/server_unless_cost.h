@@ -103,7 +103,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
             return false;
         }
         for (const Server_Card *card : table->getCards()) {
-            const rules::CardFacts facts = serverrules::factsOf(library, card, payer == caster);
+            const rules::CardFacts facts = serverrules::factsOf(library, card, true);
             if (!facts.typesKnown || card->getFaceDown() || facts.types.contains(QStringLiteral("Creature"))) {
                 return true;
             }
@@ -164,7 +164,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                 continue;
             }
             const rules::Match m = selector.matches(
-                serverrules::factsOf(library, card, payer == caster, sourcePermanent && card == sourcePermanent));
+                serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
             if (m != rules::Match::No) {
                 return true;
             }
@@ -201,7 +201,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                 continue;
             }
             const rules::Match m = selector.matches(
-                serverrules::factsOf(library, card, payer == caster, sourcePermanent && card == sourcePermanent));
+                serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
             matching += m != rules::Match::No ? 1 : 0;
         }
         return matching >= part.amount;
@@ -299,7 +299,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     int matching = 0;
     for (const Server_Card *card : zone->getCards()) {
         const rules::Match m = selector.matches(
-            serverrules::factsOf(library, card, payer == caster, sourcePermanent && card == sourcePermanent));
+            serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
         matching += m != rules::Match::No ? 1 : 0;
     }
     return matching >= part.amount;

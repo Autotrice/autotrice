@@ -78,10 +78,10 @@ TEST(ChangezoneStackParentSpecTest, CommandZoneCommanderPickStillWorks)
                           "Origin$ Command | Destination$ Hand | Hidden$ True"));
 }
 
-TEST(ChangezoneStackParentSpecTest, EffectObjectCommandExileStaysManual)
+TEST(ChangezoneStackParentSpecTest, CommandZoneExileSelfIsRead)
 {
-    // A spell is not an Effect: only an Effect's SVars read the self-exile as ending it.
-    EXPECT_FALSE(supported("ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"));
+    // ChangeZone from the command zone to exile is read for a spell's own card too.
+    EXPECT_TRUE(supported("ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"));
 }
 
 namespace

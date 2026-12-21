@@ -507,6 +507,20 @@ TEST_F(RingTemptsTest, ChoosingABearerMakesTheRingAndMarksIt)
     EXPECT_EQ(ringOf(players[1]), nullptr);
 }
 
+// CR 708.2: a face-down permanent is a 2/2 creature, so it can be chosen as Ring-bearer.
+TEST_F(RingTemptsTest, AFaceDownCreatureCanBeTheRingBearer)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Card *hidden = put(a, "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(hidden, nullptr);
+    hidden->setFaceDown(true);
+    GameEventStorage ges;
+    ASSERT_EQ(castRing(a, ges), Response::RespOk);
+    EXPECT_TRUE(hidden->isRingBearer()) << "the only creature, chosen without a question";
+    EXPECT_EQ(bearers(a), 1);
+}
+
 TEST_F(RingTemptsTest, PlayerTriggerFiresForTheTemptedPlayerOnly)
 {
     startGame();

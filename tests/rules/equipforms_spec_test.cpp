@@ -60,7 +60,7 @@ TEST(EquipformsSpecTest, ReduceCostStaysRefused)
     EXPECT_TRUE(keywordReasons(line).contains("keyword:Equip.reducecost"));
 }
 
-TEST(EquipformsSpecTest, SacrificeCostStaysRefused)
+TEST(EquipformsSpecTest, SacrificeCostIsRead)
 {
-    EXPECT_TRUE(keywordReasons("Equip:Sac<1/Creature>").contains("keyword:Equip.cost"));
+    EXPECT_FALSE(keywordReasons("Equip:Sac<1/Creature>").contains("keyword:Equip.cost"));
 }

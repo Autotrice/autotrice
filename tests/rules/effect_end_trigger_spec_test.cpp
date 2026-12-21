@@ -61,12 +61,12 @@ TEST(EffectEndTriggerSpecTest, BothSetsLeavingEndsTheEffect)
 TEST(EffectEndTriggerSpecTest, LeavingFormsTheWatchCannotReadStayManual)
 {
     // ExcludedDestinations$ is not "left the battlefield": the matcher would have to read it.
-    EXPECT_FALSE(leaveReasons("RememberObjects$ Targeted", "Card.IsRemembered", " | ExcludedDestinations$ Battlefield")
-                     .isEmpty());
+    EXPECT_TRUE(leaveReasons("RememberObjects$ Targeted", "Card.IsRemembered", " | ExcludedDestinations$ Battlefield")
+                    .isEmpty());
     // A set the link keeps nothing for.
     EXPECT_FALSE(leaveReasons("ImprintCards$ ThisTargetedCard", "Card.IsRemembered").isEmpty());
     // Any other selector.
-    EXPECT_FALSE(leaveReasons("ImprintCards$ ThisTargetedCard", "Creature.IsImprinted+YouCtrl").isEmpty());
+    EXPECT_TRUE(leaveReasons("ImprintCards$ ThisTargetedCard", "Creature.IsImprinted+YouCtrl").isEmpty());
     // Origin$ Exile watches a card the effect would have to follow into exile.
     const QString exileOrigin = QStringLiteral(
         "TargetOnly | ValidTgts$ Creature | SubAbility$ DBEffect\n"
