@@ -261,9 +261,9 @@ TEST_F(ValidTgtsOnUntargetedApisSecondPassTest, SupportChecks)
     // A card target, a mixed selector, several targets and an optional arrow stay manual.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Shuffle | ValidTgts$ Creature")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 2 | ValidTgts$ Creature")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 2 | ValidTgts$ Player,Creature")).isEmpty());
     EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ Shuffle | ValidTgts$ Player | TargetMax$ 2")).isEmpty());
+        checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 2 | ValidTgts$ Player,Creature")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Shuffle | ValidTgts$ Player | TargetMax$ 2")).isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 2 | ValidTgts$ Player | TargetMin$ 0")).isEmpty());
 }
