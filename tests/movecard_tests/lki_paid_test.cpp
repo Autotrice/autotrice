@@ -1,6 +1,6 @@
 /** @file sac_discard_mode_test.cpp
- *  @brief LKI-PAID: RememberSacrificed$ / RememberDiscarded$ keep the cards and their last-known values for later links.
- *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
+ *  @brief LKI-PAID: RememberSacrificed$ / RememberDiscarded$ keep the cards and their last-known values for later
+ * links. Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -17,51 +18,51 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
+#include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-
 
 namespace
 {
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -128,13 +129,39 @@ const char *kScripts[][2] = {
     {"colossus", "Name:Test Colossus\nManaCost:3 G G\nTypes:Creature Golem\nPT:5/5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:3/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // fix-1946: ForgetRemembered$ clears the whole remembered list, and the later link moves nothing.
+    {"forget", "Name:Test Forget\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ Sacrifice | Defined$ You | Amount$ 2 | SacValid$ Creature | RememberSacrificed$ True | SubAbility$ DBPlay\n"
+     "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidSA$ Spell | ForgetRemembered$ True | WithoutManaCost$ True | "
+     "Amount$ 1 | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand\n"},
+    // fix-1946: ImprintPlayed$ is kept only when the Play really cast the card; the later "if not imprinted" link
+    // returns it. An earlier link here moves the card out of the Play's ValidZone$ first, so the cast is skipped.
+    {"mirror", "Name:Test Mirror\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | ChangeNum$ 1 | "
+     "Mandatory$ True | Hidden$ True | RememberChanged$ True | SubAbility$ DBHand\n"
+     "SVar:DBHand:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+     "SubAbility$ DBPlay\n"
+     "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidZone$ Exile | ValidSA$ Spell | ImprintPlayed$ True | "
+     "WithoutManaCost$ True | SubAbility$ DBBack\n"
+     "SVar:DBBack:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+     "SVar:X:Count$ImprintedSize\n"},
+    // fix-1946: ForgetChanged$ drops remembered cards but leaves what an earlier Imprint$ kept.
+    {"imprint", "Name:Test Imprint\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | Imprint$ True | "
+     "SubAbility$ DBMove\n"
+     "SVar:DBMove:DB$ ChangeZoneAll | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | "
+     "ForgetChanged$ True | SubAbility$ DBGain\n"
+     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+     "SVar:X:Count$ImprintedSize\n"},
 };
 // clang-format on
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Monument", "Test Shift", "Test Slide", "Test Wind", "Test Reanimate", "Test Colossus"}) {
+    for (const char *name : {"Test Monument", "Test Shift", "Test Slide", "Test Wind", "Test Reanimate",
+                             "Test Colossus", "Test Forget", "Test Mirror", "Test Imprint"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -275,8 +302,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -322,6 +349,19 @@ protected:
         return send(from, command);
     }
 
+    /// Answers the pending prompt with option index @p option (0 is the first option: yes / the first card).
+    void answerPrompt(unsigned option)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        Command_PromptResponse answer;
+        answer.set_prompt_id(pending->promptId);
+        answer.add_option(option);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+
     static QList<Server_Card *> offers(Server_Player *player)
     {
         QList<Server_Card *> result;
@@ -352,18 +392,37 @@ TEST(LkiPaidSupportTest, RememberParamsAreSupported)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | SacValid$ Creature | RememberSacrificed$ True")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | SacValid$ Creature | RememberSacrificed$ False")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ Hand | Defined$ You | RememberDiscarded$ True")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | SacValid$ Creature | RememberSacrificed$ True")),
+              QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | SacValid$ Creature | RememberSacrificed$ False"))
+            .isEmpty());
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ Hand | Defined$ You | RememberDiscarded$ True")),
+        QStringList{});
 }
 
 TEST(LkiPaidSupportTest, RememberLKIOnTargetedChangeZoneIsSupported)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    const QString base = "DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | ValidTgts$ Creature | RememberLKI$ ";
+    const QString base = "DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | "
+                         "ValidTgts$ Creature | RememberLKI$ ";
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(base + "True")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(base + "False")).isEmpty());
+}
+
+TEST(LkiPaidSupportTest, RememberLkiIsNotRememberTargets)
+{
+    // #1946.6: RememberLKI$ is its own flag, so the RememberTargets$ gate (targeted moves only) doesn't hide it.
+    const rules::ZoneMoveSpec lki = rules::ZoneMoveSpec::parse(
+        rules::ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | RememberLKI$ True"));
+    EXPECT_TRUE(lki.rememberLki);
+    EXPECT_FALSE(lki.rememberTargets);
+    const rules::ZoneMoveSpec targets = rules::ZoneMoveSpec::parse(
+        rules::ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | RememberTargets$ True"));
+    EXPECT_TRUE(targets.rememberTargets);
+    EXPECT_FALSE(targets.rememberLki);
 }
 
 TEST_F(LkiPaidTest, ReanimatedCreatureLosesLifeEqualToItsManaValue)
@@ -512,6 +571,57 @@ TEST_F(LkiPaidTest, DiscardedCardKeepsItsManaValueForTheDraw)
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(handSize(players[0]), hand - 1 + 2) << "mana value 2 of the discarded bear";
+}
+
+// fix-1946 #1946.1: ForgetRemembered$ clears the whole remembered list, not only the card it cast.
+TEST_F(LkiPaidTest, PlayForgetRememberedClearsTheWholeList)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Forget", ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    const int hand = handSize(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "which of the two remembered cards to cast";
+    answerPrompt(0);
+    // one bear was cast (it is a spell on the stack); the other stays in the graveyard: the later return link saw
+    // nothing remembered.
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(handSize(players[0]), hand) << "nothing came back to hand";
+}
+
+// fix-1946 #1946.2: ImprintPlayed$ is kept only when the Play really cast the card. The earlier link moves the card
+// out of the Play's ValidZone$, so the cast is skipped and nothing is imprinted.
+TEST_F(LkiPaidTest, SkippedCastIsNotImprintedPlayed)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Mirror", ZoneNames::HAND);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life)
+        << "the Play did not cast the bear (it had left exile), so it was not imprinted";
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE));
+}
+
+// fix-1946 #1946.4: ChangeZoneAll ForgetChanged$ drops remembered cards but leaves the imprinted set alone.
+TEST_F(LkiPaidTest, ChangeZoneAllForgetChangedKeepsImprintedCards)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Imprint", ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::GRAVE), nullptr);
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life + 1)
+        << "the imprinted bear is still there after ForgetChanged";
 }
 
 } // namespace

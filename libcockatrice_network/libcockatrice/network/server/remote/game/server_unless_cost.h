@@ -75,7 +75,10 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         return cards >= part.amount;
     }
     if (part.kind == QLatin1String("Draw")) {
-        const Server_CardZone *deck = payer->getZones().value(ZoneNames::DECK, nullptr);
+        // t5b-cost-unless: `Draw<N/Player.Activator>` draws for the activator, the player who controls the unless
+        // link (the caster), not the payer; every other form draws for the payer.
+        const Server_Player *drawer = part.selector == QLatin1String("Player.Activator") ? caster : payer;
+        const Server_CardZone *deck = drawer->getZones().value(ZoneNames::DECK, nullptr);
         return deck && deck->getCards().size() >= part.amount; // can't draw from a short library: not paid
     }
     if (part.kind == QLatin1String("Sac") &&
@@ -167,20 +170,24 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         }
         return matching >= part.amount;
     }
-    if (part.kind == QLatin1String("PutCardToLibFromGrave")) {
+    if (part.kind == QLatin1String("PutCardToLibFromGrave") || part.kind == QLatin1String("PutCardToLibFromHand")) {
         // t5b-cost-trigger: N graveyard cards of the type, put into the payer's library by the ChangeZone link.
-        const Server_CardZone *grave = payer->getZones().value(ZoneNames::GRAVE, nullptr);
-        if (!grave) {
+        // t5b-cost-unless: the same from the payer's hand.
+        const bool fromHand = part.kind == QLatin1String("PutCardToLibFromHand");
+        const Server_CardZone *zone = payer->getZones().value(fromHand ? ZoneNames::HAND : ZoneNames::GRAVE, nullptr);
+        if (!zone) {
             return false;
         }
         QString type = part.description;
         type.replace(QLatin1Char(';'), QLatin1Char(','));
         const rules::ValidSelector selector = rules::ValidSelector::parse(type);
         int matching = 0;
-        for (const Server_Card *card : grave->getCards()) {
+        for (const Server_Card *card : zone->getCards()) {
             rules::CardFacts facts = serverrules::factsOf(library, card, true);
-            facts.ownerKnown = true;
-            facts.youOwn = true;
+            if (!fromHand) {
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+            }
             matching += selector.matches(facts) != rules::Match::No ? 1 : 0;
         }
         return matching >= part.amount;

@@ -194,9 +194,14 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.validSpell.startsWith(QLatin1String("Activated"))) {
         mod.applies = Applies::Ability;
     }
+    // A plain `ValidSpell$ Spell` only says the static prices spells: every spell has that, so it adds no filter.
+    if (mod.validSpell == QLatin1String("Spell") && mod.applies == Applies::Any) {
+        mod.applies = Applies::Spell;
+    }
 
     // W23-1: a spell filter the server can't test would price every spell: `ValidSpell$ Spell.Buyback` stays manual.
-    if (!mod.validSpell.isEmpty() && mod.applies != Applies::Ability) {
+    if (!mod.validSpell.isEmpty() && mod.applies != Applies::Ability &&
+        !(mod.applies == Applies::Spell && mod.validSpell == QLatin1String("Spell"))) {
         mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
     }
     mod.activatorText = ability.param(key("Activator")).trimmed();
@@ -371,7 +376,7 @@ QStringList CostModifier::staticReasons(const ScriptAbility &ability, const QMap
     if (mod.activator == Activator::Other) {
         why.append(QStringLiteral("activator:") + mod.activatorText);
     }
-    if (mod.applies == Applies::Spell && !mod.validSpell.isEmpty()) {
+    if (mod.applies == Applies::Spell && !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
         why.append(QStringLiteral("validSpell:") + mod.validSpell);
     }
     why.removeDuplicates();

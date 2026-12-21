@@ -4249,6 +4249,24 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         return;
     }
+    if (ability.api == QLatin1String("CantBeBeamedUp")) {
+        // BEAM-UP: nothing in the engine beams a permanent up (Forge's BeamUp action has no counterpart here), so the
+        // prohibition already holds. Only the known shape is vouched for: a card selector in ValidCard$ and a
+        // selector in ValidSA$; anything else stays manual.
+        for (const auto &[key, value] : ability.params) {
+            if (key == QLatin1String("ValidCard") || key == QLatin1String("ValidSA")) {
+                const QString family =
+                    key == QLatin1String("ValidCard") ? QStringLiteral("valid:") : QStringLiteral("valid_sa:");
+                for (const QString &why : ValidSelector::parse(value).unsupported) {
+                    reasons.append(QStringLiteral("static:CantBeBeamedUp:") + family + why);
+                }
+            } else if (!isIgnoredParam(key) && key != QLatin1String("Mode") && key != QLatin1String("Secondary") &&
+                       key != QLatin1String("ValidPlayer")) {
+                reasons.append(QStringLiteral("static:CantBeBeamedUp:param:") + key);
+            }
+        }
+        return;
+    }
     if (ability.api != QLatin1String("Continuous")) {
         reasons.append(QStringLiteral("static:") + ability.api);
         return;
@@ -4808,8 +4826,12 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         reasons.append(QStringLiteral("unless:payer:") + unless.payerText);
         return reasons;
     }
-    if (unless.present && unless.payer == UnlessSpec::Payer::Targeted && !withUnless.has(QStringLiteral("ValidTgts"))) {
-        // COUNTER-UNLESS: the payer is read from this link's own target; an earlier link's target is not.
+    if (unless.present && unless.payer == UnlessSpec::Payer::Targeted &&
+        !(withUnless.has(QStringLiteral("ValidTgts")) ||
+          (hasTarget && loneParentTarget && chainTargetPlayerSupported(withUnless, unless.payerText, hasTarget)))) {
+        // COUNTER-UNLESS: the payer is read from a target: this link's own, or the chain's latest one for a link that
+        // takes none of its own (the resolve keeps it as parentTargets). One payer is asked, so the parent must have
+        // taken a lone target.
         reasons.append(QStringLiteral("unless:payer:") + unless.payerText);
         return reasons;
     }

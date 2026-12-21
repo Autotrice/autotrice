@@ -567,6 +567,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_order_test
   replacement_other_redirect_test
   replacement_untap_remembered_test
+  resolve_history_permanent_test
   resolve_pause_test
   resolved_limit_test
   restricted_mana_effect_test
@@ -741,6 +742,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5b_trig_combat_params_blocks_test
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
+  train_t6_defcard_memory_zone_forms_b1_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

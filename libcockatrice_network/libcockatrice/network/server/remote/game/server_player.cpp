@@ -2760,6 +2760,17 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         event.set_reason(why.toStdString());
         ges.enqueueGameEvent(event, playerId);
     };
+    // #2088: a face-down spell is named only to its controller and a judge (CR 708.6); everyone else gets the
+    // placeholder, and the named copy never leaves the private event.
+    const auto enqueueNotice = [&](Event_GameLogNotice event, const ResolveRecord &record, bool maySeeName) {
+        if (!record.spellNameHidden || !maySeeName) {
+            ges.enqueueGameEvent(event, playerId);
+            return;
+        }
+        ges.enqueueGameEvent(event, playerId, GameEventStorageItem::SendToPrivate, playerId);
+        event.set_card_name(QStringLiteral("a face-down spell").toStdString());
+        ges.enqueueGameEvent(event, -1, GameEventStorageItem::SendToOthers);
+    };
     // F1-6: a resolve waiting for its last pick is not in the history yet; undo takes back what it did so far.
     const bool paused = resolvepause::isPaused(game);
     if (!paused && !game->hasUndoEntries()) {
@@ -2785,7 +2796,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         for (int i = index; i < game->resolveRecordCount(); ++i) {
             const ResolveRecord &queued = game->resolveRecordAt(i);
             if (queued.casterPlayerId != playerId && !isJudge()) {
-                fail(queued.spellName, QStringLiteral("only the caster or a judge can undo this resolve"));
+                fail(queued.displayName(false), QStringLiteral("only the caster or a judge can undo this resolve"));
                 return Response::RespFunctionNotAllowed;
             }
             onlySnapshots = onlySnapshots && queued.kind == ResolveRecord::Snapshot;
@@ -2827,12 +2838,13 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
             paused ? game->getPendingResolve()->paused : nullptr;
         // A copy: popping the record below must not leave this dangling.
         const ResolveRecord record = pausedState ? pausedState->record : game->lastUndoEntry();
-        if (record.casterPlayerId != playerId && !isJudge()) {
-            fail(record.spellName, QStringLiteral("only the caster or a judge can undo the last resolve"));
+        const bool maySeeName = record.casterPlayerId == playerId || isJudge();
+        if (!maySeeName) {
+            fail(record.displayName(false), QStringLiteral("only the caster or a judge can undo the last resolve"));
             return Response::RespFunctionNotAllowed;
         }
 
-        const QString spellName = record.spellName;
+        const QString spellName = record.displayName(maySeeName);
         const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
         // UNDO-S3: an entry of a command that made no record is undone by applying its reverse delta.
         QString reason = paused                                   ? resolvepause::undoPausedResolve(game, ges)
@@ -2851,7 +2863,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
             // An undo to a point stops at the blocking record; what was already taken back stays undone.
             event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
             event.set_reason(reason.toStdString());
-            ges.enqueueGameEvent(event, playerId);
+            enqueueNotice(event, record, maySeeName);
             return Response::RespContextError;
         }
 
@@ -2865,7 +2877,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         }
         event.set_notice_type(combatDamage ? Event_GameLogNotice::COMBAT_DAMAGE_UNDONE
                                            : Event_GameLogNotice::RESOLVE_UNDONE);
-        ges.enqueueGameEvent(event, playerId);
+        enqueueNotice(event, record, maySeeName);
     }
     return Response::RespOk;
 }

@@ -425,6 +425,9 @@ struct ResolveRecord
     bool noSpell = false;
     int spellCardId = -1;
     QString spellName;
+    /// The spell was face down when it resolved, so spellName is its real name and is shown only to its controller
+    /// and a judge (CR 708.6); everyone else sees "a face-down spell".
+    bool spellNameHidden = false;
     bool spellWasToken = false;
     /// A handler put the spell on the battlefield itself (EffectPlan::placesSpell), so it is not in the graveyard.
     bool spellPlaced = false;
@@ -458,6 +461,13 @@ struct ResolveRecord
     int turnHistoryEpoch = -1;
     /// Players who gained the city's blessing during this resolve (spell Ascend or permanent Ascend); undo reverts.
     QList<int> citysBlessingGrantedTo;
+
+    /// The name to show this record to a viewer who may (@p maySeeHiddenName) or may not see a face-down spell's
+    /// face: the real name only for its controller and a judge (CR 708.6), the public placeholder for everyone else.
+    [[nodiscard]] QString displayName(bool maySeeHiddenName) const
+    {
+        return spellNameHidden && !maySeeHiddenName ? QStringLiteral("a face-down spell") : spellName;
+    }
 };
 
 /**

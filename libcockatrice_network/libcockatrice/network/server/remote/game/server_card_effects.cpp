@@ -1830,8 +1830,9 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     ResolveRecord record;
     record.casterPlayerId = caster->getPlayerId();
     record.spellCardId = card->getId();
-    // #2017: the history is published to every player; a face-down spell stays nameless (CR 708.5).
-    record.spellName = card->getFaceDown() ? QStringLiteral("a face-down spell") : card->getName();
+    // #2088: the history is published to every player, so the real name is kept with a hidden flag (CR 708.6).
+    record.spellName = card->getName();
+    record.spellNameHidden = card->getFaceDown();
     record.spellPlaced = true;
     record.originalStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
@@ -5587,11 +5588,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     }
 
     // COUNTER-UNLESS: "counter target spell unless its controller pays" (and any targeted link with UnlessPayer$
-    // TargetedController): the controller of the link's own target answers an UNLESS_PAY prompt now that the targets
-    // are read. Paying drops the link (UnlessSwitched$: declining does); the rest of the spell still happens. A payer
-    // who has left the game never pays.
+    // TargetedController): the controller of the target answers an UNLESS_PAY prompt now that the targets are read.
+    // Paying drops the link (UnlessSwitched$: declining does); the rest of the spell still happens. A payer who has
+    // left the game never pays. A link that takes no target of its own pays for the chain's latest target (the check
+    // accepted it only when the parent took a lone one), so the walk tracks that latest set.
     QList<int> droppedSubIdx; // S3a2: UnlessResolveSubs$ links dropped; leave targetedIdx once its loop is done
-    for (const int index : targetedIdx) {
+    const int plannedLinks = int(supportedLinks.size());
+    QList<Target> latestTargets;
+    for (int index = 0; index < plannedLinks; ++index) {
+        if (linkTargets.contains(index)) {
+            latestTargets = linkTargets.value(index);
+        }
         if (fizzled || wardOffer) {
             break;
         }
@@ -5601,7 +5608,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             continue;
         }
         supportedLinks[index] = rules::UnlessSpec::stripped(withUnless);
-        const QList<Target> found = linkTargets.value(index);
+        QList<Target> found = linkTargets.value(index);
+        if (found.isEmpty() && !withUnless.has(QStringLiteral("ValidTgts"))) {
+            found = latestTargets; // no target of its own: the parent link's latest target
+        }
         if (found.isEmpty()) {
             continue; // no legal target left: the link does nothing anyway
         }
@@ -5712,7 +5722,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
         if (unless.switched ? !paid : paid) {
-            linkTargets[index].clear(); // the link is skipped like one whose targets all became illegal
+            if (withUnless.has(QStringLiteral("ValidTgts"))) {
+                linkTargets[index].clear(); // the link is skipped like one whose targets all became illegal
+            } else {
+                // A link with no target of its own is skipped by making it an explicit no-op.
+                const rules::ScriptAbility none = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
+                supportedLinks[index] = none;
+                linkGates[index] = none;
+            }
             choiceResolvedToNoOp = true;
         }
         if (!unless.subsRunWhen(paid)) {
@@ -7471,6 +7488,7 @@ QString runResolveSegment(SegmentContext &seg,
                 .arg(allTargets.size());
         }
         if (handler) {
+            handlerContext.plannedLinkIndex = linkIndex;
             handlerContext.targeted = targeted;
             // C1-10: a handler that plans a replaced draw (learn, life/end Draw) can't see the other links itself.
             bool libraryMovedAlready = !plannedDrawn.isEmpty() || !libraryBodyRan.isEmpty();
@@ -9534,7 +9552,8 @@ QString runResolveSegment(SegmentContext &seg,
     if (!seg.isResume) {
         record.casterPlayerId = caster->getPlayerId();
         record.spellCardId = card->getId();
-        record.spellName = card->getFaceDown() ? QStringLiteral("a face-down spell") : card->getName(); // #2017
+        record.spellName = card->getName(); // #2088: the real name, hidden per viewer by spellNameHidden
+        record.spellNameHidden = card->getFaceDown();
         record.spellWasToken = card->getDestroyOnZoneChange();
         record.spellPlaced = spellPlaced;
         record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
@@ -11393,7 +11412,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
     if (!record.noSpell && !record.spellPlaced && !record.spellWasToken && !casterGrave->getCard(spellNowId)) {
         return QStringLiteral("%1 is no longer in the %2")
-            .arg(record.spellName.isEmpty() ? QStringLiteral("the resolved spell") : record.spellName,
+            .arg(record.spellNameHidden || record.spellName.isEmpty() ? QStringLiteral("the resolved spell")
+                                                                      : record.spellName,
                  record.spellZone.isEmpty() || record.spellZone == QLatin1String(ZoneNames::GRAVE)
                      ? QStringLiteral("graveyard")
                      : record.spellZone);
@@ -11536,7 +11556,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 for (int cardId : step.createdTokenIds) {
                     if (!table->getCard(cardId)) {
                         return QStringLiteral("a token created by %1 has moved or is gone")
-                            .arg(record.spellName.isEmpty() ? QStringLiteral("the resolved spell") : record.spellName);
+                            .arg(record.spellNameHidden || record.spellName.isEmpty()
+                                     ? QStringLiteral("the resolved spell")
+                                     : record.spellName);
                     }
                 }
                 break;
