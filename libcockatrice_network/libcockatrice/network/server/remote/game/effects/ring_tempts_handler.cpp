@@ -192,7 +192,11 @@ public:
         }
         QList<Server_Card *> creatures;
         for (Server_Card *card : table->getCards()) {
-            if (!card || card->getFaceDown() || card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+            if (!card || card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+                continue;
+            }
+            if (card->getFaceDown()) {
+                creatures.append(card); // CR 708.2: a face-down permanent is a 2/2 creature
                 continue;
             }
             const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);

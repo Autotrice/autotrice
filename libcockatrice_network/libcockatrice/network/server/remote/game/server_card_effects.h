@@ -436,6 +436,10 @@ struct ResolveRecord
     /// The spell was face down when it resolved, so spellName is its real name and is shown only to its controller
     /// and a judge (CR 708.6); everyone else sees "a face-down spell".
     bool spellNameHidden = false;
+    /// The one card this entry is about, for the client's art (empty: several cards, or none). Hidden from the viewers
+    /// spellNameHidden hides the name from. Snapshot entries and spells fill it.
+    QString entryCardName;
+    QString entryCardProviderId;
     bool spellWasToken = false;
     /// A handler put the spell on the battlefield itself (EffectPlan::placesSpell), so it is not in the graveyard.
     bool spellPlaced = false;

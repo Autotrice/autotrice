@@ -177,9 +177,8 @@ void Server_Player::setupZones()
     speedCounterId = -1;
     speedRaisedTurn = -1;
     speedRaisedTo = 0;
-    if (game->getCommanderRules()) {
-        poisonCounterId = createCounter("poison", makeColor(150, 220, 90), 0, nullptr)->getId();
-    }
+    // Every player has a poison counter in every format (CR 122.1f, 704.5c), not only under Commander rules.
+    poisonCounterId = createCounter("poison", makeColor(150, 220, 90), 0, nullptr)->getId();
 
     // ------------------------------------------------------------------
 
@@ -676,6 +675,10 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
         }
     }
     if (!game->getCommanderRules()) {
+        // The poison loss (CR 704.5c) holds in every format; the life and commander-damage notices stay Commander's.
+        if (counterId == poisonCounterId) {
+            checkLossThresholds(counterId, oldValue, newValue, ges);
+        }
         return;
     }
     if (!isCommanderDamageCounter(counterId)) {

@@ -565,7 +565,9 @@ public:
                            const QString &label,
                            std::shared_ptr<const gamestate::GameStateDelta> delta,
                            bool step = false,
-                           bool nameHidden = false);
+                           bool nameHidden = false,
+                           const QString &cardName = QString(),
+                           const QString &cardProviderId = QString());
     /// Replaces the newest Snapshot entry's delta (a later segment of the same chain joined it).
     void replaceLastSnapshotDelta(std::shared_ptr<const gamestate::GameStateDelta> delta);
     /// UNDO-S5: a rewind applied a Snapshot entry; the command's end sends every participant one full game state.
