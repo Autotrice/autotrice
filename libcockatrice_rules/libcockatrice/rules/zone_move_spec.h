@@ -42,7 +42,8 @@ struct ZoneMoveSpec
     bool tapped = false;    ///< `Tapped$ True`: enters tapped.
     bool reorder = false;   ///< `Reorder$ True`: the chooser orders the cards put into the library.
     bool shuffle = false;   ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
-    /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: the shuffle after the move is the owner's choice (asked at resolve).
+    /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: Forge's mark that the shuffle is conditional (an optional
+    /// search's "if you do, shuffle"), not a player choice: a search that was declined doesn't shuffle.
     bool shuffleNonMandatory = false;
     bool gainControl = false; ///< `GainControl$ True`: the caster controls it on the battlefield.
     /// `AttachedTo$ <host>` (ChangeZone only): the Aura or Equipment enters the battlefield attached to this permanent;
@@ -102,8 +103,15 @@ struct ZoneMoveSpec
     /// `MaxTotalTargetCMC$` (targeted ChangeZone only): the targets' total mana value may not exceed this; an integer
     /// or an expression (`X`, `Count$...`) the server works out when the move is planned. Empty when not given.
     QString maxTotalTargetCmc;
+    /// `MaxTotalTargetPower$` (targeted ChangeZone only): the targets' total power may not exceed this; an integer
+    /// or an expression (`X`, `Count$...`) the server works out when the move is planned. Empty when not given.
+    QString maxTotalTargetPower;
     /// `TargetsWithDifferentCMC$ True` (targeted ChangeZone only): the targets must all have different mana values.
     bool targetsWithDifferentCmc = false;
+    /// `TargetsWithSameCreatureType$ True` (targeted ChangeZone only): every target must share a creature type.
+    bool targetsWithSameCreatureType = false;
+    /// `TargetsWithDifferentNames$ True` (targeted ChangeZone only): the targets must all have different names.
+    bool targetsWithDifferentNames = false;
     QString withCountersType; ///< `WithCountersType$` (Forge counter name, upper-cased): counters the moved card lands
                               ///< with.
     int withCountersAmount =

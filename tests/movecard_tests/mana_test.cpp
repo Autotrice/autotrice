@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_life_statics.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
@@ -22,8 +23,10 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
@@ -38,6 +41,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/life_static.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -182,6 +186,16 @@ const char *kScripts[][2] = {
                "T:Mode$ TapsForMana | ValidCard$ Land | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 2\n"},
     {"brand", "Name:Test Brand\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<2> | Produced$ Any\n"},
+    // Karn's Sylex shape: it stops activated abilities' life costs but not a mana ability's.
+    {"sylex", "Name:Test Sylex\nManaCost:2\nTypes:Artifact\n"
+              "S:Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Activated.!ManaAbility | ForCost$ True\n"},
+    {"shockland", "Name:Test Shockland\nTypes:Land\n"
+                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+                  "ReplaceWith$ DBTap\n"
+                  "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You | "
+                  "StackDescription$ enters tapped.\n"},
+    {"lifeact", "Name:Test Life Act\nManaCost:2\nTypes:Artifact\n"
+                "A:AB$ GainLife | Cost$ PayLife<2> | LifeAmount$ 1\n"},
     {"heart", "Name:Test Heart\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ Chosen | "
               "SpellDescription$ Add one mana of the chosen color.\n"},
     {"banner", "Name:Test Banner\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ Combo W Chosen\n"},
@@ -203,7 +217,7 @@ std::string makeDeck()
                              "Test Dimir Signet", "Test Bauble",       "Test Mill",       "Test Heart",
                              "Test Banner",       "Test Ashnod",       "Test PTower",     "Test PAltar",
                              "Test Prospector",   "Test Discardland",  "Test GraveExile", "Test HandExile",
-                             "Test Charger"}) {
+                             "Test Charger",      "Test Sylex",        "Test Shockland",  "Test Life Act"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -324,6 +338,39 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    /// Moves the first @p name from the library to the hand, when it is still there.
+    static void draw(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, zone(player, ZoneNames::HAND), 0, 0), Response::RespOk);
+                return;
+            }
+        }
+    }
+
+    /// Moves @p card from one zone to another as a client's Command_MoveCard would.
+    static Response::ResponseCode
+    moveOne(Server_Player *player, Server_Card *card, const char *from, const char *to, GameEventStorage &ges)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(from);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(to);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        return player->processGameCommand(command, rc, ges);
     }
 
     static int pool(Server_Player *player, const QString &counterName)
@@ -1204,6 +1251,97 @@ TEST_F(ManaTest, ManaLifeCostIsNotDamage)
     GameEventStorage ges;
     ASSERT_EQ(tap(players[0], brand, ges, 0, {"R"}).code, Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 0) << "paying 2 life is not damage, so the floor does not hold it at 1";
+}
+
+// #2114: Karn's Sylex names Activated.!ManaAbility, so the life cost of a mana ability is not stopped by it.
+TEST_F(ManaTest, ManaAbilityLifeCostIsNotStoppedByASylexThatExcludesManaAbilities)
+{
+    startGame();
+    put(players[0], "Test Sylex");
+    Server_Card *brand = put(players[0], "Test Brand");
+    const int lifeBefore = players[0]->getLifeTotal();
+    EXPECT_EQ(serverrules::payableLife(players[0], rules::LifePayment::ManaAbility), lifeBefore);
+    EXPECT_EQ(serverrules::payableLife(players[0], rules::LifePayment::Activated), 0);
+    EXPECT_EQ(serverrules::payableLife(players[0], rules::LifePayment::NotACost), lifeBefore);
+
+    GameEventStorage ges;
+    const Tapped t = tap(players[0], brand, ges, 0, {"R"});
+    EXPECT_EQ(t.code, Response::RespOk);
+    EXPECT_TRUE(brand->getTapped());
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 2);
+}
+
+// #2114: the shockland's "pay 2 life or it enters tapped" is no spell or ability cost, so the choice is still offered.
+TEST_F(ManaTest, ShocklandStillOffersItsLifeChoiceUnderASylex)
+{
+    startGame();
+    put(players[0], "Test Sylex");
+    draw(players[0], "Test Shockland");
+    const rules::CardScriptLibrary::Lookup lookup = server.library.find(QStringLiteral("Test Shockland"));
+    ASSERT_TRUE(lookup) << "the shockland script is in the library";
+    ASSERT_GE(lookup.face, 0);
+    EXPECT_FALSE(lookup.script->faces[lookup.face].replacements.isEmpty());
+    Server_Card *inHand = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
+        if (card->getName() == QStringLiteral("Test Shockland")) {
+            inHand = card;
+        }
+    }
+    ASSERT_NE(inHand, nullptr);
+    GameEventStorage moveGes;
+    ASSERT_EQ(moveOne(players[0], inHand, ZoneNames::HAND, ZoneNames::TABLE, moveGes), Response::RespOk);
+    Server_Card *shock = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(shock->getName(), QStringLiteral("Test Shockland"));
+    ASSERT_NE(shock, nullptr);
+    EXPECT_FALSE(shock->getTapped());
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the pay-or-enter-tapped choice is still offered";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+
+    Command_PromptResponse resp;
+    resp.set_prompt_id(game->getPendingResolve()->promptId);
+    resp.add_option(0); // pay 2 life
+    ResponseContainer rc(0);
+    GameEventStorage answer;
+    ASSERT_EQ(players[0]->cmdPromptResponse(resp, rc, answer), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(shock->getTapped());
+    EXPECT_EQ(players[0]->getLifeTotal(), 38);
+}
+
+// #2114: a normal activated ability's life cost is still refused by a matching CantPayLife.
+TEST_F(ManaTest, SylexStopsAnOrdinaryActivatedLifeCost)
+{
+    startGame();
+    put(players[0], "Test Sylex");
+    Server_Card *lifeact = put(players[0], "Test Life Act");
+    const int lifeBefore = players[0]->getLifeTotal();
+    EXPECT_EQ(serverrules::payableLife(players[0], rules::LifePayment::Activated), 0);
+
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(lifeact->getId());
+    cmd.set_ability_index(0);
+    cmd.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore) << "the activated life cost is not paid";
+}
+
+TEST_F(ManaTest, AnOrdinaryActivatedLifeCostIsPaidWithoutASylex)
+{
+    startGame();
+    Server_Card *lifeact = put(players[0], "Test Life Act");
+    const int lifeBefore = players[0]->getLifeTotal();
+
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(lifeact->getId());
+    cmd.set_ability_index(0);
+    cmd.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 2);
 }
 
 // #1985: the self-damage is a DamageDone event from the land, offered to watchers and withdrawn on undo.

@@ -17,14 +17,19 @@ namespace
 void parseLandPlayed(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::LandPlayed;
-    eventparams::checkParams(trigger, spec, QStringLiteral("LandPlayed"),
-                             {"ValidCard", "Origin", "Execute", "TriggerZones", "OptionalDecider", "ValidSA"});
+    eventparams::checkParams(
+        trigger, spec, QStringLiteral("LandPlayed"),
+        {"ValidCard", "Origin", "Execute", "TriggerZones", "OptionalDecider", "ValidSA", "ValidActivatingPlayer"});
     if (trigger.has(QStringLiteral("ValidSA"))) {
         if (trigger.param(QStringLiteral("ValidSA")).trimmed() == QLatin1String("SpellAbility.MayPlaySource")) {
             spec.spellFilter = SpellFilter::parse(QStringLiteral("Card.MayPlaySource"));
         } else {
             spec.unsupported.append(QStringLiteral("trigger-param:LandPlayed.ValidSA"));
         }
+    }
+    // ValidActivatingPlayer$: who played the land, which is the player who controls it once it is on the battlefield.
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidActivatingPlayer")), spec.activator)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:LandPlayed.ValidActivatingPlayer"));
     }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
@@ -35,6 +40,10 @@ void parseLandPlayed(const ScriptAbility &trigger, TriggerSpec &spec)
 
 bool landPlayedMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
+    if (spec.activator != TriggerSpec::PlayerFilter::Any &&
+        (spec.activator == TriggerSpec::PlayerFilter::You) != context.facts.youControl) {
+        return false;
+    }
     if (!spec.originZones.isEmpty() && !spec.originZones.contains(context.originZone)) {
         return false;
     }

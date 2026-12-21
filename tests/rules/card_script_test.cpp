@@ -563,9 +563,10 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Unreadable | "
                       "Execute$ TrigDraw"),
               QStringList{"valid:Unreadable"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked 2 | "
-                      "Execute$ TrigDraw"),
-              QStringList{"valid:kicked 2"});
+    // The indexed kicker is read from the recorded kick count (T6U-CAST-FLAGS), so it names no reason.
+    EXPECT_TRUE(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked 2 | "
+                        "Execute$ TrigDraw")
+                    .isEmpty());
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Ante | Destination$ Battlefield | ValidCard$ Card.Self | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-zone:Origin.Ante"});
@@ -2317,8 +2318,10 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     EXPECT_FALSE(checkSupport(reveal).vetoed);
     CardFace behold =
         face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ Behold<1/Jace> | UnlessPayer$ You");
-    EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).kind, ReplacementSpec::Unsupported);
-    EXPECT_TRUE(checkSupport(behold).vetoed);
+    EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).kind, ReplacementSpec::SelfEntersTapped);
+    EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).enterTapped.mode,
+              ReplacementSpec::EnterTapped::UnlessRevealOrControl);
+    EXPECT_FALSE(checkSupport(behold).vetoed);
     EXPECT_TRUE(ReplacementSpec::parse(tapped, tapped.replacements[0]).isApplied());
     // S2a2: a global enter-tapped line is applied from the battlefield (or an Effect) with or without ActiveZones$.
     CardFace global =

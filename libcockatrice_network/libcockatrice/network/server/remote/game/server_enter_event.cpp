@@ -639,38 +639,105 @@ bool holderZoneActive(const rules::ReplacementSpec &spec, const Server_Card *hol
     return false;
 }
 
-/// `Origin$`: the zone the entering card is coming from (its zone before the move), as Forge names it. Unknown (a
-/// token, or a card already on the battlefield) is Match::Unknown: the caller reports tapped-unknown so the line stays
-/// manual rather than being skipped.
-rules::Match originMatches(const rules::ReplacementSpec &spec, const Server_Card *card, const rules::CardFacts &facts)
+/// The zone the entering card is coming from (its zone before the move), as Forge names it; empty when unknown.
+QString
+forgeOriginOf(const Server_Card *card, const rules::CardFacts &facts, const rules::TurnHistory *history = nullptr)
 {
-    if (spec.origins.isEmpty() || spec.origins.contains(QStringLiteral("Any"))) {
-        return rules::Match::Yes;
-    }
     const Server_CardZone *from = card ? card->getZone() : nullptr;
     // Before the move the card is still in its origin zone; once placed, only the turn history can say where from.
     QString zone = from ? from->getName() : QString();
     if (zone.isEmpty() || zone == QLatin1String(ZoneNames::TABLE)) {
         zone = facts.enteredFromZone;
     }
-    if (zone.isEmpty()) {
+    if (zone.isEmpty() && history && card) {
+        zone = history->entered.value(reinterpret_cast<quintptr>(card));
+    }
+    if (zone == QLatin1String(ZoneNames::STACK)) {
+        return QStringLiteral("Stack");
+    }
+    if (zone == QLatin1String(ZoneNames::HAND)) {
+        return QStringLiteral("Hand");
+    }
+    if (zone == QLatin1String(ZoneNames::GRAVE)) {
+        return QStringLiteral("Graveyard");
+    }
+    if (zone == QLatin1String(ZoneNames::EXILE)) {
+        return QStringLiteral("Exile");
+    }
+    if (zone == QLatin1String(ZoneNames::DECK)) {
+        return QStringLiteral("Library");
+    }
+    if (zone == QLatin1String(ZoneNames::COMMAND)) {
+        return QStringLiteral("Command");
+    }
+    return QString();
+}
+
+/// `Origin$`: the zone the entering card is coming from, as Forge names it. Unknown (a token, or a card already on
+/// the battlefield) is Match::Unknown: the caller reports tapped-unknown so the line stays manual rather than being
+/// skipped.
+rules::Match originMatches(const rules::ReplacementSpec &spec,
+                           const Server_Card *card,
+                           const rules::CardFacts &facts,
+                           const rules::TurnHistory *history = nullptr)
+{
+    if (spec.origins.isEmpty() || spec.origins.contains(QStringLiteral("Any"))) {
+        return rules::Match::Yes;
+    }
+    const QString forge = forgeOriginOf(card, facts, history);
+    if (forge.isEmpty()) {
         return rules::Match::Unknown;
     }
-    QString forge;
-    if (zone == QLatin1String(ZoneNames::STACK)) {
-        forge = QStringLiteral("Stack");
-    } else if (zone == QLatin1String(ZoneNames::HAND)) {
-        forge = QStringLiteral("Hand");
-    } else if (zone == QLatin1String(ZoneNames::GRAVE)) {
-        forge = QStringLiteral("Graveyard");
-    } else if (zone == QLatin1String(ZoneNames::EXILE)) {
-        forge = QStringLiteral("Exile");
-    } else if (zone == QLatin1String(ZoneNames::DECK)) {
-        forge = QStringLiteral("Library");
-    } else if (zone == QLatin1String(ZoneNames::COMMAND)) {
-        forge = QStringLiteral("Command");
+    return spec.origins.contains(forge) ? rules::Match::Yes : rules::Match::No;
+}
+
+/// `ValidCause$` on an enters-(un)tapped line (T6), judged from the origin zone and who controlled the cause.
+rules::Match enterCauseMatches(const rules::ReplacementSpec &spec,
+                               const Server_Card *card,
+                               const rules::CardFacts &facts,
+                               bool causeControllerIsHolder,
+                               const rules::TurnHistory *history = nullptr)
+{
+    if (spec.enterTapped.causes.isEmpty()) {
+        return rules::Match::Yes;
     }
-    return !forge.isEmpty() && spec.origins.contains(forge) ? rules::Match::Yes : rules::Match::No;
+    return rules::ReplacementSpec::matchEnterCause(spec.enterTapped.causes, forgeOriginOf(card, facts, history),
+                                                   facts.typesKnown && facts.types.contains(QStringLiteral("Land")),
+                                                   causeControllerIsHolder);
+}
+
+/// T6: the `Origin$`/`ValidCause$` gate on a self enters-tapped line: No when it cannot apply to this entry,
+/// Unknown when the move's cause is not tracked (the caller keeps the line manual).
+enum class EnterLineGate
+{
+    Yes,
+    No,
+    Unknown,
+};
+
+EnterLineGate selfEnterLineGate(const rules::ReplacementSpec &spec,
+                                const Server_Card *card,
+                                const rules::CardFacts &facts,
+                                const rules::TurnHistory *history)
+{
+    rules::Match m = rules::Match::Yes;
+    if (!spec.origins.isEmpty() && !spec.origins.contains(QStringLiteral("Any"))) {
+        const QString origin = forgeOriginOf(card, facts, history);
+        m = origin.isEmpty() ? rules::Match::Unknown
+                             : (spec.origins.contains(origin) ? rules::Match::Yes : rules::Match::No);
+    }
+    // The holder of a self line is the entering card itself: its controller is the cause's controller.
+    const rules::Match cause = enterCauseMatches(spec, card, facts, true, history);
+    if (cause == rules::Match::No) {
+        return EnterLineGate::No;
+    }
+    if (cause == rules::Match::Unknown) {
+        m = rules::Match::Unknown;
+    }
+    if (m == rules::Match::No) {
+        return EnterLineGate::No;
+    }
+    return m == rules::Match::Unknown ? EnterLineGate::Unknown : EnterLineGate::Yes;
 }
 
 bool entersTappedByLine(Server_Game *game,
@@ -683,6 +750,7 @@ bool entersTappedByLine(Server_Game *game,
                         const std::function<rules::CardFacts(const Server_Player *, const Server_Card *)> &factsFn = {},
                         QList<int> *selfExileIds = nullptr)
 {
+    const std::shared_ptr<const rules::TurnHistory> enterHistory = serverrules::turnHistoryFor(game);
     bool found = false;
     for (Server_Player *holderPlayer : live) {
         // A permanent's line works from the battlefield, or from the command zone when it says `ActiveZones$ Command`
@@ -727,12 +795,17 @@ bool entersTappedByLine(Server_Game *game,
                 const rules::CardFacts facts =
                     factsFn ? factsFn(holderPlayer, holder)
                             : serverrules::factsOf(library, card, controller == holderPlayer, card == holder);
-                const rules::Match origin = originMatches(spec, card, facts);
-                if (origin == rules::Match::No) {
+                rules::Match gate = originMatches(spec, card, facts, enterHistory.get());
+                const rules::Match cause =
+                    enterCauseMatches(spec, card, facts, controller == holderPlayer, enterHistory.get());
+                if (gate == rules::Match::No || cause == rules::Match::No) {
                     continue;
                 }
+                if (cause == rules::Match::Unknown) {
+                    gate = rules::Match::Unknown;
+                }
                 rules::Match m = spec.entersTappedValid.matches(facts);
-                if (origin == rules::Match::Unknown && m != rules::Match::No) {
+                if (gate == rules::Match::Unknown && m != rules::Match::No) {
                     m = rules::Match::Unknown;
                 }
                 if (holderLoss.kind == AbilityLossKind::Unknown || holderLoss.intrinsicUncertain) {
@@ -764,12 +837,17 @@ bool entersTappedByLine(Server_Game *game,
             // The Effect's remembered set is what `<selector>.IsRemembered` reads.
             judged.rememberedKnown = true;
             judged.isRemembered = source.remembered.contains(card);
-            const rules::Match origin = originMatches(spec, card, judged);
-            if (origin == rules::Match::No) {
+            rules::Match gate = originMatches(spec, card, judged, enterHistory.get());
+            const rules::Match cause =
+                enterCauseMatches(spec, card, judged, controller == source.controller, enterHistory.get());
+            if (gate == rules::Match::No || cause == rules::Match::No) {
                 continue;
             }
+            if (cause == rules::Match::Unknown) {
+                gate = rules::Match::Unknown;
+            }
             rules::Match m = spec.entersTappedValid.matches(judged);
-            if (origin == rules::Match::Unknown && m != rules::Match::No) {
+            if (gate == rules::Match::Unknown && m != rules::Match::No) {
                 m = rules::Match::Unknown;
             }
             if (m == rules::Match::Yes) {
@@ -1400,6 +1478,23 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
     if (item.card) {
         facts.kickedKnown = item.card->getTimesKicked() >= 0;
         facts.kicked = item.card->getTimesKicked() > 0;
+        facts.timesKicked = qMax(0, item.card->getTimesKicked());
+        facts.solvedKnown = true;
+        facts.solved = item.card->isSolved();
+        // T6U-CAST-FLAGS: the server never offers the teamwork additional cost, so a cast it saw was not cast
+        // that way; an escape is a graveyard cast of a card with the Escape ability (CR 702.138b).
+        const QString castFrom =
+            !item.card->getEnteredCastFrom().isEmpty() ? item.card->getEnteredCastFrom() : item.card->getCastFromZone();
+        if (!castFrom.isEmpty()) {
+            facts.teamworkKnown = true;
+            facts.teamwork = false;
+            facts.escapedKnown = true;
+            bool hasEscape = false;
+            for (const QString &keyword : facts.keywords) {
+                hasEscape = hasEscape || keyword.startsWith(QLatin1String("Escape"));
+            }
+            facts.escaped = hasEscape && castFrom == QLatin1String(ZoneNames::GRAVE);
+        }
         facts.evokedKnown = true;
         facts.evoked = item.card->isEvoked();
         facts.castFromKnown = !item.card->getCastFromZone().isEmpty();
@@ -1501,12 +1596,27 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     }
     facts.kickedKnown = card->getTimesKicked() >= 0;
     facts.kicked = card->getTimesKicked() > 0;
+    facts.timesKicked = qMax(0, card->getTimesKicked());
+    facts.solvedKnown = true;
+    facts.solved = card->isSolved();
     facts.evokedKnown = true;
     facts.evoked = card->isEvoked();
     const QString castZone =
         !card->getEnteredCastFrom().isEmpty() ? card->getEnteredCastFrom() : card->getCastFromZone();
     facts.castFromKnown = !castZone.isEmpty();
     facts.castFromZone = castZone;
+    if (!castZone.isEmpty()) {
+        // T6U-CAST-FLAGS: the server never offers the teamwork additional cost, so a cast it saw was not cast
+        // that way; an escape is a graveyard cast of a card with the Escape ability (CR 702.138b).
+        facts.teamworkKnown = true;
+        facts.teamwork = false;
+        facts.escapedKnown = true;
+        bool hasEscape = false;
+        for (const QString &keyword : facts.keywords) {
+            hasEscape = hasEscape || keyword.startsWith(QLatin1String("Escape"));
+        }
+        facts.escaped = hasEscape && castZone == QLatin1String(ZoneNames::GRAVE);
+    }
     facts.manaSpent = card->getManaSpent();
     facts.commanderKnown = true;
     facts.isCommander = card->isCommander();
@@ -2795,6 +2905,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
     }
 
     const QList<Server_Player *> live = serverrules::livePlayers(game);
+    const std::shared_ptr<const rules::TurnHistory> enterHistory = serverrules::turnHistoryFor(game);
     const auto factsFn = [&](const Server_Player *holderPlayer, const Server_Card *holder) {
         return holderFactsForLookahead(lookahead, library, controller, holderPlayer, item.card, holder);
     };
@@ -2828,6 +2939,15 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                 rules::ReplacementSpec::EnterTapped scratch;
                 const rules::ReplacementSpec::EnterTapped *et = selfTapCondition(spec, scratch);
                 if (!et) {
+                    continue;
+                }
+                const EnterLineGate gate = selfEnterLineGate(spec, qobject_cast<const Server_Card *>(plan.card.data()),
+                                                             lookahead.facts, enterHistory.get());
+                if (gate == EnterLineGate::No) {
+                    continue;
+                }
+                if (gate == EnterLineGate::Unknown) {
+                    selfTapUncertain = true;
                     continue;
                 }
                 if (et->mode == rules::ReplacementSpec::EnterTapped::UnlessPayLife) {
@@ -2904,7 +3024,8 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
         QList<TapOrderLine> declineLines = baseLines;
         declineLines.append({0, TapOrderLine::Kind::SelfUnlessLife, selfUnlessLifeKey, tapUnlessLife, false});
         const auto declineRes = runTapOrder(start, declineLines);
-        const int availableLife = serverrules::payableLife(controller) - lifeSpentByPlayer.value(playerId);
+        const int availableLife =
+            serverrules::payableLife(controller, rules::LifePayment::NotACost) - lifeSpentByPlayer.value(playerId);
         const bool canPay = controller->hasLifeCounter() && availableLife >= tapUnlessLife;
         QList<TapOrderLine> payLines = baseLines;
         payLines.append({0, TapOrderLine::Kind::SelfUnlessLife, selfUnlessLifeKey, tapUnlessLife, true});
@@ -3450,6 +3571,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
     }
 
     const QList<Server_Player *> live = serverrules::livePlayers(game);
+    const std::shared_ptr<const rules::TurnHistory> enterHistory = serverrules::turnHistoryFor(game);
     const auto factsFn = [&](const Server_Player *holderPlayer, const Server_Card *holder) {
         return holderFactsForLookahead(lookahead, library, controller, holderPlayer, card, holder);
     };
@@ -3483,6 +3605,15 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
                 rules::ReplacementSpec::EnterTapped scratch;
                 const rules::ReplacementSpec::EnterTapped *et = selfTapCondition(spec, scratch);
                 if (!et) {
+                    continue;
+                }
+                const EnterLineGate gate = selfEnterLineGate(spec, qobject_cast<const Server_Card *>(plan.card.data()),
+                                                             lookahead.facts, enterHistory.get());
+                if (gate == EnterLineGate::No) {
+                    continue;
+                }
+                if (gate == EnterLineGate::Unknown) {
+                    selfTapUncertain = true;
                     continue;
                 }
                 if (et->mode == rules::ReplacementSpec::EnterTapped::UnlessPayLife) {
@@ -3558,7 +3689,8 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
         QList<TapOrderLine> declineLines = baseLines;
         declineLines.append({0, TapOrderLine::Kind::SelfUnlessLife, selfUnlessLifeKey, tapUnlessLife, false});
         const auto declineRes = runTapOrder(start, declineLines);
-        const bool canPay = controller->hasLifeCounter() && serverrules::payableLife(controller) >= tapUnlessLife;
+        const bool canPay = controller->hasLifeCounter() &&
+                            serverrules::payableLife(controller, rules::LifePayment::NotACost) >= tapUnlessLife;
         if (canPay) {
             QList<TapOrderLine> payLines = baseLines;
             payLines.append({0, TapOrderLine::Kind::SelfUnlessLife, selfUnlessLifeKey, tapUnlessLife, true});

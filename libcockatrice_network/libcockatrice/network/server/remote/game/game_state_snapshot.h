@@ -8,6 +8,9 @@
 /// GameStateDelta is the difference of two snapshots, computed by comparing the captured values (no setter is hooked):
 /// it keeps the "before" value of only what changed, and apply() turns the "after" state back into the "before" one.
 /// Cards destroyed while a snapshot that names them is held are parked in the game's SnapshotRegistry, not deleted.
+/// The game-level values (turn, phase, pending trigger events) and the game-wide rules state (stack order, prompts,
+/// effects, turn structure, turn history) ride in the same snapshot and delta, see game_state_rules.h.
+/// Not wired into command processing yet.
 /// Not wired into command processing yet; the game-level RulesState is a later slice.
 
 #include "server_abstract_player.h"
@@ -15,6 +18,7 @@
 #include "server_card_state.h"
 #include "server_mana.h"
 #include "server_player.h"
+#include "server_trigger_offers.h"
 
 #include <QHash>
 #include <QObject>
@@ -22,6 +26,7 @@
 #include <libcockatrice/protocol/pb/color.pb.h>
 #include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/restricted_mana.h>
+#include <memory>
 #include <optional>
 
 class Server_Game;
@@ -169,11 +174,47 @@ struct PlayerDelta
     }
 };
 
+/// The values Server_Game itself holds about the turn: active player, phase, turn number and the like.
+struct GameScalars
+{
+    int activePlayer = -1;
+    int activePhase = -1;
+    int serverUntapTurn = -1;
+    QSet<int> serverUntapKeptTapped;
+    int turnNumber = 0;
+    int dayTime = 0; ///< Server_Game::DayTime
+    int startingPlayerId = -1;
+    QHash<int, int> turnsTaken;
+    int rolledFirstPlayer = -1;
+    bool turnOrderReversed = false;
+    QList<TriggerEvent> pendingTriggerEvents; ///< the command's trigger events, offered once it ends
+    QList<QPair<int, int>> staticOfferQueue;  ///< offers of Static$ triggers the command made
+    /// Every field equal. The trigger events compare as equal only while both lists are empty.
+    bool operator==(const GameScalars &other) const;
+};
+
+/// The game-wide rules state (Server_Game::RulesState) in five groups, defined in game_state_rules.h. A snapshot holds
+/// every group, a delta only the groups that changed. Opaque here so this header stays light.
+struct RulesCapture;
+[[nodiscard]] GameScalars captureGameScalars(const Server_Game *game);
+void restoreGameScalars(Server_Game *game, const GameScalars &state);
+[[nodiscard]] std::shared_ptr<const RulesCapture> captureRules(const Server_Game *game);
+/// Every group of both equal.
+[[nodiscard]] bool sameRules(const RulesCapture &a, const RulesCapture &b);
+/// The groups of @p before that differ from @p after (null when none does).
+[[nodiscard]] std::shared_ptr<const RulesCapture> diffRules(const RulesCapture &before, const RulesCapture &after);
+/// Puts back the groups @p state holds, in place: no events, no triggers.
+void restoreRules(Server_Game *game, const RulesCapture &state);
+/// Names of the groups that differ, for test messages ("stack, effects").
+[[nodiscard]] QStringList differingRuleGroups(const RulesCapture &a, const RulesCapture &b);
+
 struct GameStateSnapshot
 {
     QHash<Server_Card *, Server_CardState> cards; ///< every card in a zone, plus the cards stashed behind them
     QMap<ZoneKey, CardZoneState> zones;
     QMap<int, PlayerState> players;
+    GameScalars game;                          ///< turn, phase, active player ...
+    std::shared_ptr<const RulesCapture> rules; ///< the rules state; never null in a captured snapshot
 
     /// A value copy of the whole game's cards, zones and players.
     [[nodiscard]] static GameStateSnapshot capture(const Server_Game *game);
@@ -194,6 +235,8 @@ struct GameStateDelta
     QList<Server_Card *> added;                   ///< cards that exist only in the after state (apply retires them)
     QMap<ZoneKey, CardZoneState> zones;           ///< zones whose order or grid changed
     QMap<int, PlayerDelta> players;
+    std::optional<GameScalars> game;           ///< the before-values when they changed
+    std::shared_ptr<const RulesCapture> rules; ///< only the rule groups that changed (null: none did)
 
     /// What went from @p before to @p after, as the values to put back. Compares captured values only.
     [[nodiscard]] static GameStateDelta diff(const GameStateSnapshot &before, const GameStateSnapshot &after);

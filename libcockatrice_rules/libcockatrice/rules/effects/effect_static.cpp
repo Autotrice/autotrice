@@ -1179,31 +1179,29 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     // definedresolver::resolvePlayers. `Targeted` / `TargetedPlayer`: the one targeted player is the effect's "you".
     // The word's own player is the controller, so "until your next turn" reads for that player.
     if (link.has(QStringLiteral("EffectOwner")) && !ownerYou) {
-        const QString length = link.param(QStringLiteral("Duration")).trimmed();
         const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
         const QString ownerWord = link.param(QStringLiteral("EffectOwner")).trimmed();
         const PlayerSpec ownerSpec = PlayerSpec::parse(ownerWord);
         using Kind = PlayerSpec::Kind;
-        const bool plainLength = length == QLatin1String("Permanent") || endOfTurnDuration(length) ||
-                                 length == QLatin1String("UntilYourNextTurn");
+        // Duration$ is judged by the Effect family below (a duration it cannot end stays a reason there), so the
+        // owner word does not repeat that check: "your next turn" is read for the owner either way.
         const bool noCounts = !link.has(QStringLiteral("TargetMin")) && !link.has(QStringLiteral("TargetMax"));
         const bool hasTarget = link.has(QStringLiteral("ValidTgts"));
         spec.ownedByTarget = ownerSpec.kind == Kind::TargetedPlayer && hasTarget &&
                              target.players != TargetSpec::None && !target.hasCards && target.unsupported.isEmpty() &&
-                             noCounts && !link.has(QStringLiteral("RememberObjects")) && plainLength;
+                             noCounts;
         bool ownerWordOk = false;
         switch (ownerSpec.kind) {
             case Kind::TargetedOwner:
             case Kind::TargetedController:
                 // The owner / controller of the one targeted card, or of the parent link's target (no target of its
                 // own; the server refuses when it has none).
-                ownerWordOk = plainLength && noCounts &&
-                              (!hasTarget ||
-                               (target.hasCards && target.players == TargetSpec::None && target.unsupported.isEmpty()));
+                ownerWordOk = noCounts && (!hasTarget || (target.hasCards && target.players == TargetSpec::None &&
+                                                          target.unsupported.isEmpty()));
                 break;
             case Kind::Opponents:
                 // One entry per opponent; a remembered set would differ per entry, so that stays manual.
-                ownerWordOk = plainLength && !hasTarget && !link.has(QStringLiteral("RememberObjects")) &&
+                ownerWordOk = !hasTarget && !link.has(QStringLiteral("RememberObjects")) &&
                               !link.has(QStringLiteral("ImprintCards"));
                 break;
             case Kind::TriggeredPlayer:
@@ -1212,13 +1210,31 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             case Kind::TriggeredDefendingPlayer:
             case Kind::TriggeredCardController:
             case Kind::TriggeredAttackerController:
+            case Kind::TriggeredSourceController:
                 // The offered trigger's player; the server refuses when the link is not run from an offered trigger.
-                ownerWordOk = plainLength && !hasTarget;
+                ownerWordOk = !hasTarget;
                 break;
+            case Kind::CardOwner:
+                // Always known: the source card's owner.
+                ownerWordOk = true;
+                break;
+            case Kind::RememberedOwner:
+            case Kind::RememberedController:
+                // The owner / controller of the cards an earlier link remembered; checkChain keeps them to chains
+                // with such a producer (or the source's stored memory).
+                ownerWordOk = !hasTarget;
+                break;
+            case Kind::OpponentOf: {
+                // `RememberedOwner.Opponent`: every opponent of the remembered cards' owner; the same producer.
+                const PlayerSpec inner = PlayerSpec::parse(ownerSpec.innerForm);
+                ownerWordOk =
+                    !hasTarget && (inner.kind == Kind::RememberedOwner || inner.kind == Kind::RememberedController);
+                break;
+            }
             case Kind::RememberedPlayer:
                 // A RepeatEach iteration's player (`RepeatEachPlayer[:id]`, rewritten from `Remembered`): the effect
                 // belongs to that player, one entry per iteration.
-                ownerWordOk = plainLength && !hasTarget;
+                ownerWordOk = !hasTarget;
                 break;
             default:
                 break;
@@ -1236,33 +1252,43 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
     static const QSet<QString> exileZones = {"Battlefield", "Exile", "Graveyard", "Stack"};
     QString watchText; // read once, only for a watch with nothing remembered
-    for (const auto &[key, zone] : {std::pair<QString, QString>{QStringLiteral("ExileOnMoved"), spec.exileOnMoved},
-                                    std::pair<QString, QString>{QStringLiteral("ForgetOnMoved"), spec.forgetOnMoved}}) {
+    for (const auto &[key, zoneText] :
+         {std::pair<QString, QString>{QStringLiteral("ExileOnMoved"), spec.exileOnMoved},
+          std::pair<QString, QString>{QStringLiteral("ForgetOnMoved"), spec.forgetOnMoved}}) {
         if (!link.has(key)) {
             continue;
         }
-        const bool knowsZone = (key == QLatin1String("ExileOnMoved") ? exileZones : moveZones).contains(zone);
-        if (!link.has(QStringLiteral("RememberObjects"))) {
-            // `ExileOnMoved` alone watches the card its lines read: `EffectSource` (the effect's source card) or
-            // `ChosenCard` (the card the source keeps as chosen). Anything else has no object to watch.
-            if (key == QLatin1String("ExileOnMoved") && knowsZone) {
-                if (watchText.isEmpty()) {
-                    watchText = effectLinesText(link, svars);
-                }
-                if (watchText.contains(QLatin1String("EffectSource"))) {
-                    spec.watchesEffectSource = true;
-                    continue;
-                }
-                if (watchText.contains(QLatin1String("ChosenCard"))) {
-                    // The chosen card is watched like a remembered one: the handler keeps it in the set.
-                    spec.rememberObjects = QStringLiteral("ChosenCard");
-                    continue;
-                }
+        // A comma list watches every zone it names (`ExileOnMoved$ Graveyard,Stack`: the card is watched where it
+        // sits, so leaving either zone ends the effect).
+        QStringList knownZones;
+        for (const QString &raw : zoneText.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString zone = raw.trimmed();
+            if ((key == QLatin1String("ExileOnMoved") ? exileZones : moveZones).contains(zone)) {
+                knownZones.append(zone);
+            } else {
+                spec.reasons.append(QStringLiteral("param:Effect.%1.%2").arg(key, zone)); // Hand, Library, ...
             }
-            spec.reasons.append(QStringLiteral("param:Effect.%1.nothing-remembered").arg(key)); // no object to watch
-        } else if (!knowsZone) {
-            spec.reasons.append(QStringLiteral("param:Effect.%1.%2").arg(key, zone)); // Hand, Library, ...
         }
+        if (link.has(QStringLiteral("RememberObjects"))) {
+            continue;
+        }
+        // `ExileOnMoved` alone watches the card its lines read: `EffectSource` (the effect's source card) or
+        // `ChosenCard` (the card the source keeps as chosen). Anything else has no object to watch.
+        if (key == QLatin1String("ExileOnMoved") && !knownZones.isEmpty()) {
+            if (watchText.isEmpty()) {
+                watchText = effectLinesText(link, svars);
+            }
+            if (watchText.contains(QLatin1String("EffectSource"))) {
+                spec.watchesEffectSource = true;
+                continue;
+            }
+            if (watchText.contains(QLatin1String("ChosenCard"))) {
+                // The chosen card is watched like a remembered one: the handler keeps it in the set.
+                spec.rememberObjects = QStringLiteral("ChosenCard");
+                continue;
+            }
+        }
+        spec.reasons.append(QStringLiteral("param:Effect.%1.nothing-remembered").arg(key)); // no object to watch
     }
     // `ForgetCounter$ Type`: the remembered cards are forgotten as they lose that counter. Only for remembered cards
     // (not a player, not a set the effect's own trigger reads after the card moved).
@@ -1771,8 +1797,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (permission.zone == QLatin1String("Library") && namesRemembered) {
                 spec.reasons.append(QStringLiteral("static:MayPlay:effect-library"));
             }
-            // `MayPlayPlayer$ ActivePlayer` follows whose turn it is: only the live form reads that each time.
-            if (namesRemembered && permission.who == PlayPermissionStatic::Who::ActivePlayer) {
+            // `MayPlayPlayer$ ActivePlayer` follows whose turn it is and `Player` names every player: only the live
+            // form can list those per player each time, not one stored grant.
+            if (namesRemembered && (permission.who == PlayPermissionStatic::Who::ActivePlayer ||
+                                    permission.who == PlayPermissionStatic::Who::AnyPlayer)) {
                 spec.reasons.append(QStringLiteral("static:MayPlay:effect-player"));
             }
             if (!namesRemembered) {
@@ -2066,8 +2094,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 anyReason = true;
             }
         }
-        if (LandPlayStatic::parse(ability).isSupported()) {
+        const LandPlayStatic land = LandPlayStatic::forEffect(ability);
+        if (land.isSupported() && (!land.rememberedPlayer || spec.remembersPlayer)) {
             usable = true; // "you may play an additional land this turn": read by serverrules::maxLandPlays
+        } else if (land.rememberedPlayer) {
+            spec.reasons.append(QStringLiteral("static:mode.CantPlayLand"));
+            if (!spec.remembersPlayer) {
+                spec.reasons.append(QStringLiteral("static:remembered")); // names players this link never made
+            }
+            anyReason = true;
         }
         const HandSizeStatic handSize = HandSizeStatic::parse(ability);
         if (handSize.isSupported()) {

@@ -392,13 +392,14 @@ TEST_F(T5ReplEtbTappedCountersTest, KickedBodyDoesNotApplyWhenNotKicked)
     EXPECT_FALSE(game->eotKeywordsOf(players[0]->getPlayerId(), wurm->getId()).contains(QStringLiteral("Haste")));
 }
 
-// A global line with an `Origin$` the server cannot read for the entering card is left to the players (manual), not
-// skipped as if it did not apply.
-TEST_F(T5ReplEtbTappedCountersTest, OriginLineWithUnknownOriginStaysManual)
+// A global line with an `Origin$` applies when the entering card came from that zone (the server reads the move's
+// origin from the turn history once the card has landed).
+TEST_F(T5ReplEtbTappedCountersTest, OriginLineAppliesToTheMatchingOrigin)
 {
     ASSERT_NE(put(players[0], "Test Hold"), nullptr);
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
-    EXPECT_FALSE(bear->getEtbReplacementApplied());
+    EXPECT_TRUE(bear->getEtbReplacementApplied());
+    EXPECT_TRUE(bear->getTapped());
 }
 } // namespace

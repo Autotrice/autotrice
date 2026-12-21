@@ -132,7 +132,7 @@ const char *kScripts[][2] = {
              "Amount$ Count$ChosenNumber\n"},
     {"heft", "Name:Test Heft\nManaCost:3 W\nTypes:Instant\n"},
     {"odd", "Name:Test Odd\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Odd | Duration$ EOT\n"
-            "SVar:Odd:Mode$ Mutates | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ "
+            "SVar:Odd:Mode$ OddMode | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ "
             "Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     // FX-REPL: an Effect that redirects graveyard moves to exile until end of turn, and one with two statics.
     {"pall", "Name:Test Pall\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ Void | Duration$ EOT\n"
@@ -857,7 +857,7 @@ TEST_F(EffectStaticTest, TriggersSupportCheck)
         {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
         {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | MayLookAt$ Top"},
         {"Up", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal"},
-        {"Bad", "Mode$ Mutates | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal"},
+        {"Bad", "Mode$ OddMode | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal"},
         {"Elsewhere", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Graveyard | Execute$ Heal"},
         {"NoChain", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Missing"},
         {"Heal", "DB$ GainLife | Defined$ You | LifeAmount$ 2"},
@@ -1376,11 +1376,13 @@ TEST_F(EffectStaticTest, EffectOwnerSupportCheck)
     EXPECT_TRUE(parse(owned).supported());
     EXPECT_TRUE(parse(owned).ownedByTarget);
     for (const char *text : {"SP$ Effect | ValidTgts$ Creature | EffectOwner$ Targeted | StaticAbilities$ Pump",
-                             "SP$ Effect | EffectOwner$ Targeted | StaticAbilities$ Pump",
-                             "SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | Duration$ UntilEndOfCombat | "
-                             "StaticAbilities$ Pump"}) {
+                             "SP$ Effect | EffectOwner$ Targeted | StaticAbilities$ Pump"}) {
         EXPECT_TRUE(parse(text).reasons.contains("param:Effect.EffectOwner")) << text;
     }
+    // Duration$ is judged by the Effect family, not the owner word.
+    EXPECT_TRUE(parse("SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | Duration$ UntilEndOfCombat | "
+                      "StaticAbilities$ Pump")
+                    .supported());
 }
 
 TEST_F(EffectStaticTest, ParentTargetIsRememberedLikeTargetedOnALinkWithoutItsOwnTarget)
@@ -1437,14 +1439,16 @@ TEST(EffectStaticParamForms, EffectOwnerTargetedOwnerAndOpponent)
     EXPECT_EQ(opp.ownerWord, QString("Opponent"));
     // CE7: with no target of its own the word reads the parent link's target (the server refuses when it has none).
     EXPECT_TRUE(parse("DB$ Effect | EffectOwner$ TargetedOwner | StaticAbilities$ Pump").supported());
-    for (const char *text :
-         {"SP$ Effect | ValidTgts$ Player | EffectOwner$ TargetedOwner | StaticAbilities$ Pump",
-          "SP$ Effect | ValidTgts$ Creature | EffectOwner$ TargetedOwner | Duration$ UntilEndOfCombat | "
-          "StaticAbilities$ Pump",
-          "SP$ Effect | ValidTgts$ Creature | EffectOwner$ Opponent | StaticAbilities$ Pump",
-          "SP$ Effect | EffectOwner$ Opponent | Duration$ UntilEndOfCombat | StaticAbilities$ Pump"}) {
+    for (const char *text : {"SP$ Effect | ValidTgts$ Player | EffectOwner$ TargetedOwner | StaticAbilities$ Pump",
+                             "SP$ Effect | ValidTgts$ Creature | EffectOwner$ Opponent | StaticAbilities$ Pump"}) {
         EXPECT_TRUE(parse(text).reasons.contains("param:Effect.EffectOwner")) << text;
     }
+    // Duration$ is judged by the Effect family, not the owner word.
+    EXPECT_TRUE(parse("SP$ Effect | ValidTgts$ Creature | EffectOwner$ TargetedOwner | Duration$ UntilEndOfCombat | "
+                      "StaticAbilities$ Pump")
+                    .supported());
+    EXPECT_TRUE(
+        parse("SP$ Effect | EffectOwner$ Opponent | Duration$ UntilEndOfCombat | StaticAbilities$ Pump").supported());
 }
 
 TEST_F(EffectStaticTest, TheOwnerOfTheTargetedCardControlsTheEffectAndUndoTakesItBack)

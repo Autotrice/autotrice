@@ -287,6 +287,9 @@ QStringList targetZoneRoute(const QString &api)
         // An Effect remembers its target and applies its statics to it (EffectStaticHandler reads the target).
         {QStringLiteral("Effect"),
          {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Stack")}},
+        // An Animate changes a spell on the stack too ("target spell or permanent becomes red"), and its buff is
+        // keyed by card, so the stack is offered beside the battlefield.
+        {QStringLiteral("Animate"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
         // A Pump grants a keyword to a card in a graveyard (flashback, encore, ...); PumpZone$ applies it there.
         {QStringLiteral("Pump"), {QStringLiteral("Battlefield"), QStringLiteral("Graveyard")}},
         {QStringLiteral("PumpAll"), {QStringLiteral("Battlefield"), QStringLiteral("Graveyard")}},

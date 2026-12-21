@@ -18,6 +18,11 @@ struct TriggerContext
     int phaseCount = -1;                 ///< Phase events: this is the Nth time this phase began this turn; -1 unknown
     int mainPhaseCount = -1;             ///< Phase events: the Nth main phase (either one) this turn; -1 unknown
     bool controllerIsTurnPlayer = false; ///< Phase events: the watcher's controller is the turn player
+    /// Drawn / LifeGained / LifeLost events: the player it happened to is the turn player (`Player.Active`).
+    bool subjectIsTurnPlayer = false;
+    /// Phase events: this is the first upkeep of the game (`FirstUpkeepThisGame$`), from the turn number and the
+    /// per-turn phase tally.
+    bool firstUpkeepThisGame = false;
     bool turnPlayerIsMonarch = false;    ///< Phase events: the turn player holds the monarch designation
     bool turnPlayerIsEnchanted = false;  ///< Phase events: the watcher enchants the turn player
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants

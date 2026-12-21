@@ -97,69 +97,28 @@ void parseAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     spec.validCard = eventparams::cardSelector(card.isEmpty() ? QStringLiteral("Card") : selector, spec,
                                                QStringLiteral("ValidCard"));
-    static const QStringList kinds = {"Loyalty", "Boast", "PowerUp"};
-    static const QStringList alsoKinds = {"Exhaust", "SacrificedToPay", "CountersRemovedToPayGE2"};
     // `Activated[.<props>]` / `SpellAbility.<props>`: a kind, `!ManaAbility`, `hasTapCost` / `!hasTapCost`, a few cost
     // facts and who controls the ability (`YouCtrl` / `OppCtrl`, the activating player, narrowing
     // ValidActivatingPlayer$) are judged; any other prop stays manual. No ValidSA$ at all means any ability, mana
-    // abilities included (Forge's default).
-    const int dot = ability.indexOf(QLatin1Char('.'));
-    const QString base = dot < 0 ? ability : ability.left(dot);
-    QString kind;
-    bool notMana = false;
-    int tapCost = 0;
-    QStringList also;
-    bool valid = ability.isEmpty() || base == QLatin1String("Activated") || base == QLatin1String("SpellAbility");
+    // abilities included (Forge's default). The term reader is shared with SpellAbilityCast.
     TriggerSpec::PlayerFilter controller = TriggerSpec::PlayerFilter::Any;
-    for (const QString &prop : dot < 0 ? QStringList() : ability.mid(dot + 1).split(QLatin1Char('+'))) {
-        if (kinds.contains(prop) && base == QLatin1String("Activated") && kind.isEmpty()) {
-            kind = prop;
-        } else if (alsoKinds.contains(prop) && !also.contains(prop)) {
-            also.append(prop);
-        } else if (prop == QLatin1String("!ManaAbility")) {
-            notMana = true;
-        } else if (prop == QLatin1String("hasTapCost") || prop == QLatin1String("!hasTapCost")) {
-            valid = valid && tapCost == 0;
-            tapCost = prop == QLatin1String("hasTapCost") ? 1 : -1;
-        } else if (prop == QLatin1String("YouCtrl") || prop == QLatin1String("OppCtrl")) {
-            controller =
-                prop == QLatin1String("YouCtrl") ? TriggerSpec::PlayerFilter::You : TriggerSpec::PlayerFilter::Opponent;
-        } else {
-            valid = false;
-        }
+    int control = 0;
+    if (ability.isEmpty()) {
+        spec.activationIncludesMana = true;
+    } else if (!parseActivatedAbilityTerm(ability, spec, control)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:AbilityCast.ValidSA"));
     }
-    if (valid && controller != TriggerSpec::PlayerFilter::Any) {
+    if (control > 0) {
+        controller = TriggerSpec::PlayerFilter::You;
+    } else if (control < 0) {
+        controller = TriggerSpec::PlayerFilter::Opponent;
+    }
+    if (controller != TriggerSpec::PlayerFilter::Any) {
         if (spec.player == TriggerSpec::PlayerFilter::Any || spec.player == controller) {
             spec.player = controller;
         } else {
-            valid = false; // ValidActivatingPlayer$ and the prop disagree
+            spec.unsupported.append(QStringLiteral("trigger-param:AbilityCast.ValidSA")); // the two disagree
         }
-    }
-    if (valid && !kind.isEmpty()) {
-        spec.activationKind = kind;
-        spec.activationTapCost = tapCost;
-        spec.activationAlsoKinds = also;
-    } else if (valid && ability.isEmpty()) {
-        spec.activationIncludesMana = true;
-    } else if (valid && notMana) {
-        spec.activationTapCost = tapCost;
-        spec.activationAlsoKinds = also;
-    } else if (valid && base == QLatin1String("SpellAbility")) {
-        // Bare `SpellAbility[.YouCtrl|.OppCtrl]`: a spell ability is never a mana ability.
-        spec.activationTapCost = tapCost;
-        spec.activationAlsoKinds = also;
-    } else if (valid && base == QLatin1String("Activated")) {
-        // Bare `Activated[.YouCtrl|.OppCtrl]`: any activated ability, mana abilities included (as with no ValidSA$).
-        spec.activationTapCost = tapCost;
-        spec.activationAlsoKinds = also;
-        spec.activationIncludesMana = true;
-    } else if (valid && tapCost != 0 && also.isEmpty()) {
-        // `Activated.hasTapCost`: a mana ability is an activated ability too.
-        spec.activationTapCost = tapCost;
-        spec.activationIncludesMana = true;
-    } else {
-        // Without a kind the ability must be known not to be a mana ability, or be any ability at all.
-        spec.unsupported.append(QStringLiteral("trigger-param:AbilityCast.ValidSA"));
     }
     if (trigger.has(QStringLiteral("ValidSAonCard"))) {
         parseSAonCard(trigger.param(QStringLiteral("ValidSAonCard")), spec);
@@ -197,6 +156,9 @@ bool exhaustMatches(const TriggerSpec &spec, const TriggerContext &context)
 
 bool activationMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
+    if (!spec.saNamesAbility) {
+        return false; // SpellAbilityCast whose ValidSA$ named spells only
+    }
     // The facts' controller is the player who activated the ability.
     if (spec.player != TriggerSpec::PlayerFilter::Any &&
         (spec.player == TriggerSpec::PlayerFilter::You) != context.facts.youControl) {

@@ -132,6 +132,14 @@ struct Writes
         any = any || other.any;
     }
 
+    /// True when a link with these writes may take a permanent off the battlefield, so a later read of the chain's
+    /// target can't see it as it was (CR 608.2h). Damage, counters, a pump, a tap and a move between other zones
+    /// leave it where it is.
+    [[nodiscard]] bool mayRemoveFromBattlefield() const
+    {
+        return ((general.bits | others.bits) & static_cast<quint32>(Members)) != 0;
+    }
+
     /// The counter kind a PutCounter/RemoveCounter names; empty when it isn't a plain literal.
     static QString counterKind(const ScriptAbility &link)
     {
@@ -155,6 +163,10 @@ struct Writes
             written.bits = Hand | Library;
         } else if (api == QLatin1String("Scry")) {
             written.bits = Library;
+        } else if (api == QLatin1String("Mill")) {
+            // Cards move from the top of a library into their owner's graveyard: the hand and the battlefield are
+            // left as they were, which a count of either can rely on.
+            written.bits = Library | Other;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
             written.bits = Life;
         } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {
@@ -354,6 +366,18 @@ inline Facts selectorFacts(const QString &selector)
     return out;
 }
 
+/// True when @p selector reads only what a card keeps when it changes zone (types, supertypes, colours, name, mana
+/// value), so a gate on the chain's target gives the same answer after the target moved. Control, counters, P/T,
+/// tapped, combat, damage, attachment, zone, keyword grants and "this turn" state all change with the move.
+inline bool selectorSurvivesMove(const QString &selector)
+{
+    static const QRegularExpression lost(
+        QStringLiteral("Ctrl|[Cc]ontroll|counters_|[Pp]ower|[Tt]oughness|[Tt]apped|[Aa]ttack|[Bb]lock|"
+                       "[Dd]amage|[Aa]ttached|[Ee]nchanted|[Ee]quipped|inZone|[Ss]ick|[Tt]oken|[Ff]aceDown|"
+                       "[Tt]hisTurn|[Cc]ast|[Ee]ntered|[Dd]ied|was[A-Z]|[Kk]icked|(^|[.+,])with(out)?[A-Z]"));
+    return !lost.match(selector).hasMatch();
+}
+
 /// P6a: a count fixed when the spell was cast (or the ability activated): the paid X, an optional additional cost's
 /// answer, an alternative cost, and how often it was kicked or foretold. No link of the resolve can change it.
 inline bool castFixedCount(const QString &text)
@@ -390,6 +414,26 @@ inline bool svarReads(const QString &text, Reads &out)
     if (body.startsWith(valid)) {
         out.facts = selectorFacts(body.mid(valid.size()));
         out.facts.bits |= Members;
+        return true;
+    }
+    // A count of another zone reads that zone's contents: the hand and library have their own facts, every other
+    // non-battlefield zone is Other.
+    static const QRegularExpression otherZone(
+        QStringLiteral("^Count\\$Valid(Hand|Library|Graveyard|Exile|Command|Stack) (.+)$"));
+    if (const QRegularExpressionMatch zone = otherZone.match(body); zone.hasMatch()) {
+        out.facts = selectorFacts(zone.captured(2));
+        const QString name = zone.captured(1);
+        out.facts.bits |= name == QLatin1String("Hand") ? Hand : name == QLatin1String("Library") ? Library : Other;
+        return true;
+    }
+    if (body == QLatin1String("Count$CardsInYourHand")) {
+        out.facts.bits = Hand;
+        return true;
+    }
+    if (body == QLatin1String("Count$Domain")) {
+        // basic land types among your lands: the battlefield's cards and their types
+        out.facts.bits = Members;
+        out.facts.types = true;
         return true;
     }
     static const QRegularExpression highest(QStringLiteral("^PlayerCount(Registered)?Opponents\\$HighestValid (.+)$"));

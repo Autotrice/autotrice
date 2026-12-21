@@ -181,6 +181,7 @@ public:
             Server_Card *card = from->getCards().at(pos);
             const QString name = card->getName();
             const QString origin = from->getName();
+            int pickedId = cardId; // the card's id where it ends up: a move may give it a new one
             if (mode != SearchMode::Remember) {
                 CardToMove move;
                 // hidden zones (library, sideboard) address cards by position, the others by id
@@ -210,14 +211,15 @@ public:
                     moveStep.data.insert(QStringLiteral("bottom"), true); // it went to the bottom, not the top
                 }
                 moveSteps.append(moveStep);
+                pickedId = card->getId(); // read after the move: cross-player and face-down moves give a new id
             }
             ++foundCount;
-            foundId = cardId;
+            foundId = pickedId;
             foundNames.append(name);
             if (mode == SearchMode::Move && destination == QLatin1String(ZoneNames::TABLE)) {
-                const Server_Card *entered = to->getCard(cardId);
+                const Server_Card *entered = to->getCard(pickedId);
                 if (tapped && entered && !entered->getTapped()) {
-                    mutators::setCardTapped(receiver, ges, cardId, true, false);
+                    mutators::setCardTapped(receiver, ges, pickedId, true, false);
                 }
                 if (entered && attachHost) {
                     // B3 `AttachedTo$`: the pick enters the battlefield, then is attached to the host. Undo needs no
@@ -231,12 +233,12 @@ public:
                     const_cast<Server_Card *>(entered)->setEnchantedPlayerId(attachPlayer->getPlayerId());
                     Event_AttachCard attach;
                     attach.set_start_zone(ZoneNames::TABLE);
-                    attach.set_card_id(cardId);
+                    attach.set_card_id(pickedId);
                     attach.set_target_player_id(attachPlayer->getPlayerId());
                     ges.enqueueGameEvent(attach, receiver->getPlayerId());
                     Event_GameLogNotice attached;
                     attached.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-                    attached.set_card_id(cardId);
+                    attached.set_card_id(pickedId);
                     attached.set_card_name(nameOf(entered).toStdString());
                     attached.set_reason(attachPlayer->getPlayerName().toStdString());
                     ges.enqueueGameEvent(attached, receiver->getPlayerId());
@@ -261,8 +263,9 @@ public:
         for (const ResolveUndoStep &moveStep : moveSteps) {
             undoSteps.append(moveStep);
         }
-        // The shuffle comes last, so the library's order says nothing about where the card was.
-        if (mode == SearchMode::Move && shuffle) {
+        // The shuffle comes last, so the library's order says nothing about where the card was. A search that
+        // leaves its finds in the library (Remember) shuffles too; Position shuffled before the move.
+        if (mode != SearchMode::Position && shuffle) {
             shuffleLibrary();
         }
 
@@ -474,31 +477,12 @@ QString planSearchBy(const rules::ScriptAbility &link,
     }
     // `Shuffle$ False` is automated only when a later link shuffles (the support check); the move itself doesn't.
     // `NoShuffle$ True` is the same: a later link shuffles.
+    // `ShuffleNonMandatory$` is Forge's mark that the shuffle is conditional (an optional search's "if you do,
+    // shuffle"), never a question: Forge's ChangeZoneEffect sets shuffleMandatory = false for it when the search
+    // didn't happen, and ordinary tutors carry it too. A declined search never gets here (the resolver's
+    // `Optional$` confirm answers first), so the library is shuffled unless the script says `Shuffle$ False` or a
+    // later link does it.
     bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
-    if (spec.shuffleNonMandatory && shuffle) {
-        // CHANGEZONE-V8: `ShuffleNonMandatory$ True`: the searcher chooses whether the library is shuffled.
-        PromptSpec prompt;
-        prompt.kind = PromptSpec::PickMode;
-        prompt.responderId = searcher ? searcher->getPlayerId() : 0;
-        prompt.min = 1;
-        prompt.max = 1;
-        prompt.text = QStringLiteral("Shuffle your library?");
-        PromptOption yes;
-        yes.key = QStringLiteral("shuffle");
-        yes.label = QStringLiteral("Shuffle your library");
-        PromptOption no;
-        no.key = QStringLiteral("keep");
-        no.label = QStringLiteral("Don't shuffle");
-        prompt.options = {yes, no};
-        QStringList keys;
-        if (!ctx.ask(prompt, keys)) {
-            return {}; // the question is pending
-        }
-        if (keys.size() != 1 || (keys.first() != yes.key && keys.first() != no.key)) {
-            return QStringLiteral("pick shuffle or don't shuffle");
-        }
-        shuffle = keys.first() == yes.key;
-    }
     Zone destinationZone = spec.destination;
     if (spec.hasAlternative && spec.alternativeGraveyard && spec.destination == Zone::Hand) {
         // Q6c `DestinationAlternative$ Graveyard` ("put it into your hand or graveyard"): the searcher picks now.

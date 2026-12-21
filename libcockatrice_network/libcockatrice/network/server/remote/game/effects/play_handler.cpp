@@ -442,6 +442,19 @@ public:
         if (hasValid && !validSel.isSupported()) {
             return QStringLiteral("this Play selector is not automated; resolve it by hand");
         }
+        // PLAY-REPLACE-GRAVEYARD: "if the spell would go to a graveyard, exile it instead". ReplaceGraveyardValid$
+        // narrows it to the cast cards the selector matches (judged below, per candidate, from its facts).
+        const bool replaceGraveyard =
+            link.param(QStringLiteral("ReplaceGraveyard")).trimmed() == QLatin1String("Exile");
+        const bool hasReplaceGraveyardValid = link.has(QStringLiteral("ReplaceGraveyardValid"));
+        rules::ValidSelector replaceGraveyardSel;
+        if (hasReplaceGraveyardValid) {
+            replaceGraveyardSel =
+                rules::ValidSelector::parse(link.param(QStringLiteral("ReplaceGraveyardValid")).trimmed());
+            if (!replaceGraveyardSel.isSupported()) {
+                return QStringLiteral("this Play exile-instead selector is not automated; resolve it by hand");
+            }
+        }
         QStringList allowedSAs;
         if (link.has(QStringLiteral("ValidSA"))) {
             for (const QString &part :
@@ -461,6 +474,7 @@ public:
             Server_Card *card = nullptr;
             Server_Player *owner = nullptr;
             bool isLand = false;
+            bool replaceGraveyard = false;
         };
         QList<Candidate> candidates;
         QList<Server_Card *> sources;
@@ -723,7 +737,16 @@ public:
             if (zonePool && isLand) {
                 continue; // a pool offers only what can be cast
             }
-            candidates.append({card, owner, isLand});
+            bool replaceThis = replaceGraveyard;
+            if (replaceGraveyard && hasReplaceGraveyardValid) {
+                const rules::Match m = replaceGraveyardSel.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is exiled instead of graveyarded; resolve it by hand")
+                        .arg(nameOf(card));
+                }
+                replaceThis = m == rules::Match::Yes;
+            }
+            candidates.append({card, owner, isLand, replaceThis});
         }
 
         if (candidates.isEmpty()) {
@@ -732,12 +755,20 @@ public:
 
         const QString amountParam = link.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
         const bool castAll = amountParam == QLatin1String("All");
+        // PLAY-REPEATS: the same card may be cast again (each cast is a copy; the support check requires CopyCard$).
+        const bool repeats = link.param(QStringLiteral("AllowRepeats")).trimmed() == QLatin1String("True");
         int amount = int(candidates.size());
         if (!castAll) {
             bool ok = false;
             amount = amountParam.toInt(&ok);
-            if (!ok || amount < 1) {
+            if (!ok && repeats) {
+                ok = effectsupport::evalAmount(amountParam, ctx, &amount);
+            }
+            if (!ok || amount < 0 || (amount == 0 && !repeats)) {
                 return QStringLiteral("this Play amount (%1) is not automated; resolve it by hand").arg(amountParam);
+            }
+            if (amount == 0) {
+                return {};
             }
         }
 
@@ -804,9 +835,15 @@ public:
                 return {};
             }
         }
+        // PLAY-REPEATS: the same card can be cast again, so repeat the picks until the amount is reached (Chandra,
+        // Pyromaster copies the one chosen card three times). Each repeat is another copy, made by the loop below.
+        if (repeats && copyCard && !castAll && amount > chosen.size() && !chosen.isEmpty()) {
+            const QList<Candidate> picked = chosen;
+            for (int i = 0; int(chosen.size()) < amount; ++i) {
+                chosen.append(picked.at(i % picked.size()));
+            }
+        }
         const bool suspendCast = link.param(QStringLiteral("SuspendCast")).trimmed() == QLatin1String("True");
-        const bool replaceGraveyard =
-            link.param(QStringLiteral("ReplaceGraveyard")).trimmed() == QLatin1String("Exile");
 
         if (copyCard && ctx.tokensPlanned) {
             if (*ctx.tokensPlanned + chosen.size() > effectsupport::MAX_TOKENS_PER_RESOLVE) {
@@ -854,7 +891,7 @@ public:
                 // PLAY-IMPRINTED / FORGET-REMEMBERED: both follow the cast, which execute() decides: a card whose cast
                 // is skipped leaves the memory alone (and is not imprinted).
                 out.effects.append(std::make_shared<PlayCardEffect>(
-                    player, cand.card, allowedZones, suspendCast, replaceGraveyard, targetedPlay, !payCost,
+                    player, cand.card, allowedZones, suspendCast, cand.replaceGraveyard, targetedPlay, !payCost,
                     allowOpponentHand, ctx.remembered, imprintPlayed, forgetRemembered, ctx.sourcePermanent,
                     forgottenSoFar));
             }

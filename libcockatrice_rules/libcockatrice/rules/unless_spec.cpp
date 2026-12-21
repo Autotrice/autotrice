@@ -100,7 +100,8 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         const bool takesAmount = part.kind == QLatin1String("PayLife") || part.kind == QLatin1String("PayEnergy") ||
                                  part.kind == QLatin1String("DamageYou") || part.kind == QLatin1String("Discard") ||
                                  part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Draw") ||
-                                 part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("tapXType");
+                                 part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("tapXType") ||
+                                 part.kind == QLatin1String("SubCounter");
         if (!takesAmount || isSourceSelector(part.selector) || part.selector == QLatin1String("Hand") ||
             part.selector == QLatin1String("Random")) {
             return false;
@@ -160,8 +161,10 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         return part.amount == 1 && part.selector == QLatin1String("Any") &&
                (where.isEmpty() || isSourceSelector(where));
     }
-    if (part.kind == QLatin1String("Sac") && part.selector == QLatin1String("Card.TriggeredSource")) {
-        return part.amount == 1; // t5b-cost-trigger: sacrifice the object the trigger event names
+    if (part.kind == QLatin1String("Sac") && isTriggeredSourceSelector(part.selector)) {
+        // t5b-cost-trigger: sacrifice the object the trigger event names. t6-cost-trigger: the plural form
+        // (`Card.TriggeredSources`, a damage batch) is the same one object list.
+        return part.amount == 1;
     }
     if (part.kind == QLatin1String("Draw")) {
         // G9b: `Draw<N/You>` (or `Draw<N>`): the payer draws N cards. t5b-cost-unless reads the player forms Forge
@@ -327,6 +330,11 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     // its own resource, so two parts that could pick the same card (Sac with Return) or the same pool (two PayLife)
     // stay manual. A part's amount may be an SVar (see payablePart).
     const bool manaWithParts = !partCost.mana.isEmpty() && !partCost.mana.noCost;
+    const bool ownTriggerCost = link.has(QStringLiteral("UnlessTriggerCost"));
+    // t6-cost-trigger: a trigger's own `Cost$ X R` is a paid X the payer announces (`SVar:X:Count$xPaid`); the mana
+    // is priced with it once the payer has chosen it. An X the card reads from elsewhere (its power) stays manual.
+    const bool xReadable = ownTriggerCost && partCost.parts.isEmpty() && partCost.mana.xCount() > 0 && svars &&
+                           svars->value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
     const bool wholeCost =
         !spec.variable && spec.unsupported.isEmpty() && !partCost.empty && !partCost.tap && !partCost.untap &&
         !partCost.parts.isEmpty() && partCost.unknownTokens.isEmpty() &&
@@ -347,7 +355,6 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     // whole cost like a trigger's own, since the server pays the mana and the part's link together.
     const bool manaWithOnePart = manaWithParts && partCost.parts.size() == 1;
     QString freeX;
-    const bool ownTriggerCost = link.has(QStringLiteral("UnlessTriggerCost"));
     for (const CostPart &each : partCost.parts) {
         // L1b: a lone energy part on an ordinary link may name an SVar amount the server works out (`PayEnergy<X>`,
         // a chosen or counted number); a paid X is only asked for a trigger's own cost.
@@ -379,11 +386,20 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
             spec.cost.unknownTokens.clear();
         }
     }
-    // Mana only: no tap, no life, sacrifice or discard parts, no X.
+    // Mana only: no tap, no life, sacrifice or discard parts. t6-cost-trigger: an X shard is fine when the trigger's
+    // own cost can read it (xReadable); any other unpayable shard or part still refuses the whole cost.
+    QStringList manaReasons = spec.cost.unsupportedReasons();
+    if (xReadable) {
+        manaReasons.removeAll(QStringLiteral("cost:X"));
+    }
     if (!spec.hasPart && !spec.variable && spec.unsupported.isEmpty() &&
         (spec.cost.empty || spec.cost.mana.isEmpty() || spec.cost.mana.noCost || spec.cost.tap || spec.cost.untap ||
-         !spec.cost.parts.isEmpty() || !spec.cost.unknownTokens.isEmpty() || !spec.cost.isSupported())) {
+         !spec.cost.parts.isEmpty() || !spec.cost.unknownTokens.isEmpty() || !manaReasons.isEmpty())) {
         spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
+    }
+    if (xReadable && !spec.hasPart && spec.unsupported.isEmpty()) {
+        spec.manaX = true;
+        spec.xText = QStringLiteral("X"); // the payer announces the X (see isFreeX in the resolver)
     }
     // "Counter target spell unless its controller pays": Forge's Counter defaults the payer to the target's controller.
     const QString fallback =
@@ -588,9 +604,13 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
                    .arg(alternatives.join(QLatin1Char(',')), amount);
     } else if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
         text = QStringLiteral("DB$ Sacrifice | Defined$ Self");
-    } else if (part.kind == QLatin1String("Sac") && part.selector == QLatin1String("Card.TriggeredSource")) {
-        // t5b-cost-trigger: "sacrifice that creature": the object the trigger event names.
-        text = QStringLiteral("DB$ Sacrifice | Defined$ TriggeredSource | SacValid$ Permanent");
+    } else if (part.kind == QLatin1String("Sac") && isTriggeredSourceSelector(part.selector)) {
+        // t5b-cost-trigger: "sacrifice that creature": the object the trigger event names (t6: the plural form too).
+        QString defined = part.selector;
+        if (defined.startsWith(QLatin1String("Card."))) {
+            defined = defined.mid(5);
+        }
+        text = QStringLiteral("DB$ Sacrifice | Defined$ %1 | SacValid$ Permanent").arg(defined);
     } else if (part.kind == QLatin1String("Sac")) {
         QString valid = part.selector;
         valid.replace(QLatin1Char(';'), QLatin1Char(','));
