@@ -38,6 +38,9 @@ bool attackMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (attacks.defendingPlayerPoisoned && !context.defendingPlayerPoisoned) {
         return false;
     }
+    if (attacks.firstCombat && !context.firstCombat) {
+        return false;
+    }
     if (!attacks.attacked.any && !attacks.attacked.accepts(attackedFactsOf(context))) {
         return false;
     }
