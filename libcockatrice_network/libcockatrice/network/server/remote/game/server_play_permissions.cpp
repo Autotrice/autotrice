@@ -915,7 +915,9 @@ int maxLandPlays(Server_Game *game, int playerId)
         board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
         return spec.condition.evaluate(spec.condition.measure(board, face.svars)) == rules::Match::Yes;
     };
-    auto checkCard = [&](Server_Player *controller, const Server_Card *card) -> bool {
+    // @p commandZone: the card is read from the command zone, so only an `EffectZone$ Command` line applies (and a
+    // battlefield card never carries one for this static).
+    auto checkCard = [&](Server_Player *controller, const Server_Card *card, bool commandZone) -> bool {
         const bool isController = controller && controller->getPlayerId() == playerId;
         const rules::CardFace *face = faceOf(*library, card);
         if (!face) {
@@ -923,7 +925,8 @@ int maxLandPlays(Server_Game *game, int playerId)
         }
         for (const rules::ScriptAbility &ability : liveStaticsOf(card, *face)) {
             const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(ability);
-            if (!spec.isSupported() || !conditionHolds(spec, *face, controller, card) ||
+            if (!spec.isSupported() || spec.commandZone != commandZone ||
+                !conditionHolds(spec, *face, controller, card) ||
                 !spec.affects(isController, moreLandsFor(spec, controller))) {
                 continue;
             }
@@ -940,7 +943,12 @@ int maxLandPlays(Server_Game *game, int playerId)
     if (BoardEvalCache *cache = activeEvalCache(game, *library)) {
         ensureStaticIndex(*cache);
         for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
-            checkCard(ref.player, ref.card);
+            checkCard(ref.player, ref.card, false);
+        }
+        for (const BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
+            if (ref.zoneWord == QLatin1String("Command")) {
+                checkCard(ref.player, ref.card, true);
+            }
         }
     } else {
         for (Server_Player *controller : livePlayers(game)) {
@@ -956,7 +964,15 @@ int maxLandPlays(Server_Game *game, int playerId)
                 if (!printed || printed->statics.isEmpty()) {
                     continue;
                 }
-                checkCard(controller, card);
+                checkCard(controller, card, false);
+            }
+            const Server_CardZone *command = controller->getZones().value(ZoneNames::COMMAND, nullptr);
+            for (const Server_Card *card : command ? command->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *printed = printedFaceOf(*library, card);
+                if (card->getFaceDown() || !printed || printed->statics.isEmpty()) {
+                    continue;
+                }
+                checkCard(controller, card, true);
             }
         }
     }

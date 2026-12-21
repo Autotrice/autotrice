@@ -4195,6 +4195,15 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         return;
     }
+    if (ability.api == QLatin1String("DrawFromBottom")) {
+        // DRAW-FROM-BOTTOM: the server checks the board each time a card is drawn (drawsFromBottom), so nothing is
+        // stored and the rule ends with its source. A form it can't read is a reason.
+        const DrawFromBottomStatic spec = DrawFromBottomStatic::parse(ability);
+        for (const QString &reason : spec.reasons) {
+            reasons.append(QStringLiteral("static:DrawFromBottom:") + reason);
+        }
+        return;
+    }
     if (ability.api == QLatin1String("OptionalAttackCost")) {
         // OPT-ATTACK-COST: "you may exert CARDNAME as it attacks. When you do, <Trigger$ SVar>": the chain is judged
         // like a trigger's.

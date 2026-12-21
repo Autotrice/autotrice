@@ -3465,6 +3465,12 @@ DamageRedirect damageRedirect(Server_Game *game,
             const rules::CardFace *face = faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                // t6-repl-dmg-redirect: "as long as CARDNAME is untapped": the gate is measured from the holder.
+                const rules::StaticCondition &gate = spec.damageRedirect.filter.condition;
+                if (gate.conditional && serverrules::gateConditionHolds(game, library, gate, *face, holderPlayer,
+                                                                        holder) != rules::Match::Yes) {
+                    continue;
+                }
                 if (spec.kind != rules::ReplacementSpec::DamageRedirectLine ||
                     !damageLineHits(library, spec.damageRedirect.filter, holder, holderPlayer->getPlayerId(), source,
                                     sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
@@ -3581,6 +3587,12 @@ DamageBodyHit damageBody(Server_Game *game,
             const rules::CardFace *face = faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                // t6-repl-dmg-redirect: a permanent's own line may be gated ("while equipped"): measure it here.
+                const rules::StaticCondition &gate = spec.damageBody.filter.condition;
+                if (gate.conditional && serverrules::gateConditionHolds(game, library, gate, *face, holderPlayer,
+                                                                        holder) != rules::Match::Yes) {
+                    continue;
+                }
                 if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
                     !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
                                     sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
