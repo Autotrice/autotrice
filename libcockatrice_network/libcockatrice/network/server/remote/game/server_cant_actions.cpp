@@ -144,6 +144,34 @@ int drawLimit(const Server_Player *player)
     return limit;
 }
 
+bool drawsFromBottom(const Server_Player *player)
+{
+    Server_Game *game = player ? player->getGame() : nullptr;
+    if (!game || !game->getAutomateCardEffects()) {
+        return false;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return false;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    bool fromBottom = false;
+    anyStatic(game, *library,
+              [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+                  const Server_Card *card, const EffectStaticSource *) {
+                  const rules::DrawFromBottomStatic spec = rules::DrawFromBottomStatic::parse(ability);
+                  if (!spec.isSupported() || !spec.affects(controller == player)) {
+                      return false;
+                  }
+                  if (!conditionHolds(game, *library, players, spec.condition, face, controller, card)) {
+                      return false;
+                  }
+                  fromBottom = true;
+                  return true;
+              });
+    return fromBottom;
+}
+
 bool canSacrifice(const Server_Card *card, bool forCost)
 {
     if (!card || !card->getZone() || !card->getZone()->getPlayer()) {

@@ -194,11 +194,10 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         }
     }
     if (ability.has(QStringLiteral("ChangeValid"))) {
+        // VALID-SELECTOR-EXT: the resolver reads `cmcLEX`-style tests through the selector's own SVar
+        // (library_look_handler), so the whole scope is passed, not only X.
         for (const QString &part :
-             ValidSelector::parse(ability.param(QStringLiteral("ChangeValid")),
-                                  svars && svars->contains(QStringLiteral("X")) &&
-                                      CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported())
-                 .unsupported) {
+             ValidSelector::unsupportedWithSVars(ability.param(QStringLiteral("ChangeValid")), svars)) {
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
@@ -345,13 +344,11 @@ QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, co
     if (ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Library")) {
         refuse(QStringLiteral("dig:destination"));
     }
-    const bool xKnown = svars && svars->contains(QStringLiteral("X")) &&
-                        CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
     for (const QString &kind : ability.param(QStringLiteral("ChangeValid")).split(QLatin1Char(','))) {
         if (kind.trimmed().isEmpty()) {
             continue;
         }
-        for (const QString &part : ValidSelector::parse(kind.trimmed(), xKnown).unsupported) {
+        for (const QString &part : ValidSelector::unsupportedWithSVars(kind.trimmed(), svars)) {
             refuse(QStringLiteral("valid:") + part);
         }
     }
