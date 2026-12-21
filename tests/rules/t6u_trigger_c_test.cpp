@@ -1,14 +1,12 @@
-// T6U-TRIGGER-C: trigger parameters and trigger selectors no earlier slice owned.
+﻿// T6U-TRIGGER-C: trigger parameters and trigger selectors no earlier slice owned.
 // Scripts are made-up cards written in Forge's script syntax.
 
 #include <gtest/gtest.h>
-#include <iostream>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spec.h>
-#include <libcockatrice/rules/valid_selector.h>
 
 using namespace rules;
 
@@ -35,17 +33,6 @@ QStringList triggerReasons(const char *lines, int index = 0)
     }
     return checkTriggerLine(face, face.triggers[index]);
 }
-
-QStringList paramReasons(const char *mode)
-{
-    return TriggerSpec::parse(ScriptAbility::parse(QStringLiteral("Mode$ ") + QString::fromLatin1(mode))).unsupported;
-}
-
-struct Case
-{
-    const char *name;
-    const char *lines;
-};
 
 TriggerSpec specOf(const char *mode)
 {
@@ -144,150 +131,22 @@ TEST(T6uTriggerC, DamageSourceSpellBaseMatchesOnlyAStackObject)
     EXPECT_FALSE(eventMatches("DamageDone", TriggerSpec::Event::DamageDone, spec, ctx));
 }
 
-TEST(T6uTriggerCDiag, PrintTriggerReasons)
+TEST(T6uTriggerC, UntapsTriggerControllerIsReadForYourOwnCards)
 {
-    const Case cases[] = {
-        {"TurnBegin Static StoreSVar",
-         "T:Mode$ TurnBegin | Execute$ TrigReset | Static$ True\n"
-         "SVar:TrigReset:DB$ StoreSVar | SVar$ Foo | Type$ Number | Expression$ 0\n"},
-        {"TurnFaceUp Static Draw",
-         "T:Mode$ TurnFaceUp | ValidCard$ Permanent.inZoneBattlefield | ValidCause$ SpellAbility.YouCtrl | Execute$ "
-         "TrigDraw | Static$ True\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"Taps ValidActivatingPlayer",
-         "T:Mode$ Taps | ValidActivatingPlayer$ You | ValidCard$ Artifact.YouCtrl | TriggerZones$ Command | Execute$ "
-         "TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"Untaps TriggerController",
-         "T:Mode$ Untaps | ValidCard$ Card.EffectSource | Execute$ TrigDraw | TriggerZones$ Command | "
-         "TriggerController$ TriggeredCardController\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"SpellCast Opponent+Active",
-         "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Opponent+Active | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"SpellCopy EnchantedBy",
-         "T:Mode$ SpellCopy | ValidActivatingPlayer$ Player.EnchantedBy | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"SpellCast ValidSA Warp",
-         "T:Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.Warp | ValidActivatingPlayer$ You | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"SpellCast ValidSA Modal",
-         "T:Mode$ SpellCast | ValidActivatingPlayer$ You | ValidSA$ Spell.Modal | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"SpellCast ValidSA numTargets",
-         "T:Mode$ SpellCast | ValidSA$ Spell.numTargets GE1 | ValidActivatingPlayer$ You | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"SpellCast ValidSAonCard ManaSpent LTX",
-         "T:Mode$ SpellCast | ValidCard$ Card | ValidSAonCard$ Spell.ManaSpent LTX | ValidActivatingPlayer$ You | "
-         "Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"SpellCast BorderColorSilver",
-         "T:Mode$ SpellCast | ValidCard$ Card.BorderColorSilver | ValidActivatingPlayer$ You | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"SpellCast SharesCMCWith Imprinted",
-         "T:Mode$ SpellCast | ValidCard$ Card.SharesCMCWith Imprinted.ExiledWithSource | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"SpellCast cmcEQChosen",
-         "T:Mode$ SpellCast | ValidCard$ Card.cmcEQChosen | ValidActivatingPlayer$ Opponent | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"SpellCast powerEQX",
-         "T:Mode$ SpellCast | ValidCard$ Card.powerEQX | ValidActivatingPlayer$ You | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"SpellCast Doctor,withDoctor'sCompanion",
-         "T:Mode$ SpellCast | ValidCard$ Doctor,Creature.withDoctor's companion | ValidActivatingPlayer$ You | "
-         "Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"SpellCast Instant.cmcGTX",
-         "T:Mode$ SpellCast | ValidCard$ Instant.cmcGTX | ValidActivatingPlayer$ You | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"DamageDone Spell.Instant+YouCtrl",
-         "T:Mode$ DamageDone | ValidSource$ Spell.Instant+YouCtrl | ValidTarget$ Player | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"Drawn NamedCard+OwnedBy Player.Chosen",
-         "T:Mode$ Drawn | ValidCard$ Card.NamedCard+OwnedBy Player.Chosen | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"Drawn OwnedBy Player.EnchantedBy",
-         "T:Mode$ Drawn | ValidCard$ Card.OwnedBy Player.EnchantedBy | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"Drawn OwnedBy Opponent.!Active",
-         "T:Mode$ Drawn | ValidCard$ Card.OwnedBy Opponent.!Active | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"BecomesTarget ValidSource Activated",
-         "T:Mode$ BecomesTargetOnce | ValidTarget$ Creature.YouCtrl | ValidSource$ Activated | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"BecomesTarget ValidSource Activated.Creature+Other+namedGoblin",
-         "T:Mode$ BecomesTarget | ValidSource$ Activated.Creature+Other+namedGoblin Artisans | ValidTarget$ Spell | "
-         "Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"SpellCast GameActivationLimit",
-         "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | Execute$ TrigDraw | "
-         "GameActivationLimit$ 1\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"TurnFaceUp GameActivationLimit",
-         "T:Mode$ TurnFaceUp | ValidCard$ Card.Self | Execute$ TrigDraw | GameActivationLimit$ 1\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-        {"Taps Teamwork",
-         "T:Mode$ Taps | ValidCard$ Card.Self | Teamwork$ True | Execute$ TrigDraw\n"
-         "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
-    };
-    for (const Case &c : cases) {
-        std::cout << "DIAG " << c.name << " -> " << triggerReasons(c.lines).join(QLatin1String(" | ")).toStdString()
-                  << "\n";
-    }
-    {
-        const TriggerSpec s =
-            TriggerSpec::parse(ScriptAbility::parse(QStringLiteral("Mode$ TurnBegin | Execute$ TrigReset | Static$ True")));
-        std::cout << "DIAG spec staticCleanup=" << s.staticCleanup << " staticRuns=" << s.staticRuns
-                  << " unsupported=" << s.unsupported.join(QLatin1String(" | ")).toStdString() << "\n";
-        const CardFace face = faceOf("T:Mode$ TurnBegin | Execute$ TrigReset | Static$ True\n"
-                                     "SVar:TrigReset:DB$ StoreSVar | SVar$ Foo | Type$ Number | Expression$ 0\n");
-        const FaceSupport support = checkSupport(face);
-        for (const AbilitySupport &a : support.abilities) {
-            std::cout << "DIAG face " << a.api.toStdString() << " supported=" << a.supported
-                      << " reasons=" << a.reasons.join(QLatin1String(" | ")).toStdString() << "\n";
-        }
-    }
-    const Case paramCases[] = {
-        {"SpellCast OptionalDecider TriggeredActivator",
-         "SpellCast | OptionalDecider$ TriggeredActivator | Execute$ X"},
-        {"TapsForMana OptionalDecider TriggeredCardController",
-         "TapsForMana | OptionalDecider$ TriggeredCardController | Execute$ X"},
-    };
-    for (const Case &c : paramCases) {
-        std::cout << "DIAG " << c.name << " -> " << paramReasons(c.lines).join(QLatin1String(" | ")).toStdString()
-                  << "\n";
-    }
+    // TriggerController$ TriggeredCardController on a card you control is the watcher's controller: read.
+    EXPECT_TRUE(triggerReasons("T:Mode$ Untaps | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw | "
+                               "TriggerController$ TriggeredCardController\n"
+                               "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n")
+                    .isEmpty());
+    // A card that could belong to another player keeps an ordinary offer manual.
+    EXPECT_EQ(triggerReasons("T:Mode$ Untaps | ValidCard$ Creature | Execute$ TrigDraw | "
+                             "TriggerController$ TriggeredCardController\n"
+                             "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"),
+              QStringList{QStringLiteral("trigger-param:Untaps.TriggerController")});
+    // Any other controller word stays manual too.
+    EXPECT_EQ(triggerReasons("T:Mode$ Untaps | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw | "
+                             "TriggerController$ Player\n"
+                             "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"),
+              QStringList{QStringLiteral("trigger-param:Untaps.TriggerController")});
 }
 
-TEST(T6uTriggerCDiag, PrintSelectorReasons)
-{
-    const char *selectors[] = {
-        "Card.BorderColorSilver",
-        "Card.SharesCMCWith Imprinted.ExiledWithSource",
-        "Card.SharesColorWith Imprinted.ExiledWithSource",
-        "Card.cmcEQChosen",
-        "Card.powerEQChosen",
-        "Card.powerEQX",
-        "Doctor",
-        "Creature.Doctor",
-        "Creature.withDoctor's companion",
-        "Instant.cmcGTX",
-        "Instant.cmcLEX",
-        "Player.attackedYouTheirLastTurn",
-        "Spell.Instant+YouCtrl",
-        "Instant.YouCtrl",
-        "Card.NamedCard+OwnedBy Player.Chosen",
-        "Card.NamedCard",
-        "Card.OwnedBy Player.Chosen",
-        "Card.OwnedBy Opponent.!Active",
-        "Card.OwnedBy Opponent",
-        "Card.OwnedBy Player.EnchantedBy",
-        "Activated",
-        "Activated.Creature+Other+namedGoblin Artisans",
-        "Card.EffectSource",
-    };
-    for (const char *text : selectors) {
-        const ValidSelector s = ValidSelector::parse(QString::fromLatin1(text));
-        std::cout << "SEL " << text << " -> " << s.unsupported.join(QLatin1String(" | ")).toStdString() << "\n";
-    }
-}

@@ -6,6 +6,8 @@
 #include "../trigger_mode.h"
 #include "event_params.h"
 
+#include <QRegularExpression>
+
 namespace rules
 {
 
@@ -19,8 +21,8 @@ void parseUntaps(const ScriptAbility &trigger, TriggerSpec &spec, bool all)
         spec.batchScope = TriggerSpec::BatchScope::Watcher;
     }
     const QString mode = all ? QStringLiteral("UntapAll") : QStringLiteral("Untaps");
-    QSet<QString> known = {"ValidPlayer", "Execute",    "TriggerZones", "OptionalDecider",
-                           "Phase",       "PlayerTurn", "OpponentTurn"};
+    QSet<QString> known = {"ValidPlayer",      "Execute", "TriggerZones", "OptionalDecider",
+                           "Phase",            "PlayerTurn", "OpponentTurn", "TriggerController"};
     known.insert(all ? QStringLiteral("ValidCards") : QStringLiteral("ValidCard"));
     eventparams::checkParams(trigger, spec, mode, known);
     const QString key = all ? QStringLiteral("ValidCards") : QStringLiteral("ValidCard");
@@ -37,6 +39,29 @@ void parseUntaps(const ScriptAbility &trigger, TriggerSpec &spec, bool all)
         !eventparams::parsePhaseSteps(trigger.param(QStringLiteral("Phase")), false, spec.eventPhases)) {
         spec.eventPhases.clear();
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".Phase"));
+    }
+    // TriggerController$ TriggeredCardController: the ability belongs to the controller of the card that untapped.
+    // When the selector names the watcher itself (`Card.Self`, `Card.EffectSource`) or only cards its controller
+    // controls (`YouCtrl`), that is the watcher's controller and nothing changes. A `Static$ True` line runs in the
+    // causing command, so it can belong to the card's controller instead (spec.triggerControllerIsCard); an ordinary
+    // offer would be put on another player's stack, so it stays manual, as does any other value.
+    if (trigger.has(QStringLiteral("TriggerController"))) {
+        bool youCtrlOnly = !valid.isEmpty();
+        for (const QString &alt : valid.split(QLatin1Char(','))) {
+            const QStringList tokens = alt.trimmed().split(QRegularExpression(QStringLiteral("[.+]")));
+            youCtrlOnly = youCtrlOnly && (tokens.contains(QStringLiteral("YouCtrl")) ||
+                                          tokens.contains(QStringLiteral("EffectSource")));
+        }
+        const bool cardController =
+            trigger.param(QStringLiteral("TriggerController")).trimmed() == QLatin1String("TriggeredCardController");
+        const bool sameController = spec.selfOnly || youCtrlOnly;
+        const QString reason = QStringLiteral("trigger-param:") + mode + QStringLiteral(".TriggerController");
+        if (cardController && (sameController || spec.staticCleanup)) {
+            spec.triggerControllerIsCard = !sameController;
+            spec.unsupported.removeAll(reason);
+        } else if (!spec.unsupported.contains(reason)) {
+            spec.unsupported.append(reason);
+        }
     }
 }
 
