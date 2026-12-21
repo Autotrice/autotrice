@@ -132,6 +132,15 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                                                       GameEventStorage &ges,
                                                       bool &settled,
                                                       bool &refused);
+/// T6: the sacrifice-or-graveyard question (Lotus Vale family): pick up to N permanents to sacrifice; the card stays
+/// only if N were sacrificed, else it goes to its owner's graveyard.
+std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
+                                                         const rules::CardScriptLibrary &library,
+                                                         Server_Player *controller,
+                                                         Server_Card *card,
+                                                         GameEventStorage &ges,
+                                                         bool &settled,
+                                                         bool &refused);
 std::optional<PendingResolve> evaluateEtbBackupPrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,
