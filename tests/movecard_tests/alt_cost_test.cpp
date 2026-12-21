@@ -154,26 +154,22 @@ QString realScript(const QString &file)
 }
 
 const char *kRealScripts[][2] = {
-    {"f/fierce_guardianship.txt", "fierce"},
-    {"d/deadly_rollick.txt", "rollick"},
-    {"f/force_of_negation.txt", "negation"},
-    {"i/invigorate.txt", "invigorate"},
-    {"s/skyshroud_cutter.txt", "cutter"},
-    {"r/refreshing_rain.txt", "rain"},
-    {"m/massacre.txt", "massacre"},
-    {"f/force_of_vigor.txt", "vigor"},
+    {"f/fierce_guardianship.txt", "fierce"}, {"d/deadly_rollick.txt", "rollick"},
+    {"f/force_of_negation.txt", "negation"}, {"i/invigorate.txt", "invigorate"},
+    {"s/skyshroud_cutter.txt", "cutter"},    {"r/refreshing_rain.txt", "rain"},
+    {"m/massacre.txt", "massacre"},          {"f/force_of_vigor.txt", "vigor"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear",        "Test Deluge",       "Test Life",      "Test Night",
-                             "Test Odd",         "Test Kick",         "Test Blue Card", "Test Sac",
-                             "Test Return",      "Test Reveal Alt",   "Force of Vigor", "Fierce Guardianship",
-                             "Deadly Rollick",   "Force of Negation", "Invigorate",     "Refreshing Rain",
-                             "Massacre",         "Test Stack Alt",    "Test Shoal",     "Test Blue Two",
-                             "Test Grave Alt",   "Test Harmonize",    "Test Reprieve",  "Test Sneak",
-                             "Test Sneak Spell", "Test Scout",      "Skyshroud Cutter"}) {
+    for (const char *name : {"Test Bear",        "Test Deluge",       "Test Life",       "Test Night",
+                             "Test Odd",         "Test Kick",         "Test Blue Card",  "Test Sac",
+                             "Test Return",      "Test Reveal Alt",   "Force of Vigor",  "Fierce Guardianship",
+                             "Deadly Rollick",   "Force of Negation", "Invigorate",      "Refreshing Rain",
+                             "Massacre",         "Test Stack Alt",    "Test Shoal",      "Test Blue Two",
+                             "Test Grave Alt",   "Test Harmonize",    "Test Reprieve",   "Test Sneak",
+                             "Test Sneak Spell", "Test Scout",        "Skyshroud Cutter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
