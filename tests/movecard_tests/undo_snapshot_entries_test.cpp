@@ -346,11 +346,10 @@ TEST_F(UndoSnapshotEntriesTest, UndoingAMoveFromTheHandNamesNoCardToTheOpponent)
     EXPECT_GT(checkedLabels, 0);
 
     // The undo notice: the public (others') copy names no card.
-    GameCommand command;
-    command.MutableExtension(Command_UndoResolve::ext);
+    Command_UndoResolve command;
     ResponseContainer rc(0);
     GameEventStorage ges;
-    ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
+    ASSERT_EQ(p->cmdUndoResolve(command, rc, ges), Response::RespOk);
     int notices = 0;
     for (const auto *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
