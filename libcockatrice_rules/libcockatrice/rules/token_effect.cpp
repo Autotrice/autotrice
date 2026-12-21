@@ -93,10 +93,12 @@ bool readsTokenMemory(const ScriptAbility &link)
 bool readsTokensAfterPause(const ScriptAbility &link)
 {
     static const QSet<QString> apis = {
-        "Animate",          "Attach",         "ChangeZone", "ChangeZoneAll", "ChooseCard",
+        "AlterAttribute",   "Animate",        "Attach",     "ChangeZone",    "ChangeZoneAll",
+        "ChooseCard",
         "CopyPermanent",    "DelayedTrigger", "Destroy",    "DestroyAll",    "Dig",
         "Discard",          "Effect",         "Exile",      "Fight",         "GainControl",
-        "ImmediateTrigger", "Mill",           "Pump",       "PumpAll",       "PutCounter",
+        "Goad",             "ImmediateTrigger", "Mill",     "Pump",          "PumpAll",
+        "PutCounter",
         "PutCounterAll",    "RepeatEach",     "Sacrifice",  "Suspect",       "Tap",
         "TapAll",           "Untap",          "UntapAll",   "Zone"};
     return apis.contains(link.api);
@@ -137,6 +139,24 @@ TokenEffect::EndStep TokenEffect::endStepFromName(const QString &name)
     return EndStep::None; // Hand, Library, ...: no end-step duty runs them
 }
 
+bool tokenParamReadsTarget(const QString &text, const QMap<QString, QString> *svars)
+{
+    const QString value = text.trimmed();
+    if (value.isEmpty()) {
+        return false;
+    }
+    static const QMap<QString, QString> none;
+    const CountExpr expr = CountExpr::parseAmount(value, svars ? *svars : none);
+    if (expr.isSupported() && expr.usesTarget()) {
+        return true;
+    }
+    // A selector inside the count names the target too (`Valid Creature.ControlledBy TargetedPlayer`,
+    // `Valid Creature.TargetedPlayerCtrl`, `ValidGraveyard Card.OwnedBy TargetedPlayer`), but CountExpr keeps it
+    // as selector text rather than a target node. A bare SVar name is looked up once.
+    const QString var = svars ? svars->value(value) : QString();
+    return (var.isEmpty() ? value : var).contains(QLatin1String("Targeted"));
+}
+
 bool tokenSharesParam(const QString &key)
 {
     // The generic reader's keys: checkParams handles them for every API, so the Token reader must not refuse them
@@ -157,6 +177,9 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     TokenEffect effect;
     bool sawScript = false;
     const bool sawValidTgts = ability.has(QStringLiteral("ValidTgts"));
+    // The computed amount, power or toughness counts the target (`Count$Valid Creature.TargetedPlayerCtrl`,
+    // `Targeted$CardPower`): the ValidTgts$ is the target that expression reads.
+    bool readsTargetExpr = false;
     QSet<QString> seen;
     auto refuse = [&](const QString &reason) {
         // REBLAME: name the API in each tag (`token-param:Token.<key>`) so the coverage dump can blame it.
@@ -195,6 +218,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             const CountExpr expr = ok || !svars ? CountExpr() : CountExpr::parseAmount(value, *svars);
             if (!ok && expr.isSupported()) {
                 effect.amountExpr = value; // a count of the target also needs an earlier target (checkParams)
+                readsTargetExpr = readsTargetExpr || tokenParamReadsTarget(value, svars);
             } else if (!ok || amount < 1) {
                 refuse(QStringLiteral("expr:Token.TokenAmount"));
             } else {
@@ -209,6 +233,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             const CountExpr expr = ok || !svars ? CountExpr() : CountExpr::parseAmount(value, *svars);
             if ((ok && fixed >= 0) || (!ok && expr.isSupported())) {
                 (key == QLatin1String("TokenPower") ? effect.powerExpr : effect.toughnessExpr) = value;
+                readsTargetExpr = readsTargetExpr || tokenParamReadsTarget(value, svars);
             } else {
                 refuse(QStringLiteral("token-param:") + key);
             }
@@ -386,7 +411,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     }
     if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted") &&
         effect.owner.kind != PlayerSpec::Kind::TargetedPlayer &&
-        effect.owner.kind != PlayerSpec::Kind::TargetedAndYou) {
+        effect.owner.kind != PlayerSpec::Kind::TargetedAndYou && !readsTargetExpr) {
         refuse(QStringLiteral("token-param:ValidTgts"));
     }
     if (effect.pumpKeywords.isEmpty() && ability.has(QStringLiteral("PumpDuration"))) {

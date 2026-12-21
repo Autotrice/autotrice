@@ -1106,11 +1106,21 @@ bool hasComputableX(const QMap<QString, QString> &svars)
 
 /// Reads what one arrow points at, for @p link. Sets @p reasonOut when not Legal.
 /// A Token link whose TokenOwner$ is the chain's targeted player (`Targeted`, `ThisTargetedPlayer`, `TargetedAndYou`)
-/// may carry the ValidTgts$ that player comes from.
-bool tokenOwnerReadsTarget(const rules::ScriptAbility &link)
+/// may carry the ValidTgts$ that player comes from, and so may one whose computed TokenAmount$ / TokenPower$ /
+/// TokenToughness$ counts the target (`Count$Valid Creature.TargetedPlayerCtrl`).
+bool tokenOwnerReadsTarget(const rules::ScriptAbility &link, const QMap<QString, QString> *svars)
 {
     const rules::PlayerSpec::Kind kind = rules::PlayerSpec::parse(link.param(QStringLiteral("TokenOwner"))).kind;
-    return kind == rules::PlayerSpec::Kind::TargetedPlayer || kind == rules::PlayerSpec::Kind::TargetedAndYou;
+    if (kind == rules::PlayerSpec::Kind::TargetedPlayer || kind == rules::PlayerSpec::Kind::TargetedAndYou) {
+        return true;
+    }
+    for (const QString &key :
+         {QStringLiteral("TokenAmount"), QStringLiteral("TokenPower"), QStringLiteral("TokenToughness")}) {
+        if (rules::tokenParamReadsTarget(link.param(key), svars)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 Legality readTarget(const rules::CardScriptLibrary &library,
@@ -9276,7 +9286,7 @@ QString runResolveSegment(SegmentContext &seg,
                 remembered.produced = true;
             }
             ++supportedEffects;
-        } else if (api == QLatin1String("Token") && (!targeted || tokenOwnerReadsTarget(link))) {
+        } else if (api == QLatin1String("Token") && (!targeted || tokenOwnerReadsTarget(link, handlerContext.svars))) {
             const int baseTokensPlanned = tokensPlanned;
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = tokensPlanned;
