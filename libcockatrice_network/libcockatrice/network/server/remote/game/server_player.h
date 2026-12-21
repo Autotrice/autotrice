@@ -12,6 +12,11 @@
 struct PendingResolve;
 struct CrewCandidate;
 
+namespace rules
+{
+class CardScriptLibrary;
+}
+
 class GameEventStorage;
 class ServerInfo_User;
 class Server_AbstractUserInterface;
@@ -21,9 +26,15 @@ class Server_Counter;
 class color;
 class Server_Game;
 
+namespace gamestate
+{
+struct Access;
+}
+
 class Server_Player : public Server_AbstractPlayer
 {
     Q_OBJECT
+    friend struct gamestate::Access; // game_state_snapshot.cpp: whole-state capture and restore
 private:
     QMap<int, Server_Counter *> counters;
     QList<int> lastDrawList;
@@ -51,6 +62,13 @@ private:
         QString keyword;
     };
     QList<MiracleCast> miracleCasts;
+    /// KW-MIRACLE: offers waiting for the current resolve or question to finish (a draw during a resolve).
+    struct DeferredMiracle
+    {
+        int cardId;
+        QString keyword;
+    };
+    QList<DeferredMiracle> deferredMiracles;
     /// KW-MIRACLE: the `Miracle:<cost>` keyword @p card has in hand (printed first, then granted), or empty; @p unsure
     /// is set when a grant the server can't decide might give it one.
     QString miracleKeywordInHand(const Server_Card *card, bool &unsure) const;
@@ -141,6 +159,9 @@ public:
     {
         return counters;
     }
+    /// True when @p counterId is a counter a rules effect can remove: not the bookkeeping entries kept in
+    /// the same map (life, the mana pool, the storm tally, speed, commander tax and commander damage).
+    bool isGameCounter(int counterId) const;
     int newCounterId() const;
     void addCounter(Server_Counter *counter);
 
@@ -313,6 +334,10 @@ public:
     /// KW-MIRACLE (CR 702.94): the first card this player drew this turn, still in hand, asks them to reveal it and
     /// cast it for @p keyword (`Miracle:<cost>`, printed or granted in hand). False when the question can't be asked.
     bool openMiraclePrompt(Server_Card *card, const QString &keyword, GameEventStorage &ges);
+    /// KW-MIRACLE: keeps an offer for the drawn card until the current resolve or question is done.
+    void deferMiracle(Server_Card *card, const QString &keyword);
+    /// KW-MIRACLE: opens the oldest deferred offer when nothing else is pending.
+    void openDeferredMiraclePrompt(GameEventStorage &ges);
     Response::ResponseCode answerMiracle(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// KW-MIRACLE: the `Miracle:<cost>` keyword @p spell was cast for from hand by its miracle question, or empty. Only
     /// while the spell is still the object that went onto the stack (its zone-change count is unchanged).
@@ -352,6 +377,9 @@ public:
                                           const QList<QStringList> &answers,
                                           GameEventStorage &ges,
                                           const QString &faceName = {});
+    /// #1748: merges the other offers of @p card's trigger on this player's stack into its group.
+    Response::ResponseCode
+    mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary &library, GameEventStorage &ges);
     /// PROMPT-AFTER: @p pending (already closed unanswered) listed cards an earlier Draw link would draw. Performs the
     /// links up to and including that draw as one undoable resolve and leaves the spell on the stack for the rest.
     /// MODES-AT-CAST: asks the caster of @p spell (just put on the stack) for the modes a Charm spell takes, as part of

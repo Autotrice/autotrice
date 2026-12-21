@@ -11,6 +11,11 @@
 #include <QString>
 #include <memory>
 
+namespace gamestate
+{
+struct RulesAccess;
+}
+
 class Server_Game;
 class Server_Card;
 class GameEventStorage;
@@ -45,6 +50,9 @@ enum class PlayDuration
     WhileSource = 3,            ///< lasts while the source card stays where it was
     UntilEndOfYourNextTurn = 4, ///< ends when the permitted player's next turn ends (IMPULSE)
     UntilYourNextEndStep = 5,   ///< ends as the permitted player's next end step begins (PlayPermission::lapseEpoch)
+    /// ends at the end of combat in the permitted player's next turn (Brazen Cannonade); the turn is
+    /// PlayPermission::lapseEpoch, corrected by pruneExpired like UntilYourNextEndStep.
+    UntilEndOfCombatOfYourNextTurn = 6,
 };
 
 /// What a stored grant's static asks of the table each time the permissions are listed ("if you control a Wizard"). The
@@ -73,6 +81,9 @@ struct PlayPermission
     bool withoutManaCost = false; ///< MayPlayWithoutManaCost$ True: the play is free of its mana cost
     bool ignoreColor = false;     ///< MayPlayIgnoreColor$ True: mana is spent on it as though it were of any color
     bool ignoreType = false;      ///< MayPlayIgnoreType$ True: ... of any type
+    /// MAYPLAY-ALT: a stored grant's alternative mana cost ({2} for an airbent card). It prices the cast while the
+    /// card is cast through this grant; empty: the card's own cost.
+    QString altManaCost;
     int lapseEpoch = 0; ///< UntilYourNextEndStep: the turn (history epoch) whose end step ends it, see endStepEpochFor
     /// FLASHBACK-GRANT: a spell cast with it is exiled instead of going to the graveyard.
     bool exileAfter = false;
@@ -109,11 +120,13 @@ struct SpendAllowance
     bool anyType = false; ///< else any color
     bool convert = true;  ///< false: the permission only grants flash timing, no mana conversion
     bool flash = false;   ///< MayPlayWithFlash$: the spell may be cast as though it had flash
+    QString altManaCost;  ///< MAYPLAY-ALT: a stored grant's alternative mana cost, kept for the spell it cast
 };
 
 /// Stored grants. One per game, owned by Server_Game. Not serialized itself: clients get the derived list.
 class PlayPermissionBook
 {
+    friend struct gamestate::RulesAccess; // game_state_rules.cpp: undo snapshots copy and compare the book
 public:
     /// Adds a grant (the caller sets epoch from the game). Duplicates of the same player+card+source are replaced.
     void add(const PlayPermission &grant);
@@ -179,6 +192,9 @@ public:
     /// MAYPLAY-FLASH: whether @p spell was cast by @p playerId through a permission that lets it be cast as though it
     /// had flash. Call after pruneExpired().
     [[nodiscard]] bool castFlashOf(int playerId, const Server_Card *spell) const;
+    /// MAYPLAY-ALT: the alternative mana cost of the stored grant @p spell was cast by @p playerId through, or empty.
+    /// Reads the cast's noted spend first, then the offers still pending (nothing pruned since the cast).
+    [[nodiscard]] QString castAltManaOf(int playerId, const Server_Card *spell) const;
     /// M1-4: the permanents whose play permission let a card be put on a stack (judged before it moved, when a
     /// once-per-turn or exiled-with-source permission can still be read). Replaces an earlier note for @p card, which
     /// must be the card as it sat in its zone: the spell is exactly one zone change later.
@@ -242,6 +258,11 @@ QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScri
 /// given now. The current turn when it is theirs and its end step has not begun; else the turn of their next
 /// turn as the seat order, queued extra turns and skipped turns predict it (pruneExpired corrects a wrong guess).
 int endStepEpochFor(Server_Game *game, int playerId);
+
+/// UntilEndOfCombatYourNextTurn: the turn (Server_Game::getTurnHistoryEpoch) whose end of combat step ends a permission
+/// @p playerId is given now. The current turn when it is theirs and combat has not ended; else the turn of their next
+/// turn as the seat order, queued extra turns and skipped turns predict it (pruneExpired corrects a wrong guess).
+int endOfCombatEpochFor(Server_Game *game, int playerId);
 
 /// MAYPLAY-FREE: true when @p spell, now on the stack after being cast from its @ref Server_Card::getCastFromZone,
 /// was playable by @p casterId through a permanent static with `MayPlayWithoutManaCost$ True` (the card is read as

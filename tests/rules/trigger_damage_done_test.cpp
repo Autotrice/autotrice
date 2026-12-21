@@ -91,8 +91,9 @@ TEST(TriggerDamageDone, PlayerAndCardTargetAlternatives)
 
 TEST(TriggerDamageDone, NonCombatAndOptionalAndZones)
 {
-    const TriggerSpec spec = specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Creature | "
-                                    "CombatDamage$ False | OptionalDecider$ You | TriggerZones$ Battlefield | Execute$ X");
+    const TriggerSpec spec =
+        specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Creature | "
+               "CombatDamage$ False | OptionalDecider$ You | TriggerZones$ Battlefield | Execute$ X");
     EXPECT_TRUE(spec.unsupported.isEmpty());
     EXPECT_EQ(spec.damageDone.combat, DamageDoneSpec::Combat::NonCombat);
     EXPECT_TRUE(spec.damageDone.optional);
@@ -120,8 +121,9 @@ TEST(TriggerDamageDone, DealtOnceIsMarkedReadsTurnAndRefusesUnknownParams)
     EXPECT_FALSE(spec.damageDone.once);
     EXPECT_EQ(spec.turn, TriggerSpec::TurnFilter::YourTurn);
     EXPECT_TRUE(spec.unsupported.isEmpty());
-    EXPECT_EQ(specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | AtLeastOneInstance$ EQ2 | Execute$ X").unsupported,
-              (QStringList{"trigger-param:DamageDealtOnce.AtLeastOneInstance"}));
+    EXPECT_EQ(
+        specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | AtLeastOneInstance$ EQ2 | Execute$ X").unsupported,
+        (QStringList{"trigger-param:DamageDealtOnce.AtLeastOneInstance"}));
     EXPECT_EQ(specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | PlayerTurn$ False | Execute$ X").unsupported,
               (QStringList{"trigger-param:DamageDealtOnce.Turn"}));
 }
@@ -134,22 +136,32 @@ TEST(TriggerDamageDone, ShapesTheServerCannotJudgeNameTheirReason)
     // Emblems are not modelled: the alternative matches nothing and the card one still reads.
     EXPECT_TRUE(specOf("Mode$ DamageDone | ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Player | Execute$ X")
                     .unsupported.isEmpty());
-    EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player.TriggeredDefendingPlayer | "
-                     "Execute$ X")
-                  .unsupported,
-              (QStringList{"trigger-valid:Player.TriggeredDefendingPlayer"}));
+    // The defending player is the one combat damage to a player is dealt to, so it is read.
+    const TriggerSpec defending =
+        specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player.TriggeredDefendingPlayer | "
+               "Execute$ X");
+    EXPECT_TRUE(defending.unsupported.isEmpty());
+    EXPECT_TRUE(defending.damageDone.target.triggeredDefendingPlayer);
+    EXPECT_TRUE(defending.damageDone.target.acceptsPlayer(false, true));
+    EXPECT_FALSE(defending.damageDone.target.acceptsPlayer(false, false));
+    // Another player property stays manual, and the reason names the parameter that sent it.
+    EXPECT_EQ(
+        specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player.EnchantedBy | Execute$ X").unsupported,
+        (QStringList{"trigger-valid:ValidTarget.Player.EnchantedBy"}));
     const auto atLeast = specOf("Mode$ DamageDone | ValidSource$ Card.Self | DamageAmount$ GE3 | Execute$ X");
     EXPECT_TRUE(atLeast.unsupported.isEmpty());
     EXPECT_FALSE(atLeast.damageDone.amountMatches(2));
     EXPECT_TRUE(atLeast.damageDone.amountMatches(3));
     EXPECT_EQ(specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | DamageAmount$ GE3 | Execute$ X").unsupported,
               (QStringList{"trigger-param:DamageDealtOnce.DamageAmount"}));
-    // IsPresent$ alone is the shared intervening-if gate since TRIG-COND (#282). A gate it cannot judge (PresentZone$ Hand)
-    // keeps the trigger manual and names each gate parameter.
-    EXPECT_TRUE(specOf("Mode$ DamageDoneOnce | ValidTarget$ Player | IsPresent$ Creature | Execute$ X").unsupported.isEmpty());
-    EXPECT_EQ(specOf("Mode$ DamageDoneOnce | ValidTarget$ Player | IsPresent$ Creature | PresentZone$ Hand | Execute$ X")
-                  .unsupported,
-              (QStringList{"trigger-param:DamageDoneOnce.IsPresent", "trigger-param:DamageDoneOnce.PresentZone"}));
+    // IsPresent$ alone is the shared intervening-if gate since TRIG-COND (#282). A gate it cannot judge (PresentZone$
+    // Hand) keeps the trigger manual and names each gate parameter.
+    EXPECT_TRUE(
+        specOf("Mode$ DamageDoneOnce | ValidTarget$ Player | IsPresent$ Creature | Execute$ X").unsupported.isEmpty());
+    EXPECT_EQ(
+        specOf("Mode$ DamageDoneOnce | ValidTarget$ Player | IsPresent$ Creature | PresentZone$ Hand | Execute$ X")
+            .unsupported,
+        (QStringList{"trigger-param:DamageDoneOnce.IsPresent", "trigger-param:DamageDoneOnce.PresentZone"}));
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | CombatDamage$ Maybe | Execute$ X").unsupported,
               (QStringList{"trigger-param:DamageDone.CombatDamage"}));
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | OptionalDecider$ Opponent | Execute$ X").unsupported,

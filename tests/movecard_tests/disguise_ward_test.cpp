@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -21,40 +22,38 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-
 
 namespace
 {
@@ -121,14 +120,16 @@ const char *kScripts[][2] = {
     {"plain", "Name:Test Plain\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"},
     {"disguiser", "Name:Test Disguiser\nManaCost:3 U\nTypes:Creature Illusion\nPT:3/3\nK:Disguise:3 U\n"},
     {"morpher", "Name:Test Morpher\nManaCost:3 U\nTypes:Creature Illusion\nPT:3/3\nK:Morph:3 U\n"},
-    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ Choose a creature\n"},
+    {"bolt",
+     "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ Choose a creature\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Disguiser", "Test Morpher", "Test Warden", "Test Shrouded", "Test Hexed", "Test Plain", "Test Bolt", "Test Bolt", "Test Bolt"}) {
+    for (const char *name : {"Test Disguiser", "Test Morpher", "Test Warden", "Test Shrouded", "Test Hexed",
+                             "Test Plain", "Test Bolt", "Test Bolt", "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -266,8 +267,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -337,7 +338,10 @@ protected:
 };
 
 /// Puts a Bolt of @p caster on its stack, points it at @p target and resolves it.
-#define CAST_AT(caster, target, out)                                                              Server_Card *out = place(caster, "Test Bolt", ZoneNames::STACK);                              ASSERT_NE(out, nullptr);                                                                      ASSERT_EQ(arrowCmd(caster, out, players[1], target), Response::RespOk)
+#define CAST_AT(caster, target, out)                                                                                   \
+    Server_Card *out = place(caster, "Test Bolt", ZoneNames::STACK);                                                   \
+    ASSERT_NE(out, nullptr);                                                                                           \
+    ASSERT_EQ(arrowCmd(caster, out, players[1], target), Response::RespOk)
 
 TEST_F(DisguiseWardTest, FaceDownDisguiseOffersAnonymousWard)
 {
@@ -381,6 +385,41 @@ TEST_F(DisguiseWardTest, FaceDownMorphHasNoWard)
     Server_Card *card = place(players[1], "Test Morpher", ZoneNames::TABLE);
     ASSERT_NE(card, nullptr);
     faceDown(players[1], card);
+    CAST_AT(players[0], card, bolt);
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(DisguiseWardTest, ACloakedPermanentHasAnonymousWard)
+{
+    // #1986 (CR 701.58a): a cloaked permanent has ward {2}, whatever its hidden face says (here a vanilla creature).
+    startGame();
+    Server_Card *card = place(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(card, nullptr);
+    faceDown(players[1], card);
+    card->setCloaked(true);
+    CAST_AT(players[0], card, bolt);
+    ASSERT_EQ(offers(players[1]).size(), 1) << "the cloaked permanent's Ward {2} is offered";
+    EXPECT_NE(offers(players[1])[0]->getName(), QString("Test Plain")) << "the hidden name must not leak";
+}
+
+TEST_F(DisguiseWardTest, TurningACloakedPermanentFaceDownByHandAgainGivesNoWard)
+{
+    // #1986: once turned face up, a permanent turned face down again by hand is no longer cloaked.
+    startGame();
+    Server_Card *card = place(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_NE(card, nullptr);
+    faceDown(players[1], card);
+    card->setCloaked(true);
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_FlipCard::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_face_down(false);
+        ASSERT_EQ(send(players[1], command), Response::RespOk);
+    }
+    faceDown(players[1], card);
+    EXPECT_FALSE(card->isCloaked());
     CAST_AT(players[0], card, bolt);
     EXPECT_TRUE(offers(players[1]).isEmpty());
 }

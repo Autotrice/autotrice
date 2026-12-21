@@ -1,5 +1,5 @@
-// Continuous AffectedZone$ Stack granting Convoke: the keyword is read; Improvise and other keywords stay manual.
-// Scripts are made-up cards.
+// Continuous AffectedZone$ Stack granting Convoke: the keyword is read; keywords outside the informational set
+// stay manual. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -28,9 +28,9 @@ TEST(ContinuousStackConvokeTest, ConvokeOnSpellsYouCastIsRead)
     EXPECT_TRUE(vetoOf(line).isEmpty()) << vetoOf(line).join(',').toStdString();
 }
 
-TEST(ContinuousStackConvokeTest, ImproviseAndOtherKeywordsStayManual)
+TEST(ContinuousStackConvokeTest, UnreadStackKeywordsStayManual)
 {
-    for (const char *keyword : {"Improvise", "Storm", "Rebound", "Dredge", "Delve", "Flash", "Ninjutsu"}) {
+    for (const char *keyword : {"Flash", "Foretell"}) {
         const QString line =
             QStringLiteral("Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ ") +
             QString::fromLatin1(keyword);
@@ -82,9 +82,10 @@ TEST(ContinuousStackConvokeTest, AGateTheServerCannotMeasureStaysManual)
 
 TEST(ContinuousStackConvokeTest, GatesAndOtherZonesStayManual)
 {
-    EXPECT_FALSE(vetoOf("Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Convoke | "
-                        "EffectZone$ Command")
-                     .isEmpty());
+    // EffectZone$ Command is a host zone the walk reads.
+    EXPECT_TRUE(vetoOf("Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Convoke | "
+                       "EffectZone$ Command")
+                    .isEmpty());
     EXPECT_FALSE(vetoOf("Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Convoke | "
                         "AddPower$ 1")
                      .isEmpty());

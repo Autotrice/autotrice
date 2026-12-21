@@ -258,6 +258,15 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
             modeListsUnknown(spec, QStringLiteral("OpponentTurn"))) {
             words.append({QStringLiteral("OpponentTurn"), QStringLiteral("NotPlayerTurn")});
         }
+        // The Phase player conditions: a player has strictly the most life / the most cards in hand (the named
+        // conditions count the players the board lists).
+        for (const auto &form :
+             {qMakePair(QStringLiteral("APlayerHasMoreLifeThanEachOther"), QStringLiteral("MostLife")),
+              qMakePair(QStringLiteral("APlayerHasMostCardsInHand"), QStringLiteral("MostCardsInHand"))}) {
+            if (trigger.param(form.first).trimmed() == QLatin1String("True") && modeListsUnknown(spec, form.first)) {
+                words.append({form.first, form.second});
+            }
+        }
         if (words.size() == 1) {
             copy.params.append({QStringLiteral("Condition"), words.first().second});
             dropReason(words.first().first);
@@ -296,6 +305,18 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.event != TriggerSpec::Event::SpellCast && modeListsUnknown(spec, QStringLiteral("Revolt"))) {
         spec.revolt = true;
         removeUnsupported(spec, {QStringLiteral("Revolt")});
+    }
+    // `Revolt$ None`: the inverse of `Revolt$ True` ("if no permanent left the battlefield this turn"), read as the
+    // count that answers it: `Count$Revolt.0.1` is 1 when none left. One gate holds one condition, so a trigger with
+    // another gate expression keeps the Phase mode's reason. The mode's reason is dropped once the count is read.
+    if (trigger.param(QStringLiteral("Revolt")).trimmed() == QLatin1String("None") &&
+        !copy.has(QStringLiteral("CheckSVar")) && !copy.has(QStringLiteral("SVarCompare")) &&
+        !copy.has(QStringLiteral("Condition")) && !copy.has(QStringLiteral("IsPresent")) &&
+        !copy.has(QStringLiteral("IsPresent2")) && !copy.has(QStringLiteral("CheckSecondSVar")) &&
+        !copy.has(QStringLiteral("CheckThirdSVar"))) {
+        copy.params.append({QStringLiteral("CheckSVar"), QStringLiteral("Count$Revolt.0.1")});
+        copy.params.append({QStringLiteral("SVarCompare"), QStringLiteral("EQ1")});
+        present.append(QStringLiteral("Revolt"));
     }
     readZoneSizeAsCount(copy, spec.event);
     if (copy.params.isEmpty()) {
@@ -365,6 +386,7 @@ bool namedGatePart(const StaticCondition &gate, const QString &key, StaticCondit
         named.presentZone = gate.presentZone;
         named.presentPlayer = gate.presentPlayer;
         named.presentSelfOnly = gate.presentSelfOnly;
+        named.presentDefined = gate.presentDefined;
     } else if (key == QLatin1String("IsPresent2") || key == QLatin1String("PresentCompare2") ||
                key == QLatin1String("PresentZone2") || key == QLatin1String("PresentPlayer2")) {
         if (!gate.secondPresence) {

@@ -115,13 +115,13 @@ bool eachProvider(Server_Game *game,
             }
         }
     }
-    // R3a1: a running `DB$ Effect` hosting `Mode$ CantBeCast` ("players can't cast noncreature spells this turn").
-    if (kind == rules::CastRestrictionStatic::CantBeCast) {
+    // R3a1 CAST-RESTRICT-EFFECT: a running `DB$ Effect` hosting `Mode$ CantBeCast` ("players can't cast noncreature
+    // spells this turn"), `CantBeActivated` ("that creature's activated abilities can't be activated") or
+    // `NumLoyaltyAct` (a planeswalker may activate loyalty abilities twice).
+    if (kind == rules::CastRestrictionStatic::CantBeCast || kind == rules::CastRestrictionStatic::CantBeActivated ||
+        kind == rules::CastRestrictionStatic::NumLoyaltyAct) {
         const QList<EffectStaticSource> sources = effectStaticSources(game, library);
         for (const EffectStaticSource &source : sources) {
-            if (source.ability.api != QLatin1String("CantBeCast")) {
-                continue;
-            }
             rules::CastRestrictionStatic spec = rules::CastRestrictionStatic::forEffect(source.ability);
             if (spec.kind != kind || !spec.isSupported() || spec.everyZone || spec.commandZone) {
                 continue;
@@ -180,6 +180,33 @@ bool casterHasMore(Server_Game *game, const rules::CardScriptLibrary &library, c
     return readable && caster >= 0 && caster > controller;
 }
 
+/// The `Caster$` suffixes that name a player relative to the static's source: the caster is the player the source
+/// Aura enchants, who controls the permanent it enchants, or the player it attacks this combat.
+bool casterSuffixHolds(Server_Game *game, const Provider &p, int casterId)
+{
+    using S = rules::CastRestrictionStatic::CasterSuffix;
+    switch (p.spec.casterSuffix) {
+        case S::None:
+            return true;
+        case S::EnchantedBy:
+            return p.card->getEnchantedPlayerId() == casterId;
+        case S::EnchantedController: {
+            const Server_Card *host = p.card->getParentCard();
+            return host && host->getZone() && host->getZone()->getPlayer()->getPlayerId() == casterId;
+        }
+        case S::AttackedBySourceThisCombat: {
+            const Server_Card *attacker = p.card;
+            if (!attacker->getZone()) {
+                return false;
+            }
+            const CombatAttack *attack =
+                game->getCombat().findAttack(attacker->getZone()->getPlayer()->getPlayerId(), attacker->getId());
+            return attack && attack->defenderPlayerId == casterId;
+        }
+    }
+    return false;
+}
+
 bool cardMatches(const rules::CardScriptLibrary &library,
                  const Provider &p,
                  const Server_Card *card,
@@ -188,8 +215,15 @@ bool cardMatches(const rules::CardScriptLibrary &library,
     if (!p.spec.hasCard) {
         return true;
     }
-    const rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(),
-                                           card == p.card, p.card->getParentCard() == card, p.card);
+    // `ValidCard$ Card.EffectSource`: the card the hosting Effect came from is the line's own source.
+    if (p.spec.effectSource && card != p.card) {
+        return false;
+    }
+    rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(), card == p.card,
+                                     p.card->getParentCard() == card, p.card);
+    if (p.effect) {
+        markRemembered(facts, *p.effect, card); // `Card.IsRemembered`: the set the hosting Effect holds
+    }
     return p.spec.card.matches(facts) == rules::Match::Yes;
 }
 
@@ -279,6 +313,10 @@ QString activationRefusal(Server_Game *game,
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     QString reason;
     eachProvider(game, library, rules::CastRestrictionStatic::CantBeActivated, source, [&](const Provider &p) {
+        if (p.spec.rememberedCaster &&
+            (!p.effect || !p.effect->remembersPlayer || !p.effect->rememberedPlayers.contains(activatorId))) {
+            return false; // only the players the hosting Effect remembered
+        }
         if ((p.spec.sa == Sa::ActivatedNoMana && isMana) || (p.spec.sa == Sa::Loyalty && !isLoyalty) ||
             (p.spec.sa == Sa::ActivatedTapCost && !hasTapCost)) {
             return false;
@@ -324,6 +362,10 @@ int loyaltyActivationLimit(Server_Game *game, const rules::CardScriptLibrary &li
     eachProvider(game, library, rules::CastRestrictionStatic::NumLoyaltyAct, nullptr, [&](const Provider &p) {
         if (cardMatches(library, p, source, source->getZone()->getPlayer()->getPlayerId()) &&
             conditionHolds(game, library, p)) {
+            // OnlySourceAbs$: the extra activations are the source card's alone.
+            if (p.spec.onlySourceAbs && p.card != source) {
+                return false;
+            }
             twice |= p.spec.loyaltyTwice;
             additional += p.spec.loyaltyAdditional;
         }
@@ -344,6 +386,9 @@ QString castRestriction(Server_Game *game,
     }
     int priorCasts = -1; // unknown until a static needs it
     QString reason;
+    // #1986: a face-down spell (morph, disguise, cloak) is judged on its public face-down facts, and its hidden name
+    // never reaches the reason text every player sees.
+    const QString spellName = spell->getFaceDown() ? QStringLiteral("a face-down spell") : spell->getName();
     eachProvider(game, library, rules::CastRestrictionStatic::CantBeCast, spell, [&](const Provider &p) {
         if (p.spec.rememberedCaster &&
             (!p.effect || !p.effect->remembersPlayer || !p.effect->rememberedPlayers.contains(casterId))) {
@@ -371,6 +416,9 @@ QString castRestriction(Server_Game *game,
                 return false;
             }
         }
+        if (!casterSuffixHolds(game, p, casterId)) {
+            return false;
+        }
         if (p.spec.combatOnly && (game->getActivePhase() < 4 || game->getActivePhase() > 8)) {
             return false;
         }
@@ -384,8 +432,7 @@ QString castRestriction(Server_Game *game,
             if (game->getActivePlayer() == casterId && (phase == 3 || phase == 9) && !otherOnStack) {
                 return false;
             }
-            reason =
-                QStringLiteral("%1 allows casting %2 only at sorcery speed").arg(p.card->getName(), spell->getName());
+            reason = QStringLiteral("%1 allows casting %2 only at sorcery speed").arg(p.card->getName(), spellName);
             return true;
         }
         if (p.spec.numLimit > 0) {
@@ -414,7 +461,7 @@ QString castRestriction(Server_Game *game,
                 QStringLiteral("%1 limits spells cast each turn to %2").arg(p.card->getName()).arg(p.spec.numLimit);
             return true;
         }
-        reason = QStringLiteral("%1 forbids casting %2").arg(p.card->getName(), spell->getName());
+        reason = QStringLiteral("%1 forbids casting %2").arg(p.card->getName(), spellName);
         return true;
     });
     return reason;
@@ -440,16 +487,24 @@ QString castTimingRefusal(Server_Game *game,
     // CAST-SVAR: "Cast this spell only if ..." (CheckSVar$ / SVarCompare$, IsPresent$ / PresentCompare$ ... on the SP
     // line) is measured when the spell is cast, like an activated ability's activation gate (server_abilities).
     // `Condition$` (Kicked, Delirium, OptionalCost ...) is not: it is judged when the spell resolves, so it never
-    // refuses the cast (#1919). A measurable gate the board can't judge now (Unknown), or one it can't read, refuses
-    // rather than guess: the players cast it by hand.
+    // refuses the cast (#1919), and neither is the resolver's `ConditionPresent$` family (#1974). A measurable gate
+    // the board can't judge now (Unknown), or one it can't read, refuses rather than guess: the players cast it by
+    // hand.
     for (const rules::ScriptAbility &line : face->abilities) {
         if (line.kind != QLatin1String("SP")) {
             continue;
         }
         rules::ScriptAbility gateOnly = line;
         gateOnly.params.clear();
+        // Every key StaticCondition reads for a cast restriction, and no resolve-only condition key.
+        static const QSet<QString> castGateKeys = {
+            QStringLiteral("CheckSVar"),         QStringLiteral("SVarCompare"),    QStringLiteral("CheckSecondSVar"),
+            QStringLiteral("SecondSVarCompare"), QStringLiteral("CheckThirdSVar"), QStringLiteral("ThirdSVarCompare"),
+            QStringLiteral("IsPresent"),         QStringLiteral("PresentCompare"), QStringLiteral("PresentZone"),
+            QStringLiteral("PresentPlayer"),     QStringLiteral("PresentDefined"), QStringLiteral("IsPresent2"),
+            QStringLiteral("PresentCompare2"),   QStringLiteral("PresentZone2"),   QStringLiteral("PresentPlayer2")};
         for (const auto &pair : line.params) {
-            if (pair.first != QLatin1String("Condition")) {
+            if (castGateKeys.contains(pair.first)) {
                 gateOnly.params.append(pair);
             }
         }

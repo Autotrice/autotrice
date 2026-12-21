@@ -26,7 +26,7 @@ TEST(PreparedSpec, SelfTargetedAndUnpreparedFormsAreSupported)
 
 TEST(PreparedSpec, OtherAttributesAndOddActivateValuesStayManual)
 {
-    EXPECT_EQ(reasonsOf("DB$ AlterAttribute | Attributes$ Saddled"), QStringList{"attribute:Saddled"});
+    EXPECT_EQ(reasonsOf("DB$ AlterAttribute | Attributes$ Commander"), QStringList{"attribute:Commander"});
     EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Suspected | Activate$ False").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Prepared | Activate$ True").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Prepared | Activate$ X").isEmpty());

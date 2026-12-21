@@ -454,15 +454,21 @@ TEST(DefinedSpecTest, TempRememberOtherThanChooserStaysManual)
     EXPECT_TRUE(why.contains(QStringLiteral("param:GenericChoice.TempRemember")));
 }
 
-TEST(DefinedSpecTest, FallbackAbilityNeedsARealSVarAndATempRemember)
+TEST(DefinedSpecTest, FallbackAbilityNeedsARealSVarAndOnlyBindsAChooserWithTempRemember)
 {
     EXPECT_FALSE(supported("GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ Sac,Disc | "
                            "FallbackAbility$ Missing",
                            kChooserBranches));
+    // No TempRemember: the fallback is still read, it just has no chooser to bind.
+    EXPECT_TRUE(supported("GenericChoice | Defined$ Opponent | Choices$ Sac,Disc | FallbackAbility$ Fall",
+                          "SVar:Sac:DB$ LoseLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ a\n"
+                          "SVar:Disc:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ b\n"
+                          "SVar:Fall:DB$ LoseLife | Defined$ You | LifeAmount$ 3\n"));
+    // Without TempRemember nothing is remembered, so a fallback that reads `Remembered` has no player.
     EXPECT_FALSE(supported("GenericChoice | Defined$ Opponent | Choices$ Sac,Disc | FallbackAbility$ Fall",
                            "SVar:Sac:DB$ LoseLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ a\n"
                            "SVar:Disc:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ b\n"
-                           "SVar:Fall:DB$ LoseLife | Defined$ You | LifeAmount$ 3\n"));
+                           "SVar:Fall:DB$ LoseLife | Defined$ Remembered | LifeAmount$ 3\n"));
 }
 
 // DR2j: the reflexive trigger of an ImmediateTrigger carries the objects RememberObjects$ names, so a chain that reads

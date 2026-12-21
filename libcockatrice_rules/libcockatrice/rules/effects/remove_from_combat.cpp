@@ -50,7 +50,18 @@ QStringList checkRemoveFromCombat(const ScriptAbility &ability, bool playerChose
         // target.
         const bool own = who == QLatin1String("Self") && (defined.isEmpty() || defined == QLatin1String("Self"));
         const bool targeted = who == QLatin1String("Targeted") && ability.has(QStringLiteral("ValidTgts"));
-        if (!own && !targeted) {
+        // A triggered card's LKI copy is the same creature as the triggered card itself: Forge spells the
+        // removed creature one way and the unblock rule the other (TriggeredBlockerLKICopy / TriggeredBlocker).
+        const auto withoutLkiCopy = [](QString text) {
+            if (text.endsWith(QLatin1String("LKICopy"))) {
+                text.chop(7);
+            }
+            return text;
+        };
+        const bool sameTriggered = who.contains(QLatin1String("Triggered")) &&
+                                   defined.contains(QLatin1String("Triggered")) &&
+                                   withoutLkiCopy(who) == withoutLkiCopy(defined);
+        if (!own && !targeted && !sameTriggered) {
             reasons.append(QStringLiteral("param:RemoveFromCombat.UnblockCreaturesBlockedOnlyBy"));
         }
     }

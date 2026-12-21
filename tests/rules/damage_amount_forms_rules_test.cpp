@@ -90,9 +90,14 @@ TEST(DamageAmountForms, AllButNKeepsN)
 
 TEST(DamageAmountForms, OtherShapesStayManual)
 {
-    // HalfDown and unknown counts are not read; a literal prevention still is.
-    EXPECT_EQ(replaceDamage("X", "ReplaceCount$DamageAmount/HalfDown").kind, ReplacementSpec::Unsupported);
-    EXPECT_EQ(replaceDamage("X", "Number$3").kind, ReplacementSpec::Unsupported);
+    // HalfDown is a prevention too (t5b-repl-prevent-filters); a count the SVars resolve is read; a literal is.
+    const ReplacementSpec halfDown = replaceDamage("X", "ReplaceCount$DamageAmount/HalfDown");
+    ASSERT_EQ(halfDown.kind, ReplacementSpec::DamageAmountLine);
+    EXPECT_EQ(halfDown.damageAmount.mode, Mode::HalfDown);
+    const ReplacementSpec counted = replaceDamage("X", "Number$3");
+    ASSERT_EQ(counted.kind, ReplacementSpec::DamageAmountLine);
+    EXPECT_EQ(counted.damageAmount.mode, Mode::PreventN);
+    EXPECT_EQ(counted.damageAmount.amountVar, QStringLiteral("X"));
     EXPECT_EQ(replaceEffect("X", "ReplaceCount$DamageAmount/HalfUp").kind, ReplacementSpec::Unsupported);
     const ReplacementSpec literal = replaceDamage("2");
     ASSERT_EQ(literal.kind, ReplacementSpec::DamageAmountLine);

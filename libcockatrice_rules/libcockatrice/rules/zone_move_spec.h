@@ -42,7 +42,8 @@ struct ZoneMoveSpec
     bool tapped = false;    ///< `Tapped$ True`: enters tapped.
     bool reorder = false;   ///< `Reorder$ True`: the chooser orders the cards put into the library.
     bool shuffle = false;   ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
-    /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: the shuffle after the move is the owner's choice (asked at resolve).
+    /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: Forge's mark that the shuffle is conditional (an optional
+    /// search's "if you do, shuffle"), not a player choice: a search that was declined doesn't shuffle.
     bool shuffleNonMandatory = false;
     bool gainControl = false; ///< `GainControl$ True`: the caster controls it on the battlefield.
     /// `AttachedTo$ <host>` (ChangeZone only): the Aura or Equipment enters the battlefield attached to this permanent;
@@ -85,10 +86,17 @@ struct ZoneMoveSpec
     bool forgetOtherRemembered = false;
     bool rememberTargets =
         false; ///< `RememberTargets$ True` (ChangeZone only): the targeted cards are remembered, as `RememberChanged$`.
+    /// `RememberLKI$ True` (ChangeZone, ChangeZoneAll): the cards the move really happened to are remembered, by the
+    /// values they had before it (`RememberedLKI`). Kept apart from rememberTargets: a RememberLKI move need not be
+    /// targeted, while RememberTargets only makes sense on one.
+    bool rememberLki = false;
     bool imprint =
         false; ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone, ChangeZoneAll): exiled until the
                                   ///< source leaves the battlefield.
+    /// `LeaveBattlefield$ Exile` (ChangeZone): "if it would leave the battlefield, exile it instead" on the cards
+    /// this move puts onto the battlefield.
+    bool leaveExile = false;
     /// `AtEOT$` (ChangeZoneAll): the end-step action left on each moved permanent (a rules::TokenEffect::EndStep the
     /// duty runner knows). None when absent or unread.
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
@@ -98,8 +106,15 @@ struct ZoneMoveSpec
     /// `MaxTotalTargetCMC$` (targeted ChangeZone only): the targets' total mana value may not exceed this; an integer
     /// or an expression (`X`, `Count$...`) the server works out when the move is planned. Empty when not given.
     QString maxTotalTargetCmc;
+    /// `MaxTotalTargetPower$` (targeted ChangeZone only): the targets' total power may not exceed this; an integer
+    /// or an expression (`X`, `Count$...`) the server works out when the move is planned. Empty when not given.
+    QString maxTotalTargetPower;
     /// `TargetsWithDifferentCMC$ True` (targeted ChangeZone only): the targets must all have different mana values.
     bool targetsWithDifferentCmc = false;
+    /// `TargetsWithSameCreatureType$ True` (targeted ChangeZone only): every target must share a creature type.
+    bool targetsWithSameCreatureType = false;
+    /// `TargetsWithDifferentNames$ True` (targeted ChangeZone only): the targets must all have different names.
+    bool targetsWithDifferentNames = false;
     QString withCountersType; ///< `WithCountersType$` (Forge counter name, upper-cased): counters the moved card lands
                               ///< with.
     int withCountersAmount =

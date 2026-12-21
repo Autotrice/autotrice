@@ -94,6 +94,28 @@ CantDrawStatic CantDrawStatic::parse(const ScriptAbility &ability)
     return out;
 }
 
+DrawFromBottomStatic DrawFromBottomStatic::parse(const ScriptAbility &ability)
+{
+    DrawFromBottomStatic out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("DrawFromBottom")) {
+        return out;
+    }
+    out.present = true;
+    noteUnknownParams(ability, {QStringLiteral("ValidPlayer")}, out.reasons);
+
+    const QString who = ability.param(QStringLiteral("ValidPlayer"), QStringLiteral("Player")).trimmed();
+    out.who = ValidSelector::parsePlayerWord(who);
+    if (out.who == ValidSelector::PlayerWord::None) {
+        out.reasons.append(QStringLiteral("valid:") + who);
+        out.who = ValidSelector::PlayerWord::Player;
+    }
+
+    out.condition = StaticCondition::parseParams(ability);
+    out.reasons.append(out.condition.reasons);
+    out.reasons.removeDuplicates();
+    return out;
+}
+
 CantSacrificeStatic CantSacrificeStatic::parse(const ScriptAbility &ability)
 {
     CantSacrificeStatic out;

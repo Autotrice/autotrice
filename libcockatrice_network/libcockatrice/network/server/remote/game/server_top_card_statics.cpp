@@ -4,6 +4,7 @@
 #include "../server_room.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_player.h"
@@ -50,6 +51,127 @@ struct Wanted
     bool look = false;
 };
 
+/// Where a static's host may sit for it to apply, as the zone name the server keeps (`EffectZone$` may name a list).
+bool hostMayApply(const rules::ScriptAbility &ability, const QString &zoneName)
+{
+    const QString zones = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    for (const QString &raw : zones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = raw.trimmed();
+        if (zone == QLatin1String("All")) {
+            return true;
+        }
+        if ((zone == QLatin1String("Battlefield") && zoneName == ZoneNames::TABLE) ||
+            (zone == QLatin1String("Command") && zoneName == ZoneNames::COMMAND) ||
+            (zone == QLatin1String("Exile") && zoneName == ZoneNames::EXILE)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The players a look shows the cards to: the controller for a private look, everyone for a reveal.
+QList<Server_Player *>
+lookersOf(const rules::LookTopStatic &spec, Server_Player *controller, const QList<Server_Player *> &players)
+{
+    if (spec.show == rules::LookTopStatic::Show::Reveal) {
+        return players;
+    }
+    return {controller};
+}
+
+/// Shows matching face-down permanents to the lookers (`MayLookAt$ ... | AffectedZone$ Battlefield`).
+void markFaceDownPermanents(const rules::CardScriptLibrary &library,
+                            const rules::LookTopStatic &spec,
+                            Server_Player *controller,
+                            const Server_Card *host,
+                            const QList<Server_Player *> &players)
+{
+    const QList<Server_Player *> lookers = lookersOf(spec, controller, players);
+    for (Server_Player *owner : players) {
+        for (Server_Card *card : permanentsOf(owner)) {
+            if (!card->getFaceDown()) {
+                continue;
+            }
+            rules::CardFacts facts = factsOf(library, card, owner == controller, card == host, false, host);
+            facts.ownerKnown = true;
+            facts.youOwn = owner == controller;
+            if (spec.battlefieldSelector.matches(facts) != rules::Match::Yes) {
+                continue;
+            }
+            for (Server_Player *looker : lookers) {
+                card->addMayLookFaceDown(looker->getPlayerId());
+            }
+        }
+    }
+}
+
+/// The cards recorded as exiled with @p host (EXILED-WITH EffectStatic entries), for `Card.ExiledWithSource`.
+/// Nothing is recorded: the set is empty, and no hidden card is taken for the host's.
+QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host)
+{
+    QSet<const Server_Card *> out;
+    const QList<EffectStatic> entries = game->getEffectStatics();
+    // The host's id and zone-change count: its own while it is on a battlefield, else the last record it made.
+    int hostId = host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ? host->getId() : -1;
+    int hostChanges = hostId >= 0 ? host->getZoneChanges() : -1;
+    for (int i = entries.size() - 1; i >= 0 && hostId < 0; --i) {
+        if (entries[i].exiledWith && entries[i].sourceCard == host) {
+            hostId = entries[i].sourceCardId;
+            hostChanges = entries[i].sourceZoneChanges;
+        }
+    }
+    for (const EffectStatic &entry : entries) {
+        if (!entry.exiledWith || entry.remembered.isEmpty() || entry.sourceCard != host) {
+            continue;
+        }
+        const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
+                                    ? entry.sourceZoneChanges == hostChanges
+                                    : entry.sourceCardId == hostId;
+        if (!sameObject || !serverrules::rememberedObjectPresent(game, entry.remembered.first())) {
+            continue;
+        }
+        if (const Server_Card *card = serverrules::findCardByObject(game, entry.remembered.first().card)) {
+            out.insert(card);
+        }
+    }
+    return out;
+}
+
+/// Shows the hidden exiled cards a selector names to the lookers (`AffectedZone$ Exile`). The permission is kept on
+/// the card and cleared when it changes zone, as a play grant's look is.
+void markExiledCards(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     const rules::LookTopStatic &spec,
+                     Server_Player *controller,
+                     const Server_Card *host,
+                     const QList<Server_Player *> &players)
+{
+    const QList<Server_Player *> lookers = lookersOf(spec, controller, players);
+    // ExiledWithSource is judged from the host's own exile records, never assumed: card.ExiledWithSource must not
+    // show an opponent's foretold or hideaway card (exile is a public zone once a card is face up).
+    const QSet<const Server_Card *> recorded = exiledWithHost(game, host);
+    for (Server_Player *owner : players) {
+        const Server_CardZone *exile = owner->getZones().value(ZoneNames::EXILE, nullptr);
+        for (Server_Card *card : exile ? exile->getCards() : QList<Server_Card *>()) {
+            if (!card->getFaceDown()) {
+                continue; // a face-up card in exile is already shown
+            }
+            rules::CardFacts facts = factsOf(library, card, owner == controller, card == host, false, host);
+            facts.ownerKnown = true; // in exile "YouCtrl" and "YouOwn" both mean the owner
+            facts.youOwn = owner == controller;
+            facts.offBattlefield = true;
+            facts.exiledWithSourceKnown = true;
+            facts.exiledWithSource = recorded.contains(card);
+            if (spec.exileSelector.matches(facts) != rules::Match::Yes) {
+                continue;
+            }
+            for (Server_Player *looker : lookers) {
+                card->addMayLookFaceDown(looker->getPlayerId());
+            }
+        }
+    }
+}
+
 /// The same events a draw sends for a library whose top card is shown (Server_AbstractPlayer::revealTopCardIfNeeded).
 void showTopCard(Server_CardZone *zone, int ownerId, GameEventStorage &ges)
 {
@@ -95,21 +217,42 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
             if (!printed || printed->statics.isEmpty()) {
                 return;
             }
+            const Server_CardZone *hostZone = host->getZone();
+            if (!hostZone) {
+                return;
+            }
             const rules::CardFace *face = faceOf(*library, host);
             if (!face) {
                 return;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
                 const rules::LookTopStatic spec = rules::LookTopStatic::parse(ability);
-                if (!spec.isSupported()) {
+                if (!spec.isSupported() || !hostMayApply(ability, hostZone->getName())) {
                     continue;
                 }
-                for (Server_Player *owner : players) {
-                    if (!spec.allLibraries && owner != controller) {
+                // IsPresent$ / CheckSVar$ on the host: the same gate a Continuous static carries, judged here.
+                if (spec.condition.conditional) {
+                    const std::shared_ptr<const rules::BoardView> board =
+                        buildBoardShared(players, *library, controller, host, anyTypeChangingStatic(players, *library),
+                                         conditionReadsKeywords(spec.condition, face->svars));
+                    if (spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
                         continue;
                     }
-                    Wanted &w = wanted[owner->getPlayerId()];
-                    (spec.show == rules::LookTopStatic::Show::Reveal ? w.reveal : w.look) = true;
+                }
+                if (spec.coversZone(QStringLiteral("Library"))) {
+                    for (Server_Player *owner : players) {
+                        if (!spec.allLibraries && owner != controller) {
+                            continue;
+                        }
+                        Wanted &w = wanted[owner->getPlayerId()];
+                        (spec.show == rules::LookTopStatic::Show::Reveal ? w.reveal : w.look) = true;
+                    }
+                }
+                if (spec.coversZone(QStringLiteral("Battlefield"))) {
+                    markFaceDownPermanents(*library, spec, controller, host, players);
+                }
+                if (spec.coversZone(QStringLiteral("Exile"))) {
+                    markExiledCards(game, *library, spec, controller, host, players);
                 }
             }
         };
@@ -126,6 +269,16 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
                     }
                     scanHost(controller, host, printedFaceOf(*library, host));
                 }
+            }
+        }
+        // EffectZone$ Command: a vanguard, plane or emblem static works from its owner's command zone.
+        for (Server_Player *controller : players) {
+            const Server_CardZone *command = controller->getZones().value(ZoneNames::COMMAND, nullptr);
+            for (Server_Card *host : command ? command->getCards() : QList<Server_Card *>()) {
+                if (host->getFaceDown() || host->isOfferedTrigger()) {
+                    continue;
+                }
+                scanHost(controller, host, printedFaceOf(*library, host));
             }
         }
     }

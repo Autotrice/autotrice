@@ -111,6 +111,71 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         }
         return true;
     }
+    if (ability.api == QLatin1String("NoCleanupDamage")) {
+        // NO-CLEANUP-DAMAGE: "damage isn't removed from <ValidCard> during cleanup steps" (Ancient Adamantoise,
+        // Patient Zero, Uthgardt Fury). Marked damage lives on Server_Card and is only cleared when the card
+        // changes zone (resetState), so nothing removes it during cleanup already: the mode holds as written.
+        // Only the shapes the server can read are vouched for (a ValidCard$ selector and a battlefield or
+        // command-zone source); anything else stays manual.
+        for (const auto &[key, value] : ability.params) {
+            if (key == QLatin1String("Mode") || key == QLatin1String("Secondary") || isIgnoredParam(key)) {
+                continue;
+            }
+            if (key == QLatin1String("ValidCard")) {
+                for (const QString &part : ValidSelector::parse(value.trimmed()).unsupported) {
+                    reasons.append(QStringLiteral("static:NoCleanupDamage:selector:") + part);
+                }
+            } else if (key == QLatin1String("EffectZone")) {
+                const QString zone = value.trimmed();
+                if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
+                    reasons.append(QStringLiteral("static:NoCleanupDamage:zone:") + zone);
+                }
+            } else {
+                reasons.append(QStringLiteral("static:NoCleanupDamage:param:") + key);
+            }
+        }
+        if (!ability.has(QStringLiteral("ValidCard"))) {
+            reasons.append(QStringLiteral("static:NoCleanupDamage:ValidCard"));
+        }
+        return true;
+    }
+    if (ability.api == QLatin1String("AttackRequirement")) {
+        // ATTACK-REQUIREMENT: "if a <ValidCard> creature attacks, each <ValidAttacker> creature attacks if able";
+        // the server reports the missing attacker when attackers are declared.
+        reasons.append(AttackRequirement::parse(ability).reasons);
+        return true;
+    }
+    if (ability.api == QLatin1String("CanBlockIfShadow")) {
+        // CAN-BLOCK-SHADOW: "this creature can block creatures with shadow as though they didn't have shadow"
+        // (Aetherflame Wall, Heartwood Dryad, Wall of Diffusion, Aether Web). The server reads the mode when it
+        // judges shadow evasion (server_combat_restrictions.cpp); ValidAttacker$ and ValidBlocker$ name which
+        // pairs it covers, so only selectors it can judge are read.
+        for (const auto &[key, value] : ability.params) {
+            if (key == QLatin1String("Mode") || key == QLatin1String("Secondary") || isIgnoredParam(key) ||
+                key == QLatin1String("ValidAttacker") || key == QLatin1String("ValidBlocker")) {
+                continue;
+            }
+            if (key == QLatin1String("EffectZone")) {
+                const QString zone = value.trimmed();
+                if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
+                    reasons.append(QStringLiteral("static:CanBlockIfShadow:zone:") + zone);
+                }
+            } else {
+                reasons.append(QStringLiteral("static:CanBlockIfShadow:param:") + key);
+            }
+        }
+        for (const QString &key : {QStringLiteral("ValidAttacker"), QStringLiteral("ValidBlocker")}) {
+            if (!ability.has(key)) {
+                reasons.append(QStringLiteral("static:CanBlockIfShadow:param:") + key);
+                continue;
+            }
+            const ValidSelector selector = ValidSelector::parse(ability.param(key).trimmed());
+            for (const QString &part : selector.unsupported) {
+                reasons.append(QStringLiteral("static:CanBlockIfShadow:selector:") + part);
+            }
+        }
+        return true;
+    }
     // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
     // Conditional and unknown Target$ ones are unsupported and fall through to the veto below.
     if (const CombatRestriction combat = CombatRestriction::parse(ability, face.svars);

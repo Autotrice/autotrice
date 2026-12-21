@@ -138,7 +138,45 @@ void registerUnattachedTrigger(TriggerModeRegistry &registry)
     TriggerEventRule rule;
     rule.event = TriggerSpec::Event::Unattached;
     rule.matches = unattachedMatches;
+    rule.watchesLeavers = true; // an Equipment or Aura that left the battlefield sees itself become unattached
     rule.defaultText = QStringLiteral("Whenever a card becomes unattached.");
+    mode.events.append(rule);
+    registry.add(mode);
+}
+
+/// Mode$ Mutates: a permanent was merged with another card through mutate (CR 702.140, 730). ValidCard$ is judged
+/// against the merged permanent. The server notes the event when a card is merged into a host
+/// (server_merged_face.cpp), so every component's trigger sees it, including the card that just merged.
+void parseMutates(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Mutates;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Mutates"),
+                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
+                                               QStringLiteral("ValidCard"));
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+    spec.execute = trigger.param(QStringLiteral("Execute")).trimmed();
+}
+
+bool mutatesMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
+void registerMutatesTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Mutates");
+    mode.apis = {QStringLiteral("Mutates")};
+    mode.parse = parseMutates;
+    mode.checksChain = true;
+    TriggerEventRule rule;
+    rule.event = TriggerSpec::Event::Mutates;
+    rule.matches = mutatesMatches;
+    rule.subjectIsLive = true;
+    rule.defaultText = QStringLiteral("Whenever this permanent mutates.");
     mode.events.append(rule);
     registry.add(mode);
 }
@@ -158,7 +196,6 @@ void registerDungeonCompletedTrigger(TriggerModeRegistry &registry)
     mode.events.append(rule);
     registry.add(mode);
 }
-
 /// `Phase$` as Cockatrice phase numbers, for the modes that narrow by phase (Crewed, ...). The same names
 /// changes_zone.cpp reads: a comma list of steps, each a name or an `A->B` range in turn order. False when a name is
 /// unknown or a range runs backwards.
@@ -279,6 +316,99 @@ bool becomesCrewedMatches(const TriggerSpec &spec, const TriggerContext &context
     return !spec.hasCrewAmount || spec.crewAmount.test(context.crewCount, spec.crewAmount.value);
 }
 
+/// Mode$ Saddled: a creature saddled a Mount (CR 702.171). The Mount is the event's subject; ValidCrew$ judges the
+/// creature (TriggerContext::crew). Phase$ / PlayerTurn$ narrow when. A crew action is Mode$ Crewed's, never this one.
+void parseSaddled(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Saddled;
+    eventparams::checkParams(
+        trigger, spec, QStringLiteral("Saddled"),
+        {"ValidCrew", "Execute", "TriggerZones", "OptionalDecider", "Phase", "PlayerTurn", "OpponentTurn"});
+    const QString crew = trigger.param(QStringLiteral("ValidCrew")).trimmed();
+    if (!crew.isEmpty()) {
+        spec.anyCrew = false;
+        spec.validCrew = eventparams::cardSelector(crew, spec, QStringLiteral("ValidCrew"));
+    }
+    eventparams::parseTurnFilter(trigger, spec, QStringLiteral("Saddled"));
+    if (trigger.has(QStringLiteral("Phase")) &&
+        !parseEventPhases(trigger.param(QStringLiteral("Phase")), spec.eventPhases)) {
+        spec.eventPhases.clear();
+        spec.unsupported.append(QStringLiteral("trigger-param:Saddled.Phase"));
+    }
+}
+
+bool saddledMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    if ((spec.turn == TriggerSpec::TurnFilter::YourTurn && !context.controllerIsTurnPlayer) ||
+        (spec.turn == TriggerSpec::TurnFilter::OpponentTurn && context.controllerIsTurnPlayer)) {
+        return false;
+    }
+    return spec.anyCrew || spec.validCrew.matches(context.crew) == Match::Yes;
+}
+
+/// Mode$ BecomesSaddled: a Mount became saddled. ValidSaddled$ judges the Mount (the event's subject);
+/// FirstTimeSaddled$ keeps only the first saddle of the turn.
+void parseBecomesSaddled(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::BecomesSaddled;
+    eventparams::checkParams(trigger, spec, QStringLiteral("BecomesSaddled"),
+                             {"ValidSaddled", "FirstTimeSaddled", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidSaddled")).trimmed();
+    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
+                                               QStringLiteral("ValidSaddled"));
+    const QString first = trigger.param(QStringLiteral("FirstTimeSaddled")).trimmed();
+    if (!first.isEmpty() && first != QLatin1String("True") && first != QLatin1String("False")) {
+        spec.unsupported.append(QStringLiteral("trigger-param:BecomesSaddled.FirstTimeSaddled"));
+    } else {
+        spec.firstTimeSaddled = first == QLatin1String("True");
+    }
+}
+
+bool becomesSaddledMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes && (!spec.firstTimeSaddled || context.firstTimeSaddled);
+}
+
+/// Mode$ Stationed: a creature stationed a Spacecraft (CR 702.184). ValidCard$ judges the Spacecraft (the event's
+/// subject), ValidCrew$ the creature (TriggerContext::crew).
+void parseStationed(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Stationed;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Stationed"),
+                             {"ValidCard", "ValidCrew", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    const QString crew = trigger.param(QStringLiteral("ValidCrew")).trimmed();
+    if (!crew.isEmpty()) {
+        spec.anyCrew = false;
+        spec.validCrew = eventparams::cardSelector(crew, spec, QStringLiteral("ValidCrew"));
+    }
+}
+
+bool stationedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes &&
+           (spec.anyCrew || spec.validCrew.matches(context.crew) == Match::Yes);
+}
+
+/// Mode$ Devoured: a creature was devoured (CR 702.82: sacrificed to a Devour keyword or a devour-like enter
+/// question). ValidDevoured$ judges the devoured card (the event's subject, judged as it was before it left).
+void parseDevoured(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Devoured;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Devoured"),
+                             {"ValidDevoured", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidDevoured")).trimmed();
+    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
+                                               QStringLiteral("ValidDevoured"));
+}
+
+bool devouredMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
 /// Mode$ Exerted: a permanent became exerted (an exert attack cost or an exert cost paid for mana).
 void parseExerted(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -336,19 +466,43 @@ void parseProliferate(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::parseTurnFilter(trigger, spec, QStringLiteral("Proliferate"));
 }
 
-/// Mode$ SpellCopy: a spell was copied. ValidCard$ judges the copied spell, ValidActivatingPlayer$ who copied it.
+/// Mode$ SpellCopy / SpellAbilityCopy: a spell was copied. ValidCard$ judges the copied spell, ValidActivatingPlayer$
+/// who copied it, IsSingleTarget$ True only a copy of a spell with a single target (the copy reselects it).
 void parseSpellCopy(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::SpellCopy;
-    eventparams::checkParams(trigger, spec, QStringLiteral("SpellCopy"),
-                             {"ValidCard", "ValidActivatingPlayer", "Execute", "TriggerZones", "OptionalDecider"});
+    eventparams::checkParams(
+        trigger, spec, trigger.api,
+        {"ValidCard", "ValidActivatingPlayer", "IsSingleTarget", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.spellFilter = SpellFilter::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
     for (const QString &reason : spec.spellFilter.unsupported) {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidCard.") + reason);
     }
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidActivatingPlayer")), spec.activator)) {
-        spec.unsupported.append(QStringLiteral("trigger-param:SpellCopy.ValidActivatingPlayer"));
+    const QString who = trigger.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
+    if (!eventparams::playerFilter(who, spec.activator)) {
+        // The caster words SpellCast also reads: `Player.EnchantedBy` (the watcher is an Aura), `Player.Active` and
+        // `Player.!Active` (the copier is, or is not, the turn player). Judged where the offer is made.
+        if (who == QLatin1String("Player.EnchantedBy")) {
+            spec.activator = TriggerSpec::PlayerFilter::Any;
+            spec.activatorEnchantedBy = true;
+        } else if (who == QLatin1String("Player.Active")) {
+            spec.activator = TriggerSpec::PlayerFilter::Any;
+            spec.activatorActive = true;
+        } else if (who == QLatin1String("Player.!Active")) {
+            spec.activator = TriggerSpec::PlayerFilter::Any;
+            spec.activatorNotActive = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode +
+                                    QStringLiteral(".ValidActivatingPlayer"));
+        }
+    }
+    if (trigger.has(QStringLiteral("IsSingleTarget"))) {
+        if (trigger.param(QStringLiteral("IsSingleTarget")).trimmed() == QLatin1String("True")) {
+            spec.singleTarget = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".IsSingleTarget"));
+        }
     }
 }
 
@@ -357,8 +511,21 @@ bool spellCopyMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.spellFilter.matches(context.spell) != Match::Yes) {
         return false;
     }
-    return spec.activator == TriggerSpec::PlayerFilter::Any ||
-           (spec.activator == TriggerSpec::PlayerFilter::You) == context.casterIsController;
+    if (spec.singleTarget && !context.spellOnlyTarget) {
+        return false;
+    }
+    if (spec.activator != TriggerSpec::PlayerFilter::Any &&
+        (spec.activator == TriggerSpec::PlayerFilter::You) != context.casterIsController) {
+        return false;
+    }
+    // The same caster words SpellCast judges: with no known turn player nothing is offered.
+    if (spec.activatorActive && (!context.turnPlayerKnown || !context.casterIsTurnPlayer)) {
+        return false;
+    }
+    if (spec.activatorNotActive && (!context.turnPlayerKnown || context.casterIsTurnPlayer)) {
+        return false;
+    }
+    return !spec.activatorEnchantedBy || context.casterIsEnchantedPlayer;
 }
 
 /// Mode$ BecomeMonarch: a player became the monarch. ValidPlayer$ names who. BeginTurn$ ("if you were the
@@ -442,6 +609,52 @@ void registerBecomesCrewedTrigger(TriggerModeRegistry &registry)
     registry.add(mode);
 }
 
+/// Mode$ GiveGift: a player gave a gift promised as a spell was cast (CR 702.174). ValidPlayer$ names who; the
+/// gift itself is given by the spell's GiftAbility chain, so the event belongs to the player, not a card.
+void parseGiveGift(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::GiveGift;
+    eventparams::checkParams(trigger, spec, QStringLiteral("GiveGift"),
+                             {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:GiveGift.ValidPlayer"));
+    }
+}
+
+/// Saddled, BecomesSaddled, Stationed and Devoured: keyword actions a handler performs on a card it already names.
+/// The permanent the action happened to is the event's subject; the creature that did it travels in the crew slot.
+void registerKeywordActionTriggers(TriggerModeRegistry &registry)
+{
+    auto add = [&registry](const QString &name, TriggerSpec::Event event,
+                           bool (*matches)(const TriggerSpec &, const TriggerContext &),
+                           void (*parse)(const ScriptAbility &, TriggerSpec &), const QString &text, bool subjectIsLive,
+                           bool subjectIsPlayer = false) {
+        TriggerMode mode;
+        mode.name = name;
+        mode.apis = {name};
+        mode.parse = parse;
+        mode.checksChain = true;
+        TriggerEventRule rule;
+        rule.event = event;
+        rule.matches = matches;
+        rule.subjectIsLive = subjectIsLive;
+        rule.subjectIsPlayer = subjectIsPlayer;
+        rule.defaultText = text;
+        mode.events.append(rule);
+        registry.add(mode);
+    };
+    add(QStringLiteral("Saddled"), TriggerSpec::Event::Saddled, saddledMatches, parseSaddled,
+        QStringLiteral("Whenever a creature saddles a Mount."), true);
+    add(QStringLiteral("BecomesSaddled"), TriggerSpec::Event::BecomesSaddled, becomesSaddledMatches,
+        parseBecomesSaddled, QStringLiteral("Whenever a Mount becomes saddled."), true);
+    add(QStringLiteral("Stationed"), TriggerSpec::Event::Stationed, stationedMatches, parseStationed,
+        QStringLiteral("Whenever a creature stations a Spacecraft."), true);
+    add(QStringLiteral("Devoured"), TriggerSpec::Event::Devoured, devouredMatches, parseDevoured,
+        QStringLiteral("Whenever a creature is devoured."), false);
+    add(QStringLiteral("GiveGift"), TriggerSpec::Event::GiveGift, playerSubjectMatches, parseGiveGift,
+        QStringLiteral("Whenever a player gives a gift."), false, true);
+}
+
 void registerExertedTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
@@ -494,7 +707,7 @@ void registerSpellCopyTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("SpellCopy");
-    mode.apis = {QStringLiteral("SpellCopy")};
+    mode.apis = {QStringLiteral("SpellCopy"), QStringLiteral("SpellAbilityCopy")};
     mode.parse = parseSpellCopy;
     mode.checksChain = true;
     TriggerEventRule rule;
@@ -801,6 +1014,35 @@ void registerExiledTrigger(TriggerModeRegistry &registry)
     registry.add(mode);
 }
 
+/// Mode$ Destroyed: a permanent was destroyed. The server notes every card leaving the battlefield as a Dies event,
+/// so the mode rides it instead of raising one of its own; the destination is narrowed to the graveyard, which is
+/// where a destroyed permanent goes (a bounce, exile or command-zone move is not one). A sacrifice reads the same
+/// (the event carries no causer), and ValidCauser$ stays manual.
+void parseDestroyed(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Dies;
+    spec.destinationZones = {QStringLiteral("grave")};
+    eventparams::checkParams(trigger, spec, QStringLiteral("Destroyed"),
+                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+}
+
+void registerDestroyedTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Destroyed");
+    mode.apis = {QStringLiteral("Destroyed")};
+    mode.parse = parseDestroyed;
+    mode.checksChain = true;
+    // No event rule of its own: TriggerModeRegistry::ruleFor(Dies) is ChangesZone's, which judges ValidCard$ against
+    // the card as it left. Adding another Dies rule here would be dead (the first wins).
+    registry.add(mode);
+}
+
 /// `Card.phasedOutSelf` / `.phasedOutOther` (and the phased-in forms) say what the event already is: the subject is
 /// the permanent that phased, so Self is "it is the watcher" (facts.isSource) and Other the opposite. They become the
 /// ordinary selector words ValidSelector judges.
@@ -898,6 +1140,8 @@ void registerPhasingTriggers(TriggerModeRegistry &registry)
     allRule.event = TriggerSpec::Event::PhaseOutAll;
     allRule.matches = phasingAllMatches;
     allRule.subjectIsBatch = true;
+    // A permanent phasing out with the batch no longer exists for the board scan: it watches as a leaver (CR 603.10a).
+    allRule.watchesLeavers = true;
     allRule.once = TriggerEventRule::Once::PerWatcher;
     allRule.defaultText = QStringLiteral("Whenever one or more permanents phase out.");
     phaseOutAll.events.append(allRule);
@@ -958,6 +1202,24 @@ void parseDiscover(const ScriptAbility &trigger, TriggerSpec &spec)
     parsePlayerSubject(trigger, spec, QStringLiteral("Discover"));
 }
 
+void parseManifestDread(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::ManifestDread;
+    parsePlayerSubject(trigger, spec, QStringLiteral("ManifestDread"));
+}
+
+/// Mode$ SearchedLibrary: a player searched a library. ValidPlayer$ names who; SearchOwnLibrary$ True says the
+/// searcher owns the library, which the event already assumes (it names the searcher). Any other value stays manual.
+void parseSearchedLibrary(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::SearchedLibrary;
+    parsePlayerSubject(trigger, spec, QStringLiteral("SearchedLibrary"), {QStringLiteral("SearchOwnLibrary")});
+    if (trigger.has(QStringLiteral("SearchOwnLibrary")) &&
+        trigger.param(QStringLiteral("SearchOwnLibrary")).trimmed() != QLatin1String("True")) {
+        spec.unsupported.append(QStringLiteral("trigger-param:SearchedLibrary.SearchOwnLibrary"));
+    }
+}
+
 /// Mode$ Countered: a spell or ability was countered. ValidCause$ judges the countering spell or ability (whose
 /// controller it is), ValidSA$ the countered object and ValidCard$ the countered card.
 void parseCountered(const ScriptAbility &trigger, TriggerSpec &spec)
@@ -965,6 +1227,7 @@ void parseCountered(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::Countered;
     eventparams::checkParams(trigger, spec, QStringLiteral("Countered"),
                              {"ValidCard", "ValidSA", "ValidCause", "Execute", "TriggerZones", "OptionalDecider"});
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
     const QString cause = trigger.param(QStringLiteral("ValidCause")).trimmed();
     if (!cause.isEmpty()) {
         const QString base = cause.section(QLatin1Char('.'), 0, 0);
@@ -1074,6 +1337,8 @@ void registerHandlerEventTriggers(TriggerModeRegistry &registry)
     };
     addPlayerMode(QStringLiteral("Investigated"), TriggerSpec::Event::Investigated, parseInvestigated);
     addPlayerMode(QStringLiteral("Discover"), TriggerSpec::Event::Discover, parseDiscover);
+    addPlayerMode(QStringLiteral("ManifestDread"), TriggerSpec::Event::ManifestDread, parseManifestDread);
+    addPlayerMode(QStringLiteral("SearchedLibrary"), TriggerSpec::Event::SearchedLibrary, parseSearchedLibrary);
 
     TriggerMode countered;
     countered.name = QStringLiteral("Countered");
@@ -1124,6 +1389,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerCommitCrimeTrigger(*this);
     registerFullyUnlockTrigger(*this);
     registerBecomeMonstrousTrigger(*this);
+    registerMutatesTrigger(*this);
     registerAlwaysTrigger(*this);
     registerLibraryLookTriggers(*this);
     registerLandPlayedTrigger(*this);
@@ -1140,6 +1406,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerDungeonCompletedTrigger(*this);
     registerCrewedTrigger(*this);
     registerBecomesCrewedTrigger(*this);
+    registerKeywordActionTriggers(*this);
     registerExertedTrigger(*this);
     registerExploresTrigger(*this);
     registerProliferateTrigger(*this);
@@ -1154,6 +1421,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerChangesControllerTrigger(*this);
     registerDayTimeChangesTrigger(*this);
     registerExiledTrigger(*this);
+    registerDestroyedTrigger(*this);
     registerPhasingTriggers(*this);
     registerHandlerEventTriggers(*this);
 }

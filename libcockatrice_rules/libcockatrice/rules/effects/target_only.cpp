@@ -28,7 +28,8 @@ bool targetsAnyPlayer(const QString &validTgts)
 /// `ParentTarget` or act on their own arrows. It is automated when it is a plain targeted link; a target in another
 /// zone
 /// (`TgtZone$ Graveyard`, `Exile`, `Stack`) is listed and checked in that zone; other zones and `Origin$` stay manual.
-/// `RememberObjects$ Targeted` / `ThisTargetedCard` remember this link's own card targets, like `RememberTargets$`.
+/// `RememberObjects$ Targeted` / `ThisTargetedCard` remember this link's own card targets, like `RememberTargets$`;
+/// `ImprintCards$` keeps the same targets as imprinted, read by a later link as `Defined$ Imprinted`.
 QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts",
@@ -39,10 +40,14 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
                                           "TargetsWithDifferentControllers",
                                           "RememberTargets",
                                           "RememberObjects",
+                                          "ImprintCards",
                                           "TgtZone"};
-    // `Defined$` is judged below (the server's definedresolver reads it); the generic Defined$ check is for other APIs.
+    // `Defined$` is judged below (the server's definedresolver reads it) and `Origin$` too (the zone the target is
+    // picked in); the generic checks for them are for other APIs.
     ScriptAbility rest = ability;
-    rest.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("Defined"); });
+    rest.params.removeIf([](const QPair<QString, QString> &p) {
+        return p.first == QLatin1String("Defined") || p.first == QLatin1String("Origin");
+    });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         // A1: with no ValidTgts$ the link names its cards by `Defined$`, read as the server's definedresolver does:
@@ -61,8 +66,16 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
             }
         }
     }
+    // Origin$ names the zone the target is in. The handler picks it in TgtZone$'s zones (the battlefield by
+    // default), so Origin$ is read only when it says the same: the default, or one of the written target zones.
     if (ability.has(QStringLiteral("Origin"))) {
-        reasons.append(QStringLiteral("targets:TargetOnly.Origin"));
+        const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+        const TargetZones zones = TargetZones::parse(ability);
+        const bool agreesWithZones = zones.written && zones.unsupported.isEmpty() && zones.has(origin);
+        const bool battlefieldDefault = origin == QLatin1String("Battlefield") && !zones.written;
+        if (!agreesWithZones && !battlefieldDefault) {
+            reasons.append(QStringLiteral("targets:TargetOnly.Origin"));
+        }
     }
     // TGTZONE / S1a1: the target is chosen in the zones the shared TgtZone$ reader knows (Battlefield, Graveyard,
     // Exile, Stack); any other zone stays manual.
@@ -82,6 +95,15 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
          (!ability.has(QStringLiteral("ValidTgts")) &&
           PlayerSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind == PlayerSpec::Kind::You))) {
         reasons.append(QStringLiteral("param:TargetOnly.RememberObjects"));
+    }
+    // The imprinted set holds cards only: a player target (or a bare `You`) has none to keep.
+    const QString imprints = ability.param(QStringLiteral("ImprintCards")).trimmed();
+    if (ability.has(QStringLiteral("ImprintCards")) &&
+        ((imprints != QLatin1String("Targeted") && imprints != QLatin1String("ThisTargetedCard")) ||
+         targetsAnyPlayer(ability.param(QStringLiteral("ValidTgts"))) ||
+         (!ability.has(QStringLiteral("ValidTgts")) &&
+          PlayerSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind == PlayerSpec::Kind::You))) {
+        reasons.append(QStringLiteral("param:TargetOnly.ImprintCards"));
     }
     return reasons;
 }

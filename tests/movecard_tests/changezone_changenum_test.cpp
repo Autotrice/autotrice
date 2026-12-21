@@ -234,6 +234,15 @@ static int count(Server_Player *player, const char *zoneName)
     return player->getZones().value(zoneName)->getCards().size();
 }
 
+static QList<int> libraryIds(Server_Player *player)
+{
+    QList<int> ids;
+    for (const Server_Card *card : player->getZones().value(ZoneNames::DECK)->getCards()) {
+        ids.append(card->getId());
+    }
+    return ids;
+}
+
 static void aim(Server_Player *caster, Server_Card *spell, Server_Player *target)
 {
     Command_CreateArrow cmd;
@@ -288,6 +297,7 @@ TEST_F(ChangezoneChangenumTest, CasterSearchesTargetedPlayersLibraryForAnInteger
     aim(players[0], spell, players[1]);
     const int deckA = count(players[0], ZoneNames::DECK);
     const int deckB = count(players[1], ZoneNames::DECK);
+    const QList<int> beforeB = libraryIds(players[1]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     const Event_PromptRequest request = requestOf(ges);
@@ -298,10 +308,12 @@ TEST_F(ChangezoneChangenumTest, CasterSearchesTargetedPlayersLibraryForAnInteger
     EXPECT_EQ(count(players[1], ZoneNames::DECK), deckB - 2);
     EXPECT_EQ(count(players[0], ZoneNames::EXILE), 0);
     EXPECT_EQ(count(players[0], ZoneNames::DECK), deckA);
-    // The shuffle can't be taken back, so the undo is refused and nothing changes.
+    ASSERT_NE(libraryIds(players[1]), beforeB) << "the search shuffled the target's library";
+    // The shuffle is taken back: the target's library gets its old order and the two cards again.
     GameEventStorage undone;
-    EXPECT_NE(undoResolve(players[0], undone), Response::RespOk);
-    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 2);
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    EXPECT_EQ(libraryIds(players[1]), beforeB) << "the order the shuffle replaced is back";
 }
 
 // `ChangeNum$ X` (a count of the caster's creatures): the amount is worked out when the spell resolves.

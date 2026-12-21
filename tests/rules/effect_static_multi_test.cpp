@@ -239,9 +239,9 @@ TEST(EffectStaticMultiTest, EffectOwnerIsReadAsAPlayerReference)
 
 TEST(EffectStaticMultiTest, EffectOwnerFormsTheServerCannotReadStayManual)
 {
+    // Remembered forms are judged by the chain (a producer must come first; t6_chooser_player_params_b_test).
     for (const char *text :
-         {"DB$ Effect | EffectOwner$ RememberedOwner | StaticAbilities$ Cheaper",
-          "DB$ Effect | EffectOwner$ Nonsense | StaticAbilities$ Cheaper",
+         {"DB$ Effect | EffectOwner$ Nonsense | StaticAbilities$ Cheaper",
           "DB$ Effect | EffectOwner$ Player.Opponent | RememberObjects$ Remembered | StaticAbilities$ Cheaper",
           "DB$ Effect | ValidTgts$ Creature | EffectOwner$ TriggeredPlayer | StaticAbilities$ Cheaper",
           "DB$ Effect | ValidTgts$ Player | EffectOwner$ TargetedController | StaticAbilities$ Cheaper"}) {

@@ -17,6 +17,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+// (grouped suite: its RNG_Abstract *rng comes from the shared test main)
+
 #include <QList>
 #include <QMap>
 #include <QString>
@@ -58,7 +60,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -376,7 +377,7 @@ TEST_F(AnimateAbilitiesTest, SupportCheck)
         return lookup && rules::checkSupport(lookup.script->faces[lookup.face]).abilities.value(0).supported;
     };
     EXPECT_TRUE(ok("Test Boon"));
-    EXPECT_FALSE(ok("Test Mana Boon")) << "a granted mana ability stays manual";
+    EXPECT_TRUE(ok("Test Mana Boon")) << "a granted mana ability is read by the mana path";
 }
 
 /// Resolves a Test Boon aimed at @p target.

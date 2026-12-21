@@ -93,9 +93,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     }
     // `PumpKeywords$` on tokens that leave at the next end step is applied as keywords on the token (a token made
     // this turn only outlives the pump by an end step it doesn't survive); otherwise it stays manual.
-    const bool pumpAsKeywords =
-        spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
-        ((spec.atEot != TokenEffect::EndStep::None && !spec.populate) || spec.pumpIsHasteUntilEot());
+    const bool pumpAsKeywords = spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
+                                (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot());
     // A Clone that lasts until end of turn is undone at cleanup (Server_Card::setTempCopy).
     const bool tempClone = spec.api == CopySpec::Api::Clone && (spec.duration == CopySpec::Duration::EndOfTurn ||
                                                                 spec.duration == CopySpec::Duration::UntilYourNextTurn);
@@ -179,7 +178,11 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (!spec.choiceZone.isEmpty()) {
             reasons.append(QStringLiteral("param:Clone.ChoiceZone"));
         }
-        if (!targeted && spec.choices.isEmpty() && !spec.clonesDefinedCard() &&
+        // `Defined$ Targeted` with no target of its own copies what an earlier link targeted (the handler's
+        // inheritsTarget).
+        const bool inheritsTarget =
+            spec.defined == QLatin1String("Targeted") && spec.cloneTarget.isEmpty() && !targeted;
+        if (!targeted && spec.choices.isEmpty() && !spec.clonesDefinedCard() && !inheritsTarget &&
             !CopySpec::isSubjectForm(spec.cloneTarget)) {
             reasons.append(QStringLiteral("source:Clone"));
         }

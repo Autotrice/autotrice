@@ -42,6 +42,11 @@ class Server_CardZone;
 class Event_SetCardCounter;
 class Event_SetCardAttr;
 class ServerInfo_Card;
+struct Server_CardState;
+namespace gamestate
+{
+struct Access;
+}
 enum CardAttribute : int;
 
 /// TRIG-CTX: one record of the event that set an offered trigger off, carried by the offer token on the stack.
@@ -354,9 +359,9 @@ struct CardRulesState
     int foretoldEpoch = -1;
     /// KW-CLOAK (CR 701.58), server-only: this card was put onto the battlefield face down by `DB$ Cloak`, so it is a
     /// 2/2 creature and its controller may turn it face up for its mana cost if it is a creature card. Its ward {2}
-    /// is read where a face-down permanent's keywords are (the cloak ward is still manual there). Read only while the
-    /// card is face down; a turn-face-up leaves it set so undoing that flip brings the state back. Z: any reset (a new
-    /// object is not cloaked); R: no (the face-down card is all a client sees); U: yes (whole-struct snapshot).
+    /// is read where a face-down permanent's keywords are (#1986). A manual face-down flip clears it. Read only while
+    /// the card is face down; a turn-face-up leaves it set so undoing that flip brings the state back. Z: any reset (a
+    /// new object is not cloaked); R: no (the face-down card is all a client sees); U: yes (whole-struct snapshot).
     bool cloaked = false;
     /// KW-SUSPEND, server-only: the id of the player who cast this card with suspend (CR 702.62e: the creature has
     /// haste while that player controls it), -1 otherwise. Set by the suspend Play once the card is on the stack. Z:
@@ -410,6 +415,10 @@ struct CardRulesState
     /// no (server-only, the roll is announced when the effect runs); U: nothing to undo (undo never rolls, and the
     /// spell has left the stack).
     QMap<int, int> rolledResults;
+    /// RANDOM-PICKS, server-only, on the resolving spell or ability: the options each `NumRandomChoices$` offer showed,
+    /// by offer number, so planning again after a prompt answer offers the same subset (the answer still fits). Z: any
+    /// zone change; R: no (server-only, the offer is shown when the effect runs); U: nothing to undo.
+    QList<QStringList> randomChoiceOffers;
     /// FIZZLE-SINGLE-TARGET: targets of this stack object that were legal when their arrows were drawn and then left
     /// their zone (the arrow is deleted with them). Server-side only; reset on any zone change.
     int vanishedTargets = 0;
@@ -494,6 +503,18 @@ struct CardRulesState
     /// the battlefield; a change of control keeps it. Z: any reset and any move off the battlefield; R: no (server-only
     /// until ServerInfo_Card has a field for it); U: yes (restore() with the snapshot; the AlterAttribute step's undo).
     bool prepared = false;
+    /// t5b-attribute-flags: a Case's solved designation. It lasts while the permanent stays on the battlefield; a
+    /// change of control keeps it. Z: any reset and any move off the battlefield; R: no (server-only until
+    /// ServerInfo_Card has a field for it); U: yes (restore() with the snapshot; the AlterAttribute step's undo).
+    bool solved = false;
+    /// t5b-attribute-flags: the plotted designation of a card in exile. It ends when the card leaves exile (a plot
+    /// cast included). Z: any move; R: no (server-only); U: yes (restore() with the snapshot; the AlterAttribute
+    /// step's undo).
+    bool plotted = false;
+    /// t5b-attribute-flags: the harnessed designation of a permanent. It lasts while the permanent stays on the
+    /// battlefield. Z: any reset and any move off the battlefield; R: no (server-only); U: yes (restore() with the
+    /// snapshot; the AlterAttribute step's undo).
+    bool harnessed = false;
     /// TRIGGER-MODES-4: the face names of a Room's unlocked doors (a Room has two; the others are locked). A cast Room
     /// enters with the half it was cast as unlocked; switching it to a locked half on the battlefield unlocks that one.
     /// Z: any move off the battlefield; R: unlocked_doors; U: yes (restore() with the snapshot; a resolve's undo moves
@@ -554,11 +575,15 @@ struct OfferedMember
     TriggerEventRecord event;
     QPointer<Server_ArrowTarget> source; ///< a Server_Card; null for a watcher that left (its face is found by name)
     int xPaid = -1;
+    /// The id the offer token had when it made this member, once another token took it in (a merge); -1 for a member
+    /// that has always been on the token that holds it. Lets an undo of what made the offer find the member again.
+    int originId = -1;
 };
 
 class Server_Card : public Server_ArrowTarget
 {
     Q_OBJECT
+    friend struct gamestate::Access; // game_state_snapshot.cpp: whole-card capture and restore
 private:
     Server_CardZone *zone;
     int lastTablePlayerId = -1; ///< transient: tracks TABLE -> TABLE player transitions for ManualOverride detection
@@ -604,6 +629,11 @@ private:
     /// U: no, the Attach handler's own undo step puts it back (as for parentCard, which Command_AttachCard restores).
     int enchantedPlayerId = -1;
     Server_Card *stashedCard;
+    // Merged permanents (mutate, CR 702.140 / 730): the cards merged into this one, oldest first, owned by it and in
+    // no zone (like stashedCard). mergedTop says which component is on top: 0 = this card, n = mergedCards[n - 1].
+    // Object state, not CardRulesState: a snapshot must not copy the owning pointers.
+    QList<Server_Card *> mergedCards;
+    int mergedTop = 0;
     // Automated card effects, server-only (not in ServerInfo_Card): a token on a stack that stands for one of
     // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
     int offeredTrigger = -1;
@@ -618,6 +648,8 @@ private:
     /// the order they resolve. Empty for every other token. Z: the token (gone with it, so declining declines the
     /// group); R: no (the count is offer_count in the card info); U: yes (the resolve record names the member it took).
     QList<OfferedMember> offeredQueue;
+    /// The origin of the current member (see OfferedMember::originId); -1 while it is this token's own.
+    int offeredOriginId = -1;
     // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
     // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
     int offeredAbility = -1;
@@ -630,6 +662,11 @@ private:
     CardRulesState rules;
 
 public:
+    /// Every field of this card (board attributes, links, offer data and the whole CardRulesState) as a value.
+    [[nodiscard]] Server_CardState captureAll() const;
+    /// Puts back ALL of @p state in place, including what CardRulesState::restore() keeps live (activeFace, summoningSick,
+    /// damage, resolving, phasing). Writes the fields directly: no events, no triggers, no zone bookkeeping.
+    void restoreAll(const Server_CardState &state);
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
     ~Server_Card() override;
 
@@ -796,6 +833,31 @@ public:
     void setPrepared(bool value)
     {
         rules.prepared = value;
+    }
+    /// t5b-attribute-flags: the Case is solved, the exiled card is plotted, the permanent is harnessed.
+    bool isSolved() const
+    {
+        return rules.solved;
+    }
+    void setSolved(bool value)
+    {
+        rules.solved = value;
+    }
+    bool isPlotted() const
+    {
+        return rules.plotted;
+    }
+    void setPlotted(bool value)
+    {
+        rules.plotted = value;
+    }
+    bool isHarnessed() const
+    {
+        return rules.harnessed;
+    }
+    void setHarnessed(bool value)
+    {
+        rules.harnessed = value;
     }
     void setSuspected(bool value)
     {
@@ -1141,6 +1203,20 @@ public:
     void setRolledResult(int rollNumber, int value)
     {
         rules.rolledResults.insert(rollNumber, value);
+    }
+    /// The options offer @p offerNumber already showed, or an empty list when it is planned for the first time.
+    QStringList getRandomChoiceOffer(int offerNumber) const
+    {
+        return offerNumber >= 0 && offerNumber < rules.randomChoiceOffers.size()
+                   ? rules.randomChoiceOffers.at(offerNumber)
+                   : QStringList();
+    }
+    void setRandomChoiceOffer(int offerNumber, const QStringList &keys)
+    {
+        while (rules.randomChoiceOffers.size() <= offerNumber) {
+            rules.randomChoiceOffers.append(QStringList());
+        }
+        rules.randomChoiceOffers[offerNumber] = keys;
     }
     int getVanishedTargets() const
     {
@@ -1642,7 +1718,7 @@ public:
     /// The member the token stands for now (offeredEvent and its source).
     OfferedMember currentOfferedMember() const
     {
-        return {offeredEvent, offeredTriggerSource, rules.xPaid};
+        return {offeredEvent, offeredTriggerSource, rules.xPaid, offeredOriginId};
     }
     /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
     bool advanceOfferedMember()
@@ -1654,6 +1730,7 @@ public:
         offeredEvent = next.event;
         offeredTriggerSource = next.source;
         rules.xPaid = next.xPaid;
+        offeredOriginId = next.originId;
         return true;
     }
     /// Undo of advanceOfferedMember: the current member goes back to the front of the queue and @p member is current.
@@ -1663,6 +1740,53 @@ public:
         offeredEvent = member.event;
         offeredTriggerSource = member.source;
         rules.xPaid = member.xPaid;
+        offeredOriginId = member.originId;
+    }
+    /// Merge: takes every member of @p other (its current one first, then its queue) after this token's own; each one
+    /// remembers the id of the token it came from. @p other is left as it was (the caller removes it).
+    void absorbOfferedMembers(const Server_Card &other)
+    {
+        OfferedMember current = other.currentOfferedMember();
+        if (current.originId < 0) {
+            current.originId = other.id;
+        }
+        offeredQueue.append(current);
+        for (OfferedMember member : other.offeredQueue) {
+            if (member.originId < 0) {
+                member.originId = other.id;
+            }
+            offeredQueue.append(member);
+        }
+    }
+    /// True when some member came from another token (a merge).
+    bool hasMergedOfferMembers() const
+    {
+        if (offeredOriginId >= 0) {
+            return true;
+        }
+        for (const OfferedMember &member : offeredQueue) {
+            if (member.originId >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /// Undo of a merge or of what made the offers: removes every member that came from the token @p originId (a
+    /// member with no origin came from this token's own id). Appends them to @p removed. Returns false when that
+    /// leaves the token with no member (the caller removes it); otherwise another member is current.
+    bool dropOfferedMembersOf(int originId, QList<OfferedMember> &removed)
+    {
+        const auto originOf = [this](int origin) { return origin < 0 ? id : origin; };
+        QList<OfferedMember> kept;
+        for (const OfferedMember &member : offeredQueue) {
+            (originOf(member.originId) == originId ? removed : kept).append(member);
+        }
+        offeredQueue = kept;
+        if (originOf(offeredOriginId) == originId) {
+            removed.prepend(currentOfferedMember());
+            return advanceOfferedMember();
+        }
+        return true;
     }
     // Per-field views of offeredEvent, kept so existing readers need no change.
     int getOfferedEventPlayer() const
@@ -1778,10 +1902,12 @@ public:
     /**
      * @brief Stashes @p card inside this card, taking ownership of it: it is deleted with this
      * card unless the caller takes it back with takeStashedCard().
-     * @note A token is never stashed — if @p card would be destroyed on zone change, its own
-     * stashed card (if any) is kept in its place and @p card is deleted during the call.
+     * @return The card the caller must retire through SnapshotRegistry, or nullptr when @p card was
+     * stashed. A token is never stashed: if @p card would be destroyed on zone change (or already
+     * holds a stash), its own stashed card (if any) is kept in its place and @p card is handed back
+     * instead of being deleted here, so a held snapshot that names it keeps it alive (#2149).
      */
-    void setStashedCard(Server_Card *card)
+    [[nodiscard]] Server_Card *setStashedCard(Server_Card *card)
     {
         // setStashedCard should only be called on creation of a new card, so
         // there should never be an already existing stashed card.
@@ -1791,10 +1917,10 @@ public:
         // be stashed.
         if (card->stashedCard || card->getDestroyOnZoneChange()) {
             stashedCard = card->takeStashedCard();
-            card->deleteLater();
-        } else {
-            stashedCard = card;
+            return card;
         }
+        stashedCard = card;
+        return nullptr;
     }
     Server_Card *takeStashedCard()
     {
@@ -1802,6 +1928,36 @@ public:
         stashedCard = nullptr;
         return oldStashedCard;
     }
+
+    /// Whether cards are merged into this permanent (mutate, CR 702.140).
+    [[nodiscard]] bool isMerged() const
+    {
+        return !mergedCards.isEmpty();
+    }
+    /// The merged cards, oldest first (not counting this card).
+    [[nodiscard]] const QList<Server_Card *> &getMergedCards() const
+    {
+        return mergedCards;
+    }
+    /// Which component is on top: 0 = this card, n = mergedCards[n - 1].
+    [[nodiscard]] int getMergedTop() const
+    {
+        return mergedTop;
+    }
+    void setMergedTop(int top);
+    /// The component at @p index in merge order: 0 is this card, n is mergedCards[n - 1].
+    [[nodiscard]] Server_Card *mergedComponent(int index) const;
+    /// The card on top of the merged permanent (this one when mergedTop is 0).
+    [[nodiscard]] Server_Card *mergedTopCard() const;
+    /// Takes ownership of @p card as the next component. The caller has already taken it out of its zone.
+    void appendMergedCard(Server_Card *card)
+    {
+        mergedCards.append(card);
+    }
+    /// Undo: takes the last component back (the caller puts it back where it came from).
+    Server_Card *takeLastMergedCard();
+    /// Leaving: takes every component out, oldest first.
+    QList<Server_Card *> takeMergedCards();
 
     /// The one place a card's per-card state is cleared when it moves from @p fromZone to @p toZone (names from
     /// ZoneNames). @p resetsCard is true when the move wipes the board attributes too (resetState(); any target zone

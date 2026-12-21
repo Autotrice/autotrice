@@ -29,13 +29,39 @@ namespace manareplace
 /// MANA-PRODUCE-GATE: the name of a face-up permanent (or active Effect) holding an `Event$ ProduceMana` line that
 /// could apply to @p source making mana for @p activator (@p amount: how much, nullopt when unknown); empty when no
 /// line could. A line the filters certainly rule out (ValidCard$, ValidActivator$, ManaAmount$, ValidSA$ spell-only,
-/// ActiveZones$) does not count; one the server can't read does. Nothing is replaced automatically: callers refuse the
+/// ActiveZones$) does not count; one the server can't read does. Callers that can't apply a replacement refuse the
 /// automated mana and leave it to the player.
 QString producingReplacer(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           const Server_Card *source,
                           Server_Player *activator,
                           std::optional<int> amount);
+
+/// MANA-PRODUCE-REPLACE: what the readable ProduceMana lines do to the mana @p source makes for @p activator.
+struct ManaReplacement
+{
+    QString own;       ///< the ability's own mana after the replacement
+    QString bonus;     ///< the bonus mana (a suffix of the produced string) after it
+    QString refuse;    ///< non-empty: a line applies that the server can't judge or apply; the tap is refused
+};
+/// Applies every ProduceMana replacement that covers @p source's mana (own and bonus kept apart for provenance).
+/// @p amount: how much the ability makes, nullopt when unknown. A replacement that needs a choice among several
+/// results is refused rather than guessed.
+ManaReplacement replaceProduced(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const Server_Card *source,
+                                Server_Player *activator,
+                                const QString &own,
+                                const QString &bonus,
+                                std::optional<int> amount);
+
+/// True when a tap of @p source for @p activator would not be refused by a ProduceMana line (the auto-payer lists
+/// such a source). @p amount: how much it makes, nullopt when unknown.
+bool canReplaceProduced(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        const Server_Card *source,
+                        Server_Player *activator,
+                        std::optional<int> amount);
 } // namespace manareplace
 
 /// One reversible mana action by a player, kept in that player's own history (plan-mana-costs.md decision 10).
@@ -80,7 +106,12 @@ struct ManaRecord
     /// permanent a `tapXType<1/Valid>` cost tapped (`cardId` itself is listed only when its cost has no `T`).
     QList<int> tappedIds;
     QStringList tappedNames;
+    /// TapForMana: the life the cost itself paid (a `PayLife<N>` cost, or life a payment spent). `lifePaid` is measured
+    /// after apply() too, so it also carries what self-damage really cost; undo gives all of it back.
     int lifePaid = 0;
+    /// TapForMana (#1985): the painland rider's `DealDamage | Defined$ You` amount. It is damage dealt by the
+    /// permanent, not life paid, so it is applied separately from `lifePaid` (damage replacements see it).
+    int selfDamage = 0;
     /// PayCost (ALT-COST-PICK): the alternative cost exiled these cards from the hand of `player` (the payer), moved
     /// these permanents (a sacrifice or return, undone with the resolver's own LeaveBattlefield step) and made
     /// player `altLifePlayer` gain `altLifeAmount`.
@@ -270,8 +301,9 @@ public:
     /// @p letter is the pool type the payment gets (`WUBRG`, or `C` for a colourless creature); null: the server picks,
     /// taking the first of @p preferred the creature can pay. Done means it can be tapped.
     ManaTapResult checkConvoke(Server_Card *card, QChar letter, const QString &preferred = QString()) const;
-    /// Taps the card and adds the mana of a Done result from check().
-    void apply(const ManaTapResult &checked, GameEventStorage &ges) const;
+    /// Taps the card and adds the mana of a Done result from check(), applying its self-damage as damage and
+    /// recording the trigger offers it made in @p checked.
+    void apply(ManaTapResult &checked, GameEventStorage &ges) const;
     /// apply(), then record the life the payment really cost (#1976: a replacement such as Bloodletter's doubling
     /// may change it), so undo gives back exactly what was lost.
     void applyKeepingLifeLost(ManaTapResult &checked, GameEventStorage &ges) const;

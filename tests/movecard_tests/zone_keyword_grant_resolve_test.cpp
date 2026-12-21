@@ -12,6 +12,7 @@
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_capabilities.h"
+#include "game/server_trigger_offers.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -513,6 +514,22 @@ TEST_F(CyclingTest, PrintedCyclingKeepsItsOwnCost)
     GameEventStorage ges;
     ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
     EXPECT_EQ(totalPool(players[0]), 0);
+}
+
+// A cycling draw is a draw like any other: it notes the Drawn trigger events (CR 121.1).
+TEST_F(CyclingTest, TheCyclingDrawNotesDrawTriggerEvents)
+{
+    startGame();
+    Server_Card *card = inHand(QStringLiteral("Test Cycler"));
+    ASSERT_NE(card, nullptr);
+    addPool("g", 2);
+    GameEventStorage ges;
+    ASSERT_EQ(cycle(card, ges, true), Response::RespOk);
+    const QList<TriggerEvent> events = game->takeTriggerEvents();
+    const bool drawn = std::any_of(events.cbegin(), events.cend(), [](const TriggerEvent &event) {
+        return event.kind == rules::TriggerSpec::Event::Drawn;
+    });
+    EXPECT_TRUE(drawn) << "the cycling draw raised no Drawn event";
 }
 
 TEST_F(CyclingTest, ShortPoolLeavesGrantedCardInHand)

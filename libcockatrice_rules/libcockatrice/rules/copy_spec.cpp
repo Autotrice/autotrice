@@ -1,7 +1,10 @@
 #include "copy_spec.h"
 
 #include "defined_spec.h"
+#include "keyword_grant.h"
+#include "replacement_spec.h"
 #include "script_support.h"
+#include "target_spec.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -45,6 +48,25 @@ bool parseInt(const QString &text, int &value)
     return ok;
 }
 
+/// A `Triggered*` form (live or `LKICopy`) names the object a trigger's event hands over. A `CloneTarget$` names the
+/// permanent that becomes the copy, so any of them can be its subject; `Defined$` keeps the LKICopy-only rule in
+/// CopySpec::isSubjectForm.
+bool namesTriggeredPermanent(const QString &value)
+{
+    const DefinedSpec subject = DefinedSpec::parse(value);
+    switch (subject.kind) {
+        case DefinedSpec::Triggered:
+        case DefinedSpec::TriggeredNew:
+        case DefinedSpec::TriggeredAttacker:
+        case DefinedSpec::TriggeredBlocker:
+        case DefinedSpec::TriggeredTarget:
+        case DefinedSpec::TriggeredSource:
+            return true;
+        default:
+            return false;
+    }
+}
+
 QStringList splitList(const QString &text)
 {
     QStringList out;
@@ -80,15 +102,18 @@ struct Parser
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
         static const QSet<QString> permanent = {
-            "NumCopies",      "TokenTapped",  "TokenAttacking", "PumpKeywords",     "AddTypes",        "SetPower",
-            "SetToughness",   "PumpDuration", "Populate",       "AddKeywords",      "NonLegendary",    "AtEOT",
-            "Controller",     "DefinedName",  "SetColor",       "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
-            "RememberTokens", "TgtZone",      "NewName",        "Choices"};
+            "NumCopies",        "TokenTapped",     "TokenAttacking",   "PumpKeywords",      "AddTypes",
+            "SetPower",         "SetToughness",    "PumpDuration",     "Populate",          "AddKeywords",
+            "NonLegendary",     "AtEOT",           "Controller",       "DefinedName",       "SetColor",
+            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",   "RememberTokens",    "TgtZone",
+            "NewName",          "Choices",         "WithCountersType", "WithCountersAmount"};
         static const QSet<QString> clone = {
             "Choices",        "CloneTarget",  "Duration", "AddTypes",         "SetPower",        "SetToughness",
             "AddKeywords",    "NonLegendary", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
             "IntoPlayTapped", "ChoiceZone",   "NewName",  "TargetUnique",     "TgtZone"};
-        static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
+        // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
+        // copy_spell_handler to the copy token's mods.
+        static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType", "NonLegendary"};
         if (common.contains(key)) {
             return true;
         }
@@ -129,8 +154,10 @@ struct Parser
         // Valid selector's own unreadable parts are reported here for every API, the same reasons the support
         // check in effects/copy_permanent.cpp asks DefinedSpec for.
         const DefinedSpec subject = DefinedSpec::parse(value);
-        if (subject.kind == DefinedSpec::ValidCards) {
-            for (const QString &reason : subject.reasons(api, true)) {
+        // A subject form's own selector must be fully understood: report its `valid:` parts. The form itself is
+        // judged by isSubjectForm below, so the reader's per-API `defined:` reason is not this check's.
+        for (const QString &reason : subject.reasons(api, true)) {
+            if (reason.startsWith(QLatin1String("valid:"))) {
                 refuse(reason);
             }
         }
@@ -237,7 +264,7 @@ struct Parser
             }
             spec.cloneTargetIsValid = true;
             validOf(text, spec.cloneTargetSelector);
-        } else if (!known.contains(value) && !CopySpec::isSubjectForm(value)) {
+        } else if (!known.contains(value) && !CopySpec::isSubjectForm(value) && !namesTriggeredPermanent(value)) {
             refuse(QStringLiteral("clonetarget:") + value.section(QLatin1Char(' '), 0, 0));
         }
     }
@@ -304,7 +331,8 @@ struct Parser
     /// withGrantedAbility): `T:<trigger>` for a trigger, the ability line itself for an activated ability, and
     /// `SVar:<name>:<text>` for each SVar the granted lines run. A name the face does not define, a non-trigger under
     /// AddTriggers$, a non-activated line under AddAbilities$, or AddSVars$ with nothing granted that runs them, stays
-    /// manual.
+    /// manual. A granted line's `Execute$` / `SubAbility$` chain must also stay inside the granted SVars: the copy's
+    /// face only defines those, so a link naming another one would fail at resolution.
     void grantedModifiers(const ScriptAbility &line, const QMap<QString, QString> &svars)
     {
         if (spec.api == CopySpec::Api::CopySpellAbility) {
@@ -327,6 +355,50 @@ struct Parser
             }
             return;
         }
+        // The SVars the copy's merged face defines: what AddSVars$ names, plus what GainThisAbility$ granted. A
+        // granted line that runs anything else would carry a reference the copy cannot resolve.
+        QSet<QString> kept;
+        for (const QString &svar : addSvars) {
+            kept.insert(svar);
+        }
+        for (const QString &svar : spec.addSVars) {
+            kept.insert(svar);
+        }
+        if (!spec.grantedSelfSvar.isEmpty()) {
+            kept.insert(spec.grantedSelfSvar);
+        }
+        const auto runsOnlyKept = [&](const ScriptAbility &start) {
+            QStringList pending;
+            for (const char *key : {"Execute", "SubAbility"}) {
+                const QString next = start.param(QLatin1String(key)).trimmed();
+                if (!next.isEmpty()) {
+                    pending.append(next);
+                }
+            }
+            QSet<QString> seen;
+            while (!pending.isEmpty()) {
+                const QString svar = pending.takeFirst();
+                if (seen.contains(svar)) {
+                    continue; // a cycle runs nothing new
+                }
+                seen.insert(svar);
+                if (!kept.contains(svar)) {
+                    return false;
+                }
+                QString text = svars.value(svar).trimmed();
+                if (text.startsWith(QLatin1String("T:"))) {
+                    text = text.mid(2).trimmed();
+                }
+                const ScriptAbility link = ScriptAbility::parse(text);
+                for (const char *key : {"Execute", "SubAbility"}) {
+                    const QString next = link.param(QLatin1String(key)).trimmed();
+                    if (!next.isEmpty()) {
+                        pending.append(next);
+                    }
+                }
+            }
+            return true;
+        };
         QStringList granted;
         for (const QString &trigger : triggers) {
             QString text = svars.value(trigger).trimmed();
@@ -342,12 +414,21 @@ struct Parser
                 refuse(QStringLiteral("value:%1.AddTriggers").arg(api));
                 continue;
             }
+            if (!runsOnlyKept(parsed)) {
+                refuse(QStringLiteral("value:%1.AddTriggers").arg(api));
+                continue;
+            }
             granted.append(QStringLiteral("T:") + text);
         }
         for (const QString &ability : abilities) {
             const QString text = svars.value(ability).trimmed();
+            const ScriptAbility parsed = ScriptAbility::parse(text);
             if (!name.match(ability).hasMatch() || !svars.contains(ability) || text.contains(QLatin1Char('\n')) ||
-                ScriptAbility::parse(text).kind != QLatin1String("AB")) {
+                parsed.kind != QLatin1String("AB")) {
+                refuse(QStringLiteral("value:%1.AddAbilities").arg(api));
+                continue;
+            }
+            if (!runsOnlyKept(parsed)) {
                 refuse(QStringLiteral("value:%1.AddAbilities").arg(api));
                 continue;
             }
@@ -418,9 +499,17 @@ struct Parser
             refuse(QStringLiteral("param:%1.Controller").arg(api));
             return;
         }
+        // RepeatEach hands its inner links the iteration player as `RepeatEachPlayer[:id]` (the resolver frames the
+        // pass with it): over the cards it iterates, that is the remembered card's controller.
+        const bool iterationPlayer = who.startsWith(QLatin1String("RepeatEachPlayer"));
         if ((spec.defined == QLatin1String("Remembered") || spec.defined.startsWith(QLatin1String("Valid "))) &&
-            who != QLatin1String("You")) {
-            // one token per remembered card, each possibly copying a different controller's card
+            who != QLatin1String("You") &&
+            !(spec.defined == QLatin1String("Remembered") &&
+              (who == QLatin1String("RememberedController") || who == QLatin1String("RememberedOwner") ||
+               iterationPlayer))) {
+            // one token per remembered card, each possibly copying a different controller's card. The owner or
+            // controller of the remembered cards is read when they all agree (definedresolver refuses otherwise);
+            // `Remembered` itself (the players a discard remembered) is not a card's controller.
             refuse(QStringLiteral("param:%1.Controller").arg(api));
             return;
         }
@@ -429,14 +518,21 @@ struct Parser
         if (who == QLatin1String("TriggeredCardController")) {
             ok = spec.defined.startsWith(QLatin1String("TriggeredCard")); // so the trigger is known to have a card
         } else if (spec.targetsController()) {
-            ok = (spec.validTgts == QLatin1String("Player") || spec.validTgts == QLatin1String("Opponent")) &&
-                 (!spec.defined.isEmpty() || !spec.definedName.isEmpty()) && spec.defined != QLatin1String("Targeted");
+            // The target may be this link's own (`ValidTgts$ Player`) or one an earlier link took (Arcane Artisan
+            // targets a player, then copies the imprinted card for them; RepeatEach hands its player to the inner
+            // link). The handler reads the chain's target player, and refuses when there is none.
+            const TargetSpec tgt = TargetSpec::parse(spec.validTgts);
+            const bool playerTarget = spec.validTgts.isEmpty()
+                                          ? (!spec.defined.isEmpty() || !spec.definedName.isEmpty()) &&
+                                                spec.defined != QLatin1String("Targeted")
+                                          : tgt.players != TargetSpec::None && !tgt.hasCards && tgt.isSupported();
+            ok = playerTarget;
         } else if (!ok) {
             // Named players the copy handler resolves: the targeted card's controller, the controller of a card an
             // earlier link remembered, the player a ChoosePlayer picked, and the parent link's target's controller.
-            static const QSet<QString> named = {"TargetedController", "RememberedController", "ChosenPlayer",
-                                                "ParentTarget"};
-            ok = named.contains(who);
+            static const QSet<QString> named = {"TargetedController", "RememberedController", "RememberedOwner",
+                                                "ChosenPlayer", "ParentTarget"};
+            ok = named.contains(who) || (iterationPlayer && spec.defined == QLatin1String("Remembered"));
         }
         if (!ok || spec.populate) {
             refuse(QStringLiteral("param:%1.Controller").arg(api));
@@ -480,19 +576,27 @@ struct Parser
         } else if (key == QLatin1String("Populate")) {
             boolFlag(key, value, spec.populate);
         } else if (key == QLatin1String("AtEOT")) {
-            if (value == QLatin1String("Exile")) {
-                spec.atEot = TokenEffect::EndStep::Exile;
-            } else if (value == QLatin1String("Sacrifice") || value == QLatin1String("SacrificeCtrl")) {
-                spec.atEot = TokenEffect::EndStep::Sacrifice;
-            } else if (value == QLatin1String("Destroy")) {
-                spec.atEot = TokenEffect::EndStep::Destroy;
-            } else {
-                refuse(QStringLiteral("param:%1.AtEOT").arg(api)); // ExileCombat, Library, ...
+            // The same end-step duty names Token/Animate/Pump read (Exile, Sacrifice, Destroy, ExileCombat,
+            // SacrificeCombat, YourSacrifice, ...); the duty runner runs them all.
+            spec.atEot = TokenEffect::endStepFromName(value);
+            if (spec.atEot == TokenEffect::EndStep::None) {
+                refuse(QStringLiteral("param:%1.AtEOT").arg(api)); // Hand, Library, ...
             }
         } else if (key == QLatin1String("NonLegendary")) {
             boolFlag(key, value, spec.nonLegendary);
         } else if (key == QLatin1String("RememberTokens")) {
             boolFlag(key, value, spec.rememberTokens);
+        } else if (key == QLatin1String("WithCountersType")) {
+            // Forge's counter names as written (`P1P1`, `M1M1`, `LOYALTY`), like Dig's WithCounters$.
+            spec.withCountersType = value.toUpper();
+            if (spec.withCountersType.isEmpty()) {
+                refuse(QStringLiteral("value:%1.WithCountersType").arg(api));
+            }
+        } else if (key == QLatin1String("WithCountersAmount")) {
+            // A fixed number only: the server puts them on the tokens it just made.
+            if (!parseInt(value, spec.withCountersAmount) || spec.withCountersAmount < 1) {
+                refuse(QStringLiteral("expr:%1.WithCountersAmount").arg(api));
+            }
         } else if (key == QLatin1String("NewName")) {
             // A literal card name only; a chosen or computed one (`ChosenName`, `Count$...`) stays manual.
             if (value.isEmpty() || value.contains(QLatin1Char('$')) || value == QLatin1String("ChosenName")) {
@@ -531,11 +635,12 @@ struct Parser
                 }
             }
         } else if (key == QLatin1String("AddKeywords")) {
-            // A plain keyword word or two ("Haste", "First Strike"); one with a parameter or a quote is left alone.
+            // A plain keyword word or two ("Haste", "First Strike"), or one with a parameter the keyword machinery
+            // grants ("Toxic:1", "Ward:PayLife<2>"); anything else (a quote, a chosen parameter) is left alone.
             static const QRegularExpression word(QStringLiteral("^[A-Za-z]+( [A-Za-z]+)?$"));
             spec.addKeywords = splitAmp(value);
             for (const QString &k : spec.addKeywords) {
-                if (!word.match(k).hasMatch()) {
+                if (!word.match(k).hasMatch() && !isGrantableParamKeyword(k)) {
                     refuse(QStringLiteral("value:%1.AddKeywords").arg(api));
                     break;
                 }
@@ -611,24 +716,35 @@ bool CopySpec::isSubjectForm(const QString &value)
     }
     const DefinedSpec subject = DefinedSpec::parse(value);
     switch (subject.kind) {
+        // T6-COPY-SUBJECT: the card-valued subject forms the shared reader names and a copy can act on: the host of
+        // the source's attachment, an earlier link's chosen / imprinted / remembered / sacrificed card, this link's
+        // own or the previous link's target, and the cards a selector names.
         case DefinedSpec::Enchanted:
+        case DefinedSpec::Equipped:
+        case DefinedSpec::ChosenCard:
         case DefinedSpec::ExiledWith:
-        case DefinedSpec::ValidCards:
+        case DefinedSpec::Imprinted:
+        case DefinedSpec::Remembered:
+        case DefinedSpec::Sacrificed:
             return true;
-        default:
-            break;
-    }
-    // Triggered*LKICopy only: the live Triggered* forms belong to the trigger-context slices.
-    if (!value.endsWith(QLatin1String("LKICopy"))) {
-        return false;
-    }
-    switch (subject.kind) {
+        case DefinedSpec::Targeted:
+            // The exact `Targeted` form is judged by each API's own target checks (a link with no arrow has
+            // nothing to name); the other spellings (ThisTargetedCard, ParentTarget, filters) are subjects here.
+            return value != QLatin1String("Targeted");
+        case DefinedSpec::ValidCards:
+        case DefinedSpec::ValidGraveyard:
+        case DefinedSpec::ValidZone:
+            return true;
+        // The trigger's event object and the triggering spell's targets. The live Triggered* forms stay with the
+        // trigger-context slices here; cloneTarget() reads them too, since a CloneTarget$ names a permanent.
         case DefinedSpec::Triggered:
         case DefinedSpec::TriggeredNew:
         case DefinedSpec::TriggeredAttacker:
         case DefinedSpec::TriggeredBlocker:
         case DefinedSpec::TriggeredTarget:
         case DefinedSpec::TriggeredSource:
+            return subject.lkiCopy;
+        case DefinedSpec::TriggeredSpellAbilityTargets:
             return true;
         default:
             return false;
@@ -720,6 +836,9 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     p.grantedModifiers(line, svars);
     p.targets();
     p.controller();
+    if (!out.withCountersType.isEmpty() && out.withCountersAmount == 0) {
+        out.withCountersAmount = 1; // `WithCountersType$` alone: one counter
+    }
     if (out.rememberTokens) {
         const RememberedTail tail = rememberedTail(line, svars);
         out.tokensReadLater = tail == RememberedTail::CountersOnly;
@@ -778,6 +897,23 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
             out.unsupported.append(QStringLiteral("etbcopy:variant"));
             return out;
         }
+    }
+    // T5B: an `R:Event$ Moved | Destination$ Battlefield | Layer$ Copy | ReplaceWith$ <Clone>` line asks the same
+    // enters-as-a-copy question as the keyword (Protean Raider).
+    for (const ScriptAbility &r : face.replacements) {
+        const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+        if (spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Copy) {
+            continue;
+        }
+        if (out.present) {
+            out.unsupported.append(QStringLiteral("etbcopy:several"));
+            return out;
+        }
+        out.present = true;
+        out.svar = spec.enterPrompt.svar;
+        out.optional = spec.enterPrompt.optional;
+        out.checkSvar = spec.enterPrompt.checkSvar;
+        out.unsupported.append(spec.enterPrompt.reasons);
     }
     if (!out.present) {
         return out;
