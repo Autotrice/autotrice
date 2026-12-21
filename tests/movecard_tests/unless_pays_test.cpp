@@ -865,7 +865,9 @@ TEST_F(UnlessPaysTest, PayingSpendsTheMana)
     EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 2);
 }
 
-TEST_F(UnlessPaysTest, PayingWithAnEmptyPoolIsLeftToThePlayers)
+// Paying is only real when the mana is floating: "pay" with an empty pool is refused rather than preventing the
+// effect for free.
+TEST_F(UnlessPaysTest, PayingWithAnEmptyPoolIsRefused)
 {
     startGame();
     place(players[0], "Test Tithe", ZoneNames::TABLE);
@@ -878,8 +880,8 @@ TEST_F(UnlessPaysTest, PayingWithAnEmptyPoolIsLeftToThePlayers)
     pay.add_option(0);
     GameEventStorage ges;
     ResponseContainer rc2(0);
-    ASSERT_EQ(players[1]->cmdPromptResponse(pay, rc2, ges), Response::RespOk);
-    EXPECT_EQ(lifeOf(players[0]), life) << "they said they paid (by hand): nothing is deducted, nothing happens";
+    EXPECT_EQ(players[1]->cmdPromptResponse(pay, rc2, ges), Response::RespContextError);
+    EXPECT_EQ(lifeOf(players[0]), life) << "nothing was prevented without paying the mana";
 }
 
 TEST_F(UnlessPaysTest, SwitchedHappensOnlyWhenPaid)
@@ -1427,6 +1429,10 @@ TEST_F(UnlessPaysTest, ResolveSubsWhenNotPaidSkipsTheSubsWhenPaid)
     startGame();
     Server_Card *spell = place(players[0], "Test Subsa", ZoneNames::STACK);
     const int life = lifeOf(players[0]);
+    const int white = ManaTapper::counterIdFor(players[0], QLatin1Char('W'));
+    const int green = ManaTapper::counterIdFor(players[0], QLatin1Char('G'));
+    EXPECT_TRUE(players[0]->getCounters().value(white)->setCount(1));
+    EXPECT_TRUE(players[0]->getCounters().value(green)->setCount(1));
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     answer(0);
     EXPECT_EQ(lifeOf(players[0]), life) << "paid: neither the effect nor the SubAbility$ happens";
@@ -1437,6 +1443,10 @@ TEST_F(UnlessPaysTest, ResolveSubsWhenPaidRunsTheSubsOnlyWhenPaid)
     startGame();
     Server_Card *paidSpell = place(players[0], "Test Subsb", ZoneNames::STACK);
     const int life = lifeOf(players[0]);
+    const int white = ManaTapper::counterIdFor(players[0], QLatin1Char('W'));
+    const int green = ManaTapper::counterIdFor(players[0], QLatin1Char('G'));
+    EXPECT_TRUE(players[0]->getCounters().value(white)->setCount(1));
+    EXPECT_TRUE(players[0]->getCounters().value(green)->setCount(1));
     ASSERT_EQ(resolveCmd(players[0], paidSpell), Response::RespOk);
     answer(0);
     EXPECT_EQ(lifeOf(players[0]), life + 5) << "paid: the effect is dropped but the SubAbility$ happens";

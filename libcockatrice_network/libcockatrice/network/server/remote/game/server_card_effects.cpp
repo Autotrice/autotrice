@@ -4616,16 +4616,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     } else if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty())) {
                         keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                         owedFree = true;
-                    } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent) ||
-                               (unless.hasPart && unless.hasMana &&
+                    } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent)) {
+                        keys = QStringList{QStringLiteral("decline")}; // the non-mana part can't be paid; nothing asked
+                    } else if (unless.mandatory &&
+                               (!unless.hasMana ||
                                 unlessPayment(owedCost,
                                               unlessPoolLeft.contains(payer->getPlayerId())
                                                   ? unlessPoolLeft[payer->getPlayerId()]
                                                   : CostPayer::poolOf(payer),
                                               unlessConv(payer, library))
-                                        .total() < owedCost.mana.manaValue())) {
-                        keys = QStringList{QStringLiteral("decline")}; // UNLESS-COSTS: they can't pay; nothing asked
-                    } else if (unless.mandatory) {
+                                        .total() >= owedCost.mana.manaValue())) {
                         keys = QStringList{QStringLiteral("pay")}; // G9b: `Mandatory <part>` that can be paid is paid
                     } else if (!ask(spec, keys)) {
                         return;
@@ -4637,6 +4637,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                         rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
                         const rules::ManaPool spend = unlessPayment(owedCost, pool, unlessConv(payer, library));
+                        if (spend.total() < owedCost.mana.manaValue()) {
+                            // Saying "pay" doesn't take the effect for free: the mana has to be floating first.
+                            halted = true;
+                            const QString reason = QStringLiteral(
+                                                       "not enough mana is floating to pay %1; tap your mana first "
+                                                       "and pay again")
+                                                       .arg(costText);
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                              reason, QStringLiteral("resolve"));
+                            prompts.refusal = reason;
+                            return;
+                        }
                         if (!spend.isEmpty()) {
                             for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
                                 pool.at(i) -= spend.at(i);
