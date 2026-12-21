@@ -6,6 +6,7 @@
 #include "valid_selector.h"
 
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -127,14 +128,38 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
 /**
  * GRANTED-ABILITIES-REST: `GainsAbilitiesOf$ <selector> | GainsAbilitiesOfZones$ <zones>`: the affected permanent has
  * the activated abilities of every card the selector matches (Necrotic Ooze). Only the battlefield, graveyards and
- * exile are read, and only selectors that need no link between the source and the card. Each ability that is gained is
- * judged when it is asked for: one no path runs is not offered and stays with the player.
+ * exile are read, and only selectors that need no link between the source and the card. `GainsAbilitiesOfDefined$
+ * Self|ChosenCard` names the source or its chosen cards instead, and `GainsValidAbilities$` narrows the gained set
+ * (loyalty / mana abilities). Each ability that is gained is judged when it is asked for: one no path runs is not
+ * offered and stays with the player.
  */
 struct GainedAbilities
 {
+    /// Which of the source card's abilities are gained. Forge's `GainsValidAbilities$ Activated[.<predicate>]` narrows
+    /// the activated set; every form so far starts with Activated (Triggered and other categories stay manual).
+    struct AbilityFilter
+    {
+        std::optional<bool> loyalty; ///< true: loyalty abilities only, false: none of them
+        std::optional<bool> mana;    ///< true: mana abilities only, false: none of them
+
+        /// Whether @p line is one the filter keeps. A mana ability is `Mana$` / `ManaReflected$`; a loyalty ability is
+        /// a `Planeswalker$ True` line (the same test the activate path uses).
+        [[nodiscard]] bool accepts(const ScriptAbility &line) const;
+    };
+
+    /// What `GainsAbilitiesOfDefined$` names, when the server can find it.
+    enum class FromDefined
+    {
+        None,
+        Self,       ///< the static's own source (Kasmina gives her loyalty abilities)
+        ChosenCard, ///< the cards a ChooseCard link kept on the source
+    };
+
     bool present = false;
     ValidSelector affected;
     ValidSelector from; ///< whose abilities; judged with the static's source as the source
+    FromDefined fromDefined = FromDefined::None;
+    AbilityFilter filter;
     QStringList zones;  ///< Battlefield, Graveyard, Exile
     StaticCondition condition;
     QStringList unsupported;

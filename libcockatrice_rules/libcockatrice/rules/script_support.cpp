@@ -238,7 +238,7 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("ExchangeLife") ||
            api == QLatin1String("Goad") || api == QLatin1String("Protection") ||
            api == QLatin1String("ChangeZoneAll") || api == QLatin1String("Manifest") ||
-           api == QLatin1String("Counter") ||    // S1b: counters every arrowed spell
+           api == QLatin1String("Airbend") || api == QLatin1String("Counter") || // S1b: counters every arrowed spell
            api == QLatin1String("ChooseCard") || // Q3b2: `DefinedCards$ Targeted` over several targeted cards
            // TGT-COUNT-BOUNDS: their handlers plan one action per arrow (multipleTargets).
            api == QLatin1String("Effect") || api == QLatin1String("GainControl");
@@ -278,7 +278,8 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
            api == QLatin1String("AddOrRemoveCounter") || api == QLatin1String("MoveCounter") ||
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
-           api == QLatin1String("Manifest") || api == QLatin1String("Effect") || api == QLatin1String("ChangeText");
+           api == QLatin1String("Airbend") || api == QLatin1String("Manifest") || api == QLatin1String("Effect") ||
+           api == QLatin1String("ChangeText");
 }
 
 /// `Defined$` forms that name exactly this link's own targets: `Targeted` / `ThisTargetedCard` / `TargetedCard` with
@@ -295,7 +296,7 @@ bool definedAllowsValid(const QString &api)
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("Phases") ||
            api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("PutCounter") ||
-           api == QLatin1String("ChangeZone");
+           api == QLatin1String("Airbend") || api == QLatin1String("ChangeZone");
 }
 
 /// Players a non-targeted effect may name with Defined$.
@@ -409,6 +410,50 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::ControlsCreature:
         case PlayerSpec::Kind::ControlsPermanent:
             return true;
+        default:
+            return false;
+    }
+}
+
+/// CHOICES-PLAYER: whether a `ChoosePlayer | Choices$ <player>` can be offered. The prompt is asked while the
+/// chain expands, before any link runs, so it reads only the players the context already names: never a target or
+/// a remembered set a later link would produce. The forms the shared player reader resolves from that context are
+/// kept; the rest stay manual with the reason.
+bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
+{
+    const PlayerSpec spec = PlayerSpec::parse(who);
+    switch (spec.kind) {
+        case PlayerSpec::Kind::You:
+        case PlayerSpec::Kind::Each:
+        case PlayerSpec::Kind::Opponents:
+        case PlayerSpec::Kind::ChosenPlayer:
+        case PlayerSpec::Kind::MoreLandsThanYou:
+        case PlayerSpec::Kind::HighestLife:
+        case PlayerSpec::Kind::ActivePlayer:
+        case PlayerSpec::Kind::NextPlayerToYourRight:
+        case PlayerSpec::Kind::SourceController:
+        case PlayerSpec::Kind::CardOwner:
+        case PlayerSpec::Kind::ChoosingPlayer:
+        case PlayerSpec::Kind::IsCorrupted:
+        case PlayerSpec::Kind::AtMaxSpeed:
+        case PlayerSpec::Kind::NotAtMaxSpeed:
+        case PlayerSpec::Kind::ControlsCreature:
+        case PlayerSpec::Kind::ControlsPermanent:
+        case PlayerSpec::Kind::LostLifeThisTurn:
+            return true;
+        case PlayerSpec::Kind::OpponentOf:
+            return choosePlayerChoicesSupported(spec.innerForm, scope);
+        // The trigger's own players are known when the prompt is asked inside a trigger.
+        case PlayerSpec::Kind::TriggeredPlayer:
+        case PlayerSpec::Kind::TriggeredActivator:
+        case PlayerSpec::Kind::TriggeredCardController:
+        case PlayerSpec::Kind::TriggeredCardOwner:
+        case PlayerSpec::Kind::TriggeredDefendingPlayer:
+        case PlayerSpec::Kind::TriggeredAttackerController:
+        case PlayerSpec::Kind::TriggeredBlockerController:
+        case PlayerSpec::Kind::TriggeredTarget:
+        case PlayerSpec::Kind::TriggeredSourceController:
+            return definedPlayerSupported(who, scope);
         default:
             return false;
     }
@@ -1731,10 +1776,8 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("ChoosePlayer")) {
-            const PlayerSpec::Kind choices = PlayerSpec::parse(value).kind;
-            if (choices != PlayerSpec::Kind::Each && choices != PlayerSpec::Kind::Opponents &&
-                choices != PlayerSpec::Kind::MoreLandsThanYou) {
-                reasons.append(QStringLiteral("valid:ChoosePlayer.") + value.trimmed());
+            if (!choosePlayerChoicesSupported(value, triggerScope)) {
+                reasons.append(QStringLiteral("valid:ChoosePlayer.Choices.") + value.trimmed());
             }
             continue;
         }
@@ -2715,7 +2758,10 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             !CounterKinds::parse(targetType).isSupported()) {
             reasons.append(QStringLiteral("targets:Counter.TargetType.") + targetType);
         }
-        static const QSet<QString> counterDestinations = {"Graveyard", "Exile", "Hand", "Library"};
+        // TopOfLibrary / BottomOfLibrary are the library's top and bottom (the server places them there).
+        // Destination$ Battlefield needs the countered card to enter as a permanent, so it stays manual.
+        static const QSet<QString> counterDestinations = {"Graveyard", "Exile",        "Hand",
+                                                          "Library",   "TopOfLibrary", "BottomOfLibrary"};
         if (ability.has(QStringLiteral("Destination")) &&
             !counterDestinations.contains(ability.param(QStringLiteral("Destination")).trimmed())) {
             reasons.append(QStringLiteral("zone:Counter.Destination.") +
@@ -5889,18 +5935,31 @@ FaceSupport checkSupport(const CardFace &face)
 
     bool cdaPower = false;
     bool cdaToughness = false;
+    bool cdaPowerGated = false;
+    bool cdaToughnessGated = false;
     for (const ScriptAbility &s : face.statics) {
         QStringList staticReasons;
         checkStatic(face, s, staticReasons);
         bool duplicateCda = false;
         const PtStatic pt = PtStatic::parse(s, face.svars);
         if (pt.kind == PtStatic::Cda) {
-            if ((pt.setsPower && cdaPower) || (pt.setsToughness && cdaToughness)) {
+            // CDA-CONDITION: a gated line sets nothing while its gate fails ("during your turn ... / otherwise ..."),
+            // so it only duplicates an earlier setter when neither line is gated. The server evaluates each gate and
+            // keeps a real double-set manual at runtime.
+            const bool gated = pt.condition.conditional || pt.hasTopCard;
+            if ((pt.setsPower && cdaPower && !gated && !cdaPowerGated) ||
+                (pt.setsToughness && cdaToughness && !gated && !cdaToughnessGated)) {
                 staticReasons.append(QStringLiteral("cda:duplicate"));
                 duplicateCda = true;
             }
-            cdaPower = cdaPower || pt.setsPower;
-            cdaToughness = cdaToughness || pt.setsToughness;
+            if (pt.setsPower) {
+                cdaPower = true;
+                cdaPowerGated = cdaPowerGated || gated;
+            }
+            if (pt.setsToughness) {
+                cdaToughness = true;
+                cdaToughnessGated = cdaToughnessGated || gated;
+            }
         }
         if (!staticReasons.isEmpty()) {
             result.vetoReasons.append(staticReasons);

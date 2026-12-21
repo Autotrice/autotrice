@@ -12,6 +12,7 @@
 #include "../attack_restrict.h"
 #include "../block_restrict.h"
 #include "../cant_prevent_static.h"
+#include "../cant_regenerate.h"
 #include "../cant_target.h"
 #include "../cast_restriction.h"
 #include "../combat_restriction.h"
@@ -1685,13 +1686,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.statics.append(name);
         spec.abilities.append(ability);
         const QString &staticSvar = svars.value(name);
-        // R3a1: `Caster$ Player.IsRemembered` on a CantBeCast reads the players this link remembered.
-        const bool castsRememberedPlayers = ability.api == QLatin1String("CantBeCast") && spec.remembersPlayer &&
-                                            CastRestrictionStatic::parse(ability).rememberedCaster &&
-                                            staticSvar.count(QLatin1String("IsRemembered")) == 1;
+        // R3a1: `Caster$ Player.IsRemembered` on a CantBeCast (or `Activator$ Player.IsRemembered` on a
+        // CantBeActivated) reads the players this link remembered.
+        const CastRestrictionStatic castReader = CastRestrictionStatic::parse(ability);
+        bool readsRememberedPlayer =
+            spec.remembersPlayer && castReader.rememberedCaster && staticSvar.count(QLatin1String("IsRemembered")) == 1;
         // A combat static reads the remembered player too: `Target$ Player.IsRemembered`, `MustAttack$ ...
         // Player.IsRemembered`, `Permanent.RememberedPlayerCtrl` (rewritten to `ControlledBy Remembered`).
-        bool readsRememberedPlayer = false;
         if (spec.remembersPlayer) {
             for (const auto &[key, value] : ability.params) {
                 readsRememberedPlayer =
@@ -1703,8 +1704,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         if ((staticSvar.contains(QLatin1String("IsRemembered")) ||
              staticSvar.contains(QLatin1String("ExiledWithSource"))) &&
-            !castsRememberedPlayers && !readsRememberedPlayer &&
-            (spec.rememberObjects.isEmpty() || spec.remembersPlayer)) {
+            !readsRememberedPlayer && (spec.rememberObjects.isEmpty() || spec.remembersPlayer)) {
             spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembered card this link never made
         }
         if (staticSvar.contains(QLatin1String("Imprinted")) &&
@@ -1771,21 +1771,27 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("static:flash"));
             continue;
         }
-        // R3a1 CAST-RESTRICT-EFFECT: `Mode$ CantBeCast` hosted by an effect ("players can't cast noncreature spells
-        // this turn"), read by serverrules::castRestriction beside the printed statics. A form the printed reader can't
-        // take stays manual here too; `EffectZone$` has no meaning in the command zone.
-        if (ability.api == QLatin1String("CantBeCast")) {
+        // R3a1 CAST-RESTRICT-EFFECT: a `CantBeCast` / `CantBeActivated` / `NumLoyaltyAct` static hosted by an effect
+        // ("players can't cast noncreature spells this turn", "that creature's activated abilities can't be
+        // activated"), read by serverrules beside the printed statics. A form the printed reader can't take stays
+        // manual here too; `EffectZone$` has no meaning in the command zone.
+        if (ability.api == QLatin1String("CantBeCast") || ability.api == QLatin1String("CantBeActivated") ||
+            ability.api == QLatin1String("NumLoyaltyAct")) {
             const CastRestrictionStatic cast = CastRestrictionStatic::forEffect(ability);
+            const bool remembersItsPlayer = !cast.rememberedCaster || readsRememberedPlayer;
             if (cast.isSupported() && !cast.everyZone && !cast.commandZone &&
-                !ability.has(QStringLiteral("EffectZone")) && (!cast.rememberedCaster || castsRememberedPlayers)) {
+                !ability.has(QStringLiteral("EffectZone")) && remembersItsPlayer) {
                 continue;
             }
-            spec.reasons.append(QStringLiteral("static:mode.CantBeCast"));
+            spec.reasons.append(QStringLiteral("static:mode.") + ability.api);
             for (const QString &why : cast.reasons) {
-                spec.reasons.append(QStringLiteral("static:CantBeCast:") + why);
+                spec.reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + why);
             }
             continue;
         }
+        // CANT-REGENERATE: `Mode$ CantRegenerate` hosted by an effect ("that creature can't be regenerated this
+        // turn"), read by serverrules beside the printed statics. The selector judges the card that would
+        // regenerate; the Effect supplies the remembered set.
         // COST-EFFECT: `Mode$ ReduceCost` / `RaiseCost` hosted by an effect ("the next spell you cast this turn costs
         // {2} less"). Priced by the server beside the printed statics (server_mana.cpp costChanges); judged by the
         // same reader, so a form a printed static can't take stays manual here too.
@@ -1797,6 +1803,24 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         bool usable = false;
         bool anyReason = false;
+        // CANT-REGENERATE: `Mode$ CantRegenerate` hosted by an effect ("that creature can't be regenerated this
+        // turn"), read by serverrules beside the printed statics. The selector judges the card that would
+        // regenerate; the Effect supplies the remembered set.
+        if (ability.api == QLatin1String("CantRegenerate")) {
+            const CantRegenerateStatic regenerate = CantRegenerateStatic::parse(ability);
+            if (regenerate.isSupported() &&
+                (!regenerate.condition.conditional || gateReadsTableOnly(ability, regenerate.condition, svars))) {
+                usable = true;
+            } else {
+                for (const QString &why : regenerate.reasons) {
+                    spec.reasons.append(QStringLiteral("static:CantRegenerate:") + why);
+                }
+                if (regenerate.isSupported()) {
+                    spec.reasons.append(QStringLiteral("static:CantRegenerate:condition")); // not judged from the table
+                }
+                anyReason = true;
+            }
+        }
         const PtStatic pt = PtStatic::parse(ability, svars);
         // Additive and Set P/T are both applied by server_pt_statics to an Effect's statics (Set is layer 7b).
         if ((pt.kind == PtStatic::Additive || pt.kind == PtStatic::Set) && !pt.defining && pt.reasons.isEmpty()) {
@@ -1878,10 +1902,20 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const bool gateReadable =
                 !restriction.condition.conditional || (restriction.kind != CombatRestriction::Declares &&
                                                        gateReadsTableOnly(ability, restriction.condition, svars));
-            if (restriction.isSupported() && unlessReadable && gateReadable && restriction.manualModes.isEmpty()) {
+            // CAST-RESTRICT: a CantBeActivated part the server enforces is no longer manual (the standalone reader
+            // below, with the Effect-hosted provider in server_cast_restrictions).
+            QStringList manualModes = restriction.manualModes;
+            if (manualModes.contains(QLatin1String("CantBeActivated"))) {
+                const CastRestrictionStatic activation = CastRestrictionStatic::forEffect(ability);
+                if (activation.kind == CastRestrictionStatic::CantBeActivated && activation.isSupported() &&
+                    !activation.everyZone && !activation.commandZone && !ability.has(QStringLiteral("EffectZone"))) {
+                    manualModes.removeAll(QLatin1String("CantBeActivated"));
+                }
+            }
+            if (restriction.isSupported() && unlessReadable && gateReadable && manualModes.isEmpty()) {
                 usable = true;
-            } else if (!restriction.manualModes.isEmpty()) {
-                for (const QString &mode : restriction.manualModes) {
+            } else if (!manualModes.isEmpty()) {
+                for (const QString &mode : manualModes) {
                     spec.reasons.append(QStringLiteral("static:mode.") + mode); // COMBAT-RESTRICT-2: not enforced
                 }
                 anyReason = true;
