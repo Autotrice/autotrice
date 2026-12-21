@@ -819,12 +819,14 @@ void offerTriggers(Server_Game *game,
                 return;
             }
             // A StaticCondition gate (`Condition$`, `IsPresent$`, `CheckSVar$`) on the line: the static applies
-            // only while it holds. Unknown still applies it, as a trigger's gate does.
+            // only while it provably holds. An Unknown gate (a count the board cannot read, an untracked named
+            // condition such as EnduringStory below its provable board) leaves it manual: a wrong extra trigger is
+            // worse than none (principle 4).
             if (st.condition.conditional) {
                 rules::TriggerSpec gate;
                 gate.gate = st.condition;
                 if (serverrules::phaseGateHolds(game, *library, gate, svarFace, watcher.controller,
-                                                watcher.card.data()) == rules::Match::No) {
+                                                watcher.card.data()) != rules::Match::Yes) {
                     return;
                 }
             }
