@@ -3430,8 +3430,8 @@ int replacedDamageAmount(Server_Game *game,
                     }
                     if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
                         !damageLineHits(library, spec.damageAmount.filter, holder, holderPlayer->getPlayerId(), source,
-                                        sourceControllerId, victim, victimCard, combat, amount,
-                                        game->getActivePlayer(), game->getCombat())) {
+                                        sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                        game->getCombat())) {
                         continue;
                     }
                     applyLine(*face, holder, holderPlayer, line, spec);

@@ -145,9 +145,8 @@ const std::pair<const char *, const char *> kRealCards[] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Muzzle", "Test Lendguard", "Test Sacrifice", "Test Deflect", "Test Command Doubler",
-          "Test Table Doubler", "Test Molten Realm"}) {
+    for (const char *name : {"Test Muzzle", "Test Lendguard", "Test Sacrifice", "Test Deflect", "Test Command Doubler",
+                             "Test Table Doubler", "Test Molten Realm"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
