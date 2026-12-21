@@ -88,6 +88,67 @@ TEST(T6TrigPhasePlayerParams, EventPlayersReadActiveAndItsNegation)
                     .unsupported.contains(QStringLiteral("trigger-param:Drawn.ValidPlayer")));
 }
 
+TEST(T6TrigPhasePlayerParams, ActivePlayerWordsMatchTheTurnPlayer)
+{
+    const TriggerEventRule *rule = ruleFor(TriggerSpec::Event::Drawn);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.drawNumber = 2;
+    const TriggerSpec active = specOf("Mode$ Drawn | ValidPlayer$ Player.Active | Number$ 2 | Execute$ X");
+    context.subjectIsTurnPlayer = true;
+    EXPECT_TRUE(rule->matches(active, context));
+    context.subjectIsTurnPlayer = false;
+    EXPECT_FALSE(rule->matches(active, context));
+
+    const TriggerSpec opponentNotActive = specOf("Mode$ Drawn | ValidPlayer$ Player.Opponent+!Active | Execute$ X");
+    context.subjectIsController = false;
+    context.subjectIsTurnPlayer = false;
+    EXPECT_TRUE(rule->matches(opponentNotActive, context));
+    context.subjectIsTurnPlayer = true;
+    EXPECT_FALSE(rule->matches(opponentNotActive, context));
+
+    const TriggerEventRule *lifeLost = ruleFor(TriggerSpec::Event::LifeLost);
+    ASSERT_NE(lifeLost, nullptr);
+    const TriggerSpec opponentActive = specOf("Mode$ LifeLost | ValidPlayer$ Opponent.Active | Execute$ X");
+    context = TriggerContext{};
+    context.subjectIsController = false;
+    context.subjectIsTurnPlayer = true;
+    EXPECT_TRUE(lifeLost->matches(opponentActive, context));
+    context.subjectIsTurnPlayer = false;
+    EXPECT_FALSE(lifeLost->matches(opponentActive, context));
+}
+
+TEST(T6TrigPhasePlayerParams, PhaseFirstUpkeepThisGameMatchesOnlyThatUpkeep)
+{
+    const TriggerEventRule *rule = ruleFor(TriggerSpec::Event::Phase);
+    ASSERT_NE(rule, nullptr);
+    const TriggerSpec spec = specOf("Mode$ Phase | FirstUpkeepThisGame$ True | Execute$ X");
+    TriggerContext context;
+    context.phase = 1;
+    context.firstUpkeepThisGame = true;
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.firstUpkeepThisGame = false;
+    EXPECT_FALSE(rule->matches(spec, context));
+    // Another step of the turn is not the first upkeep, even in the game's first turn.
+    context.phase = 2;
+    context.firstUpkeepThisGame = true;
+    EXPECT_FALSE(rule->matches(spec, context));
+}
+
+TEST(T6TrigPhasePlayerParams, CheckDefinedPlayerConditionsTheGateCannotJudgeStayManual)
+{
+    // Life totals, type counts and remembered players are not designations the server holds: the reason stays
+    // until the gate (server_rules_support.cpp) can measure them.
+    for (const char *word : {"You.withMostLife", "You.committedCrimeThisTurn", "Player.withMostTypeWizardOnly",
+                             "Player.IsRemembered+counters_EQ0_Contract"}) {
+        EXPECT_TRUE(specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckDefinedPlayer$ %1 | "
+                                         "Execute$ X")
+                               .arg(QLatin1String(word)))
+                        .unsupported.contains(QStringLiteral("trigger-param:Phase.CheckDefinedPlayer")))
+            << word;
+    }
+}
+
 TEST(T6TrigPhasePlayerParams, PhaseFirstUpkeepThisGameIsRead)
 {
     const TriggerSpec spec = specOf("Mode$ Phase | FirstUpkeepThisGame$ True | Execute$ X");
