@@ -254,6 +254,7 @@ cockatrice_add_test(NAME t6u_static_granted_b_test SOURCES t6u_static_granted_b_
 cockatrice_add_test(NAME t6u_valid_a_test SOURCES t6u_valid_a_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME t6u_valid_cast_flags_test SOURCES t6u_valid_cast_flags_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME t6u_board_actions_test SOURCES t6u_board_actions_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME t6u_bookkeeping_storesvar_spec_test SOURCES t6u_bookkeeping_storesvar_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME t6u_counters_spec_test SOURCES t6u_counters_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME t6u_token_test SOURCES t6u_token_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME t6u_trigger_b_test SOURCES t6u_trigger_b_test.cpp LIBS libcockatrice_rules)
