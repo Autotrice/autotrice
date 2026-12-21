@@ -433,6 +433,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
         }
     }
     serverrules::fillPlayerNumbers(board, ctx.players, ctx.caster);
+    if (ctx.chosenPlayer) {
+        board.chosenPlayerId = ctx.chosenPlayer->getPlayerId();
+    }
     if (ctx.plannedAscend) {
         board.youHaveCitysBlessing = true;
     }
