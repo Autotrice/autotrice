@@ -496,8 +496,11 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
     out->set_kind(static_cast<ServerInfo_Prompt::Kind>(pending.spec.kind));
     out->set_caster_player_id(pending.casterId);
     out->set_responder_player_id(pending.responderId);
-    out->set_source_card_id(pending.cardId);
-    out->set_source_card_name(pending.cardName.toStdString());
+    if (!pending.spec.hidesSource || withOptions) {
+        // A source in a hidden zone (a card in hand) is named only to the responder.
+        out->set_source_card_id(pending.cardId);
+        out->set_source_card_name(pending.cardName.toStdString());
+    }
     if (pending.spec.hidesAmounts && !withOptions) {
         // The text can name the amount too ("choose up to 3 cards").
         out->set_text("Making a choice that depends on hidden cards");

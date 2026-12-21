@@ -1495,7 +1495,9 @@ bool Server_Player::openMiraclePrompt(Server_Card *card, const QString &keyword,
     pending.spec.responderId = playerId;
     pending.spec.min = 1;
     pending.spec.max = 1;
-    pending.spec.text = QStringLiteral("Reveal %1 and cast it for its miracle cost (%2)?").arg(card->getName(), cost);
+    // A card in hand is hidden: the others are told neither which card was drawn nor its cost (the options name it).
+    pending.spec.hidesSource = true;
+    pending.spec.text = QStringLiteral("Reveal the card you drew and cast it for its miracle cost?");
     pending.spec.options = {{QStringLiteral("pay"), QStringLiteral("Cast it for %1").arg(cost)},
                             {QStringLiteral("decline"), QStringLiteral("Keep it in hand")}};
     pending.deadline = game->promptDeadline();

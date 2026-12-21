@@ -427,7 +427,13 @@ public:
         notice.set_value(result.looked.size());
         notice.set_reason((parts.isEmpty() ? result.what : QStringLiteral("%1: %2").arg(result.what, parts.join(", ")))
                               .toStdString());
-        ges.enqueueGameEvent(notice, player->getPlayerId());
+        if (result.api == QLatin1String("Scry") || result.api == QLatin1String("Surveil")) {
+            // Which cards went where is hidden (CR 701.22a, 701.25a): only the looking player gets the counts.
+            ges.enqueueGameEvent(notice, player->getPlayerId(), GameEventStorageItem::SendToPrivate,
+                                 player->getPlayerId());
+        } else {
+            ges.enqueueGameEvent(notice, player->getPlayerId());
+        }
     }
 
 private:
