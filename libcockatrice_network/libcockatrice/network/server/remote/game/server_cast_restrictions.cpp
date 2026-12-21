@@ -115,13 +115,13 @@ bool eachProvider(Server_Game *game,
             }
         }
     }
-    // R3a1: a running `DB$ Effect` hosting `Mode$ CantBeCast` ("players can't cast noncreature spells this turn").
-    if (kind == rules::CastRestrictionStatic::CantBeCast) {
+    // R3a1 CAST-RESTRICT-EFFECT: a running `DB$ Effect` hosting `Mode$ CantBeCast` ("players can't cast noncreature
+    // spells this turn"), `CantBeActivated` ("that creature's activated abilities can't be activated") or
+    // `NumLoyaltyAct` (a planeswalker may activate loyalty abilities twice).
+    if (kind == rules::CastRestrictionStatic::CantBeCast || kind == rules::CastRestrictionStatic::CantBeActivated ||
+        kind == rules::CastRestrictionStatic::NumLoyaltyAct) {
         const QList<EffectStaticSource> sources = effectStaticSources(game, library);
         for (const EffectStaticSource &source : sources) {
-            if (source.ability.api != QLatin1String("CantBeCast")) {
-                continue;
-            }
             rules::CastRestrictionStatic spec = rules::CastRestrictionStatic::forEffect(source.ability);
             if (spec.kind != kind || !spec.isSupported() || spec.everyZone || spec.commandZone) {
                 continue;
@@ -188,8 +188,11 @@ bool cardMatches(const rules::CardScriptLibrary &library,
     if (!p.spec.hasCard) {
         return true;
     }
-    const rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(),
-                                           card == p.card, p.card->getParentCard() == card, p.card);
+    rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(), card == p.card,
+                                     p.card->getParentCard() == card, p.card);
+    if (p.effect) {
+        markRemembered(facts, *p.effect, card); // `Card.IsRemembered`: the set the hosting Effect holds
+    }
     return p.spec.card.matches(facts) == rules::Match::Yes;
 }
 
@@ -279,6 +282,10 @@ QString activationRefusal(Server_Game *game,
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     QString reason;
     eachProvider(game, library, rules::CastRestrictionStatic::CantBeActivated, source, [&](const Provider &p) {
+        if (p.spec.rememberedCaster &&
+            (!p.effect || !p.effect->remembersPlayer || !p.effect->rememberedPlayers.contains(activatorId))) {
+            return false; // only the players the hosting Effect remembered
+        }
         if ((p.spec.sa == Sa::ActivatedNoMana && isMana) || (p.spec.sa == Sa::Loyalty && !isLoyalty) ||
             (p.spec.sa == Sa::ActivatedTapCost && !hasTapCost)) {
             return false;

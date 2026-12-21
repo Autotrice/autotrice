@@ -201,7 +201,9 @@ QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
         // (game/effects/attach_handler.cpp AttachToPlayerEffect). Anything shaped differently stays manual.
         reasons.append(QStringLiteral("attach:player"));
     }
-    if (parsed.isCurse) {
+    if (parsed.isCurse && TargetSpec::parse(valid).players != TargetSpec::None) {
+        // A curse that targets a player without naming its host: which player (and whether the Aura
+        // enchants one) is not known here. IsCurse$ alone is only an AI hint, so a card host clears it.
         reasons.append(QStringLiteral("attach:curse"));
     }
     if (valid.contains(QLatin1String("inZone"))) {
@@ -213,18 +215,29 @@ QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
     return reasons;
 }
 
-/// KW-RECONFIGURE: `AB$ Unattach | Defined$ Self`, the source permanent comes off what it is attached to. Only the
-/// source itself is detached; the timing and gate keys are read by the activation.
+/// KW-RECONFIGURE / UNATTACH-DEFINED: `AB$ Unattach | Defined$ Self` detaches the source permanent; a `DB$` step
+/// also detaches the card `Defined$` names (an Aura's host, a card an earlier link chose). Only the forms the
+/// handler resolves are read: Enchanted and ChosenCard. A `Valid` selector is left manual (it also reads the
+/// link's target, which the handler does not supply here), and an activated ability only detaches itself.
 QStringList checkUnattach(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"SorcerySpeed", "ActivationLimit"};
-    ScriptAbility rest = ability; // Defined$ is read here: only Self is the source permanent
+    static const QSet<QString> allowed = {"SorcerySpeed", "ActivationLimit", "ValidTgts"};
+    ScriptAbility rest = ability; // Defined$ is read here
     rest.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
-    if (ability.kind != QLatin1String("AB")) {
-        reasons.append(QStringLiteral("unattach:not-an-ability"));
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    if (ability.kind == QLatin1String("AB")) {
+        if (defined != QLatin1String("Self")) {
+            reasons.append(QStringLiteral("unattach:defined"));
+        }
+        return reasons;
     }
-    if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+    if (ability.kind != QLatin1String("DB") && ability.kind != QLatin1String("SP")) {
+        reasons.append(QStringLiteral("unattach:not-an-ability"));
+        return reasons;
+    }
+    const DefinedSpec spec = DefinedSpec::parse(defined);
+    if (spec.kind != DefinedSpec::Enchanted && spec.kind != DefinedSpec::ChosenCard) {
         reasons.append(QStringLiteral("unattach:defined"));
     }
     return reasons;

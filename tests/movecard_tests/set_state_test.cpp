@@ -292,7 +292,8 @@ TEST_F(SetStateTest, SupportCheck)
     // Everything else stays manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ TurnFaceUp")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ Unspecialize")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Meld | Name$ A | Primary$ B | Secondary$ C")).isEmpty());
+    // MELD: the pair is read by SetStateSpec (the meld itself is still resolved by hand).
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Meld | Name$ A | Primary$ B | Secondary$ C")).isEmpty());
     // TARGETS-NONE-2: Defined$ forms the shared resolver reads.
     for (const char *form : {"Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ SetState | Defined$ %1 | Mode$ Transform").arg(form))),

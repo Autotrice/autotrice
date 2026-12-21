@@ -157,6 +157,7 @@ void registerDiscoverChecks(EffectRegistry &registry);
 void registerCascadeChecks(EffectRegistry &registry);
 void registerSetStateChecks(EffectRegistry &registry);
 void registerZoneChecks(EffectRegistry &registry);
+void registerAirbendChecks(EffectRegistry &registry);
 void registerZoneAllChecks(EffectRegistry &registry);
 void registerFixedTokensChecks(EffectRegistry &registry);
 void registerGainControlChecks(EffectRegistry &registry);
@@ -189,6 +190,7 @@ void registerShuffleChecks(EffectRegistry &registry);
 void registerDiscardUnlessChecks(EffectRegistry &registry);
 void registerLifeEndChecks(EffectRegistry &registry);
 void registerVentureChecks(EffectRegistry &registry);
+void registerDayTimeChecks(EffectRegistry &registry);
 
 } // namespace rules
 

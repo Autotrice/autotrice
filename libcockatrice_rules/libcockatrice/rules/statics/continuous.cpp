@@ -4,6 +4,7 @@
 #include "../card_script.h"
 #include "../control_static.h"
 #include "../goad_static.h"
+#include "../hand_size_static.h"
 #include "../keyword_grant.h"
 #include "../lose_abilities.h"
 #include "../mana_ability.h"
@@ -124,6 +125,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // PLAYER-UNTAP-ADJUST: `Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>` is read by
     // the server's untap step.
     const PlayerUntapAdjust untapAdjust = PlayerUntapAdjust::parse(ability);
+    // HAND-SIZE: `Affected$ You|Player|Opponent | SetMaxHandSize$ ...` is applied during cleanup. checkHandSize
+    // claims a line it can read; on this path it refused it, so its own reasons below say what is wrong.
+    const HandSizeStatic handSize = HandSizeStatic::parse(ability);
+    const bool hasHandSize = handSize.kind != HandSizeStatic::None;
     const bool untapKeyword = untapAdjust.supported() && !ability.has(QStringLiteral("AddPower")) &&
                               !ability.has(QStringLiteral("AddToughness"));
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
@@ -244,6 +249,23 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         !ability.has(QStringLiteral("CharacteristicDefining")) && !ability.has(QStringLiteral("AdjustLandPlays"));
     const AddColorSpec addColor = standaloneAddColor ? parseAddColor(ability, face.svars) : AddColorSpec{};
     const bool addColorOk = addColor.supported();
+    // GATE-OWNERSHIP: the gate parameters (Condition$, CheckSVar$/SVarCompare$, IsPresent$/PresentCompare$/
+    // PresentZone$) belong to StaticCondition. A reader that applies the line also evaluates its gate, so when the
+    // condition is measurable and one of those readers is on the line, the gate is not the line's blocker: the
+    // reader's other reasons are. Without such a reader the gate stays named, because nothing would enforce it.
+    const StaticCondition condition = StaticCondition::parse(ability);
+    const bool conditionOk =
+        !condition.conditional || (condition.isSupported() && condition.unmeasurable(face.svars).isEmpty());
+    // The granted-abilities walk reads a gate on any Add* line, whatever zone hosts it (the granted mana / activated
+    // / static / replacement readers call walk.gate); AbilityGrant itself only takes battlefield-hosted ones.
+    const bool grantedAbilities =
+        ability.has(QStringLiteral("AddAbility")) || ability.has(QStringLiteral("AddTrigger")) ||
+        ability.has(QStringLiteral("AddStaticAbility")) || ability.has(QStringLiteral("AddReplacementEffect")) ||
+        ability.has(QStringLiteral("AddReplacementEffects"));
+    const bool gateReader = pt.kind != PtStatic::None || color.present || grant.present ||
+                            (zoneGrant.present && zoneGrant.stack) || grantedAbilities || goad.present ||
+                            loseAbilities.present || typeGrant.present || hold.present || block.present ||
+                            addColor.present;
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
     // The generic AffectedDefined / AddKeyword reasons only stand when nothing more specific explains the refusal:
     // a readable AffectedDefined or a keyword grant that fails for another key is that key's problem.
@@ -276,6 +298,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key)) {
             continue;
+        }
+        if (hasHandSize && (key == QLatin1String("Affected") || key == QLatin1String("EffectZone") ||
+                            key == QLatin1String("SetMaxHandSize") || key == QLatin1String("RaiseMaxHandSize"))) {
+            continue; // HandSizeStatic has judged these
         }
         if (untapKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
                              key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key))) {
@@ -359,6 +385,14 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // GoadStatic has read the affected set and the zone
         } else if (key == QLatin1String("RemoveAllAbilities")) {
             continue; // judged above
+        } else if (key == QLatin1String("CharacteristicDefining") &&
+                   (color.present || grant.present || typeGrant.present || abilityGrant.present ||
+                    loseAbilities.present || goad.present || block.present || zoneGrant.present || hold.present ||
+                    pt.kind != PtStatic::None)) {
+            // CDA-MARKER: the flag says the line defines a characteristic (AffectedZones reads a CDA as every zone).
+            // It changes nothing by itself: the reader of each layer on the line judges its own keys, and its reasons
+            // name the real blocker.
+            continue;
         } else if (loseAbilities.supported() && !pt.defining &&
                    (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone") ||
                     key == QLatin1String("Secondary"))) {
@@ -495,7 +529,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (pt.defining && cdaKeys.contains(key)) {
             continue; // judged below, by whether the amounts parse
         } else if ((StaticCondition::isGateKey(key) || key == QLatin1String("Station")) &&
-                   ((cda && pt.condition.isSupported()) || (colorOk && pt.kind == PtStatic::None) || addColorOk ||
+                   ((gateReader && conditionOk) || (cda && pt.condition.isSupported()) ||
+                    (colorOk && pt.kind == PtStatic::None) || addColorOk ||
                     (!pt.defining &&
                      (grantOk || (zoneGrant.supported() && zoneGrant.stack) || abilityGrantRuns || goad.supported() ||
                       loseAbilities.supported() || (ptOnOthers && pt.condition.isSupported()) ||
@@ -524,9 +559,26 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (hold.isSupported() &&
                    (key == QLatin1String("AddHiddenKeyword") || key == QLatin1String("DontUntap"))) {
             continue; // UNTAP-HOLD: UntapHoldStatic has read it
+        } else if (key == QLatin1String("EffectZone") &&
+                   reasons.contains(QStringLiteral("param:Continuous.EffectZone"))) {
+            continue; // a reader already named the zone it cannot be hosted from
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key
                                        : QStringLiteral("static-param:Continuous.") + key);
+        }
+    }
+    // A refused hand-size line names its own reason (the amount, the player) once; a `param:` reason belongs to
+    // the key's reader in the loop above, so the key itself is named when that is all it has.
+    if (hasHandSize) {
+        bool named = false;
+        for (const QString &why : handSize.reasons) {
+            if (!why.startsWith(QLatin1String("param:"))) {
+                reasons.append(why);
+                named = true;
+            }
+        }
+        if (!named) {
+            reasons.append(QStringLiteral("static-param:Continuous.SetMaxHandSize"));
         }
     }
     reasons.append(pt.reasons);

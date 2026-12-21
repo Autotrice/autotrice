@@ -371,15 +371,17 @@ bool cantBeRegenerated(Server_Game *game,
 {
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     const auto covers = [&](const rules::ScriptAbility &line, const rules::CardFace *face, Server_Player *controller,
-                            const Server_Card *source) {
+                            const Server_Card *source, const serverrules::EffectStaticSource *effect = nullptr) {
         const rules::CantRegenerateStatic spec = rules::CantRegenerateStatic::parse(line);
         if (!spec.isSupported()) {
             return false;
         }
         if (spec.hasCard) {
-            const rules::CardFacts facts =
-                serverrules::factsOf(library, card, cardController && cardController == controller, card == source,
-                                     source->getParentCard() == card, source);
+            rules::CardFacts facts = serverrules::factsOf(library, card, cardController && cardController == controller,
+                                                          card == source, source->getParentCard() == card, source);
+            if (effect) {
+                serverrules::markRemembered(facts, *effect, card); // `Card.IsRemembered`: the Effect's held set
+            }
             if (spec.card.matches(facts) != rules::Match::Yes) {
                 return false;
             }
@@ -416,6 +418,17 @@ bool cantBeRegenerated(Server_Game *game,
                     }
                 }
             }
+        }
+    }
+    // A running `DB$ Effect` hosting `Mode$ CantRegenerate` ("that creature can't be regenerated this turn"): its
+    // source card may be anywhere, and its remembered set is what `Card.IsRemembered` reads.
+    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+        if (effect.ability.api != QLatin1String("CantRegenerate") || !effect.controller || !effect.face ||
+            !effect.card) {
+            continue;
+        }
+        if (covers(effect.ability, effect.face, effect.controller, effect.card, &effect)) {
+            return true;
         }
     }
     return false;
@@ -2995,6 +3008,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         playersContext.chosenPlayer = chosenPlayer;
         playersContext.targetedController = targetedController;
         playersContext.targetedOwner = targetedOwner;
+        playersContext.library = &library; // the board scans (ControlsCreature, ControlsPermanent) read card scripts
         QList<Server_Player *> result;
         const QString refusal =
             definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), playersContext, result);
@@ -4190,10 +4204,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
             } else {
-                for (Server_Player *p : players) {
-                    if (choices.kind != rules::PlayerSpec::Kind::Opponents || p != caster) {
-                        choosable.append(p);
-                    }
+                // CHOICES-PLAYER: the shared player reader names the choosable players from the planning context
+                // (you, each player, opponents, the ones with the most life, ...). A form it refuses stops the
+                // resolve, never a shorter list.
+                choosable = definedPlayers(link.param(QStringLiteral("Choices")));
+                if (!definedRefusal.isEmpty()) {
+                    halted = true;
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                      definedRefusal, QStringLiteral("resolve"));
+                    prompts.refusal = definedRefusal;
+                    return;
                 }
             }
             for (Server_Player *p : choosable) {
@@ -6527,6 +6547,7 @@ QString runResolveSegment(SegmentContext &seg,
     // Discard can ask about them before anything has moved (the library's top cards are known to the server).
     QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
     QSet<const Server_Player *> libraryBodyRan; // C1-6: players whose draw an earlier body replaced (see Dig)
+    effecthandlers::ChainLibraryUse chainUse;   // #2054: what replacement bodies' Draw and Mill links take
     handlerContext.plannedDrawn = &plannedDrawn;
     // RESOLVER-SPLIT: what the Pump and Discard/Sacrifice plan arms (effects/*_arm.cpp) read and change.
     const std::function<QList<Server_Player *>(const QString &)> definedPlayersFn = definedPlayers;
@@ -6587,6 +6608,7 @@ QString runResolveSegment(SegmentContext &seg,
         QList<rules::CardFacts> plannedTokenFacts;
         QList<int> pendingTokenGroups; ///< tokens the arm makes that a later link reads
         bool tokenImprintPending = false;
+        effecthandlers::ChainLibraryUse chainUse;
     };
     std::optional<ArmSnapshot> armSnapshot;
     int armGroup = -1;
@@ -6601,6 +6623,7 @@ QString runResolveSegment(SegmentContext &seg,
         plannedTokenFacts = armSnapshot->plannedTokenFacts;
         remembered.pendingTokenGroups = armSnapshot->pendingTokenGroups;
         tokenImprintPending = armSnapshot->tokenImprintPending;
+        chainUse = armSnapshot->chainUse;
     };
     int pausedAtLink = -1;
     bool gateMeasuredAtPause = false; // P1a: the paused link's gate was read when the pause was planned
@@ -6883,7 +6906,8 @@ QString runResolveSegment(SegmentContext &seg,
                                               tokensPlanned,
                                               plannedTokenFacts,
                                               remembered.pendingTokenGroups,
-                                              tokenImprintPending};
+                                              tokenImprintPending,
+                                              chainUse};
                     armIsTrue = tagIt->trueArm;
                     armTrueStart = int(steps.size());
                 } else if (armIsTrue && !tagIt->trueArm) {
@@ -7647,9 +7671,10 @@ QString runResolveSegment(SegmentContext &seg,
                 dctx.isCycling = card->isOfferedTrigger() &&
                                  card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
                                  card->getOfferedTriggerSvar().trimmed() == effecthandlers::kCyclingDrawSvar;
-                dctx.handSizeDelta = int(plannedDrawn.value(p).size());
-                dctx.librarySizeDelta = -milledSoFar.value(p);
-                dctx.drawnThisTurnDelta = int(plannedDrawn.value(p).size());
+                // #2054: the cards replacement bodies planned earlier draw and mill count too.
+                dctx.handSizeDelta = int(plannedDrawn.value(p).size()) + chainUse.drawn.value(p);
+                dctx.librarySizeDelta = -milledSoFar.value(p) - chainUse.drawn.value(p) - chainUse.milled.value(p);
+                dctx.drawnThisTurnDelta = int(plannedDrawn.value(p).size()) + chainUse.drawn.value(p);
                 const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
                     game, library, p, drawnHere, dctx, effectsupport::DrawBodies::Allow);
                 if (drawPlan.refusedBy) {
@@ -7737,6 +7762,10 @@ QString runResolveSegment(SegmentContext &seg,
                         rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
                     effecthandlers::ReplacementBodyRequest request{handlerContext, bodyCard, bodyController, p,
                                                                    *bodyFace,      bodySpec};
+                    request.lineIndex = outcome.lineIndex; // #2054: a Draw link of the body skips this line
+                    request.usedReplacements = &dctx.usedReplacements;
+                    request.chainUse = &chainUse;
+                    request.libraryTakenBefore = &milledSoFar;
                     // C1-6: a Dig body reads the real top of the library, so it needs the plan to leave it alone.
                     request.libraryChangedBefore =
                         milledSoFar.value(p) > 0 || !plannedDrawn.value(p).isEmpty() || libraryBodyRan.contains(p);
@@ -8264,9 +8293,19 @@ QString runResolveSegment(SegmentContext &seg,
                     !gate.allowed()) {
                     return gate.reason;
                 }
-                const QString destination = link.has(QStringLiteral("Destination"))
-                                                ? link.param(QStringLiteral("Destination")).trimmed()
-                                                : QStringLiteral("Graveyard");
+                QString destination = link.has(QStringLiteral("Destination"))
+                                          ? link.param(QStringLiteral("Destination")).trimmed()
+                                          : QStringLiteral("Graveyard");
+                int destinationX =
+                    link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
+                // TopOfLibrary / BottomOfLibrary name the library's top and bottom without a LibraryPosition$.
+                if (destination == QLatin1String("TopOfLibrary")) {
+                    destination = QStringLiteral("Library");
+                    destinationX = 0;
+                } else if (destination == QLatin1String("BottomOfLibrary")) {
+                    destination = QStringLiteral("Library");
+                    destinationX = -1;
+                }
                 Step step{Step::Counter, {}, 0};
                 if (link.param(QStringLiteral("RememberCounteredCMC")).trimmed() == QLatin1String("True")) {
                     // The countered spell's mana value, read while it is still on the stack, for
@@ -8295,7 +8334,7 @@ QString runResolveSegment(SegmentContext &seg,
                     if (step.destination.isEmpty()) {
                         return QStringLiteral("Counter to %1 is not resolved by the server yet").arg(destination);
                     }
-                    step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
+                    step.x = destinationX;
                     // CAST-OTHERS: a spell cast from another player's zone goes to its owner's zone.
                     Server_Player *owner = nullptr;
                     const QString reason = findOwner(game, ctr.card, ctr.controller, owner);

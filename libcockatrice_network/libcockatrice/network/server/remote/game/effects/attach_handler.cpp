@@ -629,9 +629,37 @@ public:
         return {QStringLiteral("Attach"), QStringLiteral("Unattach")};
     }
 
-    /// KW-RECONFIGURE: `AB$ Unattach | Defined$ Self` detaches the source permanent. Changes nothing while planning.
-    static QString planUnattach(const EffectPlanContext &ctx, EffectPlan &out)
+    /// KW-RECONFIGURE / UNATTACH-DEFINED: `AB$ Unattach | Defined$ Self` detaches the source permanent; a `DB$`
+    /// step also detaches the cards `Defined$` names (an Aura's host, a card an earlier link chose). Changes
+    /// nothing while planning.
+    static QString planUnattach(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (!defined.isEmpty() && defined != QLatin1String("Self")) {
+            QList<EffectTarget> cards;
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, cards);
+                !reason.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                  QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));
+                return reason;
+            }
+            for (const EffectTarget &each : cards) {
+                Server_Card *card = each.card;
+                Server_Player *holder = each.controller;
+                if (!card || !holder || !card->getParentCard()) {
+                    continue; // not attached to a card: nothing to detach
+                }
+                if (card->getFaceDown() || card->getDestroyOnZoneChange()) {
+                    const QString reason = QStringLiteral("a copy or face-down permanent is unattached by hand");
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(card), {},
+                                      QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));
+                    return reason;
+                }
+                out.effects.append(std::make_shared<UnattachEffect>(holder, card));
+            }
+            return {};
+        }
         Server_Card *source = ctx.sourcePermanent;
         QString reason;
         if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
@@ -1180,7 +1208,7 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (link.api == QLatin1String("Unattach")) {
-            return planUnattach(ctx, out);
+            return planUnattach(link, ctx, out);
         }
         // ATTACH-UNTARGETED: an `AB$ Attach` with only `Defined$` is a step too (mirrors attach.cpp checkAttach).
         const bool untargetedAbility = link.kind == QLatin1String("AB") && !link.has(QStringLiteral("ValidTgts")) &&

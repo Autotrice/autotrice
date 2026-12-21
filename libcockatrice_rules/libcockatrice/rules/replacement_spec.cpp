@@ -6,6 +6,7 @@
 
 #include <QHash>
 #include <QRegularExpression>
+#include <algorithm>
 #include <functional>
 #include <optional>
 
@@ -2363,13 +2364,13 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
         return false;
     }
     // S2b: the body names where the damage goes instead. `ReplaceEffect` changes the affected entity;
-    // `ReplaceSplitDamage` sends at most `Amount$` (1) of it.
+    // `ReplaceSplitDamage` sends at most `Amount$` (1) or the number `VarName$` holds of it.
     QString redirect;
     int split = 0;
     if (body.api == QLatin1String("ReplaceEffect") || body.api == QLatin1String("ReplaceSplitDamage")) {
         const bool splitBody = body.api == QLatin1String("ReplaceSplitDamage");
         static const QSet<QString> replaceKeys = {"VarName", "VarValue", "VarType"};
-        static const QSet<QString> splitKeys = {"DamageTarget"};
+        static const QSet<QString> splitKeys = {"DamageTarget", "VarName", "DivideShield"};
         if (splitBody ? !onlyKeys(body, splitKeys) : !onlyKeys(body, replaceKeys)) {
             return false;
         }
@@ -2380,8 +2381,24 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
             if (!amount.isEmpty() && (!ok || next != 1)) {
                 return false;
             }
-            redirect = body.param(QStringLiteral("DamageTarget")).trimmed();
+            const QString divide = body.param(QStringLiteral("DivideShield")).trimmed();
+            if (!divide.isEmpty() && divide != QLatin1String("True")) {
+                return false;
+            }
             split = 1;
+            const QString var = body.param(QStringLiteral("VarName")).trimmed();
+            if (!var.isEmpty()) {
+                // The split is the number the shield SVar holds. Only a literal `Number$N` is known while parsing:
+                // one stored at resolve time (Shining Shoal's ShieldAmount) stays manual.
+                static const QRegularExpression literalNumber(QStringLiteral("^Number\\$(\\d{1,4})$"));
+                const QRegularExpressionMatch m = literalNumber.match(face.svars.value(var).trimmed());
+                if (!m.hasMatch() || m.captured(1).toInt() <= 0 ||
+                    (!amount.isEmpty() && amount.toInt() != m.captured(1).toInt())) {
+                    return false;
+                }
+                split = m.captured(1).toInt();
+            }
+            redirect = body.param(QStringLiteral("DamageTarget")).trimmed();
         } else {
             if (body.param(QStringLiteral("VarName")).trimmed() != QLatin1String("Affected")) {
                 return false;
@@ -2428,16 +2445,23 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
     }
     out.filter = parsePrevention(filterLine, true);
     const ReplacementSpec::Prevention &f = out.filter;
-    // t5b-repl-dmg-redirect: an Effect's line (ActiveZones$ Command) may send damage to what the Effect remembers;
-    // the server plans that body for Effect hosts too (hasDamageRedirectBody). A chosen source's card lives on the
-    // Effect, not in the line, so the body scan could never match it: that shape stays manual.
+    // t5b-repl-dmg-redirect: an Effect's line (no ActiveZones, or ActiveZones$ Command) may send damage to what the
+    // Effect remembers; the server plans that body for Effect hosts too (hasDamageRedirectBody). A chosen source's
+    // card lives on the Effect, not in the line, so the body scan could never match it: that shape stays manual.
     if (r.param(QStringLiteral("ValidSource")).contains(QLatin1String("ChosenCard"))) {
         return false;
     }
-    const bool effectHost = r.param(QStringLiteral("ActiveZones")).trimmed() == QLatin1String("Command");
+    // t5b-repl-dmg-split: a card can be the victim (EffectSource, or a remembered/imprinted card stripped by
+    // effectReplacementLine), so the target may be a card instead of a player. An Effect's line has no board of its
+    // own: its filters are read when nothing but the holder-relative forms is left.
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    const bool effectHost = zones.isEmpty() || zones == QLatin1String("Command");
     const bool redirectToRemembered = redirect == QLatin1String("Remembered");
-    if ((!f.permanentSupported() && !(effectHost && redirectToRemembered)) || f.anyTarget ||
-        (f.hasTargetCard && !redirectToRemembered) || !(f.targetYou || f.targetPlayer || f.targetOpponent)) {
+    const bool hasVictim = f.targetYou || f.targetPlayer || f.targetOpponent || f.hasTargetCard;
+    // Only a redirect body reads a card victim: the Mill/GainLife/PutCounter bodies name a player.
+    if (f.anyTarget || !hasVictim || (f.hasTargetCard && redirect.isEmpty()) ||
+        (!f.permanentSupported() && !(effectHost && f.reasons.isEmpty())) ||
+        (f.hasTargetCard && !redirectToRemembered && !effectHost)) {
         return false;
     }
     if (!redirect.isEmpty()) {
@@ -2763,15 +2787,17 @@ static bool parseDamageChain(const CardFace &face, const ScriptAbility &r, Repla
 }
 
 /// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent,
-/// optionally only while `IsPresent$` (with `PresentCompare$`) holds.
+/// optionally gated (`CheckSVar$`, `IsPresent$`, `Condition$`...) so it holds only while the condition does.
 static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock &out, bool effectHeld = false)
 {
-    // `AddSVar$` only feeds Forge's AI.
-    static const QSet<QString> keys = {
-        "ValidCard", "ValidStepTurnToController", "Layer", "ActiveZones", "Secondary", "IsPresent", "PresentCompare",
-        "AddSVar"};
+    // `AddSVar$` only feeds Forge's AI; the condition parameters are read by StaticCondition below.
+    static const QSet<QString> keys = {"ValidCard", "ValidStepTurnToController", "Layer", "ActiveZones", "Secondary",
+                                       "AddSVar"};
+    const bool keysRead = std::all_of(r.params.cbegin(), r.params.cend(), [](const auto &pair) {
+        return keys.contains(pair.first) || StaticCondition::isGateKey(pair.first) || isIgnoredParam(pair.first);
+    });
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Untap") || r.has(QStringLiteral("ReplaceWith")) ||
-        !onlyKeys(r, keys) || r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
+        !keysRead || r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
         return false;
     }
     // Without ValidStepTurnToController the line stops every untap (step and effects).
@@ -2785,8 +2811,7 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
         }
     }
     // An Effect's line holds only the untap step: it has no permanent whose own untap effects it could stop.
-    if (effectHeld &&
-        (!out.stepOnly || r.has(QStringLiteral("IsPresent")) || r.has(QStringLiteral("PresentCompare")))) {
+    if (effectHeld && !out.stepOnly) {
         return false;
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
@@ -2828,6 +2853,7 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
         return false;
     }
     out.validCard = ValidSelector::parse(subject);
+    // The plain presence count the untap-effect walk still reads (it has no StaticCondition of its own).
     if (r.has(QStringLiteral("IsPresent"))) {
         const QString present = r.param(QStringLiteral("IsPresent")).trimmed();
         out.hasPresent = true;
@@ -2845,6 +2871,10 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
         out.presentOp = m.captured(1);
         out.presentN = m.captured(2).toInt();
     } else if (r.has(QStringLiteral("PresentCompare"))) {
+        return false;
+    }
+    out.condition = StaticCondition::parseParams(r);
+    if (out.condition.conditional && !out.condition.isSupported()) {
         return false;
     }
     return out.validCard.isSupported();

@@ -1845,6 +1845,17 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()))
                          .isEmpty();
             }
+            // ATTACKED-LAST-TURN: it attacked during its controller's own last turn (kept when that turn ended).
+            facts.attackedLastTurnKnown = false;
+            if (history && !history->attackersLastTurnTruncated) {
+                if (const Server_CardZone *zone = card->getZone();
+                    zone && qobject_cast<Server_Player *>(zone->getPlayer())) {
+                    const int controllerId = zone->getPlayer()->getPlayerId();
+                    facts.attackedLastTurnKnown = true;
+                    facts.attackedLastTurn = history->attackersLastTurnByController.value(controllerId)
+                                                 .contains(qMakePair(quintptr(card), card->getZoneChanges()));
+                }
+            }
             // `dealtDamageThisTurn` (damage the card dealt): the history's per-object damage record, keyed like the
             // attack record. A truncated history may have lost entries, so it answers nothing then.
             if (history && !history->damageTruncated) {

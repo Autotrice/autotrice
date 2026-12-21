@@ -136,6 +136,11 @@ struct TurnHistory
     /// For each player, the players they attacked during their own last turn (`attackedYouTheirLastTurn`); refreshed
     /// when that player's turn ends.
     QHash<int, QSet<int>> attackedPlayersLastTurn;
+    /// ATTACKED-LAST-TURN: for each player, the creatures (identity and zone-change count) they attacked with during
+    /// their own last turn (`attackedLastTurn`); refreshed when that player's turn ends.
+    QHash<int, QSet<QPair<quintptr, int>>> attackersLastTurnByController;
+    /// The attackers of some player's last turn were dropped, so `attackedLastTurn` answers nothing.
+    bool attackersLastTurnTruncated = false;
     QList<TurnCast> casts;
     QList<TurnSacrifice> sacrifices;
     QList<TurnDamage> nonCombatDamage;

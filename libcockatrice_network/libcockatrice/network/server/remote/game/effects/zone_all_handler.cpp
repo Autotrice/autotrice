@@ -340,6 +340,8 @@ QString zoneNamed(rules::ZoneMoveSpec::Zone zone)
             return ZoneNames::TABLE;
         case Zone::Library:
             return ZoneNames::DECK;
+        case Zone::Command:
+            return ZoneNames::COMMAND;
         default:
             return {};
     }

@@ -568,19 +568,21 @@ TEST(CombatStaticEffectForms, RememberedPlayerNeedsAnEffectThatRemembersAPlayer)
                      .isEmpty());
 }
 
-TEST(CombatStaticEffectForms, RememberedDefenderFiltersAndOtherUnreadFormsStayManual)
+TEST(CombatStaticEffectForms, RememberedDefenderFilterIsReadAndOtherUnreadFormsStayManual)
 {
-    // Target$ naming the remembered player, a chosen-direction restriction and a variable attack tax are not read.
-    EXPECT_FALSE(effectReasons(kTargetedPlayer,
-                               {{"S", "Mode$ CantAttack | ValidCard$ Creature.YouCtrl | Target$ Player.IsRemembered"}})
-                     .isEmpty());
+    // Target$ naming the remembered player is read; a chosen-direction restriction stays manual.
+    EXPECT_TRUE(effectReasons(kTargetedPlayer,
+                              {{"S", "Mode$ CantAttack | ValidCard$ Creature.YouCtrl | Target$ Player.IsRemembered"}})
+                    .isEmpty());
     EXPECT_FALSE(effectReasons("DB$ Effect | StaticAbilities$ S",
                                {{"S", "Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True"}})
                      .isEmpty());
-    EXPECT_FALSE(effectReasons("DB$ Effect | StaticAbilities$ S",
-                               {{"S", "Mode$ CantAttackUnless | ValidCard$ Creature | Cost$ XChosen"},
-                                {"XChosen", "Count$ChosenNumber"}})
-                     .isEmpty());
+    // A variable attack tax is read when the effect stamps the number it costs (`SetChosenNumber$`).
+    EXPECT_TRUE(effectReasons("DB$ Effect | StaticAbilities$ S | SetChosenNumber$ X",
+                              {{"S", "Mode$ CantAttackUnless | ValidCard$ Creature | Cost$ XChosen"},
+                               {"X", "Count$xPaid"},
+                               {"XChosen", "Count$ChosenNumber"}})
+                    .isEmpty());
 }
 
 // Already supported before I5a (no change needed): a named attacker and the optional unblocked assignment.

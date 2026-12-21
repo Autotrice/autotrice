@@ -38,6 +38,7 @@ enum RulesCapability : int
     CapNamedCounters = 8,      ///< counter_type on card counters
     CapManaCosts = 9,          ///< Command_TapForMana and mana cost handling
     CapCardSupportQuery = 10,  ///< Command_QueryCardSupport
+    CapTurnStartSteps = 11,    ///< the server untaps (untap step) and draws (draw step) for the active player itself
 };
 
 constexpr quint64 capabilityBit(RulesCapability bit)
