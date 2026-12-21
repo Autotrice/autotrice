@@ -117,14 +117,28 @@ const char *kScripts[][2] = {
                  "A:SP$ AssignGroup | Defined$ Player | Choices$ FriendRepeat,FoeRepeat | AILogic$ FriendOrFoe\n"
                  "SVar:FriendRepeat:DB$ GainLife | Defined$ Remembered | LifeAmount$ 1\n"
                  "SVar:FoeRepeat:DB$ LoseLife | Defined$ Remembered | LifeAmount$ 1\n"},
+    // Watches itself become blocked (Gustcloak Sentinel's shape).
+    {"sentinel", "Name:Test Sentinel\nManaCost:1 W\nTypes:Creature Human Soldier\nPT:2/2\n"
+                 "T:Mode$ AttackerBlocked | ValidCard$ Card.Self | Execute$ TrigLife\n"
+                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // Forces a block of any attacking creature, and watches itself block.
+    {"forcer", "Name:Test Forcer\nManaCost:1 W\nTypes:Creature Human Soldier\nPT:2/2\n"
+               "A:AB$ Block | Cost$ 0 | DefinedAttacker$ Valid Creature.attacking | DefinedBlocker$ Self\n"
+               "T:Mode$ Blocks | ValidCard$ Card.Self | Execute$ TrigLife\n"
+               "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // Can block one additional creature.
+    {"ox", "Name:Test Ox\nManaCost:2 W\nTypes:Creature Ox\nPT:1/4\n"
+           "S:Mode$ Continuous | AffectedDefined$ Self | CanBlockAmount$ 1\n"},
+    {"walker", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker Test\nLoyalty:3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Ogre", "Test Wall", "Test Mark", "Test Aim Mark", "Test Lurer",
-                             "Test Swapper", "Test Assigner"}) {
+    for (const char *name :
+         {"Test Bear", "Test Ogre", "Test Wall", "Test Mark", "Test Aim Mark", "Test Lurer", "Test Swapper",
+          "Test Assigner", "Test Sentinel", "Test Forcer", "Test Ox", "Test Walker"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -246,23 +260,23 @@ protected:
     static constexpr int kDeclareAttackers = 5;
     static constexpr int kDeclareBlockers = 6;
 
-    /// Declares @p card as an attacker of player 1.
-    void declareOk(Server_Card *card, int defender = 1)
+    /// Declares @p card as an attacker of @p defender (or of their @p defenderCard).
+    void declareOk(Server_Card *card, int defender = 1, int defenderCard = -1)
     {
         Command_DeclareAttacker cmd;
         cmd.set_card_id(card->getId());
         cmd.set_defender_player_id(defender);
-        cmd.set_defender_card_id(-1);
+        cmd.set_defender_card_id(defenderCard);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
     }
 
     /// Puts the attackers out, confirms them and moves to the declare blockers step.
-    void attackAndAdvance(const QList<Server_Card *> &attackers)
+    void attackAndAdvance(const QList<Server_Card *> &attackers, int defender = 1, int defenderCard = -1)
     {
         game->setActivePhase(kDeclareAttackers);
         for (Server_Card *card : attackers) {
-            declareOk(card);
+            declareOk(card, defender, defenderCard);
         }
         Command_ConfirmCombat confirm;
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
@@ -336,6 +350,16 @@ protected:
     const CombatAttack *attackOf(const Server_Card *card, int player = 0) const
     {
         return game->getCombat().findAttack(player, card->getId());
+    }
+
+    /// The trigger tokens @p player's triggers offered and that are still on the stack.
+    static int offers(Server_Player *player)
+    {
+        int count = 0;
+        for (const Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            count += card->isOfferedTrigger() ? 1 : 0;
+        }
+        return count;
     }
 
     static QString refusalOf(const GameEventStorage &ges)
@@ -481,6 +505,154 @@ TEST_F(T5ApiCombatSmallTest, SwitchBlockExchangesTheBlockersAndUndoPutsThemBack)
     ASSERT_EQ(undo(players[1]), Response::RespOk);
     EXPECT_TRUE(attackOf(bear)->blockers.contains({defender, wallAId}));
     EXPECT_TRUE(attackOf(ogre)->blockers.contains({defender, wallBId}));
+}
+
+TEST_F(T5ApiCombatSmallTest, BecomesBlockedOffersTheBecomesBlockedTriggerEvenWithNoBlocker)
+{
+    startGame();
+    Server_Card *sentinel = place(players[0], "Test Sentinel", ZoneNames::TABLE);
+    ASSERT_NE(sentinel, nullptr);
+    attackAndAdvance({sentinel});
+    Server_Card *spell = place(players[0], "Test Mark", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(attackOf(sentinel), nullptr);
+    EXPECT_TRUE(attackOf(sentinel)->blocked);
+    EXPECT_TRUE(attackOf(sentinel)->blockers.isEmpty());
+    EXPECT_EQ(offers(players[0]), 1) << "a creature made blocked with no blocker still becomes blocked";
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_FALSE(attackOf(sentinel)->blocked);
+}
+
+TEST_F(T5ApiCombatSmallTest, BlockOffersBecomesBlockedAndBlocksTriggers)
+{
+    startGame();
+    Server_Card *sentinel = place(players[0], "Test Sentinel", ZoneNames::TABLE);
+    ASSERT_NE(sentinel, nullptr);
+    attackAndAdvance({sentinel});
+    Server_Card *forcer = place(players[1], "Test Forcer", ZoneNames::TABLE);
+    ASSERT_NE(forcer, nullptr);
+
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[1], forcer, {}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_NE(attackOf(sentinel), nullptr);
+    EXPECT_TRUE(attackOf(sentinel)->blocked);
+    EXPECT_EQ(offers(players[0]), 1) << "the attacker's becomes-blocked trigger";
+    EXPECT_EQ(offers(players[1]), 1) << "the blocker's blocks trigger";
+
+    ASSERT_EQ(undo(players[1]), Response::RespOk);
+    EXPECT_FALSE(attackOf(sentinel)->blocked);
+    EXPECT_TRUE(attackOf(sentinel)->blockers.isEmpty());
+}
+
+TEST_F(T5ApiCombatSmallTest, BlockDoesNotBlockAnAttackerAttackingSomeoneElse)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    attackAndAdvance({bear}, 2); // attacking player 2, not the blocker's controller
+    Server_Card *forcer = place(players[1], "Test Forcer", ZoneNames::TABLE);
+    ASSERT_NE(forcer, nullptr);
+
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[1], forcer, {}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_NE(attackOf(bear), nullptr);
+    EXPECT_FALSE(attackOf(bear)->blocked);
+    EXPECT_TRUE(attackOf(bear)->blockers.isEmpty());
+    EXPECT_EQ(offers(players[1]), 0);
+}
+
+TEST_F(T5ApiCombatSmallTest, BlockBlocksAnAttackerOfTheBlockersPlaneswalker)
+{
+    startGame();
+    Server_Card *walker = place(players[1], "Test Walker", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(walker, nullptr);
+    ASSERT_NE(bear, nullptr);
+    attackAndAdvance({bear}, 1, walker->getId());
+    Server_Card *forcer = place(players[1], "Test Forcer", ZoneNames::TABLE);
+    ASSERT_NE(forcer, nullptr);
+
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[1], forcer, {}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_NE(attackOf(bear), nullptr);
+    EXPECT_TRUE(attackOf(bear)->blocked);
+    EXPECT_EQ(attackOf(bear)->blockers.size(), 1);
+}
+
+TEST_F(T5ApiCombatSmallTest, SwitchBlockLetsACreatureThatCanBlockTwoEndUpBlockingTwo)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ogre = place(players[0], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(ogre, nullptr);
+    attackAndAdvance({bear, ogre});
+    Server_Card *oxA = place(players[1], "Test Ox", ZoneNames::TABLE);
+    Server_Card *oxB = place(players[1], "Test Ox", ZoneNames::TABLE);
+    Server_Card *swapper = place(players[1], "Test Swapper", ZoneNames::TABLE);
+    ASSERT_NE(oxA, nullptr);
+    ASSERT_NE(oxB, nullptr);
+    ASSERT_NE(swapper, nullptr);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(block(players[1], oxA, players[0]->getPlayerId(), bear->getId(), ges), Response::RespOk);
+        ASSERT_EQ(block(players[1], oxA, players[0]->getPlayerId(), ogre->getId(), ges), Response::RespOk);
+        ASSERT_EQ(block(players[1], oxB, players[0]->getPlayerId(), bear->getId(), ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    }
+    const int defender = players[1]->getPlayerId();
+    const int oxAId = oxA->getId();
+    const int oxBId = oxB->getId();
+    ASSERT_EQ(attackOf(bear)->blockers.size(), 2);
+    ASSERT_EQ(attackOf(ogre)->blockers.size(), 1);
+
+    // oxB takes over both attackers of oxA and can block both.
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[1], swapper, {oxB, oxA}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(attackOf(bear)->blockers.contains({defender, oxBId}));
+    EXPECT_TRUE(attackOf(ogre)->blockers.contains({defender, oxBId}));
+    EXPECT_TRUE(attackOf(bear)->blockers.contains({defender, oxAId}));
+}
+
+TEST_F(T5ApiCombatSmallTest, SwitchBlockRefusesMoreBlocksThanTheBlockerCanTake)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ogre = place(players[0], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(ogre, nullptr);
+    attackAndAdvance({bear, ogre});
+    Server_Card *ox = place(players[1], "Test Ox", ZoneNames::TABLE);
+    Server_Card *wall = place(players[1], "Test Wall", ZoneNames::TABLE);
+    Server_Card *swapper = place(players[1], "Test Swapper", ZoneNames::TABLE);
+    ASSERT_NE(ox, nullptr);
+    ASSERT_NE(wall, nullptr);
+    ASSERT_NE(swapper, nullptr);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(block(players[1], ox, players[0]->getPlayerId(), bear->getId(), ges), Response::RespOk);
+        ASSERT_EQ(block(players[1], ox, players[0]->getPlayerId(), ogre->getId(), ges), Response::RespOk);
+        ASSERT_EQ(block(players[1], wall, players[0]->getPlayerId(), bear->getId(), ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    }
+    const int defender = players[1]->getPlayerId();
+    const int oxId = ox->getId();
+    const int wallId = wall->getId();
+    ASSERT_EQ(attackOf(bear)->blockers.size(), 2);
+    ASSERT_EQ(attackOf(ogre)->blockers.size(), 1);
+
+    // The wall would take over both of the ox's attackers, but it can block only one: nothing happens.
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[1], swapper, {wall, ox}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(attackOf(bear)->blockers.contains({defender, wallId}));
+    EXPECT_TRUE(attackOf(bear)->blockers.contains({defender, oxId}));
+    EXPECT_TRUE(attackOf(ogre)->blockers.contains({defender, oxId}));
 }
 
 } // namespace
