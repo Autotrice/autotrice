@@ -854,8 +854,8 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         // the pool is the targeted cards, on the battlefield, chosen by the caster or the one `Defined$` names
         if (!spec.choices.isEmpty() || link.has(QStringLiteral("ChooseEach")) || !spec.greatest.isEmpty() ||
             spec.hand || spec.exile || spec.library || spec.zones.size() != 1 ||
-            spec.zones.first() != QLatin1String("Battlefield") ||
-            link.has(QStringLiteral("ControlledByPlayer")) || !of.isEmpty() || spec.fromRemembered) {
+            spec.zones.first() != QLatin1String("Battlefield") || link.has(QStringLiteral("ControlledByPlayer")) ||
+            !of.isEmpty() || spec.fromRemembered) {
             spec.reasons.append(QStringLiteral("choosecard:definedcards-shape"));
         }
         spec.graveyard = false;

@@ -958,7 +958,7 @@ public:
                     const QString name = zoneName == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE)
                                          : zoneName == QLatin1String("Exile")   ? QString(ZoneNames::EXILE)
                                          : zoneName == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
-                                                                               : QString(ZoneNames::TABLE);
+                                                                                : QString(ZoneNames::TABLE);
                     for (Server_Player *player : ctx.players) {
                         if (spec.ofRememberedPlayer && player->getPlayerId() != spec.controllerId) {
                             continue;

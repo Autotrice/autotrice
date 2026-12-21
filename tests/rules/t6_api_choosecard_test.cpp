@@ -53,8 +53,8 @@ TEST(ChooseCardChooser, APlayerFormNothingNamesStaysManual)
 
 TEST(ChooseCardZones, AnyChooserMayReadAPublicGraveyard)
 {
-    const ChooseCardSpec spec = specOf(
-        "DB$ ChooseCard | Defined$ Player | Choices$ Creature | ChoiceZone$ Graveyard | Mandatory$ True");
+    const ChooseCardSpec spec =
+        specOf("DB$ ChooseCard | Defined$ Player | Choices$ Creature | ChoiceZone$ Graveyard | Mandatory$ True");
     EXPECT_TRUE(spec.reasons.isEmpty());
     EXPECT_TRUE(spec.graveyard);
     EXPECT_TRUE(supported("ChooseCard | Defined$ Player | Choices$ Creature.YouOwn | ControlledByPlayer$ Chooser | "
@@ -83,8 +83,7 @@ TEST(ChooseCardZones, AnUnknownZoneIsRefusedByName)
 {
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Card | ChoiceZone$ Sideboard")
                     .contains(QStringLiteral("choosecard:zone.Sideboard")));
-    const ChooseCardSpec mixed =
-        specOf("DB$ ChooseCard | Choices$ Card | ChoiceZone$ Graveyard,Sideboard");
+    const ChooseCardSpec mixed = specOf("DB$ ChooseCard | Choices$ Card | ChoiceZone$ Graveyard,Sideboard");
     EXPECT_TRUE(mixed.graveyard) << "the known half is still read";
     EXPECT_TRUE(mixed.reasons.contains(QStringLiteral("choosecard:zone.Sideboard")));
 }
@@ -102,8 +101,8 @@ TEST(ChooseCardZones, TheLibraryStillNeedsARememberedPool)
 
 TEST(ChooseCardParams, ASecretChoiceMatchesThePrivatePrompt)
 {
-    EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Defined$ Player | Choices$ Creature | Secretly$ True | Mandatory$ True")
-                    .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("DB$ ChooseCard | Defined$ Player | Choices$ Creature | Secretly$ True | Mandatory$ True").isEmpty());
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | Choices$ Creature | Secretly$ False")
                     .contains(QStringLiteral("param:ChooseCard.Secretly")));
 }
