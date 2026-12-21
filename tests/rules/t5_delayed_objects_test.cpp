@@ -240,31 +240,47 @@ TEST(DelayedObjects, ConditionDefinedRememberedReadsAnyCarriedCardForm)
     EXPECT_TRUE(spec.onlyIfRemembered);
 }
 
-TEST(DelayedObjects, ABareConditionPresentIsJudgedOnTheCarriedCards)
+TEST(DelayedObjects, ABareConditionPresentIsJudgedOnTheBattlefield)
 {
     // A bare `ConditionPresent$` is the condition the delayed link judges when it resolves, not the trigger's
     // intervening-if: it is not turned into `IsPresent$`, so it is not judged again when the trigger is offered.
+    // With no `ConditionDefined$` it reads the cards in `ConditionZone$` (Battlefield), not the carried cards
+    // (#2267: Mana Sculpt's "if you control a Wizard" is not asked of the countered spell).
     const QString line = QStringLiteral("DB$ DelayedTrigger | %1 | Execute$ Act | RememberObjects$ RememberedLKI | "
                                         "ConditionPresent$ Wizard.YouCtrl")
                              .arg(kEndStep);
     const DelayedTriggerSpec spec = parse(line);
     EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
     EXPECT_EQ(spec.conditionSelector, QString("Wizard.YouCtrl"));
-    EXPECT_TRUE(spec.onlyIfRemembered);
+    EXPECT_TRUE(spec.conditionOnZone);
+    EXPECT_FALSE(spec.conditionOnChain);
+    EXPECT_FALSE(spec.onlyIfRemembered) << "the carried cards don't decide whether it is registered";
     const ScriptAbility trigger = effectTriggerLine(line);
     EXPECT_FALSE(trigger.has(QStringLiteral("IsPresent")));
     EXPECT_FALSE(trigger.has(QStringLiteral("ConditionPresent")));
 }
 
-TEST(DelayedObjects, AConditionWithNoSetToJudgeStaysManual)
+TEST(DelayedObjects, ABareConditionWithNothingCarriedReadsItsZone)
 {
-    // Neither `ConditionDefined$` nor `RememberObjects$`: the compare would measure two empty sets and the trigger
-    // would silently never happen.
+    // Neither `ConditionDefined$` nor `RememberObjects$`: the compare reads the cards in `ConditionZone$`.
     const DelayedTriggerSpec spec =
         parse(QStringLiteral("DB$ DelayedTrigger | %1 | Execute$ Act | ConditionPresent$ Card | ConditionCompare$ GE1")
                   .arg(kEndStep));
-    EXPECT_FALSE(spec.supported());
-    EXPECT_TRUE(spec.reasons.contains(QStringLiteral("delayed:Condition"))) << spec.reasons.join(",").toStdString();
+    // Act reads Remembered, which nothing here produces; only the condition itself is under test.
+    EXPECT_FALSE(spec.reasons.contains(QStringLiteral("delayed:Condition"))) << spec.reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.conditionOnZone);
+    EXPECT_TRUE(spec.conditionSelector.isEmpty());
+}
+
+TEST(DelayedObjects, ADefinedConditionStillReadsTheCarriedCards)
+{
+    const DelayedTriggerSpec spec =
+        parse(QStringLiteral("DB$ DelayedTrigger | %1 | Execute$ Act | RememberObjects$ RememberedLKI | "
+                             "ConditionDefined$ Remembered | ConditionPresent$ Wizard")
+                  .arg(kEndStep));
+    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
+    EXPECT_FALSE(spec.conditionOnZone);
+    EXPECT_TRUE(spec.onlyIfRemembered);
 }
 
 TEST(DelayedObjects, ATargetedPartMayCarryTheRememberedPlayer)

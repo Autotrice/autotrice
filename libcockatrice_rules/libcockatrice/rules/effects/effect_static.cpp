@@ -939,7 +939,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     if (!conditionDefined.isEmpty() || link.has(QStringLiteral("ConditionPresent"))) {
         // DELAYED-CONDITION: "if that creature is still a Vehicle / creature": the carried cards must match the
         // selector when the link resolves, at least one of them (`ConditionCompare$ GE1`, the default). A bare
-        // `ConditionPresent$` reads the trigger's own carried set, like `ConditionDefined$ Remembered` does.
+        // `ConditionPresent$` (no `ConditionDefined$`) reads the cards in `ConditionZone$` (Battlefield by default),
+        // as Forge does: Mana Sculpt's "if you control a Wizard" asks about my battlefield, not the countered spell.
         const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
         const QString compare = link.param(QStringLiteral("ConditionCompare")).trimmed();
         const QString zone = link.param(QStringLiteral("ConditionZone")).trimmed();
@@ -948,16 +949,16 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         // `ConditionDefined$ Remembered` reads the one remembered set `RememberObjects$` fills (whatever form it
         // names); with no `RememberObjects$` it reads the chain's own remembered cards.
         const bool chainOnly = conditionDefined == QLatin1String("Remembered") && spec.rememberObjects.isEmpty();
-        // No `ConditionDefined$`: the condition judges the set the trigger carries.
-        const bool carriedOnly = conditionDefined.isEmpty() && !spec.rememberObjects.isEmpty();
+        // No `ConditionDefined$`: the condition judges the cards in its zone, whatever the trigger carries.
+        const bool zoneOnly = conditionDefined.isEmpty();
         const bool sameSet =
-            carriedOnly || (!conditionDefined.isEmpty() && conditionDefined == spec.rememberObjects) ||
+            (!conditionDefined.isEmpty() && conditionDefined == spec.rememberObjects) ||
             (conditionDefined == QLatin1String("Remembered") && link.has(QStringLiteral("RememberObjects")));
         static const QSet<QString> zones = {"Battlefield", "Graveyard", "Exile", "Hand", "Stack", "Library"};
         const bool zoneOk = zone.isEmpty() || zones.contains(zone);
         // The compared set must exist: with neither `ConditionDefined$` nor `RememberObjects$` the compare measures
         // two empty sets and the trigger silently never happens.
-        if (present.isEmpty() || !(sameSet || chainOnly) || !compareOk || !zoneOk ||
+        if (present.isEmpty() || !(sameSet || chainOnly || zoneOnly) || !compareOk || !zoneOk ||
             (present != QLatin1String("Card") && !selector.isSupported())) {
             r << QStringLiteral("delayed:Condition");
         } else if (present != QLatin1String("Card")) {
@@ -965,7 +966,9 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         }
         spec.conditionZone = zone;
         spec.conditionOnChain = chainOnly;
-        spec.onlyIfRemembered = true;
+        spec.conditionOnZone = zoneOnly;
+        // A zone condition doesn't need the carried cards: the trigger is registered with whatever it carries.
+        spec.onlyIfRemembered = !zoneOnly;
     }
     if (runsTrigger && link.param(QStringLiteral("Execute")).trimmed().isEmpty()) {
         r << QStringLiteral("param:DelayedTrigger.Execute:missing");

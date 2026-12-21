@@ -142,6 +142,10 @@ struct DelayedTriggerSpec
     /// `ConditionDefined$ Remembered` with no `RememberObjects$` of its own: the condition reads the cards the chain
     /// remembered so far ("if a land was put onto the battlefield this way"); the trigger itself carries none.
     bool conditionOnChain = false;
+    /// A bare `ConditionPresent$` (no `ConditionDefined$`): the condition reads every card in `ConditionZone$`
+    /// (Battlefield when it names none) when the link resolves, not the carried cards, as Forge does. `YouCtrl`
+    /// means the caster.
+    bool conditionOnZone = false;
     QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const
