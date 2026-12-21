@@ -64,8 +64,14 @@ struct CombatIssue
 
 /// The combat of the current turn. Pure bookkeeping: it never touches cards and never refuses
 /// anything. The commands in the combat namespace do the checking and keep the board in step.
+namespace gamestate
+{
+struct RulesAccess;
+}
+
 class CombatState
 {
+    friend struct gamestate::RulesAccess; // game_state_rules.cpp: whole-state comparison for undo snapshots
 private:
     QList<CombatAttack> attacks;
     bool attackersConfirmed_ = false;

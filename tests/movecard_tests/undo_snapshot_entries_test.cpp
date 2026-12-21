@@ -23,6 +23,7 @@
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -91,6 +92,7 @@ public:
 
 const char *kScripts[][2] = {
     {"gain1", "Name:Test Gain1\nManaCost:1 G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
+    {"rush", "Name:Test Rush\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +2\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"elf", "Name:Test Elf\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\n"
@@ -102,7 +104,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gain1", "Test Bear", "Test Elf"}) {
+    for (const char *name : {"Test Gain1", "Test Bear", "Test Elf", "Test Rush"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -429,6 +431,72 @@ TEST_F(UndoSnapshotEntriesTest, AnEtbCreatureStillMakesExactlyOneEntryAndItIsNot
     ASSERT_EQ(run(p, resolveCommand(elf)), Response::RespOk);
     ASSERT_EQ(entries(), entriesBefore + 1);
     EXPECT_NE(newest().kind, ResolveRecord::Snapshot);
+}
+
+TEST_F(UndoSnapshotEntriesTest, UndoAcrossAPhaseChangeRestoresTheTurnPhaseAndActivePlayer)
+{
+    const int player = game->getActivePlayer();
+    const int phase = game->getActivePhase();
+    const int turn = game->getTurnNumber();
+    const int entriesBefore = entries();
+
+    game->nextTurn(); // the server's own untap step: one entry that covers the whole turn change
+    ASSERT_NE(game->getActivePlayer(), player);
+    ASSERT_GT(entries(), entriesBefore);
+
+    ASSERT_EQ(undo(players[game->getActivePlayer()], game->resolveRecordAt(entriesBefore).id), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), player);
+    EXPECT_EQ(game->getActivePhase(), phase);
+    EXPECT_EQ(game->getTurnNumber(), turn);
+    EXPECT_EQ(entries(), entriesBefore);
+}
+
+TEST_F(UndoSnapshotEntriesTest, UndoOfACastRestoresTheStackAndItsSlots)
+{
+    Server_Player *p = active();
+    Server_Card *spell = put(p, "Test Gain1", ZoneNames::HAND);
+    const QStringList before = dump();
+    const int stackBefore = game->getStackOrder().size();
+    const int entriesBefore = entries();
+
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, spell)), Response::RespOk);
+    ASSERT_GT(entries(), entriesBefore);
+    EXPECT_EQ(game->getStackOrder().size(), stackBefore + 1);
+
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(game->getStackOrder().size(), stackBefore);
+    EXPECT_EQ(entries(), entriesBefore);
+    expectSame(before);
+}
+
+TEST_F(UndoSnapshotEntriesTest, UndoPastAnUntilEndOfTurnPumpRemovesTheEffect)
+{
+    Server_Player *p = active();
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::TABLE);
+    Server_Card *rush = put(p, "Test Rush", ZoneNames::STACK);
+    const QStringList start = dump();
+    const int entriesBefore = entries();
+
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk); // Snapshot
+    const int firstId = newest().id;
+    Command_CreateArrow arrowCmd;
+    arrowCmd.set_start_player_id(p->getPlayerId());
+    arrowCmd.set_start_zone(ZoneNames::STACK);
+    arrowCmd.set_start_card_id(rush->getId());
+    arrowCmd.set_target_player_id(p->getPlayerId());
+    arrowCmd.set_target_zone(ZoneNames::TABLE);
+    arrowCmd.set_target_card_id(bear->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdCreateArrow(arrowCmd, rc, ges), Response::RespOk);
+    ASSERT_EQ(run(p, resolveCommand(rush)), Response::RespOk); // a record, with the pump's effect
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(run(p, tokenCommand("Soldier")), Response::RespOk); // Snapshot
+
+    ASSERT_EQ(undo(p, firstId), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_EQ(entries(), entriesBefore);
+    expectSame(start);
 }
 
 TEST_F(UndoSnapshotEntriesTest, TheHistoryKeepsFiftyEntriesAndReleasesWhatTheOldOnesPinned)

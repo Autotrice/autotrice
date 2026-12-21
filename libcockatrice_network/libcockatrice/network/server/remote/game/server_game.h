@@ -189,6 +189,7 @@ class SnapshotRegistry;
 namespace gamestate
 {
 struct GameStateDelta;
+struct RulesAccess;
 }
 namespace undoentries
 {
@@ -198,6 +199,7 @@ struct State;
 class Server_Game : public QObject
 {
     Q_OBJECT
+    friend struct gamestate::RulesAccess; // game_state_rules.cpp: whole game and rules state capture and restore
     friend struct SimGameAccess; // tests/sim/sim_runner reads the reconnect snapshot
 public:
     /// S2a2: the game's day/night state (CR 730). Only a `DayTime$ Neither` enter line changes it so far; it is kept
@@ -557,12 +559,9 @@ public:
     const ResolveRecord &lastResolveRecord() const;
     /// UNDO-S3: pushes a Snapshot entry holding the reverse @p delta of one command (or server action) by @p actorId.
     /// Evicts the oldest entries beyond MAX_UNDO_ENTRIES and releases what they pinned.
-    /// @p historyBefore and @p epoch are the turn history at the start of what the entry covers.
     void pushSnapshotEntry(int actorId,
                            const QString &label,
-                           std::shared_ptr<const gamestate::GameStateDelta> delta,
-                           std::shared_ptr<const rules::TurnHistory> historyBefore,
-                           int epoch);
+                           std::shared_ptr<const gamestate::GameStateDelta> delta);
     /// The newest entry of any kind (what Command_UndoResolve takes back), if there is one.
     bool hasUndoEntries() const;
     const ResolveRecord &lastUndoEntry() const;

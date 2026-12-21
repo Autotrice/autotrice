@@ -59,8 +59,6 @@ private:
     int actorId;
     QString label;
     std::shared_ptr<gamestate::GameStateSnapshot> before;
-    std::shared_ptr<const rules::TurnHistory> historyBefore;
-    int epochBefore = 0;
     int resolvesBefore = 0;
 };
 

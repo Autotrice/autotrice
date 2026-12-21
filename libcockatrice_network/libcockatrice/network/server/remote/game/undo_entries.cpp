@@ -130,8 +130,6 @@ Scope::Scope(Server_Game *_game, int _actorId, const QString &_label) : game(_ga
     before = std::make_shared<gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
     // What the command destroys must survive it, so the delta can put it back.
     game->snapshotRegistry().hold(before.get(), before->referencedCards());
-    historyBefore = game->getTurnHistory();
-    epochBefore = game->getTurnHistoryEpoch();
     resolvesBefore = game->getResolvesRecorded();
 }
 
@@ -152,7 +150,7 @@ void Scope::finish(bool keep)
         const gamestate::GameStateSnapshot after = gamestate::GameStateSnapshot::capture(game);
         auto delta = std::make_shared<const gamestate::GameStateDelta>(gamestate::GameStateDelta::diff(*start, after));
         if (!delta->isEmpty()) {
-            game->pushSnapshotEntry(actorId, label, std::move(delta), historyBefore, epochBefore);
+            game->pushSnapshotEntry(actorId, label, std::move(delta));
         }
     }
     game->snapshotRegistry().release(start.get());
