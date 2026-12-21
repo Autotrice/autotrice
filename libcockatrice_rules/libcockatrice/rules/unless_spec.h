@@ -75,8 +75,8 @@ struct UnlessSpec
     /// G9c: the SVar of a free X (`SVar:X:Count$xPaid`) in the cost: the payer picks it when asked, up to what they
     /// can pay, and the effect then reads it as the paid X. Empty when the cost has none.
     QString xText;
-    /// t6-cost-trigger: the trigger root cost has an X mana shard (`Cost$ X R`) whose X the card can read (a paid X the
-    /// payer announces, or an SVar such as the source's power). The mana is priced with that X once it is known.
+    /// t6-cost-trigger: the trigger root cost has an X mana shard (`Cost$ X R`) that is the paid X the payer announces
+    /// (`SVar:X:Count$xPaid`). The mana is priced with that X once the payer has chosen it.
     bool manaX = false;
 
     /// G9c: every non-mana part, `part` first. Empty without hasPart.
