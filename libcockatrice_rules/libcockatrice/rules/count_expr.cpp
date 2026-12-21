@@ -5036,6 +5036,21 @@ bool parseTriggeredPlayerProp(const QString &object, const QString &prop, Node &
     return false;
 }
 
+/// SPAWNER-REF: a `Spawner>`-prefixed name reads the record of the trigger that spawned a reflex link; the reflex
+/// offer carries that record, so the name reads like the bare one. THIS-TARGETED-PLAYER: the player this link targets,
+/// which the `TargetedPlayer$` counts already name.
+QString normalizedCountHead(const QString &text)
+{
+    QString head = text.trimmed();
+    if (head.startsWith(QLatin1String("Spawner>"))) {
+        head = head.mid(8).trimmed();
+    }
+    if (head.startsWith(QLatin1String("ThisTargetedPlayer$"))) {
+        head = QStringLiteral("TargetedPlayer$") + head.mid(19);
+    }
+    return head;
+}
+
 NodePtr parseNode(const QString &text, const QMap<QString, QString> &svars, int depth, QStringList &reasons)
 {
     if (depth > kMaxSvarDepth) {
@@ -5047,7 +5062,7 @@ NodePtr parseNode(const QString &text, const QMap<QString, QString> &svars, int 
         reasons.append(QStringLiteral("count-math:chained")); // the order of chained operations isn't modelled
         return nullptr;
     }
-    NodePtr node = parseHead(parts[0].trimmed(), svars, depth, reasons);
+    NodePtr node = parseHead(normalizedCountHead(parts[0]), svars, depth, reasons);
     if (!node) {
         return nullptr;
     }
@@ -5101,6 +5116,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         negate = trimmed.startsWith(QLatin1Char('-'));
         trimmed = trimmed.mid(1).trimmed();
     }
+    trimmed = normalizedCountHead(trimmed);
     const bool inlineExpr =
         trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("CastSA>Count$")) ||
         trimmed.startsWith(QLatin1String("Targeted$")) || trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
