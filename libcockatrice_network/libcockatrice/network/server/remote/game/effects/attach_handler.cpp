@@ -7,6 +7,7 @@
 // TOKEN-ATTACHED: a `DB$ Token | AttachedTo$ <host>` link (Roles, Equipment tokens) makes the token and attaches it in
 // the same step, so it enters attached; the recorded step is the ordinary CreateTokens one the resolver undoes.
 
+#include "../defined_choosers.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -832,9 +833,10 @@ public:
                              bool targetIsObject,
                              EffectPlan &out) const
     {
-        const QString chooser = link.param(QStringLiteral("Chooser")).trimmed();
-        if (!chooser.isEmpty() && chooser != QLatin1String("You")) {
-            return QStringLiteral("Chooser$ %1 is not resolved by the server yet").arg(chooser);
+        // ATTACH-CHOOSER: the picking player (Kudzu's TriggeredCardController), else the caster.
+        Server_Player *chooser = ctx.caster;
+        if (const QString reason = effecthandlers::chooserFor(link, ctx, ctx.caster, chooser); !reason.isEmpty()) {
+            return reason;
         }
         if (!ctx.library) {
             return QStringLiteral("the server has no card scripts; attach it by hand");
@@ -872,7 +874,7 @@ public:
         if (!host) {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickPlayer;
-            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.responderId = chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId();
             prompt.min = 1;
             prompt.max = 1;
             prompt.text = link.has(QStringLiteral("ChoiceTitle")) ? link.param(QStringLiteral("ChoiceTitle"))
@@ -908,9 +910,10 @@ public:
                        bool targetIsObject,
                        EffectPlan &out) const
     {
-        const QString chooser = link.param(QStringLiteral("Chooser")).trimmed();
-        if (!chooser.isEmpty() && chooser != QLatin1String("You")) {
-            return QStringLiteral("Chooser$ %1 is not resolved by the server yet").arg(chooser);
+        // ATTACH-CHOOSER: the picking player (Kudzu's TriggeredCardController), else the caster.
+        Server_Player *chooser = ctx.caster;
+        if (const QString reason = effecthandlers::chooserFor(link, ctx, ctx.caster, chooser); !reason.isEmpty()) {
+            return reason;
         }
         const QString valid = link.param(QStringLiteral("Choices"));
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
