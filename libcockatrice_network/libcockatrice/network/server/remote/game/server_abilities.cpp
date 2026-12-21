@@ -795,8 +795,10 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     const bool loyaltyAbility = granted.line.param(QStringLiteral("Planeswalker"))
                                     .trimmed()
                                     .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
-    const bool loyaltyOnly =
-        loyaltyAbility && rules::Cost::parse(granted.line.param(QStringLiteral("Cost"))).loyaltyDelta().has_value();
+    const rules::Cost loyaltyCost = rules::Cost::parse(granted.line.param(QStringLiteral("Cost")));
+    // LOYALTY-X: a `SubCounter<X/LOYALTY>` cost is paid here too, with the X sent with the activation.
+    const bool loyaltyOnly = loyaltyAbility && (loyaltyCost.loyaltyDelta().has_value() ||
+                                                (loyaltyCost.hasLoyaltyX() && loyaltyCost.mana.xCount() == 0));
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);

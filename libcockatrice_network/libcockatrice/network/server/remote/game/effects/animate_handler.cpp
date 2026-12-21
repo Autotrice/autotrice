@@ -298,6 +298,17 @@ public:
                 if (subjects.isEmpty()) {
                     subjects.append({nullptr, ctx.targetCard, ctx.targetController});
                 }
+            } else if (spec.defineMemory) {
+                // MEMORY-DEFINED: the card the shared Defined reader names (Enchanted's host, or a card kept by an
+                // earlier link / the source permanent). A buff names the card wherever it is, so no zone is required.
+                if (const QString reason = definedresolver::resolveCardsAnywhere(
+                        rules::DefinedSpec::parse(spec.defineMemoryForm), ctx, subjects);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                if (subjects.isEmpty()) {
+                    return QStringLiteral("this Animate names no card; animate by hand");
+                }
             } else if (spec.defineTriggered) {
                 // DR2d: the permanent whose entering or tap for mana set the trigger off, from the offer's record.
                 const QString form =
@@ -591,7 +602,8 @@ private:
     Server_Card *spell;
 };
 
-/// `SP$ PermanentCreature`: Resolve puts the creature spell onto the battlefield (its costs were paid on casting).
+/// `SP$ PermanentCreature` / `SP$ PermanentNoncreature`: Resolve puts the permanent spell onto the battlefield (its
+/// costs were paid on casting).
 class PermanentCreatureHandler : public EffectHandler
 {
 public:
@@ -602,7 +614,7 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("PermanentCreature")};
+        return {QStringLiteral("PermanentCreature"), QStringLiteral("PermanentNoncreature")};
     }
 
     QString plan(const rules::ScriptAbility &, const EffectPlanContext &ctx, EffectPlan &out) const override

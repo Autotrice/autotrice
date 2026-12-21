@@ -2,6 +2,7 @@
 
 #include "alt_cast_spec.h"
 #include "cant_target.h"
+#include "combat_restriction.h"
 #include "cost_modifier.h"
 #include "count_expr.h"
 #include "lose_abilities.h"
@@ -135,23 +136,41 @@ bool isVariableWard(const QString &keyword, const QMap<QString, QString> &svars,
     return true;
 }
 
-bool isGrantableParamKeyword(const QString &keyword)
+bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString> &svars)
 {
     static const QRegularExpression payLife(QStringLiteral(R"(^Ward:PayLife<[1-9]\d*>$)"));
-    static const QRegularExpression landwalk(
-        QStringLiteral(R"(^Landwalk:(Plains|Island|Swamp|Mountain|Forest|Desert|Gate|Lair|Locus|Cave)$)"));
     static const QRegularExpression toxic(QStringLiteral(R"(^Toxic:[1-9]\d*$)"));
     // Shown on the card; no server reader acts on the number or restriction. Banding's damage stays manual
     // (server_combat.cpp hasBandingKeyword), the attack and combat-damage triggers stay with the players.
     static const QRegularExpression numbered(
-        QStringLiteral(R"(^(Annihilator|Afflict|Renown|Modular|Afterlife|Poisonous|Absorb):[1-9]\d*$)"));
+        QStringLiteral(R"(^(Annihilator|Afflict|Renown|Modular|Afterlife|Poisonous|Absorb|Bushido|Bloodthirst|)"
+                       R"(Firebending|Fabricate):[1-9]\d*$)"));
+    // `X` is the amount the script defines (Annihilator:X, Bushido:X); without the SVar it is unreadable.
+    static const QRegularExpression variable(QStringLiteral(R"(^(Annihilator|Bushido):X$)"));
     static const QRegularExpression bandsWith(QStringLiteral(R"(^Bands with other:[^:]+:[^:]+$)"));
     if (numbered.match(keyword).hasMatch() || bandsWith.match(keyword).hasMatch()) {
         return true;
     }
-    if (payLife.match(keyword).hasMatch() || landwalk.match(keyword).hasMatch() || isChosenTypeLandwalk(keyword) ||
-        isYourBasicLandwalk(keyword) || toxic.match(keyword).hasMatch()) {
+    if (variable.match(keyword).hasMatch() && svars.contains(QStringLiteral("X")) &&
+        CountExpr::parseAmount(QStringLiteral("X"), svars).isSupported()) {
         return true;
+    }
+    if (payLife.match(keyword).hasMatch() || isChosenTypeLandwalk(keyword) || isYourBasicLandwalk(keyword) ||
+        toxic.match(keyword).hasMatch()) {
+        return true;
+    }
+    // `Landwalk:<ValidLand>[:<text>]`: the same selector checkKeywords judges, read against the defender's lands.
+    const QString land = landwalkSelectorText(keyword);
+    if (!land.isEmpty() && ValidSelector::parse(land).isSupported()) {
+        return true;
+    }
+    // `MustBeBlockedBy <ValidCard>` (space or colon): a combat restriction the players apply.
+    if (keyword.startsWith(QLatin1String("MustBeBlockedBy"))) {
+        QString selector = keyword.mid(16).trimmed();
+        if (selector.startsWith(QLatin1Char(':'))) {
+            selector = selector.mid(1).trimmed();
+        }
+        return !selector.isEmpty() && ValidSelector::parse(selector).isSupported();
     }
     if (keyword.startsWith(QLatin1String("Hexproof:"))) {
         const QStringList parts = keyword.split(QLatin1Char(':'));
@@ -165,6 +184,12 @@ bool isGrantableParamKeyword(const QString &keyword)
     }
     if (!keyword.startsWith(QLatin1String("Protection"))) {
         return false;
+    }
+    if (keyword == QLatin1String("Protection")) {
+        // A bare Protection marker (shared-keyword lines: "as long as a creature card with ... protection is in a
+        // graveyard"): ProtectionSpec reads it as unknown protection, so the grant is understood and the players
+        // resolve the protected card's targeting.
+        return true;
     }
     if (isChosenColorProtection(keyword) || isChosenTypeProtection(keyword)) {
         return true;
@@ -384,7 +409,8 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         }
         // Parameterised keywords (`Ward:2`, `Protection from black`, `MustBeBlockedBy Creature.X`) need more
         // than a name to enforce.
-        const bool readable = battlefieldStatic && (isGrantableParamKeyword(keyword) || isVariableWard(keyword, svars));
+        const bool readable =
+            battlefieldStatic && (isGrantableParamKeyword(keyword, svars) || isVariableWard(keyword, svars));
         if (!readable &&
             ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
              keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")))) {
@@ -455,8 +481,11 @@ KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
             if (keyword.isEmpty()) {
                 continue;
             }
-            if (keyword.contains(QLatin1Char(':')) || keyword.contains(QLatin1Char('.')) ||
-                keyword.startsWith(QLatin1String("Protection"))) {
+            // A parameterised keyword the keyword walk carries (Landwalk:Island, Protection from red) is removed
+            // like the printed one; one it cannot read is named here.
+            if (!isGrantableParamKeyword(keyword) &&
+                (keyword.contains(QLatin1Char(':')) || keyword.contains(QLatin1Char('.')) ||
+                 keyword.startsWith(QLatin1String("Protection")))) {
                 result.unsupported.append(QStringLiteral("keyword:") + keyword);
             }
             list->append(keyword);
@@ -466,13 +495,27 @@ KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
     return result;
 }
 
-/// GRANTED-INFO: keywords a zone grant may carry without a reader (the player applies them by hand). Storm, Rebound,
-/// Dredge, Delve and Improvise are not here: they have a printed reader that the granted copy does not run, so a grant
-/// of them stays refused with a `zone-keyword:` reason.
+/// GRANTED-INFO: keywords a zone grant may carry without a reader (the player applies them by hand), the same way a
+/// printed `K:` line of them is informational: checkKeywords never vetoes a face. A printed line's rules run from the
+/// card itself (an alternative cost, a cost payment, a cast trigger); a granted copy does not re-create them and no
+/// server reader is wired to it, so the grant changes nothing the server runs and is shown on the card. The keywords a
+/// zone reader does run are judged before this check: Cycling / TypeCycling / Miracle in hand, Convoke / Affinity /
+/// Cascade / Lifelink on the stack, Unearth / Escape in a graveyard, and a bare or costed Flashback by
+/// PlayPermissionStatic. Deathtouch is still read from a stack grant by the damage planner, which leaves the damaging
+/// spell to the players.
 static bool isGrantedInfoKeyword(const QString &keyword)
 {
-    static const QSet<QString> names = {"Replicate", "Demonstrate", "Conspire", "Casualty", "Split second", "Scavenge",
-                                        "Encore",    "Retrace",     "Ripple",   "Prowl",    "Mayhem"};
+    static const QSet<QString> names = {
+        // Families with no granted reader at all.
+        "Replicate", "Demonstrate", "Conspire", "Casualty", "Split second", "Scavenge", "Encore", "Retrace", "Ripple",
+        "Prowl", "Mayhem",
+        // Cost and cast-permission families: the printed line pays or announces them while the granted copy is the
+        // player's to apply by hand. A cost-payment or trigger reader that takes granted keywords is a separate
+        // feature (granted Improvise/Delve/Assist, granted Storm/Rebound).
+        "Assist", "Beam me up", "Blitz", "Delve", "Dredge", "Emerge", "Evoke", "Flashback", "Freerunning", "Improvise",
+        "Miracle", "Ninjutsu", "Offspring", "Rebound", "Storm", "Warp", "Web-slinging",
+        // A damage keyword the stack damage planner already reads (it refuses the damaging spell by hand).
+        "Deathtouch"};
     return names.contains(keyword.section(QLatin1Char(':'), 0, 0).trimmed());
 }
 

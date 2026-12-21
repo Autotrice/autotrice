@@ -5,6 +5,7 @@
 #include "server_abstract_player.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -668,6 +669,26 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
                 }
             }
         }
+        if (g.duration == PlayDuration::UntilEndOfCombatOfYourNextTurn) {
+            // Judged from the turn counter and the phase alone, so a turn nobody read permissions in still counts.
+            if (epoch > g.lapseEpoch) {
+                continue; // the turn it was to end in has passed (its combat was never read)
+            }
+            if (epoch == g.lapseEpoch) {
+                if (game->getActivePlayer() == g.playerId) {
+                    if (game->getActivePhase() > combat::LAST_PHASE) {
+                        continue; // the combat of that turn is over
+                    }
+                } else {
+                    // Not their turn though one was expected (an extra or skipped turn came in): look again from here.
+                    const int ahead = turnsUntilTurnOf(game, g.playerId);
+                    if (ahead == 0) {
+                        continue;
+                    }
+                    g.lapseEpoch = epoch + ahead;
+                }
+            }
+        }
         if (g.duration == PlayDuration::ThisTurn && g.epoch != epoch) {
             continue;
         }
@@ -879,7 +900,24 @@ int maxLandPlays(Server_Game *game, int playerId)
         }
         return serverrules::controlsMoreLandsThanYou(*library, limited, controller);
     };
-    auto checkCard = [&](Server_Player *controller, const Server_Card *card) -> bool {
+    // A gated static applies only while its condition holds (the board is read only for a gated line).
+    auto conditionHolds = [&](const rules::LandPlayStatic &spec, const rules::CardFace &face, Server_Player *controller,
+                              const Server_Card *card) -> bool {
+        if (!spec.condition.conditional) {
+            return true;
+        }
+        if (!controller || !card) {
+            return false;
+        }
+        const QList<Server_Player *> players = livePlayers(game);
+        rules::BoardView board =
+            buildBoard(players, *library, controller, card, anyTypeChangingStatic(players, *library));
+        board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+        return spec.condition.evaluate(spec.condition.measure(board, face.svars)) == rules::Match::Yes;
+    };
+    // @p commandZone: the card is read from the command zone, so only an `EffectZone$ Command` line applies (and a
+    // battlefield card never carries one for this static).
+    auto checkCard = [&](Server_Player *controller, const Server_Card *card, bool commandZone) -> bool {
         const bool isController = controller && controller->getPlayerId() == playerId;
         const rules::CardFace *face = faceOf(*library, card);
         if (!face) {
@@ -887,7 +925,9 @@ int maxLandPlays(Server_Game *game, int playerId)
         }
         for (const rules::ScriptAbility &ability : liveStaticsOf(card, *face)) {
             const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(ability);
-            if (!spec.isSupported() || !spec.affects(isController, moreLandsFor(spec, controller))) {
+            if (!spec.isSupported() || spec.commandZone != commandZone ||
+                !conditionHolds(spec, *face, controller, card) ||
+                !spec.affects(isController, moreLandsFor(spec, controller))) {
                 continue;
             }
             if (spec.forbids) {
@@ -903,7 +943,12 @@ int maxLandPlays(Server_Game *game, int playerId)
     if (BoardEvalCache *cache = activeEvalCache(game, *library)) {
         ensureStaticIndex(*cache);
         for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
-            checkCard(ref.player, ref.card);
+            checkCard(ref.player, ref.card, false);
+        }
+        for (const BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
+            if (ref.zoneWord == QLatin1String("Command")) {
+                checkCard(ref.player, ref.card, true);
+            }
         }
     } else {
         for (Server_Player *controller : livePlayers(game)) {
@@ -919,7 +964,15 @@ int maxLandPlays(Server_Game *game, int playerId)
                 if (!printed || printed->statics.isEmpty()) {
                     continue;
                 }
-                checkCard(controller, card);
+                checkCard(controller, card, false);
+            }
+            const Server_CardZone *command = controller->getZones().value(ZoneNames::COMMAND, nullptr);
+            for (const Server_Card *card : command ? command->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *printed = printedFaceOf(*library, card);
+                if (card->getFaceDown() || !printed || printed->statics.isEmpty()) {
+                    continue;
+                }
+                checkCard(controller, card, true);
             }
         }
     }
@@ -947,7 +1000,7 @@ int maxLandPlays(Server_Game *game, int playerId)
             const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(rules::grantedAbilityLine(source, name));
             Server_Player *hostController =
                 host->getZone() ? qobject_cast<Server_Player *>(host->getZone()->getPlayer()) : nullptr;
-            if (!spec.isSupported() ||
+            if (!spec.isSupported() || !conditionHolds(spec, source, hostController, host) ||
                 !spec.affects(buff.targetPlayerId == playerId, moreLandsFor(spec, hostController))) {
                 continue;
             }
@@ -967,6 +1020,7 @@ int maxLandPlays(Server_Game *game, int playerId)
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, *library)) {
         const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(effect.ability);
         if (!spec.isSupported() || !effect.controller ||
+            !conditionHolds(spec, *effect.face, effect.controller, effect.card) ||
             !spec.affects(effect.controller->getPlayerId() == playerId, moreLandsFor(spec, effect.controller))) {
             continue;
         }
@@ -985,6 +1039,16 @@ int endStepEpochFor(Server_Game *game, int playerId)
 {
     const int epoch = game->getTurnHistoryEpoch();
     if (game->getActivePlayer() == playerId && game->getActivePhase() < kEndStepPhase) {
+        return epoch;
+    }
+    return epoch + turnsUntilTurnOf(game, playerId); // 0 (nobody left to take it): lapses with this turn
+}
+
+int endOfCombatEpochFor(Server_Game *game, int playerId)
+{
+    const int epoch = game->getTurnHistoryEpoch();
+    // This turn's combat has not ended yet: its end of combat step ends the permission.
+    if (game->getActivePlayer() == playerId && game->getActivePhase() <= combat::LAST_PHASE) {
         return epoch;
     }
     return epoch + turnsUntilTurnOf(game, playerId); // 0 (nobody left to take it): lapses with this turn

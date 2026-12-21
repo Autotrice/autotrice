@@ -107,13 +107,14 @@ TEST(DamageRedirectSpec, ChosenSourceRedirectStaysManual)
     EXPECT_FALSE(effect.supported());
 }
 
-// A permanent's own redirect to an attached card (Pariah: `DamageTarget$ Enchanted`) is a different form.
-TEST(DamageRedirectSpec, PermanentEnchantedDestinationStaysManual)
+// A permanent's own redirect to an attached card (Pariah: `DamageTarget$ Enchanted`): t6-repl-dmg-redirect planned it.
+TEST(DamageRedirectSpec, PermanentEnchantedDestinationIsPlanned)
 {
     const QMap<QString, QString> svars{
         {"DmgEnchanted", "DB$ ReplaceEffect | VarName$ Affected | VarValue$ Enchanted | VarType$ Card"}};
     const ReplacementSpec spec =
         specOf(svars, QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ "
                                      "DmgEnchanted | DamageTarget$ Enchanted"));
-    EXPECT_NE(spec.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
+    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::AttachedTo);
 }

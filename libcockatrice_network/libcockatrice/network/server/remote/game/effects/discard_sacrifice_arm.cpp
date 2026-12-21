@@ -152,8 +152,14 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                           why, QStringLiteral("resolve"));
         return why;
     }
-    const rules::ValidSelector selector =
-        rules::ValidSelector::parse(valid.isEmpty() || rememberedOnly ? QStringLiteral("Card") : valid);
+    rules::ValidSelector selector = rules::ValidSelector::parse(
+        valid.isEmpty() || rememberedOnly ? QStringLiteral("Card") : valid, true, true, false, true);
+    // VALID-X: a `cmcEQX` style filter reads X from the ability's SVars; bind it now or every card answers Unknown.
+    if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
+        gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"), nameOf(handlerContext.spell), {}, api,
+                          why, QStringLiteral("resolve"));
+        return why;
+    }
     // AnyNumber$ True (Mode$ TgtChoose): the player picks none up to all of the matching cards; NumCards$ is not read.
     const bool anyNumber = discard && link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
     int amount = 0;
@@ -183,24 +189,29 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     if (targeted && targetedAffected.isEmpty()) {
         targetedAffected.append(target.player);
     }
-    // A card-valued Defined$ (TriggeredBlocker): the exact permanents to sacrifice, not a player to pick one. Their
-    // controllers are the affected players and only those cards are candidates, so nothing is asked.
+    // A card-valued Defined$ (TriggeredBlocker, or the trigger's own source): the exact permanents to sacrifice, not
+    // a player to pick one. Their controllers are the affected players and only those cards are candidates, so
+    // nothing is asked.
     QSet<const Server_Card *> namedCards;
     QList<Server_Player *> namedControllers;
-    if (!discard && !sacSelf && rules::DefinedSpec::parse(defined).kind == rules::DefinedSpec::Kind::TriggeredBlocker) {
-        QList<EffectTarget> resolved;
-        const QString why = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), handlerContext,
-                                                          ZoneNames::TABLE, resolved);
-        if (!why.isEmpty()) {
-            return why;
-        }
-        for (const EffectTarget &each : resolved) {
-            if (!each.card) {
-                continue;
+    if (!discard && !sacSelf) {
+        const rules::DefinedSpec::Kind definedKind = rules::DefinedSpec::parse(defined).kind;
+        if (definedKind == rules::DefinedSpec::Kind::TriggeredBlocker ||
+            definedKind == rules::DefinedSpec::Kind::TriggeredSource) {
+            QList<EffectTarget> resolved;
+            const QString why = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), handlerContext,
+                                                              ZoneNames::TABLE, resolved);
+            if (!why.isEmpty()) {
+                return why;
             }
-            namedCards.insert(each.card);
-            if (each.controller && !namedControllers.contains(each.controller)) {
-                namedControllers.append(each.controller);
+            for (const EffectTarget &each : resolved) {
+                if (!each.card) {
+                    continue;
+                }
+                namedCards.insert(each.card);
+                if (each.controller && !namedControllers.contains(each.controller)) {
+                    namedControllers.append(each.controller);
+                }
             }
         }
     }

@@ -42,6 +42,11 @@ class Server_CardZone;
 class Event_SetCardCounter;
 class Event_SetCardAttr;
 class ServerInfo_Card;
+struct Server_CardState;
+namespace gamestate
+{
+struct Access;
+}
 enum CardAttribute : int;
 
 /// TRIG-CTX: one record of the event that set an offered trigger off, carried by the offer token on the stack.
@@ -574,6 +579,7 @@ struct OfferedMember
 class Server_Card : public Server_ArrowTarget
 {
     Q_OBJECT
+    friend struct gamestate::Access; // game_state_snapshot.cpp: whole-card capture and restore
 private:
     Server_CardZone *zone;
     int lastTablePlayerId = -1; ///< transient: tracks TABLE -> TABLE player transitions for ManualOverride detection
@@ -647,6 +653,11 @@ private:
     CardRulesState rules;
 
 public:
+    /// Every field of this card (board attributes, links, offer data and the whole CardRulesState) as a value.
+    [[nodiscard]] Server_CardState captureAll() const;
+    /// Puts back ALL of @p state in place, including what CardRulesState::restore() keeps live (activeFace, summoningSick,
+    /// damage, resolving, phasing). Writes the fields directly: no events, no triggers, no zone bookkeeping.
+    void restoreAll(const Server_CardState &state);
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
     ~Server_Card() override;
 

@@ -839,9 +839,12 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
     eventOthers.set_number(number);
     Event_DrawCards eventPrivate(eventOthers);
 
+    // DRAW-FROM-BOTTOM: a DrawFromBottom static naming this player (Lantern of Undersight, River Song) draws from the
+    // bottom of the library instead of the top.
+    const bool fromBottom = serverrules::drawsFromBottom(this);
     QList<const Server_Card *> drawnCommanders;
     for (int i = 0; i < number; ++i) {
-        Server_Card *card = deckZone->getCard(0, nullptr, true);
+        Server_Card *card = deckZone->getCard(fromBottom ? deckZone->getCards().size() - 1 : 0, nullptr, true);
         handZone->insertCard(card, -1, 0);
         lastDrawList.append(card->getId());
         game->noteCardDrawn(card);
@@ -864,7 +867,9 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
 
     game->noteCardsDrawn(playerId, number);
     if (number > 0) {
-        revealTopCardIfNeeded(deckZone, ges);
+        if (!fromBottom) {
+            revealTopCardIfNeeded(deckZone, ges); // the card that left is the top one; a bottom draw reveals nothing
+        }
         int currentKnownCards = deckZone->getCardsBeingLookedAt();
         deckZone->setCardsBeingLookedAt(currentKnownCards - number);
     }
@@ -2042,6 +2047,10 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         return Response::RespNameNotFound;
     }
 
+    if (cmd.merge()) {
+        // #2018: merging resolves nothing, so it leaves an open question (and a paused resolve) as it is.
+        return mergeOfferGroup(card, *library, ges);
+    }
     if (const PendingResolve *pending = game->getPendingResolve()) {
         if (pending->paused) {
             // F1-6: part of that spell has happened; nothing else resolves until its last pick is made or given up.
@@ -2084,9 +2093,6 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             return Response::RespContextError;
         }
         game->closePrompt(Event_PromptClosed::SUPERSEDED, QStringLiteral("replaced by a new resolve"), ges);
-    }
-    if (cmd.merge()) {
-        return mergeOfferGroup(card, *library, ges);
     }
     const QString faceName = nameFromStdString(cmd.face_name());
     const quint32 count = cmd.has_count() ? cmd.count() : 1;
@@ -2205,12 +2211,62 @@ Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary
     if (!card->isOfferedTrigger() || card->isOfferedAbility()) {
         return refuse(QStringLiteral("only a trigger offer merges with other offers"));
     }
+    // #2018: an undo still in reach that resolved a member of an offer token (its spellCardId, or a folded member's)
+    // would look for that token, so the token is never taken in by a merge, nor is it the survivor, until that undo is
+    // out of reach. Offers a reachable resolve put on the stack may merge: undoing it withdraws them through the group
+    // they are in now (withdrawOffers).
+    const auto undoReaches = [this](const Server_Card *offer) {
+        const std::function<bool(const ResolveRecord &)> names = [&](const ResolveRecord &record) {
+            if (record.casterPlayerId == playerId && record.spellCardId == offer->getId()) {
+                return true;
+            }
+            for (const ResolveRecord &member : record.members) {
+                if (names(member)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (int i = 0; i < game->resolveRecordCount(); ++i) {
+            if (names(game->resolveRecordAt(i))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // #2018: a member paused on a question stays where it is; the merge is refused if it would be the survivor.
+    const PendingResolve *pending = game->getPendingResolve();
+    const auto isPending = [pending, this](const Server_Card *offer) {
+        return pending && pending->casterId == playerId && pending->cardId == offer->getId();
+    };
+    if (isPending(card)) {
+        return refuse(QStringLiteral("this offer is waiting on an answer; merge it once that is settled"));
+    }
+    if (undoReaches(card)) {
+        return refuse(QStringLiteral("an undo can still reach this offer; merge it once that is settled"));
+    }
+    QString heldReason; // why a neighbouring offer of this group was held back, if one was
+    const auto keepApart = [&](const Server_Card *offer) {
+        if (isPending(offer)) {
+            heldReason = QStringLiteral("the next offer of this trigger is waiting on an answer; merge once that is "
+                                        "settled");
+            return true;
+        }
+        if (undoReaches(offer)) {
+            heldReason = QStringLiteral("an undo can still reach the next offer of this trigger; merge once that is "
+                                        "settled");
+            return true;
+        }
+        return false;
+    };
     const QString name = card->getName();
     const int tokenId = card->getId();
-    const int merged = effectsupport::mergeOffers(this, card, library,
-                                                  game->getRoom()->getServer()->getTriggerOfferMemberLimit(), ges);
+    const int merged = effectsupport::mergeOffers(
+        this, card, library, game->getRoom()->getServer()->getTriggerOfferMemberLimit(), ges, keepApart);
     if (merged == 0) {
-        return refuse(QStringLiteral("there is no other offer of this trigger to merge"));
+        return refuse(heldReason.isEmpty()
+                          ? QStringLiteral("there is no other offer of this trigger next to it on the stack to merge")
+                          : heldReason);
     }
     Event_GameLogNotice event;
     event.set_notice_type(Event_GameLogNotice::OFFERS_MERGED);
@@ -2708,6 +2764,17 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         event.set_reason(why.toStdString());
         ges.enqueueGameEvent(event, playerId);
     };
+    // #2088: a face-down spell is named only to its controller and a judge (CR 708.6); everyone else gets the
+    // placeholder, and the named copy never leaves the private event.
+    const auto enqueueNotice = [&](Event_GameLogNotice event, const ResolveRecord &record, bool maySeeName) {
+        if (!record.spellNameHidden || !maySeeName) {
+            ges.enqueueGameEvent(event, playerId);
+            return;
+        }
+        ges.enqueueGameEvent(event, playerId, GameEventStorageItem::SendToPrivate, playerId);
+        event.set_card_name(QStringLiteral("a face-down spell").toStdString());
+        ges.enqueueGameEvent(event, -1, GameEventStorageItem::SendToOthers);
+    };
     // F1-6: a resolve waiting for its last pick is not in the history yet; undo takes back what it did so far.
     const bool paused = resolvepause::isPaused(game);
     if (!paused && !game->hasResolveHistory()) {
@@ -2732,7 +2799,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         for (int i = index; i < game->resolveRecordCount(); ++i) {
             const ResolveRecord &queued = game->resolveRecordAt(i);
             if (queued.casterPlayerId != playerId && !isJudge()) {
-                fail(queued.spellName, QStringLiteral("only the caster or a judge can undo this resolve"));
+                fail(queued.displayName(false), QStringLiteral("only the caster or a judge can undo this resolve"));
                 return Response::RespFunctionNotAllowed;
             }
         }
@@ -2761,12 +2828,13 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
             paused ? game->getPendingResolve()->paused : nullptr;
         // A copy: popping the record below must not leave this dangling.
         const ResolveRecord record = pausedState ? pausedState->record : game->lastResolveRecord();
-        if (record.casterPlayerId != playerId && !isJudge()) {
-            fail(record.spellName, QStringLiteral("only the caster or a judge can undo the last resolve"));
+        const bool maySeeName = record.casterPlayerId == playerId || isJudge();
+        if (!maySeeName) {
+            fail(record.displayName(false), QStringLiteral("only the caster or a judge can undo the last resolve"));
             return Response::RespFunctionNotAllowed;
         }
 
-        const QString spellName = record.spellName;
+        const QString spellName = record.displayName(maySeeName);
         const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
         QString reason = paused         ? resolvepause::undoPausedResolve(game, ges)
                          : combatDamage ? CombatResolver::undo(game, record, ges)
@@ -2783,7 +2851,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
             // An undo to a point stops at the blocking record; what was already taken back stays undone.
             event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
             event.set_reason(reason.toStdString());
-            ges.enqueueGameEvent(event, playerId);
+            enqueueNotice(event, record, maySeeName);
             return Response::RespContextError;
         }
 
@@ -2797,7 +2865,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         }
         event.set_notice_type(combatDamage ? Event_GameLogNotice::COMBAT_DAMAGE_UNDONE
                                            : Event_GameLogNotice::RESOLVE_UNDONE);
-        ges.enqueueGameEvent(event, playerId);
+        enqueueNotice(event, record, maySeeName);
     }
     return Response::RespOk;
 }
@@ -4086,27 +4154,33 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
     record.cardId = token->getId();
     record.cardName = token->getName();
     record.crewRecorded = true;
+    // Crew and Saddle share this payment, so the action is the source's: a Mount is saddled, anything else crewed
+    // (the same test crewCandidates makes). One kind of event per action, never both: a card may carry a Mode$ Crewed
+    // and a Mode$ Saddled line, and both must not fire from one payment.
+    const bool saddling = serverrules::factsOf(*library, vehicle, true, false).types.contains(QStringLiteral("Mount"));
     QStringList names;
     for (Server_Card *member : crew) {
         mutators::setCardTapped(this, ges, member, true, true);
         record.tappedIds.append(member->getId());
         record.tappedNames.append(member->getName());
         names << member->getName();
-        // P5d: each creature that crews sets off Crewed triggers (one event each). The Vehicle is the event's
-        // subject (so Defined$ TriggeredCard* names it); ValidCrew$ judges the crewing creature.
-        TriggerEvent crewed;
-        crewed.kind = rules::TriggerSpec::Event::Crewed;
-        crewed.subject = vehicle;
-        crewed.subjectZoneChanges = vehicle->getZoneChanges();
-        crewed.controllerId = playerId; // the Vehicle is on the activating player's battlefield
-        crewed.name = vehicle->getName();
-        crewed.activeFace = vehicle->getActiveFace();
-        crewed.providerId = vehicle->getProviderId();
-        crewed.crewCard = member;
-        crewed.crewControllerId = playerId; // only the activating player's creatures can crew
-        crewed.crewCount = int(crew.size());
-        crewed.crewFacts = serverrules::factsOf(*library, member, true, false);
-        game->noteTriggerEvent(crewed);
+        // P5d: each creature that crews sets off Crewed triggers (one event each), or Saddled triggers when it
+        // saddled a Mount instead. The Mount or Vehicle is the event's subject (so Defined$ TriggeredCard* names
+        // it); ValidCrew$ judges the creature.
+        TriggerEvent action;
+        action.kind = saddling ? rules::TriggerSpec::Event::Saddled : rules::TriggerSpec::Event::Crewed;
+        action.subject = vehicle;
+        action.subjectZoneChanges = vehicle->getZoneChanges();
+        action.controllerId = playerId; // the Vehicle is on the activating player's battlefield
+        action.name = vehicle->getName();
+        action.activeFace = vehicle->getActiveFace();
+        action.providerId = vehicle->getProviderId();
+        action.crewCard = member;
+        action.crewControllerId = playerId; // only the activating player's creatures can crew
+        action.crewCount = int(crew.size());
+        action.crewFacts = serverrules::factsOf(*library, member, true, false);
+        action.turnPlayerId = game->getActivePlayer();
+        game->noteTriggerEvent(action);
     }
     // The Vehicle remembers how many crewed it, for the BecomesCrewed trigger when the crew ability resolves.
     vehicle->setPendingCrewCount(int(crew.size()));

@@ -304,6 +304,16 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
                                int count,
                                const Server_Player *sourceController);
 
+/// MILL-REPLACE: how many cards @p miller really mills when milling @p count, after every face-up battlefield
+/// line the layer reads (rules::ReplacementSpec::MillAmount: "mills twice that many", "plus four instead"). The
+/// milling player orders the lines, so the server uses the order that mills the fewest. When a line the server
+/// can't apply could apply, @p count is returned unchanged and @p unknownReplacer names the card.
+int replacedMillCount(const rules::CardScriptLibrary &library,
+                      const QList<Server_Player *> &players,
+                      const Server_Player *miller,
+                      int count,
+                      const Server_Card **unknownReplacer = nullptr);
+
 /// S2a1: the links a Moved replacement's body runs after it sends the card elsewhere (its `SubAbility$` chain).
 struct MoveFollowUp
 {
@@ -633,15 +643,19 @@ void withdrawOffers(Server_Game *game,
 /// " xN" while it holds more than one, and has no count once it holds one.
 void refreshOfferGroupText(Server_AbstractPlayer *owner, Server_Card *offer, GameEventStorage &ges);
 
-/// Merge (issue #1748): takes every other offer of the same trigger of the same script off @p owner's stack and
-/// into @p survivor's group, after its own members, in stack order. An offer with a per-watcher limit only merges with
-/// offers from the same watcher; Ward, state, static-run, effect and ability offers never merge. Offers that would take
-/// the group past @p memberLimit stay as they are. Returns how many tokens were taken in.
+/// Merge (issue #1748): takes the other offers of the same trigger of the same script on @p owner's stack into
+/// @p survivor's group, after its own members, in stack order. #2018: only the unbroken run of same-group offers
+/// beside @p survivor in the game-wide stack order (Server_Game::getStackOrder) merges; any other object, from any
+/// player, ends the run, so no stack object changes place. An offer with a per-watcher limit only merges with offers
+/// from the same watcher; Ward, state, static-run, effect and ability offers never merge. An offer that would take the
+/// group past @p memberLimit, or that @p keepApart holds back, stays as it is and ends the run. Returns how many
+/// tokens were taken in.
 int mergeOffers(Server_Player *owner,
                 Server_Card *survivor,
                 const rules::CardScriptLibrary &library,
                 int memberLimit,
-                GameEventStorage &ges);
+                GameEventStorage &ges,
+                const std::function<bool(const Server_Card *)> &keepApart = {});
 
 /// Library cards whose characteristics the server can't read (no Forge script for the name) don't refuse a search,
 /// look or dig: they are offered by hand, marked unchecked. A search refuses only when more than a quarter of the

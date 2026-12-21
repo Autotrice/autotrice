@@ -158,7 +158,8 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         return Response::RespOk;
     }
     const QStringList creatureTypes = library->creatureTypes();
-    const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes);
+    const QStringList landTypes = library->landTypes();
+    const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes, nullptr, &landTypes);
     // N3: a typed name was checked against the library and the filter when the answer was taken; check it again.
     const bool nameOk =
         !choose.open || keys.isEmpty() ||
@@ -200,15 +201,15 @@ rules::EtbDevour devourOf(const rules::CardFace &face, QString &unreadable, bool
     return found;
 }
 
-/// The permanents @p entering's controller may sacrifice to its Devour keyword: not one entering with it (CR 614.13a).
-QList<Server_Card *> devourCandidates(const Server_Game *game,
-                                      const rules::CardScriptLibrary &library,
-                                      const rules::EtbDevour &devour,
-                                      Server_Player *controller,
-                                      Server_Card *entering)
+/// The permanents @p entering's controller may sacrifice for @p selectorText: not one entering with it (CR 614.13a).
+QList<Server_Card *> sacrificeCandidates(const Server_Game *game,
+                                         const rules::CardScriptLibrary &library,
+                                         const QString &selectorText,
+                                         Server_Player *controller,
+                                         Server_Card *entering)
 {
     QList<Server_Card *> candidates;
-    const rules::ValidSelector selector = rules::ValidSelector::parse(devour.selector);
+    const rules::ValidSelector selector = rules::ValidSelector::parse(selectorText);
     const QSet<const Server_Card *> batch = enteringWith(game, entering);
     const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
     for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
@@ -223,6 +224,100 @@ QList<Server_Card *> devourCandidates(const Server_Game *game,
         }
     }
     return candidates;
+}
+
+/// T6: the face's sacrifice-or-graveyard enter question (Lotus Vale family); @p several is set when it has more than
+/// one, and @p unreadable gets the reasons of one the server can't read.
+rules::ReplacementSpec::EnterPrompt payBeforeOf(const rules::CardFace &face, QStringList &unreadable, bool &several)
+{
+    rules::ReplacementSpec::EnterPrompt found;
+    several = false;
+    for (const rules::ScriptAbility &line : face.replacements) {
+        const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, line);
+        if (spec.enterPrompt.kind != rules::ReplacementSpec::EnterPrompt::Kind::PayBefore) {
+            continue;
+        }
+        if (!spec.enterPrompt.reasons.isEmpty()) {
+            unreadable.append(spec.enterPrompt.reasons);
+            continue;
+        }
+        if (found.kind == rules::ReplacementSpec::EnterPrompt::Kind::PayBefore) {
+            several = true;
+            continue;
+        }
+        found = spec.enterPrompt;
+    }
+    return found;
+}
+
+/// T6: sacrifices @p chosen for @p controller into @p record; returns how many really left.
+int sacrificeChosen(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
+                    Server_Player *controller,
+                    const QList<Server_Card *> &chosen,
+                    ResolveRecord &record,
+                    GameEventStorage &ges)
+{
+    QList<QPair<Server_Player *, Server_Card *>> leaving;
+    for (Server_Card *c : chosen) {
+        game->noteSacrificed(c, controller->getPlayerId()); // before the move, while it is what it was
+        leaving.append({controller, c});
+    }
+    int moved = 0;
+    for (const creaturedamage::ZeroToughnessMove &move :
+         creaturedamage::moveZeroToughness(game, library, leaving, record, ges, controller->getPlayerId())) {
+        moved += move.moved ? 1 : 0;
+    }
+    return moved;
+}
+
+/// T6: applies the answer to a sacrifice-or-graveyard question: the card stays only if exactly @p amount permanents
+/// were sacrificed, else it goes to its owner's graveyard ("if you don't, put it into its owner's graveyard"). A
+/// partial answer sacrifices nothing: the line keeps the card only when all of it was paid, never half. Returns
+/// whether the card stayed.
+bool finishPayBefore(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     Server_Player *controller,
+                     Server_Card *card,
+                     const QList<Server_Card *> &chosen,
+                     int amount,
+                     GameEventStorage &ges)
+{
+    ResolveRecord record;
+    record.noSpell = true;
+    record.spellName = QStringLiteral("Enter sacrifice");
+    record.casterPlayerId = controller->getPlayerId();
+    if (chosen.size() != amount) {
+        // Not paid: no permanent is consumed, and the card never entered (the "if you don't" branch). The move's own
+        // events are dropped: a permanent that was never on the battlefield fires neither enter nor dies triggers.
+        QList<QPair<Server_Player *, Server_Card *>> leaving;
+        leaving.append({controller, card});
+        creaturedamage::moveZeroToughness(game, library, leaving, record, ges, controller->getPlayerId());
+        const QList<TriggerEvent> events = game->takeTriggerEvents();
+        QList<TriggerEvent> kept;
+        for (const TriggerEvent &event : events) {
+            bool mentions = event.subject == card;
+            for (const ZoneBatchCard &batchCard : event.batch) {
+                mentions = mentions || batchCard.cardKey == quintptr(card);
+            }
+            if (!mentions) {
+                kept.append(event);
+            }
+        }
+        game->setTriggerEvents(kept);
+        if (!record.steps.isEmpty()) {
+            game->pushResolveRecord(record);
+        }
+        return false;
+    }
+    sacrificeChosen(game, library, controller, chosen, record, ges);
+    if (!record.steps.isEmpty()) {
+        game->pushResolveRecord(record);
+        QList<QPair<int, int>> offers;
+        game->offerTriggers(ges, &offers);
+        game->addOffersToLastResolve(offers);
+    }
+    return true;
 }
 
 /// Applies the answer to a devour prompt: sacrifices the chosen permanents and puts N counters per one that went.
@@ -241,7 +336,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
     QList<Server_Card *> chosen;
     bool stale = !devour.isValid();
     if (!stale) {
-        const QList<Server_Card *> candidates = devourCandidates(game, *library, devour, controller, card);
+        const QList<Server_Card *> candidates = sacrificeCandidates(game, *library, devour.selector, controller, card);
         for (const QString &key : keys) {
             Server_Card *match = nullptr;
             for (Server_Card *candidate : candidates) {
@@ -269,16 +364,33 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         record.spellName = QStringLiteral("Devour");
         record.casterPlayerId = controller->getPlayerId();
         QList<QPair<Server_Player *, Server_Card *>> leaving;
+        QList<QPair<QPointer<Server_Card>, rules::CardFacts>> devouredCards;
         for (Server_Card *c : chosen) {
             game->noteSacrificed(c, controller->getPlayerId()); // before the move, while it is what it was
+            // The devoured card as it was: the trigger is judged once it is gone (Mode$ Devoured).
+            devouredCards.append({c, serverrules::factsOf(*library, c, true, false)});
             leaving.append({controller, c});
         }
         const auto moves =
             creaturedamage::moveZeroToughness(game, *library, leaving, record, ges, controller->getPlayerId());
         int devoured = 0;
-        for (const auto &move : moves) {
+        for (int i = 0; i < moves.size(); ++i) {
+            const creaturedamage::ZeroToughnessMove &move = moves[i];
             if (move.moved) {
                 ++devoured;
+                // T5b keyword actions: each card that really was sacrificed to the Devour question.
+                Server_Card *cardMoved = devouredCards[i].first.data();
+                TriggerEvent event;
+                event.kind = rules::TriggerSpec::Event::Devoured;
+                event.subject = cardMoved;
+                event.subjectZoneChanges = cardMoved ? cardMoved->getZoneChanges() : -1;
+                event.controllerId = controller->getPlayerId();
+                event.name = move.name;
+                event.activeFace = cardMoved ? cardMoved->getActiveFace() : QString();
+                event.providerId = cardMoved ? cardMoved->getProviderId() : QString();
+                event.turnPlayerId = game->getActivePlayer();
+                event.facts = devouredCards[i].second;
+                game->noteTriggerEvent(event);
             } else {
                 refuse(game, controller, card, QStringLiteral("%1 stays: %2").arg(move.name, move.reason), ges,
                        QStringLiteral("sacrificing"));
@@ -310,6 +422,52 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
     if (recorded) {
         game->addOffersToLastResolve(offers);
     }
+    game->openDeferredEnterPrompt(ges);
+    return Response::RespOk;
+}
+
+/// T6: applies the answer to a sacrifice-or-graveyard question (Lotus Vale family): the chosen permanents are
+/// sacrificed, and the card stays only if enough of them left; otherwise it goes to its owner's graveyard.
+Response::ResponseCode answerEnterPayBefore(Server_Game *game,
+                                            const rules::CardScriptLibrary *library,
+                                            const PendingResolve &pending,
+                                            Server_Player *controller,
+                                            Server_Card *card,
+                                            const rules::CardFace *face,
+                                            const QStringList &keys,
+                                            GameEventStorage &ges)
+{
+    QStringList unreadable;
+    bool several = false;
+    const rules::ReplacementSpec::EnterPrompt spec = payBeforeOf(*face, unreadable, several);
+    bool stale = several || spec.kind != rules::ReplacementSpec::EnterPrompt::Kind::PayBefore;
+    QList<Server_Card *> chosen;
+    QList<Server_Card *> candidates =
+        stale ? QList<Server_Card *>() : sacrificeCandidates(game, *library, spec.paySelector, controller, card);
+    for (const QString &key : keys) {
+        Server_Card *match = nullptr;
+        for (Server_Card *candidate : candidates) {
+            if (keyOf(candidate) == key) {
+                match = candidate;
+            }
+        }
+        stale = stale || !match;
+        if (match) {
+            chosen.append(match);
+            candidates.removeOne(match);
+        }
+    }
+    if (stale) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("a chosen permanent can no longer be sacrificed"),
+                          ges);
+        return Response::RespContextError;
+    }
+    game->getEnterPrompts().onPromptAnswered(pending.promptId);
+    if (chosen.size() != spec.payAmount) {
+        game->getEnterPrompts().markNotEntered(pending.promptId);
+    }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    finishPayBefore(game, *library, controller, card, chosen, spec.payAmount, ges);
     game->openDeferredEnterPrompt(ges);
     return Response::RespOk;
 }
@@ -637,7 +795,8 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         return pending;
     }
     const QStringList creatureTypes = library.creatureTypes();
-    const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes);
+    const QStringList landTypes = library.landTypes();
+    const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes, nullptr, &landTypes);
     if (!choose.reasons.isEmpty()) {
         refuse(game, controller, card, choose.reasons.join(QStringLiteral(", ")), ges, what);
         settled = true;
@@ -716,7 +875,7 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
         refused = true;
         return std::nullopt;
     }
-    const QList<Server_Card *> candidates = devourCandidates(game, library, devour, controller, card);
+    const QList<Server_Card *> candidates = sacrificeCandidates(game, library, devour.selector, controller, card);
     if (candidates.isEmpty()) {
         settled = true;
         return std::nullopt;
@@ -731,6 +890,64 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
             .arg(devour.perCreature)
             .arg(card->getName())
             .arg(devour.perCreature);
+    for (const Server_Card *candidate : candidates) {
+        PromptOption o;
+        o.key = keyOf(candidate);
+        o.label = candidate->getName();
+        o.playerId = controller->getPlayerId();
+        o.zoneName = ZoneNames::TABLE;
+        o.cardId = candidate->getId();
+        pending.spec.options.append(o);
+    }
+    return pending;
+}
+
+std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
+                                                         const rules::CardScriptLibrary &library,
+                                                         Server_Player *controller,
+                                                         Server_Card *card,
+                                                         GameEventStorage &ges,
+                                                         bool &settled,
+                                                         bool &refused)
+{
+    settled = false;
+    refused = false;
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face) {
+        return std::nullopt;
+    }
+    QStringList unreadable;
+    bool several = false;
+    const rules::ReplacementSpec::EnterPrompt spec = payBeforeOf(*face, unreadable, several);
+    if (spec.kind != rules::ReplacementSpec::EnterPrompt::Kind::PayBefore && !several && unreadable.isEmpty()) {
+        return std::nullopt;
+    }
+    if (rules::checkSupport(*face).etbVetoed) {
+        return std::nullopt;
+    }
+    const QString what = QStringLiteral("enters with a sacrifice");
+    if (several || spec.kind != rules::ReplacementSpec::EnterPrompt::Kind::PayBefore) {
+        refuse(game, controller, card,
+               several ? QStringLiteral("more than one enter sacrifice") : unreadable.join(QStringLiteral(", ")), ges,
+               what);
+        settled = true;
+        refused = true;
+        return std::nullopt;
+    }
+    const QList<Server_Card *> candidates = sacrificeCandidates(game, library, spec.paySelector, controller, card);
+    PendingResolve pending = questionFor(controller, card);
+    pending.enterPayBefore = true;
+    pending.spec.kind = PromptSpec::PickCards;
+    pending.spec.min = 0;
+    pending.spec.max = qMin(spec.payAmount, candidates.size());
+    pending.spec.text =
+        candidates.isEmpty()
+            ? QStringLiteral("%1 enters: sacrifice %2 permanent(s) or it goes to the graveyard (none to sacrifice)")
+                  .arg(card->getName())
+                  .arg(spec.payAmount)
+            : QStringLiteral("Sacrifice exactly %1 permanent(s) to keep %2, or it goes to the graveyard")
+                  .arg(spec.payAmount)
+                  .arg(card->getName());
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
         o.key = keyOf(candidate);
@@ -988,6 +1205,14 @@ void EnterPromptQueue::onPromptAnswered(int promptId)
     }
 }
 
+void EnterPromptQueue::markNotEntered(int promptId)
+{
+    const int index = indexOfPrompt(promptId);
+    if (index >= 0) {
+        entries[index].neverEntered = true;
+    }
+}
+
 void EnterPromptQueue::onTapUnlessAnswered(int promptId, bool paidOrRevealed)
 {
     const int index = indexOfPrompt(promptId);
@@ -1027,7 +1252,15 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
     if (!controller) {
         return;
     }
-    if (pending.enterAttachHost) {
+    if (pending.enterPayBefore) {
+        // T6: an unanswered sacrifice question takes the "if you don't" branch: the card goes to the graveyard, and
+        // since it never entered, its held Entered event is not offered.
+        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+            if (!finishPayBefore(game, *library, controller, card, {}, 1, ges)) {
+                entry.neverEntered = true;
+            }
+        }
+    } else if (pending.enterAttachHost) {
         entry.plan.manualFallback = true;
         refuse(game, controller, card, QStringLiteral("the question was not answered"), ges,
                QStringLiteral("enters attached"));
@@ -1189,7 +1422,9 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
     const QList<TriggerEvent> commandEvents = game->takeTriggerEvents();
     TriggerEvent event = entry.event;
     event.enterReplaced = true;
-    game->setTriggerEvents({event});
+    if (!entry.neverEntered) {
+        game->setTriggerEvents({event});
+    }
     if (game->getResolveDepth() > entry.recordsAtAnswer) {
         entry.cardAnswerRecord = game->getResolveDepth();
     }
@@ -1414,6 +1649,9 @@ answerEnterCopy(Server_Game *game, const PendingResolve &pending, const QStringL
     }
     if (pending.enterDevour) {
         return answerEnterDevour(game, library, pending, controller, card, face, keys, ges);
+    }
+    if (pending.enterPayBefore) {
+        return answerEnterPayBefore(game, library, pending, controller, card, face, keys, ges);
     }
     if (pending.enterBackup) {
         return answerEnterBackup(game, library, pending, controller, card, face, keys, ges);

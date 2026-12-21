@@ -12,10 +12,11 @@ namespace rules
 /**
  * `ChooseType` / `ChooseColor`: what the player may choose between. Only a closed list can go through the prompt
  * protocol, so a `Type$ Creature` choice is offered from the card scripts (CardScriptLibrary::creatureTypes), `Type$
- * Card` from the card types and `Type$ Basic Land` from the basic land types, each narrowed by `ValidTypes$` /
- * `InvalidTypes$`; a colour choice from the five colours minus `Exclude$`. Anything else (`AtRandom$`, `Secretly$`, a
- * type read from a zone, free text such as `Type$ Letter`) leaves @ref reasons filled and stays manual. Parameter names
- * are not checked here: the registered check does that with checkLinkParams().
+ * Land` / `Type$ Nonbasic Land` from the land subtypes, `Type$ Card` from the card types and `Type$ Basic Land` from
+ * the basic land types, each narrowed by `ValidTypes$` / `InvalidTypes$`; a colour choice from the five colours minus
+ * `Exclude$`. Anything else (`Secretly$`, a type read from a zone, free text such as `Type$ Letter`) leaves @ref
+ * reasons filled and stays manual. `AtRandom$ True` is read: the server draws from the same list. Parameter names are
+ * not checked here: the registered check does that with checkLinkParams().
  */
 struct ChooseSpec
 {
@@ -43,9 +44,12 @@ struct ChooseSpec
     /// the stored value holds several colours then, so every later link that reads it must be an Animate
     /// (readOnlyByAnimate()). Without them (the enters-the-battlefield choice, a check without SVars) those two stay
     /// `choose:color-shape`.
+    /// @p landTypes is the library's CardScriptLibrary::landTypes(): the options of `Type$ Land` / `Type$ Nonbasic
+    /// Land`. Null assumes the list exists.
     static ChooseSpec parse(const ScriptAbility &link,
                             const QStringList *creatureTypes = nullptr,
-                            const QMap<QString, QString> *svars = nullptr);
+                            const QMap<QString, QString> *svars = nullptr,
+                            const QStringList *landTypes = nullptr);
 };
 
 /**
@@ -146,8 +150,9 @@ struct ChooseDirectionSpec
  * W19-14: `ChooseNumber`: the player who controls the source picks one whole number from `Min$` (default 0) to `Max$`.
  * The number lasts for the rest of the resolve, where a later link reads it as `Count$ChosenNumber` (the SVar `X`).
  * Both bounds are integers or (J3) expressions read when the choice is made, and the range is short enough to list in a
- * prompt; `ChooseAnyNumber$`, `ExcludeNumbers$`, another player choosing and a number that no later link reads leave
- * @ref reasons filled. `Random$ True` (RANDOM-PICKS) is read: the server draws the number itself instead of asking.
+ * prompt; a lone `Min$` is asked as one free number from it up. `ChooseAnyNumber$`, `ExcludeNumbers$`, another player
+ * choosing and a number that no later link reads leave @ref reasons filled. `Random$ True` (RANDOM-PICKS) is read: the
+ * server draws the number itself instead of asking.
  */
 struct ChooseNumberSpec
 {

@@ -182,6 +182,7 @@ set(MOVECARD_STANDARD_TESTS
   facedown_selector_test
   fight_keywords_test
   gain_control_newcontroller_test
+  game_state_snapshot_test
   grant_static_abilities_test
   graveyard_keyword_grant_test
   hiddenkeyword_test
@@ -566,6 +567,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_order_test
   replacement_other_redirect_test
   replacement_untap_remembered_test
+  resolve_history_permanent_test
   resolve_pause_test
   resolved_limit_test
   restricted_mana_effect_test
@@ -636,6 +638,7 @@ set(MOVECARD_STANDARD_TESTS
   t5_api_look_zone_small_test
   t5_attribute_flags_test
   t5_cont_gains_abilities_of_test
+  t5_cont_removals_types_test
   t5_defplayer_selector_forms_test
   t5_effect_static_combat_test
   t5_etb_modifiers_a_test
@@ -652,6 +655,10 @@ set(MOVECARD_STANDARD_TESTS
   t5_sel_reblame_trigger_valid_test
   t5_tgt_validtgts_on_untargeted_apis_a_test
   t5_zone_origin_destination_a_test
+  t6_repl_count_events_test
+  t6_etb_modifiers_a_test
+  t6u_param_other_a_test
+  t6u_static_granted_c_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -699,8 +706,11 @@ set(MOVECARD_STANDARD_TESTS
   token_row_test
   token_unread_test
   train_t5b_api_turn_structure_test
+  train_t5b_duration_tail_test
   train_t5b_effect_static_prohibit_a_test
+  train_t5b_effect_static_prohibit_b_test
   train_t5b_grants_animate_test
+  train_t5b_kw_debuff_test
   train_t5b_repl_dmg_redirect_test
   train_t5b_repl_untap_turn_test
   train_t5b_trig_modes_batch_test
@@ -729,6 +739,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_token_params_test
   train_t5b_trig_combat_params_damage_done_test
   train_t5b_trig_modes_handler_events_test
+  train_t5b_trig_modes_keyword_actions_test
   train_t5b_trig_spell_params_ability_cast_test
   train_t5b_trig_central_limits_test
   train_t5b_trig_combat_params_attackers_declared_test
@@ -736,6 +747,14 @@ set(MOVECARD_STANDARD_TESTS
   train_t5b_trig_combat_params_blocks_test
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
+  train_t6_sel_numeric_var_a_test
+  train_t6_defcard_memory_zone_forms_a_test
+  train_t6_defcard_memory_zone_forms_b1_test
+  train_t6_repl_etb_prompts_test
+  t6_repl_dmg_body_b_test
+  train_t6_repl_dmg_redirect_test
+  t6_trig_modes_keyword_actions_test
+  t6_repl_draw_bodies_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

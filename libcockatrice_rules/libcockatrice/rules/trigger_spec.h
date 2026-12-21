@@ -79,14 +79,26 @@ struct TriggerSpec
         CommitCrime,  ///< a player committed a crime: targeted an opponent or their things (triggers/commit_crime.cpp)
         FullyUnlock,  ///< a Room had its second door unlocked (triggers/fully_unlock.cpp)
         TokenCreated, ///< a token permanent was created on a battlefield (triggers/token_created.cpp)
-        TokenCreatedOnce,  ///< one or more matching tokens were created together on a battlefield (same file)
-        ManaExpend,        ///< a player's mana spent casting spells this turn reached N (triggers/mana_expend.cpp)
-        DungeonCompleted,  ///< a player completed a dungeon: the dungeon left and its name is on the player
-                           ///< (venture_handler.cpp notes it; the mode is in trigger_mode.cpp)
-        Attached,          ///< a card became attached to a permanent (Aura/Equipment/Fortification; the mode is in
-                           ///< trigger_mode.cpp, noted by Server_AbstractPlayer::cmdAttachCard)
-        Crewed,            ///< a creature crewed a Vehicle (the Vehicle is the subject; trigger_mode.cpp)
-        BecomesCrewed,     ///< a Vehicle became crewed (trigger_mode.cpp)
+        TokenCreatedOnce, ///< one or more matching tokens were created together on a battlefield (same file)
+        ManaExpend,       ///< a player's mana spent casting spells this turn reached N (triggers/mana_expend.cpp)
+        DungeonCompleted, ///< a player completed a dungeon: the dungeon left and its name is on the player
+                          ///< (venture_handler.cpp notes it; the mode is in trigger_mode.cpp)
+        Attached,         ///< a card became attached to a permanent (Aura/Equipment/Fortification; the mode is in
+                          ///< trigger_mode.cpp, noted by Server_AbstractPlayer::cmdAttachCard)
+        Crewed,           ///< a creature crewed a Vehicle (the Vehicle is the subject; trigger_mode.cpp)
+        BecomesCrewed,    ///< a Vehicle became crewed (trigger_mode.cpp)
+        /// A creature saddled a Mount or crewed a Vehicle (the Mount or Vehicle is the subject, ValidCrew$ the
+        /// creature; trigger_mode.cpp).
+        Saddled,
+        /// A Mount became saddled (trigger_mode.cpp).
+        BecomesSaddled,
+        /// A creature stationed a Spacecraft (the Spacecraft is the subject, ValidCrew$ the creature;
+        /// trigger_mode.cpp).
+        Stationed,
+        /// A creature was devoured (the devoured card is the subject; trigger_mode.cpp).
+        Devoured,
+        /// A player gave a gift promised as a spell was cast (CR 702.174; trigger_mode.cpp).
+        GiveGift,
         Exerted,           ///< a permanent became exerted (attack exert or an exert cost; trigger_mode.cpp)
         Explores,          ///< a creature explored (trigger_mode.cpp; the revealed card is ValidExplored$)
         Proliferate,       ///< a player proliferated (trigger_mode.cpp)
@@ -268,6 +280,12 @@ struct TriggerSpec
     bool firstTimeCrewed = false;
     bool hasCrewAmount = false;
     ConditionCompare crewAmount;
+    /// Saddled / Stationed: `ValidCrew$`, judged against the creature that saddled, crewed or stationed (the same
+    /// crew facts Crewed reads). anyCrew is true when the trigger names none: every creature matches.
+    ValidSelector validCrew;
+    bool anyCrew = true;
+    /// BecomesSaddled: `FirstTimeSaddled$ True`, only the first time the Mount became saddled this turn.
+    bool firstTimeSaddled = false;
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     bool damagedBySource =
         false; ///< ChangesZone (dies): `DamagedBy` lifted out of `ValidCard$`; this turn's damage from the watcher
@@ -383,6 +401,8 @@ struct TriggerSpec
     QStringList destinationZones;
     /// ChangesZone: `ExcludedDestinations$` as zone names; a card that moves to one of these does not trigger it.
     QStringList excludedDestinations;
+    /// ChangesZone: `ExcludedOrigins$` as zone names; a card that moves from one of these does not trigger it.
+    QStringList excludedOrigins;
     /// ChangesZone (Static$ True): `TriggerController$ TriggeredCardController` on a card the watcher does not
     /// control, so the stackless run belongs to that card's controller rather than the watcher's.
     bool triggerControllerIsCard = false;

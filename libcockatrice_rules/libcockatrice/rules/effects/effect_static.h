@@ -220,6 +220,9 @@ struct EffectStaticSpec
     bool untilNextTurn = false; ///< `Duration$ UntilYourNextTurn`: lapses when its controller's next turn begins
     /// `Duration$ UntilEndOfCombat`: lapses as the game leaves the combat phase (never later than the turn's end).
     bool untilEndOfCombat = false;
+    /// `Duration$ UntilEndOfCombatYourNextTurn`, read only for an Effect whose statics are all play permissions: the
+    /// permission lapses at the end of combat in the permitted player's next turn (Brazen Cannonade).
+    bool untilEndOfCombatNextTurn = false;
     /// `Duration$ UntilHostLeavesPlayOrEOT`: lapses at end of turn, or sooner when the source leaves the battlefield.
     bool whileControlled = false; ///< `Duration$ AsLongAsControl`: while its controller controls the source
     bool untilUntaps = false;     ///< `Duration$ UntilUntaps`: while the source stays tapped (and on the battlefield)

@@ -90,6 +90,11 @@ struct ReplacementSpec
         /// (Angel of Vitality, Boon Reflection style). The server applies it in mutators::changeLife to every gain it
         /// automates (GainLife, lifelink, SetLife and ExchangeLife upwards), in the order that gives the most life.
         LifeGainAmountLine,
+        /// `Event$ Mill | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player.Opponent> | ReplaceWith$ <SVar:
+        /// DB$ ReplaceEffect | VarName$ Number | VarValue$ <SVar: ReplaceCount$Number/Plus.<N> or /Twice>>` on a
+        /// permanent (Bruvac the Grandiloquent, The Water Crystal style "mills twice / plus four instead"). The server
+        /// applies it to every mill it automates.
+        MillAmountLine,
         /// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect |
         /// VarName$ Number | VarValue$ ReplaceCount$Number/Plus.1 | SubAbility$ <SVar: DB$ ReplaceEffect | VarName$
         /// Ignore | VarValue$ ReplaceCount$Ignore/Plus.1>>` (Grant an Advantage): the holder's roll of dice rolls one
@@ -176,6 +181,7 @@ struct ReplacementSpec
         LoseManaEvent = 512,    ///< LoseMana: unspent mana emptying from mana pools
         BeginPhaseEvent = 1024, ///< BeginPhase: beginning or skipping a step or phase
         BeginTurnEvent = 2048,  ///< BeginTurn: beginning or skipping a turn
+        MillEvent = 4096,       ///< Mill: cards put from a library into a graveyard
     };
 
     Kind kind = Unsupported;
@@ -507,8 +513,8 @@ struct ReplacementSpec
             Minus,          ///< `ReplaceCount$DamageAmount/Minus.N` as a new amount (not prevention); never below 0
             HalfUp,         ///< `ReplaceDamage` prevention of half, rounded up (the damage left is rounded down)
             PreventAllButN, ///< `ReplaceDamage` prevention of `Minus.N` of it: all but `amount` is prevented
-            HalfDown,       ///< `ReplaceCount$DamageAmount/HalfDown`: half, rounded down, is dealt (half rounded up
-                            ///< is prevented)
+            HalfDown,       ///< `ReplaceCount$DamageAmount/HalfDown`: prevention of half, rounded down (the damage
+                            ///< left is rounded up)
             SetTo,          ///< `VarValue$ <n>`: the damage becomes n
         };
         Mode mode = Double;
@@ -559,7 +565,8 @@ struct ReplacementSpec
             Holder,           ///< `VarValue$ Self` / `EffectSource`: this permanent
             Controller,       ///< `VarValue$ You`: the holder's controller
             SourceController, ///< `VarValue$ ReplacedSourceController`: the damage source's controller
-            Remembered        ///< `VarValue$ Remembered`: the card or player the holder remembers
+            Remembered,       ///< `VarValue$ Remembered`: the card or player the holder remembers
+            AttachedTo        ///< `VarValue$ Enchanted` / `Equipped`: the permanent the holder is attached to
         };
         Api api = Mill;
         Who who = Victim;
@@ -598,9 +605,24 @@ struct ReplacementSpec
         bool you = false;      ///< `ValidPlayer$ You`
         bool opponent = false; ///< `ValidPlayer$ Opponent`
         bool prevent = false;  ///< `Prevent$ True`: the gain becomes 0
+        /// `ReplaceWith$ <SVar: DB$ LoseLife | LifeAmount$ ReplaceCount$LifeGained>` (Plague Drone, Tainted
+        /// Remedy): the player loses that much life instead of gaining it.
+        bool loseInstead = false;
         /// A gate the server measures (`CheckSVar$`/`SVarCompare$`); unconditional when not conditional.
         StaticCondition condition;
     } lifeGain;
+
+    /// MILL-REPLACE: a `MillAmountLine` mills `count * multiplier + add` cards instead (`Twice`: multiplier 2;
+    /// `Plus.N`: add N). `ValidPlayer$ You` names the holder's own mill, `Opponent`/`Player.Opponent` an opponent's,
+    /// and no player filter every mill. Several lines apply as the milling player orders them; the server uses the
+    /// order that mills the fewest cards.
+    struct MillAmount
+    {
+        int add = 0;
+        int multiplier = 1;
+        bool you = false;      ///< `ValidPlayer$ You`
+        bool opponent = false; ///< `ValidPlayer$ Opponent` or `Player.Opponent`
+    } millAmount;
 
     /// F2-8: a `DrawAmountLine` replaces a single draw of its controller with `numCards` draws (and `loseLife` life
     /// lost, for Blood Scrivener), gated by `notFirstInDrawStep` (Teferi's Ageless Insight, Bard, Archive) and
@@ -633,6 +655,10 @@ struct ReplacementSpec
         int handMax = -1;
         /// C1-9: `Number$` verbatim (`GE2` is the only value a draw body reads).
         QString number;
+        /// T6: any other `IsPresent$` / `CheckSVar$` gate of the line (Archmage Ascension's "as long as CARDNAME has
+        /// six or more quest counters"). The draw gate measures it against the holder's board before the line applies;
+        /// an unmeasurable gate keeps the line manual.
+        StaticCondition condition;
     };
     std::optional<RunChain> runChain;
 
@@ -664,6 +690,12 @@ struct ReplacementSpec
      * - `ChoosePlayer`: `DB$ ChoosePlayer | Choices$ Player.Opponent | SubAbility$ <DB$ ChangeZone | Destination$
      *   Battlefield | Defined$ ReplacedCard | GainControl$ ChosenPlayer>` (Captive Audience, Xantcha): the permanent
      *   enters under an opponent's control.
+     * - `PayBefore`: `DB$ Sacrifice | SacValid$ <selector> | Defined$ You | RememberSacrificed$ True | [Amount$ N] |
+     *   SubAbility$ <DB$ ChangeZone | Origin$ All | Destination$ Graveyard | Defined$ ReplacedCard |
+     *   ConditionCheckSVar$ X | ConditionSVarCompare$ LT<N> | SubAbility$ <DB$ ChangeZone | Origin$ All |
+     *   Destination$ Battlefield | Defined$ ReplacedCard | ConditionSVarCompare$ GE<N>>>` with `X:Remembered$Amount`
+     *   (Lotus Vale, Kjeldoran Outpost, Scorched Ruins): the card stays only if the controller sacrificed the
+     *   permanents; otherwise it goes to its owner's graveyard. @ref paySelector and @ref payAmount are read.
      * The reasons are empty when the server can ask and apply it; otherwise they say what it can't read.
      */
     struct EnterPrompt
@@ -675,6 +707,7 @@ struct ReplacementSpec
             Copy,
             Choice,
             ChoosePlayer,
+            PayBefore,
         };
         Kind kind = Kind::None;
         QString svar;        ///< the ReplaceWith$ name
@@ -682,6 +715,9 @@ struct ReplacementSpec
         /// Devour: what may be sacrificed and the counters each sacrificed permanent gives.
         QString sacrificeSelector;
         int perSacrifice = 0;
+        /// PayBefore: the permanents the controller sacrifices to keep the card, and how many.
+        QString paySelector;
+        int payAmount = 1;
         /// Copy: "you may" (Optional$ True) and the CountExpr gate (CheckSVar$) the line names.
         bool optional = false;
         QString checkSvar;
@@ -967,11 +1003,12 @@ struct ReplacementSpec
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
-               kind == LifeGainAmountLine || kind == RollDiceAdvantageLine || kind == DamageCounterRemovalLine ||
-               kind == DrawAmountLine || kind == SelfCantBeCountered || kind == GrantedCantBeCountered ||
-               kind == DamageRedirectLine || kind == DamageBodyLine || kind == MoveBodyLine ||
-               kind == EnterDayTimeLine || kind == LoseManaConvertLine || kind == ManaProduceLine ||
-               kind == GameLossShieldLine || kind == LifeReducedLine || kind == EnterPromptLine;
+               kind == LifeGainAmountLine || kind == MillAmountLine || kind == RollDiceAdvantageLine ||
+               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
+               kind == GrantedCantBeCountered || kind == DamageRedirectLine || kind == DamageBodyLine ||
+               kind == MoveBodyLine || kind == EnterDayTimeLine || kind == LoseManaConvertLine ||
+               kind == ManaProduceLine || kind == GameLossShieldLine || kind == LifeReducedLine ||
+               kind == EnterPromptLine;
     }
     [[nodiscard]] QString reason() const
     {

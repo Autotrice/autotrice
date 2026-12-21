@@ -3375,6 +3375,26 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
         }
     }
 
+    // PAY-BEFORE: sacrifice <N> permanents or the card goes to the graveyard (Lotus Vale family). Asked after the
+    // other enters choices so a copy or a chosen form is already applied.
+    const QString payBeforeKey = QStringLiteral("paybefore:%1").arg(prof);
+    if (!plan.usedLines.contains(payBeforeKey)) {
+        bool settled = false;
+        bool refused = false;
+        if (std::optional<PendingResolve> q =
+                evaluateEtbPayBeforePrompt(game, library, controller, card, ges, settled, refused)) {
+            plan.pendingLineKey = payBeforeKey;
+            return q;
+        }
+        if (settled) {
+            plan.usedLines.insert(payBeforeKey);
+        }
+        if (refused) {
+            plan.manualFallback = true;
+            return std::nullopt;
+        }
+    }
+
     // CR 303.4f: an Aura entering the battlefield without being cast chooses what it enchants.
     const QString hostKey = QStringLiteral("attachHost:%1").arg(prof);
     if (!plan.usedLines.contains(hostKey)) {
@@ -4188,7 +4208,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         break;
                     } else {
                         const QStringList creatureTypes = library.creatureTypes();
-                        const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes);
+                        const QStringList landTypes = library.landTypes();
+                        const rules::ChooseSpec choose =
+                            rules::ChooseSpec::parse(spec.link, &creatureTypes, nullptr, &landTypes);
                         if (!choose.reasons.isEmpty()) {
                             plan.usedLines.insert(chooseKey);
                             plan.manualFallback = true;
@@ -4475,9 +4497,11 @@ void EnterBatch::commitPreMove(Server_Game *game,
 
         for (const EnterPlan::DevourChoice &dev : plan.devourChoices) {
             QList<QPair<Server_Player *, Server_Card *>> leaving;
+            QList<QPair<QPointer<Server_Card>, rules::CardFacts>> devouredCards;
             for (const QPointer<QObject> &ptr : dev.targets) {
                 if (auto *c = qobject_cast<Server_Card *>(ptr.data()); c && table->getCards().contains(c)) {
                     game->noteSacrificed(c, controller->getPlayerId());
+                    devouredCards.append({c, serverrules::factsOf(library, c, true, false)});
                     leaving.append({controller, c});
                 }
             }
@@ -4496,9 +4520,23 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 }
             }
             int devoured = 0;
-            for (const auto &move : moves) {
+            for (int i = 0; i < moves.size(); ++i) {
+                const creaturedamage::ZeroToughnessMove &move = moves[i];
                 if (move.moved) {
                     ++devoured;
+                    // T5b keyword actions: each card really was sacrificed to the devour question.
+                    Server_Card *moved = devouredCards[i].first.data();
+                    TriggerEvent event;
+                    event.kind = rules::TriggerSpec::Event::Devoured;
+                    event.subject = moved;
+                    event.subjectZoneChanges = moved ? moved->getZoneChanges() : -1;
+                    event.controllerId = controller->getPlayerId();
+                    event.name = move.name;
+                    event.activeFace = moved ? moved->getActiveFace() : QString();
+                    event.providerId = moved ? moved->getProviderId() : QString();
+                    event.turnPlayerId = game->getActivePlayer();
+                    event.facts = devouredCards[i].second;
+                    game->noteTriggerEvent(event);
                 } else {
                     emitPreMoveRefusal(game, controller, card,
                                        {QStringLiteral("%1 stays: %2").arg(move.name, move.reason),

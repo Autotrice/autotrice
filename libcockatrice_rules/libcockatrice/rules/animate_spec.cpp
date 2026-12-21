@@ -2,6 +2,7 @@
 
 #include "ability_grant.h"
 #include "attach_spec.h"
+#include "cost_modifier.h"
 #include "effect_registry.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
@@ -312,6 +313,26 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             }
             continue;
         }
+        // AG4: a cost static (`Mode$ ReduceCost` / `RaiseCost`, ValidCard self) is priced for the animated
+        // permanent like a Continuous `AddStaticAbility$` one: the cost readers read the buff's statics and
+        // "Self" in the line is the receiver. A gated line or one affecting other permanents stays manual.
+        if (line.isValid() && CostModifier::isCostModifier(line) &&
+            line.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self")) {
+            CardFace scratch; // the checks read only the SVars of the face the line came from
+            scratch.svars = svars;
+            const QStringList why = checkStaticLine(scratch, line);
+            if (!why.isEmpty()) {
+                refuse(spec, QStringLiteral("grants:staticAbilities.ReduceCost"));
+                for (const QString &reason : why) {
+                    refuse(spec, QStringLiteral("granted:") + reason);
+                }
+                continue;
+            }
+            if (!spec.statics.contains(name)) {
+                spec.statics.append(name);
+            }
+            continue;
+        }
         const bool setsPt = line.has(QStringLiteral("SetPower")) || line.has(QStringLiteral("SetToughness"));
         const bool addsPt = line.has(QStringLiteral("AddPower")) || line.has(QStringLiteral("AddToughness"));
         bool selfKeywordsOnly = line.isValid() && line.kind == QLatin1String("Mode") &&
@@ -590,6 +611,12 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 spec.defineTriggeredForm = value;
             } else if (value == QLatin1String("Remembered")) {
                 spec.defineRemembered = true; // script_support wants an earlier link that remembers
+            } else if (value == QLatin1String("Enchanted") || value == QLatin1String("Equipped") ||
+                       value == QLatin1String("ChosenCard") || value == QLatin1String("Imprinted")) {
+                // MEMORY-DEFINED: the shared Defined reader names the card (an attachment's host or one kept by an
+                // earlier link of the chain or on the source permanent).
+                spec.defineMemory = true;
+                spec.defineMemoryForm = value;
             } else {
                 refuse(spec, QStringLiteral("defined:") + value);
             }
@@ -653,10 +680,21 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("Colors")) {
+            static const QStringList allColors = {QStringLiteral("White"), QStringLiteral("Blue"),
+                                                  QStringLiteral("Black"), QStringLiteral("Red"),
+                                                  QStringLiteral("Green")};
             for (const QString &raw : value.split(QLatin1Char(','))) {
                 const QString name = raw.trimmed();
                 if (name == QLatin1String("ChosenColor")) {
                     spec.chosenColor = true;
+                } else if (name == QLatin1String("All")) {
+                    // "becomes all colours": the five colours, added like the named ones (a colourless card becomes
+                    // all five, and a coloured one only gains the rest).
+                    for (const QString &color : allColors) {
+                        if (!spec.colors.contains(color)) {
+                            spec.colors.append(color);
+                        }
+                    }
                 } else if (colorNames.contains(name)) {
                     spec.colors.append(name);
                 } else {

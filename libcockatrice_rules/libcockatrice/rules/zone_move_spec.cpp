@@ -239,7 +239,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("RememberTargets") && !spec.all) {
             isTrue(key, value, spec.rememberTargets);
         } else if (key == QLatin1String("RememberLKI")) {
-            isTrue(key, value, spec.rememberTargets);
+            isTrue(key, value, spec.rememberLki);
         } else if (key == QLatin1String("Tapped")) {
             isTrue(key, value, spec.tapped);
         } else if (key == QLatin1String("Shuffle") && !spec.all) {

@@ -7,6 +7,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <limits>
 #include <memory>
 #include <optional>
 
@@ -14,16 +15,53 @@ namespace rules
 {
 
 /**
- * greatestPower: the greatest power among the compared cards of one board read, per controller. The compared set
- * is the battlefield creatures (Forge's `greatestPower` pool); `allKnown` is false when one of them might have a
- * greater power the server can't read (an unknown type line or power), which makes every comparison Unknown.
+ * greatestPower / leastPower: the greatest and least power among the compared cards of one board read, per
+ * controller. The compared set is the battlefield creatures (Forge's `greatestPower` pool); `allKnown` is false when
+ * one of them might have a greater (or lesser) power the server can't read (an unknown type line or power), which
+ * makes every comparison Unknown.
  */
 struct PowerExtremes
 {
     bool allKnown = false;
     int allMax = 0;
-    QHash<int, int> maxByController; ///< controller id -> greatest power among their creatures
-    QSet<int> unknownControllers;    ///< controller id -> one of their creatures' power is unreadable
+    int allMin = std::numeric_limits<int>::max(); ///< no creature read leaves it at the sentinel: leastPower is Unknown
+    QHash<int, int> maxByController;              ///< controller id -> greatest power among their creatures
+    QHash<int, int> minByController;              ///< controller id -> least power among their creatures
+    QSet<int> unknownControllers;                 ///< controller id -> one of their creatures' power is unreadable
+    /// leastToughness / greatestToughness: the same creature set, read for toughness. allKnown and
+    /// unknownControllers are shared with the power extremes (a card's P/T is read together).
+    int allMaxToughness = 0;
+    int allMinToughness = std::numeric_limits<int>::max(); ///< sentinel like allMin: leastToughness is Unknown
+    QHash<int, int> maxToughnessByController;
+    QHash<int, int> minToughnessByController;
+    /// lowestCMC / greatestCMC_Creature: the battlefield's mana values. cmcAllKnown is false when one
+    /// permanent's mana value could not be read; allMinCMC is the least among every permanent and
+    /// greatestCreatureCMC the greatest among creatures.
+    bool cmcAllKnown = false;
+    int allMinCMC = std::numeric_limits<int>::max();
+    int greatestCreatureCMC = 0;
+    /// yardGreatestPower: the greatest power among the cards of each graveyard group (yours and the
+    /// opponents'). A card in a graveyard group compares against its own group; Known is false when a
+    /// card's power in that group is unreadable.
+    bool yourYardKnown = false;
+    int yourYardMaxPower = 0;
+    bool oppYardKnown = false;
+    int oppYardMaxPower = 0;
+};
+
+/**
+ * The most prominent colours among the battlefield permanents, from one board read (Forge's `MostProminentColor`).
+ * Every colour tied for the most permanents is kept, in WUBRG order. `known` is false when an unreadable permanent's
+ * colours could change the winner, so a property answers Unknown rather than guessing.
+ */
+struct BoardSummary
+{
+    bool known = false;
+    QStringList mostProminentColors;
+    /// MostProminentCreatureType: creatureTypesKnown is false when a battlefield creature's type line could not
+    /// be read, which could change the most common subtype. The list holds every tied subtype.
+    bool creatureTypesKnown = false;
+    QStringList mostProminentCreatureTypes;
 };
 
 /**
@@ -474,10 +512,19 @@ struct CardFacts
     /// Reference card/zone name set for `sharesNameWith <ref>` / `doesNotShareNameWith <ref>`. `known` is true when
     /// every object in the reference set has a known name (or is nameless, CR 201.2, contributing nothing); false when
     /// the reference was not supplied or an entry's name could not be read.
+    /// The reference objects' mana values, for `SharesCMCWith <ref>`: the card shares when its own mana value equals
+    /// one of them. A partially known set can still answer Yes; `known` (every object's mana value was read) is what
+    /// a No needs.
+    struct ManaValueRef
+    {
+        bool known = false;
+        QList<int> values;
+    };
     struct NameRef
     {
         bool known = false;
         QStringList names;
+        ManaValueRef manaValues;
     };
     /// Reference card's types for `sharesCreatureTypeWith <ref>`.
     struct CreatureTypeRef
@@ -555,9 +602,12 @@ struct CardFacts
     TriggerObjectRef triggeredAttackerObject; ///< `TriggeredAttacker`: the attack or block trigger's attacker
     TriggerObjectRef triggeredNewCardObject;  ///< `TriggeredNewCard`: the event's card in the zone it moved to
     TriggerObjectRef triggeredTargetObject;   ///< `TriggeredTarget`: the permanent the event was aimed at
-    /// greatestPower: the board's creature powers, filled by the server from one shared board read. Empty (allKnown
-    /// false) where no board was read, so the comparison is Unknown rather than "everything".
+    /// greatestPower / leastPower: the board's creature powers, filled by the server from one shared board read.
+    /// Empty (allKnown false) where no board was read, so the comparison is Unknown rather than "everything".
     PowerExtremes powerExtremes;
+    /// MostProminentColor: the board's most common colours, from the same board read. Unknown (known false) where no
+    /// board was read.
+    BoardSummary boardSummary;
     /// The player controlling this card, and the controller of the selector's source; -1 when not read. The
     /// `greatestPowerControlledBy*` forms look their compared set up by these ids.
     int controllerId = -1;
@@ -598,9 +648,9 @@ public:
     /// it; everywhere else they stay unsupported, so the ability is reported manual.
     /// @p allowNamedVar also accepts a stat test against any SVar name (`cmcLEFoo`); xVar then names that SVar. Only a
     /// caller that evaluates xVar (not a hardcoded `X`) may pass it.
-    /// @p allowSpellBase accepts the `Spell` base (a card spell on the stack): only a caller whose facts are built for
-    /// an object that is on the stack when judged may pass it (the target of a link's `ConditionPresent$` gate, which
-    /// is planned before any link moves it); a cost-modifier or static caller's card may still be in hand.
+    /// @p allowSpellBase is kept for callers that name their intent, but no longer gates the `Spell` base: every
+    /// caller reads it (T6-SEL-SPELL-BASE). A stack card spell is judged exactly; away from the stack `Spell` is an
+    /// instant or sorcery card, the meaning Forge gives it there (`ChangeValid$ Land,Spell.!Aura`).
     /// @p allowStackAbilityBase accepts the `Ability`, `Activated` and `Triggered` bases (an ability token on a
     /// stack): only a caller that scans stack objects may pass it.
     static ValidSelector parse(const QString &text,
@@ -610,6 +660,13 @@ public:
                                bool allowNamedVar = false,
                                bool allowSpellBase = false,
                                bool allowStackAbilityBase = false);
+
+    /// parse() with X, Y and named SVar tests enabled, for a caller that evaluates xVar as an SVar of @p svars (X or
+    /// any named SVar the count parser reads). A stat test against an SVar that is missing or unreadable lands in
+    /// unsupported, so the caller gets a selector it may keep (to bind xVar later) only when the value is readable.
+    /// @p allowCombatRefs as in parse().
+    static ValidSelector
+    parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs = false);
 
     /// Unsupported parts of @p text for a caller that evaluates xVar as an SVar of @p svars (X or any named SVar the
     /// count parser reads). A stat test against an SVar that is missing or unreadable is reported as unsupported.
@@ -713,6 +770,10 @@ private:
 /// The selector a keyword's quality word names (`Hexproof:Black`, `Hexproof:Instant`): a bare colour word (or its
 /// `non`/`Colorless`/`MonoColor` kin) is the card's colour property (`Card.Black`), anything else is read as written.
 ValidSelector keywordQualitySelector(const QString &quality);
+
+/// CR 205.3d: true when @p word is one of the official creature subtypes (Elf, Human, ...), so a board read can
+/// count the most prominent creature type.
+bool isCreatureTypeWord(const QString &word);
 
 } // namespace rules
 

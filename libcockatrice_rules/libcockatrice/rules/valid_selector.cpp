@@ -68,46 +68,47 @@ Match both(Match a, Match b)
 const QSet<QString> &creatureTypeWords()
 {
     static const QSet<QString> words = {
-        "Advisor",    "Aetherborn", "Alien",        "Ally",       "Angel",     "Antelope",   "Ape",
-        "Archer",     "Archon",     "Armadillo",    "Army",       "Artificer", "Assassin",   "Assembly-Worker",
-        "Atog",       "Aurochs",    "Avatar",       "Badger",     "Balloon",   "Barbarian",  "Bard",
-        "Basilisk",   "Bat",        "Bear",         "Beaver",     "Beeble",    "Beast",      "Berserker",
-        "Bird",       "Blinkmoth",  "Boar",         "Borg",       "Bringer",   "Brushwagg",  "Camarid",
-        "Camel",      "Caribou",    "Cat",          "Centaur",    "Cephalid",  "Chameleon",  "Chimera",
-        "Citizen",    "Cleric",     "Clown",        "Cockatrice", "Construct", "Coward",     "Crab",
-        "Crocodile",  "Cyclops",    "Dauthi",       "Demon",      "Detective", "Devil",      "Dinosaur",
-        "Djinn",      "Doctor",     "Dog",          "Dragon",     "Drake",     "Drone",      "Druid",
-        "Dryad",      "Dwarf",      "Efreet",       "Elder",      "Eldrazi",   "Elemental",  "Elephant",
-        "Elf",        "Elk",        "Employee",     "Eye",        "Faerie",    "Ferret",     "Fish",
-        "Flagbearer", "Fox",        "Fractal",      "Frog",       "Fungus",    "Gamma",      "Gargoyle",
-        "Germ",       "Giant",      "Glimmer",      "Gnome",      "Goat",      "Goblin",     "God",
-        "Golem",      "Gorgon",     "Graveborn",    "Gremlin",    "Griffin",   "Guest",      "Hag",
-        "Halfling",   "Hamster",    "Hedgehog",     "Hero",       "Hippo",     "Hippogriff", "Homarid",
-        "Homunculus", "Horror",     "Horse",        "Hound",      "Human",     "Hydra",      "Hyena",
-        "Illusion",   "Imp",        "Incarnation",  "Inkling",    "Insect",    "Jackal",     "Jellyfish",
-        "Juggernaut", "Kavu",       "Kirin",        "Kithkin",    "Klingon",   "Knight",     "Kobold",
-        "Kor",        "Kraken",     "Kree",         "Lamia",      "Lammasu",   "Leech",      "Leviathan",
-        "Lhurgoyf",   "Licid",      "Lizard",       "Llama",      "Lobster",   "Manticore",  "Masticore",
-        "Mercenary",  "Merfolk",    "Metathran",    "Minion",     "Minotaur",  "Mite",       "Mole",
-        "Monger",     "Mongoose",   "Monkey",       "Monk",       "Moonfolk",  "Mount",      "Mouse",
-        "Mutant",     "Myr",        "Naga",         "Nautilus",   "Nephilim",  "Nightmare",  "Nightstalker",
-        "Ninja",      "Noble",      "Noggle",       "Nomad",      "Nymph",     "Octopus",    "Ogre",
-        "Ooze",       "Orc",        "Orgg",         "Otter",      "Ouphe",     "Ox",         "Oyster",
-        "Pangolin",   "Peasant",    "Pegasus",      "Pentavite",  "Performer", "Pest",       "Pheasant",
-        "Phoenix",    "Phyrexian",  "Pilot",        "Pirate",     "Plant",     "Porcupine",  "Possum",
-        "Praetor",    "Processor",  "Professional", "Rabbit",     "Raccoon",   "Ranger",     "Rat",
-        "Rebel",      "Reflection", "Rhino",        "Rigger",     "Robot",     "Rogue",      "Sable",
-        "Salamander", "Samurai",    "Sand",         "Saproling",  "Satyr",     "Scarecrow",  "Scientist",
-        "Scion",      "Scorpion",   "Scout",        "Sculpture",  "Serf",      "Serpent",    "Servo",
-        "Shade",      "Shaman",     "Shapeshifter", "Shark",      "Sheep",     "Siren",      "Skeleton",
-        "Slith",      "Sliver",     "Slug",         "Snail",      "Snake",     "Soldier",    "Soltari",
-        "Spawn",      "Specter",    "Spellshaper",  "Sphinx",     "Spider",    "Spike",      "Spirit",
-        "Splinter",   "Sponge",     "Squid",        "Squirrel",   "Starfish",  "Surrakar",   "Survivor",
-        "Teddy",      "Tentacle",   "Tetravite",    "Thalakos",   "Thopter",   "Thrull",     "Tiefling",
-        "Time Lord",  "Toy",        "Treefolk",     "Troll",      "Turtle",    "Unicorn",    "Vampire",
-        "Vedalken",   "Viashino",   "Villain",      "Volver",     "Wall",      "Warlock",    "Warrior",
-        "Weasel",     "Weird",      "Werewolf",     "Whale",      "Wizard",    "Wolf",       "Wolverine",
-        "Wombat",     "Worm",       "Wraith",       "Wurm",       "Yeti",      "Zombie",     "Zubera"};
+        "Advisor",      "Aetherborn", "Alien",       "Ally",         "Angel",     "Antelope",   "Ape",
+        "Archer",       "Archon",     "Armadillo",   "Army",         "Artificer", "Assassin",   "Assembly-Worker",
+        "Atog",         "Aurochs",    "Avatar",      "Badger",       "Balloon",   "Barbarian",  "Bard",
+        "Basilisk",     "Bat",        "Bear",        "Beaver",       "Beeble",    "Beast",      "Berserker",
+        "Bird",         "Blinkmoth",  "Boar",        "Borg",         "Bringer",   "Brushwagg",  "Camarid",
+        "Camel",        "Caribou",    "Cat",         "Centaur",      "Cephalid",  "Chameleon",  "Chimera",
+        "Citizen",      "Cleric",     "Clown",       "Cockatrice",   "Construct", "Coward",     "Crab",
+        "Crocodile",    "Cyclops",    "Dauthi",      "Demon",        "Detective", "Devil",      "Dinosaur",
+        "Djinn",        "Doctor",     "Dog",         "Dragon",       "Drake",     "Drone",      "Druid",
+        "Dryad",        "Dwarf",      "Efreet",      "Elder",        "Eldrazi",   "Elemental",  "Elephant",
+        "Elf",          "Elk",        "Employee",    "Eye",          "Faerie",    "Ferret",     "Fish",
+        "Flagbearer",   "Fox",        "Fractal",     "Frog",         "Fungus",    "Gamma",      "Gargoyle",
+        "Germ",         "Giant",      "Glimmer",     "Gnome",        "Goat",      "Goblin",     "God",
+        "Golem",        "Gorgon",     "Graveborn",   "Gremlin",      "Griffin",   "Guest",      "Hag",
+        "Halfling",     "Hamster",    "Hedgehog",    "Hero",         "Hippo",     "Hippogriff", "Homarid",
+        "Homunculus",   "Horror",     "Horse",       "Hound",        "Human",     "Hydra",      "Hyena",
+        "Illusion",     "Imp",        "Incarnation", "Inkling",      "Insect",    "Jackal",     "Jellyfish",
+        "Juggernaut",   "Kavu",       "Kirin",       "Kithkin",      "Klingon",   "Knight",     "Kobold",
+        "Kor",          "Kraken",     "Kree",        "Lamia",        "Lammasu",   "Leech",      "Lemur",
+        "Leviathan",    "Lhurgoyf",   "Licid",       "Lizard",       "Llama",     "Lobster",    "Manticore",
+        "Masticore",    "Mercenary",  "Merfolk",     "Metathran",    "Minion",    "Minotaur",   "Mite",
+        "Mole",         "Monger",     "Mongoose",    "Monkey",       "Monk",      "Moonfolk",   "Mount",
+        "Mouse",        "Mutant",     "Myr",         "Naga",         "Nautilus",  "Nephilim",   "Nightmare",
+        "Nightstalker", "Ninja",      "Noble",       "Noggle",       "Nomad",     "Nymph",      "Octopus",
+        "Ogre",         "Ooze",       "Orc",         "Orgg",         "Otter",     "Ouphe",      "Ox",
+        "Oyster",       "Pangolin",   "Peasant",     "Pegasus",      "Pentavite", "Performer",  "Pest",
+        "Pheasant",     "Phoenix",    "Phyrexian",   "Pilot",        "Pirate",    "Plant",      "Porcupine",
+        "Possum",       "Praetor",    "Processor",   "Professional", "Rabbit",    "Raccoon",    "Ranger",
+        "Rat",          "Rebel",      "Reflection",  "Rhino",        "Rigger",    "Robot",      "Rogue",
+        "Sable",        "Salamander", "Samurai",     "Sand",         "Saproling", "Satyr",      "Scarecrow",
+        "Scientist",    "Scion",      "Scorpion",    "Scout",        "Sculpture", "Serf",       "Serpent",
+        "Servo",        "Shade",      "Shaman",      "Shapeshifter", "Shark",     "Sheep",      "Siren",
+        "Skeleton",     "Slith",      "Sliver",      "Slug",         "Snail",     "Snake",      "Soldier",
+        "Soltari",      "Spawn",      "Specter",     "Spellshaper",  "Sphinx",    "Spider",     "Spike",
+        "Spirit",       "Splinter",   "Sponge",      "Squid",        "Squirrel",  "Starfish",   "Surrakar",
+        "Survivor",     "Teddy",      "Tentacle",    "Tetravite",    "Thalakos",  "Thopter",    "Thrull",
+        "Tiefling",     "Time Lord",  "Toy",         "Treefolk",     "Troll",     "Turtle",     "Unicorn",
+        "Vampire",      "Vedalken",   "Viashino",    "Villain",      "Volver",    "Wall",       "Warlock",
+        "Warrior",      "Weasel",     "Weird",       "Werewolf",     "Whale",     "Wizard",     "Wolf",
+        "Wolverine",    "Wombat",     "Worm",        "Wraith",       "Wurm",      "Yeti",       "Zombie",
+        "Zubera"};
     return words;
 }
 
@@ -641,6 +642,8 @@ bool parseNumeric(const QString &prop,
         return true;
     }
     static const QRegularExpression shape(QStringLiteral(
+        // `totalPT` is written `totalPT_EQX` with an underscore in Forge scripts, the others without one: the
+        // optional `_` after the stat group covers both.
         "^(basePower|baseToughness|totalPT|numColors|toughness|power|cmc|numTypes)_?"
         "(GE|LE|EQ|LT|GT|NE|NOT)"
         "([0-9]+|Count\\$[A-Z][A-Za-z0-9_]*|"
@@ -691,6 +694,37 @@ bool parseManaSpentProp(const QString &prop, QString &op, int &value)
     return true;
 }
 
+/// MANACOST-EXACT: `ManaCost1` (Urza's Saga's `Artifact.ManaCost0,Artifact.ManaCost1`): the printed mana cost is
+/// exactly that much generic mana, as Forge compares the cost's short text. Only the all-generic form is read; a cost
+/// with coloured symbols in the property (`ManaCost2 W`) is not.
+bool parseManaCostProp(const QString &prop, int &generic)
+{
+    static const QRegularExpression shape(QStringLiteral("^ManaCost([0-9]{1,2})$"));
+    const QRegularExpressionMatch m = shape.match(prop);
+    if (!m.hasMatch()) {
+        return false;
+    }
+    generic = m.captured(1).toInt();
+    return true;
+}
+
+/// Whether @p manaCost (a face's `ManaCost:` text) is exactly @p generic generic mana: `0` for {0}, `1` for {1}. No
+/// cost at all (`no cost`, or empty for a land or token) is not {0}, and an X, a colour or any other symbol is not
+/// generic.
+bool manaCostIsExactly(const QString &manaCost, int generic)
+{
+    const ManaCost cost = ManaCost::parse(manaCost);
+    if (cost.noCost || !cost.valid || cost.shards.isEmpty()) {
+        return false;
+    }
+    for (const ManaShard &shard : cost.shards) {
+        if (shard.kind != ManaShard::Generic) {
+            return false;
+        }
+    }
+    return cost.genericAmount() == generic;
+}
+
 /// THIS-TURN-ENTERED: `ThisTurnEntered`, `ThisTurnEnteredFrom_<Zone>` and their `!` forms. @p from is the server zone
 /// name the card must have come from (empty: any), @p negated is true for the `!` forms. False for anything else,
 /// including a zone word Forge does not use.
@@ -734,12 +768,13 @@ bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
         return true;
     }
     // `hasKeywordFlash` is the same test as `withFlash`.
-    static const QRegularExpression shape(QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z]+)?)$"));
+    static const QRegularExpression shape(QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z]+)*)$"));
     const QRegularExpressionMatch m = shape.match(prop);
-    // J5d: the name may have a second word (`withFirst Strike`, `withDouble Strike`). Player and card-set tests that
-    // share the `with` prefix (`withMostLife`, `withSharedCardType`) are not keywords. `withTypeCycling` is one after
-    // all: a type cycling ability is a keyword (`K:TypeCycling:Basic:2`), like `withCycling`.
-    static const QStringList notKeywords = {"Counter", "Total", "Lethal", "Most", "More", "Lowest", "Types", "Shared"};
+    // J5d: the name may have more words (`withFirst Strike`, `withStart your engines`). Player and card-set tests
+    // that share the `with` prefix (`withMostLife`, `withSharedCardType`) are not keywords. `withTypeCycling` is one
+    // after all: a type cycling ability is a keyword (`K:TypeCycling:Basic:2`), like `withCycling`.
+    static const QStringList notKeywords = {"Counter", "Total", "Lethal", "Most", "More",
+                                            "Lowest",  "Types", "Shared", "At"};
     if (!m.hasMatch() || std::any_of(notKeywords.cbegin(), notKeywords.cend(),
                                      [&m](const QString &prefix) { return m.captured(2).startsWith(prefix); })) {
         return false;
@@ -810,6 +845,8 @@ enum class SharesKind
     SharesCreatureType,
     SharesCardType,
     SharesColor,
+    SharesLandType,
+    SharesCMC,
 };
 
 bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
@@ -909,10 +946,49 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
     if (prop.startsWith(QLatin1String("SharesColorWith")) || prop.startsWith(QLatin1String("sharesColorWith"))) {
         const QString refText = prop.mid(15).trimmed();
         ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
-        if (!typeRefs.contains(ref)) {
+        // MostProminentColor is a colour reference (the most common colours among the battlefield's permanents).
+        if (!typeRefs.contains(ref) && ref != QLatin1String("MostProminentColor")) {
             return false;
         }
         kind = SharesKind::SharesColor;
+        return true;
+    }
+    if (prop == QLatin1String("sharesLandTypeWith")) {
+        kind = SharesKind::SharesLandType;
+        ref = QStringLiteral("Self");
+        return true;
+    }
+    if (prop.startsWith(QLatin1String("sharesLandTypeWith "))) {
+        ref = prop.mid(19).trimmed();
+        if (!typeRefs.contains(ref)) {
+            return false;
+        }
+        kind = SharesKind::SharesLandType;
+        return true;
+    }
+    // Forge writes the mana value form capitalised (`SharesCMCWith`).
+    if (prop.startsWith(QLatin1String("SharesCMCWith")) || prop.startsWith(QLatin1String("sharesCMCWith"))) {
+        const QString refText = prop.mid(13).trimmed();
+        ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
+        static const QSet<QString> cmcRefs = {"Self",
+                                              "Enchanted",
+                                              "Equipped",
+                                              "ChosenCard",
+                                              "Imprinted",
+                                              "Targeted",
+                                              "TriggeredCard",
+                                              "TriggeredCardLKICopy",
+                                              "TriggeredAttacker",
+                                              "TriggeredAttackerLKICopy",
+                                              "TriggeredCards",
+                                              "Remembered",
+                                              "Sacrificed",
+                                              "Exiled",
+                                              "Discarded"};
+        if (!cmcRefs.contains(ref)) {
+            return false;
+        }
+        kind = SharesKind::SharesCMC;
         return true;
     }
     return false;
@@ -1263,7 +1339,11 @@ Match matchSharesColor(const CardFacts &card, const QString &ref)
         return Match::Unknown;
     }
     CardFacts::ColorRef effective;
-    if (ref == QLatin1String("Self") && card.isSource && !card.sourceColorRef.known) {
+    if (ref == QLatin1String("MostProminentColor")) {
+        // The most common colours among all permanents, ties included.
+        effective.known = card.boardSummary.known;
+        effective.colors = card.boardSummary.mostProminentColors;
+    } else if (ref == QLatin1String("Self") && card.isSource && !card.sourceColorRef.known) {
         effective.known = card.colorsKnown;
         effective.colors = card.colors;
     } else if (const CardFacts::ColorRef *slot = colorRefFor(card, ref)) {
@@ -1280,6 +1360,61 @@ Match matchSharesColor(const CardFacts &card, const QString &ref)
         }
     }
     return Match::No;
+}
+
+/// CR 305.6: `sharesLandTypeWith`: the card and the reference share at least one land subtype (a basic land type
+/// or another land type such as Gate or Desert).
+Match matchSharesLandType(const CardFacts &card, const QString &ref)
+{
+    CardFacts::CreatureTypeRef effective;
+    if (ref == QLatin1String("Self")) {
+        if (card.sourceTypeRef.known || card.sourceTypeRef.typesMutable) {
+            effective = card.sourceTypeRef;
+        } else if (card.isSource) {
+            effective.known = card.typesKnown;
+            effective.typesMutable = card.typesMutable;
+            effective.types = card.types;
+        }
+    } else if (ref == QLatin1String("Enchanted") || ref == QLatin1String("Equipped")) {
+        effective = card.attachedHostTypeRef;
+    } else if (ref == QLatin1String("ChosenCard")) {
+        effective = card.chosenCardTypeRef;
+    } else if (ref == QLatin1String("Imprinted")) {
+        effective = card.imprintedTypeRef;
+    } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, ref)) {
+        effective = *slot;
+    }
+    if (card.typesMutable || effective.typesMutable || !card.typesKnown || !effective.known) {
+        return Match::Unknown;
+    }
+    for (const QString &t : card.types) {
+        if (subtypeOwner(t) == QLatin1String("Land") && effective.types.contains(t)) {
+            return Match::Yes;
+        }
+    }
+    return Match::No;
+}
+
+/// `SharesCMCWith <ref>`: the card's mana value equals one of the reference objects' (CR 202.3 compares the
+/// mana value). A partially known reference can still answer Yes; a No needs every reference value read.
+Match matchSharesCMC(const CardFacts &card, const QString &ref)
+{
+    if (!card.cmcKnown) {
+        return Match::Unknown;
+    }
+    CardFacts::ManaValueRef effective;
+    if (ref == QLatin1String("Self") && card.isSource && !card.sourceNameRef.manaValues.known) {
+        effective.known = true;
+        effective.values = {card.cmc};
+    } else if (const CardFacts::NameRef *slot = nameRefFor(card, ref)) {
+        effective = slot->manaValues;
+    } else {
+        return Match::Unknown;
+    }
+    if (effective.values.contains(card.cmc)) {
+        return Match::Yes;
+    }
+    return effective.known ? Match::No : Match::Unknown;
 }
 
 Match notType(Match m)
@@ -1821,6 +1956,9 @@ bool answersAttacking(const PlayerSpec &spec)
         case PlayerSpec::Kind::TriggeredPlayer:
         case PlayerSpec::Kind::TriggeredTarget:
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
+        // The source's enchanted player is the one a Curse is attached to (ENCHANTED-PLAYER), known wherever the
+        // facts were built with the source.
+        case PlayerSpec::Kind::EnchantedPlayer:
             return true;
         default:
             // H10a: ParentTarget is read as the chain's targeted player.
@@ -1868,21 +2006,26 @@ Match ValidSelector::PlayerTerm::moreLands(std::optional<bool> hasMoreLands) con
     return *hasMoreLands ? Match::Yes : Match::No;
 }
 
+ValidSelector
+ValidSelector::parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
+{
+    ValidSelector selector = parse(text, true, true, allowCombatRefs, true);
+    // A built-in `Count$` value (`Count$ChosenNumber`) is read from the board or the event, not from a card SVar.
+    if (selector.unsupported.isEmpty() && selector.usesX() && !builtinCountVar(selector.xVar) &&
+        (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
+        // Name the stat tests themselves (`cmcLEX`), as without X; a selector with no named reason keeps its text.
+        selector = parse(text, false, false, allowCombatRefs);
+        if (selector.unsupported.isEmpty()) {
+            selector.unsupported.append(text);
+        }
+    }
+    return selector;
+}
+
 QStringList
 ValidSelector::unsupportedWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
 {
-    const ValidSelector selector = parse(text, true, true, allowCombatRefs, true);
-    QStringList out = selector.unsupported;
-    // A built-in `Count$` value (`Count$ChosenNumber`) is read from the board or the event, not from a card SVar.
-    if (out.isEmpty() && selector.usesX() && !builtinCountVar(selector.xVar) &&
-        (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
-        out = parse(text, false, false, allowCombatRefs)
-                  .unsupported; // name the stat tests themselves (`cmcLEX`), as without X
-        if (out.isEmpty()) {
-            out.append(text);
-        }
-    }
-    return out;
+    return parseWithSVars(text, svars, allowCombatRefs).unsupported;
 }
 
 /// MEMORY-REFS: Forge fuses a card type onto a zone-edge word (`Card.BottomLibrary_Creature`, the bottom card of a
@@ -1899,6 +2042,10 @@ bool parseBottomTypeProp(const QString &prop, QString &zone, QString &type)
     }
     return false;
 }
+
+// Defined below with the other set-relative readers; parse() checks it while validating properties.
+bool parseMostProminentColorProp(const QString &prop, QString &color);
+bool parseMostProminentCreatureTypeProp(const QString &prop, QString &type);
 
 ValidSelector ValidSelector::parse(const QString &text,
                                    bool allowX,
@@ -1917,6 +2064,30 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "greatestPowerControlledByTargeted",
                                         "greatestPowerControlledByRemembered",
                                         "greatestPowerControlledByCardController",
+                                        "greatestPowerControlledByTriggeredPlayer",
+                                        "leastPower",
+                                        "leastPowerControlledByYou",
+                                        "leastPowerControlledByTargeted",
+                                        "leastPowerControlledByRemembered",
+                                        "leastPowerControlledByCardController",
+                                        "leastPowerControlledByTriggeredPlayer",
+                                        "leastPowerControlledByTriggeredTarget",
+                                        "leastPowerControlledByTriggeredDefendingPlayer",
+                                        "greatestToughness",
+                                        "greatestToughnessControlledByYou",
+                                        "leastToughness",
+                                        "leastToughnessControlledByYou",
+                                        "leastToughnessControlledByOpponent",
+                                        "leastToughnessControlledByTargeted",
+                                        "leastToughnessControlledByRemembered",
+                                        "leastToughnessControlledByCardController",
+                                        "leastToughnessControlledByTriggeredPlayer",
+                                        "leastToughnessControlledByTriggeredDefendingPlayer",
+                                        "lowestCMC",
+                                        "greatestCMC_Creature",
+                                        "yardGreatestPower",
+                                        "greatestRememberedCMC",
+                                        "AllColors",
                                         "Other",
                                         "otherAbility",
                                         "Self",
@@ -1998,6 +2169,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "StrictlyOther",
                                         "inZoneStack",
                                         "hasABasicLandType",
+                                        "hasANonBasicLandType",
                                         "Historic",
                                         "Outlaw",
                                         "nonOutlaw",
@@ -2089,14 +2261,32 @@ ValidSelector ValidSelector::parse(const QString &text,
         const bool barePlayerRef =
             !bareAttachment && (parseOwnedByProp(part, who, negated) || parseControlledByProp(part, who, negated) ||
                                 parseEnteredUnderProp(part, who, negated));
-        const int dot = (bareAttachment || barePlayerRef) ? -1 : part.indexOf(QLatin1Char('.'));
-        term.base = (bareAttachment || barePlayerRef) ? QStringLiteral("Card") : dot < 0 ? part : part.left(dot);
+        // A bare `named<card name>` names a card: its name may hold spaces (and dots), so it is one property of
+        // `Card`, never a base of its own (`namedBonder's Ornament`).
+        QString bareNamed;
+        const bool bareNamedProp = !bareAttachment && !barePlayerRef && parseNamedProp(part, bareNamed);
+        // A bare `attacking <player spec>` is one combat property of a card, but the spec has a dot of its own
+        // (`attacking Player.EnchantedBy`), so it is taken whole before the base split like the properties above.
+        QString attackingWho;
+        bool attackingNegated = false;
+        const bool bareCombatRefProp = allowCombatRefs && !bareAttachment && !barePlayerRef && !bareNamedProp &&
+                                       parseAttackingPlayerProp(part, attackingWho, attackingNegated);
+        QString bareKeyword;
+        bool bareKeywordNegated = false;
+        // A property with no base is a property of the card itself: `Valid$ withoutSuspend` is
+        // `Card.withoutSuspend`. Only keyword tests are read this way; a bare type or player word keeps its meaning.
+        const bool bareKeywordProp = !bareAttachment && !barePlayerRef && !bareNamedProp && !bareCombatRefProp &&
+                                     parseKeywordProp(part, bareKeyword, bareKeywordNegated);
+        const bool wholeProp = bareAttachment || barePlayerRef || bareNamedProp || bareCombatRefProp || bareKeywordProp;
+        const int dot = wholeProp ? -1 : part.indexOf(QLatin1Char('.'));
+        term.base = wholeProp ? QStringLiteral("Card") : dot < 0 ? part : part.left(dot);
         // STACK-OBJECTS: an ability token on a stack, for a ValidStack-style caller.
         term.stackAbility = !bareAttachment && !barePlayerRef && allowStackAbilityBase &&
                             (term.base == QLatin1String("Ability") || term.base == QLatin1String("Activated") ||
                              term.base == QLatin1String("Triggered"));
-        if (bareAttachment || barePlayerRef) {
-            // `OwnedBy <spec>` / `ControlledBy <spec>` / `EnteredUnder <spec>` with no base reads as `Card.<prop>`.
+        if (wholeProp) {
+            // `OwnedBy <spec>` / `ControlledBy <spec>` / `EnteredUnder <spec>` / `named<name>` / `attacking <spec>`
+            // or a bare keyword test with no base reads as `Card.<prop>`.
             term.props = {part};
         } else if (dot >= 0) {
             term.props = part.mid(dot + 1).split(QLatin1Char('+'));
@@ -2139,9 +2329,11 @@ ValidSelector ValidSelector::parse(const QString &text,
             selector.alternatives.append(term);
             continue;
         }
+        // T6-SEL-SPELL-BASE: `Spell` is read by every caller, not only a stack-aware one. A card on the stack is
+        // judged exactly (matchTerm reads onStackZone), and away from the stack Forge writes `Spell` for an
+        // instant or sorcery card (DigMultiple's `ChangeValid$ Land,Spell.!Aura`), so no caller loses a form.
         if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isAnyBase(term.base) &&
-            !term.stackAbility && !(allowSpellBase && isSpellBase(term.base)) && !memoryBase &&
-            !isTypeWord(term.base)) {
+            !term.stackAbility && !isSpellBase(term.base) && !memoryBase && !isTypeWord(term.base)) {
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
         // A property the server can answer on its own; @p xOk lets an `X` numeric test count.
@@ -2168,7 +2360,8 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString attachNested;
             QString bottomZone;
             QString bottomType;
-            return props.contains(p) || parseChosenModeProp(p, mode) || stateProps.contains(p) ||
+            return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
+                   parseMostProminentCreatureTypeProp(p, mode) || stateProps.contains(p) ||
                    parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
                    !attachedToWord(p).isEmpty() || negType ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
@@ -2179,9 +2372,9 @@ ValidSelector ValidSelector::parse(const QString &text,
                    parseEnteredUnderProp(p, enteredUnderWho, enteredUnderNegated) || isColorProp(p) ||
                    typeProps().contains(p) || subtypeProps().contains(p) || p == QLatin1String("equalPT") ||
                    parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) || parseManaSpentProp(p, o, n) ||
-                   parsePowerVsToughness(p, o) || parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) ||
-                   parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
-                   parseSharesProp(p, sk, sref);
+                   parseManaCostProp(p, n) || parsePowerVsToughness(p, o) ||
+                   parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
+                   parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
         };
         // Forge also separates properties with dots (`Aura.Other.YouOwn`): a compound the server does not know as a
         // whole is read as its parts when every part is a property it knows. A card name after `named` may hold a dot
@@ -2331,12 +2524,13 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
 // The rest of matchProp's chain, split off so MSVC's block-nesting limit (C1061) stays clear.
 static Match matchPropRest(const QString &prop, const CardFacts &card, const std::optional<int> &boundX);
 
-/// greatestPower[ControlledBy<Who>]: the card's power is the greatest of the compared set. The set is the board's
-/// creatures (Forge filters CREATURES); a ControlledBy qualifier keeps those of the named players and, like Forge,
-/// requires the card itself to be one of them. Ties all match: only a strictly greater power fails.
-Match greatestPowerProp(const QString &prop, const CardFacts &card)
+/// greatestPower[ControlledBy<Who>] / leastPower[ControlledBy<Who>]: the card's power is the greatest (least) of
+/// the compared set. The set is the board's creatures (Forge filters CREATURES); a ControlledBy qualifier keeps
+/// those of the named players and, like Forge, requires the card itself to be one of them. Ties all match: only a
+/// strictly greater (smaller) power fails.
+Match powerExtremeProp(const QString &prop, const CardFacts &card, bool greatest)
 {
-    static const QString prefix = QStringLiteral("greatestPower");
+    const QString prefix = greatest ? QStringLiteral("greatestPower") : QStringLiteral("leastPower");
     static const QString by = QStringLiteral("ControlledBy");
     const QString qualifier = prop.mid(prefix.size());
     if (!qualifier.isEmpty() && !qualifier.startsWith(by)) {
@@ -2346,10 +2540,15 @@ Match greatestPowerProp(const QString &prop, const CardFacts &card)
         return Match::Unknown;
     }
     if (qualifier.isEmpty()) {
-        if (card.power < card.powerExtremes.allMax) {
-            return Match::No; // a greater creature was read, whatever else is unknown
+        const int extreme = greatest ? card.powerExtremes.allMax : card.powerExtremes.allMin;
+        if (greatest ? card.power < extreme : card.power > extreme) {
+            return Match::No; // a greater (smaller) creature was read, whatever else is unknown
         }
-        return card.powerExtremes.allKnown ? Match::Yes : Match::Unknown;
+        // The sentinel means no creature was read at all (an empty board): nothing is the least of it.
+        if (!card.powerExtremes.allKnown || extreme == std::numeric_limits<int>::max()) {
+            return Match::Unknown;
+        }
+        return Match::Yes;
     }
     if ((card.typesKnown && !card.types.contains(QStringLiteral("Creature"))) || card.offBattlefield ||
         card.onStackZone) {
@@ -2385,20 +2584,273 @@ Match greatestPowerProp(const QString &prop, const CardFacts &card)
         if (!card.controlledByRememberedPlayer) {
             return Match::No;
         }
+    } else if (who == QLatin1String("TriggeredPlayer")) {
+        if (!card.triggeredPlayerKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByTriggeredPlayer) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("TriggeredTarget")) {
+        if (!card.triggeredTargetKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByTriggeredTarget) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("TriggeredDefendingPlayer")) {
+        if (!card.triggeredDefenderKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByTriggeredDefender) {
+            return Match::No;
+        }
     } else {
         return Match::Unknown;
     }
     if (controller < 0) {
         return Match::Unknown;
     }
-    const auto it = card.powerExtremes.maxByController.constFind(controller);
-    if (it != card.powerExtremes.maxByController.cend() && card.power < it.value()) {
-        return Match::No; // a greater creature of that controller was read
+    const QHash<int, int> &byController =
+        greatest ? card.powerExtremes.maxByController : card.powerExtremes.minByController;
+    const auto it = byController.constFind(controller);
+    if (it != byController.cend() && (greatest ? card.power < it.value() : card.power > it.value())) {
+        return Match::No; // a greater (smaller) creature of that controller was read
     }
-    if (it == card.powerExtremes.maxByController.cend() || card.powerExtremes.unknownControllers.contains(controller)) {
+    if (it == byController.cend() || card.powerExtremes.unknownControllers.contains(controller)) {
         return Match::Unknown;
     }
     return Match::Yes;
+}
+
+/// `MostProminentColor <colour>`: <colour> is one of the most common colours among all permanents (Forge's
+/// property of the same name; ties are all prominent). Read from one board read; Unknown when no board was.
+bool parseMostProminentColorProp(const QString &prop, QString &color)
+{
+    static const QString prefix = QStringLiteral("MostProminentColor ");
+    if (!prop.startsWith(prefix)) {
+        return false;
+    }
+    static const QSet<QString> colors = {"White", "Blue", "Black", "Red", "Green"};
+    const QString word = prop.mid(prefix.size()).trimmed();
+    for (const QString &c : colors) {
+        if (c.compare(word, Qt::CaseInsensitive) == 0) {
+            color = word;
+            return true;
+        }
+    }
+    return false;
+}
+
+Match mostProminentColorMatch(const QString &color, const CardFacts &card)
+{
+    if (!card.boardSummary.known) {
+        return Match::Unknown;
+    }
+    for (const QString &prominent : card.boardSummary.mostProminentColors) {
+        if (prominent.compare(color, Qt::CaseInsensitive) == 0) {
+            return Match::Yes;
+        }
+    }
+    return Match::No;
+}
+
+/// `MostProminentCreatureType <type>`: <type> is one of the creature subtypes tied for the most creatures on the
+/// battlefield (Forge's property of the same name). Read from the same board read as MostProminentColor.
+bool parseMostProminentCreatureTypeProp(const QString &prop, QString &type)
+{
+    static const QString prefix = QStringLiteral("MostProminentCreatureType ");
+    if (!prop.startsWith(prefix)) {
+        return false;
+    }
+    const QString word = prop.mid(prefix.size()).trimmed();
+    if (!creatureTypeWords().contains(word)) {
+        return false;
+    }
+    type = word;
+    return true;
+}
+
+Match mostProminentCreatureTypeMatch(const QString &type, const CardFacts &card)
+{
+    if (!card.boardSummary.creatureTypesKnown) {
+        return Match::Unknown;
+    }
+    for (const QString &prominent : card.boardSummary.mostProminentCreatureTypes) {
+        if (prominent.compare(type, Qt::CaseInsensitive) == 0) {
+            return Match::Yes;
+        }
+    }
+    return Match::No;
+}
+
+/// leastToughness[ControlledBy<Who>] / greatestToughness[ControlledBy<Who>]: the toughness twin of
+/// powerExtremeProp over the same board read (a card's P/T is read together).
+Match toughnessExtremeProp(const QString &prop, const CardFacts &card, bool greatest)
+{
+    const QString prefix = greatest ? QStringLiteral("greatestToughness") : QStringLiteral("leastToughness");
+    static const QString by = QStringLiteral("ControlledBy");
+    const QString qualifier = prop.mid(prefix.size());
+    if (!qualifier.isEmpty() && !qualifier.startsWith(by)) {
+        return Match::Unknown; // not a form this reader knows
+    }
+    if (!card.powerKnown) {
+        return Match::Unknown;
+    }
+    if (qualifier.isEmpty()) {
+        const int extreme = greatest ? card.powerExtremes.allMaxToughness : card.powerExtremes.allMinToughness;
+        if (greatest ? card.toughness < extreme : card.toughness > extreme) {
+            return Match::No; // a greater (smaller) creature was read, whatever else is unknown
+        }
+        if (!card.powerExtremes.allKnown || extreme == std::numeric_limits<int>::max()) {
+            return Match::Unknown; // the sentinel means no creature was read at all
+        }
+        return Match::Yes;
+    }
+    if ((card.typesKnown && !card.types.contains(QStringLiteral("Creature"))) || card.offBattlefield ||
+        card.onStackZone) {
+        return Match::No; // the compared set holds creatures on the battlefield
+    }
+    const QString who = qualifier.mid(by.size());
+    int controller = card.controllerId;
+    if (who == QLatin1String("You")) {
+        const int you =
+            card.sourceControllerId >= 0 ? card.sourceControllerId : (card.youControl ? card.controllerId : -1);
+        if (you < 0 || controller != you) {
+            return Match::No;
+        }
+        controller = you;
+    } else if (who == QLatin1String("Opponent")) {
+        if (!card.youControlKnown) {
+            return Match::Unknown;
+        }
+        if (card.youControl) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("CardController")) {
+        if (controller < 0 || card.sourceControllerId < 0) {
+            return Match::Unknown;
+        }
+        if (controller != card.sourceControllerId) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("Targeted")) {
+        if (!card.targetPlayerKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByTarget) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("Remembered")) {
+        if (!card.rememberedPlayerKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByRememberedPlayer) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("TriggeredPlayer")) {
+        if (!card.triggeredPlayerKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByTriggeredPlayer) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("TriggeredDefendingPlayer")) {
+        if (!card.triggeredDefenderKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByTriggeredDefender) {
+            return Match::No;
+        }
+    } else {
+        return Match::Unknown;
+    }
+    if (controller < 0) {
+        return Match::Unknown;
+    }
+    const QHash<int, int> &byController =
+        greatest ? card.powerExtremes.maxToughnessByController : card.powerExtremes.minToughnessByController;
+    const auto it = byController.constFind(controller);
+    if (it != byController.cend() && (greatest ? card.toughness < it.value() : card.toughness > it.value())) {
+        return Match::No;
+    }
+    if (it == byController.cend() || card.powerExtremes.unknownControllers.contains(controller)) {
+        return Match::Unknown;
+    }
+    return Match::Yes;
+}
+
+/// `lowestCMC`: the card has the least mana value among the battlefield's permanents (Forge's property; ties all
+/// match). Unknown outside a board read; a card not on the battlefield is never one of the compared permanents.
+Match lowestCMCMatch(const CardFacts &card)
+{
+    if (!card.cmcKnown) {
+        return Match::Unknown;
+    }
+    if (card.offBattlefield || card.onStackZone) {
+        return Match::No;
+    }
+    const int extreme = card.powerExtremes.allMinCMC;
+    if (card.cmc > extreme) {
+        return Match::No;
+    }
+    if (!card.powerExtremes.cmcAllKnown || extreme == std::numeric_limits<int>::max()) {
+        return Match::Unknown;
+    }
+    return Match::Yes;
+}
+
+/// `greatestCMC_Creature`: the card has the greatest mana value among the battlefield's creatures. A card that is
+/// not a creature is never in that set.
+Match greatestCreatureCMCMatch(const CardFacts &card)
+{
+    if (card.offBattlefield || card.onStackZone ||
+        (card.typesKnown && !card.types.contains(QStringLiteral("Creature")))) {
+        return Match::No;
+    }
+    if (!card.cmcKnown) {
+        return Match::Unknown;
+    }
+    const int extreme = card.powerExtremes.greatestCreatureCMC;
+    if (card.cmc < extreme) {
+        return Match::No;
+    }
+    return card.powerExtremes.cmcAllKnown ? Match::Yes : Match::Unknown;
+}
+
+/// `yardGreatestPower`: the card's power is the greatest among the cards of its graveyard group (yours or the
+/// opponents'). A non-creature has no power to compare, so it is never the greatest.
+Match yardGreatestPowerMatch(const CardFacts &card)
+{
+    if (card.typesKnown && !card.types.contains(QStringLiteral("Creature"))) {
+        return Match::No;
+    }
+    if (!card.powerKnown) {
+        return Match::Unknown;
+    }
+    const bool known = card.youOwn ? card.powerExtremes.yourYardKnown : card.powerExtremes.oppYardKnown;
+    const int extreme = card.youOwn ? card.powerExtremes.yourYardMaxPower : card.powerExtremes.oppYardMaxPower;
+    if (card.power < extreme) {
+        return Match::No;
+    }
+    return known ? Match::Yes : Match::Unknown;
+}
+
+/// `greatestRememberedCMC`: the card's mana value is the greatest among the remembered cards (ties included).
+Match greatestRememberedCMCMatch(const CardFacts &card)
+{
+    if (!card.cmcKnown) {
+        return Match::Unknown;
+    }
+    const CardFacts::ManaValueRef &ref = card.rememberedRef.names.manaValues;
+    std::optional<int> max;
+    for (const int value : ref.values) {
+        max = max ? qMax(*max, value) : value;
+    }
+    if (max && card.cmc < *max) {
+        return Match::No;
+    }
+    return ref.known ? (max ? Match::Yes : Match::No) : Match::Unknown;
 }
 
 /// COMBAT-REFS: `attacking <player spec>`: the attacker is attacking a player (or a permanent a player controls) the
@@ -2436,6 +2888,8 @@ Match attackingPlayerMatch(const QString &who, const CardFacts &card)
             return single(card.ownedBy.triggeredTarget);
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
             return single(card.ownedBy.triggeredDefender);
+        case PlayerSpec::Kind::EnchantedPlayer:
+            return single(card.sourceEnchantedPlayerId);
         default:
             // H10a: ParentTarget is read as the chain's targeted player.
             return spec.form == QLatin1String("ParentTarget") ? single(card.ownedBy.parentTarget) : Match::Unknown;
@@ -2452,7 +2906,20 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
     } else if (isTargetedBase(term.base)) {
         result = !card.targetedCardKnown ? Match::Unknown : card.isTargetedCard ? Match::Yes : Match::No;
     } else if (isSpellBase(term.base)) {
-        result = (!card.isEmblem && card.onStackZone && !card.abilityOnStack) ? Match::Yes : Match::No;
+        // T6-SEL-SPELL-BASE: a card spell on the stack. Away from the stack Forge also writes `Spell` for an instant
+        // or sorcery card (Explore the Vastlands reveals "a land card and/or an instant or sorcery card" with
+        // `ChangeValid$ Land,Spell.!Aura`), so that is what the base means there. An ability token is never a spell.
+        if (card.isEmblem || (card.onStackZone && card.abilityOnStack)) {
+            result = Match::No;
+        } else if (card.onStackZone) {
+            result = Match::Yes;
+        } else {
+            const Match instant = hasType(card, QStringLiteral("Instant"));
+            const Match sorcery = hasType(card, QStringLiteral("Sorcery"));
+            result = instant == Match::Yes || sorcery == Match::Yes ? Match::Yes
+                     : instant == Match::Unknown || sorcery == Match::Unknown ? Match::Unknown
+                                                                             : Match::No;
+        }
     } else if (isAnyBase(term.base)) {
         result = card.isEmblem ? Match::No : Match::Yes;
     } else if (term.stackAbility) {
@@ -2506,7 +2973,37 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         bool enteredUnderNegated = false;
         // Games here have no teams: your team is you (Forge's `YourTeamCtrl`).
         if (prop.startsWith(QLatin1String("greatestPower"))) {
-            m = greatestPowerProp(prop, card);
+            m = powerExtremeProp(prop, card, true);
+        } else if (prop.startsWith(QLatin1String("leastPower"))) {
+            m = powerExtremeProp(prop, card, false);
+        } else if (prop.startsWith(QLatin1String("greatestToughness"))) {
+            m = toughnessExtremeProp(prop, card, true);
+        } else if (prop.startsWith(QLatin1String("leastToughness"))) {
+            m = toughnessExtremeProp(prop, card, false);
+        } else if (prop == QLatin1String("lowestCMC")) {
+            m = lowestCMCMatch(card);
+        } else if (prop == QLatin1String("greatestCMC_Creature")) {
+            m = greatestCreatureCMCMatch(card);
+        } else if (prop == QLatin1String("yardGreatestPower")) {
+            m = yardGreatestPowerMatch(card);
+        } else if (QString prominentType; parseMostProminentCreatureTypeProp(prop, prominentType)) {
+            m = mostProminentCreatureTypeMatch(prominentType, card);
+        } else if (prop == QLatin1String("greatestRememberedCMC")) {
+            m = greatestRememberedCMCMatch(card);
+        } else if (QString prominentColor; parseMostProminentColorProp(prop, prominentColor)) {
+            m = mostProminentColorMatch(prominentColor, card);
+        } else if (prop == QLatin1String("AllColors")) {
+            // Every one of the five colours: a colourless or partly coloured card is not.
+            static const char *allColors[] = {"White", "Blue", "Black", "Red", "Green"};
+            if (!card.colorsKnown) {
+                m = Match::Unknown;
+            } else {
+                bool every = true;
+                for (const char *color : allColors) {
+                    every = every && card.colors.contains(QLatin1String(color));
+                }
+                m = every ? Match::Yes : Match::No;
+            }
         } else if (prop == QLatin1String("YouCtrl") || prop == QLatin1String("YourTeamCtrl")) {
             m = !card.youControlKnown ? Match::Unknown : card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("ActivePlayerCtrl")) {
@@ -3049,6 +3546,9 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
     } else if (prop == QLatin1String("hasXCost")) {
         // An X shard in the printed mana cost; Unknown when the server can't say what the cost is.
         m = !card.manaCostKnown ? Match::Unknown : ManaCost::parse(card.manaCost).xCount() > 0 ? Match::Yes : Match::No;
+    } else if (int generic = 0; parseManaCostProp(prop, generic)) {
+        // MANACOST-EXACT: the printed mana cost is exactly {N}; Unknown when the server can't say what the cost is.
+        m = !card.manaCostKnown ? Match::Unknown : manaCostIsExactly(card.manaCost, generic) ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("token")) {
         m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("Historic")) {
@@ -3085,6 +3585,26 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                 m = Match::Unknown;
             }
         }
+    } else if (prop == QLatin1String("hasANonBasicLandType")) {
+        // Has at least one land type that is not a basic one (Gate, Desert, Urza's, ...), whatever its card types.
+        // A static may have added or removed land types (typesMutable), so the type line can't be trusted then - the
+        // same rule hasType follows for hasABasicLandType.
+        if (card.typesMutable) {
+            m = Match::Unknown;
+        } else {
+            m = Match::No;
+            for (const QString &type : card.types) {
+                if (subtypeOwner(type) == QLatin1String("Land") && type != QLatin1String("Plains") &&
+                    type != QLatin1String("Island") && type != QLatin1String("Swamp") &&
+                    type != QLatin1String("Mountain") && type != QLatin1String("Forest")) {
+                    m = Match::Yes;
+                    break;
+                }
+            }
+            if (m == Match::No && !card.typesKnown) {
+                m = Match::Unknown; // the type line is unreadable: a land type may be hidden
+            }
+        }
     } else if (QString stat, keyword; true) {
         bool flag = false;
         bool isX = false;
@@ -3119,6 +3639,10 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             } else if (stat == QLatin1String("basePower") || stat == QLatin1String("baseToughness")) {
                 statKnown = card.basePowerKnown;
                 have = stat == QLatin1String("basePower") ? card.basePower : card.baseToughness;
+            } else if (stat == QLatin1String("totalPT")) {
+                // `totalPT_EQX`: power plus toughness, as Forge reads it for Wild Pair and kin.
+                statKnown = card.powerKnown;
+                have = card.power + card.toughness;
             } else if (stat == QLatin1String("numColors")) {
                 statKnown = card.colorsKnown;
                 have = static_cast<int>(card.colors.size());
@@ -3202,6 +3726,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                     : sk == SharesKind::DoesNotShareName ? notType(matchSharesName(card, sref))
                     : sk == SharesKind::SharesCardType   ? matchSharesCardType(card, sref)
                     : sk == SharesKind::SharesColor      ? matchSharesColor(card, sref)
+                    : sk == SharesKind::SharesLandType   ? matchSharesLandType(card, sref)
+                    : sk == SharesKind::SharesCMC        ? matchSharesCMC(card, sref)
                                                          : matchSharesCreatureType(card, sref);
             } else if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
                 m = notType(matchProp(prop.mid(1), card, boundX)); // generic negation: Unknown stays Unknown
@@ -3229,6 +3755,11 @@ Match ValidSelector::matches(const CardFacts &card) const
         reportGap(QStringLiteral("valid:unknown"), source); // GAP-LOG
     }
     return result;
+}
+
+bool isCreatureTypeWord(const QString &word)
+{
+    return creatureTypeWords().contains(word);
 }
 
 } // namespace rules

@@ -309,12 +309,14 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
     }
     if (line.has(QStringLiteral("Planeswalker"))) {
         // A loyalty ability: only `Planeswalker$ True` with a cost of exactly one loyalty part (nothing else to pay).
+        // LOYALTY-X: `SubCounter<X/LOYALTY>` (Kasmina's -X) too, with no mana X: CostPayer takes the announced X.
         if (!allowLoyalty || line.param(QStringLiteral("Planeswalker")).trimmed() != QLatin1String("True")) {
             return false;
         }
         const Cost loyalty = Cost::parse(line.param(QStringLiteral("Cost")));
-        if (!loyalty.loyaltyDelta().has_value() || !loyalty.mana.isEmpty() || loyalty.tap || loyalty.untap ||
-            loyalty.parts.size() != 1 || !loyalty.unknownTokens.isEmpty()) {
+        const bool loyaltyX = loyalty.hasLoyaltyX() && loyalty.mana.xCount() == 0;
+        if ((!loyalty.loyaltyDelta().has_value() && !loyaltyX) || !loyalty.mana.isEmpty() || loyalty.tap ||
+            loyalty.untap || loyalty.parts.size() != 1 || !loyalty.unknownTokens.isEmpty()) {
             return false;
         }
     }
@@ -450,7 +452,10 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
 bool grantedCostPayable(const QString &costText)
 {
     Cost cost = Cost::parse(costText);
-    if (cost.isSupported()) {
+    // An `X` in the cost is announced by the activator and charged through Cost::withX, so it is payable
+    // whatever it stands for; the rest of the cost decides.
+    const auto payable = [](const Cost &c) { return c.isSupported() || c.withX(0).isSupported(); };
+    if (payable(cost)) {
         return true;
     }
     QList<CostPart> rest;
@@ -465,7 +470,7 @@ bool grantedCostPayable(const QString &costText)
         }
     }
     cost.parts = rest;
-    return picks == 1 && cost.isSupported();
+    return picks == 1 && payable(cost);
 }
 
 } // namespace rules

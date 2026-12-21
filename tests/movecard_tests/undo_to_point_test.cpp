@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -98,12 +99,13 @@ const char *kScripts[][2] = {
     {"gain2", "Name:Test Gain2\nManaCost:1 G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 2\n"},
     {"gain4", "Name:Test Gain4\nManaCost:1 G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 4\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
+    {"hidden", "Name:Test Hidden\nManaCost:2 G\nTypes:Creature Elf\nPT:3/3\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gain1", "Test Gain2", "Test Gain4"}) {
+    for (const char *name : {"Test Gain1", "Test Gain2", "Test Gain4", "Test Hidden"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -120,6 +122,7 @@ protected:
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
     ServerInfo_User users[2];
     QuietUserInterface *uis[2] = {};
+    QuietUserInterface *judgeUis[2] = {};
     Server_Game *game = nullptr;
     Server_Player *players[2] = {};
 
@@ -140,6 +143,9 @@ protected:
     {
         delete game;
         for (auto *ui : uis) {
+            delete ui;
+        }
+        for (auto *ui : judgeUis) {
             delete ui;
         }
         rng = nullptr;
@@ -181,6 +187,21 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+    }
+
+    /// Adds two judge spectators: every omniscient viewer must get its own full history event.
+    void addJudgeSpectators()
+    {
+        for (int i = 0; i < 2; ++i) {
+            ServerInfo_User user;
+            user.set_name(QStringLiteral("Judge%1").arg(i).toStdString());
+            judgeUis[i] = new QuietUserInterface(&server, user);
+            ResponseContainer rc(0);
+            GameRoleInfo role;
+            role.isJudge = true;
+            role.isSpectator = true;
+            game->addPlayer(judgeUis[i], rc, role, false);
+        }
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -264,6 +285,38 @@ protected:
         return n;
     }
 
+    /// The card name on each notice of @p type, keyed by the player the event is addressed to.
+    static QList<QPair<int, QString>> noticeNames(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+    {
+        QList<QPair<int, QString>> names;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+                names.append({event.player_id(),
+                              QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).card_name())});
+            }
+        }
+        return names;
+    }
+
+    /// The newest history entry's label as each addressed player sees it, keyed by the event's player id.
+    static QMap<int, QString> publishedLabels(const GameEventStorage &ges)
+    {
+        QMap<int, QString> labels;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (!event.HasExtension(Event_ResolveHistoryChanged::ext)) {
+                continue;
+            }
+            const auto &entries = event.GetExtension(Event_ResolveHistoryChanged::ext).entries();
+            if (!entries.empty()) {
+                labels[event.player_id()] = QString::fromStdString(entries[entries.size() - 1].label());
+            }
+        }
+        return labels;
+    }
+
     /// Records ids, oldest first, as the game lists them.
     QList<int> historyIds() const
     {
@@ -277,6 +330,20 @@ protected:
     int graveCount(Server_Player *player) const
     {
         return int(player->getZones().value(ZoneNames::GRAVE)->getCards().size());
+    }
+
+    /// Pushes the record a resolving face-down spell would leave: its real name, hidden, and the card in the
+    /// graveyard where undo looks for it.
+    void pushHiddenSpell()
+    {
+        Server_Card *card = put(players[0], "Test Hidden", ZoneNames::GRAVE);
+        ASSERT_NE(card, nullptr);
+        ResolveRecord record;
+        record.casterPlayerId = players[0]->getPlayerId();
+        record.spellCardId = card->getId();
+        record.spellName = card->getName();
+        record.spellNameHidden = true;
+        game->pushResolveRecord(record);
     }
 };
 
@@ -424,6 +491,76 @@ TEST_F(UndoToPointTest, TheHistoryIsPublishedAndFollowsUndo)
     game->flushRulesState(cleared);
     ASSERT_TRUE(publishedIds(cleared).has_value());
     EXPECT_TRUE(publishedIds(cleared)->isEmpty());
+}
+
+// #2088: CR 708.6 lets a controller see their own face-down card, so the published history and the undo notices
+// name it for the controller (and a judge) and still say "a face-down spell" for everyone else.
+TEST_F(UndoToPointTest, AFaceDownSpellIsNamedOnlyForItsController)
+{
+    startGame();
+    // A face-down spell resolves by hand, so set up the record that resolve would push.
+    pushHiddenSpell();
+    ASSERT_EQ(game->resolveRecordCount(), 1);
+
+    GameEventStorage flushGes;
+    game->flushRulesState(flushGes);
+    const QMap<int, QString> labels = publishedLabels(flushGes);
+    EXPECT_EQ(labels.value(players[0]->getPlayerId()), QStringLiteral("Test Hidden"));
+    EXPECT_EQ(labels.value(players[1]->getPlayerId()), QStringLiteral("a face-down spell"));
+
+    // The opponent cannot undo it, and the refusal never names it.
+    GameEventStorage oppGes;
+    EXPECT_EQ(undoTo(players[1], oppGes), Response::RespFunctionNotAllowed);
+    const auto refused = noticeNames(oppGes, Event_GameLogNotice::UNDO_RESOLVE_FAILED);
+    ASSERT_EQ(refused.size(), 1);
+    EXPECT_EQ(refused.first().second, QStringLiteral("a face-down spell"));
+
+    // The controller's undo notice names it in their private copy; the public copy does not.
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoTo(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(graveCount(players[0]), 0);
+    bool controllerNamed = false;
+    bool publicSeen = false;
+    for (const auto &notice : noticeNames(undoGes, Event_GameLogNotice::RESOLVE_UNDONE)) {
+        if (notice.first == players[0]->getPlayerId()) {
+            controllerNamed |= notice.second == QLatin1String("Test Hidden");
+        } else {
+            publicSeen = true;
+            EXPECT_EQ(notice.second, QStringLiteral("a face-down spell"));
+        }
+    }
+    EXPECT_TRUE(controllerNamed);
+    EXPECT_TRUE(publicSeen);
+}
+
+// #2088 review: the full-view history event goes to every judge or omniscient spectator, not only the last one.
+TEST_F(UndoToPointTest, EveryOmniscientViewerGetsTheFullHistory)
+{
+    startGame();
+    addJudgeSpectators();
+    QList<int> judgeIds;
+    for (const Server_AbstractParticipant *participant : game->getParticipants()) {
+        if (participant && participant->isJudge()) {
+            judgeIds.append(participant->getPlayerId());
+        }
+    }
+    ASSERT_EQ(judgeIds.size(), 2);
+
+    pushHiddenSpell();
+    GameEventStorage flushGes;
+    game->flushRulesState(flushGes);
+    for (int judgeId : judgeIds) {
+        bool named = false;
+        for (const auto *item : flushGes.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.player_id() != judgeId || !event.HasExtension(Event_ResolveHistoryChanged::ext)) {
+                continue;
+            }
+            const auto &entries = event.GetExtension(Event_ResolveHistoryChanged::ext).entries();
+            named |= !entries.empty() && entries[entries.size() - 1].label() == "Test Hidden";
+        }
+        EXPECT_TRUE(named) << "judge " << judgeId;
+    }
 }
 
 } // namespace
