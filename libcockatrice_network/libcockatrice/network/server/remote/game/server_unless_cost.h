@@ -151,6 +151,56 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         }
         return matching >= part.amount;
     }
+    if (part.kind == QLatin1String("ExileFromHand")) {
+        // t5b-cost-trigger: N cards of the type in the payer's hand, exiled by the ChangeZone link.
+        const Server_CardZone *hand = payer->getZones().value(ZoneNames::HAND, nullptr);
+        if (!hand) {
+            return false;
+        }
+        QString type = part.selector;
+        type.replace(QLatin1Char(';'), QLatin1Char(','));
+        type = type == QLatin1String("All") ? QStringLiteral("Card") : type;
+        const rules::ValidSelector selector = rules::ValidSelector::parse(type);
+        int matching = 0;
+        for (const Server_Card *card : hand->getCards()) {
+            matching += selector.matches(serverrules::factsOf(library, card, true)) != rules::Match::No ? 1 : 0;
+        }
+        return matching >= part.amount;
+    }
+    if (part.kind == QLatin1String("PutCardToLibFromGrave")) {
+        // t5b-cost-trigger: N graveyard cards of the type, put into the payer's library by the ChangeZone link.
+        const Server_CardZone *grave = payer->getZones().value(ZoneNames::GRAVE, nullptr);
+        if (!grave) {
+            return false;
+        }
+        QString type = part.description;
+        type.replace(QLatin1Char(';'), QLatin1Char(','));
+        const rules::ValidSelector selector = rules::ValidSelector::parse(type);
+        int matching = 0;
+        for (const Server_Card *card : grave->getCards()) {
+            rules::CardFacts facts = serverrules::factsOf(library, card, true);
+            facts.ownerKnown = true;
+            facts.youOwn = true;
+            matching += selector.matches(facts) != rules::Match::No ? 1 : 0;
+        }
+        return matching >= part.amount;
+    }
+    if (part.kind == QLatin1String("RemoveAnyCounter")) {
+        // t5b-cost-trigger: the source's own counter, of the named type or any.
+        if (!sourcePermanent) {
+            return true; // the RemoveCounter link refuses with its own reason
+        }
+        if (part.selector == QLatin1String("Any")) {
+            for (const int count : sourcePermanent->getCounters()) {
+                if (count > 0) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        const int id = sourcePermanent->counterIdForType(part.selector);
+        return id >= 0 && sourcePermanent->getCounter(id) >= part.amount;
+    }
     if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave")) {
         // UNLESS-W24-6: the payer picks N of their OWN permanents or graveyard cards; a card the server can't judge
         // counts, and the ChangeZone link then refuses with its own reason.
