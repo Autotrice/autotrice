@@ -74,6 +74,12 @@ bool rsame(const serverrules::PlayPermissionBook &a, const serverrules::PlayPerm
 bool rsame(const serverrules::PlayGate &a, const serverrules::PlayGate &b);
 bool rsame(const PendingResolve &a, const PendingResolve &b);
 bool rsame(const TriggerEvent &a, const TriggerEvent &b);
+bool rsame(const SpellTargetRecord &a, const SpellTargetRecord &b);
+bool rsame(const ZoneBatchCard &a, const ZoneBatchCard &b);
+bool rsame(const TriggerEvent::DeclaredAttacker &a, const TriggerEvent::DeclaredAttacker &b);
+bool rsame(const TriggerEvent::BlockerRecord &a, const TriggerEvent::BlockerRecord &b);
+bool rsame(const PromptOption &a, const PromptOption &b);
+bool rsame(const PromptSpec &a, const PromptSpec &b);
 bool rsame(const rules::SpellFacts &a, const rules::SpellFacts &b);
 bool rsame(const EffectStatic &a, const EffectStatic &b);
 bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b);

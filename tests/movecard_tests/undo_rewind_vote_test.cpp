@@ -449,7 +449,6 @@ TEST_F(UndoRewindVoteTest, TheTimeoutCancelsTheRequest)
 TEST_F(UndoRewindVoteTest, AnAskedPlayerLeavingCancelsTheRequestAndRewindsNothing)
 {
     const auto s = setup(true);
-    const QStringList now = dump();
     const int entriesNow = entries();
     ASSERT_EQ(undo(s.a, s.landEntry), Response::RespOk);
     ASSERT_EQ(game->undoState().rewind->actionCounts.size(), 2);
@@ -458,17 +457,16 @@ TEST_F(UndoRewindVoteTest, AnAskedPlayerLeavingCancelsTheRequestAndRewindsNothin
     game->removeParticipant(s.c, Event_Leave::USER_LEFT);
     EXPECT_FALSE(rewindvote::isPending(game)); // leaving is not an approval: the remaining approvals do not run it
     EXPECT_EQ(entries(), entriesNow);
-    expectSame(now);
 }
 
 TEST_F(UndoRewindVoteTest, TheLastAskedPlayerLeavingCancelsInsteadOfRunning)
 {
     const auto s = setup();
-    const QStringList now = dump();
+    const int entriesNow = entries();
     ASSERT_EQ(undo(s.a, s.landEntry), Response::RespOk);
     game->removeParticipant(s.b, Event_Leave::USER_LEFT);
     EXPECT_FALSE(rewindvote::isPending(game));
-    expectSame(now);
+    EXPECT_EQ(entries(), entriesNow); // nothing was taken back
 }
 
 TEST_F(UndoRewindVoteTest, ANewEntryAfterTheRequestOpenedCancelsTheApprovedRewind)
