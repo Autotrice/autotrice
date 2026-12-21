@@ -79,6 +79,31 @@ TEST(CardScriptParse, ReadsHeaderAndSplitsOnFirstColonOnly)
     EXPECT_EQ(t, 3);
 }
 
+TEST(CardScriptParse, LivingWeaponBecomesItsEntersTrigger)
+{
+    // KW-LIVING-WEAPON: the keyword is written as the enters trigger that makes the Germ and attaches the Equipment
+    // to it, in one chain (the Germ is 0/0, so the attach must be part of the same resolve).
+    const CardScript script = CardScript::parse(QStringLiteral(
+        "Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"));
+    ASSERT_EQ(script.faces.size(), 1);
+    const CardFace &face = script.faces[0];
+    ASSERT_EQ(face.triggers.size(), 1);
+    const ScriptAbility &trigger = face.triggers.first();
+    EXPECT_EQ(trigger.kind, QStringLiteral("Mode"));
+    EXPECT_EQ(trigger.api, QStringLiteral("ChangesZone"));
+    EXPECT_EQ(trigger.param(QStringLiteral("ValidCard")), QStringLiteral("Card.Self"));
+    EXPECT_EQ(trigger.param(QStringLiteral("Execute")), QStringLiteral("LivingWeaponToken"));
+    const ScriptAbility token = ScriptAbility::parse(face.svars.value(QStringLiteral("LivingWeaponToken")));
+    EXPECT_EQ(token.api, QStringLiteral("Token"));
+    EXPECT_EQ(token.param(QStringLiteral("TokenScript")), QStringLiteral("b_0_0_phyrexian_germ"));
+    EXPECT_EQ(token.param(QStringLiteral("TokenOwner")), QStringLiteral("You"));
+    EXPECT_EQ(token.param(QStringLiteral("RememberTokens")), QStringLiteral("True"));
+    EXPECT_EQ(token.param(QStringLiteral("SubAbility")), QStringLiteral("LivingWeaponAttach"));
+    const ScriptAbility attach = ScriptAbility::parse(face.svars.value(QStringLiteral("LivingWeaponAttach")));
+    EXPECT_EQ(attach.api, QStringLiteral("Attach"));
+    EXPECT_EQ(attach.param(QStringLiteral("Defined")), QStringLiteral("Remembered"));
+}
+
 TEST(CardScriptParse, AbilityLineKeepsKindApiAndParams)
 {
     const ScriptAbility a = ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2");

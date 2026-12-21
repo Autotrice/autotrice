@@ -51,7 +51,13 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
                                           "ImprintRevealed",
                                           "NoMoveRevealed",
                                           "ForgetOtherRemembered",
-                                          "OptionalFoundMove"};
+                                          "OptionalFoundMove",
+                                          "MinTotalCMC",
+                                          "MaxRevealed",
+                                          "NoMoveFound",
+                                          "NoneFoundDestination",
+                                          "NoneFoundLibraryPosition",
+                                          "ShuffleCondition"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // The generic check doesn't know DigUntil reads a computed Amount$; the amount check below decides.
     reasons.removeAll(QStringLiteral("expr:DigUntil.Amount"));
@@ -146,10 +152,44 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
     for (const QString &key :
          {QStringLiteral("RevealRandomOrder"), QStringLiteral("RememberFound"), QStringLiteral("RememberRevealed"),
           QStringLiteral("ImprintFound"), QStringLiteral("ImprintRevealed"), QStringLiteral("NoMoveRevealed"),
-          QStringLiteral("ForgetOtherRemembered"), QStringLiteral("OptionalFoundMove")}) {
+          QStringLiteral("ForgetOtherRemembered"), QStringLiteral("OptionalFoundMove"),
+          QStringLiteral("NoMoveFound")}) {
         if (ability.has(key) && ability.param(key).trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:DigUntil.") + key);
         }
+    }
+    // MinTotalCMC$ / MaxRevealed$ are amounts the handler reads through amountOf (the same forms as Amount$).
+    auto amountReadable = [&](const QString &key) {
+        bool ok = false;
+        const int value = ability.param(key).trimmed().toInt(&ok);
+        if (ok) {
+            return value >= 1;
+        }
+        const CountExpr num = svars ? CountExpr::parseAmount(ability.param(key), *svars) : CountExpr();
+        return num.isSupported() && !num.usesTarget() && !num.usesTriggerLifeAmount() &&
+               !num.usesTriggerDamageAmount() && !num.usesTriggerAmount() && !num.usesTriggeredCard();
+    };
+    for (const char *key : {"MinTotalCMC", "MaxRevealed"}) {
+        const QString name = QLatin1String(key);
+        if (ability.has(name) && !amountReadable(name)) {
+            reasons.append(QStringLiteral("param:DigUntil.") + name);
+        }
+    }
+    // NoneFoundDestination$ / NoneFoundLibraryPosition$ say where the revealed cards go when no card matched.
+    if (ability.has(QStringLiteral("NoneFoundDestination")) &&
+        !restTo.contains(ability.param(QStringLiteral("NoneFoundDestination")).trimmed())) {
+        reasons.append(QStringLiteral("param:DigUntil.NoneFoundDestination"));
+    }
+    if (ability.has(QStringLiteral("NoneFoundLibraryPosition"))) {
+        const QString position = ability.param(QStringLiteral("NoneFoundLibraryPosition")).trimmed();
+        if (position != QLatin1String("0") && position != QLatin1String("-1")) {
+            reasons.append(QStringLiteral("param:DigUntil.NoneFoundLibraryPosition"));
+        }
+    }
+    // ShuffleCondition$ NoneFound shuffles only when the dig found nothing.
+    if (ability.has(QStringLiteral("ShuffleCondition")) &&
+        ability.param(QStringLiteral("ShuffleCondition")).trimmed() != QLatin1String("NoneFound")) {
+        reasons.append(QStringLiteral("param:DigUntil.ShuffleCondition"));
     }
     return reasons;
 }
