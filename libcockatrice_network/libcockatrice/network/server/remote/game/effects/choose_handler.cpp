@@ -280,8 +280,11 @@ public:
             if (pool.isEmpty()) {
                 return refuse(QStringLiteral("no card can be named here; choose by hand"));
             }
-            QString shape = link.param(QStringLiteral("ChooseFromList")) + QLatin1Char('|') +
-                            link.param(QStringLiteral("ValidCards"));
+            // The link's place in the expanded chain is part of the key: a RepeatEach pass plans this link again,
+            // and each planned invocation draws its own name while a replan of one invocation reads the kept one.
+            const QString shape = link.param(QStringLiteral("ChooseFromList")) + QLatin1Char('|') +
+                                  link.param(QStringLiteral("ValidCards")) + QLatin1Char('#') +
+                                  QString::number(ctx.plannedLinkIndex);
             const int key = -(7000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
             std::optional<int> rank = ctx.spell->getRolledResult(key);
             if (!rank) {
@@ -298,7 +301,11 @@ public:
                                   QStringLiteral("resolve"));
                 return reason;
             }
-            const QString shape = link.api + QLatin1Char('|') + spec.options.join(QLatin1Char(','));
+            // The link's place in the expanded chain is part of the key: a RepeatEach pass plans this link again,
+            // and each planned invocation draws its own type or colour while a replan of one invocation reads the
+            // kept draw.
+            const QString shape = link.api + QLatin1Char('|') + spec.options.join(QLatin1Char(',')) + QLatin1Char('#') +
+                                  QString::number(ctx.plannedLinkIndex);
             const int key = -(8000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
             std::optional<int> rank = ctx.spell->getRolledResult(key);
             if (!rank) {
