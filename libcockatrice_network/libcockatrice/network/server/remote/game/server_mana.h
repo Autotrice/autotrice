@@ -106,7 +106,12 @@ struct ManaRecord
     /// permanent a `tapXType<1/Valid>` cost tapped (`cardId` itself is listed only when its cost has no `T`).
     QList<int> tappedIds;
     QStringList tappedNames;
+    /// TapForMana: the life the cost itself paid (a `PayLife<N>` cost, or life a payment spent). `lifePaid` is measured
+    /// after apply() too, so it also carries what self-damage really cost; undo gives all of it back.
     int lifePaid = 0;
+    /// TapForMana (#1985): the painland rider's `DealDamage | Defined$ You` amount. It is damage dealt by the
+    /// permanent, not life paid, so it is applied separately from `lifePaid` (damage replacements see it).
+    int selfDamage = 0;
     /// PayCost (ALT-COST-PICK): the alternative cost exiled these cards from the hand of `player` (the payer), moved
     /// these permanents (a sacrifice or return, undone with the resolver's own LeaveBattlefield step) and made
     /// player `altLifePlayer` gain `altLifeAmount`.
@@ -296,8 +301,9 @@ public:
     /// @p letter is the pool type the payment gets (`WUBRG`, or `C` for a colourless creature); null: the server picks,
     /// taking the first of @p preferred the creature can pay. Done means it can be tapped.
     ManaTapResult checkConvoke(Server_Card *card, QChar letter, const QString &preferred = QString()) const;
-    /// Taps the card and adds the mana of a Done result from check().
-    void apply(const ManaTapResult &checked, GameEventStorage &ges) const;
+    /// Taps the card and adds the mana of a Done result from check(), applying its self-damage as damage and
+    /// recording the trigger offers it made in @p checked.
+    void apply(ManaTapResult &checked, GameEventStorage &ges) const;
     /// apply(), then record the life the payment really cost (#1976: a replacement such as Bloodletter's doubling
     /// may change it), so undo gives back exactly what was lost.
     void applyKeepingLifeLost(ManaTapResult &checked, GameEventStorage &ges) const;

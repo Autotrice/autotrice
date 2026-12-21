@@ -233,6 +233,10 @@ struct EffectPlanContext
     /// leave (the chain is a plain list and this link runs unconditionally). A handler whose second half reads what
     /// its first half changed (a connive's discard reads the drawn card) returns that half as a continuation then.
     bool canPauseAfter = false;
+    /// PLANNED-LINK: this link's index in the resolve's expanded chain. A RepeatEach pass or a Repeat loop plans
+    /// the same link once per iteration, so a draw kept for a replan is keyed by this and every planned invocation
+    /// draws its own value. Stable across replans of one resolve (the expansion is deterministic); -1 outside one.
+    int plannedLinkIndex = -1;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
