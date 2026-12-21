@@ -5943,13 +5943,13 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
 /// (KCOV): the mechanic behind it (crewing for X, a non-mana ward, turning a morph up for a non-mana cost) is still
 /// the players' to apply. X is read when the face defines it as a supported count, or when the keyword itself says
 /// what it is (`XAlternative$ Number$ConvertedManaCost` reads the permanent's mana value).
-static bool keywordCostReadable(const Cost &cost, const CardFace &face, bool xIsManaValue = false)
+static bool keywordCostReadable(const Cost &cost, const QMap<QString, QString> &svars, bool xIsManaValue = false)
 {
     if (cost.empty || !cost.mana.valid || !cost.unknownTokens.isEmpty()) {
         return false;
     }
-    const bool xKnown = xIsManaValue || (face.svars.contains(QStringLiteral("X")) &&
-                                         CountExpr::parseAmount(QStringLiteral("X"), face.svars).isSupported());
+    const bool xKnown = xIsManaValue || (svars.contains(QStringLiteral("X")) &&
+                                         CountExpr::parseAmount(QStringLiteral("X"), svars).isSupported());
     if (!xKnown) {
         for (const ManaShard &shard : cost.mana.shards) {
             if (shard.kind == ManaShard::X) {
@@ -5983,11 +5983,51 @@ static bool keywordExtraAmountReadable(const QString &extras, const QString &key
 
 /// KW-COST-FORMS: a keyword amount written `X`, read when the face defines X as a supported count (`Crew:X`,
 /// `Saddle:X`). The keyword is then understood; the mechanic may still be applied by hand.
-static bool keywordXAmountReadable(const QString &line, const CardFace &face)
+static bool keywordXAmountReadable(const QString &line, const QMap<QString, QString> &svars)
 {
     return line.section(QLatin1Char(':'), 1, 1).trimmed() == QLatin1String("X") &&
-           face.svars.contains(QStringLiteral("X")) &&
-           CountExpr::parseAmount(QStringLiteral("X"), face.svars).isSupported();
+           svars.contains(QStringLiteral("X")) && CountExpr::parseAmount(QStringLiteral("X"), svars).isSupported();
+}
+
+bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars)
+{
+    AttachSpec::Equip equip;
+    if (AttachSpec::parseEquip(keyword, equip)) {
+        const bool xAlternative = equip.extras.contains(QLatin1String("XAlternative$")) &&
+                                  equip.extras.contains(QLatin1String("Number$ConvertedManaCost"));
+        return keywordCostReadable(equip.cost, svars, xAlternative) && equip.selector.isSupported() &&
+               (!equip.hasReduceCost ||
+                (keywordExtraAmountReadable(equip.extras, QStringLiteral("ReduceCost"), svars) &&
+                 keywordExtraAmountReadable(equip.extras, QStringLiteral("RaiseCost"), svars)));
+    }
+    const QString family = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+    const QString rest = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
+    if (family == QLatin1String("Crew")) {
+        int power = 0;
+        int limit = 0;
+        return AttachSpec::parseCrew(keyword, power, limit) || keywordXAmountReadable(keyword, svars);
+    }
+    if (family == QLatin1String("Saddle")) {
+        int power = 0;
+        return AttachSpec::parseSaddle(keyword, power) || keywordXAmountReadable(keyword, svars);
+    }
+    if (family == QLatin1String("Mobilize")) {
+        bool ok = false;
+        const int amount = rest.toInt(&ok);
+        return (ok && amount >= 1) || keywordXAmountReadable(keyword, svars);
+    }
+    if (family == QLatin1String("Outlast") || family == QLatin1String("Ward") ||
+        family == QLatin1String("Cumulative upkeep")) {
+        // The first field is the cost; whatever follows is Forge's own description text.
+        return keywordCostReadable(Cost::parse(rest), svars);
+    }
+    if (family == QLatin1String("Morph") || family == QLatin1String("Megamorph") ||
+        family == QLatin1String("Disguise")) {
+        // `CardManaCost` is the card's own cost, which a grant does not carry: it stays manual there.
+        return !rest.isEmpty() && !rest.contains(QLatin1String("CardManaCost")) &&
+               keywordCostReadable(Cost::parse(rest), svars);
+    }
+    return false;
 }
 
 // Reports each `K:` line with the spec parser that covers it. Informational only (KCOV): nothing here
@@ -6022,7 +6062,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // equip itself is paid by hand for the non-mana parts. `X` is read when the line says what it is.
             const bool xAlternative = equip.extras.contains(QLatin1String("XAlternative$")) &&
                                       equip.extras.contains(QLatin1String("Number$ConvertedManaCost"));
-            if (!keywordCostReadable(equip.cost, face, xAlternative)) {
+            if (!keywordCostReadable(equip.cost, face.svars, xAlternative)) {
                 entry.reasons.append(QStringLiteral("keyword:Equip.cost"));
             }
             if (!equip.selector.isSupported()) {
@@ -6044,7 +6084,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
             costText.replace(QLatin1String("CardManaCost"),
                              face.manaCost.trimmed().isEmpty() ? QStringLiteral("0") : face.manaCost.trimmed());
-            if (!keywordCostReadable(Cost::parse(costText), face)) {
+            if (!keywordCostReadable(Cost::parse(costText), face.svars)) {
                 entry.reasons.append(QStringLiteral("keyword:%1.cost").arg(entry.family));
             }
         } else if (alt.kind != AltCastSpec::None) {
@@ -6171,7 +6211,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             const QStringList parts = line.trimmed().split(QLatin1Char(':'));
             bool ok = false;
             const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
-            if ((!ok || amount < 1) && !keywordXAmountReadable(line, face)) {
+            if ((!ok || amount < 1) && !keywordXAmountReadable(line, face.svars)) {
                 entry.reasons.append(QStringLiteral("keyword:Mobilize.amount"));
             }
         } else if (line.trimmed().startsWith(QLatin1String("Partner with:"))) {
@@ -6200,7 +6240,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             int crewPower = 0;
             int crewLimit = 0;
-            if (!AttachSpec::parseCrew(line, crewPower, crewLimit) && !keywordXAmountReadable(line, face)) {
+            if (!AttachSpec::parseCrew(line, crewPower, crewLimit) && !keywordXAmountReadable(line, face.svars)) {
                 entry.reasons.append(QStringLiteral("keyword:Crew.power"));
             }
         } else if (entry.family == QLatin1String("Saddle")) {
@@ -6208,7 +6248,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // defines X; saddling for a variable power stays manual.
             entry.recognised = true;
             int saddlePower = 0;
-            if (!AttachSpec::parseSaddle(line, saddlePower) && !keywordXAmountReadable(line, face)) {
+            if (!AttachSpec::parseSaddle(line, saddlePower) && !keywordXAmountReadable(line, face.svars)) {
                 entry.reasons.append(QStringLiteral("keyword:Saddle.power"));
             }
         } else if (entry.family == QLatin1String("Outlast")) {
@@ -6216,7 +6256,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // activation itself is the printed ability's own.
             entry.recognised = true;
             const QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
-            if (!keywordCostReadable(Cost::parse(costText), face)) {
+            if (!keywordCostReadable(Cost::parse(costText), face.svars)) {
                 entry.reasons.append(QStringLiteral("keyword:Outlast.cost"));
             }
         } else if (entry.family == QLatin1String("Ward")) {
@@ -6224,7 +6264,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // shape is read. `Ward:<SVar>` is the variable amount the face defines.
             entry.recognised = true;
             const QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
-            if (!isVariableWard(line, face.svars, nullptr) && !keywordCostReadable(Cost::parse(costText), face)) {
+            if (!isVariableWard(line, face.svars, nullptr) && !keywordCostReadable(Cost::parse(costText), face.svars)) {
                 entry.reasons.append(QStringLiteral("keyword:Ward.cost"));
             }
         } else if (entry.family == QLatin1String("Station")) {

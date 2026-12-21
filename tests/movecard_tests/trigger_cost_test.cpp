@@ -135,6 +135,8 @@ const char *kScripts[][2] = {
     COST_WATCHER_X("xlife", "Test Xlife", "PayLife<X>", "Count$xPaid"),
     COST_WATCHER_X("xdisc", "Test Xdisc", "Discard<X/Card>", "Count$xPaid"),
     COST_WATCHER_X("xmana", "Test Xmana", "X", "Count$xPaid"),
+    // t6-cost-trigger: the announced X beside a coloured shard, whose generic part several pool types may pay.
+    COST_WATCHER_X("xrmana", "Test Xrmana", "X R", "Count$xPaid"),
     COST_WATCHER_X("xmand", "Test Xmand", "Mandatory Discard<X/Card>", "Count$xPaid"),
     COST_WATCHER_X("clife", "Test Clife", "PayLife<X>", "Number$2"),
     COST_WATCHER_X("csac", "Test Csac", "Sac<X/Creature/creature>", "Number$2"),
@@ -164,7 +166,7 @@ std::string makeDeck()
          {"Test Mana",    "Test Sac",     "Test Disc",   "Test Life",  "Test Exile",  "Test Sub",   "Test Ret",
           "Test Both",    "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",   "Test Mand",  "Test Nick",
           "Test Xenergy", "Test Xlife",   "Test Xdisc",  "Test Xmana", "Test Xmand",  "Test Clife", "Test Csac",
-          "Test Mdisc",   "Test Mtwo",    "Test Saga",   "Test Xdraw", "Test Rector", "Test Mover"}) {
+          "Test Mdisc",   "Test Mtwo",    "Test Saga",   "Test Xdraw", "Test Rector", "Test Mover", "Test Xrmana"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -294,6 +296,27 @@ protected:
     int lifeOf(Server_Player *player) const
     {
         return player->getCounters().value(0)->getCount();
+    }
+
+    /// Gives @p player one mana of each type in @p types (WUBRGC letters) and returns their counter ids.
+    QList<int> giveMana(Server_Player *player, const QString &types)
+    {
+        QList<int> ids;
+        for (const QChar type : types) {
+            const int id = ManaTapper::counterIdFor(player, type);
+            EXPECT_GE(id, 0);
+            if (id >= 0) {
+                EXPECT_TRUE(player->getCounters().value(id)->setCount(1));
+                ids.append(id);
+            }
+        }
+        return ids;
+    }
+
+    int manaOf(Server_Player *player, QChar type) const
+    {
+        const int id = ManaTapper::counterIdFor(player, type);
+        return id < 0 ? 0 : player->getCounters().value(id)->getCount();
     }
 
     int count(Server_Player *p, const char *zoneName, const QString &name) const
@@ -1104,6 +1127,50 @@ TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAsksNothing)
     ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, PaidXBesideAColouredShardIsOfferedFromASurplusPool)
+{
+    // t6-cost-trigger: `X R` with a pool of four: the generic part has several payers, but X = 3 is payable.
+    startGame();
+    watcher(QStringLiteral("Test Xrmana"));
+    const QList<int> mana = giveMana(players[0], QStringLiteral("WURG"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    EXPECT_X_PROMPT_MAX(3);                   // X R takes four mana: the pool holds exactly that
+    ASSERT_EQ(answerAmount(3), Response::RespOk);
+    finish();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (const int id : mana) {
+        EXPECT_EQ(players[0]->getCounters().value(id)->getCount(), 0) << "the whole cost was taken";
+    }
+    EXPECT_EQ(lifeOf(players[0]), life + 3 + 2) << "the effect reads the paid X";
+    undoOne();
+    for (const int id : mana) {
+        EXPECT_EQ(players[0]->getCounters().value(id)->getCount(), 1) << "cost and effect undo as one unit";
+    }
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, APartialXBesideAColouredShardStillSpendsTheMana)
+{
+    // Three mana in the pool: X may be at most 2, and a lower X is still a real payment (never a free trigger).
+    startGame();
+    watcher(QStringLiteral("Test Xrmana"));
+    giveMana(players[0], QStringLiteral("URG"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_X_PROMPT_MAX(2);
+    ASSERT_EQ(answerAmount(1), Response::RespOk) << "a lower X than the pool allows";
+    finish();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(manaOf(players[0], QLatin1Char('R')) + manaOf(players[0], QLatin1Char('U')) +
+                  manaOf(players[0], QLatin1Char('G')),
+              1)
+        << "R and one generic were taken";
+    EXPECT_EQ(lifeOf(players[0]), life + 1 + 2);
 }
 
 TEST_F(TriggerCostTest, ACountedXLifeIsWorkedOutAndNeverAsked)

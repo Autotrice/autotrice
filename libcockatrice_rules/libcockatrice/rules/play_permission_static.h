@@ -41,6 +41,7 @@ struct PlayPermissionStatic
         You,          ///< the host's controller
         CardOwner,    ///< the owner of the card played (`MayPlayPlayer$ CardOwner`)
         ActivePlayer, ///< whoever's turn it is (`ActivePlayer`, `Player.Active`)
+        AnyPlayer,    ///< every player may play it (`MayPlayPlayer$ Player`)
     };
     bool present = false;
     Who who = Who::You;
