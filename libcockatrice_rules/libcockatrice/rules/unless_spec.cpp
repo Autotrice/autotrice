@@ -689,8 +689,11 @@ QString textOf(const CostPart &part)
 {
     const QString what = part.description.isEmpty() ? part.selector : part.description;
     // t5b-cost-unless: an SVar amount (`PayLife<X>`) is shown by its name; its number is worked out when planned.
+    // A literal amount keeps its number, which the payer's plan may have changed (per-counter costs).
+    bool numeric = false;
+    part.amountText.toInt(&numeric);
     const QString number =
-        UnlessSpec::isVariableAmount(part) ? part.amountText : QString::number(part.amount);
+        numeric || part.amount >= 1 ? QString::number(part.amount) : part.amountText;
     if (part.kind == QLatin1String("PayLife")) {
         return QStringLiteral("%1 life").arg(number);
     }

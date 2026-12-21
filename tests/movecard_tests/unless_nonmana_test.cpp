@@ -486,8 +486,8 @@ TEST(UnlessNonManaSupportTest, TheNewPartsAreReadForYouAndTheTriggeringPlayer)
 
 TEST(UnlessNonManaSupportTest, UnsupportedFormsKeepTheirCostReason)
 {
-    for (const char *cost : {"PayEnergy<X>", "Return<X/Land>", "Return<1/CARDNAME>", "SubCounter<1/LOYALTY>",
-                             "SubCounter<X/OIL>", "Return<0/Land>"}) {
+    for (const char *cost : {"PayEnergy<X>", "Return<X/Land>", "SubCounter<1/LOYALTY>", "SubCounter<X/OIL>",
+                             "Return<0/Land>"}) {
         const UnlessSpec spec =
             parseUnless((std::string("DB$ Tap | UnlessCost$ ") + cost + " | UnlessPayer$ You").c_str());
         EXPECT_FALSE(spec.hasPart) << cost;
@@ -626,16 +626,20 @@ TEST(UnlessNonManaSupportTest, DamageYouIsReadForEveryPayerAndAmount)
     EXPECT_FALSE(parseUnless("DB$ Destroy | UnlessCost$ DamageYou<2> PayLife<1> | UnlessPayer$ Player").isSupported());
 }
 
-TEST(UnlessNonManaSupportTest, TargetedAndAnyPayersStayUnsupported)
+TEST(UnlessNonManaSupportTest, TargetedAndAnyPayersPayTheirOwnPicks)
 {
+    // L1c: a Return or graveyard exile is picked from the payer's own cards, whoever is asked, so these are paid;
+    // the source's own counters are not a resource a targeted or any player pays.
     for (const char *payer : {"Targeted", "TargetedController", "Player"}) {
-        for (const char *cost : {"Return<1/Land>", "ExileFromGrave<1/Card>", "SubCounter<1/OIL>"}) {
+        for (const char *cost : {"Return<1/Land>", "ExileFromGrave<1/Card>"}) {
             const UnlessSpec spec =
                 parseUnless((std::string("DB$ Tap | UnlessCost$ ") + cost + " | UnlessPayer$ " + payer).c_str());
-            EXPECT_FALSE(spec.isSupported()) << cost << " " << payer;
-            EXPECT_EQ(spec.unsupported, QStringList{QStringLiteral("unless:cost:") + QString::fromLatin1(cost)})
-                << cost << " " << payer;
+            EXPECT_TRUE(spec.isSupported()) << cost << " " << payer;
         }
+        const UnlessSpec counter =
+            parseUnless((std::string("DB$ Tap | UnlessCost$ SubCounter<1/OIL> | UnlessPayer$ ") + payer).c_str());
+        EXPECT_FALSE(counter.isSupported()) << payer;
+        EXPECT_EQ(counter.unsupported, QStringList{QStringLiteral("unless:cost:SubCounter<1/OIL>")}) << payer;
     }
 }
 
@@ -1092,7 +1096,8 @@ TEST(UnlessEnergySupportTest, UnreadableEnergyAmountsKeepTheirReason)
     EXPECT_EQ(reasons("PayEnergy<P>"), QStringList{QStringLiteral("unless:cost:PayEnergy<P>")});
     EXPECT_EQ(reasons("Mandatory PayEnergy<P>"), QStringList{QStringLiteral("unless:cost:Mandatory PayEnergy<P>")});
     EXPECT_FALSE(reasons("PayEnergy<X> PayLife<2>").isEmpty());
-    EXPECT_FALSE(reasons("1 PayEnergy<X>").isEmpty());
+    // t5b-cost-unless: one energy part plus mana is one whole cost, like any single part.
+    EXPECT_TRUE(reasons("1 PayEnergy<X>").isEmpty());
     // Mandatory is not read for another kind of cost on an ordinary link.
     EXPECT_FALSE(reasons("Mandatory PayLife<2>").isEmpty());
 }
