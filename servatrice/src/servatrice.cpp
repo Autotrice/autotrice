@@ -435,6 +435,11 @@ bool Servatrice::initServer()
     triggerCapPerPlayer = qMax(1, settingsCache->value("game/trigger_cap_per_player", 50).toInt());
     triggerMemberLimit = qMax(1, settingsCache->value("game/trigger_member_limit", 1000).toInt());
     shortcutIterationLimit = qMax(1, settingsCache->value("game/shortcut_iteration_limit", 1000).toInt());
+    allowTestPlayers = settingsCache->value("game/allow_test_players", false).toBool();
+    if (allowTestPlayers) {
+        qWarning() << "Test players are enabled ([game] allow_test_players): admins may seat sessionless players."
+                   << "Turn this off outside development deployments.";
+    }
 
     // METRICS (always active. Slow-command logging and stall watchdogs are
     // controlled by their respective thresholds below). Read up front so the

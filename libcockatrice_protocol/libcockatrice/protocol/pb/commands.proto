@@ -10,6 +10,11 @@ message CommandContainer {
     optional uint64 cmd_id = 1;
 
     optional uint32 game_id = 10;
+    // Admin-only test players (#2325): run this container's game commands as the test player with this player id
+    // instead of the sender's own seat. The sender must be an admin seated in the game who controls that test player,
+    // on a server with test players enabled; otherwise the whole container is refused with RespFunctionNotAllowed.
+    // Absent, or the sender's own player id: the sender's own seat, as before.
+    optional sint32 acting_player_id = 11;
     optional uint32 room_id = 20;
 
     repeated SessionCommand session_command = 100;

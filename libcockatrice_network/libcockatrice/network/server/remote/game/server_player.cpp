@@ -1211,7 +1211,7 @@ Server_Player::cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &r
     if (cmd.has_deck_id()) {
         try {
             newDeck = game->getRoom()->getServer()->getDatabaseInterface()->getDeckFromDatabase(cmd.deck_id(),
-                                                                                                userInfo->id());
+                                                                                                deckOwnerUserId());
         } catch (Response::ResponseCode &r) {
             return r;
         }
@@ -1222,12 +1222,32 @@ Server_Player::cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &r
     if (!newDeck) {
         return Response::RespInternalError;
     }
-    const Response::ResponseCode verdict = game->getDeckValidationStrategy()->validate(game, this, newDeck, rc);
+    const Response::ResponseCode verdict = validateDeck(newDeck, rc);
     if (verdict != Response::RespOk) {
         delete newDeck;
         return verdict;
     }
+    installDeck(newDeck, ges);
 
+    auto *re = new Response_DeckDownload;
+    re->set_deck(deck->writeToString_Native().toStdString());
+
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+int Server_Player::deckOwnerUserId() const
+{
+    return isTestPlayer() ? getTestPlayerDeckOwnerId() : userInfo->id();
+}
+
+Response::ResponseCode Server_Player::validateDeck(DeckList *newDeck, ResponseContainer &rc)
+{
+    return game->getDeckValidationStrategy()->validate(game, this, newDeck, rc);
+}
+
+void Server_Player::installDeck(DeckList *newDeck, GameEventStorage &ges)
+{
     // Card art rules apply to playmats as well: never broadcast a DENY-listed
     // printing as a playmat. Stripping keeps the deck selectable while hiding
     // the banned art from all clients.
@@ -1265,12 +1285,6 @@ Server_Player::cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &r
         context.set_deck_list(deck->writeToString_Native().toStdString());
     }
     ges.setGameEventContext(context);
-
-    auto *re = new Response_DeckDownload;
-    re->set_deck(deck->writeToString_Native().toStdString());
-
-    rc.setResponseExtension(re);
-    return Response::RespOk;
 }
 
 Response::ResponseCode Server_Player::cmdSetSideboardPlan(const Command_SetSideboardPlan &cmd,
@@ -1636,6 +1650,7 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
         return Response::RespContextError;
     }
 
+    const QList<QPair<int, int>> offers = game->takeLastDrawOffers(playerId);
     Response::ResponseCode retVal;
     auto *cardToMove = new CardToMove;
     cardToMove->set_card_id(lastDrawList.takeLast());
@@ -1647,6 +1662,8 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
     delete cardToMove;
     if (retVal == Response::RespOk) {
         game->noteCardsDrawn(playerId, 1, true);
+        // The trigger the draw offered goes with the undone draw (CR 603.2).
+        effectsupport::withdrawOffers(game, offers, ges);
     }
 
     return retVal;

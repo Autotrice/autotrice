@@ -3405,7 +3405,8 @@ void Server_AbstractPlayer::getInfo(ServerInfo_Player *info,
 
     // Deck lists are only shared with other players when the game is in Open Decklists mode,
     // so a player joining an open lobby can see every deck that was loaded before they joined.
-    if (deck && (recipient == this || game->getShareDecklistsOnLoad())) {
+    if (deck &&
+        (recipient == this || game->getShareDecklistsOnLoad() || game->controlsTestPlayer(recipient, playerId))) {
         info->set_deck_list(deck->writeToString_Native().toStdString());
     }
 

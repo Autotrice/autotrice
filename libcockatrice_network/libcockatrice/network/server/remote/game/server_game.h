@@ -63,6 +63,7 @@ class QTimer;
 class GameEventContainer;
 class GameReplay;
 class Server_Room;
+class Command_AddTestPlayer;
 class Server_AbstractPlayer;
 class Server_Card;
 class Server_ArrowTarget;
@@ -231,6 +232,9 @@ private:
     Server_Room *room;
     int nextPlayerId;
     std::atomic<qint64> nextArrowId = 1;
+    /// Offers the last single-card draw command made (see setLastDrawOffers), and who drew.
+    int lastDrawPlayerId = -1;
+    QList<QPair<int, int>> lastDrawOffers;
     int hostId;
     ServerInfo_User *creatorInfo;
     QMap<int, Server_AbstractParticipant *> participants;
@@ -240,7 +244,10 @@ private:
     // references (all keyed by player id) keep working.
     QList<int> seatOrder;
     QList<int> seatHistory; ///< seatOrder including the seats of players who left or conceded
-    QSet<QString> allPlayersEver, allSpectatorsEver;
+    QSet<QString> allPlayersEver, allSpectatorsEver; ///< real users only: test players (#2325) are never stored
+    int testPlayersAdded = 0;
+    int testPlayerCascade = 0; ///< #2325: >0 while an admin's test players leave with them                        ///<
+                               ///< #2325: numbers the default "Test player N" names
     bool gameStarted;
     bool gameClosed;
     int gameId;
@@ -849,6 +856,23 @@ public:
                    const GameRoleInfo &roleInfo,
                    bool broadcastUpdate = true);
     void removeParticipant(Server_AbstractParticipant *participant, Event_Leave::LeaveReason reason);
+
+    /// #2325: may @p caller add or remove test players? The server must allow them ([game] allow_test_players), and
+    /// the caller must be a seated admin, not a test player itself, and not acting through a judge-forced command.
+    bool testPlayerCommandAllowed(const Server_AbstractParticipant *caller, const GameEventStorage &ges) const;
+    /// #2325: seats a test player controlled by @p controller with one of the controller's saved decks.
+    Response::ResponseCode addTestPlayer(Server_AbstractParticipant *controller,
+                                         const Command_AddTestPlayer &cmd,
+                                         ResponseContainer &rc,
+                                         GameEventStorage &ges);
+    /// #2325: removes the test player @p playerId that @p controller controls, before the game starts.
+    Response::ResponseCode
+    removeTestPlayer(Server_AbstractParticipant *controller, int playerId, const GameEventStorage &ges);
+    /// #2325: true when @p viewer is the admin seat controlling the test player @p playerId, so it sees what that
+    /// player sees (its hand, prompts and other private events).
+    bool controlsTestPlayer(const Server_AbstractParticipant *viewer, int playerId) const;
+    /// #2325: the test player @p playerId if @p controller controls it and the server still allows test players.
+    Server_AbstractParticipant *controlledTestPlayer(const Server_AbstractParticipant *controller, int playerId) const;
     void removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_AbstractPlayer *player);
     void unattachCards(GameEventStorage &ges, Server_AbstractPlayer *player);
     /// Recomputes everything the server derives from the board (today: P/T from additive statics) and
@@ -1075,6 +1099,21 @@ public:
     /// Replaces a player's stops; bits above the last phase are dropped.
     void setPhaseStops(int playerId, quint32 mask);
     qint64 generateArrowId();
+    /// Offers the last single-card draw command made, so an undo draw can withdraw them (CR 603.2).
+    void setLastDrawOffers(int playerId, const QList<QPair<int, int>> &offers)
+    {
+        lastDrawPlayerId = playerId;
+        lastDrawOffers = offers;
+    }
+    /// The offers of @p playerId's last single-card draw (empty, and cleared, for anyone else's).
+    QList<QPair<int, int>> takeLastDrawOffers(int playerId)
+    {
+        const bool mine = lastDrawPlayerId == playerId;
+        lastDrawPlayerId = -1;
+        const QList<QPair<int, int>> offers = mine ? lastDrawOffers : QList<QPair<int, int>>();
+        lastDrawOffers.clear();
+        return offers;
+    }
     void removeArrows(int newPhase, bool force = false);
     /// A player's pass-turn: halts at the first skipped phase another player has a stop on, else nextTurn().
     /// Returns true when it halted.

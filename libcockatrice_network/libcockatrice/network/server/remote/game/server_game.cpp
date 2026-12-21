@@ -45,10 +45,12 @@
 #include "game_state_snapshot.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
+#include "libcockatrice/protocol/pb/command_test_player.pb.h"
 #include "libcockatrice/protocol/pb/event_resolve_history_changed.pb.h"
 #include "libcockatrice/protocol/pb/game_event.pb.h"
 #include "libcockatrice/protocol/pb/game_event_container.pb.h"
 #include "libcockatrice/protocol/pb/response.pb.h"
+#include "libcockatrice/protocol/pb/response_add_test_player.pb.h"
 #include "libcockatrice/protocol/pb/server_message.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_game.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_gametype.pb.h"
@@ -57,6 +59,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_replay_match.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_user.pb.h"
 #include "libcockatrice/protocol/pb/session_event.pb.h"
+#include "resolve_pause.h"
 #include "rewind_vote.h"
 #include "server_abilities.h"
 #include "server_abstract_player.h"
@@ -714,7 +717,8 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
     fillResolveHistoryEntries(rules->resolveHistory, event.mutable_resolve_history(), viewerId, viewerSeesEverything);
     if (rules->pendingResolve) {
         fillPrompt(event.mutable_pending_prompt(), *rules->pendingResolve,
-                   omniscient || (recipient && recipient->getPlayerId() == rules->pendingResolve->responderId));
+                   omniscient || (recipient && (recipient->getPlayerId() == rules->pendingResolve->responderId ||
+                                                controlsTestPlayer(recipient, rules->pendingResolve->responderId))));
     }
     rules->combatState.fillInfo(event.mutable_combat());
     if (recipient && getPhaseStops(recipient->getPlayerId()) != 0) {
@@ -1286,6 +1290,160 @@ void Server_Game::addPlayer(Server_AbstractUserInterface *userInterface,
     userInterface->playerAddedToGame(gameId, room->getId(), newParticipant->getPlayerId());
 
     createGameJoinedEvent(newParticipant, rc, false);
+}
+
+bool Server_Game::testPlayerCommandAllowed(const Server_AbstractParticipant *caller, const GameEventStorage &ges) const
+{
+    // Checked on every add and remove: the flag can only be set in the server's own config, and admin rights come
+    // from the account, never from the client.
+    if (!room->getServer()->getAllowTestPlayers() || caller == nullptr || caller->isSpectator() ||
+        caller->isTestPlayer() || ges.getForcedByJudge() != -1) {
+        return false;
+    }
+    const ServerInfo_User *user = caller->getUserInfo();
+    return user != nullptr && (user->user_level() & ServerInfo_User::IsAdmin);
+}
+
+Response::ResponseCode Server_Game::addTestPlayer(Server_AbstractParticipant *controller,
+                                                  const Command_AddTestPlayer &cmd,
+                                                  ResponseContainer &rc,
+                                                  GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+
+    if (!testPlayerCommandAllowed(controller, ges)) {
+        return Response::RespFunctionNotAllowed;
+    }
+    // Event lobbies seat their own entrants only.
+    if (prereleaseEvent || draftEvent || !reservedPlayers.isEmpty()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (gameStarted) {
+        return Response::RespContextError;
+    }
+    if (getPlayerCount() >= getMaxPlayers()) {
+        return Response::RespGameFull;
+    }
+    if (!cmd.has_deck_id() || cmd.deck_id() < 0) {
+        return Response::RespNameNotFound;
+    }
+
+    constexpr int kMaxTestPlayerName = 40;
+    QString name = QString::fromStdString(cmd.name()).simplified();
+    if (name.isEmpty()) {
+        name = QStringLiteral("Test player %1").arg(testPlayersAdded + 1);
+    }
+    if (name.size() > kMaxTestPlayerName) {
+        return Response::RespUsernameInvalid;
+    }
+    // Printable characters only (no format or control characters such as bidi overrides), and never a registered
+    // user's name, so a test player can't pass as a real person or lock them out of the game.
+    for (const QChar ch : name) {
+        if (!ch.isPrint() || ch.category() == QChar::Other_Format) {
+            return Response::RespUsernameInvalid;
+        }
+    }
+    if (room->getServer()->getDatabaseInterface()->userExists(name)) {
+        return Response::RespUsernameInvalid;
+    }
+    for (const Server_AbstractParticipant *participant : participants) {
+        if (QString::fromStdString(participant->getUserInfo()->name()).compare(name, Qt::CaseInsensitive) == 0) {
+            return Response::RespUsernameInvalid;
+        }
+    }
+
+    // The deck comes from the controlling admin's own saved decks, the same storage Command_DeckSelect.deck_id reads.
+    const int deckOwnerId = controller->getUserInfo()->id();
+    DeckList *deck = nullptr;
+    try {
+        deck = room->getServer()->getDatabaseInterface()->getDeckFromDatabase(cmd.deck_id(), deckOwnerId);
+    } catch (Response::ResponseCode &code) {
+        return code;
+    }
+    if (deck == nullptr) {
+        return Response::RespNameNotFound;
+    }
+
+    // No session, address or id of its own: only a name. It is never a registered user, so nothing that looks users
+    // up (game history, replays, buddy lists) can reach a real account through it.
+    ServerInfo_User testUser;
+    testUser.set_name(name.toStdString());
+    testUser.set_user_level(ServerInfo_User::IsNothing);
+    auto *player = new Server_Player(this, nextPlayerId, testUser, false, nullptr);
+    player->markAsTestPlayer(controller->getPlayerId(), deckOwnerId);
+    const Response::ResponseCode verdict = player->validateDeck(deck, rc);
+    if (verdict != Response::RespOk) {
+        delete deck;
+        delete player;
+        return verdict;
+    }
+    ++nextPlayerId;
+    ++testPlayersAdded;
+    player->moveToThread(thread());
+
+    Event_Join joinEvent;
+    player->getProperties(*joinEvent.mutable_player_properties(), true);
+    ges.enqueueGameEvent(joinEvent, -1);
+    participants.insert(player->getPlayerId(), player);
+    seatOrder.append(player->getPlayerId());
+
+    player->installDeck(deck, ges);
+    if (cmd.ready()) {
+        player->setReadyStart(true);
+        Event_PlayerPropertiesChanged readyEvent;
+        readyEvent.mutable_player_properties()->set_ready_start(true);
+        ges.enqueueGameEvent(readyEvent, player->getPlayerId());
+    }
+
+    ServerInfo_Game gameInfo;
+    getInfo(gameInfo);
+    emit gameInfoChanged(gameInfo);
+
+    auto *response = new Response_AddTestPlayer;
+    response->set_player_id(player->getPlayerId());
+    rc.setResponseExtension(response);
+
+    if (cmd.ready()) {
+        startGameIfReady(false);
+    }
+    return Response::RespOk;
+}
+
+Response::ResponseCode
+Server_Game::removeTestPlayer(Server_AbstractParticipant *controller, int playerId, const GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+
+    if (!testPlayerCommandAllowed(controller, ges)) {
+        return Response::RespFunctionNotAllowed;
+    }
+    Server_AbstractParticipant *testPlayer = participants.value(playerId, nullptr);
+    if (testPlayer == nullptr || testPlayer->getTestPlayerControllerId() != controller->getPlayerId()) {
+        return Response::RespNameNotFound;
+    }
+    if (gameStarted) {
+        return Response::RespContextError; // concede as it, or kick it, once the game runs
+    }
+    removeParticipant(testPlayer, Event_Leave::USER_LEFT);
+    return Response::RespOk;
+}
+
+bool Server_Game::controlsTestPlayer(const Server_AbstractParticipant *viewer, int playerId) const
+{
+    if (viewer == nullptr || viewer->isSpectator() || viewer->isTestPlayer() || viewer->getPlayerId() == playerId) {
+        return false;
+    }
+    const Server_AbstractParticipant *seat = participants.value(playerId, nullptr);
+    return seat != nullptr && seat->getTestPlayerControllerId() == viewer->getPlayerId();
+}
+
+Server_AbstractParticipant *Server_Game::controlledTestPlayer(const Server_AbstractParticipant *controller,
+                                                              int playerId) const
+{
+    if (!room->getServer()->getAllowTestPlayers() || !controlsTestPlayer(controller, playerId)) {
+        return nullptr;
+    }
+    return participants.value(playerId, nullptr);
 }
 
 void Server_Game::captureEventCardFacts(TriggerEvent &event) const
@@ -2917,6 +3075,21 @@ void Server_Game::offerStateTriggers(GameEventStorage &ges)
 
 void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Event_Leave::LeaveReason reason)
 {
+    // #2325: the test players an admin controls leave with them; nobody else could act for them.
+    if (!participant->isSpectator() && !participant->isTestPlayer()) {
+        QList<Server_AbstractParticipant *> controlled;
+        for (Server_AbstractParticipant *other : participants) {
+            if (other->getTestPlayerControllerId() == participant->getPlayerId()) {
+                controlled.append(other);
+            }
+        }
+        ++testPlayerCascade;
+        for (Server_AbstractParticipant *testPlayer : controlled) {
+            resolvepause::playerLeaving(this, testPlayer); // F1-6, as for any leaving seat
+            removeParticipant(testPlayer, Event_Leave::USER_LEFT);
+        }
+        --testPlayerCascade;
+    }
     const QString leavingName = QString::fromStdString(participant->getUserInfo()->name());
     pendingTriggerEvents.clear();
     room->getServer()->removePersistentPlayer(QString::fromStdString(participant->getUserInfo()->name()), room->getId(),
@@ -2988,16 +3161,19 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         // Pass host to the next player in seat order so the game always keeps
         // a host while players remain.
         int newHostId = -1;
+        // A test player (#2325) has no session to use host commands with, so it never becomes host.
         for (int id : seatOrder) {
-            if (participants.contains(id)) {
+            if (participants.contains(id) && !participants.value(id)->isTestPlayer()) {
                 newHostId = id;
                 break;
             }
         }
         if (newHostId == -1) {
             for (auto *otherPlayer : getPlayers().values()) {
-                newHostId = otherPlayer->getPlayerId();
-                break;
+                if (!otherPlayer->isTestPlayer()) {
+                    newHostId = otherPlayer->getPlayerId();
+                    break;
+                }
             }
         }
         if (newHostId != -1) {
@@ -3026,8 +3202,11 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
             return;
         }
     }
+    // A test player leaving with its admin (#2325): the admin's own removal right after settles the game.
     if (!spectator) {
-        stopGameIfFinished();
+        if (testPlayerCascade == 0) {
+            stopGameIfFinished();
+        }
         if (gameStarted && playerActive) {
             nextTurn();
         }
@@ -5616,6 +5795,9 @@ void Server_Game::flushRulesState(GameEventStorage &ges)
                     omniscientIds.append(participant->getPlayerId()); // the full event below, after everyone else's
                     continue;
                 }
+                if (participant->isTestPlayer()) {
+                    continue; // #2325: no session to send to, and its controller keeps their own view
+                }
                 Event_ResolveHistoryChanged event;
                 fillResolveHistoryEntries(rules->resolveHistory, event.mutable_entries(), participant->getPlayerId(),
                                           false);
@@ -5772,9 +5954,10 @@ void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParti
 
 bool Server_Game::canSeePrivateEventsFor(const Server_AbstractParticipant *participant, int privatePlayerId) const
 {
-    return participant->getPlayerId() == privatePlayerId               // same player
-           || participant->isJudge()                                   // judges see everything
-           || (participant->isSpectator() && spectatorsSeeEverything); // spectators see everything
+    return participant->getPlayerId() == privatePlayerId              // same player
+           || participant->isJudge()                                  // judges see everything
+           || (participant->isSpectator() && spectatorsSeeEverything) // spectators see everything
+           || controlsTestPlayer(participant, privatePlayerId);       // #2325: the admin controlling a test player
 }
 
 void Server_Game::sendGameEventContainer(GameEventContainer *cont,

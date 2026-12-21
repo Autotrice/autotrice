@@ -34,11 +34,13 @@ line there when you reserve one.
 | | 1366 | `Command_ProposeShortcut` |
 | | 1367 | `Command_StopShortcut` |
 | | 1368 | `Command_CommanderParty` |
+| | 1370, 1371 | `Command_AddTestPlayer`, `Command_RemoveTestPlayer` (TEST-PLAYERS) |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
 | | 1311 | `Response_CombatDamagePlan` |
 | | 1312 | `Response_PayCost` (`PAY_COST`) |
+| | 1317 | `Response_AddTestPlayer` (`ADD_TEST_PLAYER`, TEST-PLAYERS) |
 | | 1118 | `Response_Draft` (`DRAFT`) |
 | `extend RoomCommand` | 1007-1010 | `Command_DraftStart`, `Command_DraftSubmitPacks`, `Command_DraftPick`, `Command_DraftStatus` |
 | `extend GameEvent` | 2020 | `Event_ChangeZoneProperties` |
@@ -102,6 +104,7 @@ line there when you reserve one.
 | | 35 | `extra_phases` |
 | `ServerInfo_PlayerProperties` field | 15, 16 | `dungeons_completed_count`, `completed_dungeons` |
 | | 18 | `shared_address_count` (SHARED-IP) |
+| | 19, 20 | `test_player`, `test_player_controller_id` (TEST-PLAYERS) |
 | | 40 | `commander_party` |
 | | 41 | `resolve_history` (QOL-UNDO-TO-POINT) |
 | `Command_ResolveCard` field | 2 | `face_name` |
@@ -110,6 +113,8 @@ line there when you reserve one.
 | `ServerInfo_Game` field | 25 | `rules_capabilities` |
 | | 22 | `draft_event` (DRAFT-COMMANDER) |
 | `Command_CreateGame` field | 19 | `draft_event` (DRAFT-COMMANDER) |
+| `CommandContainer` field | 11 | `acting_player_id` (TEST-PLAYERS) |
+| `Event_ServerIdentification` field | 13 | `supports_test_players` (TEST-PLAYERS) |
 
 The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.
 The `extend` blocks for `Response`, `SessionCommand`, `ModeratorCommand` and the rest are likewise checked per
@@ -176,3 +181,4 @@ extendee, so the same number may appear under different extendees.
 - QOL-UNDO-TO-POINT (qol-undo-to-point, 2026-12-20): GameEvent ext 2041 `Event_ResolveHistoryChanged`; Event_GameStateChanged field 41 `resolve_history`; Command_UndoResolve field 1 `to_record_id`; new event_resolve_history_changed.proto (message-local ServerInfo_ResolveHistoryEntry). No others.
 - UNDO-S4 (feat/undo-rewind-vote, 2026-12-20): GameCommand ext 1369 `Command_RewindVote` (REWIND_VOTE); GameEvent ext 2058 `Event_RewindRequested`, 2059 `Event_RewindApprovalAsked`, 2060 `Event_RewindResolved`; new command_rewind_vote.proto, event_rewind_vote.proto. No others.
 - CREATE-TOKEN-COUNT (fix-2102-createtoken-count, 2026-12-21): message-local only: Command_CreateToken field 16 `count`. No global numbers.
+- TEST-PLAYERS (feat-2325-test-players, 2026-12-21): GameCommand ext 1370 `Command_AddTestPlayer` (ADD_TEST_PLAYER), 1371 `Command_RemoveTestPlayer` (REMOVE_TEST_PLAYER); Response ext 1317 `Response_AddTestPlayer` (ADD_TEST_PLAYER); CommandContainer field 11 `acting_player_id`; ServerInfo_PlayerProperties fields 19 `test_player`, 20 `test_player_controller_id`; Event_ServerIdentification field 13 `supports_test_players`. New command_test_player.proto, response_add_test_player.proto (message-local). No others.

@@ -7,6 +7,7 @@
 #include "effect_handler.h"
 #include "effect_support.h"
 #include "game/server_abstract_player.h"
+#include "libcockatrice/protocol/pb/command_test_player.pb.h"
 #include "libcockatrice/protocol/pb/event_leave.pb.h"
 #include "libcockatrice/protocol/pb/game_commands.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h"
@@ -148,6 +149,10 @@ void Server_AbstractParticipant::getProperties(ServerInfo_PlayerProperties &resu
     result.set_spectator(isSpectator());
     result.set_judge(isJudge());
     result.set_ping_seconds(pingTime);
+    if (isTestPlayer()) {
+        result.set_test_player(true);
+        result.set_test_player_controller_id(testPlayerControllerId);
+    }
     getPlayerProperties(result);
 }
 
@@ -529,6 +534,20 @@ Server_AbstractParticipant::cmdJudge(const Command_Judge &cmd, ResponseContainer
     return Response::RespOk;
 }
 
+Response::ResponseCode Server_AbstractParticipant::cmdAddTestPlayer(const Command_AddTestPlayer &cmd,
+                                                                    ResponseContainer &rc,
+                                                                    GameEventStorage &ges)
+{
+    return game->addTestPlayer(this, cmd, rc, ges);
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdRemoveTestPlayer(const Command_RemoveTestPlayer &cmd,
+                                                                       ResponseContainer & /*rc*/,
+                                                                       GameEventStorage &ges)
+{
+    return game->removeTestPlayer(this, cmd.player_id(), ges);
+}
+
 Response::ResponseCode Server_AbstractParticipant::cmdReadyStart(const Command_ReadyStart & /*cmd*/,
                                                                  ResponseContainer & /*rc*/,
                                                                  GameEventStorage & /*ges*/)
@@ -551,17 +570,31 @@ Server_AbstractParticipant::cmdGameSay(const Command_GameSay &cmd, ResponseConta
         }
     }
 
-    if (!userInterface->addSaidMessageSize(static_cast<int>(cmd.message().size()))) {
+    // A test player (#2325) has no session: its controlling admin speaks for it, on the admin's flood budget and
+    // under the admin's name in the chat log.
+    const Server_AbstractParticipant *speaker = this;
+    if (isTestPlayer()) {
+        speaker = game->getParticipants().value(testPlayerControllerId, nullptr);
+        if (speaker == nullptr) {
+            return Response::RespContextError;
+        }
+    }
+    Server_AbstractUserInterface *speakerInterface = speaker->getUserInterface();
+    if (speakerInterface && !speakerInterface->addSaidMessageSize(static_cast<int>(cmd.message().size()))) {
         return Response::RespChatFlood;
     }
     Event_GameSay event;
     event.set_message(cmd.message());
     ges.enqueueGameEvent(event, playerId);
 
+    const ServerInfo_User *speakerInfo = speaker->getUserInfo();
+    QString loggedName = QString::fromStdString(speakerInfo->name());
+    if (speaker != this) {
+        loggedName += QStringLiteral(" as ") + QString::fromStdString(userInfo->name());
+    }
     game->getRoom()->getServer()->getDatabaseInterface()->logMessage(
-        userInfo->id(), QString::fromStdString(userInfo->name()), QString::fromStdString(userInfo->address()),
-        textFromStdString(cmd.message()), Server_DatabaseInterface::MessageTargetGame, game->getGameId(),
-        game->getDescription());
+        speakerInfo->id(), loggedName, QString::fromStdString(speakerInfo->address()), textFromStdString(cmd.message()),
+        Server_DatabaseInterface::MessageTargetGame, game->getGameId(), game->getDescription());
 
     return Response::RespOk;
 }
@@ -965,7 +998,8 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     const GameCommand &command = *effective;
     const auto type = (GameCommand::GameCommandType)getPbExtension(command);
     if (type == GameCommand::LEAVE_GAME || type == GameCommand::KICK_FROM_GAME ||
-        type == GameCommand::PROPOSE_SHORTCUT || type == GameCommand::STOP_SHORTCUT) {
+        type == GameCommand::PROPOSE_SHORTCUT || type == GameCommand::STOP_SHORTCUT ||
+        type == GameCommand::ADD_TEST_PLAYER || type == GameCommand::REMOVE_TEST_PLAYER) {
         return dispatchGameCommand(command, rc, ges); // a shortcut's repeats are processGameCommand calls of their own
     }
     QElapsedTimer totalTimer;
@@ -989,6 +1023,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     stageTimer.start();
     Server_Game *const g = game;
     g->clearTriggerEvents(); // only events of this command may be offered triggers
+    if (type != GameCommand::DRAW_CARDS && type != GameCommand::UNDO_DRAW) {
+        g->setLastDrawOffers(-1, {}); // only a draw right before its undo may withdraw offers
+    }
     g->markCommandStart();
     g->clearSagaReadAhead();
     SagaLoreWatch sagaLore(g); // lore counters before the command, whoever changes them
@@ -1039,8 +1076,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers);
         // A command that paid for itself (turning a morph face up, foretelling) is undone as a whole with its payment,
         // so its offers are kept with the payment.
+        QList<QPair<int, int>> made;
         const bool withdrawable = getManaActionsRecorded() > manaBefore || (movedSpell.card && recordedMove);
-        g->offerTriggers(ges, withdrawable ? &sagaOffers : nullptr);
+        g->offerTriggers(ges, withdrawable ? &sagaOffers : &made);
+        if (type == GameCommand::DRAW_CARDS && command.GetExtension(Command_DrawCards::ext).number() == 1) {
+            g->setLastDrawOffers(getPlayerId(), made); // a single-card draw's offers, for its undo (CR 603.2)
+        }
     } else if (commandOffersZoneBatches(type) && response == Response::RespOk) {
         // A Resolve of a permanent spell is a card entering by the same move Play makes: its enters replacements
         // and triggers apply (a copy or choice it is waiting on has already held its enters event back).
@@ -1305,6 +1346,10 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
         case GameCommand::UNDO_RESOLVE:
             return cmdUndoResolve(command.GetExtension(Command_UndoResolve::ext), rc, ges);
             break;
+        case GameCommand::ADD_TEST_PLAYER:
+            return cmdAddTestPlayer(command.GetExtension(Command_AddTestPlayer::ext), rc, ges);
+        case GameCommand::REMOVE_TEST_PLAYER:
+            return cmdRemoveTestPlayer(command.GetExtension(Command_RemoveTestPlayer::ext), rc, ges);
         case GameCommand::REWIND_VOTE:
             return cmdRewindVote(command.GetExtension(Command_RewindVote::ext), rc, ges);
         case GameCommand::PROMPT_RESPONSE:

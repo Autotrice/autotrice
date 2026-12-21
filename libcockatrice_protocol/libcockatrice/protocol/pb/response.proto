@@ -114,6 +114,7 @@ message Response {
         LIST_ACCOUNTS = 1314;           // Response with a page of registered accounts (admin)
         ACCOUNT_DETAIL = 1315;          // Response with one account's details and data (admin)
         ADMIN_LOG = 1316;               // Response with a page of the admin log (admin)
+        ADD_TEST_PLAYER = 1317;         // Response with the player id of a new test player (#2325)
         COMBAT_DAMAGE_PLAN = 1311;      // Response with the combat damage a deal would cause
         PAY_COST = 1312;                // Response with the payment plan for a spell's cost
     }
