@@ -734,6 +734,74 @@ TEST_F(GameStateSnapshotTest, ADeltaHoldsTheUnchangedStashOfACardItNames)
     EXPECT_TRUE(land.isNull());
 }
 
+// #2149: transforming a token gives it up rather than stashing it; a held snapshot that names it parks it, so a
+// restore brings it back instead of writing to a freed card.
+TEST_F(GameStateSnapshotTest, TransformingAHeldTokenParksItAndRestoreBringsItBack)
+{
+    WITH_APP;
+    QPointer<Server_Card> soldier = makeToken(players[0]);
+    ASSERT_NE(soldier, nullptr);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+
+    QPointer<Server_Card> shifter = transformInto(players[0], soldier);
+    ASSERT_NE(shifter, nullptr);
+    flushDeletes();
+    ASSERT_FALSE(soldier.isNull()) << "the held token is parked, not freed";
+    EXPECT_TRUE(game->snapshotRegistry().isParked(soldier));
+    EXPECT_EQ(gamestate::Access::stashOf(shifter), nullptr) << "a token is never stashed";
+
+    ASSERT_TRUE(before.restore(game));
+    flushDeletes();
+    EXPECT_TRUE(shifter.isNull()) << "the snapshot does not name the new token";
+    ASSERT_FALSE(soldier.isNull());
+    EXPECT_FALSE(game->snapshotRegistry().isParked(soldier));
+    EXPECT_EQ(soldier->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+}
+
+// #2149: with no snapshot holding it, a transformed token is still deleted.
+TEST_F(GameStateSnapshotTest, TransformingAnUnheldTokenDeletesIt)
+{
+    WITH_APP;
+    QPointer<Server_Card> soldier = makeToken(players[0]);
+    ASSERT_NE(soldier, nullptr);
+    QPointer<Server_Card> shifter = transformInto(players[0], soldier);
+    ASSERT_NE(shifter, nullptr);
+    flushDeletes();
+    EXPECT_TRUE(soldier.isNull());
+}
+
+// #2149: transforming a token that stashes a card moves the stash to the new token and gives up the old token; a
+// held snapshot naming the old token keeps it, and a restore puts the old token back with its stash.
+TEST_F(GameStateSnapshotTest, TransformingAHeldTokenThatStashesACardKeepsBoth)
+{
+    WITH_APP;
+    QPointer<Server_Card> land = put(players[0], ZoneNames::TABLE);
+    QPointer<Server_Card> first = transformInto(players[0], land);
+    ASSERT_NE(first, nullptr);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+
+    // transformInto finds the new token: the first one leaves the table when it is transformed.
+    QPointer<Server_Card> second = transformInto(players[0], first);
+    ASSERT_NE(second, nullptr);
+    flushDeletes();
+    ASSERT_FALSE(first.isNull()) << "the held token is parked, not freed";
+    EXPECT_TRUE(game->snapshotRegistry().isParked(first));
+    EXPECT_EQ(gamestate::Access::stashOf(second), land.data()) << "the land moves to the new token";
+    EXPECT_EQ(gamestate::Access::stashOf(first), nullptr);
+
+    ASSERT_TRUE(before.restore(game));
+    flushDeletes();
+    EXPECT_TRUE(second.isNull());
+    ASSERT_FALSE(first.isNull());
+    ASSERT_FALSE(land.isNull());
+    EXPECT_EQ(first->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+    EXPECT_EQ(gamestate::Access::stashOf(first), land.data());
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+}
+
 TEST_F(GameStateSnapshotTest, RestoreKeepsTheCounterTypeWhenAnIdIsReused)
 {
     // newCounterId is max+1, so after a delete the next counter gets the same id with another type.

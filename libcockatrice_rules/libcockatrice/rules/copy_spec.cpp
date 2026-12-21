@@ -102,10 +102,11 @@ struct Parser
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
         static const QSet<QString> permanent = {
-            "NumCopies",      "TokenTapped",  "TokenAttacking", "PumpKeywords",     "AddTypes",        "SetPower",
-            "SetToughness",   "PumpDuration", "Populate",       "AddKeywords",      "NonLegendary",    "AtEOT",
-            "Controller",     "DefinedName",  "SetColor",       "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
-            "RememberTokens", "TgtZone",      "NewName",        "Choices"};
+            "NumCopies",        "TokenTapped",     "TokenAttacking",   "PumpKeywords",      "AddTypes",
+            "SetPower",         "SetToughness",    "PumpDuration",     "Populate",          "AddKeywords",
+            "NonLegendary",     "AtEOT",           "Controller",       "DefinedName",       "SetColor",
+            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",   "RememberTokens",    "TgtZone",
+            "NewName",          "Choices",         "WithCountersType", "WithCountersAmount"};
         static const QSet<QString> clone = {
             "Choices",        "CloneTarget",  "Duration", "AddTypes",         "SetPower",        "SetToughness",
             "AddKeywords",    "NonLegendary", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
@@ -575,19 +576,27 @@ struct Parser
         } else if (key == QLatin1String("Populate")) {
             boolFlag(key, value, spec.populate);
         } else if (key == QLatin1String("AtEOT")) {
-            if (value == QLatin1String("Exile")) {
-                spec.atEot = TokenEffect::EndStep::Exile;
-            } else if (value == QLatin1String("Sacrifice") || value == QLatin1String("SacrificeCtrl")) {
-                spec.atEot = TokenEffect::EndStep::Sacrifice;
-            } else if (value == QLatin1String("Destroy")) {
-                spec.atEot = TokenEffect::EndStep::Destroy;
-            } else {
-                refuse(QStringLiteral("param:%1.AtEOT").arg(api)); // ExileCombat, Library, ...
+            // The same end-step duty names Token/Animate/Pump read (Exile, Sacrifice, Destroy, ExileCombat,
+            // SacrificeCombat, YourSacrifice, ...); the duty runner runs them all.
+            spec.atEot = TokenEffect::endStepFromName(value);
+            if (spec.atEot == TokenEffect::EndStep::None) {
+                refuse(QStringLiteral("param:%1.AtEOT").arg(api)); // Hand, Library, ...
             }
         } else if (key == QLatin1String("NonLegendary")) {
             boolFlag(key, value, spec.nonLegendary);
         } else if (key == QLatin1String("RememberTokens")) {
             boolFlag(key, value, spec.rememberTokens);
+        } else if (key == QLatin1String("WithCountersType")) {
+            // Forge's counter names as written (`P1P1`, `M1M1`, `LOYALTY`), like Dig's WithCounters$.
+            spec.withCountersType = value.toUpper();
+            if (spec.withCountersType.isEmpty()) {
+                refuse(QStringLiteral("value:%1.WithCountersType").arg(api));
+            }
+        } else if (key == QLatin1String("WithCountersAmount")) {
+            // A fixed number only: the server puts them on the tokens it just made.
+            if (!parseInt(value, spec.withCountersAmount) || spec.withCountersAmount < 1) {
+                refuse(QStringLiteral("expr:%1.WithCountersAmount").arg(api));
+            }
         } else if (key == QLatin1String("NewName")) {
             // A literal card name only; a chosen or computed one (`ChosenName`, `Count$...`) stays manual.
             if (value.isEmpty() || value.contains(QLatin1Char('$')) || value == QLatin1String("ChosenName")) {
@@ -827,6 +836,9 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     p.grantedModifiers(line, svars);
     p.targets();
     p.controller();
+    if (!out.withCountersType.isEmpty() && out.withCountersAmount == 0) {
+        out.withCountersAmount = 1; // `WithCountersType$` alone: one counter
+    }
     if (out.rememberTokens) {
         const RememberedTail tail = rememberedTail(line, svars);
         out.tokensReadLater = tail == RememberedTail::CountersOnly;

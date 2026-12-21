@@ -593,10 +593,10 @@ QString enterAttacking(Server_Game *game,
         Server_CardZone *defenderTable = defender->getZones().value(ZoneNames::TABLE);
         const Server_Card *target = defenderTable ? defenderTable->getCard(defenderCardId) : nullptr;
         if (!target) {
-            defenderCardId = -1; // the planeswalker is gone: the token attacks its controller
-        } else {
-            name = target->getName();
+            // The chosen permanent is gone: the creature still enters, but it isn't attacking anything (CR 508.4a).
+            return {};
         }
+        name = target->getName();
     }
     CombatAttack attack;
     attack.attackerPlayerId = owner->getPlayerId();
@@ -869,6 +869,13 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
         }
         bool keywordsUnknown = false;
         const QStringList keywords = combatKeywordsOf(library, card, &keywordsUnknown);
+        // CR 302.6: a creature can't attack while summoning sick unless it has haste. Advisory: the client warns
+        // and the one-time refusal is its own, so a rule the server can't read ("may attack as though it had haste")
+        // stays playable.
+        if (card->getSummoningSick() && !keywordsUnknown && !keywords.contains(QStringLiteral("Haste"))) {
+            issues.append({attack.attackerPlayerId, attack.attackerCardId,
+                           QStringLiteral("%1 is summoning sick and has no haste; it can't attack").arg(nameOf(card))});
+        }
         for (const QString &keyword : keywords) {
             for (const QString &word : evasion) {
                 if (keyword == word || keyword.startsWith(word + QLatin1Char(':')) ||
@@ -1443,7 +1450,10 @@ QString confirmCombat(Server_Game *game,
     game->clearTriggerEvents();
     for (const CombatAttack &attack : state.getAttacks()) {
         Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
-        if (!card || card->getTapped() || hasKeyword(library, card, QStringLiteral("Vigilance"))) {
+        // CR 508.1f: only the creatures chosen as attackers tap. One put onto the battlefield attacking was never
+        // declared, so it doesn't.
+        if (!card || attack.enteredAttacking || card->getTapped() ||
+            hasKeyword(library, card, QStringLiteral("Vigilance"))) {
             continue;
         }
         state.addTappedByDeclare(playerId, attack.attackerCardId);

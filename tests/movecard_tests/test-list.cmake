@@ -181,6 +181,7 @@ set(MOVECARD_STANDARD_TESTS
   fabricate_test
   facedown_selector_test
   fight_keywords_test
+  fix_1933_repeateach_frame_test
   fix_1927_shuffle_walk_test
   gain_control_newcontroller_test
   game_state_snapshot_test
@@ -770,8 +771,10 @@ set(MOVECARD_STANDARD_TESTS
   t6_trig_modes_keyword_actions_test
   t6_repl_draw_bodies_test
   t6_tgt_constraints_b_test
+  t6_tgt_validtgts_on_untargeted_apis_a_test
   train_t6u_spell_mana_turn_b_test
   t6u_counters_test
+  t6u_library_hand_test
   t6_zone_origin_destination_b_test
   t6u_changezone_test
   t6u_choice_apis_b_test
