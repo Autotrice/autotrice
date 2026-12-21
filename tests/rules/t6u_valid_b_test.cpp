@@ -44,9 +44,8 @@ TEST(T6uValidB, ExiledWithSourceSpellings)
 {
     for (const char *form : {"Card.ExiledWithSource", "Card.ExiledWithSourceLKI", "Card.ExiledWithEffectSource"}) {
         EXPECT_TRUE(ValidSelector::parse(form).isSupported()) << form;
-        const QString negated = QStringLiteral("Card.!") + QString::fromLatin1(form).mid(5);
-        const ValidSelector s = ValidSelector::parse(negated);
-        EXPECT_TRUE(s.isSupported()) << negated.toStdString() << " unsupported: " << s.unsupported.join(',').toStdString();
+        EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Card.!") + QString::fromLatin1(form).mid(5)).isSupported())
+            << form;
     }
 
     CardFacts f = creature();
