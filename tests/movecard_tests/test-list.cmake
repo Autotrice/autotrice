@@ -776,6 +776,7 @@ set(MOVECARD_STANDARD_TESTS
   t6_repl_draw_bodies_test
   t6_tgt_constraints_b_test
   t6_tgt_validtgts_on_untargeted_apis_a_test
+  t6_tgt_validtgts_on_untargeted_apis_b_test
   train_t6u_spell_mana_turn_b_test
   t6u_counters_test
   t6u_library_hand_test
