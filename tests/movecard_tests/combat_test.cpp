@@ -266,8 +266,9 @@ protected:
         return player->getZones().value(name, nullptr);
     }
 
-    /// Moves the first card called @p name from hand or library to the battlefield.
-    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    /// Moves the first card called @p name from hand or library to the battlefield. A permanent a test puts there
+    /// counts as having been on the battlefield since the turn began (CR 302.6) unless @p sick is set.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE, bool sick = false)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
@@ -281,6 +282,7 @@ protected:
                               Response::RespOk);
                     for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
+                            moved->setSummoningSick(sick);
                             return moved;
                         }
                     }
@@ -525,6 +527,23 @@ TEST_F(CombatTest, ForceDeclaresWhenACheckFails)
     EXPECT_TRUE(wall->getAttacking());
     EXPECT_EQ(attackCount(), 1);
     EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::COMBAT_REFUSED).isEmpty());
+}
+
+// CR 302.6: a creature that entered this turn (or changed controller) can't attack without haste. It is reported as
+// an advisory issue, never a refusal: the client warns and the player may still declare it.
+TEST_F(CombatTest, SummoningSickCreatureIsAnIssueNotARefusal)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE, true);
+    ASSERT_TRUE(bear->getSummoningSick());
+    game->setActivePhase(kDeclareAttackers);
+    GameEventStorage ges;
+    EXPECT_EQ(declare(players[0], bear, 1, ges), Response::RespOk);
+    EXPECT_TRUE(bear->getAttacking());
+    const auto changed = combatEventsOf(ges);
+    ASSERT_EQ(changed.size(), 1);
+    ASSERT_GT(changed.first().combat().issue_size(), 0);
+    EXPECT_NE(QString::fromStdString(changed.first().combat().issue(0).reason()).indexOf("summoning sick"), -1);
 }
 
 TEST_F(CombatTest, PlaneswalkerCanBeAttackedAndRetargeted)
