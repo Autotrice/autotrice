@@ -245,9 +245,11 @@ public:
                 for (Server_Player *player : ctx.players) {
                     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
                     for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                        if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
+                        if (ctx.isLeaving && ctx.isLeaving(permanent)) {
                             continue;
                         }
+                        // A face-down permanent is judged as what it shows: factsOf gives it the 2/2 creature it is,
+                        // with no name and no types beyond that, so it can match `Creature` without leaking its face.
                         rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, player == ctx.caster);
                         facts.activePlayerKnown = true;
                         facts.controlledByActivePlayer = player->getPlayerId() == ctx.game->getActivePlayer();
@@ -323,15 +325,29 @@ public:
             }
             judged = ctx.remembered->cards;
         }
+        // A bare `ConditionPresent$`: the condition reads every card in its zone (Battlefield by default), not the
+        // carried ones ("if you control a Wizard").
+        const QString conditionZone =
+            spec.conditionOnZone
+                ? serverZoneName(spec.conditionZone.isEmpty() ? QStringLiteral("Battlefield") : spec.conditionZone)
+                : (spec.conditionZone.isEmpty() ? QString() : serverZoneName(spec.conditionZone));
+        if (spec.conditionOnZone) {
+            judged.clear();
+            for (auto *each : ctx.game->getPlayers()) {
+                if (const Server_CardZone *zone = each->getZones().value(conditionZone)) {
+                    judged.append(zone->getCards());
+                }
+            }
+        }
         // `ConditionZone$`: a carried card is judged only where the condition looks for it ("if it's still on the
         // battlefield"). A card in another zone fails the condition.
-        const QString conditionZone = spec.conditionZone.isEmpty() ? QString() : serverZoneName(spec.conditionZone);
         const auto inConditionZone = [&](const Server_Card *card) {
             return conditionZone.isEmpty() || (card->getZone() && card->getZone()->getName() == conditionZone);
         };
         if (!spec.conditionSelector.isEmpty() || !conditionZone.isEmpty()) {
             const rules::ValidSelector condition = rules::ValidSelector::parse(spec.conditionSelector);
             bool anyMatch = false;
+            bool anyUnknown = false;
             for (Server_Card *card : judged) {
                 if (!inConditionZone(card)) {
                     continue;
@@ -342,19 +358,28 @@ public:
                 }
                 const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
                 const rules::Match match = condition.matches(serverrules::factsOf(*ctx.library, card, mine));
-                if (match == rules::Match::Unknown) {
-                    const QString reason =
-                        QStringLiteral("can't tell whether this delayed trigger's condition holds; do it by hand");
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      reason, QStringLiteral("resolve"));
-                    return reason;
-                }
+                anyUnknown = anyUnknown || match == rules::Match::Unknown;
                 anyMatch = anyMatch || match == rules::Match::Yes;
+            }
+            // One match is enough (GE1); an unreadable card matters only when nothing else matched.
+            if (!anyMatch && anyUnknown) {
+                const QString reason =
+                    QStringLiteral("can't tell whether this delayed trigger's condition holds; do it by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
             }
             if (!anyMatch) {
                 judged.clear();
                 cards.clear(); // the condition fails: nothing is registered
             }
+        }
+        if (spec.conditionOnZone && judged.isEmpty()) {
+            return {}; // the zone condition fails (`judged` was cleared above): nothing is registered
+        }
+        if (spec.conditionOnZone && spec.rememberNumber && !spec.rememberObjects.isEmpty() && cards.isEmpty() &&
+            (!ctx.remembered || !ctx.remembered->amount)) {
+            return {}; // nothing was countered, so there is no number to carry: the trigger would add nothing
         }
         if (spec.onlyIfRemembered && (spec.conditionOnChain ? judged.isEmpty() : cards.isEmpty())) {
             return {}; // "if the card is still there": nothing to carry, nothing is registered
@@ -379,6 +404,19 @@ public:
                 return reason;
             }
             rememberedPlayerIds.append(defined->getPlayerId());
+        }
+        // The Phase filter waits for a remembered player (`ValidPlayer$ Player.IsTriggerRemembered`): a link whose
+        // target was a card carries none, and the trigger would never fire.
+        const QString validPlayer = link.param(QStringLiteral("ValidPlayer")).trimmed();
+        if ((validPlayer == QLatin1String("Player.IsRemembered") ||
+             validPlayer == QLatin1String("Player.IsTriggerRemembered")) &&
+            rememberedPlayerIds.isEmpty()) {
+            const QString reason =
+                QStringLiteral("this delayed trigger waits for a remembered player, and the link carried none; do it "
+                               "by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
         }
 
         EffectStatic entry;

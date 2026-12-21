@@ -260,7 +260,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!ctx.game) {
             return manual;
         }
-        if ((ctx.game->getActivePlayer() == ctx.caster->getPlayerId()) != gate.turnWanted) {
+        if (rules::LinkGate::sameTeam(ctx.game->getActivePlayer(), ctx.caster->getPlayerId()) != gate.turnWanted) {
             return skip();
         }
     }
@@ -297,7 +297,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!ctx.game) {
             return manual;
         }
-        if (ctx.game->getActivePlayer() == ctx.caster->getPlayerId()) {
+        if (rules::LinkGate::sameTeam(ctx.game->getActivePlayer(), ctx.caster->getPlayerId())) {
             return skip();
         }
     }
@@ -306,7 +306,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!history) {
             return manual;
         }
-        if (history->combatsBegun > 1) {
+        if (!rules::LinkGate::firstCombatHolds(history->combatsBegun, ctx.game->getActivePhase())) {
             return skip();
         }
     }
@@ -442,7 +442,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
             if (!colors) {
                 colors = facts.colors;
-            } else if (*colors != facts.colors) {
+            } else if (!rules::LinkGate::sameColors(*colors, facts.colors)) {
                 return skip();
             }
         }
@@ -477,8 +477,10 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             !effectsupport::evalAmount(gate.lifeAmount.operandSVar, ctx, &right)) {
             return manual;
         }
-        if (!gate.lifeAmount.test(named.first()->getLifeTotal(), right)) {
-            return skip();
+        for (const Server_Player *player : named) {
+            if (!gate.lifeAmount.test(player->getLifeTotal(), right)) {
+                return skip();
+            }
         }
     }
     if (!gate.hasPresence) {
@@ -536,12 +538,13 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
         } else if (!gate.zone.isEmpty()) {
             // H8: `ConditionZone$ Graveyard|Hand|Exile|Library|Stack`: the matching cards of every player's zone. The
-            // resolving spell is itself on the stack and is not counted; a `Self` test on the stack is left to the
-            // players.
-            if (gate.zone == QLatin1String("Stack") && raw.contains(QLatin1String("Self"))) {
+            // resolving spell is itself on the stack and is not counted; a `Self` test over any zone list that
+            // includes the stack is left to the players.
+            const QStringList zones = gate.zone.split(QLatin1Char(','));
+            if (zones.contains(QLatin1String("Stack")) && raw.contains(QLatin1String("Self"))) {
                 return manual;
             }
-            for (const QString &rawZone : gate.zone.split(QLatin1Char(','))) {
+            for (const QString &rawZone : zones) {
                 const QString zoneName = rawZone.trimmed();
                 if (zoneName.isEmpty()) {
                     continue;
@@ -696,18 +699,20 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
     // when it left (CR 608.2h). It stays with the players.
     if (const rules::LinkGate gate = rules::LinkGate::parse(links.at(index));
         gate.present && !gate.onBattlefield && gate.defined.kind == rules::DefinedSpec::Kind::Targeted) {
-        // A pump or a counter leaves the target where it is, and the guard reads it after they applied; anything
-        // else may have moved it. More than one targeting link makes "the target" ambiguous.
+        // A gate on the chain's target reads it where the earlier links left it. That is only wrong when it may
+        // have left the battlefield (CR 608.2h): damage, counters, a pump, a tap or a move between other zones
+        // leave it where it is, and a selector that reads what a card keeps in every zone (types, colours, name,
+        // mana value) gives the same answer after a move. More than one targeting link makes "the target"
+        // ambiguous.
+        const bool moveStable =
+            rules::linkfacts::selectorSurvivesMove(links.at(index).param(QStringLiteral("ConditionPresent")));
         int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+        rules::linkfacts::Writes writes;
         for (int i = 0; i < index; ++i) {
-            const QString &api = links.at(i).api;
             targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
-            if (!rules::linkfacts::Writes::isNeutral(api) && api != QLatin1String("Pump") &&
-                api != QLatin1String("PutCounter")) {
-                return manual;
-            }
+            writes.add(links.at(i));
         }
-        if (targeting > 1) {
+        if (targeting > 1 || (!moveStable && writes.mayRemoveFromBattlefield())) {
             return manual;
         }
     }

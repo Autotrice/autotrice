@@ -11,6 +11,8 @@
 // Defined$ names who votes (Player: everyone; Opponent: the opponents; You). StoreVoteNum$ True: the branch spliced for
 // a Choices$ SVar reads that choice's vote count as `VoteNum`; the number is inlined into the link's amounts
 // (voteexpand::withVoteNum) so each branch keeps its own. The VoteTiedAbility$ branch has no count of its own.
+// EachVote$ True runs every choice that got a vote (in Choices$ order) instead of only the most-voted one(s).
+// VoteMessage$ replaces the prompt's text, and VoteSubAbility$ is spliced in after the vote's branches.
 
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -122,15 +124,18 @@ bool splice(const rules::ScriptAbility &link,
             return true;
         }
     }
+    const bool secret = link.param(QStringLiteral("Secretly")).trimmed() == QLatin1String("True");
     const bool storeVotes = link.param(QStringLiteral("StoreVoteNum")).trimmed() == QLatin1String("True");
+    const bool eachVote = link.param(QStringLiteral("EachVote")).trimmed() == QLatin1String("True");
+    const QString message = link.param(QStringLiteral("VoteMessage")).trimmed();
     QList<int> votes(options.size(), 0);
     QStringList cast; // "<player>: <choice>", in voting order, shown to the later voters (open voting)
     for (Server_Player *voter : voters) {
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;
         spec.responderId = voter->getPlayerId();
-        spec.text = QStringLiteral("Vote for one");
-        if (!cast.isEmpty()) {
+        spec.text = message.isEmpty() ? QStringLiteral("Vote for one") : message;
+        if (!secret && !cast.isEmpty()) {
             spec.text += QStringLiteral(" (votes so far: %1)").arg(cast.join(QStringLiteral(", ")));
         }
         spec.options = options;
@@ -145,18 +150,27 @@ bool splice(const rules::ScriptAbility &link,
             }
         }
     }
-    int most = 0;
-    for (int count : votes) {
-        most = qMax(most, count);
-    }
     QStringList winners;
-    for (int i = 0; i < options.size(); ++i) {
-        if (most > 0 && votes.at(i) == most) {
-            winners.append(options.at(i).key);
+    if (eachVote) {
+        // EachVote$: every choice that got a vote runs, in Choices$ order (a council's dilemma).
+        for (int i = 0; i < options.size(); ++i) {
+            if (votes.at(i) > 0) {
+                winners.append(options.at(i).key);
+            }
+        }
+    } else {
+        int most = 0;
+        for (int count : votes) {
+            most = qMax(most, count);
+        }
+        for (int i = 0; i < options.size(); ++i) {
+            if (most > 0 && votes.at(i) == most) {
+                winners.append(options.at(i).key);
+            }
         }
     }
     const QString tied = link.param(QStringLiteral("VoteTiedAbility")).trimmed();
-    if (winners.size() > 1 && !tied.isEmpty()) {
+    if (!eachVote && winners.size() > 1 && !tied.isEmpty()) {
         winners = QStringList{tied};
     }
     for (const QString &winner : winners) {
@@ -170,6 +184,11 @@ bool splice(const rules::ScriptAbility &link,
         if (halted) {
             return true;
         }
+    }
+    // VoteSubAbility$ runs after the vote's branches.
+    const QString sub = link.param(QStringLiteral("VoteSubAbility")).trimmed();
+    if (!sub.isEmpty()) {
+        spliceLink(rules::ScriptAbility::parse(face.svars.value(sub)));
     }
     return true;
 }

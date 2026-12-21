@@ -95,6 +95,9 @@ const char *kScripts[][2] = {
     {"present", "Name:Test Present\nManaCost:no cost\nTypes:Instant\n"
                 "A:SP$ GainLife | LifeAmount$ 2 | IsPresent$ Artifact.YouCtrl\n"},
     {"relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
+    // #1974: ConditionPresent$ is judged at resolve, never at cast: only IsPresent$ refuses the cast.
+    {"mixed", "Name:Test Mixed\nManaCost:no cost\nTypes:Instant\n"
+              "A:SP$ GainLife | LifeAmount$ 2 | IsPresent$ Artifact.YouCtrl | ConditionPresent$ Creature.YouCtrl\n"},
     // A cast restriction the server can't read refuses rather than letting the cast through.
     {"odd", "Name:Test Odd\nManaCost:no cost\nTypes:Instant\n"
             "A:SP$ GainLife | LifeAmount$ 2 | IsPresent$ Card.NoSuchProperty\n"},
@@ -118,8 +121,8 @@ std::string makeDeck()
     for (int i = 0; i < 24; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name :
-         {"Test Gate", "Test Foggy", "Test Present", "Test Delirium", "Test Relic", "Test Odd", "Test Blind"}) {
+    for (const char *name : {"Test Gate", "Test Foggy", "Test Present", "Test Delirium", "Test Relic", "Test Odd",
+                             "Test Blind", "Test Mixed"}) {
         for (int i = 0; i < 2; ++i) {
             deck.addCard(name, "main");
         }
@@ -292,6 +295,22 @@ TEST_F(CastSVarGateTest, PresenceGatesTheCastButConditionWaitsForResolution)
     // One creature: the SVar pair holds, and the unmet Delirium (no graveyard) still doesn't refuse the cast.
     ASSERT_NE(put(p, "Test Bear"), nullptr);
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), delirium).isEmpty());
+}
+
+// #1974: the resolver's ConditionPresent$ is not a cast restriction: an IsPresent$ that holds lets the cast
+// through even when the resolve-time condition does not hold yet.
+TEST_F(CastSVarGateTest, AResolveConditionDoesNotRefuseTheCast)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePlayer(p->getPlayerId());
+    Server_Card *mixed = put(p, "Test Mixed", ZoneNames::STACK);
+    ASSERT_NE(mixed, nullptr);
+    // No artifact: the cast-time IsPresent$ refuses.
+    EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), mixed).isEmpty());
+    ASSERT_NE(put(p, "Test Relic"), nullptr);
+    // The artifact is there: the cast goes through, though no creature is (the ConditionPresent$ is a resolve gate).
+    EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), mixed).isEmpty());
 }
 
 TEST_F(CastSVarGateTest, AnUnreadableCastRestrictionRefusesWithAReason)

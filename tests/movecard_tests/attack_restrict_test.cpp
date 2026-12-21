@@ -299,13 +299,15 @@ TEST_F(RestrictionTest, GlobalCapCountsEveryAttacker)
     EXPECT_EQ(result[0].cardId, b->getId());
 }
 
-TEST_F(RestrictionTest, ConditionalAttackRestrictIsNotApplied)
+TEST_F(RestrictionTest, ConditionalAttackRestrictIsJudgedAtDeclareTime)
 {
     startGame();
     Server_Card *a = put(players[0], "Test Bear");
     Server_Card *b = put(players[0], "Test Bear");
-    put(players[1], "Test Gated");
-    EXPECT_TRUE(issues({attack(a, 0, 1), attack(b, 0, 1)}).isEmpty());
+    Server_Card *gated = put(players[1], "Test Gated");
+    EXPECT_TRUE(issues({attack(a, 0, 1), attack(b, 0, 1)}).isEmpty()); // untapped: the gate does not hold
+    gated->setTapped(true);
+    EXPECT_FALSE(issues({attack(a, 0, 1), attack(b, 0, 1)}).isEmpty());
 }
 
 TEST_F(RestrictionTest, AutomationOffReportsNothing)
@@ -349,10 +351,16 @@ TEST(AttackRestrictParseTest, ParsesAndChecksSupportReasons)
     EXPECT_TRUE(badDef.reasons.contains(QStringLiteral("ValidDefender:Card.Other")));
     EXPECT_TRUE(badDefSupport.vetoed);
 
-    const auto [badParam, badParamSupport] =
+    const auto [gatedParam, gatedParamSupport] =
         parseOne(QStringLiteral("S:Mode$ AttackRestrict | IsPresent$ Card.Self | MaxAttackers$ 1\n"));
+    EXPECT_TRUE(gatedParam.isSupported());
+    EXPECT_TRUE(gatedParam.condition.conditional);
+    EXPECT_FALSE(gatedParamSupport.vetoed);
+
+    const auto [badParam, badParamSupport] =
+        parseOne(QStringLiteral("S:Mode$ AttackRestrict | MaxAttackers$ 1 | Bogus$ True\n"));
     EXPECT_FALSE(badParam.isSupported());
-    EXPECT_TRUE(badParam.reasons.contains(QStringLiteral("param:AttackRestrict.IsPresent")));
+    EXPECT_TRUE(badParam.reasons.contains(QStringLiteral("param:AttackRestrict.Bogus")));
     EXPECT_TRUE(badParamSupport.vetoed);
 }
 

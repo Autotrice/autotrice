@@ -34,8 +34,10 @@ ManaConvertStatic ManaConvertStatic::parse(const ScriptAbility &ability)
         result.reasons.append(QStringLiteral("conversion.") + conversion);
     }
 
+    // EffectZone$ is where the line is hosted. The battlefield is the usual place; a conspiracy in the command
+    // zone works from there too (the server's mana-conversion walk reads command-zone statics).
     const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (zone != QLatin1String("Battlefield")) {
+    if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
         result.reasons.append(QStringLiteral("effect-zone.") + zone);
     }
 

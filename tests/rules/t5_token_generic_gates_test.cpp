@@ -79,10 +79,9 @@ TEST(T5TokenGenericGates, TargetKeysAreRead)
 
 TEST(T5TokenGenericGates, GatesOutsideAnActivatedAbilityStayManual)
 {
-    // A spell's cast-time gate and a sub-ability's named Condition are not measured by the server, so they stay
-    // manual under the generic reader's own reason.
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ w_1_1_soldier | IsPresent$ Creature.attackingYou"),
-              "param:Token.IsPresent");
+    // A spell's IsPresent$ is its cast restriction (castTimingRefusal), so it is read, not manual. A sub-ability's
+    // named Condition is the generic gate's.
+    EXPECT_TRUE(reasons("SP$ Token | TokenScript$ w_1_1_soldier | IsPresent$ Creature.attackingYou").isEmpty());
     EXPECT_EQ(reasons("DB$ Token | TokenScript$ w_1_1_soldier | Condition$ Delirium"), "param:Token.Condition");
 }
 

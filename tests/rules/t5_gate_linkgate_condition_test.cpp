@@ -161,3 +161,137 @@ TEST(LinkGateConditionTest, WithoutStripsTheWholeFamily)
         EXPECT_FALSE(rest.has(key)) << key.toStdString();
     }
 }
+
+// #1911: one count can't stand for two gates. With both spellings the Condition* gate is measured but nothing
+// reads the Forge keys, so the link stays manual naming them instead of silently dropping the second condition.
+TEST(LinkGateConditionTest, BothPresenceSpellingsNameTheForgeKeyAndStayManual)
+{
+    const ScriptAbility link = ScriptAbility::parse(
+        QStringLiteral("DB$ Draw | NumCards$ 1 | ConditionPresent$ Card.YouCtrl | IsPresent$ Card.YouCtrl"));
+    const LinkGate g = LinkGate::parse(link);
+    EXPECT_TRUE(g.present);
+    EXPECT_FALSE(g.isSupported());
+    EXPECT_TRUE(g.reasons.contains(QStringLiteral("param:Draw.IsPresent"))) << g.reasons.join(' ').toStdString();
+    // The ConditionPresent$ gate is stripped; the Forge key stays on the link for its own parser.
+    const ScriptAbility rest = LinkGate::without(link);
+    EXPECT_FALSE(rest.has(QStringLiteral("ConditionPresent")));
+    EXPECT_TRUE(rest.has(QStringLiteral("IsPresent")));
+}
+
+TEST(LinkGateConditionTest, ForgeCompanionKeysBesideConditionPresentAreNamed)
+{
+    for (const char *key : {"PresentCompare$ GE1", "PresentZone$ Graveyard", "PresentDefined$ Self"}) {
+        const QString text = QStringLiteral("DB$ Draw | NumCards$ 1 | ConditionPresent$ Card.YouCtrl | %1")
+                                 .arg(QString::fromLatin1(key));
+        const LinkGate g = LinkGate::parse(ScriptAbility::parse(text));
+        const QString name = QString::fromLatin1(key).section(QLatin1Char('$'), 0, 0).trimmed();
+        EXPECT_FALSE(g.isSupported()) << key;
+        EXPECT_TRUE(g.reasons.contains(QStringLiteral("param:Draw.") + name)) << g.reasons.join(' ').toStdString();
+        EXPECT_TRUE(LinkGate::without(ScriptAbility::parse(text)).has(name)) << key;
+    }
+}
+
+TEST(LinkGateConditionTest, ForgePresenceAloneIsMeasuredAndStripped)
+{
+    const ScriptAbility link =
+        ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ 1 | IsPresent$ Card.YouCtrl | PresentCompare$ GE1"));
+    const LinkGate g = LinkGate::parse(link);
+    EXPECT_TRUE(g.present);
+    EXPECT_TRUE(g.isSupported()) << g.reasons.join(' ').toStdString();
+    const ScriptAbility rest = LinkGate::without(link);
+    EXPECT_FALSE(rest.has(QStringLiteral("IsPresent")));
+    EXPECT_FALSE(rest.has(QStringLiteral("PresentCompare")));
+}
+
+// #1924: a second compare with no second count used to be dropped at the early return (and stripped by without()),
+// so the link ran as if the compare were not there.
+TEST(LinkGateConditionTest, Compare2AloneStaysManualWithItsKeyNamed)
+{
+    const ScriptAbility link = ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ 1 | ConditionCompare2$ GE1"));
+    const LinkGate g = LinkGate::parse(link);
+    EXPECT_TRUE(g.present);
+    EXPECT_FALSE(g.isSupported());
+    EXPECT_FALSE(g.hasSecondPresence);
+    EXPECT_TRUE(g.reasons.contains(QStringLiteral("param:Draw.ConditionCompare2")))
+        << g.reasons.join(' ').toStdString();
+    EXPECT_FALSE(LinkGate::without(link).has(QStringLiteral("ConditionCompare2")));
+    // Beside a second count it is read, as before.
+    EXPECT_TRUE(gate("DB$ Draw | NumCards$ 1 | ConditionPresent$ Card.YouCtrl | ConditionPresent2$ Card.YouCtrl | "
+                     "ConditionCompare2$ GE1")
+                    .isSupported());
+}
+
+// #1924: the set that must contain the named players is required; the empty defined form names nobody.
+TEST(LinkGateConditionTest, PlayerContainsRequiresTheDefinedSet)
+{
+    const LinkGate g = gate("DB$ Tap | Defined$ Self | ConditionPlayerContains$ You");
+    EXPECT_TRUE(g.present);
+    EXPECT_FALSE(g.isSupported());
+    EXPECT_EQ(g.playerContains, QStringLiteral("You"));
+    EXPECT_TRUE(g.reasons.contains(QStringLiteral("param:Tap.ConditionPlayerDefined")))
+        << g.reasons.join(' ').toStdString();
+    EXPECT_TRUE(
+        gate("DB$ Tap | Defined$ Self | ConditionPlayerDefined$ You | ConditionPlayerContains$ You").isSupported());
+}
+
+// #1924: two cards with the same colours in a different order are not "different colours": the colours are a set.
+TEST(LinkGateConditionTest, ColourListsCompareAsSets)
+{
+    EXPECT_TRUE(LinkGate::sameColors({QStringLiteral("White"), QStringLiteral("Blue")},
+                                     {QStringLiteral("Blue"), QStringLiteral("White")}));
+    EXPECT_TRUE(LinkGate::sameColors({QStringLiteral("White"), QStringLiteral("White")}, {QStringLiteral("White")}));
+    EXPECT_TRUE(LinkGate::sameColors({}, {}));
+    EXPECT_FALSE(LinkGate::sameColors({QStringLiteral("White")}, {QStringLiteral("White"), QStringLiteral("Blue")}));
+    EXPECT_FALSE(LinkGate::sameColors({QStringLiteral("White")}, {QStringLiteral("Blue")}));
+}
+
+// #1924: ConditionFirstCombat$ is the turn's first combat only: not before it, not in the main phase after it, and
+// not an extra combat.
+TEST(LinkGateConditionTest, FirstCombatIsJudgedFromTheCombatCount)
+{
+    EXPECT_FALSE(LinkGate::firstCombatHolds(0, 3)); // main phase before combat
+    EXPECT_TRUE(LinkGate::firstCombatHolds(1, 4));  // beginning of combat
+    EXPECT_TRUE(LinkGate::firstCombatHolds(1, 8));  // end of combat
+    EXPECT_FALSE(LinkGate::firstCombatHolds(1, 9)); // main phase after it
+    EXPECT_FALSE(LinkGate::firstCombatHolds(2, 5)); // a second combat
+}
+
+// #1924: the turn gates read the team relation. No team formats are modelled here, so a player's team is them.
+TEST(LinkGateConditionTest, TheTurnGatesUseTheTeamRelation)
+{
+    EXPECT_TRUE(LinkGate::sameTeam(1, 1));
+    EXPECT_FALSE(LinkGate::sameTeam(1, 2));
+}
+
+// #1974: IsPresent$ on a spell line is Forge's "Cast this spell only if ..." restriction, read by castTimingRefusal
+// when the spell is cast. The resolve gate must not own it (or a board change in response skips the effect), while a
+// sub-ability's presence keys are still the resolve gate's.
+TEST(LinkGateConditionTest, ASpellLinesForgePresenceBelongsToTheCastReader)
+{
+    const ScriptAbility spell =
+        ScriptAbility::parse("SP$ GainLife | LifeAmount$ 2 | IsPresent$ Creature.YouCtrl | PresentCompare$ GE1");
+    EXPECT_FALSE(LinkGate::ownsForgePresence(spell));
+    EXPECT_FALSE(LinkGate::parse(spell).present);
+    // Nothing strips it from the link the effect runs: the cast reader is the only judge.
+    EXPECT_TRUE(LinkGate::without(spell).has(QStringLiteral("IsPresent")));
+    EXPECT_TRUE(LinkGate::without(spell).has(QStringLiteral("PresentCompare")));
+
+    const ScriptAbility sub = ScriptAbility::parse("DB$ GainLife | LifeAmount$ 2 | IsPresent$ Creature.YouCtrl");
+    EXPECT_TRUE(LinkGate::ownsForgePresence(sub));
+    EXPECT_TRUE(LinkGate::parse(sub).present);
+    EXPECT_FALSE(LinkGate::without(sub).has(QStringLiteral("IsPresent")));
+}
+
+// #1974: with both spellings on a spell line the cast reader keeps IsPresent$ and the resolve gate measures
+// ConditionPresent$; neither is dropped and the link isn't refused for carrying both.
+TEST(LinkGateConditionTest, ASpellLineKeepsBothPresenceSpellingsApart)
+{
+    const ScriptAbility link = ScriptAbility::parse(
+        "SP$ GainLife | LifeAmount$ 2 | IsPresent$ Creature.YouCtrl | ConditionPresent$ Artifact.YouCtrl");
+    const LinkGate gate = LinkGate::parse(link);
+    EXPECT_TRUE(gate.present);
+    EXPECT_TRUE(gate.isSupported()) << gate.reasons.join(' ').toStdString();
+    const ScriptAbility rest = LinkGate::without(link);
+    EXPECT_TRUE(rest.has(QStringLiteral("IsPresent")));
+    EXPECT_FALSE(rest.has(QStringLiteral("ConditionPresent")));
+}

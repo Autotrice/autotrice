@@ -203,11 +203,12 @@ protected:
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
+                Server_Card *wanted = cards[i];
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                return wanted; // the same object, now in `to` (the stack may hold other cards too)
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -361,7 +362,7 @@ TEST_F(ChangeZoneQ6aTest, GraveyardPickPutsAMatchingCreatureOntoTheBattlefieldAn
     EXPECT_EQ(count(p, ZoneNames::GRAVE, QStringLiteral("Test Zombie")), 1);
 }
 
-// Q6a: a search puts the chosen card onto the battlefield or into the hand; its shuffle can't be undone.
+// Q6a: a search puts the chosen card onto the battlefield or into the hand; its shuffle is undone with it.
 TEST_F(ChangeZoneQ6aTest, LibrarySearchPutsTheChosenCardOntoTheBattlefieldOrIntoTheHand)
 {
     startGame();
@@ -375,6 +376,10 @@ TEST_F(ChangeZoneQ6aTest, LibrarySearchPutsTheChosenCardOntoTheBattlefieldOrInto
         const int deckBefore = deck->getCards().size();
         const int tableBefore = table->getCards().size();
         const int handBefore = hand->getCards().size();
+        QList<int> orderBefore;
+        for (const Server_Card *card : deck->getCards()) {
+            orderBefore.append(card->getId());
+        }
         GameEventStorage asked;
         ASSERT_EQ(resolveWith(p, spell, asked), Response::RespOk);
         const Event_PromptRequest request = requestOf(asked);
@@ -385,7 +390,15 @@ TEST_F(ChangeZoneQ6aTest, LibrarySearchPutsTheChosenCardOntoTheBattlefieldOrInto
         const bool toTable = QLatin1String(name) == QLatin1String("Test Search");
         EXPECT_EQ(table->getCards().size(), tableBefore + (toTable ? 1 : 0)) << name;
         EXPECT_EQ(hand->getCards().size(), handBefore + (toTable ? 0 : 1)) << name;
-        EXPECT_NE(undoResolve(p), Response::RespOk) << "a shuffle can't be undone";
+        ASSERT_EQ(undoResolve(p), Response::RespOk) << "the search's shuffle is taken back";
+        EXPECT_EQ(deck->getCards().size(), deckBefore) << name;
+        QList<int> orderAfter;
+        for (const Server_Card *card : deck->getCards()) {
+            orderAfter.append(card->getId());
+        }
+        EXPECT_EQ(orderAfter, orderBefore) << name << ": the order the shuffle replaced is back";
+        EXPECT_EQ(table->getCards().size(), tableBefore) << name;
+        EXPECT_EQ(hand->getCards().size(), handBefore) << name;
     }
 }
 

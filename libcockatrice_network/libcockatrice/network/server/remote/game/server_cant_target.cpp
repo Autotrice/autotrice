@@ -29,6 +29,7 @@ struct Provider
     const Server_Card *card;
     const rules::CardFace *face;
     rules::CantTargetStatic spec;
+    const EffectStaticSource *effect = nullptr; ///< set when an Effect hosts the static
 };
 
 QString zoneWord(const QString &zone)
@@ -66,38 +67,50 @@ QString firstRefusal(Server_Game *game,
     const bool isAbility = targeting->isOfferedTrigger();
     const bool isActivated = targeting->isOfferedAbility();
     const QList<Server_Player *> players = livePlayers(game);
+    auto visitLine = [&](const rules::ScriptAbility &line, Server_Player *controller, const Server_Card *card,
+                         const rules::CardFace *face, const EffectStaticSource *effect, bool onStack) -> bool {
+        const rules::CantTargetStatic spec = rules::CantTargetStatic::parse(line);
+        if (!spec.isSupported()) {
+            return false;
+        }
+        if (spec.fromStack != onStack) {
+            return false; // a stack-only static does not apply from the battlefield, and the reverse
+        }
+        if (spec.sourceIsSpell && isAbility) {
+            return false; // `ValidSource$ Spell`: an ability's source is never the spell
+        }
+        if (isAbility ? (isActivated ? !spec.activated : !spec.triggered) : !spec.spell) {
+            return false;
+        }
+        const bool casterControls = caster->getPlayerId() == controller->getPlayerId();
+        if (!spec.activatorMatches(casterControls)) {
+            return false;
+        }
+        if (spec.hasSource) {
+            const rules::CardFacts facts = factsOf(library, source, casterControls, source == card, false, card);
+            if (spec.source.matches(facts) != rules::Match::Yes) {
+                return false;
+            }
+        }
+        const Provider provider{controller, card, face, spec, effect};
+        if (!test(provider)) {
+            return false;
+        }
+        if (spec.condition.conditional) {
+            rules::BoardView board =
+                buildBoard(players, library, controller, card, anyTypeChangingStatic(players, library));
+            board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+            if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                return false;
+            }
+        }
+        return true;
+    };
     auto visitCard = [&](Server_Player *controller, const Server_Card *card, const rules::CardFace *face) -> bool {
         for (const rules::ScriptAbility &line : face->statics) {
-            const rules::CantTargetStatic spec = rules::CantTargetStatic::parse(line);
-            if (!spec.isSupported()) {
-                continue;
+            if (visitLine(line, controller, card, face, nullptr, false)) {
+                return true;
             }
-            if (isAbility ? (isActivated ? !spec.activated : !spec.triggered) : !spec.spell) {
-                continue;
-            }
-            const bool casterControls = caster->getPlayerId() == controller->getPlayerId();
-            if (!spec.activatorMatches(casterControls)) {
-                continue;
-            }
-            if (spec.hasSource) {
-                const rules::CardFacts facts = factsOf(library, source, casterControls, source == card, false, card);
-                if (spec.source.matches(facts) != rules::Match::Yes) {
-                    continue;
-                }
-            }
-            const Provider provider{controller, card, face, spec};
-            if (!test(provider)) {
-                continue;
-            }
-            if (spec.condition.conditional) {
-                rules::BoardView board =
-                    buildBoard(players, library, controller, card, anyTypeChangingStatic(players, library));
-                board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
-                if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
-                    continue;
-                }
-            }
-            return true;
         }
         return false;
     };
@@ -116,6 +129,26 @@ QString firstRefusal(Server_Game *game,
                 if (face && visitCard(controller, card, face)) {
                     return card->getName();
                 }
+            }
+        }
+    }
+    // An Effect hosts its static in the command zone: the entry holds the line, the face its SVars and the cards it
+    // remembered, so the same reader judges it (markRemembered reads the held set).
+    for (const EffectStaticSource &entry : effectStaticSources(game, library)) {
+        if (entry.controller && entry.card && entry.face &&
+            visitLine(entry.ability, entry.controller, entry.card, entry.face, &entry, false)) {
+            return entry.card->getName();
+        }
+    }
+    // The targeting spell's own statics while it is on the stack (EffectZone$ Stack): Dream Leash can't choose an
+    // untapped permanent as its target as it is cast. The spell is its own source, so `Spell.Self` is the card itself.
+    if (!isAbility && targeting->getZone() && targeting->getZone()->getName() == ZoneNames::STACK) {
+        const rules::CardFace *face = faceOf(library, targeting);
+        // The controller is only read for identity and for a condition's board, which the cast already fixed.
+        Server_Player *controller = const_cast<Server_Player *>(caster);
+        for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+            if (visitLine(line, controller, targeting, face, nullptr, true)) {
+                return targeting->getName();
             }
         }
     }
@@ -267,8 +300,11 @@ QString cantTargetCardRefusal(Server_Game *game,
         if (p.spec.anyCard) {
             return true;
         }
-        const rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(),
-                                               card == p.card, p.card->getParentCard() == card, p.card);
+        rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(), card == p.card,
+                                         p.card->getParentCard() == card, p.card);
+        if (p.effect) {
+            markRemembered(facts, *p.effect, card); // `Card.IsRemembered`: the hosting Effect's held set
+        }
         return p.spec.card.matches(facts) == rules::Match::Yes;
     });
     return by.isEmpty() ? QString() : QStringLiteral("%1 can't be targeted: %2 forbids it").arg(card->getName(), by);

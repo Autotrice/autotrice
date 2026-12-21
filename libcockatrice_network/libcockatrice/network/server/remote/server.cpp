@@ -116,16 +116,24 @@ void disconnectExistingSession(const QString &name,
     }
 
     qDebug("Session already logged in, logging old session out");
-    Event_ConnectionClosed event;
-    event.set_reason(Event_ConnectionClosed::LOGGEDINELSEWERE);
-    event.set_reason_str("You have been logged out due to logging in at another location.");
-    event.set_end_time(QDateTime::currentDateTime().toSecsSinceEpoch());
+    // The old session lives in its own thread: send the notice and destroy it there, not
+    // from this connection's thread (prepareDestroy() is not thread-safe).
+    Server_ProtocolHandler *oldSession = users.value(name);
+    QMetaObject::invokeMethod(
+        oldSession,
+        [oldSession] {
+            Event_ConnectionClosed event;
+            event.set_reason(Event_ConnectionClosed::LOGGEDINELSEWERE);
+            event.set_reason_str("You have been logged out due to logging in at another location.");
+            event.set_end_time(QDateTime::currentDateTime().toSecsSinceEpoch());
 
-    SessionEvent *se = users.value(name)->prepareSessionEvent(event);
-    users.value(name)->sendProtocolItem(*se);
-    delete se;
+            SessionEvent *se = oldSession->prepareSessionEvent(event);
+            oldSession->sendProtocolItem(*se);
+            delete se;
 
-    users.value(name)->prepareDestroy();
+            oldSession->prepareDestroy();
+        },
+        Qt::QueuedConnection);
 }
 } // namespace
 
@@ -297,7 +305,8 @@ void Server::addClient(Server_ProtocolHandler *client)
 
 void Server::removeClient(Server_ProtocolHandler *client)
 {
-    int clientIndex = clients.indexOf(client);
+    QWriteLocker locker(&clientsLock);
+    const int clientIndex = clients.indexOf(client);
     if (clientIndex == -1) {
         qWarning() << "tried to remove non existing client";
         return;
@@ -311,25 +320,28 @@ void Server::removeClient(Server_ProtocolHandler *client)
         webSocketUserCount--;
     }
 
-    QWriteLocker locker(&clientsLock);
     clients.removeAt(clientIndex);
     ServerInfo_User *data = client->getUserInfo();
     // A session that never completed login (for example one that still owes a password change)
     // has no session id: it was never announced as joined, so it must not be announced as leaving.
     if (data && data->has_session_id()) {
-        Event_UserLeft event;
-        event.set_name(data->name());
-        SessionEvent *se = Server_ProtocolHandler::prepareSessionEvent(event);
-        for (auto &_client : clients) {
-            if (_client->getAcceptsUserListChanges()) {
-                _client->sendProtocolItem(*se);
+        // A newer session may already have taken this name (login elsewhere, #2006): the old session then leaves
+        // quietly, so the user stays online in every list here and on ISL peers, and keeps their name mapping.
+        const QString userName = QString::fromStdString(data->name());
+        if (users.value(userName) == client) {
+            users.remove(userName);
+            Event_UserLeft event;
+            event.set_name(data->name());
+            SessionEvent *se = Server_ProtocolHandler::prepareSessionEvent(event);
+            for (auto &_client : clients) {
+                if (_client->getAcceptsUserListChanges()) {
+                    _client->sendProtocolItem(*se);
+                }
             }
+            sendIsl_SessionEvent(*se);
+            delete se;
         }
-        sendIsl_SessionEvent(*se);
-        delete se;
-
-        users.remove(QString::fromStdString(data->name()));
-        qDebug() << "Server::removeClient: name=" << QString::fromStdString(data->name());
+        qDebug() << "Server::removeClient: name=" << userName;
 
         const qint64 sessionId = data->session_id();
         usersBySessionId.remove(sessionId);
@@ -363,6 +375,12 @@ void Server::externalUserJoined(const ServerInfo_User &userInfo)
     // This function is always called from the main thread via signal/slot.
     clientsLock.lockForWrite();
 
+    // A second login of a user an ISL peer already reported (#2006): the peer no longer sends a user-left for the old
+    // session, so the old remote user is retired here, without a user-left broadcast, before the new one replaces it.
+    Server_AbstractUserInterface *previous = externalUsers.take(QString::fromStdString(userInfo.name()));
+    if (previous) {
+        externalUsersBySessionId.remove(previous->getUserInfo()->session_id());
+    }
     Server_RemoteUserInterface *newUser = new Server_RemoteUserInterface(this, ServerInfo_User_Container(userInfo));
     externalUsers.insert(QString::fromStdString(userInfo.name()), newUser);
     externalUsersBySessionId.insert(userInfo.session_id(), newUser);
@@ -379,20 +397,18 @@ void Server::externalUserJoined(const ServerInfo_User &userInfo)
     delete se;
     clientsLock.unlock();
 
+    if (previous) {
+        disconnectExternalUserGames(previous);
+        delete previous;
+    }
+
     ResponseContainer rc(-1);
     newUser->joinPersistentGames(rc);
     newUser->sendResponseContainer(rc, Response::RespNothing);
 }
 
-void Server::externalUserLeft(const QString &userName)
+void Server::disconnectExternalUserGames(Server_AbstractUserInterface *user)
 {
-    // This function is always called from the main thread via signal/slot.
-
-    clientsLock.lockForWrite();
-    Server_AbstractUserInterface *user = externalUsers.take(userName);
-    externalUsersBySessionId.remove(user->getUserInfo()->session_id());
-    clientsLock.unlock();
-
     QMap<int, QPair<int, int>> userGames(user->getGames());
     QMapIterator<int, QPair<int, int>> userGamesIterator(userGames);
     roomsLock.lockForRead();
@@ -418,6 +434,24 @@ void Server::externalUserLeft(const QString &userName)
         participant->disconnectClient(user);
     }
     roomsLock.unlock();
+}
+
+void Server::externalUserLeft(const QString &userName)
+{
+    // This function is always called from the main thread via signal/slot.
+
+    clientsLock.lockForWrite();
+    Server_AbstractUserInterface *user = externalUsers.take(userName);
+    if (!user) {
+        // A duplicate or unsolicited user-left event from an ISL peer.
+        clientsLock.unlock();
+        qDebug() << "externalUserLeft: user" << userName << "not found";
+        return;
+    }
+    externalUsersBySessionId.remove(user->getUserInfo()->session_id());
+    clientsLock.unlock();
+
+    disconnectExternalUserGames(user);
 
     delete user;
 
@@ -596,7 +630,10 @@ void Server::externalGameCommandContainerReceived(const CommandContainer &cont,
         ges.sendToGame(game);
 
         if (finalResponseCode != Response::RespNothing) {
-            participant->getUserInterface()->sendResponseContainer(responseContainer, finalResponseCode);
+            // The seat's session may have disconnected while the command was in flight.
+            if (Server_AbstractUserInterface *userInterface = participant->getUserInterface()) {
+                userInterface->sendResponseContainer(responseContainer, finalResponseCode);
+            }
         }
     } catch (Response::ResponseCode code) {
         Response response;

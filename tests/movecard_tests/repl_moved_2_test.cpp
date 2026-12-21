@@ -335,12 +335,23 @@ TEST_F(ReplaceMoved2Test, NothingIsTappedWithAutomationOff)
     EXPECT_FALSE(put(players[1], "Test Bear")->getTapped());
 }
 
-TEST_F(ReplaceMoved2Test, ACauseFilteredLineStaysManual)
+TEST_F(ReplaceMoved2Test, ACauseFilteredLineIsRead)
 {
     const auto lookup = server.library.find(QStringLiteral("Test Cause"));
     ASSERT_TRUE(lookup);
     const rules::CardFace &face = lookup.script->faces.at(0);
-    EXPECT_EQ(rules::ReplacementSpec::parse(face, face.replacements.first()).kind, rules::ReplacementSpec::Unsupported);
+    const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements.first());
+    EXPECT_EQ(spec.kind, rules::ReplacementSpec::EntersTappedLine);
+    EXPECT_EQ(spec.enterTapped.causes, QStringList{"LandAbility.OppCtrl"});
+    // The cause is judged from the move: an opponent's land play matches, the holder's own does not.
+    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause(spec.enterTapped.causes, QStringLiteral("Hand"), true, false),
+              rules::Match::Yes);
+    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause(spec.enterTapped.causes, QStringLiteral("Hand"), true, true),
+              rules::Match::No);
+    // A cause the server does not track keeps the line manual.
+    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause({QStringLiteral("LandAbility.MayPlaySource")},
+                                                      QStringLiteral("Exile"), true, true),
+              rules::Match::Unknown);
 }
 
 TEST_F(ReplaceMoved2Test, AnEntersTappedWithStunCountersLineIsAppliedNotRefused)

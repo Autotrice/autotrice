@@ -185,9 +185,21 @@ struct ControlEffect
     int baselineControllerId = -1;
 };
 
+class SnapshotRegistry;
+namespace gamestate
+{
+struct GameStateDelta;
+struct RulesAccess;
+}
+namespace undoentries
+{
+struct State;
+}
+
 class Server_Game : public QObject
 {
     Q_OBJECT
+    friend struct gamestate::RulesAccess; // game_state_rules.cpp: whole game and rules state capture and restore
     friend struct SimGameAccess; // tests/sim/sim_runner reads the reconnect snapshot
 public:
     /// S2a2: the game's day/night state (CR 730). Only a `DayTime$ Neither` enter line changes it so far; it is kept
@@ -199,7 +211,20 @@ public:
         Night,
     };
 
+public:
+    /// The registry that keeps destroyed cards alive while a snapshot or delta still names them (created on first use).
+    SnapshotRegistry &snapshotRegistry();
+    /// The registry if one exists, else null: the delete sites ask this so a game that never snapshots pays nothing.
+    [[nodiscard]] SnapshotRegistry *findSnapshotRegistry() const
+    {
+        return snapshotRegistryPtr;
+    }
+    /// UNDO-S3: the keyframes and capture scope of this game (created on first use).
+    undoentries::State &undoState();
+
 private:
+    SnapshotRegistry *snapshotRegistryPtr = nullptr; ///< a child of this game, deleted with it
+    undoentries::State *undoStatePtr = nullptr;      ///< keyframes and the open capture scope (undo_entries.h)
     struct RulesState;
     std::unique_ptr<RulesState> rules;
     ServerJournal journal; ///< L1: this turn's gated commands
@@ -224,6 +249,8 @@ private:
     int maxPlayers;
     QList<int> gameTypes;
     int activePlayer, activePhase;
+    int serverUntapTurn = -1;                        ///< #2013: the turn whose untap step the server ran
+    QSet<int> serverUntapKeptTapped;                 ///< #2013: ids of the active player's permanents it left tapped
     int turnNumber = 0; ///< turns the current game has had, the current one included (0 before the first)
     /// S2a2: day or night (CR 730), set by a `DayTime$ Neither` enter line; neither before the first such card.
     DayTime dayTime = DayTime::Neither;
@@ -241,6 +268,7 @@ private:
     bool shufflePlayers;
     bool commanderRules;
     bool automateCardEffects;
+    int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
     bool draftComplete = false;  ///< the draft is over; the game may start
@@ -267,7 +295,8 @@ private:
     void registerTurnHooks();
     /// D4: runs the EndStepDuty entries due at @p moment, in one undoable record.
     void runDuties(DutyMoment moment);
-    static constexpr int MAX_RESOLVE_HISTORY = 10;
+    static constexpr int MAX_RESOLVE_HISTORY = 50; ///< records (spells, combat damage); Snapshot entries not counted
+    static constexpr int MAX_UNDO_ENTRIES = 50;    ///< records and Snapshot entries together
     void runEndStepHooks();
     /// Offers the Phase triggers of every phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not offered
     /// yet this turn; going backward only reaches @p toPhase itself. Sends its own events, like the end-step hooks.
@@ -289,6 +318,18 @@ private:
     /// REPL-UNTAP: marks the active player's tapped permanents that a supported `Event$ Untap` replacement line keeps
     /// tapped as "doesn't untap" for the untap step (their untap-all skips them), and later takes the mark off again.
     void phaseInActivePlayer();
+    void untapActivePlayer();
+
+public:
+    /// #2013: whether a player's untap-all should leave this permanent tapped because the server's own untap step just
+    /// left it tapped (held, phased out or a one-shot "doesn't untap" mark). Old clients still send their untap-all
+    /// after Command_NextTurn; this keeps that echo from untapping what the untap step kept tapped. It holds only for
+    /// the active player, in the turn the server untapped, up to the first main phase.
+    bool keptTappedByServerUntap(int playerId, const Server_Card *card) const;
+    /// #2013: the first untap-all after the server's untap step has been answered; later ones untap as usual.
+    void forgetServerUntapKeep(int playerId);
+
+private:
     void holdUntapRestricted();
     void releaseUntapHolds();
     int inactivityCounter;
@@ -513,8 +554,38 @@ public:
     int getCommandResolveDepth() const;
     /// Adds offers and undo steps to record @p number (getResolveDepth), if it is still in the history.
     void addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps);
+    /// A record (spell, combat damage) is in the history. Snapshot entries are not counted: the callers that look at
+    /// "the last record" mean the last resolve, whatever commands came after it.
     bool hasResolveHistory() const;
     const ResolveRecord &lastResolveRecord() const;
+    /// UNDO-S3: pushes a Snapshot entry holding the reverse @p delta of one command (or server action) by @p actorId.
+    /// Evicts the oldest entries beyond MAX_UNDO_ENTRIES and releases what they pinned.
+    /// @p step marks a server step entry (a rewind point at the start of a step): it does not count toward the cap.
+    void pushSnapshotEntry(int actorId,
+                           const QString &label,
+                           std::shared_ptr<const gamestate::GameStateDelta> delta,
+                           bool step = false,
+                           bool nameHidden = false);
+    /// Replaces the newest Snapshot entry's delta (a later segment of the same chain joined it).
+    void replaceLastSnapshotDelta(std::shared_ptr<const gamestate::GameStateDelta> delta);
+    /// UNDO-S5: a rewind applied a Snapshot entry; the command's end sends every participant one full game state.
+    void markRewindResync()
+    {
+        rewindResyncPending = true;
+    }
+    /// UNDO-S5: sends the events @p ges holds so far, then (once) the full state as Event_GameStateChanged, so a
+    /// client's final state after a rewind is the resync. Does nothing unless markRewindResync was called.
+    void flushRewindResync(GameEventStorage &ges);
+    /// The newest entry of any kind (what Command_UndoResolve takes back), if there is one.
+    bool hasUndoEntries() const;
+    const ResolveRecord &lastUndoEntry() const;
+    /// The id the next pushed entry gets (a keyframe remembers it).
+    int nextUndoEntryId() const;
+    /// QOL-UNDO-TO-POINT: how many records are in the history, and which one has @p id (-1: none; folded members
+    /// have no id of their own).
+    int resolveRecordCount() const;
+    int findResolveRecord(int id) const;
+    const ResolveRecord &resolveRecordAt(int index) const;
     void popResolveRecord();
     /// G1b: folds the last @p count records into one (the earlier ones become members of the newest) so one undo takes
     /// them all back.
@@ -532,6 +603,10 @@ public:
     void flushRulesState(GameEventStorage &ges);
     /// Same, for changes outside a command: sends straight to the game.
     void flushRulesState();
+    /// QOL-UNDO-TO-POINT: the resolve list differs from what the last flush sent.
+    bool resolveHistoryChanged() const;
+    void trimResolveHistory();
+    void releaseEntry(const ResolveRecord &entry);
     void clearResolveHistory();
     /// EVENT-CARD-AMOUNTS: fills @p event.facts with the subject card's last-known facts (as it is now, at event time)
     /// when the mode reads them (TriggeredCard$CardPower) and the event did not already carry them. Face-down cards,
@@ -662,6 +737,35 @@ public:
     /// effect or a mana ability's cost. Call before the move, while it is still what it was. Nothing when automation is
     /// off.
     void noteSacrificed(QObject *card, int controllerId);
+    /// #2269: while one is alive, a card moved from a battlefield is destroyed (a Destroy effect, or lethal damage or
+    /// deathtouch, CR 701.8 and 704.5g-h), so its Dies event is marked for Mode$ Destroyed. Sacrifice, zero toughness
+    /// and the legend rule move cards outside one.
+    class DestroyScope
+    {
+    public:
+        explicit DestroyScope(Server_Game *game, bool active = true) : game(active ? game : nullptr)
+        {
+            if (this->game) {
+                ++this->game->destroyDepth;
+            }
+        }
+        ~DestroyScope()
+        {
+            if (game) {
+                --game->destroyDepth;
+            }
+        }
+        DestroyScope(const DestroyScope &) = delete;
+        DestroyScope &operator=(const DestroyScope &) = delete;
+
+    private:
+        Server_Game *game;
+    };
+    /// Whether a DestroyScope is alive: the cards being moved now are destroyed.
+    bool isDestroying() const
+    {
+        return destroyDepth > 0;
+    }
     /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when
     /// automation is off.
     void noteTappedForMana(QObject *card, int playerId, const QString &produced);
@@ -693,6 +797,8 @@ public:
     /// EnterPromptQueue::advance: finishes the entry of each card whose question is settled, then asks the next one
     /// once no prompt is open.
     void openDeferredEnterPrompt(GameEventStorage &ges);
+    /// Opens the next miracle offer a draw left waiting (a draw during a resolve can't interrupt it), in turn order.
+    void openDeferredMiraclePrompt(GameEventStorage &ges);
     /// Applies the player's answer to a "pay N life or enter tapped" replacement prompt (pending.enterTapUnlessLife),
     /// or to a "reveal a card from your hand or enter tapped" one (pending.enterTapUnlessReveal, SNARL).
     Response::ResponseCode
@@ -920,7 +1026,12 @@ public:
     /// @p combatConfirmed after a confirm or unconfirm of the combat (only then does it move back a step).
     /// A player's stop on the draw step or end of combat keeps the game there. Before the first step change the
     /// command's events queued in @p ges are sent, so clients see them before the new step.
-    void autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed = false);
+    /// @p turnStart: a turn just began (pass turn); untap, upkeep and draw then run by themselves up to main 1, the
+    /// server drawing the turn's card, and stop only where something waits or a player has a stop. A held chain resumes
+    /// from where it stopped, and so does one begun by a manual step into a draw step that has not drawn yet.
+    void autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed = false, bool turnStart = false);
+    /// True once after a turn began, then false: the command that passed the turn runs the begin chain.
+    bool takeTurnStart();
     /// COMBAT-UNDO: the capture of the step hops autoPassSteps is making after a combat damage deal (null otherwise).
     CombatAdvance *activeCombatAdvance() const;
     /// Starts the capture before the first automatic hop out of the combat damage step, when the last resolve is the
@@ -1033,6 +1144,7 @@ public:
     prepareGameEvent(const ::google::protobuf::Message &gameEvent, int playerId, GameEventContext *context = nullptr);
     GameEventContext prepareGameEventContext(const ::google::protobuf::Message &gameEventContext);
 
+    bool rewindResyncPending = false;
     void sendGameStateToPlayers();
     void sendGameEventContainer(GameEventContainer *cont,
                                 GameEventStorageItem::EventRecipients recipients = GameEventStorageItem::SendToPrivate |

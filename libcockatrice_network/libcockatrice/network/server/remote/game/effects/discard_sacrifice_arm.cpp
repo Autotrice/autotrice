@@ -100,9 +100,13 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     const bool discard = api == QLatin1String("Discard");
     const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
     // Sacrifice with no SacValid$ is Forge's default Self: the controller sacrifices the source. A written bare
-    // `Self` names the same card (the selector understands `Card.Self`).
-    const bool sacSelf = !discard && !link.has(validKey);
+    // `Self` names the same card (the selector understands `Card.Self`). T6u: ValidCard$ is Forge's other name for
+    // the sacrificed set, read when SacValid$ is absent.
+    const bool sacSelf = !discard && !link.has(validKey) && !link.has(QStringLiteral("ValidCard"));
     QString valid = sacSelf ? QStringLiteral("Card.Self") : link.param(validKey).trimmed();
+    if (!discard && valid.isEmpty()) {
+        valid = link.param(QStringLiteral("ValidCard")).trimmed();
+    }
     if (!discard && valid == QLatin1String("Self")) {
         valid = QStringLiteral("Card.Self");
     }
@@ -152,15 +156,24 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                           why, QStringLiteral("resolve"));
         return why;
     }
-    const rules::ValidSelector selector =
-        rules::ValidSelector::parse(valid.isEmpty() || rememberedOnly ? QStringLiteral("Card") : valid);
+    rules::ValidSelector selector = rules::ValidSelector::parse(
+        valid.isEmpty() || rememberedOnly ? QStringLiteral("Card") : valid, true, true, false, true);
+    // VALID-X: a `cmcEQX` style filter reads X from the ability's SVars; bind it now or every card answers Unknown.
+    if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
+        gaplog::recordGap(handlerContext.game, QStringLiteral("refused:resolve"), nameOf(handlerContext.spell), {}, api,
+                          why, QStringLiteral("resolve"));
+        return why;
+    }
     // AnyNumber$ True (Mode$ TgtChoose): the player picks none up to all of the matching cards; NumCards$ is not read.
     const bool anyNumber = discard && link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
+    // T6u: ChangeNum$ is Forge's generic amount modifier; for a Sacrifice it is the amount when Amount$ is absent.
+    const QString amountKey = discard                                 ? QStringLiteral("NumCards")
+                              : link.has(QStringLiteral("Amount"))    ? QStringLiteral("Amount")
+                              : link.has(QStringLiteral("ChangeNum")) ? QStringLiteral("ChangeNum")
+                                                                      : QStringLiteral("Amount");
     int amount = 0;
     if (!wholeHand && !anyNumber && !definedMode &&
-        (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"), handlerContext,
-                                  &amount, QStringLiteral("1")) ||
-         amount < 0)) {
+        (!effectsupport::amountOf(link, amountKey, handlerContext, &amount, QStringLiteral("1")) || amount < 0)) {
         return QStringLiteral("this spell has no amount the server can read");
     }
     // DISCARD-TARGETED-2: Defined$ Targeted / TargetedPlayer / TargetedOrController read this link's own target
@@ -183,24 +196,29 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     if (targeted && targetedAffected.isEmpty()) {
         targetedAffected.append(target.player);
     }
-    // A card-valued Defined$ (TriggeredBlocker): the exact permanents to sacrifice, not a player to pick one. Their
-    // controllers are the affected players and only those cards are candidates, so nothing is asked.
+    // A card-valued Defined$ (TriggeredBlocker, or the trigger's own source): the exact permanents to sacrifice, not
+    // a player to pick one. Their controllers are the affected players and only those cards are candidates, so
+    // nothing is asked.
     QSet<const Server_Card *> namedCards;
     QList<Server_Player *> namedControllers;
-    if (!discard && !sacSelf && rules::DefinedSpec::parse(defined).kind == rules::DefinedSpec::Kind::TriggeredBlocker) {
-        QList<EffectTarget> resolved;
-        const QString why = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), handlerContext,
-                                                          ZoneNames::TABLE, resolved);
-        if (!why.isEmpty()) {
-            return why;
-        }
-        for (const EffectTarget &each : resolved) {
-            if (!each.card) {
-                continue;
+    if (!discard && !sacSelf) {
+        const rules::DefinedSpec::Kind definedKind = rules::DefinedSpec::parse(defined).kind;
+        if (definedKind == rules::DefinedSpec::Kind::TriggeredBlocker ||
+            definedKind == rules::DefinedSpec::Kind::TriggeredSource) {
+            QList<EffectTarget> resolved;
+            const QString why = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), handlerContext,
+                                                              ZoneNames::TABLE, resolved);
+            if (!why.isEmpty()) {
+                return why;
             }
-            namedCards.insert(each.card);
-            if (each.controller && !namedControllers.contains(each.controller)) {
-                namedControllers.append(each.controller);
+            for (const EffectTarget &each : resolved) {
+                if (!each.card) {
+                    continue;
+                }
+                namedCards.insert(each.card);
+                if (each.controller && !namedControllers.contains(each.controller)) {
+                    namedControllers.append(each.controller);
+                }
             }
         }
     }
@@ -295,6 +313,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     }
                     if (remembered.playersProduced) {
                         facts.rememberedPlayerKnown = true;
+                        for (const Server_Player *rememberedPlayer : remembered.players) {
+                            if (rememberedPlayer) {
+                                facts.rememberedPlayerIds.append(rememberedPlayer->getPlayerId());
+                            }
+                        }
                         facts.controlledByRememberedPlayer = remembered.players.contains(p);
                     }
                     effectsupport::applySpellChosenType(facts, &remembered);

@@ -33,6 +33,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_resolve_history_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -44,7 +45,6 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <string>
 #include <vector>
-
 
 namespace
 {
@@ -71,8 +71,9 @@ public:
         events.clear();
     }
 
-    /// Whether @p name was sent in anything but the log line of an ability of that card resolving. That line names the
-    /// ability on the stack, which everyone saw being activated; it has no card id, so it doesn't point at a permanent.
+    /// Whether @p name was sent in anything but a record of an ability of that card resolving: the log line, and
+    /// (since #2012) the resolve history entry. Both name the ability on the stack, which everyone saw being activated
+    /// while its source was face up; neither has a card id, so neither points at the face-down permanent.
     [[nodiscard]] bool wasTold(const std::string &name) const
     {
         for (const GameEvent &event : events) {
@@ -80,6 +81,19 @@ public:
                 const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
                 if (notice.notice_type() == Event_GameLogNotice::CARD_RESOLVED && !notice.has_card_id() &&
                     notice.card_name() == name && notice.reason().find(name) == std::string::npos) {
+                    continue;
+                }
+            }
+            if (event.HasExtension(Event_ResolveHistoryChanged::ext)) {
+                // Entries carry a record id and a label, no card id. Only the history is excused, not anything else.
+                bool otherMention = false;
+                for (const ServerInfo_ResolveHistoryEntry &entry :
+                     event.GetExtension(Event_ResolveHistoryChanged::ext).entries()) {
+                    const bool resolvedAbility =
+                        entry.kind() == ServerInfo_ResolveHistoryEntry::SPELL && entry.label() == name;
+                    otherMention = otherMention || (!resolvedAbility && entry.label().find(name) != std::string::npos);
+                }
+                if (!otherMention) {
                     continue;
                 }
             }
@@ -452,14 +466,20 @@ TEST_F(TurnFaceDownTest, AlreadyFaceDownIsLeftAlone)
     EXPECT_FALSE(wall->getFaceDown());
 }
 
-TEST_F(TurnFaceDownTest, UndoIsRefusedOnceItWasTurnedUp)
+// Since #2131 every command is its own undo entry, so the turn-up is taken back before the Slide can be: the first
+// undo turns the Brute face down again and the second undoes the Slide. Undo never skips past the turn-up.
+TEST_F(TurnFaceDownTest, UndoTakesBackTheTurnUpBeforeTheSlide)
 {
     Server_Player *p = players[0];
     Server_Card *brute = put(p, "Test Brute");
     ASSERT_EQ(castAt(p, "Test Slide", brute), Response::RespOk);
     ASSERT_EQ(flip(p, brute, false), Response::RespOk);
-    EXPECT_NE(undo(p), Response::RespOk);
+    ASSERT_FALSE(brute->getFaceDown());
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_TRUE(brute->getFaceDown());
+    ASSERT_EQ(undo(p), Response::RespOk);
     EXPECT_FALSE(brute->getFaceDown());
+    EXPECT_EQ(brute->getPT(), "5/5");
 }
 
 TEST_F(TurnFaceDownTest, RefusalsChangeNothing)

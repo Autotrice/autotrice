@@ -79,6 +79,31 @@ TEST(CardScriptParse, ReadsHeaderAndSplitsOnFirstColonOnly)
     EXPECT_EQ(t, 3);
 }
 
+TEST(CardScriptParse, LivingWeaponBecomesItsEntersTrigger)
+{
+    // KW-LIVING-WEAPON: the keyword is written as the enters trigger that makes the Germ and attaches the Equipment
+    // to it, in one chain (the Germ is 0/0, so the attach must be part of the same resolve).
+    const CardScript script = CardScript::parse(QStringLiteral(
+        "Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"));
+    ASSERT_EQ(script.faces.size(), 1);
+    const CardFace &face = script.faces[0];
+    ASSERT_EQ(face.triggers.size(), 1);
+    const ScriptAbility &trigger = face.triggers.first();
+    EXPECT_EQ(trigger.kind, QStringLiteral("Mode"));
+    EXPECT_EQ(trigger.api, QStringLiteral("ChangesZone"));
+    EXPECT_EQ(trigger.param(QStringLiteral("ValidCard")), QStringLiteral("Card.Self"));
+    EXPECT_EQ(trigger.param(QStringLiteral("Execute")), QStringLiteral("LivingWeaponToken"));
+    const ScriptAbility token = ScriptAbility::parse(face.svars.value(QStringLiteral("LivingWeaponToken")));
+    EXPECT_EQ(token.api, QStringLiteral("Token"));
+    EXPECT_EQ(token.param(QStringLiteral("TokenScript")), QStringLiteral("b_0_0_phyrexian_germ"));
+    EXPECT_EQ(token.param(QStringLiteral("TokenOwner")), QStringLiteral("You"));
+    EXPECT_EQ(token.param(QStringLiteral("RememberTokens")), QStringLiteral("True"));
+    EXPECT_EQ(token.param(QStringLiteral("SubAbility")), QStringLiteral("LivingWeaponAttach"));
+    const ScriptAbility attach = ScriptAbility::parse(face.svars.value(QStringLiteral("LivingWeaponAttach")));
+    EXPECT_EQ(attach.api, QStringLiteral("Attach"));
+    EXPECT_EQ(attach.param(QStringLiteral("Defined")), QStringLiteral("Remembered"));
+}
+
 TEST(CardScriptParse, AbilityLineKeepsKindApiAndParams)
 {
     const ScriptAbility a = ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2");
@@ -563,9 +588,10 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Unreadable | "
                       "Execute$ TrigDraw"),
               QStringList{"valid:Unreadable"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked 2 | "
-                      "Execute$ TrigDraw"),
-              QStringList{"valid:kicked 2"});
+    // The indexed kicker is read from the recorded kick count (T6U-CAST-FLAGS), so it names no reason.
+    EXPECT_TRUE(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked 2 | "
+                        "Execute$ TrigDraw")
+                    .isEmpty());
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Ante | Destination$ Battlefield | ValidCard$ Card.Self | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-zone:Origin.Ante"});
@@ -957,12 +983,16 @@ TEST(ScriptSupport, DefinedPlayersAndValidCardsAreChecked)
 {
     CardFace face;
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player"));
+    // The controls scan reads a bare permanent word too (`Player.controlsCreature`): any player with a creature.
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player.controlsCreature"));
+    // A property no server reader knows stays refused, named whole.
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player.attackedBySourceThisCombat"));
     face.abilities.append(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature.Unreadable"));
     const FaceSupport s = checkSupport(face);
     EXPECT_TRUE(s.abilities[0].supported);
-    EXPECT_EQ(s.abilities[1].reasons, QStringList{"defined:Draw.Player.controlsCreature"});
-    EXPECT_EQ(s.abilities[2].reasons, QStringList{"valid:Unreadable"});
+    EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"defined:Draw.Player.attackedBySourceThisCombat"});
+    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Unreadable"});
 }
 
 // TakeInitiative and BecomeMonarch without Defined$ default to the caster, as in Forge.
@@ -1020,7 +1050,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     EXPECT_EQ(s.abilities[1].reasons, QStringList{}) << "two targeted links split the arrows (TGT-LINKS)";
     EXPECT_EQ(s.abilities[2].reasons,
               (QStringList{"zone:ChangeZone.Origin.Hand", "zone:ChangeZone.Destination.Battlefield"}));
-    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Unreadable"});
+    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:ValidTgts.Unreadable"});
     EXPECT_TRUE(s.abilities[4].supported) << s.abilities[4].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[5].supported) << s.abilities[5].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[6].supported) << s.abilities[6].reasons.join(", ").toStdString();
@@ -1330,10 +1360,10 @@ TEST(TargetSpec, SplitsPlayersFromCards)
 
     const TargetSpec anyUnsupported = TargetSpec::parse("Any,Creature.Unreadable");
     EXPECT_FALSE(anyUnsupported.isSupported());
-    EXPECT_EQ(anyUnsupported.unsupported, QStringList{"Unreadable"});
+    EXPECT_EQ(anyUnsupported.unsupported, QStringList{"ValidTgts.Unreadable"});
 
-    EXPECT_EQ(TargetSpec::parse("Player.!CardOwner").unsupported, QStringList{"Player.!CardOwner"});
-    EXPECT_EQ(TargetSpec::parse("Creature.Unreadable").unsupported, QStringList{"Unreadable"});
+    EXPECT_EQ(TargetSpec::parse("Player.!CardOwner").unsupported, QStringList{"ValidTgts.Player.!CardOwner"});
+    EXPECT_EQ(TargetSpec::parse("Creature.Unreadable").unsupported, QStringList{"ValidTgts.Unreadable"});
 }
 
 namespace
@@ -1728,7 +1758,7 @@ TEST(CountExpr, AmountsNameAnSvarOrAreInline)
 TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
 {
     const QMap<QString, QString> svars = {
-        {"X", "Count$Valid Creature.YouCtrl"}, {"P", "Targeted$CardPower"}, {"Q", "Count$ChromaInGrave.Black"}};
+        {"X", "Count$Valid Creature.YouCtrl"}, {"P", "Targeted$CardPower"}, {"Q", "Count$BogusCount"}};
     const auto check = [&](const char *text) { return checkAbilityLink(ScriptAbility::parse(text), false, &svars); };
     EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X").isEmpty());
     EXPECT_TRUE(check("SP$ GainLife | LifeAmount$ X").isEmpty());
@@ -1742,11 +1772,11 @@ TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
     EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Creature | NumDmg$ P").isEmpty());
     EXPECT_EQ(check("SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ P"),
               QStringList{"expr:DealDamage.NumDmg"}); // nothing targeted to read
-    EXPECT_EQ(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ Q"), QStringList{"count:ChromaInGrave"});
+    EXPECT_EQ(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ Q"), QStringList{"count:BogusCount"});
     // Without the face's SVars only integers pass, as before.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X")),
               QStringList{"expr:DealDamage.NumDmg"});
-    EXPECT_EQ(check("SP$ Mill | ValidTgts$ Player | NumCards$ Q"), QStringList{"count:ChromaInGrave"});
+    EXPECT_EQ(check("SP$ Mill | ValidTgts$ Player | NumCards$ Q"), QStringList{"count:BogusCount"});
 }
 
 TEST(CountExpr, CountsBattlefieldCardsAndAppliesSuffixes)
@@ -1847,7 +1877,7 @@ TEST(CountExpr, ReportsWhatItCannotCount)
 {
     EXPECT_TRUE(reasonsFor("Count$CardCounters.TEST").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$CardCounters.").contains("count:CardCounters"));
-    EXPECT_TRUE(reasonsFor("Count$ChromaInGrave.Black").contains("count:ChromaInGrave"));
+    EXPECT_TRUE(reasonsFor("Count$BogusCount").contains("count:BogusCount"));
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").isEmpty());
     // P2a: a total of the exiled cards' mana value (power, toughness) is a plain sum; other suffixes stay refused.
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn$CardManaCost").isEmpty());
@@ -1864,7 +1894,7 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("SVar$Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("Count$Valid Land.YouCtrl/Plus.Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "SVar$B"}, {"B", "SVar$A"}}).contains("count:svar-depth"));
-    EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "Count$ChromaInGrave.Black"}}).contains("count:ChromaInGrave"));
+    EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "Count$BogusCount"}}).contains("count:BogusCount"));
     EXPECT_FALSE(CountExpr::parse("", {}).isSupported());
 }
 
@@ -1922,13 +1952,12 @@ TEST(PtStaticParse, CharacteristicDefiningStaticsAreCda)
 
 TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$ChromaInGrave.Black"}, {"Y", "Count$Valid Land.YouCtrl"}};
+    const QMap<QString, QString> svars = {{"X", "Count$BogusCount"}, {"Y", "Count$Valid Land.YouCtrl"}};
     for (const char *line :
          {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Missing",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | Condition$ Hellbent | CheckSVar$ Missing",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | EffectZone$ Graveyard",
-          "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | AddType$ Artifact",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | Affected$ Creature",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ AffectedX"}) {
         const PtStatic s = PtStatic::parse(ScriptAbility::parse(line), svars);
@@ -1939,11 +1968,17 @@ TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself
         EXPECT_EQ(s.affected.matches(self), Match::Yes) << line;
         EXPECT_EQ(s.affected.matches(known({"Creature"})), Match::No) << line;
     }
+    // CDA-LAYERS: a type grant on the line is another layer's (TypeGrant reads it), so the P/T half is still read.
+    const PtStatic typed = PtStatic::parse(
+        ScriptAbility::parse("Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | AddType$ Artifact"),
+        svars);
+    EXPECT_EQ(typed.kind, PtStatic::Cda);
+    EXPECT_TRUE(typed.defining);
 }
 
 TEST(PtStaticParse, AdditiveAmountsMayBeCounts)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl/Twice"}, {"Y", "Count$ChromaInGrave.Black"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl/Twice"}, {"Y", "Count$BogusCount"}};
     const PtStatic grow =
         PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"), svars);
     ASSERT_EQ(grow.kind, PtStatic::Additive);
@@ -1960,7 +1995,7 @@ TEST(PtStaticParse, AdditiveAmountsMayBeCounts)
     const PtStatic counters =
         PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"), svars);
     EXPECT_EQ(counters.kind, PtStatic::Unsupported);
-    EXPECT_TRUE(counters.reasons.contains("count:ChromaInGrave"));
+    EXPECT_TRUE(counters.reasons.contains("count:BogusCount"));
     EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ X"), {}).kind,
               PtStatic::Unsupported);
 }
@@ -1999,7 +2034,7 @@ CardFace cdaFace(const QString &pt, const QStringList &statics, const QMap<QStri
 
 TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$ChromaInGrave.Black"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$BogusCount"}};
     const QString cda = "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X";
     EXPECT_FALSE(checkSupport(cdaFace("*/*", {cda}, svars)).vetoed);
     EXPECT_FALSE(
@@ -2021,7 +2056,7 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
     EXPECT_TRUE(reasons("*/*", cda + " | Condition$ TestNeverSupported").contains("cda:param.Condition"));
     EXPECT_TRUE(reasons("*/*", cda + " | EffectZone$ Graveyard").contains("zone:Continuous.EffectZone.Graveyard"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | SetToughness$ Y")
-                    .contains("count:ChromaInGrave"));
+                    .contains("count:BogusCount"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Nope | SetToughness$ 1")
                     .contains("svar-missing:Nope"));
     // not characteristic-defining: setting P/T is layer 7b (SET-PT-STATION); beside a color change it is also supported
@@ -2033,11 +2068,11 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
 
 TEST(ScriptSupport, AdditiveStaticsWithCountsAreSupported)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"}, {"Y", "Count$ChromaInGrave.Black"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"}, {"Y", "Count$BogusCount"}};
     EXPECT_FALSE(
         checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"}, svars)).vetoed);
     const auto bad = checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"}, svars));
-    EXPECT_TRUE(bad.vetoReasons.contains("count:ChromaInGrave"));
+    EXPECT_TRUE(bad.vetoReasons.contains("count:BogusCount"));
     EXPECT_TRUE(checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Q"}, svars))
                     .vetoReasons.contains("svar-missing:Q"));
 }
@@ -2308,8 +2343,10 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     EXPECT_FALSE(checkSupport(reveal).vetoed);
     CardFace behold =
         face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ Behold<1/Jace> | UnlessPayer$ You");
-    EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).kind, ReplacementSpec::Unsupported);
-    EXPECT_TRUE(checkSupport(behold).vetoed);
+    EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).kind, ReplacementSpec::SelfEntersTapped);
+    EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).enterTapped.mode,
+              ReplacementSpec::EnterTapped::UnlessRevealOrControl);
+    EXPECT_FALSE(checkSupport(behold).vetoed);
     EXPECT_TRUE(ReplacementSpec::parse(tapped, tapped.replacements[0]).isApplied());
     // S2a2: a global enter-tapped line is applied from the battlefield (or an Effect) with or without ActiveZones$.
     CardFace global =
@@ -2353,19 +2390,21 @@ TEST(PanharmoniconStaticTest, ReadsTheSupportedForms)
           // Secondary$ True only marks a repeated rules-text line.
           "Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Secondary$ "
           "True",
-          "Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl+powerLE2"}) {
-        EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
-    }
-    // Modes with no event, mixed mode families, stray params and unreadable conditions stay manual.
-    for (const char *line :
-         {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn",
-          "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
-          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
+          "Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl+powerLE2",
+          // Condition$ EnduringStory is a named gate the server accepts (Unknown, so it applies).
           "Mode$ Panharmonicon | ValidCard$ Dwarf.YouCtrl | Condition$ EnduringStory",
           "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Land | "
           "Destination$ Battlefield | Condition$ EnduringStory",
-          "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
+          // ValidZone$ Command: a watcher in the command zone (a dungeon) is covered.
           "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Command"}) {
+        EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
+    }
+    // Modes with no event, mixed mode families, stray params and unreadable conditions stay manual.
+    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn",
+                             "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
+                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
+                             "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
+                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Hand"}) {
         EXPECT_FALSE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
     const CardScript panha = CardScript::parse(
@@ -3528,4 +3567,186 @@ TEST(ScriptSupport, UnattachedModeReadsAttachmentAndObject)
                                                       "Origin$ Battlefield | Execute$ TrigDraw"))
                   .unsupported,
               QStringList{"trigger-param:Unattached.Origin"});
+}
+
+// T6 handler events: AttackerUnblockedOnce is the batch form of AttackerUnblocked; ValidDefenders$ is the plural
+// spelling of ValidDefender$ and ValidAttackingPlayer$ judges whose attacker it was.
+TEST(ScriptSupport, AttackerUnblockedOnceReadsTheBatchAndAttackingPlayer)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    const QString line = "Mode$ AttackerUnblockedOnce | ValidAttackingPlayer$ Player.Opponent | ValidDefenders$ You | "
+                         "TriggerZones$ Battlefield | Execute$ TrigDraw";
+    const TriggerSpec once = spec(line);
+    EXPECT_TRUE(once.supported()) << once.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(supportForTrigger(line).abilities[0].supported);
+    EXPECT_TRUE(once.matches(TriggerSpec::Event::AttackerUnblocked));
+    EXPECT_EQ(once.batchScope, TriggerSpec::BatchScope::Watcher);
+    EXPECT_EQ(once.attackingPlayer, TriggerSpec::PlayerFilter::Opponent);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerUnblocked);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Creature"};
+    context.attackerIsController = false; // an opponent's attacker
+    context.attackedKnown = true;
+    context.attackedYours = true;
+    EXPECT_TRUE(rule->matches(once, context));
+    context.attackerIsController = true;
+    EXPECT_FALSE(rule->matches(once, context)); // ValidAttackingPlayer$ Player.Opponent
+    context.attackerIsController = false;
+    context.attackedYours = false;
+    EXPECT_FALSE(rule->matches(once, context)); // ValidDefenders$ You
+    // The base mode keeps its per-attacker offer and reads ValidDefender$ only.
+    const TriggerSpec base = spec("Mode$ AttackerUnblocked | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw");
+    EXPECT_TRUE(base.supported()) << base.unsupported.join(", ").toStdString();
+    EXPECT_EQ(base.batchScope, TriggerSpec::BatchScope::None);
+    // A player word the server can't answer keeps its reason.
+    EXPECT_EQ(spec("Mode$ AttackerUnblockedOnce | ValidAttackingPlayer$ Player.Team | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-param:AttackerUnblockedOnce.ValidAttackingPlayer"});
+}
+
+// T6 handler events: BlockersDeclared rides the blocked-attacker event as a batch, one offer per watcher.
+TEST(ScriptSupport, BlockersDeclaredRidesTheBlockedAttackerEvent)
+{
+    const TriggerSpec spec = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ BlockersDeclared | TriggerZones$ Battlefield | Execute$ TrigDraw"));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::AttackerBlocked));
+    EXPECT_EQ(spec.batchScope, TriggerSpec::BatchScope::Watcher);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::AttackerBlocked);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Creature"};
+    context.blocker.typesKnown = true;
+    context.blocker.types = {"Creature"};
+    EXPECT_TRUE(rule->matches(spec, context));
+    // ValidCard$ narrows the batch to the attackers it accepts.
+    const TriggerSpec narrowed = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ BlockersDeclared | ValidCard$ Creature.YouCtrl | Execute$ TrigDraw"));
+    EXPECT_TRUE(narrowed.supported()) << narrowed.unsupported.join(", ").toStdString();
+    context.facts.youControl = true;
+    EXPECT_TRUE(rule->matches(narrowed, context));
+    context.facts.youControl = false;
+    EXPECT_FALSE(rule->matches(narrowed, context));
+    // An unknown parameter keeps its reason.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ BlockersDeclared | Origin$ Battlefield | "
+                                                      "Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:BlockersDeclared.Origin"});
+}
+
+// T6 handler events: SpellAbilityCopy is SpellCopy's other spelling; IsSingleTarget$ asks for a one-target copy.
+TEST(ScriptSupport, SpellAbilityCopyReadsSingleTargetCopies)
+{
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(
+        "Mode$ SpellAbilityCopy | IsSingleTarget$ True | TriggerZones$ Battlefield | Execute$ TrigDraw"));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::SpellCopy));
+    EXPECT_TRUE(spec.singleTarget);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::SpellCopy);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.spell.card.typesKnown = true;
+    context.spell.card.types = {"Instant"};
+    context.spell.card.onStackZone = true; // a spell on the stack
+    context.casterIsController = true;
+    context.spellOnlyTarget = false;
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.spellOnlyTarget = true;
+    EXPECT_TRUE(rule->matches(spec, context));
+    // Any other value of IsSingleTarget$ keeps its reason.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ SpellAbilityCopy | IsSingleTarget$ Maybe | "
+                                                      "Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:SpellAbilityCopy.IsSingleTarget"});
+}
+
+// T6 handler events: Destroyed rides the Dies event the server already notes for every card leaving a battlefield.
+TEST(ScriptSupport, DestroyedModeRidesTheDiesEvent)
+{
+    const QString line = "Mode$ Destroyed | ValidCard$ Permanent.nonCreature+YouCtrl | Execute$ TrigDraw";
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+    EXPECT_TRUE(spec.supported()) << spec.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(supportForTrigger(line).abilities[0].supported);
+    EXPECT_TRUE(spec.matches(TriggerSpec::Event::Dies));
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies);
+    ASSERT_NE(rule, nullptr);
+    // A destroyed permanent goes to the graveyard: the mode narrows the Dies event to that destination.
+    EXPECT_EQ(spec.destinationZones, QStringList{"grave"});
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Artifact"};
+    context.facts.youControl = true;
+    context.destinationZone = "grave";
+    EXPECT_FALSE(rule->matches(spec, context)) << "#2269: sacrificed, zero toughness or the legend rule";
+    context.destroyed = true; // a Destroy effect, lethal damage or deathtouch
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.destinationZone = "hand"; // bounced, exiled or put into the command zone: not destroyed
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.destinationZone = "rfg";
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.destinationZone = "grave";
+    context.facts.youControl = false;
+    EXPECT_FALSE(rule->matches(spec, context));
+    // ValidCauser$ is not on the event: it keeps its reason.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Destroyed | ValidCauser$ Player.Opponent | "
+                                                      "Execute$ TrigDraw"))
+                  .unsupported,
+              QStringList{"trigger-param:Destroyed.ValidCauser"});
+}
+
+// T6 handler events: ManifestDread and SearchedLibrary are noted by the handler that performs the action.
+TEST(ScriptSupport, ManifestDreadAndSearchedLibraryReadTheirEvents)
+{
+    auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
+    const TriggerSpec dread = spec("Mode$ ManifestDread | ValidPlayer$ You | Execute$ TrigDraw");
+    EXPECT_TRUE(dread.supported()) << dread.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(dread.matches(TriggerSpec::Event::ManifestDread));
+    EXPECT_EQ(dread.player, TriggerSpec::PlayerFilter::You);
+    const TriggerSpec search = spec("Mode$ SearchedLibrary | ValidPlayer$ Player.Opponent | "
+                                    "SearchOwnLibrary$ True | Execute$ TrigDraw");
+    EXPECT_TRUE(search.supported()) << search.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(search.matches(TriggerSpec::Event::SearchedLibrary));
+    EXPECT_EQ(search.player, TriggerSpec::PlayerFilter::Opponent);
+    // SearchOwnLibrary$ False names a search of someone else's library: not read.
+    EXPECT_EQ(spec("Mode$ SearchedLibrary | SearchOwnLibrary$ False | Execute$ TrigDraw").unsupported,
+              QStringList{"trigger-param:SearchedLibrary.SearchOwnLibrary"});
+}
+
+// T6 handler events: ManaAdded is TapsForMana's other spelling, with Forge's names for the same parts.
+TEST(ScriptSupport, ManaAddedReadsTheTapForManaEvent)
+{
+    const TriggerSpec added = TriggerSpec::parse(ScriptAbility::parse(
+        "Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.ManaAbility | Produced$ ChosenColor | "
+        "Player$ You | Static$ True | Execute$ TrigMana"));
+    EXPECT_TRUE(added.supported()) << added.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(added.matches(TriggerSpec::Event::TapsForMana));
+    EXPECT_TRUE(added.staticMana);
+    EXPECT_TRUE(added.producedChosen);
+    EXPECT_EQ(added.player, TriggerSpec::PlayerFilter::You);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TapsForMana);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Land"};
+    context.facts.youControl = true;
+    context.produced = "G";
+    context.sourceChosenColor = "Green";
+    context.sourceChosenKnown = true;
+    EXPECT_FALSE(rule->matches(added, context)); // Static$ True: added by the mana path, never offered
+    const TriggerSpec any = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ ManaAdded | ValidSource$ Land | Player$ You | Produced$ G | Execute$ TrigMana"));
+    EXPECT_TRUE(any.supported()) << any.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(rule->matches(any, context));
+    context.facts.youControl = false;
+    EXPECT_FALSE(rule->matches(any, context)); // Player$ You
+    context.facts.youControl = true;
+    context.produced = "R";
+    EXPECT_FALSE(rule->matches(any, context)); // Produced$ G
+    // A non-mana ability is not what the event notes.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ManaAdded | ValidSA$ SpellAbility.!ManaAbility | "
+                                                      "Execute$ TrigMana"))
+                  .unsupported,
+              QStringList{"trigger-param:ManaAdded.ValidSA"});
 }

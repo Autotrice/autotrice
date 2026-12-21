@@ -28,7 +28,7 @@ void TableZoneLogic::addCardImpl(CardState *card, int _x, int _y)
 
 CardState *TableZoneLogic::takeCard(int position, int cardId, bool toNewZone)
 {
-    CardState *result = CardZoneLogic::takeCard(position, cardId);
+    CardState *result = CardZoneLogic::takeCard(position, cardId, toNewZone);
 
     if (toNewZone) {
         emit contentSizeChanged();

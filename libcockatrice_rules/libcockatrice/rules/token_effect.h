@@ -86,6 +86,11 @@ struct TokenEffect
     static TokenEffect parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
 
+/// Whether @p text (a `TokenAmount$`, `TokenPower$` or `TokenToughness$` value, with a bare SVar name looked up in
+/// @p svars) counts the link's target: `Count$Valid Creature.ControlledBy TargetedPlayer`, `Targeted$CardPower`, ...
+/// The Token reader and the server's target gate share it, so what parses is what resolves.
+bool tokenParamReadsTarget(const QString &text, const QMap<QString, QString> *svars = nullptr);
+
 /// Whether @p key is a parameter the generic link reader (checkParams) judges for every API: the gate keys
 /// (`Condition$`, `IsPresent$`, `CheckSVar$`, ...), the activation keys (`ActivationZone$`, `Activator$`, ...), the
 /// target keys (`ValidTgts$`, `TargetMin$`, `TargetMax$`) and the X bounds (`XMin$`, `XMax$`). TokenEffect::parse

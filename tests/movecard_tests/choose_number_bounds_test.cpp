@@ -40,12 +40,15 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
+/// Returns the lowest number unless the test queued draws: then each call takes the next one, so a number drawn
+/// twice by mistake is visible as a different value.
 class QuietRng : public RNG_Abstract
 {
 public:
+    QList<unsigned int> queued;
     unsigned int rand(int min, int) override
     {
-        return static_cast<unsigned int>(min);
+        return queued.isEmpty() ? static_cast<unsigned int>(min) : queued.takeFirst();
     }
 };
 
@@ -110,6 +113,18 @@ const char *kScripts[][2] = {
                    "A:SP$ ChooseNumber | Max$ Mystery | SubAbility$ DBDraw\n"
                    "SVar:DBDraw:DB$ Draw | NumCards$ X\nSVar:X:Count$ChosenNumber\n"
                    "SVar:Mystery:Count$NoSuchThing\n"},
+    // A random number kept for the rest of the chain, then a link that asks the caster: answering replans the chain.
+    {"randomreplan", "Name:Test Random Replan\nManaCost:1 U\nTypes:Sorcery\n"
+                     "A:SP$ ChooseNumber | Min$ 0 | Max$ 9 | Random$ True | SubAbility$ DBAsk\n"
+                     "SVar:DBAsk:DB$ ChooseColor | SubAbility$ DBDraw\n"
+                     "SVar:DBDraw:DB$ Draw | NumCards$ X\nSVar:X:Count$ChosenNumber\n"},
+    // Two identical random links on one spell: each planned link draws its own number.
+    {"tworandom", "Name:Test Two Random\nManaCost:1 U\nTypes:Sorcery\n"
+                  "A:SP$ ChooseNumber | Min$ 0 | Max$ 9 | Random$ True | RememberChosen$ True | SubAbility$ "
+                  "DBSecond\n"
+                  "SVar:DBSecond:DB$ ChooseNumber | Min$ 0 | Max$ 9 | Random$ True | RememberChosen$ True | "
+                  "SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | NumCards$ X\nSVar:X:Count$RememberedNumber\n"},
 };
 
 std::string makeDeck()
@@ -118,7 +133,8 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Svar Max", "Test Both Computed", "Test Too Long", "Test Unreadable"}) {
+    for (const char *name : {"Test Svar Max", "Test Both Computed", "Test Too Long", "Test Unreadable",
+                             "Test Random Replan", "Test Two Random"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -358,6 +374,44 @@ TEST_F(ChooseNumberBoundsTest, AutomationOffAsksNothing)
     GameEventStorage ges;
     resolve(players[0], spell, ges);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+TEST_F(ChooseNumberBoundsTest, ARandomNumberKeepsItsDrawAcrossAReplanAndUndoRedo)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Random Replan", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand = handSize(players[0]);
+    testRng.queued = {2, 5, 7, 9}; // a second draw would take the next one
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(answer(0, done), Response::RespOk) << noticeText(done).toStdString();
+    EXPECT_EQ(handSize(players[0]), hand + 2) << "the number drawn first is the one the replan keeps";
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand);
+    // Redo: the same resolve plans again and must read the kept draw instead of taking the next RNG value.
+    GameEventStorage redo;
+    ASSERT_EQ(resolve(players[0], spell, redo), Response::RespOk) << noticeText(redo).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage redoDone;
+    ASSERT_EQ(answer(0, redoDone), Response::RespOk) << noticeText(redoDone).toStdString();
+    EXPECT_EQ(handSize(players[0]), hand + 2) << "undo plus redo keeps the number too";
+}
+
+TEST_F(ChooseNumberBoundsTest, TwoIdenticalRandomLinksDrawTheirOwnNumber)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Two Random", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand = handSize(players[0]);
+    testRng.queued = {3, 6};
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(handSize(players[0]), hand + 6) << "the second link draws its own number instead of sharing the first's";
 }
 
 } // namespace

@@ -66,10 +66,26 @@ struct CastRestrictionStatic
     /// I1: `Caster$ Opponent.attackedWithCreaturesThisTurn` / `You.attackedWithCreaturesThisTurn` (CantBeCast): only a
     /// caster who has declared an attack with a creature this turn is restricted.
     bool casterAttackedThisTurn = false;
+    /// A `Caster$` suffix that names a player relative to the static's source (CantBeCast): the server works out
+    /// which player that is when it checks the cast.
+    enum class CasterSuffix
+    {
+        None,
+        EnchantedBy,               ///< `Player.EnchantedBy`: the player the source Aura enchants
+        EnchantedController,       ///< `Player.EnchantedController`: who controls the permanent the source enchants
+        AttackedBySourceThisCombat ///< `Player.attackedBySourceThisCombat`: the player the source attacks
+    };
+    CasterSuffix casterSuffix = CasterSuffix::None;
     /// W23-1: NumLoyaltyAct. `Twice$ True` lets a matching planeswalker activate loyalty abilities twice a turn;
     /// `Additional$ N` adds N more activations. Both are 0 for any other kind.
     bool loyaltyTwice = false;
     int loyaltyAdditional = 0;
+    /// NumLoyaltyAct `ValidCard$ Card.EffectSource`: the card the hosting Effect came from (Comet, Kaito). The rest
+    /// of the selector is matched against it, and the server only counts the line for that card.
+    bool effectSource = false;
+    /// NumLoyaltyAct `OnlySourceAbs$ True`: the extra activations belong to the source card alone, never to another
+    /// planeswalker a broader ValidCard$ would match.
+    bool onlySourceAbs = false;
     /// W23-1: `cmcGT$ Land` (CantBeCast): the spell's mana value may not exceed the caster's land count; `cmcGT$ N`
     /// a fixed number. `Turns` (turns begun) is not read.
     enum class CmcGreater
@@ -88,8 +104,9 @@ struct CastRestrictionStatic
     /// `ValidCard$ Card.!wasCastFromTheirHand` (CantBeCast): only a spell cast from somewhere other than the caster's
     /// hand is refused.
     bool notFromCasterHand = false;
-    /// `Caster$ Player.IsRemembered` (CantBeCast): the players the hosting Effect remembered. Carries the reason
-    /// `param:Caster.IsRemembered` until @ref forEffect clears it, so a printed static never reads it.
+    /// `Caster$ Player.IsRemembered` (CantBeCast) or `Activator$ Player.IsRemembered` (CantBeActivated): the players
+    /// the hosting Effect remembered. Carries the reason `param:Caster.IsRemembered` until @ref forEffect clears it, so
+    /// a printed static never reads it.
     bool rememberedCaster = false;
     bool everyZone = false; ///< EffectZone$ All: the static works from any zone (applies to its own card)
     /// `EffectZone$ Command` on a CastWithFlash: only meaningful inside a `DB$ Effect` (the Effect lives in the command
