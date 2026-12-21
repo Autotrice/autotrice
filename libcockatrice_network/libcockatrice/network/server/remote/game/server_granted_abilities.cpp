@@ -134,7 +134,9 @@ StaticGrants::StaticGrants(Server_Game *_game,
     : game(_game), library(_library), combatLines(_combatLines), playLines(_playLines),
       panharmoniconLines(_panharmoniconLines), replacementLines(_replacementLines)
 {
-    if (combatLines) {
+    if (combatLines || costLines) {
+        // AG2/AG4: an Animate buff's statics are read by the combat and cost readers (grantedAbilityLine
+        // returns them for the receiver).
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (!buff.addStatics.isEmpty()) {
                 anyAnimated = true;
