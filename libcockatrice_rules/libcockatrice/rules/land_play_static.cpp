@@ -30,11 +30,28 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
     }
     // No Player$ names every player ("Players can't play lands.").
     const QString who = ability.param(QStringLiteral("Player"), QStringLiteral("Player")).trimmed();
-    result.target = ValidSelector::parsePlayerTerm(who);
+    if (who == QLatin1String("Player.IsRemembered")) {
+        // The players an Effect remembered: everyone at parse time, narrowed by the remembered set when the server
+        // counts the plays. A printed static has no such set, so it keeps the reason (forEffect drops it).
+        result.rememberedPlayer = true;
+        result.reasons.append(QStringLiteral("static-param:CantPlayLand.Player.IsRemembered"));
+        result.target = ValidSelector::parsePlayerTerm(QStringLiteral("Player"));
+    } else {
+        result.target = ValidSelector::parsePlayerTerm(who);
+    }
     if (!result.target.isSupported()) {
         result.reasons.append(QStringLiteral("valid:") + who);
     }
     return result;
+}
+
+LandPlayStatic LandPlayStatic::forEffect(const ScriptAbility &ability)
+{
+    LandPlayStatic out = parse(ability);
+    if (out.rememberedPlayer) {
+        out.reasons.removeAll(QStringLiteral("static-param:CantPlayLand.Player.IsRemembered"));
+    }
+    return out;
 }
 
 LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)

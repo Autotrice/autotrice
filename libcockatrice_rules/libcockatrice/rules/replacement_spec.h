@@ -248,6 +248,10 @@ struct ReplacementSpec
         QString checkSvar;          ///< ConditionSVar: the SVar whose expression is evaluated on entry
         QString counterType;        ///< Unconditional: it also enters with `counterCount` counters of this type
         int counterCount = 0;       ///< 0 when the line puts no counters
+        /// T6: `ValidCause$` alternatives of the Moved line (empty when it names none), judged by
+        /// @ref ReplacementSpec::matchEnterCause. Set for a self enters-tapped line and for a global
+        /// EntersTappedLine (parse stores it in the same field).
+        QStringList causes;
     } enterTapped;
 
     /**
@@ -655,6 +659,10 @@ struct ReplacementSpec
         int handMax = -1;
         /// C1-9: `Number$` verbatim (`GE2` is the only value a draw body reads).
         QString number;
+        /// T6: any other `IsPresent$` / `CheckSVar$` gate of the line (Archmage Ascension's "as long as CARDNAME has
+        /// six or more quest counters"). The draw gate measures it against the holder's board before the line applies;
+        /// an unmeasurable gate keeps the line manual.
+        StaticCondition condition;
     };
     std::optional<RunChain> runChain;
 
@@ -1025,6 +1033,13 @@ struct ReplacementSpec
     /// F2-6: true for any `Event$ Moved` line into the battlefield whose body is `DB$ Untap`, whether or not `parse`
     /// supports it (an `IsPresent$` or `ValidCause$` form is not). The server leaves taps manual while one exists.
     static bool isEntersUntappedShape(const CardFace &face, const ScriptAbility &line);
+    /// T6: judges a Moved line's `ValidCause$` from what the server knows of the move: @p fromZone is the Forge
+    /// origin zone, @p cardIsLand whether the entering card is a land, and @p causeControllerIsHolder whether the
+    /// spell or land play was controlled by the line holder's controller. Yes/No when the cause is readable; Unknown
+    /// for causes the server does not track (`MayPlaySource`: played through a may-play effect, other cause nouns),
+    /// so the caller keeps the line manual. An empty list matches.
+    static Match
+    matchEnterCause(const QStringList &causes, const QString &fromZone, bool cardIsLand, bool causeControllerIsHolder);
 };
 
 } // namespace rules

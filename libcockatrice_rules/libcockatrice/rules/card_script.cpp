@@ -702,6 +702,26 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-LIVING-WEAPON (CR 702.92a): "when this Equipment enters, create a 0/0 black Phyrexian Germ creature token,
+    // then attach this Equipment to it". Written as the enters trigger, the token remembered and the Attach that puts
+    // the Equipment onto it: one resolve chain, so the 0/0 Germ is never on the battlefield unattached (an SBA would
+    // bin it). The Germ is Forge's token script; its stats and abilities come from the token script, not from here.
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QStringLiteral("Living Weapon")) ||
+            face.svars.contains(QStringLiteral("LivingWeaponToken"))) {
+            continue;
+        }
+        face.triggers.append(ScriptAbility::parse(
+            QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                           "Execute$ LivingWeaponToken | TriggerDescription$ Living weapon (When this Equipment "
+                           "enters, create a 0/0 black Phyrexian Germ creature token, then attach this to it.)")));
+        face.svars.insert(QStringLiteral("LivingWeaponToken"),
+                          QStringLiteral("DB$ Token | TokenScript$ b_0_0_phyrexian_germ | TokenOwner$ You | "
+                                         "RememberTokens$ True | SubAbility$ LivingWeaponAttach"));
+        face.svars.insert(QStringLiteral("LivingWeaponAttach"),
+                          QStringLiteral("DB$ Attach | Defined$ Remembered | SubAbility$ LivingWeaponCleanup"));
+        face.svars.insert(QStringLiteral("LivingWeaponCleanup"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
+    }
     // KW-EXPLOIT (CR 702.110): "when this creature enters, you may sacrifice a creature". Exploit$ marks the sacrifice
     // so the server notes it for Mode$ Exploited triggers.
     for (CardFace &face : script.faces) {

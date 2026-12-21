@@ -285,8 +285,32 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
     if (notFirst && line.param(QStringLiteral("NotFirstCardInDrawStep")).trimmed() != QLatin1String("True")) {
         return std::nullopt;
     }
+    // The empty-library check is all three keys with exactly the values the draw gate reads, or none of them.
+    const bool anyPresent = line.has(QStringLiteral("IsPresent")) || line.has(QStringLiteral("PresentZone")) ||
+                            line.has(QStringLiteral("PresentCompare"));
+    const bool emptyLibraryCheck = line.has(QStringLiteral("IsPresent")) && line.has(QStringLiteral("PresentZone")) &&
+                                   line.has(QStringLiteral("PresentCompare")) &&
+                                   line.param(QStringLiteral("PresentZone")).trimmed() == QLatin1String("Library") &&
+                                   line.param(QStringLiteral("PresentCompare")).trimmed() == QLatin1String("EQ0") &&
+                                   line.param(QStringLiteral("IsPresent")).trimmed() == QLatin1String("Card.YouOwn");
     int handMax = -1;
-    if (line.has(QStringLiteral("CheckSVar")) || line.has(QStringLiteral("SVarCompare"))) {
+    StaticCondition condition;
+    if (anyPresent && !emptyLibraryCheck) {
+        // T6: another board gate (Archmage Ascension: "as long as CARDNAME has six or more quest counters"). It is
+        // read as a static condition the draw gate measures; a zone/compare pair without IsPresent says nothing.
+        // A bare `Card.YouOwn` stays the empty-library idiom's business: without its zone and compare it is either a
+        // malformed empty-library check or a battlefield check, and the draw gate cannot tell them apart.
+        if (!line.has(QStringLiteral("IsPresent")) || line.has(QStringLiteral("PresentZone")) ||
+            line.has(QStringLiteral("PresentCompare")) || line.has(QStringLiteral("CheckSVar")) ||
+            line.has(QStringLiteral("SVarCompare")) ||
+            line.param(QStringLiteral("IsPresent")).trimmed() == QLatin1String("Card.YouOwn")) {
+            return std::nullopt;
+        }
+        condition = StaticCondition::parseParams(line);
+        if (!condition.conditional || !condition.isSupported() || !condition.unmeasurable(face.svars).isEmpty()) {
+            return std::nullopt;
+        }
+    } else if (line.has(QStringLiteral("CheckSVar")) || line.has(QStringLiteral("SVarCompare"))) {
         static const QRegularExpression compare(QStringLiteral("^LE(\\d{1,3})$"));
         const QRegularExpressionMatch m = compare.match(line.param(QStringLiteral("SVarCompare")).trimmed());
         if (!m.hasMatch() || face.svars.value(line.param(QStringLiteral("CheckSVar")).trimmed()).trimmed() !=
@@ -294,14 +318,6 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
             return std::nullopt;
         }
         handMax = m.captured(1).toInt();
-    }
-    // The empty-library check is all three keys with exactly the values the draw gate reads, or none of them.
-    const bool anyPresent = line.has(QStringLiteral("IsPresent")) || line.has(QStringLiteral("PresentZone")) ||
-                            line.has(QStringLiteral("PresentCompare"));
-    if (anyPresent && (line.param(QStringLiteral("PresentZone")).trimmed() != QLatin1String("Library") ||
-                       line.param(QStringLiteral("PresentCompare")).trimmed() != QLatin1String("EQ0") ||
-                       line.param(QStringLiteral("IsPresent")).trimmed() != QLatin1String("Card.YouOwn"))) {
-        return std::nullopt;
     }
     const QString svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
@@ -316,6 +332,7 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
     out.notFirstInDrawStep = notFirst;
     out.handMax = handMax;
     out.number = line.param(QStringLiteral("Number")).trimmed();
+    out.condition = condition;
     return out;
 }
 
@@ -768,12 +785,17 @@ ReplacementSpec::Kind classifyApplied(const CardFace &face,
     if (r.api != QLatin1String("Moved")) {
         return ReplacementSpec::Unsupported;
     }
-    static const QSet<QString> keys = {"ValidCard", "Destination", "ReplacementResult", "ReplaceWith"};
+    static const QSet<QString> keys = {"ValidCard",   "Destination", "ReplacementResult",
+                                       "ReplaceWith", "Origin",      "ValidCause"};
     const QString result = r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed();
     const QString body = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
     if (!onlyKeys(r, keys) || r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
         result != QLatin1String("Updated") || body.isEmpty()) {
         return ReplacementSpec::Unsupported;
+    }
+    enterTapped.causes.clear();
+    for (const QString &raw : r.param(QStringLiteral("ValidCause")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        enterTapped.causes.append(raw.trimmed());
     }
     const ScriptAbility tap = ScriptAbility::parse(body);
     const QString defined = tap.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed();
@@ -788,7 +810,8 @@ ReplacementSpec::Kind classifyApplied(const CardFace &face,
         return ReplacementSpec::SelfEntersTapped;
     }
     static const QSet<QString> counterTapKeys = {"Defined", "ETB", "SubAbility"};
-    if (tap.has(QStringLiteral("SubAbility")) && onlyKeys(tap, counterTapKeys) &&
+    if (tap.has(QStringLiteral("SubAbility")) && onlyKeys(tap, counterTapKeys) && !r.has(QStringLiteral("Origin")) &&
+        !r.has(QStringLiteral("ValidCause")) &&
         parseEntryCounters(face, tap.param(QStringLiteral("SubAbility")), enterTapped)) {
         enterTapped.mode = ReplacementSpec::EnterTapped::Unconditional;
         return ReplacementSpec::SelfEntersTapped;
@@ -893,29 +916,83 @@ ReplacementSpec::Kind classifyApplied(const CardFace &face,
                 return ReplacementSpec::SelfEntersTapped;
             }
         }
+        // BEHOLD: `Behold<1/Type>` is "choose a Type you control or reveal a Type card from your hand" (CR 701.4):
+        // the reveal-or-control question, which already offers both.
+        static const QRegularExpression behold(QStringLiteral("^Behold<1/([^>]+)>$"));
+        const QRegularExpressionMatch bm = behold.match(tap.param(QStringLiteral("UnlessCost")).trimmed());
+        if (bm.hasMatch()) {
+            const ValidSelector selector =
+                ValidSelector::parse(bm.captured(1).trimmed().replace(QLatin1Char(';'), QLatin1Char(',')));
+            if (selector.isSupported()) {
+                enterTapped.mode = ReplacementSpec::EnterTapped::UnlessRevealOrControl;
+                enterTapped.selector = selector;
+                return ReplacementSpec::SelfEntersTapped;
+            }
+        }
         return ReplacementSpec::Unsupported;
     }
     return ReplacementSpec::Unsupported;
+}
+
+/// T6: one `ValidCause$` alternative, judged from what the server knows of the move. `LandAbility` is a land
+/// entering from the hand (the only way a land play arrives here), `SpellAbility`/`Spell` a permanent spell from the
+/// stack; a `MayPlaySource` cause (played through a may-play effect) and other cause nouns are not tracked.
+static Match oneEnterCause(const QString &raw, const QString &fromZone, bool cardIsLand, bool causeControllerIsHolder)
+{
+    const QString cause = raw.trimmed();
+    if (cause.isEmpty()) {
+        return Match::No;
+    }
+    if (cause.contains(QLatin1String("MayPlaySource"))) {
+        return Match::Unknown;
+    }
+    const bool land = cause.startsWith(QLatin1String("LandAbility"));
+    const bool spell =
+        !land && (cause.startsWith(QLatin1String("SpellAbility")) || cause.startsWith(QLatin1String("Spell")));
+    if (!land && !spell) {
+        return Match::Unknown;
+    }
+    // The cause's controller, when it names one: `YouCtrl`/`OppCtrl`, or `CastSa Spell.<who>`.
+    int who = 0; // 0: anyone, 1: the holder's controller, 2: an opponent
+    if (cause.contains(QLatin1String("YouCtrl")) || cause.contains(QLatin1String("Spell.You"))) {
+        who = 1;
+    } else if (cause.contains(QLatin1String("OppCtrl")) || cause.contains(QLatin1String("Spell.Opponent"))) {
+        who = 2;
+    }
+    if ((who == 1 && !causeControllerIsHolder) || (who == 2 && causeControllerIsHolder)) {
+        return Match::No;
+    }
+    if (land) {
+        if (fromZone == QLatin1String("Hand")) {
+            return cardIsLand ? Match::Yes : Match::No;
+        }
+        return fromZone.isEmpty() ? Match::Unknown : Match::No;
+    }
+    if (fromZone == QLatin1String("Stack")) {
+        return Match::Yes;
+    }
+    return fromZone.isEmpty() ? Match::Unknown : Match::No;
 }
 
 /// F2-6: `DB$ Untap` in place of `DB$ Tap` is the "enter untapped" line (Gond Gate, Warp Speed, Horizon Explorer).
 /// `Event$ Moved | ValidCard$ <selector> | Destination$ Battlefield | ReplaceWith$ <DB$ Tap | Defined$ ReplacedCard |
 /// ETB$ True>` on a permanent or an Effect: everything matching enters tapped (Kismet, Orb of Dreams, Thalia,
 /// Due Respect, Cone of Cold). `ActiveZones$` may be absent (an Effect's line, or a permanent's own line active
-/// wherever it is), `Battlefield` or `Command` (a commander's line working from the command zone). `Origin$` is kept
-/// and matched against where the card entered from; ValidCause$ forms stay unsupported.
+/// wherever it is), `Battlefield` or `Command` (a commander's line working from the command zone). `Origin$` and
+/// `ValidCause$` are kept and matched against the move; the untap path never checks them (such a line stays manual).
 bool parseEntersTappedLine(const CardFace &face,
                            const ScriptAbility &r,
                            ValidSelector &out,
                            bool &untaps,
                            ReplacementSpec::HolderState &holder,
-                           bool &selfExile)
+                           bool &selfExile,
+                           QStringList &causes)
 {
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
         return false;
     }
     static const QSet<QString> keys = {"ValidCard", "Destination", "ReplacementResult", "ReplaceWith", "ActiveZones",
-                                       "IsPresent", "Origin"};
+                                       "IsPresent", "Origin",      "ValidCause"};
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     if (!onlyKeys(r, keys) || r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
         r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed() != QLatin1String("Updated") ||
@@ -961,8 +1038,12 @@ bool parseEntersTappedLine(const CardFace &face,
         return false;
     }
     untaps = tap.api == QLatin1String("Untap");
-    if (untaps && r.has(QStringLiteral("Origin"))) {
-        return false; // the untap path never checks where the card came from
+    causes.clear();
+    for (const QString &raw : r.param(QStringLiteral("ValidCause")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        causes.append(raw.trimmed());
+    }
+    if (untaps && (r.has(QStringLiteral("Origin")) || !causes.isEmpty())) {
+        return false; // the untap path never checks where the card came from or how
     }
     out = selector;
     return true;
@@ -3479,6 +3560,22 @@ bool parseLifeReduced(const CardFace &face, const ScriptAbility &r, ReplacementS
 
 } // namespace
 
+Match ReplacementSpec::matchEnterCause(const QStringList &causes,
+                                       const QString &fromZone,
+                                       bool cardIsLand,
+                                       bool causeControllerIsHolder)
+{
+    bool unknown = false;
+    for (const QString &cause : causes) {
+        const Match m = oneEnterCause(cause, fromZone, cardIsLand, causeControllerIsHolder);
+        if (m == Match::Yes) {
+            return Match::Yes;
+        }
+        unknown = unknown || m == Match::Unknown;
+    }
+    return unknown ? Match::Unknown : (causes.isEmpty() ? Match::Yes : Match::No);
+}
+
 ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility &line)
 {
     ReplacementSpec spec;
@@ -3566,7 +3663,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     bool untaps = false;
     if (parseEntersTappedLine(face, line, spec.entersTappedValid, untaps, spec.entersTappedHolder,
-                              spec.entersTappedSelfExile)) {
+                              spec.entersTappedSelfExile, spec.enterTapped.causes)) {
         spec.kind = untaps ? EntersUntappedLine : EntersTappedLine;
         return spec;
     }

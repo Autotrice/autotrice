@@ -29,7 +29,8 @@ namespace
 /// Keywords a static may grant while the server can still run the card: the ones combat reads, plus the
 /// plain ones that change nothing it checks. Hexproof, Shroud, a fixed Ward, Flash, Convoke and the plain trigger
 /// keywords are shown on the card but target legality does not read granted keywords yet (KW-S2c), so the server does
-/// not enforce them.
+/// not enforce them. KW-COST-FORMS: a cost-bearing keyword (Equip:0, Crew:2, ...) whose shape the cost readers
+/// understand is granted the same way, shown on the card with its mechanic left to the players.
 bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &svars)
 {
     static const QSet<QString> grantable = {
@@ -47,7 +48,7 @@ bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &sv
         // Banding keeps combat damage manual (server_combat.cpp); Phasing is read from combatKeywordsOf at untap.
         "Banding", "Phasing"};
     if (grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword, svars) ||
-        isVariableWard(keyword, svars)) {
+        isVariableWard(keyword, svars) || grantedCostKeywordReadable(keyword, svars)) {
         return true;
     }
     return false;
@@ -232,9 +233,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
          (kAbilityGrantsRun || (kManaGrantsRun && abilityGrant.manaOnly) ||
           (kTriggerGrantsRun && abilityGrant.triggerOnly) || (kActivatedGrantsRun && abilityGrant.activatedOnly) ||
           (kManaGrantsRun && kTriggerGrantsRun && kActivatedGrantsRun && abilityGrant.runs)));
-    // GRANTED-ABILITIES-REST: `GainsAbilitiesOf$` ("has all activated abilities of ..."); a line the server can't run
-    // keeps its keys' legacy reasons below.
-    const bool gainsRun = GainedAbilities::parse(ability, face).supported();
+    // GRANTED-ABILITIES-REST: `GainsAbilitiesOf$` ("has all activated abilities of ..."). Each key the gain reads is
+    // judged by its own reason; a key it cannot read names that key (or the property that refused it).
+    const GainedAbilities gains = GainedAbilities::parse(ability, face);
+    const bool gainsRun = gains.supported();
     // CONT-GRANTS-3: `AffectedDefined$ Enchanted | GainControl$ You` is run by the server.
     const bool controlRuns =
         ability.has(QStringLiteral("GainControl")) && controlStaticRuns(ControlSpec::parse(ability));
@@ -360,6 +362,21 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         } else if (removalOk && (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
             continue; // KeywordRemoval has read the affected set and the zone
+        } else if (gains.present && GainedAbilities::ownsKey(key)) {
+            // GRANTED-ABILITIES-REST: the gain has read this key, or names why it could not. A key it did not read
+            // keeps the reason of the property that refused it, or its own name when there is none.
+            const auto unread = gains.unreadKeys.constFind(key);
+            if (unread != gains.unreadKeys.cend()) {
+                if (unread->isEmpty()) {
+                    reasons.append(QStringLiteral("static-param:Continuous.") + key);
+                } else {
+                    for (const QString &why : *unread) {
+                        if (!reasons.contains(why)) {
+                            reasons.append(why);
+                        }
+                    }
+                }
+            }
         } else if (gainsRun) {
             continue; // GainedAbilities has read the whole line; the reasons above are the Affected$ selector's
         } else if (key == QLatin1String("AddColor") && standaloneAddColor) {

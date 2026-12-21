@@ -73,14 +73,14 @@ TEST(ManaEffectRiderSpecTest, PlainSpellCastDoesNotMatchActivations)
 TEST(ManaEffectRiderSpecTest, OtherShapesStayManualWithGap)
 {
     const auto reasons = [](const char *line) { return specOf(QString::fromLatin1(line)).unsupported; };
-    // Spells only: the activation half is missing, so it is a different (SpellCast) trigger.
-    EXPECT_FALSE(reasons("Mode$ SpellAbilityCast | ValidActivatingPlayer$ You | ValidSA$ Spell | "
-                         "Execute$ C | HasXManaCost$ True")
-                     .isEmpty());
-    // Without HasXManaCost every spell would be copied.
-    EXPECT_FALSE(reasons("Mode$ SpellAbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated,Spell | "
-                         "Execute$ C")
-                     .isEmpty());
+    // Spells only: the activation half is missing, so it listens for spells only (the SpellCast side).
+    EXPECT_TRUE(reasons("Mode$ SpellAbilityCast | ValidActivatingPlayer$ You | ValidSA$ Spell | "
+                        "Execute$ C | HasXManaCost$ True")
+                    .isEmpty());
+    // Without HasXManaCost the trigger listens for any matching spell or ability; the chain judges the copy.
+    EXPECT_TRUE(reasons("Mode$ SpellAbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated,Spell | "
+                        "Execute$ C")
+                    .isEmpty());
     EXPECT_FALSE(reasons("Mode$ SpellAbilityCast | ValidActivatingPlayer$ Player.!Active | ValidSA$ Activated,Spell | "
                          "HasXManaCost$ True | Execute$ C")
                      .isEmpty());

@@ -433,6 +433,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
         }
     }
     serverrules::fillPlayerNumbers(board, ctx.players, ctx.caster);
+    if (ctx.chosenPlayer) {
+        board.chosenPlayerId = ctx.chosenPlayer->getPlayerId();
+    }
     if (ctx.plannedAscend) {
         board.youHaveCitysBlessing = true;
     }
@@ -480,6 +483,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary,
     }
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
+    }
+    if (ctx.sourcePermanent) {
+        // U-MECH-MUTATE: Count$TimesMutated is the cards merged into the source permanent (CR 702.140).
+        board.timesMutated = int(ctx.sourcePermanent->getMergedCards().size());
     }
     if (ctx.spell && ctx.spell->getOptionalCostPaid() >= 0) {
         board.optionalCostPaid = ctx.spell->getOptionalCostPaid() > 0; // the caster's answer as it resolves
@@ -4439,6 +4446,8 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         std::optional<rules::ReplacementSpec::DrawBody> drawBody; ///< C1-9: the body is itself a draw
         std::optional<rules::ReplacementSpec::RunChain> chain;    ///< C1-9: the body line's own conditions
         bool wholeCount = false; ///< C1-9: `Event$ DrawCards`: the body replaces the whole instruction
+        /// T6: the line's board gate (Archmage Ascension): 1 holds, 0 does not, -1 cannot be measured here.
+        int conditionHolds = 1;
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;
@@ -4495,9 +4504,22 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                                       permanent, da.prevent});
                     }
                 } else {
+                    int conditionHolds = 1;
+                    if (spec.runChain && spec.runChain->condition.conditional) {
+                        // T6: the line's board gate ("as long as CARDNAME has six or more quest counters") is measured
+                        // against the holder's board before the line applies. An unmeasurable gate refuses the draw.
+                        const QList<Server_Player *> live = serverrules::livePlayers(game);
+                        rules::BoardView board = serverrules::buildBoard(
+                            live, library, holder, permanent, serverrules::anyTypeChangingStatic(live, library));
+                        board.yourTurn = game->getActivePlayer() == holder->getPlayerId();
+                        const rules::Match m =
+                            spec.runChain->condition.evaluate(spec.runChain->condition.measure(board, face->svars));
+                        conditionHolds = m == rules::Match::Yes ? 1 : (m == rules::Match::No ? 0 : -1);
+                    }
                     const bool bodyOk = bodies == DrawBodies::Allow && spec.runChain &&
                                         (g_drawBodiesTrusted || spec.bodySupported(*face));
                     Candidate cand{permanent, holder, r, lineIndex, bodyOk, bodyOk && spec.runChain->optional};
+                    cand.conditionHolds = conditionHolds;
                     if (bodyOk) {
                         cand.chain = spec.runChain;
                         cand.wholeCount = r.api == QLatin1String("DrawCards");
@@ -4526,6 +4548,17 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     QList<Candidate> deferredEmptyLibrary;
     QList<Candidate> bodyLines; // C1-4: body lines that apply to every draw
     for (const Candidate &c : unsupported) {
+        if (c.chain && c.chain->condition.conditional) {
+            if (c.conditionHolds == 0) {
+                continue; // T6: the line's board gate does not hold, so it does not apply to this draw
+            }
+            if (c.conditionHolds < 0) {
+                out.refusedBy = c.card;
+                out.gapApi = c.line.api;
+                out.refusalReason = QStringLiteral("%1 may change this draw; draw by hand").arg(c.card->getName());
+                return out;
+            }
+        }
         bool deferred = false;
         if (drawLineMayApply(game, c.line, c.controller, drawer, count, !lines.isEmpty(), ctx, initialHandSize,
                              initialLibrarySize, deferred)) {

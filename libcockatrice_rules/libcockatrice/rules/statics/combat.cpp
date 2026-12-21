@@ -111,6 +111,34 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         }
         return true;
     }
+    if (ability.api == QLatin1String("NoCleanupDamage")) {
+        // NO-CLEANUP-DAMAGE: "damage isn't removed from <ValidCard> during cleanup steps" (Ancient Adamantoise,
+        // Patient Zero, Uthgardt Fury). Marked damage lives on Server_Card and is only cleared when the card
+        // changes zone (resetState), so nothing removes it during cleanup already: the mode holds as written.
+        // Only the shapes the server can read are vouched for (a ValidCard$ selector and a battlefield or
+        // command-zone source); anything else stays manual.
+        for (const auto &[key, value] : ability.params) {
+            if (key == QLatin1String("Mode") || key == QLatin1String("Secondary") || isIgnoredParam(key)) {
+                continue;
+            }
+            if (key == QLatin1String("ValidCard")) {
+                for (const QString &part : ValidSelector::parse(value.trimmed()).unsupported) {
+                    reasons.append(QStringLiteral("static:NoCleanupDamage:selector:") + part);
+                }
+            } else if (key == QLatin1String("EffectZone")) {
+                const QString zone = value.trimmed();
+                if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
+                    reasons.append(QStringLiteral("static:NoCleanupDamage:zone:") + zone);
+                }
+            } else {
+                reasons.append(QStringLiteral("static:NoCleanupDamage:param:") + key);
+            }
+        }
+        if (!ability.has(QStringLiteral("ValidCard"))) {
+            reasons.append(QStringLiteral("static:NoCleanupDamage:ValidCard"));
+        }
+        return true;
+    }
     if (ability.api == QLatin1String("AttackRequirement")) {
         // ATTACK-REQUIREMENT: "if a <ValidCard> creature attacks, each <ValidAttacker> creature attacks if able";
         // the server reports the missing attacker when attackers are declared.

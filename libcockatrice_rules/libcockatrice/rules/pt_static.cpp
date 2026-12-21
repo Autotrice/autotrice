@@ -39,12 +39,15 @@ bool parseAmount(const ScriptAbility &ability,
     bool perAffected = false;
     if (text.startsWith(QLatin1String("Affected"))) {
         // Counted from each affected card, not the source. Only a static that changes P/T per card reads it, and only
-        // for counts about that card (its counters, colours, mana value, mana symbols) or the permanents the static's
-        // controller sees (`Count$Valid`, with "You" meaning the static's controller and "Other" excluding the affected
-        // card). `Attached` would need the selector to say attached to *that* card, which it does not.
+        // for counts about that card (its counters, colours, mana value, mana symbols, attacks, keyword values, its
+        // own types) or the permanents the static's controller sees (`Count$Valid`, with "You" meaning the static's
+        // controller and "Other" excluding the affected card). `Attached` would need the selector to say attached to
+        // *that* card, which it does not.
         const QString body = svars.value(text);
-        static const QStringList heads = {"Count$CardCounters.", "Count$CardNumColors", "Count$CardManaCost",
-                                          "Count$ChromaSource.", "Count$Valid "};
+        static const QStringList heads = {"Count$CardCounters.", "Count$CardNumAttacksThisTurn",
+                                          "Count$CardNumColors", "Count$CardManaCost",
+                                          "Count$ChromaSource.", "Count$TotalValue ",
+                                          "Count$Valid ",        "Count$ValidSelf "};
         bool headOk = false;
         for (const QString &head : heads) {
             headOk = headOk || body.startsWith(head);

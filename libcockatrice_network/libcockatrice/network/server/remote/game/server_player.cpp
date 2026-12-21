@@ -18,6 +18,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
 #include "resolve_pause.h"
+#include "rewind_vote.h"
 #include "server_abilities.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
@@ -38,6 +39,7 @@
 #include "server_prerelease_deck_validation.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "undo_entries.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -491,6 +493,17 @@ bool Server_Player::isCommanderDamageCounter(int counterId) const
                        [counterId](int id) { return id == counterId; }) ||
            std::any_of(detachedCommanderDamage.cbegin(), detachedCommanderDamage.cend(),
                        [counterId](int id) { return id == counterId; });
+}
+
+bool Server_Player::isGameCounter(int counterId) const
+{
+    if (counterId == LIFE_COUNTER_ID || counterId == speedCounterId || manaTypeForCounter(counterId) >= 0 ||
+        isCommanderDamageCounter(counterId) || commanderTaxCounters.values().contains(counterId)) {
+        return false;
+    }
+    // The storm tally kept beside the mana counters is a display number, not a counter (CR 122.1).
+    const Server_Counter *counter = counters.value(counterId, nullptr);
+    return counter && counter->getName() != QStringLiteral("storm");
 }
 
 void Server_Player::syncRestrictedMana()
@@ -2777,10 +2790,28 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
     };
     // F1-6: a resolve waiting for its last pick is not in the history yet; undo takes back what it did so far.
     const bool paused = resolvepause::isPaused(game);
-    if (!paused && !game->hasResolveHistory()) {
+    if (!paused && !game->hasUndoEntries()) {
         fail({}, QStringLiteral("there is no resolved spell to undo"));
         return Response::RespContextError;
     }
+    // UNDO-S4: a rewind that ran after every asked player approved it skips the caster checks below.
+    const bool approved = rewindvote::approvedRunActive(game);
+    // True when the rewind from history index @p firstIndex holds other players' entries: it is not run, a request
+    // asks them instead (@p gateResponse is the answer). An own-only rewind runs, and cancels a pending request.
+    Response::ResponseCode gateResponse = Response::RespOk;
+    const auto askOthers = [&](int firstIndex, int targetId) {
+        if (approved || paused) {
+            return false;
+        }
+        const QMap<int, int> owners =
+            isJudge() ? QMap<int, int>() : rewindvote::otherOwners(game, playerId, firstIndex);
+        if (owners.isEmpty()) {
+            rewindvote::cancelOnAction(game, playerId, ges);
+            return false;
+        }
+        gateResponse = rewindvote::open(game, playerId, targetId, firstIndex, owners, ges);
+        return true;
+    };
 
     // QOL-UNDO-TO-POINT: how many records, newest first, this command takes back.
     int count = 1;
@@ -2795,14 +2826,34 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
             return Response::RespContextError;
         }
         count = game->resolveRecordCount() - index;
+        if (askOthers(index, cmd.to_record_id())) {
+            return gateResponse;
+        }
         // All or nothing: everyone in the range must be allowed before anything changes.
+        bool onlySnapshots = true;
         for (int i = index; i < game->resolveRecordCount(); ++i) {
             const ResolveRecord &queued = game->resolveRecordAt(i);
-            if (queued.casterPlayerId != playerId && !isJudge()) {
+            if (undoentries::needsApprovalFrom(queued, playerId) && !isJudge() && !approved) {
                 fail(queued.displayName(false), QStringLiteral("only the caster or a judge can undo this resolve"));
                 return Response::RespFunctionNotAllowed;
             }
+            onlySnapshots = onlySnapshots && queued.kind == ResolveRecord::Snapshot;
         }
+        // A long rewind over Snapshot entries only: the keyframe taken before the oldest one is the state to go back
+        // to.
+        if (onlySnapshots && count > 1 && undoentries::restoreKeyframeBefore(game, game->resolveRecordAt(index).id)) {
+            Event_GameLogNotice event;
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_UNDONE);
+            event.set_card_name(game->resolveRecordAt(index).spellName.toStdString());
+            for (int done = 0; done < count; ++done) {
+                game->popResolveRecord();
+            }
+            ges.enqueueGameEvent(event, playerId);
+            game->markRewindResync();
+            return Response::RespOk;
+        }
+    } else if (askOthers(game->resolveRecordCount() - 1, -1)) {
+        return gateResponse;
     }
 
     const auto takeBackPersistentMana = [this](const ResolveRecord &undone) {
@@ -2827,21 +2878,26 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         const std::shared_ptr<resolvepause::PausedResolve> pausedState =
             paused ? game->getPendingResolve()->paused : nullptr;
         // A copy: popping the record below must not leave this dangling.
-        const ResolveRecord record = pausedState ? pausedState->record : game->lastResolveRecord();
+        const ResolveRecord record = pausedState ? pausedState->record : game->lastUndoEntry();
         const bool maySeeName = record.casterPlayerId == playerId || isJudge();
-        if (!maySeeName) {
+        if (undoentries::needsApprovalFrom(record, playerId) && !isJudge() && !approved) {
             fail(record.displayName(false), QStringLiteral("only the caster or a judge can undo the last resolve"));
             return Response::RespFunctionNotAllowed;
         }
 
         const QString spellName = record.displayName(maySeeName);
         const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
-        QString reason = paused         ? resolvepause::undoPausedResolve(game, ges)
-                         : combatDamage ? CombatResolver::undo(game, record, ges)
-                                        : CardEffectResolver::undo(game, record, ges);
+        // UNDO-S3: an entry of a command that made no record is undone by applying its reverse delta.
+        QString reason = paused                                   ? resolvepause::undoPausedResolve(game, ges)
+                         : record.kind == ResolveRecord::Snapshot ? undoentries::undoEntry(game, record)
+                         : combatDamage                           ? CombatResolver::undo(game, record, ges)
+                                                                  : CardEffectResolver::undo(game, record, ges);
         // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
         for (auto member = record.members.rbegin(); reason.isEmpty() && member != record.members.rend(); ++member) {
             reason = CardEffectResolver::undo(game, *member, ges);
+        }
+        if (record.kind == ResolveRecord::Snapshot && !paused && reason.isEmpty()) {
+            game->markRewindResync();
         }
         Event_GameLogNotice event;
         event.set_card_name(spellName.toStdString());
@@ -2867,6 +2923,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
                                            : Event_GameLogNotice::RESOLVE_UNDONE);
         enqueueNotice(event, record, maySeeName);
     }
+    undoentries::noteRewind(game);
     return Response::RespOk;
 }
 

@@ -395,9 +395,10 @@ PlayerSpec PlayerSpec::parse(const QString &value)
     } else if (f == QLatin1String("TriggeredAttackerOwner")) {
         spec.kind = K::TriggeredAttackerOwner;
     } else if (f == QLatin1String("TriggeredDefendingPlayer") || f == QLatin1String("TriggeredAttackedTarget") ||
-               f == QLatin1String("TriggeredDefender")) {
+               f == QLatin1String("TriggeredDefender") || f == QLatin1String("DefendingPlayer")) {
         // TriggeredAttackedTarget names the attacked player, or the controller of the attacked planeswalker;
-        // TriggeredDefender is the same player.
+        // TriggeredDefender is the same player. DefendingPlayer is Forge's short spelling, which the server's
+        // chooser also normalizes to TriggeredDefendingPlayer (defined_choosers.h).
         spec.kind = K::TriggeredDefendingPlayer;
     } else if (f == QLatin1String("TriggeredAttackerController") || f == QLatin1String("TriggeredAttackingPlayer") ||
                f == QLatin1String("AttackingPlayer")) {

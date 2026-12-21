@@ -530,20 +530,12 @@ struct LinkGate
                     out.reasons.append(QStringLiteral("defined:") + form);
                 }
                 using Kind = DefinedSpec::Kind;
-                static const QList<Kind> readable = {Kind::Self,
-                                                     Kind::Targeted,
-                                                     Kind::Enchanted,
-                                                     Kind::Equipped,
-                                                     Kind::Remembered,
-                                                     Kind::Triggered,
-                                                     Kind::TriggeredNew,
-                                                     Kind::TriggeredAttacker,
-                                                     Kind::TriggeredBlocker,
-                                                     Kind::TriggeredTarget,
-                                                     Kind::TriggeredSource,
-                                                     Kind::TriggeredSpellAbilityTargets,
-                                                     Kind::ChosenCard,
-                                                     Kind::Imprinted};
+                static const QList<Kind> readable = {
+                    Kind::Self, Kind::Targeted, Kind::Enchanted, Kind::Equipped, Kind::Remembered, Kind::Triggered,
+                    Kind::TriggeredNew, Kind::TriggeredAttacker, Kind::TriggeredBlocker, Kind::TriggeredTarget,
+                    Kind::TriggeredSource, Kind::TriggeredSpellAbilityTargets, Kind::ChosenCard, Kind::Imprinted,
+                    // T6u: the grantor of a granted ability, named by the shared Defined reader on the token.
+                    Kind::OriginalHost};
                 if (!out.parentTarget && (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
                     out.reasons.append(QStringLiteral("defined:") + form);
                 }
@@ -642,20 +634,12 @@ struct LinkGate
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
             using Kind = DefinedSpec::Kind;
-            static const QList<Kind> readable = {Kind::Self,
-                                                 Kind::Targeted,
-                                                 Kind::Enchanted,
-                                                 Kind::Equipped,
-                                                 Kind::Remembered,
-                                                 Kind::Triggered,
-                                                 Kind::TriggeredNew,
-                                                 Kind::TriggeredAttacker,
-                                                 Kind::TriggeredBlocker,
-                                                 Kind::TriggeredTarget,
-                                                 Kind::TriggeredSource,
-                                                 Kind::TriggeredSpellAbilityTargets,
-                                                 Kind::ChosenCard,
-                                                 Kind::Imprinted};
+            static const QList<Kind> readable = {
+                Kind::Self, Kind::Targeted, Kind::Enchanted, Kind::Equipped, Kind::Remembered, Kind::Triggered,
+                Kind::TriggeredNew, Kind::TriggeredAttacker, Kind::TriggeredBlocker, Kind::TriggeredTarget,
+                Kind::TriggeredSource, Kind::TriggeredSpellAbilityTargets, Kind::ChosenCard, Kind::Imprinted,
+                // T6u: the grantor of a granted ability, named by the shared Defined reader on the token.
+                Kind::OriginalHost};
             if (!out.parentTarget && !out.sacrificed &&
                 (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
                 out.reasons.append(QStringLiteral("defined:") + form);

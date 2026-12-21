@@ -49,9 +49,9 @@ struct KeywordGrant
     }
 
     /// @p svars resolves `CheckSVar$ X` (the face's SVars); without them a gated grant is unsupported.
-    /// @p battlefieldStatic: the line is a permanent's own `S:` line, so the parameterised keywords the server reads
-    /// live from the board (isGrantableParamKeyword) are accepted. Animate's `Keywords$` and an Effect's statics keep
-    /// the plain-keyword rule.
+    /// @p battlefieldStatic: the grant lands on a battlefield permanent (a permanent's own `S:` line, or the buff
+    /// Animate's `Keywords$` applies), so the parameterised keywords the server reads live from the board
+    /// (isGrantableParamKeyword) are accepted. An Effect's statics keep the plain-keyword rule.
     /// @p anyZone: read the line even when its `AffectedZone$` names no battlefield (the server's cross-zone reader).
     static KeywordGrant parse(const ScriptAbility &ability,
                               const QMap<QString, QString> &svars = {},

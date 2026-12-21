@@ -183,17 +183,21 @@ bool hostZoneMatches(const QString &effectZones, const QString &zoneName)
     return false;
 }
 
-/// MayPlayPlayer$: who may play a card of @p cardOwner through @p spec hosted by @p host's static.
+/// MayPlayPlayer$: who may play a card of @p cardOwner through @p spec hosted by @p host's static. @p forPlayerId
+/// is the player the permission is being listed for (the one `MayPlayPlayer$ Player` names, whoever asks).
 int permittedPlayerOf(Server_Game *game,
                       const rules::PlayPermissionStatic &spec,
                       const Server_Player *host,
-                      const Server_Player *cardOwner)
+                      const Server_Player *cardOwner,
+                      int forPlayerId)
 {
     switch (spec.who) {
         case rules::PlayPermissionStatic::Who::CardOwner:
             return cardOwner->getPlayerId();
         case rules::PlayPermissionStatic::Who::ActivePlayer:
             return game->getActivePlayer();
+        case rules::PlayPermissionStatic::Who::AnyPlayer:
+            return forPlayerId;
         case rules::PlayPermissionStatic::Who::You:
             break;
     }
@@ -256,7 +260,7 @@ void collectCandidates(Server_Game *game,
                 if (spec.affected.matches(facts) != rules::Match::Yes) {
                     continue;
                 }
-                if (permittedPlayerOf(game, spec, host, owner) != forPlayerId) {
+                if (permittedPlayerOf(game, spec, host, owner, forPlayerId) != forPlayerId) {
                     continue; // `MayPlayPlayer$`: the permission is another player's
                 }
                 if (spec.flashback && spec.altCost.isEmpty() && !canFlashbackForManaCost(library, card)) {
@@ -925,9 +929,10 @@ int maxLandPlays(Server_Game *game, int playerId)
         }
         for (const rules::ScriptAbility &ability : liveStaticsOf(card, *face)) {
             const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(ability);
+            const bool rememberedPlayer = spec.rememberedPlayer && permanentMemoryOf(card).players.contains(playerId);
             if (!spec.isSupported() || spec.commandZone != commandZone ||
                 !conditionHolds(spec, *face, controller, card) ||
-                !spec.affects(isController, moreLandsFor(spec, controller))) {
+                !spec.affects(isController, moreLandsFor(spec, controller), rememberedPlayer)) {
                 continue;
             }
             if (spec.forbids) {
@@ -1018,10 +1023,13 @@ int maxLandPlays(Server_Game *game, int playerId)
     }
     // The statics of an Effect lasting this turn ("you may play an additional land this turn").
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, *library)) {
-        const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(effect.ability);
+        const rules::LandPlayStatic spec = rules::LandPlayStatic::forEffect(effect.ability);
+        const bool rememberedPlayer =
+            spec.rememberedPlayer && effect.remembersPlayer && effect.rememberedPlayers.contains(playerId);
         if (!spec.isSupported() || !effect.controller ||
             !conditionHolds(spec, *effect.face, effect.controller, effect.card) ||
-            !spec.affects(effect.controller->getPlayerId() == playerId, moreLandsFor(spec, effect.controller))) {
+            !spec.affects(effect.controller->getPlayerId() == playerId, moreLandsFor(spec, effect.controller),
+                          rememberedPlayer)) {
             continue;
         }
         if (spec.forbids) {
@@ -1172,7 +1180,7 @@ CastPrice castPriceThroughStatic(Server_Game *game,
         rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
         if (!spec.isSupported() || (!spec.withoutManaCost && spec.altCost.isEmpty()) || spec.costOnly ||
             (!fromEffect && !hostZoneMatches(spec.effectZone, hostZoneName)) || !permissionCoversZone(spec, from) ||
-            permittedPlayerOf(game, spec, host, caster) != casterId) {
+            permittedPlayerOf(game, spec, host, caster, casterId) != casterId) {
             return;
         }
         const std::shared_ptr<const rules::BoardView> board =

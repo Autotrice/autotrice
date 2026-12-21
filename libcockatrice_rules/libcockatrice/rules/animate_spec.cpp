@@ -3,6 +3,7 @@
 #include "ability_grant.h"
 #include "attach_spec.h"
 #include "cost_modifier.h"
+#include "defined_spec.h"
 #include "effect_registry.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
@@ -555,6 +556,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     static const QSet<QString> passive = {"Cost", "SubAbility", "TgtPrompt", "SpellDescription", "StackDescription"};
 
     bool hasDefined = false;
+    bool definedTargeted = false; ///< `Defined$ Targeted`: the same card ValidTgts$ names, not a second subject
     bool hasValidTgts = false;
     bool hasValidCards = false;
     for (const auto &[key, rawValue] : ability.params) {
@@ -597,6 +599,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             refuse(spec, QStringLiteral("grants:Replacements"));
         } else if (key == QLatin1String("Defined")) {
             hasDefined = true;
+            definedTargeted = value == QLatin1String("Targeted");
             if (value == QLatin1String("Self")) {
                 spec.defineSelf = true;
             } else if (value == QLatin1String("Targeted") || value == QLatin1String("ParentTarget")) {
@@ -615,6 +618,14 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                        value == QLatin1String("ChosenCard") || value == QLatin1String("Imprinted")) {
                 // MEMORY-DEFINED: the shared Defined reader names the card (an attachment's host or one kept by an
                 // earlier link of the chain or on the source permanent).
+                spec.defineMemory = true;
+                spec.defineMemoryForm = value;
+            } else if (const DefinedSpec shared = DefinedSpec::parse(value);
+                       shared.isSupported() && !shared.hasPlayerPart() &&
+                       (shared.kind == DefinedSpec::Targeted || shared.kind == DefinedSpec::Self ||
+                        shared.kind == DefinedSpec::Remembered)) {
+                // MEMORY-DEFINED: every other card form the shared reader resolves names the card the same way
+                // (`Targeted.<selector>`, `Self.<selector>`, `RememberedLKI`).
                 spec.defineMemory = true;
                 spec.defineMemoryForm = value;
             } else {
@@ -731,7 +742,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 grant.api = QStringLiteral("Continuous");
                 grant.params = {{QStringLiteral("Affected"), QStringLiteral("Card.Self")},
                                 {QStringLiteral("AddKeyword"), plain.join(QLatin1Char('&'))}};
-                const KeywordGrant parsed = KeywordGrant::parse(grant);
+                // T6-KW-COMBAT-TEXT: the animation puts the keywords on a battlefield permanent, so the
+                // parameterised keywords the keyword walk reads from the board (Bushido:1, Toxic:9, ...) are as
+                // readable as on a permanent's own static line.
+                const KeywordGrant parsed = KeywordGrant::parse(grant, {}, true);
                 for (const QString &keyword : parsed.keywords) {
                     if (!spec.keywords.contains(keyword)) {
                         spec.keywords.append(keyword);
@@ -792,6 +806,19 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             // actions Server_Game's EndStepDuty runs. Hand, Library, ... stay manual.
             spec.atEot = TokenEffect::endStepFromName(value);
             if (spec.atEot == TokenEffect::EndStep::None) {
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            }
+        } else if (key == QLatin1String("TgtZone")) {
+            // L6c: the shared TgtZone$ reader and the server's target pick (target_spec.cpp). Animate may pick a
+            // spell on the stack ("target spell or permanent becomes red") as well as a permanent.
+            if (!targetZonesSupported(ability)) {
+                refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
+            }
+        } else if (key == QLatin1String("Optional")) {
+            // "You may have it become...": asked at resolve, and the answer is part of the plan.
+            if (isTrue(value)) {
+                spec.optional = true;
+            } else {
                 refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("LeaveBattlefield")) {
@@ -858,9 +885,11 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         }
     }
 
-    // Abilities granted by the same line would have to outlast the removal (same timestamp); that stays manual.
-    if (spec.removeAllAbilities && (!spec.keywords.isEmpty() || !spec.triggers.isEmpty() || !spec.abilities.isEmpty() ||
-                                    !spec.statics.isEmpty() || spec.exileIfLeaves)) {
+    // A keyword or activated-ability grant on the same line is one effect with the removal: the removal applies
+    // first and the grant after it (grantedSurvives reads the buff as the same line), so both ride the buff. Triggers
+    // and static abilities granted by the same line would have to outlast the removal through another reader, and a
+    // leaving replacement would contradict it: those stay manual.
+    if (spec.removeAllAbilities && (!spec.triggers.isEmpty() || !spec.statics.isEmpty() || spec.exileIfLeaves)) {
         refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:RemoveAllAbilities+grants")));
     }
 
@@ -892,7 +921,9 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         if (hasValidCards) {
             refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:ValidCards")));
         }
-        if (hasDefined && hasValidTgts) {
+        if (hasDefined && hasValidTgts && !definedTargeted) {
+            // Two subjects for one animation. `Defined$ Targeted` is the exception: it names the very card
+            // ValidTgts$ already chose (Asymmetry Sage's "target creature you control ... base power 3").
             refuse(spec, QStringLiteral("target:ambiguous"));
         } else if (!hasDefined && !hasValidTgts) {
             spec.defineSelf = true; // Forge defaults to the host card

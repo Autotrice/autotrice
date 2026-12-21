@@ -55,6 +55,7 @@ struct TriggerSpec
         Sacrificed,  ///< a permanent was sacrificed by an effect or a mana ability's cost (triggers/sacrificed.cpp)
         TapsForMana, ///< a permanent was tapped for mana through the server's mana path (triggers/taps_for_mana.cpp)
         BecomeMonstrous,  ///< a permanent became monstrous (triggers/become_monstrous.cpp)
+        Mutates,          ///< a permanent was merged with another card through mutate (trigger_mode.cpp)
         TurnFaceUp,       ///< a face-down permanent on a battlefield was turned face up (triggers/turn_face_up.cpp)
         Scry,             ///< a player scried (triggers/library_look.cpp)
         Surveil,          ///< a player surveilled (triggers/library_look.cpp)
@@ -153,7 +154,12 @@ struct TriggerSpec
                     ///< Main2 9, End 10)
     int secondPhase = -1; ///< Phase triggers: Main2 when `Phase$ Main` names both main phases (`phase` is Main1)
     PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
+    /// Event triggers: a `+Active` / `+!Active` qualifier on `ValidPlayer$` (1: only the turn player, -1: only
+    /// someone else, 0: either), which the event's context answers beside the base filter.
+    int playerActive = 0;
     int phaseCount = 0; ///< Phase triggers: `PhaseCount$ N`, only the Nth such phase of the turn; 0 for every one
+    /// Phase triggers: `FirstUpkeepThisGame$ True`, only the game's first upkeep (the server keeps the count).
+    bool firstUpkeepThisGame = false;
     /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
     /// LifeGained triggers: `FirstTime$ True`, only the first time its player gains life each turn.
@@ -335,6 +341,10 @@ struct TriggerSpec
     /// SpellCast triggers: `ValidSA$ Spell` / `Spell.<props>`, the props judged against the spell like `ValidCard$`.
     SpellFilter spellAbilityFilter;
     bool hasSpellAbilityFilter = false;
+    /// SpellAbilityCast: the ValidSA$ named a spell alternative (false: a cast never matches this trigger).
+    bool saNamesSpell = true;
+    /// SpellAbilityCast: the ValidSA$ named an activated-ability alternative (false: an activation never matches).
+    bool saNamesAbility = true;
     /// SpellCast triggers: `ValidSA$ Spell.ManaSpent <op><N>` / `Spell.Kicked` read what the caster paid, which the
     /// server only knows once the cost is paid. Such a trigger is judged on that event (TriggerContext::spellPaidEvent)
     /// and never on the cast itself.
@@ -436,6 +446,8 @@ struct TriggerSpec
     };
     QList<RollTest> rolledResults; ///< empty: any result
     int rolledSides = 0;           ///< RolledDie: `ValidSides$ N`, only a die with N sides; 0 for any die
+    /// RolledDie: `ValidResult$ Highest`, only a die's highest face (the result equals its sides).
+    bool rolledHighest = false;
     /// FlippedCoin: `ValidResult$ Win` / `Lose`, narrowing to a won or lost called flip; Any matches every flip.
     enum class CoinResult
     {
