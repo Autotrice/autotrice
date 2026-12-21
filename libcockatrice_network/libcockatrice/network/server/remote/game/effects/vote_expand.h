@@ -11,7 +11,9 @@
 // Defined$ names who votes (Player: everyone; Opponent: the opponents; You). StoreVoteNum$ True: the branch spliced for
 // a Choices$ SVar reads that choice's vote count as `VoteNum`; the number is inlined into the link's amounts
 // (voteexpand::withVoteNum) so each branch keeps its own. The VoteTiedAbility$ branch has no count of its own.
-// EachVote$ True runs every choice that got a vote (in Choices$ order) instead of only the most-voted one(s).
+// EachVote$ True (council's dilemma, secret council) runs a choice once for each vote cast for it, with that vote's
+// voter as the remembered player (Forge's VoteEffect): the passes go in Choices$ order, each choice's votes in voting
+// order, and the caller plans each pass the way it plans a RepeatEach iteration over that one player.
 // VoteMessage$ replaces the prompt's text, and VoteSubAbility$ is spliced in after the vote's branches.
 
 #include "../server_game.h"
@@ -77,16 +79,26 @@ inline rules::ScriptAbility withVoteNum(rules::ScriptAbility link, int count)
     return link;
 }
 
+/// One vote of an EachVote$ vote: @p voter cast it for the Choices$ SVar @p key. @p votes is that choice's vote count
+/// for StoreVoteNum$ True (the branch's `VoteNum`), -1 otherwise.
+struct VotePass
+{
+    Server_Player *voter = nullptr;
+    QString key;
+    int votes = 0;
+};
+
 /// Expands @p link when it is a Vote: asks each vote through @p ask, then hands each SVar link the votes pick to
-/// @p splice. Returns false (doing nothing) for any other API. On an unreadable choice it sets @p halted and
+/// @p splice. With EachVote$ True the votes go to @p splicePasses instead, one VotePass per vote. Returns false (doing nothing) for any other API. On an unreadable choice it sets @p halted and
 /// @p refusal; a missing answer stops through @p ask, as every other prompt of the resolve does.
-template <typename Ask, typename Splice>
+template <typename Ask, typename Splice, typename SplicePasses>
 bool splice(const rules::ScriptAbility &link,
             const rules::CardFace &face,
             Server_Player *caster,
             const QList<Server_Player *> &players,
             Ask &&ask,
             Splice &&spliceLink,
+            SplicePasses &&splicePasses,
             bool &halted,
             QString &refusal)
 {
@@ -129,6 +141,7 @@ bool splice(const rules::ScriptAbility &link,
     const bool eachVote = link.param(QStringLiteral("EachVote")).trimmed() == QLatin1String("True");
     const QString message = link.param(QStringLiteral("VoteMessage")).trimmed();
     QList<int> votes(options.size(), 0);
+    QList<QList<Server_Player *>> votersOf(options.size()); // each choice's voters, in voting order
     QStringList cast; // "<player>: <choice>", in voting order, shown to the later voters (open voting)
     for (Server_Player *voter : voters) {
         PromptSpec spec;
@@ -145,6 +158,7 @@ bool splice(const rules::ScriptAbility &link,
         for (int i = 0; i < options.size(); ++i) {
             if (options.at(i).key == keys.value(0)) {
                 ++votes[i];
+                votersOf[i].append(voter);
                 cast.append(QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()),
                                                          options.at(i).label));
             }
@@ -152,11 +166,16 @@ bool splice(const rules::ScriptAbility &link,
     }
     QStringList winners;
     if (eachVote) {
-        // EachVote$: every choice that got a vote runs, in Choices$ order (a council's dilemma).
+        // EachVote$: each vote runs its choice once, with the voter remembered, in Choices$ order.
+        QList<VotePass> passes;
         for (int i = 0; i < options.size(); ++i) {
-            if (votes.at(i) > 0) {
-                winners.append(options.at(i).key);
+            for (Server_Player *voter : std::as_const(votersOf.at(i))) {
+                passes.append(VotePass{voter, options.at(i).key, storeVotes ? votes.at(i) : -1});
             }
+        }
+        splicePasses(passes);
+        if (halted) {
+            return true;
         }
     } else {
         int most = 0;
