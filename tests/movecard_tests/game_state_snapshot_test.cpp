@@ -459,6 +459,26 @@ TEST_F(GameStateSnapshotTest, ContinuousEffectAndUntilEndOfTurnBuffRoundTrip)
     ASSERT_TRUE(buff.rules && buff.rules->effects);
 }
 
+TEST_F(GameStateSnapshotTest, TriggerEventChangeOutsideItsIdentifyingFieldsIsSeenAndRestored)
+{
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::RolledDie;
+    event.name = "Die";
+    event.rollSides = 6;
+    game->setTriggerEvents({event});
+    // rollSides, providerId and counterType are not what names an event, but a restore has to put them back
+    roundTrip(
+        [&] {
+            TriggerEvent changed = event;
+            changed.rollSides = 20;
+            changed.providerId = "other";
+            changed.counterType = "+1/+1";
+            game->setTriggerEvents({changed});
+        },
+        "trigger event field");
+    ASSERT_EQ(game->takeTriggerEvents().size(), 1);
+}
+
 TEST_F(GameStateSnapshotTest, LandDropCountRoundTrip)
 {
     GameStateDelta &delta = roundTrip([&] { EXPECT_EQ(game->noteLandPlayed(0), 1); }, "land drop");

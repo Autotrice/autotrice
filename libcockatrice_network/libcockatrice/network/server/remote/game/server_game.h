@@ -563,7 +563,8 @@ public:
     void pushSnapshotEntry(int actorId,
                            const QString &label,
                            std::shared_ptr<const gamestate::GameStateDelta> delta,
-                           bool step = false);
+                           bool step = false,
+                           bool nameHidden = false);
     /// Replaces the newest Snapshot entry's delta (a later segment of the same chain joined it).
     void replaceLastSnapshotDelta(std::shared_ptr<const gamestate::GameStateDelta> delta);
     /// The newest entry of any kind (what Command_UndoResolve takes back), if there is one.

@@ -982,7 +982,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     // and the mana undo have their own stacks.
     std::optional<undoentries::Scope> undoScope;
     if (type != GameCommand::UNDO_RESOLVE && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA) {
-        undoScope.emplace(g, getPlayerId(), undoentries::labelForCommand(g, getPlayerId(), command));
+        bool labelHidden = false;
+        const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden);
+        undoScope.emplace(g, getPlayerId(), label, labelHidden);
     }
     const MovedPermanentSpell movedSpell = movedPermanentSpell(g, getPlayerId(), command);
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
@@ -1110,8 +1112,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     if (undoScope) {
         // Not while a resolve waits on a prompt (its own paused record is what undo takes back), nor after a mana
         // action
-        undoScope->finish(response == Response::RespOk && !justPaused && !g->getPendingResolve() &&
-                          getManaActionsRecorded() == manaBefore);
+        // A refused command is kept when it changed something anyway (finish pushes nothing for an empty delta): a
+        // half-done command's changes must stay undoable.
+        undoScope->finish(!justPaused && !g->getPendingResolve() && getManaActionsRecorded() == manaBefore);
     }
     if (response == Response::RespOk && journaled.gated && g->getGameStarted()) {
         g->getJournal().record(g, getPlayerId(), command, journaled); // L1: after this command's own offers and prompts
