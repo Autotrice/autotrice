@@ -45,8 +45,8 @@ PlayerSpec::Kind kindOf(const char *form)
 } // namespace
 
 // The chosen player an earlier ChoosePlayer link picked is a player every effect's Defined$ reader already
-// resolves; only the per-API readers that judged the value themselves refused it. Shapes: Gluntch, the Bestower
-// (PutCounter), Infernal Offering (Sacrifice), Intellectual Offering (Draw).
+// resolves; only the generic Defined$ reader refused it when it named the chosen player with the caster.
+// Shapes: Infernal Offering (Sacrifice), Intellectual Offering (Draw).
 TEST(DefplayerSelectorFormsTest, ChosenPlayerReadsInsideEveryEffectThatResolvesIt)
 {
     const QString choose =
