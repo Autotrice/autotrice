@@ -21,15 +21,15 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -37,7 +37,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -95,17 +94,21 @@ const char *kScripts[][2] = {
               "A:SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 2\n"},
     {"stripone", "Name:Test Strip One\nManaCost:U\nTypes:Sorcery\n"
                  "A:SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 1\n"},
-    {"mover", "Name:Test Mover\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
-              "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ Any | CounterNum$ 1\n"
-              "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ OIL | CounterNum$ 1\n"},
+    {"mover",
+     "Name:Test Mover\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ Any | CounterNum$ 1\n"
+     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ OIL | CounterNum$ 1\n"},
     {"keeper", "Name:Test Keeper\nManaCost:1 U\nTypes:Creature Nymph\nPT:1/3\n"
-               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ 1 | CounterType$ EachNotOn\n"
-               "A:AB$ MoveCounter | Cost$ U T | Source$ Self | ValidTgts$ Permanent.YouCtrl+Other | RememberPut$ True | CounterNum$ Any | CounterType$ Any | NonZero$ True | SubAbility$ DBDraw\n"
+               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ 1 | "
+               "CounterType$ EachNotOn\n"
+               "A:AB$ MoveCounter | Cost$ U T | Source$ Self | ValidTgts$ Permanent.YouCtrl+Other | RememberPut$ True "
+               "| CounterNum$ Any | CounterType$ Any | NonZero$ True | SubAbility$ DBDraw\n"
                "SVar:DBDraw:DB$ Draw | ConditionCheckSVar$ X | SubAbility$ DBCleanup\n"
                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                "SVar:X:Remembered$Amount\n"},
-    {"shifter", "Name:Test Shifter\nManaCost:1 G\nTypes:Creature Cat\nPT:2/2\n"
-                "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any\n"},
+    {"shifter",
+     "Name:Test Shifter\nManaCost:1 G\nTypes:Creature Cat\nPT:2/2\n"
+     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any\n"},
     {"toggle", "Name:Test Toggle\nManaCost:U\nTypes:Sorcery\n"
                "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ OIL | CounterNum$ 1\n"},
     {"toggleplus", "Name:Test Toggle Plus\nManaCost:U\nTypes:Sorcery\n"
@@ -126,8 +129,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Strip", "Test Strip", "Test Strip One", "Test Mover", "Test Keeper", "Test Shifter",
-                                  "Test Toggle", "Test Toggle", "Test Toggle Plus", "Test Toggle Two",
-                                  "Test Toggle Pick", "Test Toggle Pick", "Test Counter Doubler"}) {
+                             "Test Toggle", "Test Toggle", "Test Toggle Plus", "Test Toggle Two", "Test Toggle Pick",
+                             "Test Toggle Pick", "Test Counter Doubler"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -273,10 +276,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -374,10 +375,8 @@ protected:
         return zone(player, ZoneNames::STACK)->getCards().last();
     }
 
-    static Response::ResponseCode answerAmounts(Server_Player *player,
-                                                unsigned promptId,
-                                                std::initializer_list<int> amounts,
-                                                GameEventStorage &ges)
+    static Response::ResponseCode
+    answerAmounts(Server_Player *player, unsigned promptId, std::initializer_list<int> amounts, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -394,28 +393,37 @@ protected:
     }
 };
 
-
 TEST_F(CounterPickTest, SupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 2")),
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 2")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ RemoveCounter | Defined$ Self | CounterType$ Any | CounterNum$ 1")),
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ RemoveCounter | Defined$ Self | CounterType$ Any | CounterNum$ 1")),
+        QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1")),
-              QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Defined$ Self | ValidTgts$ Creature | CounterType$ Any")),
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("DB$ MoveCounter | Defined$ Self | ValidTgts$ Creature | CounterType$ Any")),
               QStringList{});
     // A fixed-kind RemoveCounter is still the built-in one.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1")),
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1")),
               QStringList{});
     // MoveCounter: EachNotOn, CounterNum$ Any, NonZero, and RememberPut are supported.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ Any")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ Any")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ 1 | CounterType$ EachNotOn")),
-              QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ MoveCounter | Cost$ U T | Source$ Self | ValidTgts$ Permanent.YouCtrl+Other | RememberPut$ True | CounterNum$ Any | CounterType$ Any | NonZero$ True")),
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ "
+                                              "Permanent.YouCtrl+Other | CounterNum$ 1 | CounterType$ EachNotOn")),
+        QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "AB$ MoveCounter | Cost$ U T | Source$ Self | ValidTgts$ Permanent.YouCtrl+Other | RememberPut$ True "
+                  "| CounterNum$ Any | CounterType$ Any | NonZero$ True")),
               QStringList{});
     // Full face support check for the two-ability keeper (including ConditionCheckSVar$ X + Remembered$Amount).
     const auto keeperScript = server.library.find(QStringLiteral("Test Keeper")).script;
@@ -426,16 +434,22 @@ TEST_F(CounterPickTest, SupportCheck)
         EXPECT_TRUE(ab.supported) << ab.source.toStdString() << ": " << ab.reasons.join(", ").toStdString();
     }
     // What stays manual, and why.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ All"))
+    EXPECT_TRUE(checkAbilityLink(
+                    ScriptAbility::parse("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ All"))
                     .contains(QStringLiteral("counter:MoveCounter.type")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ EachNotOn | CounterNum$ Any"))
-                    .contains(QStringLiteral("counter:MoveCounter.type")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | NonZero$ True"))
+    EXPECT_TRUE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | CounterType$ EachNotOn | CounterNum$ Any"))
+            .contains(QStringLiteral("counter:MoveCounter.type")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | "
+                                                      "CounterType$ P1P1 | CounterNum$ 1 | NonZero$ True"))
                     .contains(QStringLiteral("param:MoveCounter.NonZero")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | ValidTgts$ Creature | CounterType$ P1P1"))
                     .contains(QStringLiteral("targets:MoveCounter")));
     // Source$ ParentTarget with a target of its own is automated (move_counter_forms_test); without one it is not.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | CounterType$ P1P1")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | CounterType$ P1P1")),
               QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ ParentTarget | CounterType$ P1P1"))
                     .contains(QStringLiteral("defined:MoveCounter.Source.ParentTarget")));
@@ -445,49 +459,81 @@ TEST_F(CounterPickTest, SupportCheck)
                              "SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ X | UpTo$ True"))
             .contains(QStringLiteral("param:RemoveCounter.UpTo")));
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("MoveCounter")), nullptr);
-    EXPECT_FALSE(EffectHandlerRegistry::instance().find(QStringLiteral("RemoveCounter"))->handles(
-        ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1")));
+    EXPECT_FALSE(EffectHandlerRegistry::instance()
+                     .find(QStringLiteral("RemoveCounter"))
+                     ->handles(ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1")));
 }
 
 TEST_F(CounterPickTest, AddOrRemoveSupportAndHandler)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ OIL | CounterNum$ 1")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ OIL | CounterNum$ 1")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ Any | CounterNum$ 1")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ Any | CounterNum$ 1")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterNum$ 1")),
               QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | Defined$ Self | CounterType$ OIL | CounterNum$ 2"))
+    // Defined$ names the one permanent instead of a target; Self is read, like the targeted forms above.
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("DB$ AddOrRemoveCounter | Defined$ Self | CounterType$ OIL | CounterNum$ 2")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse(
+                         "DB$ AddOrRemoveCounter | ValidTgts$ Permanent | EachExistingCounter$ True | CounterNum$ 1"))
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | ValidTgts$ Permanent | EachExistingCounter$ True | CounterNum$ 1"))
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | CounterType$ OIL | CounterNum$ 1")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ All | CounterNum$ 1"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse(
+                             "SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ EachNotOn | CounterNum$ 1"))
+            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
+                                      "SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ | CounterNum$ 1"))
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | CounterType$ OIL | CounterNum$ 1")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ All | CounterNum$ 1"))
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse(
+                             "SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ P1P1,M1M1 | CounterNum$ 1"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ ExistingCounter | CounterNum$ 1"))
+            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse(
+                         "SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ ChosenFromList | CounterNum$ 1"))
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ EachNotOn | CounterNum$ 1"))
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse(
+                         "SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ EachFromSource | CounterNum$ 1"))
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ | CounterNum$ 1"))
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ ENERGY | CounterNum$ 1"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "SP$ AddOrRemoveCounter | ValidTgts$ Permanent | TargetMax$ 2 | CounterType$ OIL | CounterNum$ 1"))
+            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
+                                      "SP$ AddOrRemoveCounter | ValidTgts$ Player | CounterType$ OIL | CounterNum$ 1"))
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ P1P1,M1M1 | CounterNum$ 1"))
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ ExistingCounter | CounterNum$ 1"))
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ ChosenFromList | CounterNum$ 1"))
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ EachFromSource | CounterNum$ 1"))
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ ENERGY | CounterNum$ 1"))
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | TargetMax$ 2 | CounterType$ OIL | CounterNum$ 1"))
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Player | CounterType$ OIL | CounterNum$ 1"))
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ OIL | CounterNum$ All"))
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ OIL | CounterNum$ Any"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ OIL | CounterNum$ All"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ OIL | CounterNum$ Any"))
+            .isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("AddOrRemoveCounter")), nullptr);
 }
 
@@ -576,7 +622,8 @@ TEST_F(CounterPickTest, AddOrRemoveEdgeCasesAndNegativePromptAndReplacement)
     EXPECT_EQ(countOf(blankBear, "oil"), 0);
     EXPECT_EQ(countOf(blankBear, "+1/+1"), 0);
 
-    // 3. Unfixed CounterType$ on a permanent with one kind skips kind prompt, asks add/remove, and rejects invalid option.
+    // 3. Unfixed CounterType$ on a permanent with one kind skips kind prompt, asks add/remove, and rejects invalid
+    // option.
     Server_Card *oneKindBear = put(players[1], "Test Bear", ZoneNames::TABLE);
     setCounter(players[1], oneKindBear, "+1/+1", 1);
     Server_Card *pickOne = put(players[0], "Test Toggle Pick", ZoneNames::STACK);

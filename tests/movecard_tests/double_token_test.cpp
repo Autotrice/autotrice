@@ -17,6 +17,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -29,8 +31,6 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
-#include <QFile>
-#include <QProcessEnvironment>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -76,7 +76,6 @@ public:
     {
     }
 };
-
 
 class ScriptedServer : public FakeServer
 {
@@ -127,7 +126,8 @@ std::string makeDeck()
         deck.addCard(name, "main");
     }
     // Two of each real replacer, so one can sit on each side of the table.
-    for (const char *name : {"Parallel Lives", "Anointed Procession", "Doubling Season", "Ojer Taq, Deepest Foundation"}) {
+    for (const char *name :
+         {"Parallel Lives", "Anointed Procession", "Doubling Season", "Ojer Taq, Deepest Foundation"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -151,9 +151,8 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
-        server.library.addTokenScript("c_a_clue_draw",
-                                      "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n"
-                                      "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
+        server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n"
+                                                       "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
         server.library.addTokenScript("g_1_1_saproling",
                                       "Name:Saproling Token\nManaCost:no cost\nTypes:Creature Saproling\nPT:1/1\n");
         server.library.addTokenScript("w_4_4_angel",
@@ -274,17 +273,16 @@ protected:
     }
 };
 
-
 const char *kRealFiles[] = {"p/parallel_lives.txt", "a/anointed_procession.txt", "d/doubling_season.txt",
                             "o/ojer_taq_deepest_foundation_temple_of_civilization.txt"};
 
-#define NEED_REAL_SCRIPTS()                                                                                          \
-    do {                                                                                                             \
-        for (const char *file : kRealFiles) {                                                                        \
-            if (!loadReal(file)) {                                                                                   \
-                GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                         \
-            }                                                                                                        \
-        }                                                                                                            \
+#define NEED_REAL_SCRIPTS()                                                                                            \
+    do {                                                                                                               \
+        for (const char *file : kRealFiles) {                                                                          \
+            if (!loadReal(file)) {                                                                                     \
+                GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                           \
+            }                                                                                                          \
+        }                                                                                                              \
     } while (false)
 
 TEST(DoubleTokenParse, TheForgeShapesAreApplied)
@@ -299,14 +297,20 @@ TEST(DoubleTokenParse, TheForgeShapesAreApplied)
         return ReplacementSpec::parse(f, f.replacements[0]);
     };
     const QString twice = "DB$ ReplaceToken | Type$ Amount";
-    const ReplacementSpec dbl = parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ R | EffectOnly$ True", twice);
+    const ReplacementSpec dbl = parse(
+        "Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ R | EffectOnly$ True",
+        twice);
     EXPECT_EQ(dbl.kind, ReplacementSpec::TokenAmountLine);
     EXPECT_TRUE(dbl.isApplied());
     EXPECT_EQ(dbl.tokenAmount.factor, 2);
-    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Creature.YouCtrl | ReplaceWith$ R", twice + " | Amount$ Thrice").tokenAmount.factor, 3);
+    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Creature.YouCtrl | ReplaceWith$ R",
+                    twice + " | Amount$ Thrice")
+                  .tokenAmount.factor,
+              3);
     // No ValidToken$: every token.
-    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ReplaceWith$ R", twice).kind, ReplacementSpec::TokenAmountLine);
-    // Other bodies, player lines, conditions and the Command zone stay manual.
+    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ReplaceWith$ R", twice).kind,
+              ReplacementSpec::TokenAmountLine);
+    // Other bodies and the Command zone stay manual; ValidPlayer$ You or Opponent narrows whose tokens are replaced.
     EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ R",
                     "DB$ ReplaceToken | Type$ AddToken | Amount$ 1 | TokenScript$ c_a_treasure_sac")
                   .kind,
@@ -327,13 +331,19 @@ TEST(DoubleTokenParse, TheForgeShapesAreApplied)
                     "DB$ ReplaceToken | Type$ AddToken | Amount$ 0 | TokenScript$ x")
                   .kind,
               ReplacementSpec::Unsupported);
-    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ValidToken$ Treasure | "
-                    "ReplaceWith$ R",
+    const ReplacementSpec opponent =
+        parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ValidToken$ Treasure | "
+              "ReplaceWith$ R",
+              twice);
+    EXPECT_EQ(opponent.kind, ReplacementSpec::TokenAmountLine);
+    EXPECT_TRUE(opponent.tokenAmount.playerOpponent);
+    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Command | ReplaceWith$ R | EffectOnly$ True", twice).kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ R | "
+                    "Optional$ True",
                     twice)
                   .kind,
               ReplacementSpec::Unsupported);
-    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Command | ReplaceWith$ R | EffectOnly$ True", twice).kind, ReplacementSpec::Unsupported);
-    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ R | Optional$ True", twice).kind, ReplacementSpec::Unsupported);
 }
 
 TEST(DoubleTokenParse, HalvingAndReplacingTokenShapesAreApplied)
@@ -403,7 +413,8 @@ TEST(DoubleTokenParse, HalfAndOpponentCounterShapesAreApplied)
 TEST_F(DoubleTokenTest, TheRealScriptsOfTheNamedCardsAreApplied)
 {
     NEED_REAL_SCRIPTS();
-    for (const char *name : {"Parallel Lives", "Anointed Procession", "Doubling Season", "Ojer Taq, Deepest Foundation"}) {
+    for (const char *name :
+         {"Parallel Lives", "Anointed Procession", "Doubling Season", "Ojer Taq, Deepest Foundation"}) {
         const rules::CardScriptLibrary::Lookup found = server.library.find(QString::fromLatin1(name));
         ASSERT_TRUE(found) << name;
         const rules::CardFace &face = found.script->faces[0];

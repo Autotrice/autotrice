@@ -388,7 +388,9 @@ TEST_F(ManifestTest, SupportChecks)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | RememberManifested$ True")), QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | DefinedPlayer$ TargetedController")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Incubate | Amount$ 2 | Times$ 2")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Incubate | Amount$ 2 | Times$ 2")), QStringList{});
+    // A negative repeat count is not read.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Incubate | Amount$ 2 | Times$ -1")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Manifest")), nullptr);
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("ManifestDread")), nullptr);
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Incubate")), nullptr);
@@ -687,7 +689,9 @@ TEST_F(ManifestTest, CloakSupportChecks)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | RememberCloaked$ True")), QStringList{});
     // Forms the server does not resolve stay manual with a reason.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Choices$ Card.YouCtrl")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Tapped$ True")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Tapped$ True")), QStringList{});
+    // A Tapped$ value that is not a flag is not read.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Tapped$ Sometimes")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Defined$ Self")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Cloak")), nullptr);
 }

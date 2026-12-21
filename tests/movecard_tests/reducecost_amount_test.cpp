@@ -402,7 +402,8 @@ TEST(ReduceCostAmountParse, TalliesAndTheFormsThatStayManual)
     EXPECT_TRUE(parse("PlayerCountOpponents$CardsDrawn").isSupported());
     EXPECT_FALSE(parse("Count$ValidLibrary Dragon.YouOwn").isSupported());
     EXPECT_FALSE(parse("Count$ValidBattlefield,Hand Artifact").isSupported());
-    EXPECT_FALSE(parse("Count$StartingPlayer.0.1").isSupported());
+    // Count$StartingPlayer.<if you started>.<otherwise> is a game fact the count reads.
+    EXPECT_TRUE(parse("Count$StartingPlayer.0.1").isSupported());
 }
 
 TEST_F(ReduceCostAmountTest, TotalCommanderCastsReadTheTaxCounters)

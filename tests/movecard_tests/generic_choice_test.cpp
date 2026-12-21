@@ -618,13 +618,25 @@ TEST_F(GenericChoiceTest, ABranchTheChooserCanPayIsOfferedBesideTheOther)
 TEST_F(GenericChoiceTest, UnsupportedShapesStayManualWithAReason)
 {
     startGame();
-    for (const char *name : {"Test Gated", "Test Random", "Test Remember"}) {
+    // AtRandom$ True is read: the server picks one choice itself, so the spell resolves without asking.
+    {
+        CAST(spell, "Test Random", players[0]);
+        GameEventStorage ges;
+        EXPECT_FALSE(requestOf(ges).has_prompt());
+        const int before = players[0]->getLifeTotal();
+        resolve(players[0], spell, ges);
+        EXPECT_FALSE(requestOf(ges).has_prompt()) << "AtRandom picks without asking";
+        EXPECT_GT(players[0]->getLifeTotal(), before) << "one of the gain-life choices ran";
+    }
+    // Optional$ True and an unread TempRemember$ value stay manual: nothing prompts and nothing happens.
+    for (const char *name : {"Test Gated", "Test Remember"}) {
         CAST(spell, name, players[0]);
         GameEventStorage ges;
+        const int before = players[0]->getLifeTotal();
         EXPECT_FALSE(requestOf(ges).has_prompt());
         resolve(players[0], spell, ges);
         EXPECT_FALSE(requestOf(ges).has_prompt()) << name << " must not prompt";
-        EXPECT_EQ(players[0]->getLifeTotal(), 40) << name;
+        EXPECT_EQ(players[0]->getLifeTotal(), before) << name;
     }
 }
 
