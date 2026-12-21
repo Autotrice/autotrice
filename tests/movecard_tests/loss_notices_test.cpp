@@ -42,6 +42,7 @@
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -210,7 +211,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(bool commander = true)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -227,7 +228,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = true,
+                          .commanderRules = commander,
                           .automateCardEffects = true};
         game = new Server_Game(config, room);
         room->addGame(game);
@@ -449,5 +450,37 @@ TEST_F(LossNoticesTest, TenPoisonAnnouncesOnce)
     startGame();
     Server_Card *spell = put(players[0], "Test Poison", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::POISON_LETHAL), 1);
+}
+
+// #2282: the 10-poison loss (CR 704.5c) holds in every format, not only under Commander rules.
+TEST_F(LossNoticesTest, TenPoisonAnnouncesOnceOutsideCommander)
+{
+    startGame(false);
+    ASSERT_NE(players[0]->getPoisonCounterId(), -1);
+    Server_Card *spell = put(players[0], "Test Poison", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(players[0]->getPoisonCounterId())->getCount(), 10);
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::POISON_LETHAL), 1);
+}
+
+TEST_F(LossNoticesTest, HandSetPoisonAnnouncesOutsideCommanderButNotBelowTen)
+{
+    startGame(false);
+    const int poisonId = players[0]->getPoisonCounterId();
+    ASSERT_NE(poisonId, -1);
+    const auto setPoison = [&](int value) {
+        Command_SetCounter cmd;
+        cmd.set_counter_id(poisonId);
+        cmd.set_value(value);
+        ResponseContainer container(0);
+        GameEventStorage ges;
+        const auto code = players[0]->cmdSetCounter(cmd, container, ges);
+        ges.sendToGame(game);
+        return code;
+    };
+    ASSERT_EQ(setPoison(9), Response::RespOk);
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::POISON_LETHAL), 0);
+    ASSERT_EQ(setPoison(10), Response::RespOk);
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::POISON_LETHAL), 1);
 }
