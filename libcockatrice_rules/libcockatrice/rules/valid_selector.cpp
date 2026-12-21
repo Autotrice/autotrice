@@ -62,20 +62,94 @@ Match both(Match a, Match b)
     return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
 }
 
+/// The creature types (CR 205.3d): the words a changeling is and a creature filter may name as a subtype
+/// (`Permanent.Sliver`). T5A-SEL-SUBTYPE-TABLE: the long tail names many more than a hand-picked few, so the
+/// whole official list lives here.
+const QSet<QString> &creatureTypeWords()
+{
+    static const QSet<QString> words = {
+        "Aetherborn",   "Alien",       "Angel",     "Antelope",   "Ape",          "Archer",
+        "Archon",       "Armadillo",   "Army",      "Artificer",  "Assassin",     "Assembly-Worker",
+        "Atog",         "Aurochs",     "Avatar",    "Badger",     "Balloon",      "Barbarian",
+        "Bard",         "Basilisk",    "Bat",       "Bear",       "Beaver",       "Beeble",
+        "Beast",        "Berserker",   "Bird",      "Blinkmoth",  "Boar",         "Borg",
+        "Bringer",      "Brushwagg",   "Camarid",   "Camel",      "Caribou",      "Cat",
+        "Centaur",      "Cephalid",    "Chameleon", "Chimera",    "Citizen",      "Cleric",
+        "Clown",        "Cockatrice",  "Construct", "Coward",     "Crab",         "Crocodile",
+        "Cyclops",      "Dauthi",      "Detective", "Devil",      "Dinosaur",     "Djinn",
+        "Doctor",       "Dog",         "Dragon",    "Drake",      "Drone",        "Druid",
+        "Dryad",        "Dwarf",       "Efreet",    "Elder",      "Eldrazi",      "Elemental",
+        "Elephant",     "Elk",         "Employee",  "Eye",        "Faerie",       "Ferret",
+        "Fish",         "Flagbearer",  "Fox",       "Fractal",    "Frog",         "Fungus",
+        "Gamma",        "Gargoyle",    "Germ",      "Giant",      "Glimmer",      "Gnome",
+        "Goat",         "Goblin",      "God",       "Golem",      "Gorgon",       "Graveborn",
+        "Gremlin",      "Griffin",     "Guest",     "Hag",        "Halfling",     "Hamster",
+        "Hedgehog",     "Hero",        "Hippo",     "Hippogriff", "Homarid",      "Homunculus",
+        "Horror",       "Horse",       "Human",     "Hydra",      "Hyena",        "Illusion",
+        "Imp",          "Incarnation", "Inkling",   "Insect",     "Jackal",       "Jellyfish",
+        "Juggernaut",   "Kavu",        "Kirin",     "Kithkin",    "Klingon",      "Knight",
+        "Kobold",       "Kor",         "Kraken",    "Kree",       "Lamia",        "Lammasu",
+        "Leech",        "Leviathan",   "Lhurgoyf",  "Licid",      "Lizard",       "Llama",
+        "Lobster",      "Manticore",   "Masticore", "Mercenary",  "Merfolk",      "Metathran",
+        "Minion",       "Minotaur",    "Mite",      "Mole",       "Monger",       "Mongoose",
+        "Monkey",       "Monk",        "Moonfolk",  "Mount",      "Mouse",        "Mutant",
+        "Myr",          "Naga",        "Nautilus",  "Nephilim",   "Nightmare",    "Nightstalker",
+        "Ninja",        "Noble",       "Noggle",    "Nomad",      "Nymph",        "Octopus",
+        "Ogre",         "Ooze",        "Orc",       "Orgg",       "Otter",        "Ouphe",
+        "Ox",           "Oyster",      "Pangolin",  "Peasant",    "Pegasus",      "Pentavite",
+        "Performer",    "Pest",        "Pheasant",  "Phoenix",    "Phyrexian",    "Pilot",
+        "Pirate",       "Plant",       "Porcupine", "Possum",     "Praetor",      "Processor",
+        "Professional", "Rabbit",      "Raccoon",   "Ranger",     "Rat",          "Rebel",
+        "Reflection",   "Rhino",       "Rigger",    "Robot",      "Rogue",        "Sable",
+        "Salamander",   "Samurai",     "Sand",      "Saproling",  "Satyr",        "Scarecrow",
+        "Scientist",    "Scion",       "Scorpion",  "Scout",      "Sculpture",    "Serf",
+        "Serpent",      "Servo",       "Shade",     "Shaman",     "Shapeshifter", "Shark",
+        "Sheep",        "Siren",       "Skeleton",  "Slith",      "Sliver",       "Slug",
+        "Snail",        "Snake",       "Soldier",   "Soltari",    "Spawn",        "Specter",
+        "Spellshaper",  "Sphinx",      "Spider",    "Spike",      "Spirit",       "Splinter",
+        "Sponge",       "Squid",       "Squirrel",  "Starfish",   "Surrakar",     "Survivor",
+        "Teddy",        "Tentacle",    "Tetravite", "Thalakos",   "Thopter",      "Thrull",
+        "Tiefling",     "Time Lord",   "Toy",       "Treefolk",   "Troll",        "Turtle",
+        "Unicorn",      "Vampire",     "Vedalken",  "Viashino",   "Villain",      "Volver",
+        "Wall",         "Warlock",     "Warrior",   "Weasel",     "Weird",        "Werewolf",
+        "Whale",        "Wizard",      "Wolf",      "Wolverine",  "Wombat",       "Worm",
+        "Wraith",       "Wurm",        "Yeti",      "Zombie",     "Zubera"};
+    return words;
+}
+
+/// The other subtypes (CR 205.3a-c, e-k): artifact, battle, enchantment, land, spell and planeswalker types.
+/// A changeling is every creature type and none of these.
+const QSet<QString> &nonCreatureSubtypeWords()
+{
+    static const QSet<QString> words = {
+        "Attraction", "Blood", "Clue", "Contraption", "Equipment", "Food", "Fortification", "Gold", "Incubator", "Junk",
+        "Lander", "Map", "Powerstone", "Spacecraft", "Treasure", "Vehicle", "Siege", "Aura", "Background", "Cartouche",
+        "Case", "Class", "Curse", "Role", "Room", "Rune", "Saga", "Shrine", "Cave", "Desert", "Forest", "Gate",
+        "Island", "Lair", "Locus", "Mine", "Mountain", "Plains", "Power-Plant", "Sphere", "Swamp", "Tower", "Town",
+        "Urza's", "Adventure", "Arcane", "Lesson", "Trap",
+        // Planeswalker types (CR 205.3j), the same list count_expr.cpp reads.
+        "Ajani", "Aminatou", "Angrath", "Arlinn", "Ashiok", "Bahamut", "Basri", "Bolas", "Calix", "Chandra", "Comet",
+        "Dack", "Dakkon", "Daretti", "Davriel", "Dellian", "Dihada", "Domri", "Dovin", "Ellywick", "Elminster",
+        "Elspeth", "Estrid", "Freyalise", "Garruk", "Gideon", "Grist", "Guff", "Huatli", "Jace", "Jared", "Jaya",
+        "Jeska", "Kaito", "Karn", "Kasmina", "Kaya", "Kiora", "Koth", "Liliana", "Lolth", "Lukka", "Minsc",
+        "Mordenkainen", "Nahiri", "Narset", "Niko", "Nissa", "Nixilis", "Oko", "Quintorius", "Ral", "Rowan", "Saheeli",
+        "Samut", "Sarkhan", "Serra", "Sivitri", "Sorin", "Szat", "Tamiyo", "Tasha", "Teferi", "Teyo", "Tezzeret",
+        "Tibalt", "Tyvar", "Ugin", "Urza", "Venser", "Vivien", "Vraska", "Vronos", "Will", "Windgrace", "Wrenn",
+        "Xenagos", "Yanggu", "Yanling", "Zariel"};
+    return words;
+}
+
 /// Words a changeling is not: card types, supertypes, basic land types and other non-creature subtypes.
 const QSet<QString> &nonCreatureWords()
 {
-    static const QSet<QString> words = {
-        "Basic",         "Legendary",   "Snow",       "World",        "Ongoing",   "Artifact",   "Creature",
-        "Enchantment",   "Instant",     "Land",       "Planeswalker", "Sorcery",   "Battle",     "Kindred",
-        "Tribal",        "Plane",       "Phenomenon", "Scheme",       "Vanguard",  "Conspiracy", "Dungeon",
-        "Plains",        "Island",      "Swamp",      "Mountain",     "Forest",    "Equipment",  "Aura",
-        "Saga",          "Vehicle",     "Treasure",   "Food",         "Clue",      "Blood",      "Gold",
-        "Fortification", "Contraption", "Curse",      "Shrine",       "Arcane",    "Trap",       "Adventure",
-        "Lesson",        "Siege",       "Class",      "Case",         "Room",      "Background", "Attraction",
-        "Powerstone",    "Incubator",   "Map",        "Junk",         "Shard",     "Role",       "Desert",
-        "Gate",          "Lair",        "Locus",      "Mine",         "Tower",     "Cave",       "Sphere",
-        "Town",          "Rune",        "Spell",      "Cartouche",    "Spacecraft"};
+    static const QSet<QString> words = [] {
+        QSet<QString> all = {"Basic",    "Legendary",   "Snow",    "World", "Ongoing",      "Artifact",
+                             "Creature", "Enchantment", "Instant", "Land",  "Planeswalker", "Sorcery",
+                             "Battle",   "Kindred",     "Tribal",  "Plane", "Phenomenon",   "Scheme",
+                             "Vanguard", "Conspiracy",  "Dungeon", "Shard", "Spell"};
+        all.unite(nonCreatureSubtypeWords());
+        return all;
+    }();
     return words;
 }
 
@@ -147,12 +221,31 @@ bool attachmentSelectorSupported(const QString &text,
            ValidSelector::parse(text, allowX, allowY, allowCombatRefs, allowNamedVar, allowSpellBase).isSupported();
 }
 
+/// Whether the type line @p types has @p word. A subtype may be several words ("Time Lord"), which the
+/// type line stores as separate words.
+bool typesContainWord(const QStringList &types, const QString &word)
+{
+    if (types.contains(word)) {
+        return true;
+    }
+    const QStringList parts = word.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (parts.size() < 2 || parts.size() > types.size()) {
+        return false;
+    }
+    for (qsizetype i = 0; i + parts.size() <= types.size(); ++i) {
+        if (types.mid(i, parts.size()) == parts) {
+            return true;
+        }
+    }
+    return false;
+}
+
 Match hasType(const CardFacts &card, const QString &word)
 {
     if (card.typesMutable) {
         return Match::Unknown; // a static may have added or removed types
     }
-    if (card.types.contains(word)) {
+    if (typesContainWord(card.types, word)) {
         return Match::Yes;
     }
     if (!card.typesKnown) {
@@ -384,32 +477,15 @@ const QSet<QString> &typeProps()
 }
 
 /// Creature (and a few other) subtypes the server reads from a card's type line: tribal filters such as
-/// `Permanent.Sliver`. A closed list, so a Forge property that merely looks like a type word stays unsupported.
+/// `Permanent.Sliver`. The word lists live with nonCreatureWords() so the changeling test and the selector share
+/// them; a Forge property that merely looks like a type word stays unsupported.
 const QSet<QString> &subtypeProps()
 {
-    static const QSet<QString> words = {
-        "Sliver", "Zombie", "Human", "Soldier", "Vampire", "Merfolk", "Warrior", "Elf", "Golem", "Goblin", "Dinosaur",
-        "Spirit", "Wolf", "Werewolf", "Squirrel", "Saproling", "Minotaur", "Kobold", "Knight", "Elemental", "Bird",
-        "Wizard", "Snake", "Dragon", "Angel", "Demon", "Beast", "Cat", "Rogue", "Cleric", "Dwarf", "Skeleton", "Rat",
-        "Insect", "Hydra", "Horror", "Giant", "Eldrazi", "Faerie", "Pirate", "Dog", "Fish", "Illusion", "Ogre", "Orc",
-        "Phyrexian", "Plant", "Treefolk", "Vedalken", "Coward", "Glimmer", "Ox", "Scion", "Wall", "Equipment", "Aura",
-        "Curse", "Vehicle", "Treasure", "Food", "Clue", "Saga", "Shapeshifter", "Druid", "Shaman", "Warlock", "Monk",
-        "Peasant", "Noble", "Scout", "Advisor", "Assassin", "Archer", "Bear", "Boar", "Elephant", "Frog", "Lizard",
-        "Rhino", "Turtle", "Hound", "Devil", "Gnome", "Eye", "Inkling", "Kraken", "Leviathan", "Octopus", "Serpent",
-        // EXPR-AMOUNTS-3: planeswalker subtypes (the "Triumph" cycle counts `Planeswalker.Chandra+YouCtrl`) and
-        // Unicorn.
-        "Unicorn", "Ajani", "Chandra", "Garruk", "Gideon", "Jace", "Karn", "Liliana", "Nissa", "Sorin", "Teferi",
-        "Ugin", "Vraska", "Elspeth", "Nahiri", "Kaya", "Narset", "Ral", "Saheeli", "Sarkhan", "Tezzeret", "Domri",
-        "Kiora", "Huatli", "Koth", "Nixilis", "Tamiyo", "Venser", "Vivien", "Xenagos", "Daretti", "Dovin", "Freyalise",
-        "Oko", "Samut", "Tibalt", "Wrenn", "Basri", "Lukka", "Davriel", "Ashiok", "Bolas", "Yanling", "Rowan",
-        "Angrath",
-        // Tribal filters on creature subtypes (and a few non-creature ones, which a changeling is not).
-        "Mercenary", "Rebel", "Ally", "Assembly-Worker", "Hero", "Gate", "Lair", "Zubera", "Chimera", "Samurai",
-        "Kithkin", "Ninja", "Myr", "Fungus", "Kavu", "Aurochs", "Barbarian", "Nightmare", "Citizen", "Klingon",
-        "Arcane", "Borg", "Gorgon", "Lhurgoyf", "Pegasus", "Kor", "Minion", "Spawn", "Cave", "Survivor", "Elder",
-        "Otter", "Rabbit", "Mount", "Satyr", "Mutant", "Gamma", "Ape", "Monkey", "Spacecraft", "Berserker", "Mouse",
-        "Wraith", "Centaur", "Detective", "Pest", "Robot", "Employee", "Performer", "Scarecrow", "Nightstalker",
-        "Villain", "Thrull", "Town", "Halfling", "God", "Avatar", "Salamander", "Pilot", "Spider", "Fox"};
+    static const QSet<QString> words = [] {
+        QSet<QString> all = creatureTypeWords();
+        all.unite(nonCreatureSubtypeWords());
+        return all;
+    }();
     return words;
 }
 
