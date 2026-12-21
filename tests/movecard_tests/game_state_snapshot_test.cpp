@@ -8,6 +8,7 @@
 #include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/undo_entries.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -699,6 +700,7 @@ TEST_F(GameStateSnapshotTest, ADeltaHoldsTheUnchangedStashOfACardItNames)
     flushDeletes();
     ASSERT_FALSE(land.isNull()) << "the delta needs the stash";
     EXPECT_TRUE(game->snapshotRegistry().isParked(land));
+    undoentries::clearKeyframes(game); // the undo history's own keyframe names the land too, so let it go
     game->snapshotRegistry().release(&delta);
     flushDeletes();
     EXPECT_TRUE(token.isNull());
