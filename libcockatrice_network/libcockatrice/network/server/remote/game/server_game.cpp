@@ -59,6 +59,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_replay_match.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_user.pb.h"
 #include "libcockatrice/protocol/pb/session_event.pb.h"
+#include "rewind_vote.h"
 #include "server_abilities.h"
 #include "server_abstract_player.h"
 #include "server_abstractuserinterface.h"
@@ -320,6 +321,7 @@ void Server_Game::pingClockTimeout()
 
     GameEventStorage ges;
     ges.setGameEventContext(Context_PingChanged());
+    rewindvote::tick(this, ges); // UNDO-S4: a rewind request nobody answered in time is cancelled
 
     if (rules->pendingResolve && secondsElapsed >= rules->pendingResolve->deadline) {
         closePrompt(Event_PromptClosed::TIMEOUT, QStringLiteral("nobody answered in time"), ges);
@@ -798,6 +800,16 @@ void Server_Game::sendGameStateToPlayers()
         participant->sendGameEvent(*gec);
         delete gec;
     }
+}
+
+void Server_Game::flushRewindResync(GameEventStorage &ges)
+{
+    if (!rewindResyncPending) {
+        return;
+    }
+    rewindResyncPending = false;
+    ges.flushToGame(this);
+    sendGameStateToPlayers();
 }
 
 void Server_Game::doStartGameIfReady(bool forceStartGame)
@@ -2863,6 +2875,12 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     room->getServer()->removePersistentPlayer(QString::fromStdString(participant->getUserInfo()->name()), room->getId(),
                                               gameId, participant->getPlayerId());
     const QString leavingAddress = participantAddress(participant);
+    GameEventStorage ges;
+    if (!participant->isSpectator()) {
+        // UNDO-S4: while they are still seated, so a rewind this settles (they were the last player asked) restores a
+        // state that includes them.
+        rewindvote::playerLeft(this, participant->getPlayerId(), ges);
+    }
     participants.remove(participant->getPlayerId());
     if (!participant->isSpectator()) {
         // CR 800.4m: the seat stays in turn order for effects that wait for that player's turn.
@@ -2889,7 +2907,6 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         [id = participant->getPlayerId()](const RulesState::PhaseSkipEntry &entry) { return entry.playerId == id; });
 
     bool spectator = participant->isSpectator();
-    GameEventStorage ges;
     cancelPromptFor(participant->getPlayerId(), ges);
     if (!spectator) {
         auto *player = static_cast<Server_AbstractPlayer *>(participant);
@@ -2907,6 +2924,9 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     Event_Leave event;
     event.set_reason(reason);
     ges.enqueueGameEvent(event, participant->getPlayerId());
+    // UNDO-S5: a rewind that ran because the last asked player left (not through a command) resyncs the clients left
+    // behind, after the leave event.
+    flushRewindResync(ges);
     ges.sendToGame(this);
 
     // The clients left behind that address get their share of the request budget back.
