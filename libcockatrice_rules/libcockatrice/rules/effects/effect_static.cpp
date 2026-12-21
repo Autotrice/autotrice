@@ -2068,8 +2068,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 anyReason = true;
             }
         }
-        if (LandPlayStatic::parse(ability).isSupported()) {
+        const LandPlayStatic land = LandPlayStatic::forEffect(ability);
+        if (land.isSupported() && (!land.rememberedPlayer || spec.remembersPlayer)) {
             usable = true; // "you may play an additional land this turn": read by serverrules::maxLandPlays
+        } else if (land.rememberedPlayer) {
+            spec.reasons.append(QStringLiteral("static:mode.CantPlayLand"));
+            if (!spec.remembersPlayer) {
+                spec.reasons.append(QStringLiteral("static:remembered")); // names players this link never made
+            }
+            anyReason = true;
         }
         const HandSizeStatic handSize = HandSizeStatic::parse(ability);
         if (handSize.isSupported()) {
