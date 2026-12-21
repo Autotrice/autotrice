@@ -697,6 +697,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     // CHANGEZONE-DURATION: cards exiled "until this leaves the battlefield" return once their host has gone.
     const int fxBefore = game->getEffectStatics().size();
     exilelinks::returnOrphaned(game, ges);
+    exilelinks::followMelded(game, ges); // MELD: the other half follows a melded permanent that left
     if (game->getEffectStatics().size() != fxBefore) {
         serverrules::invalidateActiveEvalCache(game);
     }

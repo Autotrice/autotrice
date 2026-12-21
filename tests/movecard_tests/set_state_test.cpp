@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_effect_statics.h"
+#include "game/server_exile_links.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
@@ -20,6 +21,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -126,6 +128,33 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigMeld\n"
      "SVar:TrigMeld:DB$ Meld | Name$ Test Melded | Primary$ Test Faceless Half | Secondary$ Test Meld Right\n"
      "AlternateMode:Meld\n\nALTERNATE\n\nName:Test Other Face\nTypes:Creature\nPT:1/1\n"},
+    // A real meld pair, as in Forge's cardsfolder (gisela_the_broken_blade_brisela_voice_of_nightmares.txt and
+    // bruna_the_fading_light.txt).
+    {"gisela",
+     "Name:Gisela, the Broken Blade\nManaCost:2 W W\nTypes:Legendary Creature Angel Horror\nPT:4/3\nK:Flying\n"
+     "K:First Strike\nK:Lifelink\n"
+     "T:Mode$ Phase | Phase$ End of Turn | IsPresent$ Card.Self+YouCtrl+YouOwn | IsPresent2$ "
+     "Creature.YouCtrl+YouOwn+namedBruna; the Fading Light | ValidPlayer$ You | Execute$ Meld | TriggerZones$ "
+     "Battlefield | TriggerDescription$ At the beginning of your end step, if you both own and control CARDNAME and a "
+     "creature named Bruna, the Fading Light, exile them, then meld them into Brisela, Voice of Nightmares.\n"
+     "SVar:Meld:DB$ Meld | Name$ Brisela, Voice of Nightmares | Primary$ Gisela, the Broken Blade | Secondary$ Bruna, "
+     "the Fading Light\n"
+     "DeckHints:Name$Bruna, the Fading Light\nMeldPair:Bruna, the Fading Light\nAlternateMode:Meld\n"
+     "Oracle:Flying, first strike, lifelink\n\nALTERNATE\n\n"
+     "Name:Brisela, Voice of Nightmares\nManaCost:no cost\nTypes:Legendary Creature Eldrazi Angel\nPT:9/10\n"
+     "K:Flying\nK:First Strike\nK:Vigilance\nK:Lifelink\n"
+     "S:Mode$ CantBeCast | ValidCard$ Card.cmcLE3 | Caster$ Opponent | Description$ Your opponents can't cast spells "
+     "with mana value 3 or less.\n"
+     "Oracle:Flying, first strike, vigilance, lifelink\n"},
+    {"bruna",
+     "Name:Bruna, the Fading Light\nManaCost:5 W W\nTypes:Legendary Creature Angel Horror\nPT:5/7\nK:Flying\n"
+     "K:Vigilance\n"
+     "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigChange | OptionalDecider$ You | TriggerDescription$ When "
+     "you cast CARDNAME, you may return target Angel or Human creature card from your graveyard to the battlefield.\n"
+     "SVar:TrigChange:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ "
+     "Creature.Angel+YouCtrl,Creature.Human+YouCtrl\n"
+     "DeckHints:Name$Gisela the Broken Blade & Type$Human|Angel\nMeldPair:Gisela, the Broken Blade\n"
+     "AlternateMode:Meld\nOracle:Flying, vigilance\n"},
 };
 
 std::string makeDeck()
@@ -133,7 +162,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Turner", "Test Turn Spell", "Test Chain Zap", "Test Flip Spell",
                              "Test Face Up Spell", "Test Cond Spell", "Test Gated Turn", "Test Villager", "Test Budoka",
-                             "Test Bear", "Test Meld Left", "Test Meld Right", "Test Odd Half", "Test Faceless Half"}) {
+                             "Test Bear", "Test Meld Left", "Test Meld Right", "Test Odd Half", "Test Faceless Half",
+                             "Gisela, the Broken Blade", "Bruna, the Fading Light"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -517,6 +547,135 @@ TEST_F(SetStateTest, AMeldWithoutTheMeldFaceOnTheSourceIsRefused)
     ASSERT_NE(offer, nullptr);
     EXPECT_EQ(resolve(players[0], offer), Response::RespContextError);
     EXPECT_EQ(faceless->getActiveFace(), QString());
+}
+
+/// The real pair: Gisela's end step trigger melds her and Bruna into Brisela.
+class MeldPairTest : public SetStateTest
+{
+protected:
+    static constexpr int kEndStep = 10;
+
+    /// Puts Gisela and Bruna onto players[0]'s battlefield, taps Gisela, and melds them at the end step.
+    void meld()
+    {
+        startGame();
+        gisela = enter(players[0], "Gisela, the Broken Blade");
+        bruna = enter(players[0], "Bruna, the Fading Light");
+        ASSERT_NE(gisela, nullptr);
+        ASSERT_NE(bruna, nullptr);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->setCardAttrHelper(ges, players[0]->getPlayerId(), ZoneNames::TABLE, gisela->getId(),
+                                                AttrTapped, QStringLiteral("1")),
+                  Response::RespOk);
+        game->setActivePhase(kEndStep);
+        Server_Card *offer = offerOn(players[0]);
+        ASSERT_NE(offer, nullptr);
+        ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    }
+
+    /// Moves @p card from players[0]'s battlefield to @p zone, as a client would.
+    void moveFromTable(Server_Card *card, const char *zone)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(zone);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
+    /// Undoes the last resolve as a client would, so the statics and state-based checks run after it.
+    void undoCommand()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
+    Server_Card *gisela = nullptr;
+    Server_Card *bruna = nullptr;
+};
+
+TEST_F(MeldPairTest, GiselaAndBrunaMeldIntoBriselaAsANewObject)
+{
+    meld();
+    // CR 701.37a / 712.4: both were exiled and Gisela's card came back as Brisela, a new object (untapped).
+    EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::TABLE);
+    EXPECT_EQ(gisela->getActiveFace(), "Brisela, Voice of Nightmares");
+    EXPECT_FALSE(gisela->getTapped());
+    EXPECT_GT(gisela->getZoneChanges(), 1);
+    EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::EXILE);
+    int power = 0;
+    int toughness = 0;
+    ASSERT_TRUE(serverrules::basePtOf(server.library, gisela, power, toughness));
+    EXPECT_EQ(power, 9);
+    EXPECT_EQ(toughness, 10);
+    int links = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        links += entry.melded && entry.exiledWith && entry.sourceCard == gisela && entry.remembered.size() == 1 &&
+                 entry.remembered.first().card == bruna;
+    }
+    EXPECT_EQ(links, 1);
+    // One undo unit: both halves come back as they were, Gisela tapped again.
+    undoCommand();
+    EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::TABLE);
+    EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::TABLE);
+    EXPECT_EQ(gisela->getActiveFace(), QString());
+    EXPECT_TRUE(gisela->getTapped());
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        EXPECT_FALSE(entry.melded);
+    }
+}
+
+TEST_F(MeldPairTest, BothCardsGoWhereBriselaGoes)
+{
+    meld();
+    ASSERT_EQ(gisela->getActiveFace(), "Brisela, Voice of Nightmares");
+    moveFromTable(gisela, ZoneNames::GRAVE);
+    // CR 712.4c: the melded permanent's two cards go to the graveyard together.
+    EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::GRAVE);
+    EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::GRAVE);
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        EXPECT_FALSE(entry.melded);
+    }
+    // Undoing the follow puts Bruna back in exile; it is not moved again while Brisela's card is in the graveyard.
+    undoCommand();
+    EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::EXILE);
+    EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::GRAVE);
+    // A second follow-up check changes nothing: the link ended with the follow.
+    GameEventStorage ges;
+    exilelinks::followMelded(game, ges);
+    EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::EXILE);
+}
+
+TEST_F(MeldPairTest, ACardLeftInExileWhenBriselaIsExiled)
+{
+    meld();
+    moveFromTable(gisela, ZoneNames::EXILE);
+    EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::EXILE);
+    EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::EXILE);
+}
+
+TEST_F(MeldPairTest, AMeldWithoutBrunaIsRefused)
+{
+    startGame();
+    gisela = enter(players[0], "Gisela, the Broken Blade");
+    ASSERT_NE(gisela, nullptr);
+    game->setActivePhase(kEndStep);
+    // The intervening if (IsPresent2$) keeps the trigger off the stack; if it were offered, the resolve refuses.
+    if (Server_Card *offer = offerOn(players[0])) {
+        EXPECT_EQ(resolve(players[0], offer), Response::RespContextError);
+    }
+    EXPECT_EQ(gisela->getActiveFace(), QString());
+    EXPECT_EQ(gisela->getZone()->getName(), ZoneNames::TABLE);
 }
 
 } // namespace
