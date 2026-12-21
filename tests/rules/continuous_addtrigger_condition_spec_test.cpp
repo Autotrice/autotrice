@@ -101,8 +101,8 @@ TEST(ContinuousAddTriggerCondition, WholeCopierCardShape)
 
 TEST(ContinuousAddTriggerCondition, ConditionFormsOutsideTheGrantStayRefused)
 {
-    // Params the grant reader does not read keep the legacy reasons.
+    // Params the grant reader does not read keep the legacy reasons; MaxSpeed is read now.
     const CardFace f = card("S:Mode$ Continuous | Affected$ Card.Self | AddTrigger$ TrigCast | Condition$ MaxSpeed | "
                             "Secondary$ True");
-    EXPECT_FALSE(reasons(f).isEmpty());
+    EXPECT_TRUE(reasons(f).isEmpty());
 }

@@ -91,7 +91,7 @@ const char *kScripts[][2] = {
     {"skipdraw", "Name:Test Skip Draw\nManaCost:2\nTypes:Enchantment\n"
                  "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | Skip$ True\n"},
     {"skipupkeep", "Name:Test Skip Upkeep\nManaCost:2\nTypes:Enchantment\n"
-                   "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Upkeep | Skip$ True\n"},
+                   "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ NoSuchPhaseAtAll | Skip$ True\n"},
 };
 
 std::string makeDeck()
@@ -287,7 +287,7 @@ TEST_F(ReplacementBeginphaseTest, UnsupportedPhaseFormStillRefusesAndRecordsGap)
     const int before = game->gapRecorder().total();
     game->setActivePhase(1);
     game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 2) << "an Upkeep skip is not automated, so the queued skip is held back";
+    EXPECT_EQ(game->getActivePhase(), 2) << "a skip of an unknown phase is not automated, so the queued skip is held back";
     EXPECT_GT(game->gapRecorder().total(), before);
 }
 

@@ -1,6 +1,6 @@
 /** @file change_targets_test.cpp
- *  @brief CHANGE-TARGETS: ChangeTargets on the server. A spell's one target changes by a pick, undo restores it, "you may"
- *         can keep it, and the unsupported variants stay manual. Made-up cards.
+ *  @brief CHANGE-TARGETS: ChangeTargets on the server. A spell's one target changes by a pick, undo restores it, "you
+ * may" can keep it, and the unsupported variants stay manual. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -150,14 +150,19 @@ const char *kScripts[][2] = {
              "SVar:DBChange:DB$ ChangeTargets | Defined$ Remembered | TargetType$ Spell\n"},
     {"meddle", "Name:Test Meddle\nManaCost:U\nTypes:Instant\n"
                "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetRestriction$ Creature.Other\n"},
+    {"wildmagic", "Name:Test Wild Magic\nManaCost:U U\nTypes:Instant\n"
+                  "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | RandomTarget$ True\n"},
+    {"narrow", "Name:Test Narrow\nManaCost:U U\nTypes:Instant\n"
+               "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | ChangeSingleTarget$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Deflect", "Test Redirect", "Test Magnet", "Test Bear", "Test Rebound",
-                             "Test Pest", "Test Relic", "Test Relic", "Test Swat", "Test Swat", "Test Pinger",
-                             "Test Flametongue", "Test Bounce", "Test Chef", "Test Meddle"}) {
+    for (const char *name :
+         {"Test Bolt", "Test Deflect", "Test Redirect", "Test Magnet", "Test Bear", "Test Rebound", "Test Pest",
+          "Test Relic", "Test Relic", "Test Relic", "Test Swat", "Test Swat", "Test Pinger", "Test Flametongue",
+          "Test Bounce", "Test Chef", "Test Meddle", "Test Wild Magic", "Test Narrow"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -311,8 +316,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -420,8 +425,9 @@ TEST(ChangeTargetsSpecTest, ParsesTheSupportedShapesAndRefusesTheRest)
     using rules::ChangeTargetsSpec;
     ChangeTargetsSpec spec;
     ASSERT_TRUE(ChangeTargetsSpec::parse(
-        rules::ScriptAbility::parse("SP$ ChangeTargets | TargetType$ SpellAbility.singleTarget | ValidTgts$ Card,Emblem | "
-                                    "TgtPrompt$ x | SpellDescription$ y"),
+        rules::ScriptAbility::parse(
+            "SP$ ChangeTargets | TargetType$ SpellAbility.singleTarget | ValidTgts$ Card,Emblem | "
+            "TgtPrompt$ x | SpellDescription$ y"),
         spec));
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_TRUE(spec.singleTarget);
@@ -439,7 +445,6 @@ TEST(ChangeTargetsSpecTest, ParsesTheSupportedShapesAndRefusesTheRest)
     EXPECT_EQ(spec.defined, QStringLiteral("Remembered"));
     for (const char *text :
          {"SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self",
-          "DB$ ChangeTargets | Defined$ TriggeredSpellAbility | RandomTarget$ True",
           "DB$ ChangeTargets | Defined$ SourceFirstSpell | Optional$ True",
           "SP$ ChangeTargets | TargetType$ Spell.numTargets EQ2 | ValidTgts$ Card",
           "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature.cmcLEX",
@@ -457,8 +462,9 @@ TEST(ChangeTargetsSpecTest, ParsesTheSupportedShapesAndRefusesTheRest)
     EXPECT_TRUE(spec.restrictsCards);
     EXPECT_TRUE(spec.restrictPlayers.isEmpty());
     ASSERT_TRUE(ChangeTargetsSpec::parse(
-        rules::ScriptAbility::parse("SP$ ChangeTargets | TargetType$ Spell.numTargets EQ1 | TargetValidTargeting$ Player | "
-                                    "ValidTgts$ Card | TargetRestriction$ Player"),
+        rules::ScriptAbility::parse(
+            "SP$ ChangeTargets | TargetType$ Spell.numTargets EQ1 | TargetValidTargeting$ Player | "
+            "ValidTgts$ Card | TargetRestriction$ Player"),
         spec));
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_TRUE(spec.singleTarget);
@@ -466,11 +472,25 @@ TEST(ChangeTargetsSpecTest, ParsesTheSupportedShapesAndRefusesTheRest)
     EXPECT_TRUE(ChangeTargetsSpec::playerAdmitted(spec.targetingPlayers, false));
     EXPECT_EQ(spec.restrictPlayers.size(), 1);
     ASSERT_TRUE(ChangeTargetsSpec::parse(
-        rules::ScriptAbility::parse("SP$ ChangeTargets | TargetType$ Spell | TargetValidTargeting$ Creature,You | ValidTgts$ Card"),
+        rules::ScriptAbility::parse(
+            "SP$ ChangeTargets | TargetType$ Spell | TargetValidTargeting$ Creature,You | ValidTgts$ Card"),
         spec));
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_TRUE(ChangeTargetsSpec::playerAdmitted(spec.targetingPlayers, true));
     EXPECT_FALSE(ChangeTargetsSpec::playerAdmitted(spec.targetingPlayers, false));
+    ASSERT_TRUE(ChangeTargetsSpec::parse(
+        rules::ScriptAbility::parse("DB$ ChangeTargets | Defined$ TriggeredSpellAbility | RandomTarget$ True | "
+                                    "RandomTargetRestriction$ Creature.YouCtrl"),
+        spec));
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_TRUE(spec.randomTarget);
+    EXPECT_TRUE(spec.hasRandomRestriction());
+    ASSERT_TRUE(ChangeTargetsSpec::parse(
+        rules::ScriptAbility::parse(
+            "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | ChangeSingleTarget$ True"),
+        spec));
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_TRUE(spec.changeSingleTarget);
     EXPECT_FALSE(ChangeTargetsSpec::parse(rules::ScriptAbility::parse("SP$ Draw | NumCards$ 1"), spec));
 }
 
@@ -514,6 +534,93 @@ TEST_F(ChangeTargetsTest, DeflectPicksANewTargetAndUndoRestoresIt)
     const QList<Server_Arrow *> back = arrowsFrom(players[0], bolt);
     ASSERT_EQ(back.size(), 1);
     EXPECT_EQ(back.first()->getTargetItem(), players[1]);
+}
+
+// CR 115.7: a player changing a spell's target may leave it unchanged.
+TEST_F(ChangeTargetsTest, DeflectMayLeaveTheTargetUnchanged)
+{
+    startGame();
+    place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *deflect = place(players[0], "Test Deflect", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && deflect);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {deflect}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], deflect, players[0], bolt), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], deflect), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.min, 0) << "leaving the target unchanged is allowed";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(game->getPendingResolve()->promptId);
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, done), Response::RespOk) << "an empty answer is accepted";
+    const QList<Server_Arrow *> arrows = arrowsFrom(players[0], bolt);
+    ASSERT_EQ(arrows.size(), 1);
+    EXPECT_EQ(arrows.first()->getTargetItem(), players[1]) << "the target is unchanged";
+}
+
+TEST_F(ChangeTargetsTest, RandomTargetPicksWithoutAsking)
+{
+    startGame();
+    ASSERT_TRUE(place(players[2], "Test Bear", ZoneNames::TABLE));
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *wild = place(players[0], "Test Wild Magic", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && wild);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {wild}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], wild, players[0], bolt), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], wild), Response::RespOk);
+    // RandomTarget$ True: the server picks, so no prompt is raised (the test RNG takes the lowest candidate).
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "a random pick asks nothing";
+    const QList<Server_Arrow *> arrows = arrowsFrom(players[0], bolt);
+    ASSERT_EQ(arrows.size(), 1);
+    EXPECT_NE(arrows.first()->getTargetItem(), players[1]) << "the target changed";
+}
+
+TEST_F(ChangeTargetsTest, ChangeSingleTargetChangesOneOfSeveral)
+{
+    startGame();
+    Server_Card *first = place(players[1], "Test Relic", ZoneNames::TABLE);
+    Server_Card *second = place(players[2], "Test Relic", ZoneNames::TABLE);
+    Server_Card *third = place(players[2], "Test Relic", ZoneNames::TABLE);
+    Server_Card *pest = place(players[0], "Test Pest", ZoneNames::HAND);
+    Server_Card *narrow = place(players[0], "Test Narrow", ZoneNames::HAND);
+    ASSERT_TRUE(first && second && third && pest && narrow);
+    ASSERT_EQ(moveCmd(players[0], {pest}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    pest->setXPaid(2);
+    ASSERT_EQ(arrowTo(players[0], pest, players[1], first), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], pest, players[2], second), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {narrow}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], narrow, players[0], pest), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], narrow), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the one target it changes is picked";
+    unsigned thirdIndex = 0;
+    const auto &options = game->getPendingResolve()->spec.options;
+    for (int i = 0; i < options.size(); ++i) {
+        if (options[i].cardId == third->getId()) {
+            thirdIndex = unsigned(i);
+        }
+    }
+    Command_PromptResponse pick;
+    pick.set_prompt_id(game->getPendingResolve()->promptId);
+    pick.add_option(thirdIndex);
+    GameEventStorage picked;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, picked), Response::RespOk);
+
+    // Only the first arrow changed; the other target is untouched.
+    QList<Server_ArrowTarget *> targets;
+    for (Server_Arrow *arrow : arrowsFrom(players[0], pest)) {
+        targets.append(arrow->getTargetItem());
+    }
+    EXPECT_EQ(targets.size(), 2);
+    EXPECT_FALSE(targets.contains(first)) << "the first arrow was changed";
+    EXPECT_TRUE(targets.contains(second)) << "the second arrow was left";
+    EXPECT_TRUE(targets.contains(third)) << "the new target";
 }
 
 // #729: Deflecting Swat on Pest Infestation ("up to X target artifacts and/or enchantments", no controller restriction)
@@ -695,7 +802,8 @@ TEST_F(ChangeTargetsTest, ReboundLeavesASpellThatTargetsACreatureAlone)
     ASSERT_EQ(arrowTo(players[0], bolt, players[2], bear), Response::RespOk);
     ASSERT_EQ(moveCmd(players[0], {rebound}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(arrowTo(players[0], rebound, players[0], bolt), Response::RespOk);
-    EXPECT_NE(resolveCmd(players[0], rebound), Response::RespOk) << "TargetValidTargeting$ Player: a creature target isn't a legal spell";
+    EXPECT_NE(resolveCmd(players[0], rebound), Response::RespOk)
+        << "TargetValidTargeting$ Player: a creature target isn't a legal spell";
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), bear);

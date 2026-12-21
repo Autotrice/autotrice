@@ -27,6 +27,7 @@
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "game_state_snapshot.h"
 #include "server_granted_abilities.h"
 #include "server_lost_abilities.h"
 #include "server_move_card_struct.h"
@@ -817,6 +818,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 diesEv.providerId = card.card->getProviderId();
                 diesEv.faceDown = card.card->getFaceDown();
                 diesEv.token = card.card->getDestroyOnZoneChange();
+                diesEv.destroyed = game->isDestroying();
                 diesEv.controllerId = startzone->getPlayer()->getPlayerId();
                 diesEv.ownerId = targetzone->getPlayer()->getPlayerId();
                 if (lki && lki->hasDiesFacts) {
@@ -934,14 +936,16 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     yCoord = resolveTableRow(game, card, targetzone, yCoord);
 
     bool sourceBeingLookedAt;
+    // Mode$ Unattached: an attachment that leaves its host is unattached while it is still in its zone, so the
+    // event (noted by setParentCard, which needs the card on a battlefield) names a card that is still there.
+    const bool zoneChanging = startzone->getName() != targetzone->getName();
+    if (zoneChanging && card->getParentCard()) {
+        card->setParentCard(nullptr);
+    }
     int position = startzone->removeCard(card, sourceBeingLookedAt);
 
     // Attachment relationships can be retained when moving a card onto the opponent's table
-    if (startzone->getName() != targetzone->getName()) {
-        // Delete all attachment relationships
-        if (card->getParentCard()) {
-            card->setParentCard(nullptr);
-        }
+    if (zoneChanging) {
 
         // Make a copy of the list because the original one gets modified during the loop
         QList<Server_Card *> attachedCards = card->getAttachedCards();
@@ -1038,10 +1042,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         if (Server_Card *stashedCard = card->takeStashedCard()) {
             stashedCard->setId(newCardId());
             ges.enqueueGameEvent(makeCreateTokenEvent(startzone, stashedCard, card->getX(), card->getY()), playerId);
-            card->deleteLater();
+            SnapshotRegistry::retire(game, card);
             card = stashedCard;
         } else {
-            card->deleteLater();
+            SnapshotRegistry::retire(game, card);
             card = nullptr;
         }
     }
@@ -1388,6 +1392,12 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
                 }
                 continue;
             }
+            // #2013: the server's untap step kept this tapped this turn; an old client's untap-all echo leaves it so.
+            if (attribute == AttrTapped && attrValue != QLatin1String("1") && game->getAutomateCardEffects() &&
+                each->getTapped() && game->keptTappedByServerUntap(getPlayerId(), each)) {
+                keptTapped.append(each);
+                continue;
+            }
             // PUMP-HIDDEN-KW: "doesn't untap during its controller's next untap step" uses up this untap-all: the
             // permanent stays as it is and the mark is gone.
             if (attribute == AttrTapped && attrValue != QLatin1String("1") && game->getAutomateCardEffects() &&
@@ -1404,6 +1414,9 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
             if (result.isNull()) {
                 return Response::RespInvalidCommand;
             }
+        }
+        if (attribute == AttrTapped && attrValue != QLatin1String("1")) {
+            game->forgetServerUntapKeep(getPlayerId()); // #2013: only the first untap-all is taken as the echo
         }
     } else {
         Server_Card *card = unzonedCard == nullptr ? zone->getCard(cardId) : unzonedCard;
@@ -2149,6 +2162,8 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     card->setFaceDown(faceDown);
     if (!faceDown) {
         card->setPtOverride(false);
+    } else {
+        card->setCloaked(false); // #1986: turned face down by hand, it is not cloaked (no ward {2}, CR 701.58)
     }
     card->setManualPtDelta(0, 0); // #1212: a hand adjustment belonged to the face that was showing
 
@@ -2397,6 +2412,8 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         return Response::RespNameNotFound;
     }
 
+    // COUNT: one command may make several plain tokens; ATTACH_TO/TRANSFORM_INTO still handle exactly one card.
+    const int count = qBound(1, cmd.count(), effectsupport::MAX_TOKENS_PER_RESOLVE);
     int xCoord = cmd.x();
     int yCoord = cmd.y();
 
@@ -2405,6 +2422,11 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         Server_CardZone *targetZone = zones.value(nameFromStdString(cmd.target_zone()));
         if (targetZone) {
             targetCard = targetZone->getCard(cmd.target_card_id());
+            if (targetCard && count > 1 &&
+                (cmd.target_mode() == Command_CreateToken::ATTACH_TO ||
+                 cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO)) {
+                return Response::RespFunctionNotAllowed;
+            }
             if (targetCard && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO) {
                 if (targetCard->getParentCard()) {
                     ges.enqueueGameEvent(makeAttachCardEvent(targetCard), playerId);
@@ -2497,30 +2519,39 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         }
     }
 
-    if (zone->hasCoords()) {
-        bool dontStackSameName = cmd.face_down();
-        xCoord = zone->getFreeGridColumn(xCoord, yCoord, cardName, dontStackSameName);
-    }
-    if (xCoord < 0) {
-        xCoord = 0;
-    }
-    if (yCoord < 0) {
-        yCoord = 0;
-    }
+    // Each token is made in turn, so getFreeGridColumn sees the earlier ones and gives every token its own slot; each
+    // gets its own create events and enters triggers, and the whole command stays one undo step.
+    const int baseX = xCoord;
+    const int baseY = yCoord;
+    Server_Card *card = nullptr;
+    for (int made = 0; made < count; ++made) {
+        int tokenX = baseX;
+        int tokenY = baseY;
+        if (zone->hasCoords()) {
+            bool dontStackSameName = cmd.face_down();
+            tokenX = zone->getFreeGridColumn(tokenX, tokenY, cardName, dontStackSameName);
+        }
+        if (tokenX < 0) {
+            tokenX = 0;
+        }
+        if (tokenY < 0) {
+            tokenY = 0;
+        }
 
-    Server_Card *card =
-        createTokenCard(zone, {cardName, cardProviderId, scriptKey, scriptTypes}, xCoord, yCoord, cardAnnotation,
-                        cmd.destroy_on_zone_change(), ges, cmd.face_down(), cardColor, cardPt, nextTokenMark);
-    nextTokenMark = AbilityTokenMark();
+        card = createTokenCard(zone, {cardName, cardProviderId, scriptKey, scriptTypes}, tokenX, tokenY, cardAnnotation,
+                               cmd.destroy_on_zone_change(), ges, cmd.face_down(), cardColor, cardPt, nextTokenMark);
+        nextTokenMark = AbilityTokenMark();
 
-    // MANUAL-TOKEN-TRIGGERS: a token made by hand enters the battlefield like one an effect creates, so the command
-    // handler offers the watchers' enters triggers (noteEntered does nothing when automation is off). A token that
-    // replaces another card in place, an ability token on the stack and a face-down one are not noted.
-    if (game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE && !isTransformInto && !cmd.face_down()) {
-        game->noteEntered(card);
-    }
-    if (!manualTypes.isEmpty()) {
-        card->setManualTypes(manualTypes);
+        // MANUAL-TOKEN-TRIGGERS: a token made by hand enters the battlefield like one an effect creates, so the command
+        // handler offers the watchers' enters triggers (noteEntered does nothing when automation is off). A token that
+        // replaces another card in place, an ability token on the stack and a face-down one are not noted.
+        if (game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE && !isTransformInto &&
+            !cmd.face_down()) {
+            game->noteEntered(card);
+        }
+        if (!manualTypes.isEmpty()) {
+            card->setManualTypes(manualTypes);
+        }
     }
 
     // check if the token is a replacement for an existing card
@@ -2655,7 +2686,11 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
             }
 
             targetCard->resetState();
-            card->setStashedCard(targetCard);
+            // A token (or a card already holding a stash) is not stashed: it is retired through the registry, so a
+            // held snapshot that names it parks it instead of writing to freed memory (#2149).
+            if (Server_Card *replaced = card->setStashedCard(targetCard)) {
+                SnapshotRegistry::retire(game, replaced);
+            }
             break;
         }
     }

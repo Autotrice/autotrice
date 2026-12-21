@@ -51,6 +51,20 @@ QString zoneNameOf(const QString &forgeZone)
     return {};
 }
 
+/// The server zones a comma list of Forge zone names stands for (`ExileOnMoved$ Graveyard,Stack`), in order, without
+/// repeats: the card is watched in each of them.
+QStringList zoneNamesOf(const QString &forgeZones)
+{
+    QStringList out;
+    for (const QString &raw : forgeZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = zoneNameOf(raw.trimmed());
+        if (!zone.isEmpty() && !out.contains(zone)) {
+            out.append(zone);
+        }
+    }
+    return out;
+}
+
 /// CE7: the players an `EffectOwner$` word names (a rules::PlayerSpec), conceded players dropped. A word that names
 /// nobody here (no target, no trigger event, nobody left) is a refusal with a gap record; nothing has changed.
 QString resolveOwners(const QString &word,
@@ -146,8 +160,8 @@ public:
     EffectStaticEffect(Server_Game *_game,
                        const EffectStatic &_entry,
                        const QList<Server_Card *> &_cards,
-                       const QString &_zone)
-        : game(_game), entry(_entry), cards(_cards), watchedZone(_zone)
+                       const QStringList &_zones)
+        : game(_game), entry(_entry), cards(_cards), watchedZones(_zones)
     {
     }
 
@@ -189,7 +203,7 @@ public:
             const Server_CardZone *zone = card->getZone();
             // CE5: with an imprinted set beside it the remembered cards keep to the zone they were taken in (the
             // land stays remembered on the battlefield while ForgetOnMoved watches the exiled source).
-            if (!zone || (!watchedZone.isEmpty() && !entry.imprints && zone->getName() != watchedZone)) {
+            if (!zone || (!watchedZones.isEmpty() && !entry.imprints && !watchedZones.contains(zone->getName()))) {
                 continue;
             }
             entry.remembered.append({card, card->getId(), zone->getName(), card->getZoneChanges()});
@@ -290,9 +304,11 @@ private:
             const int owner = zone->getPlayer()->getPlayerId();
             for (int i = 0; i < mayPlay.size(); ++i) {
                 const MayPlayGrant &m = mayPlay[i];
-                const QString wanted =
-                    m.spec.zone == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE) : QString(ZoneNames::EXILE);
-                if (zone->getName() != wanted) {
+                // AffectedZone$ may name a list (`Graveyard,Exile`): the card is playable from every zone it names.
+                const bool fromGrave = m.spec.coversZone(QStringLiteral("Graveyard"));
+                const bool fromExile = m.spec.coversZone(QStringLiteral("Exile"));
+                if (!((zone->getName() == QLatin1String(ZoneNames::GRAVE) && fromGrave) ||
+                      (zone->getName() == QLatin1String(ZoneNames::EXILE) && fromExile))) {
                     continue;
                 }
                 rules::CardFacts facts =
@@ -333,6 +349,8 @@ private:
                 g.epoch = game->getTurnHistoryEpoch();
                 if (g.duration == serverrules::PlayDuration::UntilYourNextEndStep) {
                     g.lapseEpoch = serverrules::endStepEpochFor(game, g.playerId);
+                } else if (g.duration == serverrules::PlayDuration::UntilEndOfCombatOfYourNextTurn) {
+                    g.lapseEpoch = serverrules::endOfCombatEpochFor(game, g.playerId);
                 }
                 g.limitGroup = groups[i];
                 g.ignoreColor = m.spec.ignoreColor;
@@ -359,7 +377,7 @@ private:
     EffectStatic entry;
     QList<Server_Card *> cards;
     QList<Server_Card *> imprinted;
-    QString watchedZone;
+    QStringList watchedZones;
     const rules::CardScriptLibrary *library = nullptr;
     QList<MayPlayGrant> mayPlay;
     QStringList castKeywords;
@@ -591,6 +609,10 @@ public:
             }
             entry.chosenNumber = chosen;
         }
+        if (ctx.chosenPlayer) {
+            // The player an earlier ChoosePlayer link picked: a combat static reads it as `MustAttack$ ChosenPlayer`.
+            entry.chosenPlayerId = ctx.chosenPlayer->getPlayerId();
+        }
         if (spec.ownedByTarget) {
             auto *owner = ctx.targets.size() == 1 ? ctx.targets.first().player : ctx.targetPlayer;
             if (!owner) {
@@ -634,7 +656,8 @@ public:
             if (!xReason.isEmpty()) {
                 return xReason;
             }
-            grant.duration = spec.untilEndOfNextTurn ? serverrules::PlayDuration::UntilEndOfYourNextTurn
+            grant.duration = spec.untilEndOfCombatNextTurn ? serverrules::PlayDuration::UntilEndOfCombatOfYourNextTurn
+                             : spec.untilEndOfNextTurn     ? serverrules::PlayDuration::UntilEndOfYourNextTurn
                              : link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextEndStep")
                                  ? serverrules::PlayDuration::UntilYourNextEndStep
                              : spec.untilNextTurn || spec.untilNextUpkeep ? serverrules::PlayDuration::UntilYourNextTurn
@@ -656,11 +679,11 @@ public:
         // when that card leaves the named zone. A source that isn't in that zone has nothing to watch, and the
         // effect keeps its ordinary duration.
         if (spec.watchesEffectSource) {
-            const QString watched = zoneNameOf(link.param(QStringLiteral("ExileOnMoved")).trimmed());
+            const QStringList watched = zoneNamesOf(link.param(QStringLiteral("ExileOnMoved")));
             const Server_CardZone *sourceZone = source->getZone();
-            if (!watched.isEmpty() && sourceZone && sourceZone->getName() == watched) {
+            if (!watched.isEmpty() && sourceZone && watched.contains(sourceZone->getName())) {
                 entry.exileOnMovedSource = true;
-                entry.exileOnMovedSourceZone = watched;
+                entry.exileOnMovedSourceZones = watched;
                 entry.watchedSourceZoneChanges = source->getZoneChanges();
             }
         }
@@ -954,8 +977,8 @@ public:
         if (moved.isEmpty() && (spec.endsWhenRememberedLeave || spec.endsWhenImprintedLeave)) {
             moved = QStringLiteral("Battlefield");
         }
-        const QString zone = zoneNameOf(moved);
-        auto effect = std::make_shared<EffectStaticEffect>(ctx.game, entry, cards, zone);
+        const QStringList zones = zoneNamesOf(moved);
+        auto effect = std::make_shared<EffectStaticEffect>(ctx.game, entry, cards, zones);
         effect->setImprinted(imprintCards);
         effect->setMayPlay(ctx.library, mayPlay);
         effect->setCastKeywords(castKeywords);

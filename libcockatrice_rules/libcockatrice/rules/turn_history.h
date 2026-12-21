@@ -136,6 +136,11 @@ struct TurnHistory
     /// For each player, the players they attacked during their own last turn (`attackedYouTheirLastTurn`); refreshed
     /// when that player's turn ends.
     QHash<int, QSet<int>> attackedPlayersLastTurn;
+    /// ATTACKED-LAST-TURN: for each player, the creatures (identity and zone-change count) they attacked with during
+    /// their own last turn (`attackedLastTurn`); refreshed when that player's turn ends.
+    QHash<int, QSet<QPair<quintptr, int>>> attackersLastTurnByController;
+    /// The attackers of some player's last turn were dropped, so `attackedLastTurn` answers nothing.
+    bool attackersLastTurnTruncated = false;
     QList<TurnCast> casts;
     QList<TurnSacrifice> sacrifices;
     QList<TurnDamage> nonCombatDamage;
@@ -202,13 +207,20 @@ struct TurnHistory
     [[nodiscard]] std::optional<int> countNonCombatDamage(const ValidSelector &source, int viewerId) const;
 
     /// Moves into zone @p to (and out of @p from unless it is empty) whose card matches @p selector, as seen by
-    /// @p viewerId; nullopt when a move's card could not be judged or entries were dropped.
-    [[nodiscard]] std::optional<int>
-    countMoves(const QString &to, const QString &from, const ValidSelector &selector, int viewerId) const;
+    /// @p viewerId; nullopt when a move's card could not be judged or entries were dropped. @p targetedPlayerId
+    /// answers `OwnedBy Targeted` in the selector (-1 when the effect has no player target).
+    [[nodiscard]] std::optional<int> countMoves(const QString &to,
+                                                const QString &from,
+                                                const ValidSelector &selector,
+                                                int viewerId,
+                                                int targetedPlayerId = -1) const;
     /// The same for the previous turn's moves (`Count$LastTurnEntered_...`); nullopt when a move could not be judged
     /// or last turn's entries were dropped.
-    [[nodiscard]] std::optional<int>
-    countMovesLastTurn(const QString &to, const QString &from, const ValidSelector &selector, int viewerId) const;
+    [[nodiscard]] std::optional<int> countMovesLastTurn(const QString &to,
+                                                        const QString &from,
+                                                        const ValidSelector &selector,
+                                                        int viewerId,
+                                                        int targetedPlayerId = -1) const;
     /// Attacking creatures this turn matching @p selector as seen by @p viewerId; nullopt when one could not be judged
     /// or entries were dropped.
     [[nodiscard]] std::optional<int> countAttackers(const ValidSelector &selector, int viewerId) const;

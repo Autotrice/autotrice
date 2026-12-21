@@ -95,6 +95,9 @@ const char *kScripts[][2] = {
     {"named", "Name:Test Named\nManaCost:1\nTypes:Enchantment\nS:Mode$ CantPlayLand | ValidCard$ Card.NamedCard\n"},
     {"fast", "Name:Test Fast\nManaCost:1\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ You | AdjustLandPlays$ Unlimited\n"},
+    {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
+    {"gated", "Name:Test Gated\nManaCost:1\nTypes:Enchantment\n"
+              "S:Mode$ CantPlayLand | IsPresent$ Land | PresentCompare$ GE2 | Description$ x\n"},
 };
 
 std::string makeDeck()
@@ -103,7 +106,8 @@ std::string makeDeck()
     for (int i = 0; i < 25; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Lock", "Test All Lock", "Test Opp Lock", "Test Named", "Test Fast"}) {
+    for (const char *name : {"Test Lock", "Test All Lock", "Test Opp Lock", "Test Named", "Test Fast", "Test Gated",
+                             "Test Forest", "Test Forest"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -278,6 +282,18 @@ TEST_F(CantplaylandTest, NamedFormStaysManualAndChangesNothing)
     startGame();
     put(players[0], "Test Named");
     EXPECT_EQ(serverrules::maxLandPlays(game, players[0]->getPlayerId()), 1);
+}
+
+TEST_F(CantplaylandTest, GateRestrictsOnlyWhileItsConditionHolds)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    ASSERT_NE(put(players[0], "Test Gated"), nullptr);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 1); // no lands on the battlefield yet
+    ASSERT_NE(put(players[0], "Test Forest"), nullptr);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 1); // one land
+    ASSERT_NE(put(players[1], "Test Forest"), nullptr);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 0); // two lands: the gate holds
 }
 
 TEST_F(CantplaylandTest, AutomationOffNeverRestricts)

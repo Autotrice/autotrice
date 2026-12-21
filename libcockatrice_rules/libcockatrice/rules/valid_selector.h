@@ -7,22 +7,61 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <limits>
+#include <memory>
 #include <optional>
 
 namespace rules
 {
 
 /**
- * greatestPower: the greatest power among the compared cards of one board read, per controller. The compared set
- * is the battlefield creatures (Forge's `greatestPower` pool); `allKnown` is false when one of them might have a
- * greater power the server can't read (an unknown type line or power), which makes every comparison Unknown.
+ * greatestPower / leastPower: the greatest and least power among the compared cards of one board read, per
+ * controller. The compared set is the battlefield creatures (Forge's `greatestPower` pool); `allKnown` is false when
+ * one of them might have a greater (or lesser) power the server can't read (an unknown type line or power), which
+ * makes every comparison Unknown.
  */
 struct PowerExtremes
 {
     bool allKnown = false;
     int allMax = 0;
-    QHash<int, int> maxByController; ///< controller id -> greatest power among their creatures
-    QSet<int> unknownControllers;    ///< controller id -> one of their creatures' power is unreadable
+    int allMin = std::numeric_limits<int>::max(); ///< no creature read leaves it at the sentinel: leastPower is Unknown
+    QHash<int, int> maxByController;              ///< controller id -> greatest power among their creatures
+    QHash<int, int> minByController;              ///< controller id -> least power among their creatures
+    QSet<int> unknownControllers;                 ///< controller id -> one of their creatures' power is unreadable
+    /// leastToughness / greatestToughness: the same creature set, read for toughness. allKnown and
+    /// unknownControllers are shared with the power extremes (a card's P/T is read together).
+    int allMaxToughness = 0;
+    int allMinToughness = std::numeric_limits<int>::max(); ///< sentinel like allMin: leastToughness is Unknown
+    QHash<int, int> maxToughnessByController;
+    QHash<int, int> minToughnessByController;
+    /// lowestCMC / greatestCMC_Creature: the battlefield's mana values. cmcAllKnown is false when one
+    /// permanent's mana value could not be read; allMinCMC is the least among every permanent and
+    /// greatestCreatureCMC the greatest among creatures.
+    bool cmcAllKnown = false;
+    int allMinCMC = std::numeric_limits<int>::max();
+    int greatestCreatureCMC = 0;
+    /// yardGreatestPower: the greatest power among the cards of each graveyard group (yours and the
+    /// opponents'). A card in a graveyard group compares against its own group; Known is false when a
+    /// card's power in that group is unreadable.
+    bool yourYardKnown = false;
+    int yourYardMaxPower = 0;
+    bool oppYardKnown = false;
+    int oppYardMaxPower = 0;
+};
+
+/**
+ * The most prominent colours among the battlefield permanents, from one board read (Forge's `MostProminentColor`).
+ * Every colour tied for the most permanents is kept, in WUBRG order. `known` is false when an unreadable permanent's
+ * colours could change the winner, so a property answers Unknown rather than guessing.
+ */
+struct BoardSummary
+{
+    bool known = false;
+    QStringList mostProminentColors;
+    /// MostProminentCreatureType: creatureTypesKnown is false when a battlefield creature's type line could not
+    /// be read, which could change the most common subtype. The list holds every tied subtype.
+    bool creatureTypesKnown = false;
+    QStringList mostProminentCreatureTypes;
 };
 
 /**
@@ -52,6 +91,24 @@ struct CardFacts
         int triggeredDefender = -1; ///< the player an attacker is attacking
     };
     OwnedByIds ownedBy;
+    /// CONTROLLER-REFS: the players a `ControlledBy <player spec>` / `OwnedBy <player spec>` /
+    /// `EnteredUnder <player spec>` property names beyond OwnedByIds. Empty / -1 means the caller did not resolve
+    /// that player, which answers Unknown, never No.
+    QList<int> rememberedPlayerIds; ///< the players an Effect remembered (`RememberedPlayerCtrl` / `...Own`)
+    /// ENCHANTED-PLAYER: sourceKnown says the facts were built with a source, so an Aura attached to nothing is a
+    /// firm No. sourceEnchantedPlayerId is the player the source is attached to; sourceHostControllerId is the
+    /// controller of the permanent it is attached to (Forge's EnchantedController reads only a permanent host).
+    bool sourceKnown = false;
+    int sourceEnchantedPlayerId = -1;
+    int sourceHostControllerId = -1;
+    /// ENTERED-UNDER: the player who controlled the card when it entered its current zone (Forge's turnInController:
+    /// for a permanent, the player whose battlefield it entered). -1 where the server did not read it.
+    int enteredUnderId = -1;
+    /// TRIGGERED-CONTROLLER: the controller of the trigger's card, of the thing its effect was aimed at, and of the
+    /// triggering spell or ability; -1 outside a trigger that supplies them.
+    int triggeredCardControllerId = -1;
+    int triggeredTargetControllerId = -1;
+    int triggeredSourceControllerId = -1;
     bool isSource = false; ///< the card whose effect is resolving
     /// The card is counted from a zone that is not the battlefield (graveyard, hand): `Permanent` then means a card
     /// with a permanent type, not any card (an instant in a graveyard is not a permanent card).
@@ -214,6 +271,20 @@ struct CardFacts
     /// did not see paid (manual play), which makes the property unanswerable.
     bool kickedKnown = false;
     bool kicked = false;
+    /// T6U-CAST-FLAGS: how many kickers were paid, for Forge's indexed `kicked <n>` (read with kickedKnown).
+    int timesKicked = 0;
+    /// T6U-CAST-FLAGS: the other how-it-was-cast flags a selector can name. Each Known flag is set only where the
+    /// server recorded that part of the cast; a manual cast leaves it unknown and the property unanswerable.
+    bool teamworkKnown = false; ///< `Teamwork`: the teamwork additional cost was paid (CR 702.194b)
+    bool teamwork = false;
+    bool bargainedKnown = false; ///< `bargained`: the bargain additional cost was paid (CR 702.166b)
+    bool bargained = false;
+    bool escapedKnown = false; ///< `escaped`: cast from a graveyard with an escape ability (CR 702.138b)
+    bool escaped = false;
+    bool surgedKnown = false; ///< `surged`: cast for its surge cost (CR 702.117a)
+    bool surged = false;
+    bool solvedKnown = false; ///< `IsSolved`: a Case's solved designation
+    bool solved = false;
     /// KW-EVOKE: `evoked`: the spell was cast for its evoke cost (CR 702.74). evokedKnown is false where the server's
     /// card state is not read; on the server a card it never saw evoked is not evoked.
     bool evokedKnown = false;
@@ -223,10 +294,43 @@ struct CardFacts
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
     bool castFromKnown = false;
     QString castFromZone;
+    /// Which alternative cost the cast paid, as the keyword that made it (`Prowl`, `Sneak`, `Mayhem`, ...); empty
+    /// when the printed cost was paid. altCostKindKnown is false for a card whose cast the server did not price.
+    bool altCostKindKnown = false;
+    QString altCostKind;
+    /// CAST-RECORD: `madness`: the spell was cast for its madness cost (the card's madness record). madnessKnown is
+    /// false where the server did not see the cast.
+    bool madnessKnown = false;
+    bool madness = false;
+    /// `PromisedGift`: the spell's gift was promised. promisedGiftKnown is false for a manual cast, whose promise the
+    /// server did not record.
+    bool promisedGiftKnown = false;
+    bool promisedGift = false;
+    /// `IsUnearthed`: the permanent came back with Unearth. unearthedKnown is false for facts not read from a card.
+    bool unearthedKnown = false;
+    bool unearthed = false;
+    /// `ThisTurnCast`: the card was cast this turn (the turn history's cast record). castThisTurnKnown is false where
+    /// the history is not kept or was truncated.
+    bool castThisTurnKnown = false;
+    bool castThisTurn = false;
+    /// `SecondSpellCastThisTurn`: which spell of its caster's this was this turn (1 for the first), from the turn
+    /// history's cast record. castNumberThisTurnKnown is false where the history is not kept or was truncated.
+    bool castNumberThisTurnKnown = false;
+    int castNumberThisTurn = 0;
+    /// `activated`: the permanent had an activated ability activated this turn. Read for planeswalkers, whose
+    /// activations are their loyalty abilities (recorded per turn epoch); activatedKnown is false elsewhere.
+    bool activatedKnown = false;
+    bool activatedThisTurn = false;
     /// CS3: the mana spent to cast the card, per type in `WUBRGC` order (a ChangesZone `ManaSpent$ <colour>` reads it
     /// on the entering permanent); empty when the server did not record a payment, which leaves the question
     /// unanswered.
     QList<int> manaSpent;
+    /// CS8: where the mana spent to cast the card came from, as low/high counts for the facts a selector reads
+    /// (`ManaFromTreasure`, `ManaFromArtifact`, `ManaFromCreature`, in that order). spentFromKnown is false when the
+    /// server recorded no payment, which leaves the question unanswered.
+    bool spentFromKnown = false;
+    int spentFromLow[3] = {0, 0, 0};
+    int spentFromHigh[3] = {0, 0, 0};
     bool commanderKnown = false; ///< isCommander is meaningful (the server knows the card's commander flag)
     bool isCommander = false;
     bool ringbearerKnown = false; ///< isRingbearer is meaningful (the server tracks the Ring-bearer designation)
@@ -273,6 +377,9 @@ struct CardFacts
     QMap<QString, int> counters;
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.
     std::optional<int> xValue;
+    /// `cmcChosenEvenOdd`: the even/odd quality a ChooseEvenOdd link picked (true: even). Unset until a caller records
+    /// it, which leaves the test unanswered.
+    std::optional<bool> chosenEvenOdd;
     bool countersKnown = false; ///< every counter on the card appears in counters (none unnamed)
     /// VALID-SELECTOR-EXT: `wasDealtDamageThisTurn`: damage is marked on the card (the server keeps no separate "was
     /// dealt damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
@@ -300,6 +407,33 @@ struct CardFacts
     bool attachedToTypesKnown = false;
     QStringList attachedToTypes;
     bool attachedToChangeling = false; ///< the host is every creature type
+    /// `AttachedTo <selector>`: the facts of the permanent this card is attached to, for the selector after the
+    /// keyword (`AttachedTo Creature.YouCtrl`). Filled by the server from the live board; null when the caller did
+    /// not read the host, which makes the nested selector Unknown rather than matching everything.
+    std::shared_ptr<const CardFacts> attachedToFacts;
+    /// `EnchantedBy <selector>` / `EquippedBy <selector>` / `FortifiedBy <selector>` / `AttachedBy <selector>`: the
+    /// facts of the cards attached to this card. Empty when the caller did not read them (the plain, parameterless
+    /// forms still read sourceAttachedTo and the equipped/enchanted flags).
+    QList<std::shared_ptr<const CardFacts>> attachedCardFacts;
+    /// attachedCardFacts is the complete list of this card's attachments (an empty list then means "none"), so an
+    /// attachment selector can answer No instead of Unknown.
+    bool attachedCardsKnown = false;
+    /// The resolving source's facts, for the source-relative attachment properties (`CanEnchantSource`,
+    /// `CanBeEnchantedBy`, `CanEnchantEquippedBy`). Null where the caller did not read the source.
+    std::shared_ptr<const CardFacts> sourceFacts;
+    /// `AttachedTo You` / `AttachedTo Player...`: whether this card is attached to a player (a Curse) is known. The
+    /// server reads it from the card's enchanted-player record; attachedToPlayerId is the host player, or -1 when
+    /// the card is attached to nothing / a permanent (then `AttachedTo Player` is a firm No).
+    bool attachedToPlayerKnown = false;
+    int attachedToPlayerId = -1;
+    /// The resolving player was resolvable when the host player was read: `AttachedTo You` / `Opponent` answer
+    /// Unknown otherwise, like `YouCtrl` / `OppCtrl`.
+    bool attachedToPlayerIsYouKnown = true;
+    bool attachedToPlayerIsYou = false;             ///< the host player is the resolving player
+    bool attachedToPlayerEnchantedBySource = false; ///< the source enchants that player (`Player.EnchantedBy`)
+    /// False only on nested facts whose controller relation to the resolving player could not be read: `YouCtrl`
+    /// and `OppCtrl` then answer Unknown instead of a wrong No.
+    bool youControlKnown = true;
     /// `IsMonstrous`: the creature has become monstrous. monstrousKnown is false for facts not read from a card.
     bool monstrousKnown = false;
     bool monstrous = false;
@@ -322,6 +456,10 @@ struct CardFacts
     /// TurnHistory::attackedPlayersBySource). attackedKnown is false where the history is not read.
     bool attackedKnown = false;
     bool attackedThisTurn = false;
+    /// ATTACKED-LAST-TURN: `attackedLastTurn`: the card attacked during its controller's own last turn (read from
+    /// TurnHistory::attackersLastTurnByController). attackedLastTurnKnown is false where the history is not read.
+    bool attackedLastTurnKnown = false;
+    bool attackedLastTurn = false;
     /// FACEDOWN-SELECTOR: `faceDown`: the card is face down (Server_Card::getFaceDown). faceDownKnown is false where
     /// the server doesn't read it.
     bool faceDownKnown = false;
@@ -378,6 +516,12 @@ struct CardFacts
     /// `SaddledThisTurn`: the Mount/Vehicle was saddled this turn (the same kind of turn-epoch record as crew).
     bool saddledThisTurnKnown = false;
     bool saddledThisTurn = false;
+    /// `harnessed`: the Mount/Vehicle is harnessed (a designation the server keeps on the permanent).
+    bool harnessedKnown = false;
+    bool harnessed = false;
+    /// `FullyUnlocked`: a Room whose doors are all unlocked (CR 709.5), from the permanent's unlocked doors.
+    bool fullyUnlockedKnown = false;
+    bool fullyUnlocked = false;
     /// `IsSuspected`: the permanent is suspected (CR 701.58, a designation the server keeps on the card).
     bool suspectedKnown = false;
     bool isSuspected = false;
@@ -409,10 +553,19 @@ struct CardFacts
     /// Reference card/zone name set for `sharesNameWith <ref>` / `doesNotShareNameWith <ref>`. `known` is true when
     /// every object in the reference set has a known name (or is nameless, CR 201.2, contributing nothing); false when
     /// the reference was not supplied or an entry's name could not be read.
+    /// The reference objects' mana values, for `SharesCMCWith <ref>`: the card shares when its own mana value equals
+    /// one of them. A partially known set can still answer Yes; `known` (every object's mana value was read) is what
+    /// a No needs.
+    struct ManaValueRef
+    {
+        bool known = false;
+        QList<int> values;
+    };
     struct NameRef
     {
         bool known = false;
         QStringList names;
+        ManaValueRef manaValues;
     };
     /// Reference card's types for `sharesCreatureTypeWith <ref>`.
     struct CreatureTypeRef
@@ -490,9 +643,12 @@ struct CardFacts
     TriggerObjectRef triggeredAttackerObject; ///< `TriggeredAttacker`: the attack or block trigger's attacker
     TriggerObjectRef triggeredNewCardObject;  ///< `TriggeredNewCard`: the event's card in the zone it moved to
     TriggerObjectRef triggeredTargetObject;   ///< `TriggeredTarget`: the permanent the event was aimed at
-    /// greatestPower: the board's creature powers, filled by the server from one shared board read. Empty (allKnown
-    /// false) where no board was read, so the comparison is Unknown rather than "everything".
+    /// greatestPower / leastPower: the board's creature powers, filled by the server from one shared board read.
+    /// Empty (allKnown false) where no board was read, so the comparison is Unknown rather than "everything".
     PowerExtremes powerExtremes;
+    /// MostProminentColor: the board's most common colours, from the same board read. Unknown (known false) where no
+    /// board was read.
+    BoardSummary boardSummary;
     /// The player controlling this card, and the controller of the selector's source; -1 when not read. The
     /// `greatestPowerControlledBy*` forms look their compared set up by these ids.
     int controllerId = -1;
@@ -533,9 +689,9 @@ public:
     /// it; everywhere else they stay unsupported, so the ability is reported manual.
     /// @p allowNamedVar also accepts a stat test against any SVar name (`cmcLEFoo`); xVar then names that SVar. Only a
     /// caller that evaluates xVar (not a hardcoded `X`) may pass it.
-    /// @p allowSpellBase accepts the `Spell` base (a card spell on the stack): only a caller whose facts are built for
-    /// an object that is on the stack when judged may pass it (the target of a link's `ConditionPresent$` gate, which
-    /// is planned before any link moves it); a cost-modifier or static caller's card may still be in hand.
+    /// @p allowSpellBase is kept for callers that name their intent, but no longer gates the `Spell` base: every
+    /// caller reads it (T6-SEL-SPELL-BASE). A stack card spell is judged exactly; away from the stack `Spell` is an
+    /// instant or sorcery card, the meaning Forge gives it there (`ChangeValid$ Land,Spell.!Aura`).
     /// @p allowStackAbilityBase accepts the `Ability`, `Activated` and `Triggered` bases (an ability token on a
     /// stack): only a caller that scans stack objects may pass it.
     static ValidSelector parse(const QString &text,
@@ -545,6 +701,13 @@ public:
                                bool allowNamedVar = false,
                                bool allowSpellBase = false,
                                bool allowStackAbilityBase = false);
+
+    /// parse() with X, Y and named SVar tests enabled, for a caller that evaluates xVar as an SVar of @p svars (X or
+    /// any named SVar the count parser reads). A stat test against an SVar that is missing or unreadable lands in
+    /// unsupported, so the caller gets a selector it may keep (to bind xVar later) only when the value is readable.
+    /// @p allowCombatRefs as in parse().
+    static ValidSelector
+    parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs = false);
 
     /// Unsupported parts of @p text for a caller that evaluates xVar as an SVar of @p svars (X or any named SVar the
     /// count parser reads). A stat test against an SVar that is missing or unreadable is reported as unsupported.
@@ -648,6 +811,10 @@ private:
 /// The selector a keyword's quality word names (`Hexproof:Black`, `Hexproof:Instant`): a bare colour word (or its
 /// `non`/`Colorless`/`MonoColor` kin) is the card's colour property (`Card.Black`), anything else is read as written.
 ValidSelector keywordQualitySelector(const QString &quality);
+
+/// CR 205.3d: true when @p word is one of the official creature subtypes (Elf, Human, ...), so a board read can
+/// count the most prominent creature type.
+bool isCreatureTypeWord(const QString &word);
 
 } // namespace rules
 

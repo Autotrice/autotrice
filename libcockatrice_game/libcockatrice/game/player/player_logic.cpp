@@ -225,7 +225,7 @@ void PlayerLogic::processCardAttachment(const ServerInfo_Player &info)
                 CardState *targetCard =
                     game->getCard(cardInfo.attach_player_id(), QString::fromStdString(cardInfo.attach_zone()),
                                   cardInfo.attach_card_id());
-                if (!targetCard) {
+                if (!startCard || !targetCard) {
                     continue;
                 }
 

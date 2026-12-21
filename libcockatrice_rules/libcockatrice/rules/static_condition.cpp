@@ -171,6 +171,30 @@ std::optional<int> evalSVar(const QString &name, const BoardView &board, const Q
     return CountExpr::parseAmount(name, svars).evaluate(board);
 }
 
+/// Whether exactly one player has the highest @p value (life, or cards in hand): "a player has more than each other
+/// player". Unset when a life total is unknown or no player is listed.
+std::optional<bool> uniqueHighest(const QList<PlayerStats> &players, bool life)
+{
+    if (players.isEmpty()) {
+        return std::nullopt;
+    }
+    std::optional<int> best;
+    int count = 0;
+    for (const PlayerStats &player : players) {
+        if (life && !player.life) {
+            return std::nullopt; // one unknown life total makes the comparison unknown
+        }
+        const int value = life ? *player.life : player.hand;
+        if (!best || value > *best) {
+            best = value;
+            count = 1;
+        } else if (value == *best) {
+            ++count;
+        }
+    }
+    return count == 1;
+}
+
 /// The named Forge conditions, from the controller's side of the board. Unset when a needed fact is unknown.
 std::optional<bool> measureNamed(const QString &name, const BoardView &board)
 {
@@ -202,7 +226,7 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
     }
     if (name == QLatin1String("Delirium")) {
         static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
-                                              "Kindred",  "Land",   "Planeswalker", "Sorcery"};
+                                              "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
         QSet<QString> seen;
         for (const CardFacts &card : board.yourGraveyard) {
             if (!card.typesKnown) {
@@ -229,6 +253,12 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
     if (name == QLatin1String("Blessing")) {
         return board.youHaveCitysBlessing;
     }
+    if (name == QLatin1String("MostLife")) {
+        return uniqueHighest(board.playerStats, true);
+    }
+    if (name == QLatin1String("MostCardsInHand")) {
+        return uniqueHighest(board.playerStats, false);
+    }
     if (name == QLatin1String("FatefulHour")) { // 5 or less life
         std::optional<int> life = board.yourLife;
         for (const PlayerStats &stats : board.playerStats) {
@@ -237,6 +267,22 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
             }
         }
         return life ? std::optional<bool>(*life <= 5) : std::nullopt;
+    }
+    // Storied: three or more artifacts, legendaries and/or Sagas you control give you an enduring story for the
+    // rest of the game. The board can prove it holds (count >= 3); a smaller board cannot prove it doesn't (the
+    // story may be latched from an earlier turn the server doesn't track), so that stays Unknown.
+    if (name == QLatin1String("EnduringStory")) {
+        int count = 0;
+        for (const CardFacts &card : board.battlefield) {
+            if (!card.youControl || !card.typesKnown) {
+                continue;
+            }
+            if (card.types.contains(QLatin1String("Artifact")) || card.types.contains(QLatin1String("Legendary")) ||
+                card.types.contains(QLatin1String("Saga"))) {
+                ++count;
+            }
+        }
+        return count >= 3 ? std::optional<bool>(true) : std::nullopt;
     }
     return std::nullopt;
 }
@@ -254,9 +300,14 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result)
         }
     }
     if (ability.has(QStringLiteral("PresentDefined"))) {
-        result.presentSelfOnly = ability.param(QStringLiteral("PresentDefined")).trimmed() == QLatin1String("Self") &&
-                                 !zoneListContains(result.presentZone, QStringLiteral("Hand"));
-        if (!result.presentSelfOnly) {
+        const QString defined = ability.param(QStringLiteral("PresentDefined")).trimmed();
+        if (defined == QLatin1String("Self") && !zoneListContains(result.presentZone, QStringLiteral("Hand"))) {
+            result.presentSelfOnly = true;
+            result.presentDefined = QStringLiteral("Self");
+        } else if (defined == QLatin1String("Remembered")) {
+            // The cards the source remembers: the board carries them for a gate that is judged with one.
+            result.presentDefined = QStringLiteral("Remembered");
+        } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:PresentDefined")));
         }
     }
@@ -375,8 +426,9 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
 
     if (ability.has(QStringLiteral("Condition"))) {
         const QString name = ability.param(QStringLiteral("Condition")).trimmed();
-        static const QStringList known = {"PlayerTurn", "NotPlayerTurn", "Threshold",   "Hellbent", "Metalcraft",
-                                          "Delirium",   "Monarch",       "FatefulHour", "Blessing", "MaxSpeed"};
+        static const QStringList known = {"PlayerTurn",    "NotPlayerTurn", "Threshold",      "Hellbent", "Metalcraft",
+                                          "Delirium",      "Monarch",       "FatefulHour",    "Blessing", "MaxSpeed",
+                                          "EnduringStory", "MostLife",      "MostCardsInHand"};
         result.conditional = true;
         if (known.contains(name)) {
             result.named = name;
@@ -424,9 +476,47 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
             }
         }
     }
+    // CONDITION-GATE: `ConditionDefined$ Self | ConditionPresent$ <selector>` counts the objects the selector names
+    // for the source, like `IsPresent$`: the activation gate of a granted ability reads the permanent that received
+    // it, so `Self` is that permanent. Without `ConditionDefined$` the battlefield is counted, as Forge does. The
+    // zone has to be the battlefield (the default): the other forms need a zone walk this gate doesn't carry. A line
+    // that also carries `IsPresent$` keeps both keys for their own readers: one count can't stand for two gates.
+    const bool hasConditionPresent = ability.has(QStringLiteral("ConditionPresent"));
+    const bool hasConditionDefined = ability.has(QStringLiteral("ConditionDefined"));
+    const bool hasConditionCompare = ability.has(QStringLiteral("ConditionCompare"));
+    const bool hasConditionZone = ability.has(QStringLiteral("ConditionZone"));
+    bool conditionGateRead = false;
+    if (hasConditionPresent && !ability.has(QStringLiteral("IsPresent")) &&
+        (!hasConditionZone ||
+         ability.param(QStringLiteral("ConditionZone")).trimmed() == QLatin1String("Battlefield"))) {
+        const QString defined =
+            hasConditionDefined ? ability.param(QStringLiteral("ConditionDefined")).trimmed() : QString();
+        if (defined.isEmpty() || defined == QLatin1String("Self") || defined == QLatin1String("EffectSource")) {
+            conditionGateRead = true;
+            result.conditional = true;
+            result.hasPresence = true;
+            result.presentSelfOnly = !defined.isEmpty();
+            result.presentSelector =
+                ValidSelector::parse(ability.param(QStringLiteral("ConditionPresent")), false, false, true);
+            for (const QString &part : result.presentSelector.unsupported) {
+                result.reasons.append(QStringLiteral("selector:") + part);
+            }
+            if (hasConditionCompare &&
+                !parseCompare(ability.param(QStringLiteral("ConditionCompare")), result.presentCompare)) {
+                result.reasons.append(QStringLiteral("compare:") +
+                                      ability.param(QStringLiteral("ConditionCompare")).trimmed());
+            }
+        }
+    }
     for (const auto &param : ability.params) {
         const QString &key = param.first;
         if (isOtherConditionKey(key)) {
+            const bool read = conditionGateRead &&
+                              (key == QLatin1String("ConditionDefined") || key == QLatin1String("ConditionPresent") ||
+                               key == QLatin1String("ConditionCompare") || key == QLatin1String("ConditionZone"));
+            if (read) {
+                continue;
+            }
             result.conditional = true;
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
         }
@@ -623,7 +713,14 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
         };
         const bool yours = presentPlayer != QLatin1String("Opponent");
         const bool theirs = presentPlayer != QLatin1String("You");
-        if (presentSelfOnly) {
+        if (presentDefined == QLatin1String("Remembered")) {
+            // PresentDefined$ Remembered: the cards the source remembers, in whatever zone they are now.
+            if (board.remembered) {
+                scan(*board.remembered);
+            } else {
+                known = false; // the caller does not know the remembered set
+            }
+        } else if (presentSelfOnly) {
             // The source wherever the board can see it, whatever PresentZone$ says by default.
             for (const QList<CardFacts> *cards : {&board.battlefield, &board.yourGraveyard, &board.oppGraveyards}) {
                 for (const CardFacts &card : *cards) {

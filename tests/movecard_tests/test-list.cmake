@@ -50,6 +50,7 @@ set(MOVECARD_STANDARD_TESTS
   attached_damage_source_test
   attached_to_monstrous_test
   attack_restrict_test
+  attacked_target_list_test
   attackers_declared_aura_test
   attacks_player_test
   attacks_triggers_test
@@ -180,7 +181,12 @@ set(MOVECARD_STANDARD_TESTS
   fabricate_test
   facedown_selector_test
   fight_keywords_test
+  fix_1927_shuffle_walk_test
+  fix_1933_repeateach_frame_test
+  fix_1940_tgt_constraints_enforcement_test
+  fix_2106_archon_valor_cast_test
   gain_control_newcontroller_test
+  game_state_snapshot_test
   grant_static_abilities_test
   graveyard_keyword_grant_test
   hiddenkeyword_test
@@ -565,6 +571,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_order_test
   replacement_other_redirect_test
   replacement_untap_remembered_test
+  resolve_history_permanent_test
   resolve_pause_test
   resolved_limit_test
   restricted_mana_effect_test
@@ -629,15 +636,38 @@ set(MOVECARD_STANDARD_TESTS
   suspend_x_test
   swflash_test
   t5_animate_spec_keys_test
+  t5_api_airbend_test
+  t5_api_villainous_choice_test
+  t5_api_combat_small_test
+  t5_api_look_zone_small_test
+  t5_attribute_flags_test
+  t5_cont_gains_abilities_of_test
+  t5_cont_removals_types_test
   t5_defplayer_selector_forms_test
+  t5_effect_static_combat_test
   t5_etb_modifiers_a_test
   t5_flow_condition_after_test
   t5_reblame_dotless_params_test
   t5_repeat_until_loop_test
   t5_repl_count_events_test
   t5_repl_dmg_body_a_test
+  t5_repl_dmg_body_b_test
+  t5_repl_draw_bodies_test
+  t5_repl_etb_prompts_test
+  t5_repl_mana_test
+  t5_sel_player_base_test
   t5_sel_reblame_trigger_valid_test
   t5_tgt_validtgts_on_untargeted_apis_a_test
+  t5_zone_origin_destination_a_test
+  t6_repeateach_remembered_values_a_test
+  t6_repl_count_events_test
+  t6_etb_modifiers_a_test
+  t6u_bookkeeping_storesvar_test
+  t6u_choice_apis_a_test
+  t6u_animate_pump_effect_a_test
+  t6u_mech_mutate_test
+  t6u_param_other_a_test
+  t6u_static_granted_c_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -684,6 +714,15 @@ set(MOVECARD_STANDARD_TESTS
   token_pump_test
   token_row_test
   token_unread_test
+  train_t5b_api_turn_structure_test
+  train_t5b_duration_tail_test
+  train_t5b_effect_static_prohibit_a_test
+  train_t5b_effect_static_prohibit_b_test
+  train_t5b_grants_animate_test
+  train_t5b_kw_debuff_test
+  train_t5b_repl_dmg_redirect_test
+  train_t5b_repl_untap_turn_test
+  train_t5b_trig_modes_batch_test
   train_j5a_valid_targeted_test
   train_q6a_changezone_targets_none_changetype_test
   train_t5a_choices_pick_params_test
@@ -695,6 +734,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_gate_linkgate_condition_test
   train_t5a_gate_svar_compare_b_test
   train_t5a_random_picks_test
+  train_t5a_sel_attachment_refs_test
   train_t5a_remember_other_producers_a_test
   train_t5a_remember_other_producers_b_test
   train_t5a_remember_zone_move_producers_a_test
@@ -704,13 +744,43 @@ set(MOVECARD_STANDARD_TESTS
   train_t5a_tgt_constraints_a_test
   train_t5a_tgt_constraints_b_test
   train_t5a_repeateach_remembered_values_b_test
+  train_t5b_repl_etb_tapped_counters_test
+  train_t5a_token_params_test
+  train_t5b_trig_combat_params_damage_done_test
   train_t5b_trig_modes_handler_events_test
+  train_t5b_trig_modes_keyword_actions_test
   train_t5b_trig_spell_params_ability_cast_test
   train_t5b_trig_central_limits_test
   train_t5b_trig_combat_params_attackers_declared_test
   train_t5b_trig_combat_params_attacks_test
+  train_t5b_trig_combat_params_blocks_test
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
+  t6_trig_modes_handler_events_test
+  train_t6_choices_pick_params_test
+  t6_api_look_zone_small_test
+  train_t6_defcard_memory_zone_forms_b2_test
+  t6_flow_condition_after_test
+  train_t6_effect_static_prohibit_b_test
+  t6_gate_activation_restrictions_b_test
+  train_t6_remember_other_producers_b_test
+  train_t6_sel_numeric_var_a_test
+  train_t6_defcard_memory_zone_forms_a_test
+  train_t6_defcard_memory_zone_forms_b1_test
+  train_t6_repl_etb_prompts_test
+  t6_repl_dmg_body_b_test
+  t6_repl_etb_tapped_counters_test
+  train_t6_repl_dmg_redirect_test
+  t6_trig_modes_keyword_actions_test
+  t6_repl_draw_bodies_test
+  t6_tgt_constraints_b_test
+  t6_tgt_validtgts_on_untargeted_apis_a_test
+  train_t6u_spell_mana_turn_b_test
+  t6u_counters_test
+  t6u_library_hand_test
+  t6_zone_origin_destination_b_test
+  t6u_changezone_test
+  t6u_choice_apis_b_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test
@@ -718,6 +788,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_gates_3_test
   trigger_event_phase_server_test
   trigger_gates_test
+  trigger_group_merge_test
   trigger_group_test
   trigger_life_turn_gate_resolve_test
   trigger_modes_3_test
@@ -735,6 +806,9 @@ set(MOVECARD_STANDARD_TESTS
   triggered_mana_spent_test
   triggered_player_poison_test
   triggered_source_counter_test
+  turn_after_leave_test
+  turn_autoadvance_test
+  history_entry_card_test
   turn_face_down_test
   turn_face_up_effect_test
   turned_face_up_test
@@ -744,6 +818,11 @@ set(MOVECARD_STANDARD_TESTS
   two_piles_zones_test
   undauntedkw_test
   undo_fidelity_test
+  undo_rewind_vote_test
+  undo_rewind_resync_test
+  undo_snapshot_entries_test
+  undo_top_rewind_test
+  undo_to_point_test
   unearth_timing_test
   unless_nonmana_test
   unless_pays_test

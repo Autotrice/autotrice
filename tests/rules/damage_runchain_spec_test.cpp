@@ -73,8 +73,8 @@ TEST(DamageRunchainSpecTest, UnsupportedBodiesStayUnsupported)
                                                                     "SVar:Next:DB$ Draw | Defined$ You | NumCards$ 1"));
     EXPECT_EQ(chained.kind, ReplacementSpec::DamageBodyLine);
     EXPECT_EQ(chained.damageBody.api, ReplacementSpec::DamageBody::Chain);
-    // An API the slice does not run.
-    EXPECT_EQ(parseLine(kMill, QStringLiteral("SVar:Hit:DB$ DealDamage | Defined$ Opponent | NumDmg$ X\n"
+    // A reflected damage link that names no player the body can read.
+    EXPECT_EQ(parseLine(kMill, QStringLiteral("SVar:Hit:DB$ DealDamage | Defined$ Targeted | NumDmg$ X\n"
                                               "SVar:X:ReplaceCount$DamageAmount"))
                   .kind,
               ReplacementSpec::Unsupported);
@@ -364,9 +364,9 @@ TEST(DamageRunchainSpecTest, DoublingBodyStaysRefusedWhereTheServerCantReadTheFi
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card,Emblem | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen")).kind,
               ReplacementSpec::Unsupported);
     EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.IsRemembered")).kind, ReplacementSpec::Unsupported);
-    // Obosh, the Preypiercer: a CMC filter the card selector does not read yet.
+    // Obosh, the Preypiercer: the CMC filter is read now.
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.YouCtrl+cmcM21 | ValidTarget$ Permanent,Player")).kind,
-              ReplacementSpec::Unsupported);
+              ReplacementSpec::DamageAmountLine);
 }
 
 TEST(DamageRunchainSpecTest, DoublingBodyHeldByAnEffectStaysRefused)
@@ -381,7 +381,7 @@ TEST(DamageRunchainSpecTest, DoublingBodyHeldByAnEffectStaysRefused)
                           QStringLiteral(" | ReplaceWith$ DmgTwice"),
                       QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
                                      "SVar:X:ReplaceCount$DamageAmount/Twice"));
-        EXPECT_EQ(spec.kind, ReplacementSpec::Unsupported) << filters;
+        EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << filters;
     }
 }
 

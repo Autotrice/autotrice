@@ -18,6 +18,7 @@
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../target_spec.h"
 #include "../valid_selector.h"
 
 namespace rules
@@ -136,6 +137,60 @@ QStringList checkReveal(const ScriptAbility &ability, bool playerChosen, const Q
     reasons.removeDuplicates();
     return reasons;
 }
+
+/// LookAt: the caster looks at cards privately, nothing moves. `ValidTgts$` names one card (a face-down creature)
+/// and `Defined$` a card set the shared Defined reader finds (a hand, the top card of a library, face-down creatures).
+/// Showing more than the cards themselves (ShowManaCost, ...) stays manual.
+QStringList checkLookAt(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"Defined", "ValidTgts", "TgtPrompt", "TargetMin", "TargetMax"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (spec.players != TargetSpec::None || spec.cardTerms.isEmpty() || !spec.isSupported()) {
+            reasons.append(QStringLiteral("targets:LookAt"));
+        }
+        if (ability.has(QStringLiteral("Defined"))) {
+            reasons.append(QStringLiteral("param:LookAt.Defined"));
+        }
+    } else {
+        // No Defined$ is Forge's `Defined$ You`: a player, not cards, so the Defined reader refuses it.
+        const QString raw = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+        const DefinedSpec defined = DefinedSpec::parse(raw);
+        // checkLinkParams refuses a card-valued Defined$ for APIs it doesn't know read cards; this family does.
+        reasons.removeAll(QStringLiteral("defined:%1.%2").arg(ability.api, raw));
+        if (defined.kind == DefinedSpec::ValidZone) {
+            // A hand or library set: the reader finds it in that zone, so only its selector has to be understood.
+            for (const QString &part : defined.selectorErrors) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
+        } else {
+            reasons.append(defined.reasons(QStringLiteral("LookAt"), true));
+        }
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
+/// ReorderZone: puts a public zone (the graveyard) into a new order, chosen (`Random$ False`) or shuffled
+/// (`Random$ True`). The player whose zone it is must be `You`; a hidden zone and another player stay manual.
+QStringList checkReorderZone(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"Zone", "Defined", "Random"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (ability.param(QStringLiteral("Zone")).trimmed() != QLatin1String("Graveyard")) {
+        reasons.append(QStringLiteral("param:ReorderZone.Zone"));
+    }
+    if (ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+        reasons.append(QStringLiteral("param:ReorderZone.Defined"));
+    }
+    const QString random = ability.param(QStringLiteral("Random")).trimmed();
+    if (ability.has(QStringLiteral("Random")) && random != QLatin1String("True") && random != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:ReorderZone.Random"));
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
 } // namespace
 
 void registerRearrangeTopChecks(EffectRegistry &registry)
@@ -155,6 +210,12 @@ void registerRearrangeTopChecks(EffectRegistry &registry)
     };
     revealCards.checkWithSvars = checkReveal;
     registry.add(QStringLiteral("Reveal"), revealCards);
+    EffectCheck look;
+    look.check = checkLookAt;
+    registry.add(QStringLiteral("LookAt"), look);
+    EffectCheck reorder;
+    reorder.check = checkReorderZone;
+    registry.add(QStringLiteral("ReorderZone"), reorder);
 }
 
 } // namespace rules

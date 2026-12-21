@@ -227,6 +227,7 @@ public:
         prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode
                       : anyCard            ? PromptSpec::PickCards
                                            : PromptSpec::PickPlayer;
+        prompt.responderId = controller->getPlayerId(); // the attacking creature's controller picks (CR 508.1b)
         prompt.min = 1; // "you may" (OptionalDecider$) was already asked by the resolver as a yes / no
         prompt.max = 1;
         prompt.text = QStringLiteral("Choose what %1 attacks").arg(nameOf(card));

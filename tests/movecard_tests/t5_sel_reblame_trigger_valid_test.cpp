@@ -100,8 +100,9 @@ TEST(TriggerValidReblame, ChangesZoneSelectorIsReblamed)
     EXPECT_EQ(unreadable, QStringList{QStringLiteral("valid:Unreadable")});
     expectNoTriggerValid(unreadable);
 
+    // The indexed kicker is read from the recorded kick count now, so it names no reason.
     const QStringList kicked = reasons(QStringLiteral("Mode$ ChangesZone | Destination$ Battlefield | "
                                                       "ValidCard$ Card.Self+kicked 2 | Execute$ X"));
-    EXPECT_EQ(kicked, QStringList{QStringLiteral("valid:kicked 2")});
+    EXPECT_TRUE(kicked.isEmpty());
     expectNoTriggerValid(kicked);
 }

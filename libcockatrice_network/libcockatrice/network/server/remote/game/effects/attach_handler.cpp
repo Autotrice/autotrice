@@ -19,6 +19,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "defined_choosers.h"
 #include "server_response_containers.h"
 #include "token_replace.h"
 
@@ -629,9 +630,37 @@ public:
         return {QStringLiteral("Attach"), QStringLiteral("Unattach")};
     }
 
-    /// KW-RECONFIGURE: `AB$ Unattach | Defined$ Self` detaches the source permanent. Changes nothing while planning.
-    static QString planUnattach(const EffectPlanContext &ctx, EffectPlan &out)
+    /// KW-RECONFIGURE / UNATTACH-DEFINED: `AB$ Unattach | Defined$ Self` detaches the source permanent; a `DB$`
+    /// step also detaches the cards `Defined$` names (an Aura's host, a card an earlier link chose). Changes
+    /// nothing while planning.
+    static QString planUnattach(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (!defined.isEmpty() && defined != QLatin1String("Self")) {
+            QList<EffectTarget> cards;
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, cards);
+                !reason.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                  QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));
+                return reason;
+            }
+            for (const EffectTarget &each : cards) {
+                Server_Card *card = each.card;
+                Server_Player *holder = each.controller;
+                if (!card || !holder || !card->getParentCard()) {
+                    continue; // not attached to a card: nothing to detach
+                }
+                if (card->getFaceDown() || card->getDestroyOnZoneChange()) {
+                    const QString reason = QStringLiteral("a copy or face-down permanent is unattached by hand");
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(card), {},
+                                      QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));
+                    return reason;
+                }
+                out.effects.append(std::make_shared<UnattachEffect>(holder, card));
+            }
+            return {};
+        }
         Server_Card *source = ctx.sourcePermanent;
         QString reason;
         if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
@@ -804,9 +833,10 @@ public:
                              bool targetIsObject,
                              EffectPlan &out) const
     {
-        const QString chooser = link.param(QStringLiteral("Chooser")).trimmed();
-        if (!chooser.isEmpty() && chooser != QLatin1String("You")) {
-            return QStringLiteral("Chooser$ %1 is not resolved by the server yet").arg(chooser);
+        // ATTACH-CHOOSER: the picking player (Kudzu's TriggeredCardController), else the caster.
+        Server_Player *chooser = ctx.caster;
+        if (const QString reason = effecthandlers::chooserFor(link, ctx, ctx.caster, chooser); !reason.isEmpty()) {
+            return reason;
         }
         if (!ctx.library) {
             return QStringLiteral("the server has no card scripts; attach it by hand");
@@ -844,7 +874,7 @@ public:
         if (!host) {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickPlayer;
-            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.responderId = chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId();
             prompt.min = 1;
             prompt.max = 1;
             prompt.text = link.has(QStringLiteral("ChoiceTitle")) ? link.param(QStringLiteral("ChoiceTitle"))
@@ -880,9 +910,10 @@ public:
                        bool targetIsObject,
                        EffectPlan &out) const
     {
-        const QString chooser = link.param(QStringLiteral("Chooser")).trimmed();
-        if (!chooser.isEmpty() && chooser != QLatin1String("You")) {
-            return QStringLiteral("Chooser$ %1 is not resolved by the server yet").arg(chooser);
+        // ATTACH-CHOOSER: the picking player (Kudzu's TriggeredCardController), else the caster.
+        Server_Player *chooser = ctx.caster;
+        if (const QString reason = effecthandlers::chooserFor(link, ctx, ctx.caster, chooser); !reason.isEmpty()) {
+            return reason;
         }
         const QString valid = link.param(QStringLiteral("Choices"));
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
@@ -928,7 +959,7 @@ public:
         QMap<QString, Candidate> byKey;
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
-        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.responderId = chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId();
         prompt.min = 1; // `Optional$ True` is the resolver's own yes/no question, asked before this pick
         prompt.max = 1;
         prompt.text = link.has(QStringLiteral("ChoiceTitle")) ? link.param(QStringLiteral("ChoiceTitle"))
@@ -1180,7 +1211,7 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (link.api == QLatin1String("Unattach")) {
-            return planUnattach(ctx, out);
+            return planUnattach(link, ctx, out);
         }
         // ATTACH-UNTARGETED: an `AB$ Attach` with only `Defined$` is a step too (mirrors attach.cpp checkAttach).
         const bool untargetedAbility = link.kind == QLatin1String("AB") && !link.has(QStringLiteral("ValidTgts")) &&

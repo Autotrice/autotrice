@@ -19,6 +19,11 @@
 #include <memory>
 #include <vector>
 
+namespace gamestate
+{
+struct GameStateDelta;
+}
+
 namespace rules
 {
 class CountExpr;
@@ -399,7 +404,11 @@ struct ResolveRecord
     {
         Spell,
         CombatDamage,
+        /// A command that pushed no record of its own: undo applies `delta` (the reverse of what it changed).
+        Snapshot,
     } kind = Spell;
+    /// Snapshot: what the command changed, as the values to put back (game_state_snapshot.h).
+    std::shared_ptr<const gamestate::GameStateDelta> delta;
     int combatStepBefore = 0;                     ///< CombatDamage: CombatState damage step before the deal
     int combatStepAfter = 0;                      ///< CombatDamage: and after it
     QSet<QPair<int, int>> dealtFirstStrikeBefore; ///< CombatDamage: CombatState::getDealtFirstStrike() before the deal
@@ -407,12 +416,30 @@ struct ResolveRecord
     std::shared_ptr<const CombatState> combatBefore;
     /// CombatDamage: what the automatic step changes after the deal did (COMBAT-UNDO); null until one happened.
     std::shared_ptr<CombatAdvance> advance;
+    /// Triggers one event fired together share a group id (0: not grouped) and the group's size, so a client can show
+    /// one history line with a count. Each trigger is still its own entry and can be undone alone.
+    int groupId = 0;
+    int groupSize = 1;
+    /// A server step entry (system actor, casterPlayerId -1): a rewind point at the start of a step. Not counted toward
+    /// the history cap; kept for the current and the previous turn.
+    bool step = false;
+    int activePlayerId = -1; ///< whose turn it was when the entry was made
     int casterPlayerId = -1;
+    int id = -1;    ///< stable id from the game's counter, set when pushed (Server_Game::pushResolveRecord)
+    int turn = 0;   ///< turn number when it resolved
+    int phase = -1; ///< phase when it resolved
     /// A state-based action the server did (zero toughness): there is no spell on the stack to put back, and
     /// casterPlayerId is the controller of the first creature moved.
     bool noSpell = false;
     int spellCardId = -1;
     QString spellName;
+    /// The spell was face down when it resolved, so spellName is its real name and is shown only to its controller
+    /// and a judge (CR 708.6); everyone else sees "a face-down spell".
+    bool spellNameHidden = false;
+    /// The one card this entry is about, for the client's art (empty: several cards, or none). Hidden from the viewers
+    /// spellNameHidden hides the name from. Snapshot entries and spells fill it.
+    QString entryCardName;
+    QString entryCardProviderId;
     bool spellWasToken = false;
     /// A handler put the spell on the battlefield itself (EffectPlan::placesSpell), so it is not in the graveyard.
     bool spellPlaced = false;
@@ -446,6 +473,13 @@ struct ResolveRecord
     int turnHistoryEpoch = -1;
     /// Players who gained the city's blessing during this resolve (spell Ascend or permanent Ascend); undo reverts.
     QList<int> citysBlessingGrantedTo;
+
+    /// The name to show this record to a viewer who may (@p maySeeHiddenName) or may not see a face-down spell's
+    /// face: the real name only for its controller and a judge (CR 708.6), the public placeholder for everyone else.
+    [[nodiscard]] QString displayName(bool maySeeHiddenName) const
+    {
+        return spellNameHidden && !maySeeHiddenName ? QStringLiteral("a face-down spell") : spellName;
+    }
 };
 
 /**

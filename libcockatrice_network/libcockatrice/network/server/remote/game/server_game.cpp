@@ -42,8 +42,10 @@
 #include "game/server_rules_capabilities.h"
 #include "game/server_rules_support.h"
 #include "game/server_trigger_offers.h"
+#include "game_state_snapshot.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
+#include "libcockatrice/protocol/pb/event_resolve_history_changed.pb.h"
 #include "libcockatrice/protocol/pb/game_event.pb.h"
 #include "libcockatrice/protocol/pb/game_event_container.pb.h"
 #include "libcockatrice/protocol/pb/response.pb.h"
@@ -55,6 +57,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_replay_match.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_user.pb.h"
 #include "libcockatrice/protocol/pb/session_event.pb.h"
+#include "rewind_vote.h"
 #include "server_abilities.h"
 #include "server_abstract_player.h"
 #include "server_abstractuserinterface.h"
@@ -68,6 +71,7 @@
 #include "server_draft_event.h"
 #include "server_enter_copy.h"
 #include "server_etb_counters.h"
+#include "server_game_rules_state.h"
 #include "server_gap_recorder.h"
 #include "server_life_statics.h"
 #include "server_mutators.h"
@@ -82,6 +86,7 @@
 #include "server_sba.h"
 #include "server_spectator.h"
 #include "server_turn_hooks.h"
+#include "undo_entries.h"
 
 namespace serverrules
 {
@@ -157,140 +162,6 @@ bool changeController(Server_Game *game,
 #include <qnamespace.h>
 #include <string>
 
-struct Server_Game::RulesState
-{
-    struct TurnChange
-    {
-        int outgoingPlayer = -1;
-        int outgoingTurn = 0;
-        QList<int> skippedSeats;
-    };
-
-    struct ExtraPhaseEntry
-    {
-        int id = 0;
-        int afterPhase = -1;
-        int startPhase = -1;
-        int exitPhase = -1;
-        int followedByPhase = -1;
-        int remaining = 1;
-        bool active = false;
-        int capturedResumePhase = -1;
-        std::function<void()> onStart;
-    };
-
-    struct ExtraPhaseRedirect
-    {
-        bool began = false;
-        int exitPhase = -1;
-        int origin = -1;
-    };
-
-    struct PhaseSkipEntry
-    {
-        int id = 0;
-        int playerId = -1;
-        /// The server phase numbers this skips, one bit each: combat is 4..8, `Phase$ Main` is both mains (3 and 9).
-        quint32 phaseMask = 0;
-        PhaseSkipSpan span = PhaseSkipSpan::NextOne;
-        bool live = true;
-        bool used = false;
-    };
-    /// A queued extra turn: whose it is, and whether its untap step is skipped (`AddTurn | SkipUntap$ True`).
-    struct PendingExtraTurn
-    {
-        int playerId = -1;
-        bool skipUntap = false;
-    };
-
-    mutable std::unique_ptr<gaplog::GapRecorder> gapRecorderPtr;
-    int gapFlushDeadline = -1;
-    QList<ResolveRecord> resolveHistory;
-    int resolvesRecorded = 0;
-    std::optional<PendingResolve> pendingResolve;
-    int nextPromptId = 1;
-    CombatState combatState;
-    QList<StackRef> stackOrder;
-    bool stackDirty = false;
-    bool hasLastRemovedStack = false;
-    StackRef lastRemovedStack;
-    int lastRemovedStackIndex = 0;
-    QList<QPair<int, int>> pendingCastChoices;
-    EnterPromptQueue enterPrompts;
-    QSet<QPair<const QObject *, int>> manualTappedOnMove;
-    int resolveDepth = 0;
-    int commandResolveDepth = 0;
-    bool resolveEntered = false;
-    QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
-    /// CAST-OTHERS: the trigger offers a spell's cast made, by (caster id, spell card id), so taking the cast back can
-    /// withdraw them. Dropped at the start of each turn.
-    QHash<QPair<int, int>, QList<QPair<int, int>>> castOffers;
-    std::shared_ptr<rules::TurnHistory> turnHistory = std::make_shared<rules::TurnHistory>();
-    std::shared_ptr<const rules::TurnHistory> lastTurnHistory = std::make_shared<rules::TurnHistory>();
-    QHash<QString, QPair<int, int>> effectOffers;
-    std::shared_ptr<const rules::TurnHistory> historyAtCommandStart = turnHistory;
-    int turnHistoryEpoch = 0;
-    int counterActor = -1;
-    serverrules::PlayPermissionBook playBook;
-    QHash<const QObject *, int> sagaReadAhead;
-    bool sagaLoreWatchOpen = false;
-    mutable QList<EndOfTurnBuff> eotBuffs;
-    QList<QPair<quintptr, EndOfTurnBuff>> departedTriggerBuffs;
-    int nextEffectId = 0;
-    quint64 nextTimestamp = 0;
-    QList<EffectStatic> effectStatics;
-    /// The effect lines clients last got (Event_EffectsChanged), so a change is sent once (#1225).
-    QStringList sentEffectLines;
-    QList<ControlEffect> controlEffects;
-    int nextControlEffectId = 1;
-    bool evaluatingLayer2 = false;
-    int automatedControlChangeDepth = 0;
-    QPointer<Server_AbstractPlayer> leavingPlayer;
-    TurnChange turnChange;
-    QList<int> pendingSkippedSeats;
-    SbaState sbaState;
-    Server_TurnHooks turnHooks;
-    int monarchId = -1;
-    int initiativeId = -1;
-    QSet<int> pendingDesignations;
-    QSet<int> citysBlessingHolders;
-    bool endStepHandled = false;
-    QList<EndStepDuty> endStepDuties;
-    QList<EndStepDuty> departedUnearths;
-    int offeredPhasesThisTurn = 0;
-    int tokenBatch = 1;
-    void advanceTokenBatchIfUsed(const QList<TriggerEvent> &pending)
-    {
-        for (const TriggerEvent &event : pending) {
-            if (event.kind == rules::TriggerSpec::Event::Entered && event.token && event.tokenBatch == tokenBatch) {
-                ++tokenBatch;
-                return;
-            }
-        }
-    }
-    QHash<QString, int> stateTriggerLatches;
-    int stateTriggerResolvesSeen = 0;
-    QHash<int, quint32> phaseStops;
-    int stopsNotifiedThisTurn = 0;
-    int heldHopPhase = -1;
-    int heldHopEpoch = -1;
-    std::shared_ptr<CombatAdvance> combatAdvance;
-    QList<std::pair<int, int>> untapHolds;
-    QList<PendingExtraTurn> extraTurnQueue;
-    QMap<int, int> turnsToSkip;
-    int lastRegularTurnPlayer = -1;
-    bool startingExtraTurn = false;
-    bool startingExtraTurnSkipUntap = false;
-    QList<ExtraPhaseEntry> extraPhaseQueue;
-    int nextExtraPhaseId = 1;
-    bool extraPhasesDirty = false;
-    std::function<void()> startingExtraPhase;
-    QList<PhaseSkipEntry> phaseSkips;
-    int nextPhaseSkipId = 1;
-
-    int takeExtraPhaseRedirect(Server_Game &game, int fromPhase, int intendedPhase, ExtraPhaseRedirect &redirect);
-};
-
 Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
     : QObject(), rules(std::make_unique<RulesState>()), room(_room), nextPlayerId(0), hostId(0),
       creatorInfo(new ServerInfo_User(config.creatorInfo)), gameStarted(false), gameClosed(false),
@@ -351,6 +222,7 @@ Server_Game::~Server_Game()
     }
     participants.clear();
     rules->resolveHistory.clear();
+    delete undoStatePtr;
 
     room->removeGame(this);
     delete creatorInfo;
@@ -395,7 +267,11 @@ void Server_Game::storeGameInformation()
     const QStringList &allGameTypes = room->getGameTypes();
     QStringList _gameTypes;
     for (int i = gameInfo.game_types_size() - 1; i >= 0; --i) {
-        _gameTypes.append(allGameTypes[gameInfo.game_types(i)]);
+        const int gameTypeId = gameInfo.game_types(i);
+        if (gameTypeId < 0 || gameTypeId >= allGameTypes.size()) {
+            continue; // never index out of bounds on a stored game type
+        }
+        _gameTypes.append(allGameTypes[gameTypeId]);
     }
 
     for (const auto &playerName : allPlayersEver) {
@@ -444,6 +320,7 @@ void Server_Game::pingClockTimeout()
 
     GameEventStorage ges;
     ges.setGameEventContext(Context_PingChanged());
+    rewindvote::tick(this, ges); // UNDO-S4: a rewind request nobody answered in time is cancelled
 
     if (rules->pendingResolve && secondsElapsed >= rules->pendingResolve->deadline) {
         closePrompt(Event_PromptClosed::TIMEOUT, QStringLiteral("nobody answered in time"), ges);
@@ -496,8 +373,11 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
     out->set_kind(static_cast<ServerInfo_Prompt::Kind>(pending.spec.kind));
     out->set_caster_player_id(pending.casterId);
     out->set_responder_player_id(pending.responderId);
-    out->set_source_card_id(pending.cardId);
-    out->set_source_card_name(pending.cardName.toStdString());
+    if (!pending.spec.hidesSource || withOptions) {
+        // A source in a hidden zone (a card in hand) is named only to the responder.
+        out->set_source_card_id(pending.cardId);
+        out->set_source_card_name(pending.cardName.toStdString());
+    }
     if (pending.spec.hidesAmounts && !withOptions) {
         // The text can name the amount too ("choose up to 3 cards").
         out->set_text("Making a choice that depends on hidden cards");
@@ -747,6 +627,57 @@ QList<Server_AbstractParticipant *> Server_Game::getParticipantsInSeatOrder() co
     return ordered;
 }
 
+/// QOL-UNDO-TO-POINT: the undoable resolves, oldest first, the 50 most recent, labelled as viewer @p viewerId sees
+/// them. #2088: a face-down spell is named only for its controller and a judge (CR 708.6);
+/// @p viewerSeesEverything is true for a judge, the replay and an omniscient spectator.
+static void fillResolveHistoryEntries(const QList<ResolveRecord> &history,
+                                      google::protobuf::RepeatedPtrField<ServerInfo_ResolveHistoryEntry> *out,
+                                      int viewerId,
+                                      bool viewerSeesEverything)
+{
+    // The 50 most recent actions, and the step entries among them (they are not counted).
+    constexpr int MAX_PUBLISHED = 50;
+    int firstPublished = int(history.size());
+    for (int actions = 0; firstPublished > 0; --firstPublished) {
+        if (!history.at(firstPublished - 1).step && ++actions > MAX_PUBLISHED) {
+            break;
+        }
+    }
+    for (int i = firstPublished; i < history.size(); ++i) {
+        const ResolveRecord &record = history.at(i);
+        ServerInfo_ResolveHistoryEntry *entry = out->Add();
+        entry->set_id(record.id);
+        if (record.kind == ResolveRecord::CombatDamage) {
+            entry->set_kind(ServerInfo_ResolveHistoryEntry::COMBAT_DAMAGE);
+            entry->set_label("Combat damage");
+        } else {
+            entry->set_kind(record.step                              ? ServerInfo_ResolveHistoryEntry::STEP
+                            : record.kind == ResolveRecord::Snapshot ? ServerInfo_ResolveHistoryEntry::ACTION
+                            : record.noSpell                         ? ServerInfo_ResolveHistoryEntry::STATE_BASED
+                                                                     : ServerInfo_ResolveHistoryEntry::SPELL);
+            const bool maySeeHiddenName = viewerSeesEverything || viewerId == record.casterPlayerId;
+            entry->set_label(record.spellName.isEmpty() && record.noSpell
+                                 ? "State-based action"
+                                 : record.displayName(maySeeHiddenName).toStdString());
+        }
+        entry->set_controller_player_id(record.casterPlayerId);
+        entry->set_turn(record.turn);
+        entry->set_phase(record.phase);
+        entry->set_active_player_id(record.activePlayerId);
+        entry->set_group_id(record.groupId);
+        entry->set_group_size(record.groupSize);
+        entry->set_is_step(record.step);
+        // A hidden card's identity follows the label's rule: only its controller and a judge get it.
+        const bool mayKnowCard = !record.spellNameHidden || viewerSeesEverything || viewerId == record.casterPlayerId;
+        if (!record.entryCardName.isEmpty() && mayKnowCard) {
+            entry->set_card_name(record.entryCardName.toStdString());
+            if (!record.entryCardProviderId.isEmpty()) {
+                entry->set_card_provider_id(record.entryCardProviderId.toStdString());
+            }
+        }
+    }
+}
+
 void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
                                      const Server_AbstractParticipant *recipient,
                                      bool omniscient) const
@@ -772,11 +703,15 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
         entry->set_player_id(ref.playerId);
         entry->set_card_id(ref.cardId);
     }
+    const int viewerId = recipient ? recipient->getPlayerId() : -1;
+    const bool viewerSeesEverything = omniscient || (recipient && recipient->isJudge());
     if (hasResolveHistory()) {
         const ResolveRecord &last = lastResolveRecord();
-        event.set_last_resolve_card_name(last.spellName.toStdString());
+        event.set_last_resolve_card_name(
+            last.displayName(viewerSeesEverything || viewerId == last.casterPlayerId).toStdString());
         event.set_last_resolve_player_id(last.casterPlayerId);
     }
+    fillResolveHistoryEntries(rules->resolveHistory, event.mutable_resolve_history(), viewerId, viewerSeesEverything);
     if (rules->pendingResolve) {
         fillPrompt(event.mutable_pending_prompt(), *rules->pendingResolve,
                    omniscient || (recipient && recipient->getPlayerId() == rules->pendingResolve->responderId));
@@ -875,6 +810,16 @@ void Server_Game::sendGameStateToPlayers()
         participant->sendGameEvent(*gec);
         delete gec;
     }
+}
+
+void Server_Game::flushRewindResync(GameEventStorage &ges)
+{
+    if (!rewindResyncPending) {
+        return;
+    }
+    rewindResyncPending = false;
+    ges.flushToGame(this);
+    sendGameStateToPlayers();
 }
 
 void Server_Game::doStartGameIfReady(bool forceStartGame)
@@ -991,9 +936,11 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     rules->initiativeId = -1;
     rules->pendingDesignations.clear();
     rules->citysBlessingHolders.clear();
-    rules->resolveHistory.clear();
+    clearResolveHistory();
     combat::discard(this);
     nextTurn();
+    undoentries::captureKeyframe(this); // the first keyframe: the table as the game starts
+    rules->turnStartPending = false;    // the game's first turn is not passed to: mulligans come before it runs
     room->getServer()->observeGameStartDurationMs(startupTimer.nsecsElapsed() / 1000000);
 
     locker.unlock();
@@ -1181,7 +1128,7 @@ void Server_Game::stopGameIfFinished()
     rules->initiativeId = -1;
     rules->pendingDesignations.clear();
     rules->citysBlessingHolders.clear();
-    rules->resolveHistory.clear();
+    clearResolveHistory();
     combat::discard(this);
 
     for (auto *player : players.values()) {
@@ -2121,6 +2068,7 @@ void Server_Game::refreshEnteredFacts(GameEventStorage &ges)
 void Server_Game::openDeferredEnterPrompt(GameEventStorage &ges)
 {
     rules->enterPrompts.advance(this, ges);
+    openDeferredMiraclePrompt(ges); // a draw a resolve left waiting
     if (rules->pendingResolve) {
         return;
     }
@@ -2129,6 +2077,32 @@ void Server_Game::openDeferredEnterPrompt(GameEventStorage &ges)
         if (auto *player = qobject_cast<Server_Player *>(each); player && !player->getConceded()) {
             player->askNextMadness(ges);
             break; // askNextMadness orders every player itself
+        }
+    }
+}
+
+void Server_Game::openDeferredMiraclePrompt(GameEventStorage &ges)
+{
+    if (!automateCardEffects || rules->pendingResolve) {
+        return;
+    }
+    QList<Server_Player *> players;
+    for (Server_AbstractPlayer *each : getPlayers()) {
+        if (auto *player = qobject_cast<Server_Player *>(each); player && !player->getConceded()) {
+            players.append(player);
+        }
+    }
+    // APNAP: the active player's offer first, then the rest in turn order.
+    for (int i = 0; i < players.size(); ++i) {
+        if (players[i]->getPlayerId() == activePlayer) {
+            std::rotate(players.begin(), players.begin() + i, players.end());
+            break;
+        }
+    }
+    for (Server_Player *player : players) {
+        player->openDeferredMiraclePrompt(ges);
+        if (rules->pendingResolve) {
+            return; // one question at a time
         }
     }
 }
@@ -2161,8 +2135,8 @@ Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStri
         return Response::RespOk;
     }
     const bool wantsPay = !keys.isEmpty() && keys.first() == QLatin1String("pay");
-    const bool paid =
-        wantsPay && controller->hasLifeCounter() && serverrules::payableLife(controller) >= pending.enterTapUnlessLife;
+    const bool paid = wantsPay && controller->hasLifeCounter() &&
+                      serverrules::payableLife(controller, rules::LifePayment::NotACost) >= pending.enterTapUnlessLife;
     rules->enterPrompts.onTapUnlessAnswered(pending.promptId, paid);
     closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     if (paid) {
@@ -2392,7 +2366,7 @@ void Server_Game::pruneEffectStatics()
         if (entry.exileOnMovedSource) {
             const Server_Card *watched = serverrules::effectSourceCard(this, entry);
             const Server_CardZone *zone = watched ? watched->getZone() : nullptr;
-            if (!zone || zone->getName() != entry.exileOnMovedSourceZone ||
+            if (!zone || !entry.exileOnMovedSourceZones.contains(zone->getName()) ||
                 (entry.watchedSourceZoneChanges >= 0 && watched->getZoneChanges() != entry.watchedSourceZoneChanges)) {
                 rules->effectStatics.removeAt(i);
                 continue;
@@ -2948,6 +2922,12 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     room->getServer()->removePersistentPlayer(QString::fromStdString(participant->getUserInfo()->name()), room->getId(),
                                               gameId, participant->getPlayerId());
     const QString leavingAddress = participantAddress(participant);
+    GameEventStorage ges;
+    if (!participant->isSpectator()) {
+        // UNDO-S4: while they are still seated, so a rewind this settles (they were the last player asked) restores a
+        // state that includes them.
+        rewindvote::playerLeft(this, participant->getPlayerId(), ges);
+    }
     participants.remove(participant->getPlayerId());
     if (!participant->isSpectator()) {
         // CR 800.4m: the seat stays in turn order for effects that wait for that player's turn.
@@ -2974,7 +2954,6 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         [id = participant->getPlayerId()](const RulesState::PhaseSkipEntry &entry) { return entry.playerId == id; });
 
     bool spectator = participant->isSpectator();
-    GameEventStorage ges;
     cancelPromptFor(participant->getPlayerId(), ges);
     if (!spectator) {
         auto *player = static_cast<Server_AbstractPlayer *>(participant);
@@ -2992,6 +2971,9 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     Event_Leave event;
     event.set_reason(reason);
     ges.enqueueGameEvent(event, participant->getPlayerId());
+    // UNDO-S5: a rewind that ran because the last asked player left (not through a command) resyncs the clients left
+    // behind, after the leave event.
+    flushRewindResync(ges);
     ges.sendToGame(this);
 
     // The clients left behind that address get their share of the request budget back.
@@ -3021,6 +3003,23 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         if (newHostId != -1) {
             hostId = newHostId;
             sendGameEventContainer(prepareGameEvent(Event_GameHostChanged(), hostId));
+            // The event lobby's host follows the game's, or its host commands would stop working.
+            // Queued: this runs under the game's locks and the event takes its own.
+            if ((prereleaseEvent || draftEvent) && participants.value(newHostId)) {
+                const QString newHostName =
+                    QString::fromStdString(participants.value(newHostId)->getUserInfo()->name());
+                QMetaObject::invokeMethod(
+                    room,
+                    [room = room, id = gameId, newHostName] {
+                        if (QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(id)) {
+                            event->setHostName(newHostName);
+                        }
+                        if (QSharedPointer<Server_DraftEvent> draftEvent = room->getDraftEvent(id)) {
+                            draftEvent->setHostName(newHostName);
+                        }
+                    },
+                    Qt::QueuedConnection);
+            }
         } else {
             gameClosed = true;
             deleteLater();
@@ -3639,6 +3638,22 @@ void Server_Game::setActivePlayer(int _activePlayer)
     // attackedYouTheirLastTurn: the outgoing player's attacks are now their last turn's; every other player keeps
     // what their own last turn left.
     rules->turnHistory->attackedPlayersLastTurn = rules->lastTurnHistory->attackedPlayersLastTurn;
+    // attackedLastTurn: the outgoing player's attackers are now their last turn's; every other player keeps what their
+    // own last turn left.
+    rules->turnHistory->attackersLastTurnByController = rules->lastTurnHistory->attackersLastTurnByController;
+    rules->turnHistory->attackersLastTurnTruncated = rules->lastTurnHistory->attackersLastTurnTruncated;
+    if (rules->turnChange.outgoingPlayer >= 0) {
+        QSet<QPair<quintptr, int>> attackedWith;
+        for (const rules::TurnAttacker &attacker : rules->lastTurnHistory->attackers) {
+            if (attacker.controllerId == rules->turnChange.outgoingPlayer) {
+                attackedWith.insert(attacker.card);
+            }
+        }
+        rules->turnHistory->attackersLastTurnByController[rules->turnChange.outgoingPlayer] = attackedWith;
+        if (rules->lastTurnHistory->attackersTruncated) {
+            rules->turnHistory->attackersLastTurnTruncated = true;
+        }
+    }
     if (rules->turnChange.outgoingPlayer >= 0) {
         QSet<int> defenders;
         const auto &byDefender =
@@ -3696,8 +3711,15 @@ void Server_Game::setActivePlayer(int _activePlayer)
     }
     setActivePhase(skipUntap ? UPKEEP_PHASE : 0);
     if (!skipUntap) {
+        untapActivePlayer();
         untapForOtherPlayerStatics();
     }
+    rules->turnStartPending = true;
+}
+
+bool Server_Game::takeTurnStart()
+{
+    return std::exchange(rules->turnStartPending, false);
 }
 
 void Server_Game::phaseInActivePlayer()
@@ -3713,6 +3735,67 @@ void Server_Game::phaseInActivePlayer()
     GameEventStorage ges;
     phasing::phaseInForPlayer(this, player, ges);
     ges.sendToGame(this);
+}
+
+void Server_Game::untapActivePlayer()
+{
+    // #2013: with automation on, the server untaps the active player's permanents in the untap step (CR 502.3), after
+    // phasing in and the untap holds and while the holds still stand (they are released when the step ends), so upkeep
+    // triggers and their intervening-if checks see the untapped board. It is
+    // the same untap-all a player sends: held and "doesn't untap" permanents stay tapped, and a one-shot mark is spent.
+    // CapTurnStartSteps tells clients not to send their own untap-all after Command_NextTurn.
+    if (!automateCardEffects || !gameStarted) {
+        return;
+    }
+    auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+    if (!player || player->getConceded() || !player->getZones().value(ZoneNames::TABLE)) {
+        return;
+    }
+    // Each permanent this untaps "becomes untapped" (Mode$ Untaps), as with a player's own untap-all.
+    QList<Server_Card *> candidates;
+    for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
+            candidates.append(card);
+        }
+    }
+    undoentries::Scope undoScope(this, undoentries::SYSTEM_ACTOR, QStringLiteral("Untap step"),
+                                 undoentries::ScopeKind::Pacing);
+    GameEventStorage ges;
+    serverUntapTurn = -1; // the helper below must not see last turn's kept set
+    serverUntapKeptTapped.clear();
+    if (player->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, -1, AttrTapped, QStringLiteral("0")) ==
+        Response::RespOk) {
+        for (Server_Card *card : candidates) {
+            if (!card->getTapped()) {
+                noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+            }
+        }
+    }
+    // What stayed tapped stays tapped against an old client's untap-all echo (keptTappedByServerUntap).
+    for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getTapped()) {
+            serverUntapKeptTapped.insert(card->getId());
+        }
+    }
+    serverUntapTurn = turnNumber;
+    // Offered now: Command_NextTurn's own tail does not offer, and clears what is still pending.
+    offerTriggers(ges);
+    flushRulesState(ges);
+    ges.sendToGame(this);
+    undoScope.finish(); // its own entry unless the turn's command covers it
+}
+
+bool Server_Game::keptTappedByServerUntap(int playerId, const Server_Card *card) const
+{
+    return serverUntapTurn == turnNumber && playerId == activePlayer && activePhase <= UPKEEP_PHASE + 2 &&
+           serverUntapKeptTapped.contains(card->getId());
+}
+
+void Server_Game::forgetServerUntapKeep(int playerId)
+{
+    if (playerId == activePlayer) {
+        serverUntapKeptTapped.clear();
+    }
 }
 
 void Server_Game::holdUntapRestricted()
@@ -3994,6 +4077,8 @@ void Server_Game::untapForOtherPlayerStatics()
                                  QStringLiteral("0"));
         noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
     }
+    offerTriggers(ges); // #2013: as untapActivePlayer; the turn's command would clear them unoffered
+    flushRulesState(ges);
     ges.sendToGame(this);
 }
 
@@ -4213,13 +4298,24 @@ void Server_Game::setActivePhase(int newPhase)
     rules->turnHooks.runPhaseBegan(*this, previousPhase, newPhase);
 }
 
-void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed)
+void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed, bool turnStart)
 {
     QMutexLocker locker(&gameMutex);
 
-    if (!automateCardEffects || !gameStarted || activePlayer == -1) {
+    if (!automateCardEffects || !gameStarted || activePlayer == -1 || undoentries::autoAdvanceHeld(this)) {
         return;
     }
+    // Outside a command (nothing open) the pacing still records its steps; inside one it is a child of the command.
+    undoentries::Scope pacing(this, undoentries::SYSTEM_ACTOR, QStringLiteral("Turn start"),
+                              undoentries::ScopeKind::Pacing);
+    struct PacingEnd
+    {
+        undoentries::Scope &scope;
+        ~PacingEnd()
+        {
+            scope.finish();
+        }
+    } pacingEnd{pacing};
     const auto hasStop = [this](int phase) {
         for (auto it = rules->phaseStops.constBegin(); it != rules->phaseStops.constEnd(); ++it) {
             if ((it.value() & (1u << phase)) && participants.contains(it.key())) {
@@ -4228,8 +4324,29 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         }
         return false;
     };
+    // "T5 · Upkeep (Alice)": the step the server is leaving, for the rewind list.
+    const auto stepLabel = [this](int phase) {
+        static const char *const names[] = {"Untap",
+                                            "Upkeep",
+                                            "Draw",
+                                            "Main 1",
+                                            "Beginning of combat",
+                                            "Declare attackers",
+                                            "Declare blockers",
+                                            "Combat damage",
+                                            "End of combat",
+                                            "Main 2",
+                                            "End step",
+                                            "Cleanup"};
+        const QString step = phase >= 0 && phase < int(sizeof(names) / sizeof(names[0]))
+                                 ? QString::fromLatin1(names[phase])
+                                 : QStringLiteral("Phase %1").arg(phase);
+        const auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+        const QString who = player ? player->getPlayerName() : QString();
+        return QStringLiteral("T%1 \u00b7 %2 (%3)").arg(turnNumber).arg(step, who);
+    };
     // The command's own events (the draw, the confirm, the damage) go out before the step changes.
-    const auto advance = [this, &ges](int phase) {
+    const auto advance = [this, &ges, &stepLabel](int phase) {
         if (const rules::CardScriptLibrary *library =
                 room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
             if (!beginPhaseAllowed(this, *library, QStringLiteral("autoPassSteps"))) {
@@ -4238,7 +4355,9 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         }
         ges.flushToGame(this);
         beginCombatAdvance(); // COMBAT-UNDO: remember what the hops change
+        const int leaving = activePhase;
         setActivePhase(phase);
+        undoentries::closeStep(this, stepLabel(leaving)); // every step the server passes is a rewind point
         return true;
     };
     struct AdvanceEnd
@@ -4255,9 +4374,14 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         rules->heldHopPhase = activePhase;
         rules->heldHopEpoch = rules->turnHistoryEpoch;
     };
-    rules->heldHopPhase = -1;
     constexpr int drawPhase = 2;
     constexpr int main1Phase = 3;
+    // A beginning-phase hop a trigger or prompt held back, whatever still waits (checked again below).
+    const bool resumedBeginning = rules->beginChainHeld && rules->heldHopPhase >= 0 &&
+                                  rules->heldHopPhase == activePhase &&
+                                  rules->heldHopEpoch == rules->turnHistoryEpoch && activePhase <= drawPhase;
+    rules->heldHopPhase = -1;
+    rules->beginChainHeld = false;
     constexpr int combatDamagePhase = combat::DECLARE_BLOCKERS_PHASE + 1;
     constexpr int endOfCombatPhase = combat::LAST_PHASE;
     constexpr int main2Phase = 9;
@@ -4276,6 +4400,53 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         }
     }
 
+    // The server draws the turn's card when the draw step begins (a hand draw in the step is the player's own, extra).
+    // CR 103.8a: in a two-player game the player who goes first skips the first draw.
+    const auto drawDue = [this, drawPhase]() {
+        if (activePhase != drawPhase || rules->autoDrawTurn == turnNumber) {
+            return false;
+        }
+        const auto history = getTurnHistory();
+        return !history ||
+               history->drawn.value(activePlayer, 0) <= history->drawnAtDrawStepStart.value(activePlayer, 0);
+    };
+    const auto drawTurnCard = [this, &ges, &drawDue]() {
+        if (!drawDue()) {
+            return;
+        }
+        rules->autoDrawTurn = turnNumber;
+        auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+        if (!player || player->getConceded() || (turnNumber == 1 && getPlayers().size() == 2)) {
+            return;
+        }
+        undoentries::Scope undoScope(this, undoentries::SYSTEM_ACTOR, QStringLiteral("Turn draw"),
+                                     undoentries::ScopeKind::Pacing);
+        const int before = player->getZones().value(ZoneNames::HAND)->getCards().size();
+        player->drawCards(ges, 1);
+        player->noteDrawEvents(player->getZones().value(ZoneNames::HAND)->getCards().size() - before, &ges);
+        offerTriggers(ges); // the draw's own triggers, as a hand draw offers them
+        undoScope.finish();
+    };
+    // Untap, upkeep and draw run by themselves up to the first main phase. Each step entered is re-checked for what
+    // waits on a player (its phase hooks offer triggers) and for a stop; a wait is resumed by whatever clears it.
+    if (!handDraw && activePhase <= drawPhase && (turnStart || resumedBeginning || drawDue())) {
+        while (activePhase <= drawPhase) {
+            drawTurnCard();
+            if (stepsWaitOnPlayer()) {
+                hold();
+                rules->beginChainHeld = true;
+                return;
+            }
+            if (hasStop(activePhase)) {
+                return;
+            }
+            const int before = activePhase;
+            if (!advance(activePhase + 1) || activePhase == before) {
+                return;
+            }
+        }
+        return;
+    }
     if (stepsWaitOnPlayer()) {
         hold();
         return;
@@ -4863,6 +5034,9 @@ void Server_Game::nextTurn()
     }
 
     auto players = getPlayers();
+    if (gameStarted && activePlayer != -1) {
+        undoentries::captureKeyframe(this); // the table as this turn ends: a rewind to the Next turn entry restores it
+    }
 
     // A turn passed before its end step still had one: offer the phases it skipped, for the outgoing player.
     // Game start (no active player), leaving and conceding don't get here with a live outgoing player.
@@ -4934,7 +5108,22 @@ void Server_Game::nextTurn()
     int listPos = -1;
     if (activePlayer != -1) {
         // The seat order resumes after the last regular turn, not after an extra turn.
-        listPos = keys.indexOf(rules->lastRegularTurnPlayer != -1 ? rules->lastRegularTurnPlayer : activePlayer);
+        const int fromSeat = rules->lastRegularTurnPlayer != -1 ? rules->lastRegularTurnPlayer : activePlayer;
+        listPos = keys.indexOf(fromSeat);
+        if (listPos < 0) {
+            // The seat left the game: continue from the next remaining seat after it, in the turn direction.
+            const int leftAt = seatHistory.indexOf(fromSeat);
+            for (int step = 1; leftAt >= 0 && step < seatHistory.size(); ++step) {
+                const int at = turnOrderReversed ? (leftAt + seatHistory.size() - step) % seatHistory.size()
+                                                 : (leftAt + step) % seatHistory.size();
+                const int target = keys.indexOf(seatHistory.at(at));
+                if (target >= 0) {
+                    // Step from the seat before it so the loop below lands on it.
+                    listPos = target + (turnOrderReversed ? 1 : -1);
+                    break;
+                }
+            }
+        }
     } else if (keys.contains(rolledFirstPlayer)) {
         // Step from the seat before the roll-off winner so the loop below lands on them.
         listPos = keys.indexOf(rolledFirstPlayer) + (turnOrderReversed ? 1 : -1);
@@ -5388,9 +5577,59 @@ int Server_Game::globalStackIndexOf(int playerId, int cardId) const
     return int(rules->stackOrder.indexOf(StackRef{playerId, cardId}));
 }
 
+bool Server_Game::resolveHistoryChanged() const
+{
+    if (rules->resolveHistory.size() != rules->publishedResolveIds.size()) {
+        return true;
+    }
+    for (int i = 0; i < rules->resolveHistory.size(); ++i) {
+        if (rules->resolveHistory.at(i).id != rules->publishedResolveIds.at(i)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Server_Game::flushRulesState(GameEventStorage &ges)
 {
     rules->hasLastRemovedStack = false;
+    if (resolveHistoryChanged()) {
+        rules->publishedResolveIds.clear();
+        for (const ResolveRecord &record : rules->resolveHistory) {
+            rules->publishedResolveIds.append(record.id);
+        }
+        // #2088: a face-down spell is named only for its controller and a judge (CR 708.6), so each viewer gets an
+        // event with their own label. Without a hidden record one event serves everyone.
+        const bool anyHidden = std::any_of(rules->resolveHistory.cbegin(), rules->resolveHistory.cend(),
+                                           [](const ResolveRecord &record) { return record.spellNameHidden; });
+        if (!anyHidden) {
+            Event_ResolveHistoryChanged event;
+            fillResolveHistoryEntries(rules->resolveHistory, event.mutable_entries(), -1, true);
+            ges.enqueueGameEvent(event, -1);
+        } else {
+            QList<int> omniscientIds;
+            for (Server_AbstractParticipant *participant : participants) {
+                if (!participant) {
+                    continue;
+                }
+                if (participant->isJudge() || (participant->isSpectator() && spectatorsSeeEverything)) {
+                    omniscientIds.append(participant->getPlayerId()); // the full event below, after everyone else's
+                    continue;
+                }
+                Event_ResolveHistoryChanged event;
+                fillResolveHistoryEntries(rules->resolveHistory, event.mutable_entries(), participant->getPlayerId(),
+                                          false);
+                ges.enqueueGameEvent(event, participant->getPlayerId(), GameEventStorageItem::SendToPrivate,
+                                     participant->getPlayerId());
+            }
+            // One full-view event per omniscient participant, addressed to each of them in turn.
+            Event_ResolveHistoryChanged fullView;
+            fillResolveHistoryEntries(rules->resolveHistory, fullView.mutable_entries(), -1, true);
+            for (int omniscientId : omniscientIds) {
+                ges.enqueueGameEvent(fullView, omniscientId, GameEventStorageItem::SendToPrivate, omniscientId);
+            }
+        }
+    }
     if (rules->stackDirty) {
         rules->stackDirty = false;
         Event_StackChanged event;
@@ -5424,7 +5663,7 @@ void Server_Game::flushRulesState(GameEventStorage &ges)
 
 void Server_Game::flushRulesState()
 {
-    if (!rules->stackDirty && !rules->extraPhasesDirty) {
+    if (!rules->stackDirty && !rules->extraPhasesDirty && !resolveHistoryChanged()) {
         rules->hasLastRemovedStack = false;
         return;
     }
@@ -5755,7 +5994,7 @@ void removeCardFromGameZone(Server_Game *game,
         event.set_ability_token(true);
     }
     ges.enqueueGameEvent(event, holder->getPlayerId());
-    card->deleteLater();
+    SnapshotRegistry::retire(game, card);
     if (zone->hasCoords()) {
         zone->fixFreeSpaces(ges);
     }
@@ -5776,8 +6015,14 @@ void Server_Game::returnCardsFromPlayer(GameEventStorage &ges, Server_AbstractPl
         if (!playerTable) {
             return;
         }
-        for (const auto &card : playerTable->getCards()) {
-            if (card == nullptr) {
+        // A copy: moving a card below removes it from the zone's own list. QPointer because
+        // moving/unattaching can destroy a token.
+        QList<QPointer<Server_Card>> tableCards;
+        for (Server_Card *tableCard : playerTable->getCards()) {
+            tableCards.append(tableCard);
+        }
+        for (const QPointer<Server_Card> &card : tableCards) {
+            if (!card) {
                 continue;
             }
 
@@ -6063,13 +6308,126 @@ void Server_Game::pushResolveRecord(const ResolveRecord &record)
     ++rules->resolvesRecorded;
     ++rules->resolveDepth;
     rules->resolveHistory.append(record);
+    rules->resolveHistory.last().id = rules->nextResolveRecordId++;
+    rules->resolveHistory.last().activePlayerId = activePlayer;
+    rules->resolveHistory.last().turn = turnNumber;
+    rules->resolveHistory.last().phase = activePhase;
     if (!rules->resolveHistory.last().turnHistoryBefore) {
         rules->resolveHistory.last().turnHistoryBefore = rules->historyAtCommandStart;
         rules->resolveHistory.last().turnHistoryEpoch = rules->turnHistoryEpoch;
     }
-    while (rules->resolveHistory.size() > MAX_RESOLVE_HISTORY) {
+    trimResolveHistory();
+}
+
+namespace
+{
+/// Index of the newest entry that is a record (spell, combat damage), or -1.
+int lastRecordIndex(const QList<ResolveRecord> &history)
+{
+    for (int i = int(history.size()) - 1; i >= 0; --i) {
+        if (history.at(i).kind != ResolveRecord::Snapshot) {
+            return i;
+        }
+    }
+    return -1;
+}
+} // namespace
+
+void Server_Game::releaseEntry(const ResolveRecord &entry)
+{
+    if (entry.delta && snapshotRegistryPtr) {
+        snapshotRegistryPtr->release(entry.delta.get());
+    }
+}
+
+void Server_Game::trimResolveHistory()
+{
+    const auto records = [this]() {
+        int n = 0;
+        for (const ResolveRecord &entry : std::as_const(rules->resolveHistory)) {
+            n += entry.kind != ResolveRecord::Snapshot ? 1 : 0;
+        }
+        return n;
+    };
+    // Step entries are rewind points, not actions: they do not count toward the cap.
+    const auto actions = [this]() {
+        int n = 0;
+        for (const ResolveRecord &entry : std::as_const(rules->resolveHistory)) {
+            n += entry.step ? 0 : 1;
+        }
+        return n;
+    };
+    // Step entries older than the previous turn go, oldest first, while they lead the history (a rewind to a pruned
+    // point goes to the nearest remaining entry).
+    while (!rules->resolveHistory.isEmpty() && rules->resolveHistory.first().step &&
+           rules->resolveHistory.first().turn < turnNumber - 1) {
+        releaseEntry(rules->resolveHistory.first());
         rules->resolveHistory.removeFirst();
     }
+    // The oldest entry goes first: undo takes entries newest first, so a gap in the middle is never needed.
+    while (!rules->resolveHistory.isEmpty() && (actions() > MAX_UNDO_ENTRIES || records() > MAX_RESOLVE_HISTORY)) {
+        releaseEntry(rules->resolveHistory.first());
+        rules->resolveHistory.removeFirst();
+    }
+}
+
+void Server_Game::replaceLastSnapshotDelta(std::shared_ptr<const gamestate::GameStateDelta> delta)
+{
+    ResolveRecord &entry = rules->resolveHistory.last();
+    snapshotRegistry().release(entry.delta.get());
+    entry.delta = std::move(delta);
+    snapshotRegistry().hold(entry.delta.get(), entry.delta->referencedCards());
+}
+
+void Server_Game::pushSnapshotEntry(int actorId,
+                                    const QString &label,
+                                    std::shared_ptr<const gamestate::GameStateDelta> delta,
+                                    bool step,
+                                    bool nameHidden,
+                                    const QString &cardName,
+                                    const QString &cardProviderId)
+{
+    ResolveRecord entry;
+    entry.kind = ResolveRecord::Snapshot;
+    entry.step = step;
+    entry.activePlayerId = activePlayer;
+    entry.casterPlayerId = actorId;
+    entry.spellName = label;
+    entry.spellNameHidden = nameHidden; // the label names a card from a hidden zone: only the actor and a judge see it
+    entry.entryCardName = cardName;
+    entry.entryCardProviderId = cardProviderId;
+    entry.noSpell = false;
+    entry.delta = std::move(delta);
+    snapshotRegistry().hold(entry.delta.get(), entry.delta->referencedCards());
+    entry.id = rules->nextResolveRecordId++;
+    entry.turn = turnNumber;
+    entry.phase = activePhase;
+    // The turn history and its epoch are part of the delta's rules state, so the entry needs no copy of its own.
+    rules->resolveHistory.append(entry);
+    trimResolveHistory();
+}
+
+bool Server_Game::hasUndoEntries() const
+{
+    return !rules->resolveHistory.isEmpty();
+}
+
+const ResolveRecord &Server_Game::lastUndoEntry() const
+{
+    return rules->resolveHistory.last();
+}
+
+int Server_Game::nextUndoEntryId() const
+{
+    return rules->nextResolveRecordId;
+}
+
+undoentries::State &Server_Game::undoState()
+{
+    if (!undoStatePtr) {
+        undoStatePtr = new undoentries::State;
+    }
+    return *undoStatePtr;
 }
 
 const PendingResolve *Server_Game::getPendingResolve() const
@@ -6104,8 +6462,8 @@ int Server_Game::getResolvesRecorded() const
 
 void Server_Game::addOffersToLastResolve(const QList<QPair<int, int>> &offers)
 {
-    if (!rules->resolveHistory.isEmpty()) {
-        rules->resolveHistory.last().offeredTokens.append(offers);
+    if (const int last = lastRecordIndex(rules->resolveHistory); last >= 0) {
+        rules->resolveHistory[last].offeredTokens.append(offers);
     }
 }
 
@@ -6116,10 +6474,11 @@ void Server_Game::queueStaticOffer(int playerId, int cardId)
 
 void Server_Game::joinToLastResolve(const ResolveRecord &extra)
 {
-    if (rules->resolveHistory.isEmpty()) {
+    const int lastIndex = lastRecordIndex(rules->resolveHistory);
+    if (lastIndex < 0) {
         return;
     }
-    ResolveRecord &last = rules->resolveHistory.last();
+    ResolveRecord &last = rules->resolveHistory[lastIndex];
     last.steps.append(extra.steps);
     last.offeredTokens.append(extra.offeredTokens);
     last.resolvedLimitUses.append(extra.resolvedLimitUses);
@@ -6138,7 +6497,17 @@ int Server_Game::getCommandResolveDepth() const
 
 void Server_Game::addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps)
 {
-    const int index = int(rules->resolveHistory.size()) - 1 - (rules->resolveDepth - number);
+    // Record number N is the (resolveDepth - N)th record back from the newest; Snapshot entries between don't count.
+    int index = int(rules->resolveHistory.size()) - 1;
+    int back = rules->resolveDepth - number;
+    for (; index >= 0; --index) {
+        if (rules->resolveHistory.at(index).kind != ResolveRecord::Snapshot) {
+            if (back == 0) {
+                break;
+            }
+            --back;
+        }
+    }
     if (number > 0 && index >= 0 && index < rules->resolveHistory.size()) {
         rules->resolveHistory[index].offeredTokens.append(offers);
         rules->resolveHistory[index].steps.append(steps);
@@ -6147,7 +6516,7 @@ void Server_Game::addToResolve(int number, const QList<QPair<int, int>> &offers,
 
 bool Server_Game::hasResolveHistory() const
 {
-    return !rules->resolveHistory.isEmpty();
+    return lastRecordIndex(rules->resolveHistory) >= 0;
 }
 
 void Server_Game::foldResolveRecords(int count)
@@ -6164,6 +6533,9 @@ void Server_Game::foldResolveRecords(int count)
     // Undoing the unit takes back the turn history as it was before its first resolve.
     merged.turnHistoryBefore = rules->resolveHistory[first].turnHistoryBefore;
     merged.turnHistoryEpoch = rules->resolveHistory[first].turnHistoryEpoch;
+    merged.id = rules->resolveHistory[first].id; // the unit is listed under its oldest member's id
+    merged.turn = rules->resolveHistory[first].turn;
+    merged.phase = rules->resolveHistory[first].phase;
     rules->resolveHistory.erase(rules->resolveHistory.begin() + first, rules->resolveHistory.end());
     rules->resolveHistory.append(merged);
     rules->resolveDepth -= count - 1;
@@ -6171,7 +6543,27 @@ void Server_Game::foldResolveRecords(int count)
 
 const ResolveRecord &Server_Game::lastResolveRecord() const
 {
-    return rules->resolveHistory.last();
+    return rules->resolveHistory.at(lastRecordIndex(rules->resolveHistory));
+}
+
+int Server_Game::resolveRecordCount() const
+{
+    return int(rules->resolveHistory.size());
+}
+
+int Server_Game::findResolveRecord(int id) const
+{
+    for (int i = 0; i < rules->resolveHistory.size(); ++i) {
+        if (rules->resolveHistory.at(i).id == id) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+const ResolveRecord &Server_Game::resolveRecordAt(int index) const
+{
+    return rules->resolveHistory.at(index);
 }
 
 void Server_Game::popResolveRecord()
@@ -6182,8 +6574,12 @@ void Server_Game::popResolveRecord()
         if (last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
             rules->turnHistory = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
         }
+        const bool isRecord = last.kind != ResolveRecord::Snapshot;
+        releaseEntry(last);
         rules->resolveHistory.removeLast();
-        --rules->resolveDepth;
+        if (isRecord) {
+            --rules->resolveDepth;
+        }
         rules->enterPrompts.dropUndone(this);
     }
 }
@@ -6195,7 +6591,11 @@ const QList<StackRef> &Server_Game::getStackOrder() const
 
 void Server_Game::clearResolveHistory()
 {
+    for (const ResolveRecord &entry : std::as_const(rules->resolveHistory)) {
+        releaseEntry(entry);
+    }
     rules->resolveHistory.clear();
+    undoentries::clearKeyframes(this); // they name entries that are gone
 }
 
 void Server_Game::noteCastForChoice(int playerId, int cardId)
@@ -6851,8 +7251,8 @@ CombatAdvance *Server_Game::activeCombatAdvance() const
 
 void Server_Game::attachCombatAdvance(const std::shared_ptr<CombatAdvance> &advance)
 {
-    if (!rules->resolveHistory.isEmpty()) {
-        rules->resolveHistory.last().advance = advance;
+    if (const int last = lastRecordIndex(rules->resolveHistory); last >= 0) {
+        rules->resolveHistory[last].advance = advance;
     }
 }
 

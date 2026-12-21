@@ -1,7 +1,9 @@
 #include "branch_spec.h"
 
 #include "count_expr.h"
+#include "defined_spec.h"
 #include "effect_registry.h"
+#include "player_spec.h"
 #include "script_support.h"
 #include "static_condition.h"
 #include "target_spec.h"
@@ -134,7 +136,8 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
                                           "TrueSubAbility",      "FalseSubAbility",
                                           "SubAbility",          "Cost",
                                           "ValidTgts",           "TargetMin",
-                                          "TargetMax",           "TgtZone"};
+                                          "TargetMax",           "TgtZone",
+                                          "TargetType",          "Defined"};
     for (const auto &[key, value] : branch.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI")) ||
             key == QLatin1String("TgtPrompt")) {
@@ -142,6 +145,17 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
         }
         if (!allowed.contains(key)) {
             r << QStringLiteral("param:Branch.%1").arg(key);
+        }
+    }
+    // T6-DEFINED-KEY: a Branch is pure flow control. The link acts on nothing itself, and each arm is checked as its
+    // own chain in the same scope, so a Defined$ the shared readers understand is a restatement for the arms, never a
+    // subject this link uses. A form neither reader knows stays manual.
+    if (branch.has(QStringLiteral("Defined"))) {
+        const QString defined = branch.param(QStringLiteral("Defined")).trimmed();
+        const bool cardForm = DefinedSpec::parse(defined).isSupported();
+        const bool playerForm = PlayerSpec::parse(defined).kind != PlayerSpec::Kind::Unsupported;
+        if (!cardForm && !playerForm) {
+            r << QStringLiteral("param:Branch.Defined");
         }
     }
     // The target is picked by the carrier link below; a zone outside the shared routing stays manual.
@@ -199,7 +213,7 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
         for (const auto &pair : branch.params) {
             if (pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt") ||
                 pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax") ||
-                pair.first == QLatin1String("TgtZone")) {
+                pair.first == QLatin1String("TgtZone") || pair.first == QLatin1String("TargetType")) {
                 // The count rides with the target: "up to one" stays optional on the carrier.
                 carrier.params.append(pair);
             }

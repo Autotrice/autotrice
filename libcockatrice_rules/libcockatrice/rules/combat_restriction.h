@@ -46,6 +46,27 @@ struct DeclaresCombat
 };
 
 /**
+ * `Mode$ AttackRequirement | ValidCard$ <creature whose attack triggers> | ValidAttacker$ <creature that must
+ * attack if able>`: when a ValidCard creature attacks, every ValidAttacker creature attacks if able (Ekundu
+ * Cyclops, Magnetic Web, Viashino Bey). The server reports what is missing when attackers are declared, and a
+ * condition gate is judged then too. Only selectors and condition forms it can judge are supported.
+ */
+struct AttackRequirement
+{
+    ValidSelector ifAttacks;  ///< ValidCard$: the creature whose attack makes the requirement apply
+    ValidSelector mustAttack; ///< ValidAttacker$: the creature that then attacks if able
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return reasons.isEmpty();
+    }
+
+    static AttackRequirement parse(const ScriptAbility &ability);
+};
+
+/**
  * What one combat `S:` line restricts (Mode$ CantBlockBy, CantAttack, CantBlock, MustAttack,
  * CantAttackUnless, CantBlockUnless, MinMaxBlocker, CanAttackDefender, CombatDamageToughness). Parser only: the server
  * reports these as advisory combat issues in a later slice.
@@ -85,6 +106,10 @@ struct CombatRestriction
         OtherPlayer = 1 << 1,         ///< `Player.Other`: a player other than the static's controller
         SourcePermanent = 1 << 2,     ///< `EffectSource`: the planeswalker or battle that made the effect
         EnchantedController = 1 << 3, ///< `EnchantedController`: who controls the permanent the source is attached to
+        /// `Target$/MustAttack$ Player.IsRemembered` (or `MustAttack$ Remembered`): a player the Effect remembered.
+        RememberedPlayer = 1 << 4,
+        /// `MustAttack$ ChosenPlayer`: the player an earlier ChoosePlayer link picked (the Effect stores it).
+        ChosenPlayer = 1 << 5,
     };
 
     /// One test of `UnlessDefender$` on the player (or planeswalker controller) being attacked.

@@ -64,8 +64,14 @@ struct CombatIssue
 
 /// The combat of the current turn. Pure bookkeeping: it never touches cards and never refuses
 /// anything. The commands in the combat namespace do the checking and keep the board in step.
+namespace gamestate
+{
+struct RulesAccess;
+}
+
 class CombatState
 {
+    friend struct gamestate::RulesAccess; // game_state_rules.cpp: whole-state comparison for undo snapshots
 private:
     QList<CombatAttack> attacks;
     bool attackersConfirmed_ = false;
@@ -329,6 +335,25 @@ QString confirmCombat(Server_Game *game,
                       GameEventStorage &ges);
 
 void sendChanged(Server_Game *game, GameEventStorage &ges);
+/// How many creatures @p card can block: one, plus what `CanBlockAmount$` statics add; `CanBlockAny$` is unlimited.
+int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+/// One block an effect made: @p attacker became blocked (@p blockerCardId is -1 when no creature blocked it)
+/// and/or @p blocker blocks it.
+struct BlockChange
+{
+    int attackerPlayerId = -1;
+    int attackerCardId = -1;
+    int blockerPlayerId = -1;
+    int blockerCardId = -1;
+    /// Offer AttackerBlocked too: the attacker was not blocked before this change.
+    bool becomesBlocked = true;
+};
+/// Offers the Mode$ AttackerBlocked / AttackerBlockedByCreature / AttackerUnblocked / Blocks triggers: of the
+/// whole combat when @p changes is empty (the blockers were confirmed), or of the @p changes an effect made.
+void offerBlockTriggers(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        GameEventStorage &ges,
+                        const QList<BlockChange> &changes = {});
 /// A token (or other permanent) put onto the battlefield attacking (rule 508.4): joins the combat as attacking
 /// the player (and their planeswalker or battle, or -1), flagged so it never counts as a declared attacker.
 /// Returns the name of what it attacks, or an empty string when the defender is gone (nothing changes).

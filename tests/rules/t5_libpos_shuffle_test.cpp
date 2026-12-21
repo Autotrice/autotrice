@@ -43,11 +43,10 @@ TEST(T5LibposShuffle, NoShuffleAfterALaterChangeZoneAllShuffleIsSupported)
                           "Shuffle$ True\n"));
 }
 
-TEST(T5LibposShuffle, NoShuffleWithoutALaterShuffleStaysManual)
+TEST(T5LibposShuffle, NoShuffleWithoutALaterShuffleIsSupported)
 {
-    const QStringList r =
-        reasons("ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | NoShuffle$ True");
-    EXPECT_TRUE(r.contains(QStringLiteral("zone:ChangeZone.NoShuffle"))) << r.join(',').toStdString();
+    // T6: the search handler honours NoShuffle itself; no later link has to shuffle.
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | NoShuffle$ True"));
 }
 
 TEST(T5LibposShuffle, NoShuffleFalseChangesNothing)
@@ -75,15 +74,15 @@ TEST(T5LibposShuffle, ShuffleFalseIsSupportedWhenBothBranchPathsShuffle)
         "SVar:DBFalse:DB$ Shuffle\n"));
 }
 
-TEST(T5LibposShuffle, ShuffleFalseIsManualWhenOneBranchPathDoesNotShuffle)
+TEST(T5LibposShuffle, ShuffleFalseWithAOneSidedBranchIsSupported)
 {
-    const QStringList r = reasons(
+    // T6: a search that says Shuffle$ False does not shuffle, whichever branch follows.
+    EXPECT_TRUE(supported(
         "ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | Shuffle$ False | SubAbility$ DBBranch",
         "SVar:Y:Count$Valid Creature.YouCtrl\n"
         "SVar:DBBranch:DB$ Branch | BranchConditionSVar$ Y | TrueSubAbility$ DBTrue | FalseSubAbility$ DBNothing\n"
         "SVar:DBTrue:DB$ Shuffle\n"
-        "SVar:DBNothing:DB$ Nothing\n");
-    EXPECT_TRUE(r.contains(QStringLiteral("zone:ChangeZone.Shuffle"))) << r.join(',').toStdString();
+        "SVar:DBNothing:DB$ Nothing\n"));
 }
 
 TEST(T5LibposShuffle, RememberedCardsFromHandShuffleIntoLibrary)

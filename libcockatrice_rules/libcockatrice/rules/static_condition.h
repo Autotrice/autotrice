@@ -78,6 +78,8 @@ struct StaticCondition
     QString presentZone = QStringLiteral("Battlefield"); ///< a zone list: Battlefield, Graveyard, Hand or Exile
     QString presentPlayer;        ///< PresentPlayer$ You or Opponent; empty counts every player's
     bool presentSelfOnly = false; ///< PresentDefined$ Self
+    /// PresentDefined$ as written: "Self" (the source only) or "Remembered" (the cards the source remembers).
+    QString presentDefined;
     std::shared_ptr<const StaticCondition> secondPresence; ///< IsPresent2$ and its companions
     ConditionCompare presentCompare;
     /// Why it can't be evaluated (`param:Condition`, `compare:XX1`, `zone:Stack`, `selector:...`).
