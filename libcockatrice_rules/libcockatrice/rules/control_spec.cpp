@@ -487,6 +487,11 @@ bool isSinglePlayerRef(const QString &value)
         case PlayerSpec::Kind::EnchantedOwner:
         case PlayerSpec::Kind::EquippedController:
         case PlayerSpec::Kind::EquippedOwner:
+        // The most of a type, or of a hand size, and an exact life total: one player unless tied, and the handler
+        // refuses a tie.
+        case PlayerSpec::Kind::MostOfType:
+        case PlayerSpec::Kind::MostCardsInHand:
+        case PlayerSpec::Kind::LifeEquals:
             return true;
         default:
             return false;

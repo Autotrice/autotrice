@@ -63,6 +63,92 @@ TEST(DefplayerSelectorFormsTest, ChosenPlayerReadsInsideEveryEffectThatResolvesI
     EXPECT_FALSE(supported(spell("Draw | Defined$ .Chosen,You | NumCards$ 1")));
 }
 
+// A player property followed by a count: the server scans the board anyway, so `controlsCreature.<sel>_GE1`,
+// `controlsPermanent.<sel>_EQ0` and `HasCardsInHand_Card_EQ0` are the same scan with a comparison. Shapes: Disorder
+// (White_GE1), Shatter the Sky (powerGE4_GE1), Thornbow Archer (controlsElf_EQ0), Tinybones (HasCardsInHand_Card_EQ0).
+TEST(DefplayerSelectorFormsTest, CountedPlayerProperties)
+{
+    const PlayerSpec disorder = PlayerSpec::parse(QStringLiteral("Player.controlsCreature.White_GE1"));
+    EXPECT_EQ(disorder.kind, PlayerSpec::Kind::ControlsCreature);
+    EXPECT_EQ(disorder.countCompare, PlayerSpec::CountCompare::AtLeast);
+    EXPECT_EQ(disorder.countAmount, 1);
+    EXPECT_TRUE(disorder.selector.isSupported());
+
+    const PlayerSpec shatter = PlayerSpec::parse(QStringLiteral("Player.controlsCreature.powerGE4_GE1"));
+    EXPECT_EQ(shatter.kind, PlayerSpec::Kind::ControlsCreature);
+    EXPECT_TRUE(shatter.selector.isSupported());
+
+    const PlayerSpec elf = PlayerSpec::parse(QStringLiteral("Player.Opponent+controlsElf_EQ0"));
+    EXPECT_EQ(elf.kind, PlayerSpec::Kind::ControlsPermanent);
+    EXPECT_EQ(elf.countCompare, PlayerSpec::CountCompare::Exactly);
+    EXPECT_EQ(elf.countAmount, 0);
+
+    const PlayerSpec hand = PlayerSpec::parse(QStringLiteral("Player.Opponent+HasCardsInHand_Card_EQ0"));
+    EXPECT_EQ(hand.kind, PlayerSpec::Kind::HandCount);
+    EXPECT_EQ(hand.countCompare, PlayerSpec::CountCompare::Exactly);
+
+    // `_EQX` needs the SVar's value, which the parser cannot see: it stays unsupported.
+    EXPECT_EQ(kindOf("Player.controlsCreature_EQX"), PlayerSpec::Kind::Unsupported);
+
+    const QString disorderLine =
+        spell("DamageAll | ValidCards$ Creature.White | ValidPlayers$ Player.controlsCreature.White_GE1 | NumDmg$ 2");
+    EXPECT_TRUE(supported(disorderLine)) << reasonsOf(disorderLine).join(", ").toStdString();
+
+    const QString shatterLine = spell("Draw | Defined$ Player.controlsCreature.powerGE4_GE1");
+    EXPECT_TRUE(supported(shatterLine)) << reasonsOf(shatterLine).join(", ").toStdString();
+
+    const QString thornbow = spell("LoseLife | Defined$ Player.Opponent+controlsElf_EQ0 | LifeAmount$ 1");
+    EXPECT_TRUE(supported(thornbow)) << reasonsOf(thornbow).join(", ").toStdString();
+
+    const QString tinybones = spell("LoseLife | Defined$ Player.Opponent+HasCardsInHand_Card_EQ0 | LifeAmount$ 10");
+    EXPECT_TRUE(supported(tinybones)) << reasonsOf(tinybones).join(", ").toStdString();
+}
+
+// The player(s) with the most of something: `withMostType<Type>` (also the `Only` spelling, a unique maximum) and
+// `withMostCardsInHand`. Shapes: No Witnesses, Tectonic Hellion, Sokenzan Renegade, Wild Mammoth, Thoughtbound Primoc.
+TEST(DefplayerSelectorFormsTest, MostOfATypePlayerWords)
+{
+    EXPECT_EQ(kindOf("Player.withMostTypeCreature"), PlayerSpec::Kind::MostOfType);
+    EXPECT_EQ(kindOf("Player.withMostTypeLand"), PlayerSpec::Kind::MostOfType);
+    EXPECT_EQ(kindOf("Player.withMostTypeCreatureOnly"), PlayerSpec::Kind::MostOfType);
+    EXPECT_EQ(kindOf("Player.Opponent+withMostTypeLand"), PlayerSpec::Kind::MostOfType);
+    EXPECT_EQ(kindOf("Player.withMostCardsInHand"), PlayerSpec::Kind::MostCardsInHand);
+    EXPECT_TRUE(PlayerSpec::parse(QStringLiteral("Player.withMostTypeCreatureOnly")).uniqueOnly);
+    EXPECT_FALSE(PlayerSpec::parse(QStringLiteral("Player.withMostTypeCreature")).uniqueOnly);
+
+    const QString witness = spell("Investigate | Num$ 1 | Defined$ Player.withMostTypeCreature");
+    EXPECT_TRUE(supported(witness)) << reasonsOf(witness).join(", ").toStdString();
+
+    const QString tectonic = spell("Sacrifice | Amount$ 2 | SacValid$ Land | Defined$ Player.withMostTypeLand");
+    EXPECT_TRUE(supported(tectonic)) << reasonsOf(tectonic).join(", ").toStdString();
+
+    const QString sokenzan = spell("GainControl | Defined$ Self | NewController$ Player.withMostCardsInHand");
+    EXPECT_TRUE(supported(sokenzan)) << reasonsOf(sokenzan).join(", ").toStdString();
+
+    const QString mammoth = spell("GainControl | Defined$ Self | NewController$ Player.withMostTypeCreatureOnly");
+    EXPECT_TRUE(supported(mammoth)) << reasonsOf(mammoth).join(", ").toStdString();
+
+    const QString primoc = spell("GainControl | Defined$ Self | NewController$ Player.withMostTypeWizardOnly");
+    EXPECT_TRUE(supported(primoc)) << reasonsOf(primoc).join(", ").toStdString();
+
+    // A type filter the selector parser can't read keeps the whole form unsupported.
+    EXPECT_EQ(kindOf("Player.withMostTypeCreature.fooBar"), PlayerSpec::Kind::Unsupported);
+}
+
+// `Player.lifeEQ<N>`: every player whose life total is exactly N. Shape: Triskaidekaphobia.
+TEST(DefplayerSelectorFormsTest, LifeEqualsPlayerWord)
+{
+    const PlayerSpec spec = PlayerSpec::parse(QStringLiteral("Player.lifeEQ13"));
+    EXPECT_EQ(spec.kind, PlayerSpec::Kind::LifeEquals);
+    EXPECT_EQ(spec.amount, 13);
+    // `lifeEQX` stays the highest life total: the SVar is what names X, which the parser can't see.
+    EXPECT_EQ(kindOf("Player.lifeEQX"), PlayerSpec::Kind::HighestLife);
+    EXPECT_EQ(kindOf("Player.lifeEQNoNumber"), PlayerSpec::Kind::Unsupported);
+
+    const QString triska = spell("LosesGame | Defined$ Player.lifeEQ13");
+    EXPECT_TRUE(supported(triska)) << reasonsOf(triska).join(", ").toStdString();
+}
+
 // A combat property inside the board scan: `controlsCreature.attacking <player>`. Curse of Vitality reads it with
 // the enchanted player as the attacked player, for both a GainLife and a TokenOwner.
 TEST(DefplayerSelectorFormsTest, AttackingPlayerInsideAControlsScan)

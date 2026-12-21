@@ -424,6 +424,14 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::NotAtMaxSpeed:
         case PlayerSpec::Kind::ControlsCreature:
         case PlayerSpec::Kind::ControlsPermanent:
+        // The most of a type, or of a hand size: the same board scan, counting instead of matching.
+        case PlayerSpec::Kind::MostOfType:
+        case PlayerSpec::Kind::MostCardsInHand:
+        // A counted hand (`HasCardsInHand_Card_EQ0`): the hand is scanned like the board.
+        case PlayerSpec::Kind::HandCount:
+            return true;
+        // A life total is on the player itself.
+        case PlayerSpec::Kind::LifeEquals:
             return true;
         default:
             return false;
@@ -454,6 +462,9 @@ bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::NotAtMaxSpeed:
         case PlayerSpec::Kind::ControlsCreature:
         case PlayerSpec::Kind::ControlsPermanent:
+        case PlayerSpec::Kind::MostOfType:
+        case PlayerSpec::Kind::MostCardsInHand:
+        case PlayerSpec::Kind::LifeEquals:
         case PlayerSpec::Kind::LostLifeThisTurn:
             return true;
         case PlayerSpec::Kind::OpponentOf:
