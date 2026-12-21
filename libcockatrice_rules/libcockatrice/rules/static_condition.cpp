@@ -444,14 +444,16 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
     // CONDITION-GATE: `ConditionDefined$ Self | ConditionPresent$ <selector>` counts the objects the selector names
     // for the source, like `IsPresent$`: the activation gate of a granted ability reads the permanent that received
     // it, so `Self` is that permanent. Without `ConditionDefined$` the battlefield is counted, as Forge does. The
-    // zone has to be the battlefield (the default): the other forms need a zone walk this gate doesn't carry.
+    // zone has to be the battlefield (the default): the other forms need a zone walk this gate doesn't carry. A line
+    // that also carries `IsPresent$` keeps both keys for their own readers: one count can't stand for two gates.
     const bool hasConditionPresent = ability.has(QStringLiteral("ConditionPresent"));
     const bool hasConditionDefined = ability.has(QStringLiteral("ConditionDefined"));
     const bool hasConditionCompare = ability.has(QStringLiteral("ConditionCompare"));
     const bool hasConditionZone = ability.has(QStringLiteral("ConditionZone"));
     bool conditionGateRead = false;
-    if (hasConditionPresent && (!hasConditionZone || ability.param(QStringLiteral("ConditionZone")).trimmed() ==
-                                                         QLatin1String("Battlefield"))) {
+    if (hasConditionPresent && !ability.has(QStringLiteral("IsPresent")) &&
+        (!hasConditionZone ||
+         ability.param(QStringLiteral("ConditionZone")).trimmed() == QLatin1String("Battlefield"))) {
         const QString defined =
             hasConditionDefined ? ability.param(QStringLiteral("ConditionDefined")).trimmed() : QString();
         if (defined.isEmpty() || defined == QLatin1String("Self") || defined == QLatin1String("EffectSource")) {

@@ -121,6 +121,20 @@ TEST(T6ContAddabilityTest, AReflectedManaGrantOnItselfIsRead)
     EXPECT_EQ(mana.reflectValid.matches(cardFacts(false, {QStringLiteral("Creature")})), Match::No);
 }
 
+// A line carrying both presence spellings keeps `IsPresent$` for its own reader: the `Condition*` keys are not read
+// over it, so no count silently replaces another gate.
+TEST(T6ContAddabilityTest, IsPresentAndConditionPresentTogetherStayManual)
+{
+    const StaticCondition gate = StaticCondition::parseParams(
+        ScriptAbility::parse(QStringLiteral("AB$ DealDamage | IsPresent$ Creature.YouCtrl | "
+                                            "ConditionDefined$ Self | ConditionPresent$ Card.Self")));
+    EXPECT_TRUE(gate.hasPresence);
+    EXPECT_FALSE(gate.presentSelfOnly); // IsPresent's count is kept, not replaced by ConditionPresent's
+    EXPECT_FALSE(gate.isSupported());
+    // The kept selector is IsPresent$ Creature.YouCtrl: it matches a creature that is not the source.
+    EXPECT_EQ(gate.presentSelector.matches(cardFacts(false, {QStringLiteral("Creature")})), Match::Yes);
+}
+
 // A gate on an object the granted line doesn't carry (an earlier link's remembering) stays manual.
 TEST(T6ContAddabilityTest, AGateOnAnotherObjectStaysManual)
 {
