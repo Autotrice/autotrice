@@ -7,7 +7,9 @@
 
 #include "../effect_handler.h"
 
+#include <QHash>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <functional>
 #include <memory>
@@ -22,6 +24,7 @@ namespace effectsupport
 {
 struct DrawReplacementPlan;
 struct MoveFollowUp;
+struct ReplacementUse;
 } // namespace effectsupport
 
 namespace effecthandlers
@@ -29,6 +32,15 @@ namespace effecthandlers
 
 /// The longest body chain the planner accepts.
 constexpr int kMaxReplacementBodyLinks = 8;
+
+/// #2054: the cards the Draw and Mill links of replacement bodies already planned in one resolve take, per player, so
+/// a later body's Draw link (and the resolver's own later draws) read the hand and library they leave. Body draws are
+/// not in EffectPlanContext::plannedDrawn.
+struct ChainLibraryUse
+{
+    QHash<const Server_Player *, int> drawn;
+    QHash<const Server_Player *, int> milled;
+};
 
 struct ReplacementBodyRequest
 {
@@ -42,6 +54,11 @@ struct ReplacementBodyRequest
     /// of the body is a new draw that goes through the draw gate with this line already used (CR 614.5). -1 when the
     /// line is not a draw replacement (or not known).
     int lineIndex = -1;
+    /// #2054: the replacement lines already applied to the event this body replaces (CR 614.5); a Draw link of the
+    /// body keeps them used, beside @ref lineIndex. Null when none.
+    const QSet<effectsupport::ReplacementUse> *usedReplacements = nullptr;
+    /// #2054: what earlier bodies of the same resolve drew and milled; the body adds its own. Null: this body alone.
+    ChainLibraryUse *chainUse = nullptr;
     /// Production code leaves this true: only APIs ReplacementSpec::bodySupported allows run. Tests that exercise the
     /// planner before any API is enabled switch it off.
     bool enforceAllowList = true;

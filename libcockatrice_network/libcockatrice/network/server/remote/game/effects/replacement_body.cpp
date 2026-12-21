@@ -541,14 +541,6 @@ std::optional<rules::ReplacementSpec> redirectSpecOf(const rules::CardFace &face
     return std::nullopt;
 }
 
-/// #2054: the cards earlier links of one body chain draw and mill, per player, so a later Draw link's gate reads the
-/// hand and library they leave.
-struct ChainLibraryUse
-{
-    QHash<const Server_Player *, int> drawn;
-    QHash<const Server_Player *, int> milled;
-};
-
 /// #2054: plans a Draw link of a body chain through the draw gate, like any other draw instruction: the line this body
 /// came from is already used (CR 614.5), and a replacement of the new draw applies. A draw the gate leaves manual, or
 /// that another body or a life loss would change, refuses the chain.
@@ -573,6 +565,9 @@ QString planChainDraw(const ReplacementBodyRequest &request,
     for (Server_Player *p : named) {
         const int planned = ctx.plannedDrawn ? int(ctx.plannedDrawn->value(p).size()) : 0;
         effectsupport::DrawCheckContext dctx;
+        if (request.usedReplacements) {
+            dctx.usedReplacements = *request.usedReplacements;
+        }
         if (request.source && request.lineIndex >= 0) {
             dctx.usedReplacements.insert({request.source, request.source->getZoneChanges(), request.lineIndex});
         }
@@ -714,7 +709,12 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         out.append(std::make_shared<BodyEffect>(
             request.outer.game, std::make_shared<MillBodyEffect>(named, amount, ctx.library, request.outer.players)));
         for (const Server_Player *p : named) {
-            use.milled[p] += amount;
+            // A mill takes at most what the library still holds after the cards already planned off it.
+            const Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+            const int planned = ctx.plannedDrawn ? int(ctx.plannedDrawn->value(p).size()) : 0;
+            const int left = std::max(0, (deck ? int(deck->getCards().size()) : 0) - planned - use.drawn.value(p) -
+                                             use.milled.value(p));
+            use.milled[p] += std::min(amount, left);
         }
     } else {
         // #2054: the draw goes through the draw gate (CR 614.5), not straight to the library.
@@ -831,7 +831,9 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     }
 
     QList<std::shared_ptr<PlannedEffect>> planned;
-    ChainLibraryUse chainUse;
+    // #2054: shared with the other bodies of this resolve when the caller keeps one.
+    ChainLibraryUse ownChainUse;
+    ChainLibraryUse &chainUse = request.chainUse ? *request.chainUse : ownChainUse;
     QSet<QString> seen;
     rules::ScriptAbility link = request.spec.runChain->body;
     for (int count = 1; !pending; ++count) {
@@ -1008,6 +1010,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
         return nullptr;
     };
     QList<std::shared_ptr<PlannedEffect>> planned;
+    ChainLibraryUse chainUse; // #2054: what each body's Draw and Mill links take, seen by the bodies after it
     // C1-10: a Dig body reads the real top of the library, so it is only allowed when nothing else (another link of the
     // resolve, or an outcome before or after it in this plan) draws from or changes a library.
     bool libraryUsed = ctx.libraryChangedBefore;
@@ -1056,6 +1059,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
         ReplacementBodyRequest request{ctx, bodyCard, bodyController, drawer, *bodyFace, bodySpec};
         request.enforceAllowList = false; // planDrawReplacement already checked the body against the allow-list
         request.lineIndex = outcome.lineIndex;
+        request.chainUse = &chainUse;
         request.libraryChangedBefore = libraryUsed;
         request.libraryTouchedLater = ctx.libraryTouchedLater || index + 1 < plan.outcomes.size();
         libraryUsed = true; // whatever the body does to a library, a later outcome can't plan from the real top

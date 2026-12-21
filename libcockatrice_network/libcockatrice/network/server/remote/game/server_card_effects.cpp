@@ -6547,6 +6547,7 @@ QString runResolveSegment(SegmentContext &seg,
     // Discard can ask about them before anything has moved (the library's top cards are known to the server).
     QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
     QSet<const Server_Player *> libraryBodyRan; // C1-6: players whose draw an earlier body replaced (see Dig)
+    effecthandlers::ChainLibraryUse chainUse;   // #2054: what replacement bodies' Draw and Mill links take
     handlerContext.plannedDrawn = &plannedDrawn;
     // RESOLVER-SPLIT: what the Pump and Discard/Sacrifice plan arms (effects/*_arm.cpp) read and change.
     const std::function<QList<Server_Player *>(const QString &)> definedPlayersFn = definedPlayers;
@@ -6607,6 +6608,7 @@ QString runResolveSegment(SegmentContext &seg,
         QList<rules::CardFacts> plannedTokenFacts;
         QList<int> pendingTokenGroups; ///< tokens the arm makes that a later link reads
         bool tokenImprintPending = false;
+        effecthandlers::ChainLibraryUse chainUse;
     };
     std::optional<ArmSnapshot> armSnapshot;
     int armGroup = -1;
@@ -6621,6 +6623,7 @@ QString runResolveSegment(SegmentContext &seg,
         plannedTokenFacts = armSnapshot->plannedTokenFacts;
         remembered.pendingTokenGroups = armSnapshot->pendingTokenGroups;
         tokenImprintPending = armSnapshot->tokenImprintPending;
+        chainUse = armSnapshot->chainUse;
     };
     int pausedAtLink = -1;
     bool gateMeasuredAtPause = false; // P1a: the paused link's gate was read when the pause was planned
@@ -6904,6 +6907,7 @@ QString runResolveSegment(SegmentContext &seg,
                                               plannedTokenFacts,
                                               remembered.pendingTokenGroups,
                                               tokenImprintPending};
+                    armSnapshot->chainUse = chainUse;
                     armIsTrue = tagIt->trueArm;
                     armTrueStart = int(steps.size());
                 } else if (armIsTrue && !tagIt->trueArm) {
@@ -7667,9 +7671,10 @@ QString runResolveSegment(SegmentContext &seg,
                 dctx.isCycling = card->isOfferedTrigger() &&
                                  card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
                                  card->getOfferedTriggerSvar().trimmed() == effecthandlers::kCyclingDrawSvar;
-                dctx.handSizeDelta = int(plannedDrawn.value(p).size());
-                dctx.librarySizeDelta = -milledSoFar.value(p);
-                dctx.drawnThisTurnDelta = int(plannedDrawn.value(p).size());
+                // #2054: the cards replacement bodies planned earlier draw and mill count too.
+                dctx.handSizeDelta = int(plannedDrawn.value(p).size()) + chainUse.drawn.value(p);
+                dctx.librarySizeDelta = -milledSoFar.value(p) - chainUse.drawn.value(p) - chainUse.milled.value(p);
+                dctx.drawnThisTurnDelta = int(plannedDrawn.value(p).size()) + chainUse.drawn.value(p);
                 const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
                     game, library, p, drawnHere, dctx, effectsupport::DrawBodies::Allow);
                 if (drawPlan.refusedBy) {
@@ -7758,6 +7763,8 @@ QString runResolveSegment(SegmentContext &seg,
                     effecthandlers::ReplacementBodyRequest request{handlerContext, bodyCard, bodyController, p,
                                                                    *bodyFace,      bodySpec};
                     request.lineIndex = outcome.lineIndex; // #2054: a Draw link of the body skips this line
+                    request.usedReplacements = &dctx.usedReplacements;
+                    request.chainUse = &chainUse;
                     // C1-6: a Dig body reads the real top of the library, so it needs the plan to leave it alone.
                     request.libraryChangedBefore =
                         milledSoFar.value(p) > 0 || !plannedDrawn.value(p).isEmpty() || libraryBodyRan.contains(p);

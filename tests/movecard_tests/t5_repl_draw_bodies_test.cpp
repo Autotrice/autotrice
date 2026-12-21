@@ -603,6 +603,35 @@ TEST_F(DrawBodyTest, ChainDrawSkipsItsOwnLineButNotAnotherReplacement)
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand0);
 }
 
+// #2054: a two-card draw runs the body twice. The second run's Draw link sees the card the first one took, so the
+// opponent's empty-library skip (Living Conundrum's shape) applies to it instead of a draw from an empty library.
+TEST_F(DrawBodyTest, SecondBodyRunSeesTheFirstRunsDraw)
+{
+    startGame();
+    put(players[0], "Test Opponents");
+    put(players[1], "Test Conundrum");
+    Server_Card *spell = put(players[0], "Test Divination", ZoneNames::STACK);
+    leaveInLibrary(players[1], 1);
+    const int hand0 = size(players[0], ZoneNames::HAND);
+    const int hand1 = size(players[1], ZoneNames::HAND);
+    const int hand2 = size(players[2], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalText(ges).toStdString();
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand0);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), hand1 + 1);
+    EXPECT_EQ(size(players[1], ZoneNames::DECK), 0);
+    EXPECT_EQ(size(players[2], ZoneNames::HAND), hand2 + 2);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::EMPTY_LIBRARY_DRAW).size(), 0);
+    EXPECT_TRUE(game->getGameStarted());
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), hand1);
+    EXPECT_EQ(size(players[1], ZoneNames::DECK), 1);
+    EXPECT_EQ(size(players[2], ZoneNames::HAND), hand2);
+}
+
 // #2054: a replacement of the chain's draw that runs its own body is not planned inside the chain: the whole draw stays
 // manual and nothing changes.
 TEST_F(DrawBodyTest, ChainDrawReplacedByAnotherBodyRefuses)
