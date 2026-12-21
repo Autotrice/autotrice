@@ -189,24 +189,29 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     if (targeted && targetedAffected.isEmpty()) {
         targetedAffected.append(target.player);
     }
-    // A card-valued Defined$ (TriggeredBlocker): the exact permanents to sacrifice, not a player to pick one. Their
-    // controllers are the affected players and only those cards are candidates, so nothing is asked.
+    // A card-valued Defined$ (TriggeredBlocker, or the trigger's own source): the exact permanents to sacrifice, not
+    // a player to pick one. Their controllers are the affected players and only those cards are candidates, so
+    // nothing is asked.
     QSet<const Server_Card *> namedCards;
     QList<Server_Player *> namedControllers;
-    if (!discard && !sacSelf && rules::DefinedSpec::parse(defined).kind == rules::DefinedSpec::Kind::TriggeredBlocker) {
-        QList<EffectTarget> resolved;
-        const QString why = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), handlerContext,
-                                                          ZoneNames::TABLE, resolved);
-        if (!why.isEmpty()) {
-            return why;
-        }
-        for (const EffectTarget &each : resolved) {
-            if (!each.card) {
-                continue;
+    if (!discard && !sacSelf) {
+        const rules::DefinedSpec::Kind definedKind = rules::DefinedSpec::parse(defined).kind;
+        if (definedKind == rules::DefinedSpec::Kind::TriggeredBlocker ||
+            definedKind == rules::DefinedSpec::Kind::TriggeredSource) {
+            QList<EffectTarget> resolved;
+            const QString why = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), handlerContext,
+                                                              ZoneNames::TABLE, resolved);
+            if (!why.isEmpty()) {
+                return why;
             }
-            namedCards.insert(each.card);
-            if (each.controller && !namedControllers.contains(each.controller)) {
-                namedControllers.append(each.controller);
+            for (const EffectTarget &each : resolved) {
+                if (!each.card) {
+                    continue;
+                }
+                namedCards.insert(each.card);
+                if (each.controller && !namedControllers.contains(each.controller)) {
+                    namedControllers.append(each.controller);
+                }
             }
         }
     }

@@ -9,9 +9,55 @@
 #include "server_rules_support.h"
 
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+
+/// #2092: the object(s) a TriggeredSource cost names, read from the offer's TriggerEventRecord: the event's source(s)
+/// while each is still the same object (rule 400.7). Empty when the record names none or one of them moved.
+inline QList<Server_Card *> unlessTriggeredSourceObjects(const rules::CostPart &part, const TriggerEventRecord *event)
+{
+    if (!event) {
+        return {};
+    }
+    const QString form = part.selector.startsWith(QLatin1String("Card.")) ? part.selector.mid(5) : part.selector;
+    if (rules::DefinedSpec::parse(form).plural) {
+        return event->eventSourcePtrs();
+    }
+    Server_Card *source = event->damageSourcePtr();
+    return source ? QList<Server_Card *>{source} : QList<Server_Card *>();
+}
+
+/// #2092: why the TriggeredSource sacrifice or return in @p part can't be paid now, or empty when it can (or @p part
+/// names no such source). Such a cost is payable only while the source is still the same object, on the battlefield
+/// and controlled by @p payer (rule 118.3: a player can't pay a cost without the resources; rule 701.21a: only its
+/// controller can sacrifice it).
+inline QString
+unlessTriggeredSourceReason(const rules::CostPart &part, const Server_Player *payer, const TriggerEventRecord *event)
+{
+    if ((part.kind != QLatin1String("Sac") && part.kind != QLatin1String("Return")) ||
+        !rules::isTriggeredSourceSelector(part.selector)) {
+        return {};
+    }
+    if (!event) {
+        return QStringLiteral("the trigger event is not known here, so its source can't be paid");
+    }
+    const QList<Server_Card *> sources = unlessTriggeredSourceObjects(part, event);
+    if (sources.isEmpty()) {
+        return QStringLiteral("the trigger's source has left the battlefield or is a different object now");
+    }
+    for (const Server_Card *source : sources) {
+        const Server_CardZone *zone = source->getZone();
+        if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+            return QStringLiteral("the trigger's source is no longer on the battlefield");
+        }
+        if (qobject_cast<Server_Player *>(zone->getPlayer()) != payer) {
+            return QStringLiteral("the trigger's source is controlled by another player");
+        }
+    }
+    return {};
+}
 
 /**
  * UNLESS-COSTS: whether @p payer can pay the non-mana part of @p unless now (rule 118.3: a player can't pay a cost
@@ -26,13 +72,19 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                                  const rules::CardScriptLibrary &library,
                                  const Server_Player *payer,
                                  const Server_Player *caster,
-                                 const Server_Card *sourcePermanent)
+                                 const Server_Card *sourcePermanent,
+                                 const TriggerEventRecord *triggerEvent = nullptr)
 {
     if (part.kind == QLatin1String("PayLife")) {
         return payer->hasLifeCounter() && payer->getLifeTotal() >= part.amount;
     }
     if (part.kind == QLatin1String("DamageYou")) {
         return true;
+    }
+    if ((part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Return")) &&
+        rules::isTriggeredSourceSelector(part.selector)) {
+        // #2092: the trigger event's source, paid only while it is still there, the same object, under the payer.
+        return unlessTriggeredSourceReason(part, payer, triggerEvent).isEmpty();
     }
     if (part.kind == QLatin1String("PayEnergy")) {
         // G9b: a player who never had energy has none to pay.
@@ -259,10 +311,11 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
                               const rules::CardScriptLibrary &library,
                               const Server_Player *payer,
                               const Server_Player *caster,
-                              const Server_Card *sourcePermanent)
+                              const Server_Card *sourcePermanent,
+                              const TriggerEventRecord *triggerEvent = nullptr)
 {
     for (const rules::CostPart &each : unless.allParts()) {
-        if (each.amount >= 1 && !unlessOnePartPayable(each, library, payer, caster, sourcePermanent)) {
+        if (each.amount >= 1 && !unlessOnePartPayable(each, library, payer, caster, sourcePermanent, triggerEvent)) {
             return false;
         }
     }
@@ -275,14 +328,15 @@ inline int unlessPartCapacity(rules::CostPart part,
                               const rules::CardScriptLibrary &library,
                               const Server_Player *payer,
                               const Server_Player *caster,
-                              const Server_Card *sourcePermanent)
+                              const Server_Card *sourcePermanent,
+                              const TriggerEventRecord *triggerEvent = nullptr)
 {
     int low = 0;
     int high = 4096;
     while (low < high) {
         const int middle = (low + high + 1) / 2;
         part.amount = middle;
-        if (unlessOnePartPayable(part, library, payer, caster, sourcePermanent)) {
+        if (unlessOnePartPayable(part, library, payer, caster, sourcePermanent, triggerEvent)) {
             low = middle;
         } else {
             high = middle - 1;
