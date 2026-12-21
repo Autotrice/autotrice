@@ -1995,6 +1995,20 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        // t5b-cost-trigger: a trigger's own cost may sacrifice or return the event's source object(s). The handler
+        // resolves the record through definedresolver, so only a trigger whose event fills it names them.
+        if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("Sacrifice") &&
+            DefinedSpec::parse(value).kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource &&
+            !DefinedSpec::parse(value).plural) {
+            continue;
+        }
+        if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("ChangeZone") &&
+            ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
+            ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Hand") &&
+            DefinedSpec::parse(value).kind == DefinedSpec::TriggeredSource &&
+            (DefinedSpec::parse(value).plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) {
+            continue;
+        }
         // DR2d: the permanent whose entering (or tapping for mana) set the trigger off. The four effects read it from
         // the offer's record through definedresolver, so only a trigger whose event fills that record names it.
         const DefinedSpec triggerSubject = DefinedSpec::parse(value);
