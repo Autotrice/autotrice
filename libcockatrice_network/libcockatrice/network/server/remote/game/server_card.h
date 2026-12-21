@@ -415,6 +415,10 @@ struct CardRulesState
     /// no (server-only, the roll is announced when the effect runs); U: nothing to undo (undo never rolls, and the
     /// spell has left the stack).
     QMap<int, int> rolledResults;
+    /// RANDOM-PICKS, server-only, on the resolving spell or ability: the options each `NumRandomChoices$` offer showed,
+    /// by offer number, so planning again after a prompt answer offers the same subset (the answer still fits). Z: any
+    /// zone change; R: no (server-only, the offer is shown when the effect runs); U: nothing to undo.
+    QList<QStringList> randomChoiceOffers;
     /// FIZZLE-SINGLE-TARGET: targets of this stack object that were legal when their arrows were drawn and then left
     /// their zone (the arrow is deleted with them). Server-side only; reset on any zone change.
     int vanishedTargets = 0;
@@ -1199,6 +1203,20 @@ public:
     void setRolledResult(int rollNumber, int value)
     {
         rules.rolledResults.insert(rollNumber, value);
+    }
+    /// The options offer @p offerNumber already showed, or an empty list when it is planned for the first time.
+    QStringList getRandomChoiceOffer(int offerNumber) const
+    {
+        return offerNumber >= 0 && offerNumber < rules.randomChoiceOffers.size()
+                   ? rules.randomChoiceOffers.at(offerNumber)
+                   : QStringList();
+    }
+    void setRandomChoiceOffer(int offerNumber, const QStringList &keys)
+    {
+        while (rules.randomChoiceOffers.size() <= offerNumber) {
+            rules.randomChoiceOffers.append(QStringList());
+        }
+        rules.randomChoiceOffers[offerNumber] = keys;
     }
     int getVanishedTargets() const
     {

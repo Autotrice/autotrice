@@ -132,6 +132,14 @@ struct Writes
         any = any || other.any;
     }
 
+    /// True when a link with these writes may take a permanent off the battlefield, so a later read of the chain's
+    /// target can't see it as it was (CR 608.2h). Damage, counters, a pump, a tap and a move between other zones
+    /// leave it where it is.
+    [[nodiscard]] bool mayRemoveFromBattlefield() const
+    {
+        return ((general.bits | others.bits) & static_cast<quint32>(Members)) != 0;
+    }
+
     /// The counter kind a PutCounter/RemoveCounter names; empty when it isn't a plain literal.
     static QString counterKind(const ScriptAbility &link)
     {
@@ -352,6 +360,18 @@ inline Facts selectorFacts(const QString &selector)
         out.bits |= Control;
     }
     return out;
+}
+
+/// True when @p selector reads only what a card keeps when it changes zone (types, supertypes, colours, name, mana
+/// value), so a gate on the chain's target gives the same answer after the target moved. Control, counters, P/T,
+/// tapped, combat, damage, attachment, zone, keyword grants and "this turn" state all change with the move.
+inline bool selectorSurvivesMove(const QString &selector)
+{
+    static const QRegularExpression lost(
+        QStringLiteral("Ctrl|[Cc]ontroll|counters_|[Pp]ower|[Tt]oughness|[Tt]apped|[Aa]ttack|[Bb]lock|"
+                       "[Dd]amage|[Aa]ttached|[Ee]nchanted|[Ee]quipped|inZone|[Ss]ick|[Tt]oken|[Ff]aceDown|"
+                       "[Tt]hisTurn|[Cc]ast|[Ee]ntered|[Dd]ied|was[A-Z]|[Kk]icked|(^|[.+,])with(out)?[A-Z]"));
+    return !lost.match(selector).hasMatch();
 }
 
 /// P6a: a count fixed when the spell was cast (or the ability activated): the paid X, an optional additional cost's
