@@ -293,8 +293,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player, int promptId, const QList<int> &options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, int promptId, const QList<int> &options, GameEventStorage &ges)
     {
         Command_PromptResponse reply;
         reply.set_prompt_id(promptId);

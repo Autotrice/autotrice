@@ -5514,9 +5514,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         QList<bool> seen;
                         std::function<bool(int)> augment = [&](int arrowIndex) {
                             for (int r = 0; r < ranges.size(); ++r) {
-                                if (seen.at(r) ||
-                                    !arrowFits(supportedLinks.at(ranges.at(r).index), arrows.at(arrowIndex),
-                                               ranges.at(r).otherZones)) {
+                                if (seen.at(r) || !arrowFits(supportedLinks.at(ranges.at(r).index),
+                                                             arrows.at(arrowIndex), ranges.at(r).otherZones)) {
                                     continue;
                                 }
                                 seen[r] = true;
