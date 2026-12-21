@@ -2324,71 +2324,18 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "Paired",
                                         "PairedWith"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
-    static const QSet<QString> stateProps = {"madness",
-                                             "PromisedGift",
-                                             "IsUnearthed",
-                                             "ThisTurnCast",
-                                             "SecondSpellCastThisTurn",
-                                             "prowled",
-                                             "sneaked",
-                                             "spectacle",
-                                             "activated",
-                                             "wasDealtDamageThisTurn",
-                                             "dealtDamageThisTurn",
-                                             "dealtDamagetoAny",
-                                             "Damaged",
-                                             "Party",
-                                             "IsSaddled",
-                                             "DoubleFaced",
-                                             "NoAbilities",
-                                             "IsRenowned",
-                                             "Transformed",
-                                             "milledThisTurn",
-                                             "firstTurnControlled",
-                                             "CastSaSource",
-                                             "CastSaSource$CardManaCost",
-                                             "isDamaged",
-                                             "!isDamaged",
-                                             "IsRingbearer",
-                                             "!IsRingbearer",
-                                             "attackedThisTurn",
-                                             "!attackedThisTurn",
-                                             "attackedLastTurn",
-                                             "!attackedLastTurn",
-                                             "attackingYou",
-                                             "!attackingYou",
-                                             "faceDown",
-                                             "!faceDown",
-                                             "faceUp",
-                                             "!faceUp",
-                                             "equipped",
-                                             "Attached",
-                                             "!equipped",
-                                             "!Attached",
-                                             "enchanted",
-                                             "!enchanted",
-                                             "HasCounters",
-                                             "!HasCounters",
-                                             "SaddledThisTurn",
-                                             "IsSuspected",
-                                             "harnessed",
-                                             "FullyUnlocked",
-                                             "foretold",
-                                             "prepared",
-                                             "IsPrepared",
-                                             "TopLibrary",
-                                             "TopGraveyard",
-                                             "TopGraveyardCreature",
-                                             "BottomLibrary",
-                                             "BottomGraveyard",
-                                             "DiscardedThisTurn",
-                                             "inRealZoneBattlefield",
-                                             // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
-                                             "Teamwork",
-                                             "bargained",
-                                             "escaped",
-                                             "surged",
-                                             "IsSolved"};
+    static const QSet<QString> stateProps = {
+        "madness", "PromisedGift", "IsUnearthed", "ThisTurnCast", "SecondSpellCastThisTurn", "prowled", "sneaked",
+        "spectacle", "activated", "wasDealtDamageThisTurn", "dealtDamageThisTurn", "dealtDamagetoAny", "Damaged",
+        "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn",
+        "firstTurnControlled", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged", "IsRingbearer",
+        "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn", "!attackedLastTurn",
+        "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached",
+        "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn",
+        "IsSuspected", "harnessed", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard",
+        "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield",
+        // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
+        "Teamwork", "bargained", "escaped", "surged", "IsSolved"};
     ValidSelector selector;
     selector.source = text.trimmed();
     // `\,` is a comma inside a card name (`namedToothy\, Imaginary Friend`); it is kept as kEscapedComma until the
@@ -2530,8 +2477,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                    parseMostProminentCreatureTypeProp(p, mode) || stateProps.contains(p) ||
                    parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
                    !attachedToWord(p).isEmpty() || negType || !altCostKindWord(p).isEmpty() ||
-                   parseKickedCountProp(p, kickCount) ||
-                   parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
+                   parseKickedCountProp(p, kickCount) || parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                 allowSpellBase)) ||

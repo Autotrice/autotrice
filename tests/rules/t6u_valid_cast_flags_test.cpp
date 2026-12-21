@@ -27,9 +27,8 @@ TEST(T6uValidCastFlags, Supported)
 {
     for (const char *text :
          {"Card.Self+kicked 1", "Card.Self+kicked 2", "Card.Self+!kicked 1", "Card.Self+Teamwork",
-          "Card.Self+!Teamwork", "Spell.Teamwork", "Card.Self+bargained", "Card.Self+!bargained",
-          "Card.Self+escaped", "Card.Self+!escaped", "Card.Self+surged", "Card.Self+!surged",
-          "Card.Self+IsSolved", "Card.Self+!IsSolved"}) {
+          "Card.Self+!Teamwork", "Spell.Teamwork", "Card.Self+bargained", "Card.Self+!bargained", "Card.Self+escaped",
+          "Card.Self+!escaped", "Card.Self+surged", "Card.Self+!surged", "Card.Self+IsSolved", "Card.Self+!IsSolved"}) {
         EXPECT_TRUE(ValidSelector::parse(QString::fromLatin1(text)).isSupported()) << text;
     }
 }
