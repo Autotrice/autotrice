@@ -47,8 +47,8 @@ namespace
 QStringList
 checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
-    static const QSet<QString> allowed = {"Name",         "Amount",  "Zone",           "Conjure",
-                                          "RememberMade", "Defined", "LibraryPosition", "Tapped"};
+    static const QSet<QString> allowed = {"Name",    "Amount",          "Zone",  "Conjure", "RememberMade",
+                                          "Defined", "LibraryPosition", "Tapped"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:MakeCard"));

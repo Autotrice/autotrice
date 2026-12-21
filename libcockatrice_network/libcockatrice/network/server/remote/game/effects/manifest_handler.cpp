@@ -83,7 +83,11 @@ int positionOf(const Server_CardZone *deck, int cardId)
 }
 
 /// Moves the library card @p cardId to @p target (face down on the battlefield). Returns its id there, or -1.
-int moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, Server_CardZone *target, bool faceDown,
+int moveFromLibrary(Server_Player *player,
+                    GameEventStorage &ges,
+                    int cardId,
+                    Server_CardZone *target,
+                    bool faceDown,
                     bool tapped = false)
 {
     Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
@@ -178,7 +182,9 @@ private:
 class ManifestRememberedEffect : public PlannedEffect
 {
 public:
-    ManifestRememberedEffect(Server_Player *_player, QList<Server_Card *> _cards, bool _cloaked = false,
+    ManifestRememberedEffect(Server_Player *_player,
+                             QList<Server_Card *> _cards,
+                             bool _cloaked = false,
                              bool _tapped = false)
         : player(_player), cards(std::move(_cards)), cloaked(_cloaked), tapped(_tapped)
     {

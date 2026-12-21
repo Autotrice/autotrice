@@ -84,8 +84,9 @@ public:
 
 const char *kScripts[][2] = {
     // MakeCard: Tapped$ on a battlefield conjure taps the made permanents.
-    {"mktapted", "Name:Test Make Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Cheap | "
-                 "Zone$ Battlefield | Tapped$ True\n"},
+    {"mktapted",
+     "Name:Test Make Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Cheap | "
+     "Zone$ Battlefield | Tapped$ True\n"},
     {"mkplain", "Name:Test Make Plain\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Cheap | "
                 "Zone$ Battlefield\n"},
     // Cloak: Tapped$ taps the cloaked card that enters face down.
@@ -281,10 +282,10 @@ Oracle:
 
 TEST(T6uParamOtherASupport, MakeCardTappedIsReadOnTheBattlefieldOnly)
 {
-    EXPECT_TRUE(reasonsOf(QStringLiteral("MakeCard | Conjure$ True | Name$ X | Zone$ Battlefield | Tapped$ True"))
-                    .isEmpty());
-    EXPECT_TRUE(reasonsOf(QStringLiteral("MakeCard | Conjure$ True | Name$ X | Zone$ Battlefield | Tapped$ False"))
-                    .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf(QStringLiteral("MakeCard | Conjure$ True | Name$ X | Zone$ Battlefield | Tapped$ True")).isEmpty());
+    EXPECT_TRUE(
+        reasonsOf(QStringLiteral("MakeCard | Conjure$ True | Name$ X | Zone$ Battlefield | Tapped$ False")).isEmpty());
     // A tap flag changes nothing off the battlefield, and only True/False are flags.
     EXPECT_TRUE(reasonsOf(QStringLiteral("MakeCard | Conjure$ True | Name$ X | Zone$ Hand | Tapped$ True"))
                     .contains(QStringLiteral("param:MakeCard.Tapped")));
@@ -297,11 +298,9 @@ TEST(T6uParamOtherASupport, CloakTappedIsReadAndManifestTappedStaysManual)
     EXPECT_TRUE(reasonsOf(QStringLiteral("Cloak | Tapped$ True")).isEmpty());
     EXPECT_TRUE(reasonsOf(QStringLiteral("Cloak | Tapped$ False")).isEmpty());
     // Manifest has no tap flag: the reason names the API that does not read it.
-    EXPECT_TRUE(reasonsOf(QStringLiteral("Manifest | Tapped$ True"))
-                    .contains(QStringLiteral("param:Manifest.Tapped")));
+    EXPECT_TRUE(reasonsOf(QStringLiteral("Manifest | Tapped$ True")).contains(QStringLiteral("param:Manifest.Tapped")));
     // A Cloak tap flag that is not a flag stays manual.
-    EXPECT_TRUE(reasonsOf(QStringLiteral("Cloak | Tapped$ Sometimes"))
-                    .contains(QStringLiteral("param:Cloak.Tapped")));
+    EXPECT_TRUE(reasonsOf(QStringLiteral("Cloak | Tapped$ Sometimes")).contains(QStringLiteral("param:Cloak.Tapped")));
 }
 
 TEST(T6uParamOtherASupport, GainControlVariantKeepsPerPlayerChoicesManual)
@@ -309,16 +308,15 @@ TEST(T6uParamOtherASupport, GainControlVariantKeepsPerPlayerChoicesManual)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     // The mass direction form (Aminatou): every matching permanent goes to the next player in the chosen direction.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
-                                     "DB$ GainControlVariant | AllValid$ Creature | ChangeController$ "
-                                     "NextPlayerInChosenDirection"))
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ GainControlVariant | AllValid$ Creature | ChangeController$ "
+                                                      "NextPlayerInChosenDirection"))
                     .isEmpty());
     // Order of Succession makes each player choose one creature; the mass form would move them all, so the
     // differently spelled direction form stays manual.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                                      "DB$ GainControlVariant | AllValid$ Creature | ChangeController$ "
-                                      "ChooseNextPlayerInChosenDirection"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ GainControlVariant | AllValid$ Creature | ChangeController$ "
+                                              "ChooseNextPlayerInChosenDirection"))
+            .isEmpty());
     // Assigning each permanent to a random player is not read either.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "DB$ GainControlVariant | AllValid$ Permanent.nonLand | ChangeController$ Random"))
@@ -329,9 +327,10 @@ TEST(T6uParamOtherASupport, ImmediateTriggerMarkersChangeNothing)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ImmediateTrigger | Execute$ Trig | Secondary$ True")).isEmpty());
-    EXPECT_TRUE(checkAbilityLink(
-                    ScriptAbility::parse("DB$ ImmediateTrigger | Execute$ Trig | XAnnounceTitle$ any amount of red mana"))
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("DB$ ImmediateTrigger | Execute$ Trig | Secondary$ True")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
+                                     "DB$ ImmediateTrigger | Execute$ Trig | XAnnounceTitle$ any amount of red mana"))
                     .isEmpty());
 }
 
@@ -355,8 +354,8 @@ TEST(T6uParamOtherASupport, IncubateTimesIsRead)
 {
     EXPECT_TRUE(reasonsOf(QStringLiteral("Incubate | Amount$ 2 | Times$ 2")).isEmpty());
     EXPECT_TRUE(reasonsOf(QStringLiteral("Incubate | Amount$ 2 | Times$ 0")).isEmpty());
-    EXPECT_TRUE(reasonsOf(QStringLiteral("Incubate | Amount$ 2 | Times$ -1"))
-                    .contains(QStringLiteral("param:Incubate.Times")));
+    EXPECT_TRUE(
+        reasonsOf(QStringLiteral("Incubate | Amount$ 2 | Times$ -1")).contains(QStringLiteral("param:Incubate.Times")));
     // A computed repeat count is read when its SVar is.
     const rules::CardScript script = rules::CardScript::parse(
         QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nA:SP$ Incubate | Amount$ 2 | Times$ X\n"

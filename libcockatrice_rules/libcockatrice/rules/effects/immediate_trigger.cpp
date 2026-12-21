@@ -121,9 +121,8 @@ CarriedObjects carriedObjects(const QString &value)
 
 QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Execute",           "ConditionDefined", "ConditionPresent",
-                                          "ConditionCompare",  "RememberObjects",  "TriggerAmount",
-                                          "RememberSVarAmount",
+    static const QSet<QString> allowed = {"Execute", "ConditionDefined", "ConditionPresent", "ConditionCompare",
+                                          "RememberObjects", "TriggerAmount", "RememberSVarAmount",
                                           // Markers that change nothing the server does: Secondary$ True only says
                                           // the text is printed as a secondary part of the card, and
                                           // XAnnounceTitle$ is the prompt title for the X the cost announces (the

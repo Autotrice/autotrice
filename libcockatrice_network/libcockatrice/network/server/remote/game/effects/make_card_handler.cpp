@@ -180,9 +180,9 @@ public:
         const int gridRow = found.script->faces.isEmpty()
                                 ? 0
                                 : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
-        out.effects.append(std::make_shared<MakeCardEffect>(
-            ctx.caster, name, zoneName, amount, gridRow, onTop,
-            link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True")));
+        out.effects.append(
+            std::make_shared<MakeCardEffect>(ctx.caster, name, zoneName, amount, gridRow, onTop,
+                                             link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True")));
         return {};
     }
 
