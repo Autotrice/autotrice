@@ -1049,7 +1049,9 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
         std::optional<rules::BoardView> board;
         evalLine(effect.controller, effect.card, effect.face, effect.ability, &effect, effect.timestamp, board);
     }
-    if (onTable) { // an until-end-of-turn colour change is a battlefield buff
+    if (onTable || zone->getName() == ZoneNames::STACK) {
+        // An until-end-of-turn colour change is a buff. A "target spell or permanent becomes red" lace changes a
+        // spell's colour on the stack too; the buff is keyed by card, so it is read wherever the card is.
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (buff.changesColors && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
                 effects.append({buff.timestamp, buff.overwriteColors, buff.colors});

@@ -53,8 +53,9 @@ TEST(T5TgtZoneBTest, RoutingListIsPerApi)
     EXPECT_EQ(targetZoneRoute(QStringLiteral("Branch")),
               (QStringList{QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), QStringLiteral("Stack")}));
     EXPECT_EQ(targetZoneRoute(QStringLiteral("Counter")), QStringList{QStringLiteral("Stack")});
-    // Animate can pick these zones but its resolve only animates battlefield permanents: left manual for now.
-    EXPECT_TRUE(targetZoneRoute(QStringLiteral("Animate")).isEmpty());
+    // Animate changes a spell on the stack ("target spell or permanent becomes red") as well as a permanent.
+    EXPECT_EQ(targetZoneRoute(QStringLiteral("Animate")),
+              (QStringList{QStringLiteral("Battlefield"), QStringLiteral("Stack")}));
     // APIs another slice owns, or no API at all, route nothing.
     EXPECT_TRUE(targetZoneRoute(QStringLiteral("Vote")).isEmpty());
     EXPECT_TRUE(targetZoneRoute(QString()).isEmpty());

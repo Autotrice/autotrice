@@ -453,7 +453,8 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
                 buff.targetPlayerId != own->getPlayer()->getPlayerId() || buff.sourceName.isEmpty()) {
                 continue;
             }
-            const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp);
+            // An ability granted by the same Animate line that removed the abilities is one effect: it survives.
+            const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities);
             if (survival == GrantedSurvival::Lost) {
                 continue;
             }
@@ -710,7 +711,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (buff.addAbilities.isEmpty() || buff.targetCardId != card->getId() ||
                 buff.targetPlayerId != zone->getPlayer()->getPlayerId() || buff.sourceName.isEmpty() ||
-                grantedSurvives(loss, buff.timestamp) != GrantedSurvival::Survives) {
+                grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) != GrantedSurvival::Survives) {
                 continue;
             }
             const auto lookup = library.find(buff.sourceName);
