@@ -161,7 +161,7 @@ TEST(DigDefinedPlayerSpecTest, TriggeredPlayerFormsFollowTriggerScope)
     EXPECT_FALSE(triggerOf(dies, "DB$ DigUntil | Defined$ TriggeredPlayer | Valid$ Card.Land").supported);
     EXPECT_FALSE(triggerOf(dies, "DB$ Dig | Defined$ TriggeredAttackingPlayer | DigNum$ 3 | ChangeNum$ 1").supported);
     EXPECT_FALSE(triggerOf(dmgCard, "DB$ DigUntil | Defined$ TriggeredTarget | Valid$ Card.Land").supported);
-    EXPECT_FALSE(triggerOf(dmgCard, "DB$ Dig | Defined$ TriggeredTarget | DigNum$ 3 | ChangeNum$ 1").supported);
+    EXPECT_TRUE(triggerOf(dmgCard, "DB$ Dig | Defined$ TriggeredTarget | DigNum$ 3 | ChangeNum$ 1").supported);
     EXPECT_FALSE(triggerOf(attacks, "DB$ DigUntil | Defined$ TriggeredBlockerController | Valid$ Card.Land").supported);
 }
 
@@ -207,15 +207,15 @@ TEST(DigDefinedPlayerSpecTest, RevealFamilyReadsTheChainsTargetedPlayer)
 
 TEST(DigDefinedPlayerSpecTest, RevealFamilyParentTargetNeedsALoneParent)
 {
-    // ParentTarget is the link just before this one: a targeting link two steps back does not count.
-    EXPECT_FALSE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBMid",
-                           "SVar:DBMid:DB$ Draw | NumCards$ 1 | SubAbility$ DBR\n"
-                           "SVar:DBR:DB$ RevealHand | Defined$ ParentTarget")
-                     .supported);
-    // A link with a target of its own does not also read the parent's.
-    EXPECT_FALSE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBR",
-                           "SVar:DBR:DB$ Reveal | ValidTgts$ Player | Defined$ Targeted | RevealValid$ Card")
-                     .supported);
+    // ParentTarget follows the latest targeting link across untargeted links (#1902).
+    EXPECT_TRUE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBMid",
+                          "SVar:DBMid:DB$ Draw | NumCards$ 1 | SubAbility$ DBR\n"
+                          "SVar:DBR:DB$ RevealHand | Defined$ ParentTarget")
+                    .supported);
+    // A link with a target of its own reads that target too.
+    EXPECT_TRUE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBR",
+                          "SVar:DBR:DB$ Reveal | ValidTgts$ Player | Defined$ Targeted | RevealValid$ Card")
+                    .supported);
     // A player target of the link itself still works as before.
     EXPECT_TRUE(abilityOf("SP$ RevealHand | ValidTgts$ Opponent").supported);
 }

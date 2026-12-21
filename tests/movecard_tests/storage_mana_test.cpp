@@ -349,6 +349,23 @@ TEST_F(ManaTest, AsksForXThenRemovesThatManyAndUndoRestoresThem)
     EXPECT_EQ(pool(players[0], "b"), 3);
 }
 
+TEST_F(ManaTest, ACounterCostIsNotALoyaltyActivation)
+{
+    // Removing storage counters is not a loyalty ability: a second activation in the same turn is not refused as
+    // "already used a loyalty ability this turn".
+    startGame();
+    Server_Card *vault = put(players[0], "Test Vault");
+    vault->setCounterByType(QStringLiteral("STORAGE"), 2, nullptr);
+    GameEventStorage first;
+    ASSERT_EQ(tap(players[0], vault, first, 0, {"1"}).code, Response::RespOk);
+    EXPECT_EQ(storage(vault), 1);
+    vault->setTapped(false); // the cost has {T}; untap so the same permanent can be activated again
+    GameEventStorage second;
+    EXPECT_EQ(tap(players[0], vault, second, 0, {"1"}).code, Response::RespOk);
+    EXPECT_EQ(storage(vault), 0);
+    EXPECT_EQ(pool(players[0], "b"), 2);
+}
+
 TEST_F(ManaTest, ComboOfTwoColoursPaysItsManaCostAndTakesOneLetterPerCounter)
 {
     startGame();

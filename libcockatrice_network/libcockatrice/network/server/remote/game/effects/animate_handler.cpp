@@ -224,6 +224,18 @@ public:
         return true;
     }
 
+    /// L6c: a link with `TgtZone$ Stack` may pick a spell on the stack ("target spell or permanent becomes red");
+    /// every other Animate link targets permanents only.
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        QStringList zones = targetZones();
+        const rules::TargetZones read = rules::TargetZones::parse(link);
+        if (read.written && read.unsupported.isEmpty() && read.has(QStringLiteral("Stack"))) {
+            zones.append(ZoneNames::STACK);
+        }
+        return zones;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::CardFace *spellFace =
@@ -291,12 +303,25 @@ public:
         } else {
             QList<EffectTarget> subjects;
             if (spec.hasTargets) {
-                if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
-                    return QStringLiteral("this effect needs a permanent as its target");
+                // A `TgtZone$ Stack` target is a spell; its buff is keyed by card, like a permanent's.
+                if (!ctx.targeted || !ctx.targetCard ||
+                    (ctx.targetZone != ZoneNames::TABLE && ctx.targetZone != ZoneNames::STACK)) {
+                    return QStringLiteral("this effect needs a permanent or spell as its target");
                 }
                 subjects = ctx.targets;
                 if (subjects.isEmpty()) {
                     subjects.append({nullptr, ctx.targetCard, ctx.targetController});
+                }
+            } else if (spec.defineMemory) {
+                // MEMORY-DEFINED: the card the shared Defined reader names (Enchanted's host, or a card kept by an
+                // earlier link / the source permanent). A buff names the card wherever it is, so no zone is required.
+                if (const QString reason = definedresolver::resolveCardsAnywhere(
+                        rules::DefinedSpec::parse(spec.defineMemoryForm), ctx, subjects);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                if (subjects.isEmpty()) {
+                    return {}; // a filtered form (`Self.nonCreature`) matched nothing: nothing to animate
                 }
             } else if (spec.defineTriggered) {
                 // DR2d: the permanent whose entering or tap for mana set the trigger off, from the offer's record.
@@ -591,7 +616,8 @@ private:
     Server_Card *spell;
 };
 
-/// `SP$ PermanentCreature`: Resolve puts the creature spell onto the battlefield (its costs were paid on casting).
+/// `SP$ PermanentCreature` / `SP$ PermanentNoncreature`: Resolve puts the permanent spell onto the battlefield (its
+/// costs were paid on casting).
 class PermanentCreatureHandler : public EffectHandler
 {
 public:
@@ -602,7 +628,7 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("PermanentCreature")};
+        return {QStringLiteral("PermanentCreature"), QStringLiteral("PermanentNoncreature")};
     }
 
     QString plan(const rules::ScriptAbility &, const EffectPlanContext &ctx, EffectPlan &out) const override

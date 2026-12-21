@@ -25,6 +25,7 @@
 #include <QLoggingCategory>
 #include <QMap>
 #include <QMessageLogger>
+#include <QMetaObject>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
 #include <QSet>
@@ -71,6 +72,8 @@ Servatrice_DatabaseInterface::~Servatrice_DatabaseInterface()
     // reset all prepared statements
     qDeleteAll(preparedStatements);
     preparedStatements.clear();
+    qDeleteAll(retiredStatements);
+    retiredStatements.clear();
 
     sqlDatabase.close();
 }
@@ -123,15 +126,18 @@ bool Servatrice_DatabaseInterface::openDatabase()
         return false;
     }
 
-    QSqlQuery *versionQuery = prepareQuery("select version from {prefix}_schema_version limit 1");
-    if (!execSqlQuery(versionQuery)) {
+    // Run this one directly: execSqlQuery() reopens the database when a query fails, which
+    // would recurse into this function forever while the schema query keeps failing.
+    QSqlQuery versionQuery(sqlDatabase);
+    if (!versionQuery.exec(
+            QStringLiteral("select version from %1_schema_version limit 1").arg(server->getDbPrefix()))) {
         qCCritical(DatabaseInterfaceLog) << poolStr << "Error opening database: unable to load database schema version"
                                          << "(hint: ensure the cockatrice_schema_version exists)";
         return false;
     }
 
-    if (versionQuery->next()) {
-        const int dbversion = versionQuery->value(0).toInt();
+    if (versionQuery.next()) {
+        const int dbversion = versionQuery.value(0).toInt();
         const int expectedversion = DATABASE_SCHEMA_VERSION;
         if (dbversion < expectedversion) {
             qCCritical(DatabaseInterfaceLog) << poolStr
@@ -182,8 +188,7 @@ bool Servatrice_DatabaseInterface::openDatabase()
     }
 
     // reset all prepared statements
-    qDeleteAll(preparedStatements);
-    preparedStatements.clear();
+    retirePreparedStatements();
     return true;
 }
 
@@ -253,6 +258,29 @@ bool Servatrice_DatabaseInterface::execSqlQuery(QSqlQuery *query)
     sqlDatabase.close();
     openDatabase();
     return false;
+}
+
+void Servatrice_DatabaseInterface::retirePreparedStatements()
+{
+    if (preparedStatements.isEmpty()) {
+        return;
+    }
+    retiredStatements.append(preparedStatements.values());
+    preparedStatements.clear();
+
+    // The reconnect happened inside execSqlQuery(), so the caller still holds the query it ran
+    // (to log its error or read its result): delete the old statements once the stack unwinds.
+    if (!retireScheduled) {
+        retireScheduled = true;
+        QMetaObject::invokeMethod(
+            this,
+            [this] {
+                retireScheduled = false;
+                qDeleteAll(retiredStatements);
+                retiredStatements.clear();
+            },
+            Qt::QueuedConnection);
+    }
 }
 
 bool Servatrice_DatabaseInterface::usernameIsValid(const QString &user, QString &error)
@@ -504,25 +532,23 @@ bool Servatrice_DatabaseInterface::ensurePlaymatArtSchema()
     if (!checkSql()) {
         return false;
     }
-    QSqlQuery *blobs = prepareQuery(
-        "create table if not exists {prefix}_playmat_art_blobs ("
-        "`id` varchar(48) not null, "
-        "`image_jpeg` mediumblob not null, "
-        "`created_at` datetime not null, "
-        "primary key (`id`)"
-        ") engine=InnoDB default charset=utf8mb4 default collate utf8mb4_unicode_ci");
+    QSqlQuery *blobs = prepareQuery("create table if not exists {prefix}_playmat_art_blobs ("
+                                    "`id` varchar(48) not null, "
+                                    "`image_jpeg` mediumblob not null, "
+                                    "`created_at` datetime not null, "
+                                    "primary key (`id`)"
+                                    ") engine=InnoDB default charset=utf8mb4 default collate utf8mb4_unicode_ci");
     if (!execSqlQuery(blobs)) {
         return false;
     }
-    QSqlQuery *refs = prepareQuery(
-        "create table if not exists {prefix}_playmat_art ("
-        "`id` varchar(48) not null, "
-        "`owner_id` int(7) unsigned zerofill not null, "
-        "`name` varchar(200) not null, "
-        "`created_at` datetime not null, "
-        "primary key (`id`, `owner_id`), "
-        "key `owner_id` (`owner_id`)"
-        ") engine=InnoDB default charset=utf8mb4 default collate utf8mb4_unicode_ci");
+    QSqlQuery *refs = prepareQuery("create table if not exists {prefix}_playmat_art ("
+                                   "`id` varchar(48) not null, "
+                                   "`owner_id` int(7) unsigned zerofill not null, "
+                                   "`name` varchar(200) not null, "
+                                   "`created_at` datetime not null, "
+                                   "primary key (`id`, `owner_id`), "
+                                   "key `owner_id` (`owner_id`)"
+                                   ") engine=InnoDB default charset=utf8mb4 default collate utf8mb4_unicode_ci");
     return execSqlQuery(refs);
 }
 
@@ -550,7 +576,10 @@ bool Servatrice_DatabaseInterface::hasPlaymatArt(int ownerId, const QString &id)
     return execSqlQuery(query) && query->next();
 }
 
-bool Servatrice_DatabaseInterface::addPlaymatArt(int ownerId, const QString &id, const QString &name, const QByteArray &jpeg)
+bool Servatrice_DatabaseInterface::addPlaymatArt(int ownerId,
+                                                 const QString &id,
+                                                 const QString &name,
+                                                 const QByteArray &jpeg)
 {
     if (!checkSql()) {
         return false;
@@ -1351,15 +1380,26 @@ void Servatrice_DatabaseInterface::deleteDeckFolderTree(int basePathId)
 {
     checkSql();
 
-    QSqlQuery *query = prepareQuery("select id from {prefix}_decklist_folders where id_parent = :id_parent");
-    query->bindValue(":id_parent", basePathId);
-    execSqlQuery(query);
-    while (query->next()) {
-        deleteDeckFolderTree(query->value(0).toInt());
+    // Children are collected with a local query: a cached one is shared with the recursive
+    // calls, whose exec() would replace this level's result set.
+    QList<int> childIds;
+    {
+        QSqlQuery childQuery(sqlDatabase);
+        childQuery.prepare(QStringLiteral("select id from %1_decklist_folders where id_parent = :id_parent")
+                               .arg(server->getDbPrefix()));
+        childQuery.bindValue(":id_parent", basePathId);
+        if (childQuery.exec()) {
+            while (childQuery.next()) {
+                childIds.append(childQuery.value(0).toInt());
+            }
+        }
+    }
+    for (const int childId : childIds) {
+        deleteDeckFolderTree(childId);
     }
 
-    query = prepareQuery("update {prefix}_decklist_files set deleted = 1, last_modified = NOW() "
-                         "where id_folder = :id_folder and deleted = 0");
+    QSqlQuery *query = prepareQuery("update {prefix}_decklist_files set deleted = 1, last_modified = NOW() "
+                                    "where id_folder = :id_folder and deleted = 0");
     query->bindValue(":id_folder", basePathId);
     execSqlQuery(query);
 

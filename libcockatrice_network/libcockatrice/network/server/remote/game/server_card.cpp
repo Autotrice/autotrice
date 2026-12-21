@@ -68,6 +68,52 @@ Server_Card::~Server_Card()
         stashedCard->deleteLater();
         stashedCard = nullptr;
     }
+
+    // Merged components are owned like a stashed card: they are in no zone, so nothing else frees them.
+    for (Server_Card *merged : mergedCards) {
+        if (merged) {
+            merged->deleteLater();
+        }
+    }
+    mergedCards.clear();
+    mergedTop = 0;
+}
+
+void Server_Card::setMergedTop(int top)
+{
+    mergedTop = qBound(0, top, int(mergedCards.size()));
+}
+
+Server_Card *Server_Card::mergedComponent(int index) const
+{
+    if (index <= 0) {
+        return const_cast<Server_Card *>(this);
+    }
+    return index <= mergedCards.size() ? mergedCards.at(index - 1) : nullptr;
+}
+
+Server_Card *Server_Card::mergedTopCard() const
+{
+    return mergedComponent(mergedTop);
+}
+
+Server_Card *Server_Card::takeLastMergedCard()
+{
+    if (mergedCards.isEmpty()) {
+        return nullptr;
+    }
+    Server_Card *card = mergedCards.takeLast();
+    // The top can only be a component that still exists.
+    mergedTop = qMin(mergedTop, int(mergedCards.size()));
+    return card;
+}
+
+QList<Server_Card *> Server_Card::takeMergedCards()
+{
+    QList<Server_Card *> cards = mergedCards;
+    mergedCards.clear();
+    mergedTop = 0;
+    return cards;
 }
 
 void Server_Card::resetState(bool keepAnnotations)
@@ -137,7 +183,10 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     pendingCrewCount = 0;
     suspected = false;
     prepared = false;
-    cloaked = false; // KW-CLOAK: a new object is not cloaked; a turn-face-up keeps it so undo restores the ward
+    solved = false;    // t5b-attribute-flags: a new object is not solved
+    plotted = false;   // nor plotted
+    harnessed = false; // nor harnessed
+    cloaked = false;   // KW-CLOAK: a new object is not cloaked; a turn-face-up keeps it so undo restores the ward
     unlockedDoors.clear();
     timestamp = 0;
     defaultControllerId = -1;
@@ -146,6 +195,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
 void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
 {
     rolledResults.clear();
+    randomChoiceOffers.clear();
     const bool toStack = toZone == ZoneNames::STACK;
     const bool toTable = toZone == ZoneNames::TABLE;
     if (fromZone != toZone) {
@@ -232,6 +282,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         pendingCrewCount = 0;  // and has no crew waiting to resolve
         suspected = false;     // ALTER-ATTRIBUTE: a new object is not suspected
         prepared = false;      // PREPARED-1: nor prepared
+        solved = false;        // t5b-attribute-flags: nor solved
+        plotted = false;       // nor plotted (a plotted card that leaves exile is no longer plotted)
+        harnessed = false;     // nor harnessed
         unlockedDoors.clear(); // TRIGGER-MODES-4: a new Room object has no unlocked door
         timestamp = 0;
         defaultControllerId = -1;
@@ -801,7 +854,8 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
     // Mode$ Unattached: this card leaves the permanent it was attached to (a moved host, a moved attachment or a
     // re-attach all pass here). Noted before the link is cleared, so the event still names the host.
     if (parentCard && parentCard != _parentCard && zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() &&
-        zone->getPlayer()->getGame()) {
+        zone->getPlayer()->getGame() && !zone->getPlayer()->getGame()->isGameClosed()) {
+        // A closing game is tearing its zones down: the attachments it frees note no event for a game that is going.
         Server_Game *game = zone->getPlayer()->getGame();
         const rules::CardScriptLibrary *library =
             game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;

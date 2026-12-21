@@ -14,6 +14,7 @@
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/utility/zone_names.h>
 

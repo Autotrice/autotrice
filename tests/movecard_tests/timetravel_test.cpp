@@ -90,12 +90,14 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"travel", "Name:Test Travel\nManaCost:1 U\nTypes:Sorcery\nA:SP$ TimeTravel\n"},
+    {"suspender", "Name:Test Suspender\nManaCost:U\nTypes:Sorcery\nK:Suspend:3:1 U\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Travel", "main");
+    deck.addCard("Test Suspender", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -259,11 +261,13 @@ TEST_F(TimetravelTest, AddsToAPermanentAndRemovesFromASuspendedCardThenUndoes)
 {
     startGame();
     Server_Card *permanent = put(players[0], "Test Bear", ZoneNames::TABLE);
-    Server_Card *suspended = put(players[0], "Test Bear", ZoneNames::EXILE);
+    Server_Card *suspended = put(players[0], "Test Suspender", ZoneNames::EXILE);
     Server_Card *plain = put(players[0], "Test Bear", ZoneNames::TABLE); // no time counter: not asked about
-    ASSERT_TRUE(permanent && suspended && plain);
+    Server_Card *notSuspended = put(players[0], "Test Bear", ZoneNames::EXILE); // a time counter is not enough
+    ASSERT_TRUE(permanent && suspended && plain && notSuspended);
     ASSERT_TRUE(permanent->setCounterByType("time", 2));
     ASSERT_TRUE(suspended->setCounterByType("time", 3));
+    ASSERT_TRUE(notSuspended->setCounterByType("time", 4));
 
     GameEventStorage first;
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Travel", ZoneNames::STACK), first), Response::RespOk);
@@ -283,6 +287,7 @@ TEST_F(TimetravelTest, AddsToAPermanentAndRemovesFromASuspendedCardThenUndoes)
     EXPECT_EQ(timeOf(permanent), 3);
     EXPECT_EQ(timeOf(suspended), 2);
     EXPECT_EQ(timeOf(plain), 0);
+    EXPECT_EQ(timeOf(notSuspended), 4) << "a time counter alone is not suspended";
 
     // Changed by hand since the resolve: undo refuses and changes nothing.
     ASSERT_TRUE(suspended->setCounterByType("time", 9));

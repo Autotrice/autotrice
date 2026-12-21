@@ -158,7 +158,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(bool commander = false)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -175,7 +175,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commander,
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
         for (auto *ui : uis) {
@@ -227,6 +227,7 @@ protected:
     }
 
     static constexpr int kDeclareAttackers = 5;
+    static constexpr int kMain2 = 9;
 
     Response::ResponseCode declare(Server_Player *player, const Server_Card *card, int defender, int defenderCard = -1)
     {
@@ -287,11 +288,27 @@ TEST_F(TrigCombatParamsAttacksTest, FirstAttackIsOfferedOnlyOnTheFirstDeclaratio
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_EQ(offeredNamed(offers(players[0]), "Test Aurelia"), 1) << "the first attack this turn";
 
-    // Declaring it again is its second attack this turn: no offer.
+    // Unconfirming and declaring it again only edits this combat's declaration (CR 508.1: attackers are declared once
+    // per combat). #1963's own follow-up stands the old entry down first, so it is still the first attack: the
+    // offer is made again for the declaration that stands, and only once.
     ASSERT_EQ(confirm(players[0], true), Response::RespOk);
     ASSERT_EQ(declare(players[0], angel, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    EXPECT_EQ(offeredNamed(offers(players[0]), "Test Aurelia"), 0) << "the second declaration";
+    const QList<Server_Card *> afterFirstCombat = offers(players[0]);
+    EXPECT_EQ(offeredNamed(afterFirstCombat, "Test Aurelia"), 1)
+        << "a re-declaration in the same combat is still the first attack";
+
+    // An additional combat phase this turn makes it attack a second time: no new offer.
+    game->setActivePhase(kMain2);
+    game->setActivePhase(kDeclareAttackers);
+    angel->setTapped(false);
+    ASSERT_EQ(declare(players[0], angel, 1), Response::RespOk);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    QList<Server_Card *> added = offers(players[0]);
+    for (Server_Card *offer : afterFirstCombat) {
+        added.removeAll(offer);
+    }
+    EXPECT_EQ(offeredNamed(added, "Test Aurelia"), 0) << "the second combat's attack";
 }
 
 TEST_F(TrigCombatParamsAttacksTest, RedeclaringAgainstTheSamePlayerIsStillOneAttack)
@@ -328,7 +345,9 @@ TEST_F(TrigCombatParamsAttacksTest, AttackDifferentPlayersNeedsAnotherAttackerOn
 
 TEST_F(TrigCombatParamsAttacksTest, DefendingPlayerPoisonedNeedsPoisonOnTheDefender)
 {
-    startGame();
+    // The server keeps a poison counter only under Commander rules (Server_Player::setupZones), as the other poison
+    // tests (combat_toxic_test) assume; without one addPoison has nothing to raise.
+    startGame(true);
     game->setActivePhase(kDeclareAttackers);
     Server_Card *rat = place(players[0], "Test Rat", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], rat, 1), Response::RespOk);

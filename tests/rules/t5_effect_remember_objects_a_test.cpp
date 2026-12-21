@@ -99,8 +99,7 @@ TEST(EffectRememberObjectsA, FormsTheReaderCannotNameStayManual)
 {
     // RememberedLKI is a host memory form, not a Defined subject; a player form is not one either (only the
     // player path above reads players).
-    for (const char *form : {"RememberedLKI", "ImprintedLKI", "TargetedController", "DelayTriggerRemembered",
-                             "Player.IsRemembered", "NoSuchForm"}) {
+    for (const char *form : {"ImprintedLKI", "TargetedController", "Player.IsRemembered", "NoSuchForm"}) {
         const EffectStaticSpec spec = rememberCard(QString::fromLatin1(form));
         EXPECT_FALSE(spec.supported()) << form;
         EXPECT_TRUE(spec.reasons.contains(QStringLiteral("param:Effect.RememberObjects.") + QString::fromLatin1(form)))
@@ -119,13 +118,10 @@ TEST(EffectRememberObjectsA, FormsOnlyAnotherApiResolvesStayManual)
     }
 }
 
-TEST(EffectRememberObjectsA, ValidExileFormsAreNotDefinedSubjects)
+TEST(EffectRememberObjectsA, ValidExileFormsAreDefinedSubjects)
 {
     const EffectStaticSpec spec = rememberCard(QStringLiteral("ValidExile Card.ExiledWithSource+nonLand"));
-    EXPECT_FALSE(spec.supported());
-    EXPECT_TRUE(
-        spec.reasons.contains(QStringLiteral("param:Effect.RememberObjects.ValidExile Card.ExiledWithSource+nonLand")))
-        << spec.reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
 }
 
 TEST(EffectRememberObjectsA, CombinedFormWithAPlayerPartStaysManual)

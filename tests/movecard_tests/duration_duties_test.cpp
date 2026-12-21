@@ -106,13 +106,24 @@ const char *kScripts[][2] = {
     {"keeper", "Name:Test Keeper\nManaCost:1\nTypes:Enchantment\n"
                "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card.Token | Destination$ Graveyard | "
                "ReplaceWith$ Elsewhere\n"},
+    {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
+    {"reanimate", "Name:Test Reanimate\nManaCost:1\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | "
+                  "Destination$ Battlefield | ValidTgts$ Creature | TgtPrompt$ Select target creature card in a "
+                  "graveyard | AtEOT$ Exile\n"},
+    {"catacombs", "Name:Test Catacombs\nManaCost:1\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | "
+                  "Destination$ Battlefield | ValidTgts$ Creature | LeaveBattlefield$ Exile\n"},
+    {"skeletonize", "Name:Test Skeletonize\nManaCost:1\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | "
+                    "Destination$ Battlefield | ValidTgts$ Creature | StaticEffect$ Animate\n"
+                    "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Skeleton | "
+                    "RemoveAllAbilities$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Eot", "Test EotSac", "Test CombatX", "Test CombatS", "Test YourSac", "Test YourX",
-                             "Test Upkeep", "Test Keeper"}) {
+                             "Test Upkeep", "Test Keeper", "Test Bear", "Test Reanimate", "Test Catacombs",
+                             "Test Skeletonize"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -221,6 +232,20 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(spell->getZone()->getName().toStdString());
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player)
@@ -466,4 +491,35 @@ TEST_F(DurationDutiesTest, TheStatusLineNamesEachMoment)
     EXPECT_TRUE(all.contains("end of combat")) << all.toStdString();
     EXPECT_TRUE(all.contains("your next end step")) << all.toStdString();
     EXPECT_TRUE(all.contains("your next upkeep")) << all.toStdString();
+}
+
+TEST_F(DurationDutiesTest, ChangeZoneAtEotArmsADutyOnTheEnteredPermanent)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(players[0], "Test Reanimate", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    // The reanimated permanent carries the end-step duty...
+    ASSERT_EQ(duties(), 1);
+    EXPECT_EQ(game->getEndStepDuties().first().cardId, bear->getId());
+    // ...and the end step exiles it.
+    game->setActivePhase(10);
+    EXPECT_EQ(duties(), 0);
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::EXILE)->getCard(bear->getId()), nullptr);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
+}
+
+TEST_F(DurationDutiesTest, ChangeZoneStaticEffectAppliesRemoveAllAbilities)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(players[0], "Test Skeletonize", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    // The animation's "loses all abilities" is part of the buff, not only its type change.
+    EXPECT_TRUE(game->getEotBuffs().first().removeAllAbilities);
 }

@@ -21,6 +21,7 @@
 
 #include <QFile>
 #include <QProcessEnvironment>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -41,7 +42,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -53,12 +53,14 @@ public:
         return static_cast<unsigned int>(min);
     }
 };
-class HighestRng : public RNG_Abstract
+/// Rolls 4 (or the top of a smaller range). Since #2083 a random colour is a 0..1000000 roll taken modulo the five
+/// colours (kept on the spell so a replan picks the same one), so 4 picks the last colour, Green.
+class FourRng : public RNG_Abstract
 {
 public:
-    unsigned int rand(int, int max) override
+    unsigned int rand(int min, int max) override
     {
-        return static_cast<unsigned int>(max);
+        return static_cast<unsigned int>(std::clamp(4, min, max));
     }
 };
 
@@ -132,7 +134,7 @@ class ChooseAnyColorTest : public ::testing::Test
 {
 protected:
     LowestRng testRng;
-    HighestRng highRng;
+    FourRng fourRng;
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
     ServerInfo_User users[2];
@@ -455,13 +457,13 @@ TEST_F(ChooseAnyColorTest, RandomUsesTheGameRngAndAsksNobody)
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_EQ(serverrules::factsOf(server.library, target, true).colors, QStringList{"White"}); // the lowest roll
 
-    rng = &highRng;
+    rng = &fourRng;
     Server_Card *second = put(players[0], "Test Golem", ZoneNames::TABLE);
     GameEventStorage ges2;
     ASSERT_EQ(activateAndTarget(players[0], source, 2, second, ges2), Response::RespOk)
         << refusalOf(ges2).toStdString();
     EXPECT_EQ(pendingId(), 0u);
-    EXPECT_EQ(serverrules::factsOf(server.library, second, true).colors, QStringList{"Green"}); // the highest roll
+    EXPECT_EQ(serverrules::factsOf(server.library, second, true).colors, QStringList{"Green"}); // the last colour
     EXPECT_EQ(serverrules::factsOf(server.library, target, true).colors, QStringList{"White"});
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);

@@ -73,9 +73,9 @@ TEST(DamageReplaceEffectSpecTest, UnsupportedShapesStayUnsupported)
               ReplacementSpec::Unsupported);
     // A follow-up link changes more than the target.
     EXPECT_EQ(kindOf(line, kSelfBody + QStringLiteral(" | SubAbility$ Exile")), ReplacementSpec::Unsupported);
-    // A condition on the line is not read.
+    // A condition the server can't measure keeps the line unsupported.
     EXPECT_EQ(kindOf(QStringLiteral("R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | "
-                                    "ReplaceWith$ DmgSelf | DamageTarget$ Self | IsPresent$ Card.Self+untapped"),
+                                    "ReplaceWith$ DmgSelf | DamageTarget$ Self | CheckSVar$ Missing"),
                      kSelfBody),
               ReplacementSpec::Unsupported);
     // Not a redirect to Self.
@@ -110,11 +110,23 @@ TEST(DamageReplaceEffectSpecTest, RedirectDoesNotVetoTheFace)
                        "DamageTarget$ Self"),
         kSelfBody);
     EXPECT_FALSE(checkSupport(script.faces[0]).vetoedByReplacement);
-    const CardScript unread = card(
+    // t6-repl-dmg-redirect: a gate the server measures no longer vetoes the face.
+    const CardScript gated = card(
         QStringLiteral("R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgSelf | "
                        "DamageTarget$ Self | IsPresent$ Card.Self+untapped"),
         kSelfBody);
-    EXPECT_TRUE(checkSupport(unread.faces[0]).vetoedByReplacement);
+    EXPECT_FALSE(checkSupport(gated.faces[0]).vetoedByReplacement);
+}
+
+TEST(DamageReplaceEffectSpecTest, GateOnAPermanentRedirectIsKeptForTheServer)
+{
+    const ReplacementSpec spec =
+        specOf(QStringLiteral("R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | "
+                              "ReplaceWith$ DmgSelf | DamageTarget$ Self | IsPresent$ Card.Self+untapped"),
+               kSelfBody);
+    EXPECT_EQ(spec.kind, ReplacementSpec::DamageRedirectLine);
+    EXPECT_TRUE(spec.damageRedirect.filter.condition.conditional);
+    EXPECT_TRUE(spec.damageRedirect.filter.condition.isSupported());
 }
 
 // RX3: an Effect's once-only `DamageDone` line whose ReplaceEffect body sends the damage to a player, then the

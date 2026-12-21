@@ -11,6 +11,7 @@
 #include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/planned_set_zones.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -93,86 +94,6 @@ QString countedZone(const QString &validSuffix)
     return zones.contains(validSuffix) ? validSuffix : QString();
 }
 
-/// Where a planned set goes after @p zone: a disagreement is "?" (it can match no count zone).
-QString mergeZone(const QString &known, const QString &zone)
-{
-    if (zone.isEmpty()) {
-        return known;
-    }
-    if (known.isEmpty()) {
-        return zone;
-    }
-    return known == zone ? known : QStringLiteral("?");
-}
-
-/// Where the pass leaves its planned Remembered and Imprinted sets, as far as its links say: the destination of the
-/// links that move them (kept through links that only add to them), starting over after a Cleanup clears them. Empty
-/// when no link says where they go, "?" when the links disagree. Parity with rules/effects/repeat.cpp.
-QPair<QString, QString> plannedSetZones(const QList<rules::ScriptAbility> &pass)
-{
-    QString remembered;
-    QString imprinted;
-    bool clearedRemembered = false;
-    bool clearedImprinted = false;
-    static const QStringList rememberKeys = {
-        QStringLiteral("RememberChanged"),    QStringLiteral("RememberMilled"),    QStringLiteral("RememberFound"),
-        QStringLiteral("RememberTargets"),    QStringLiteral("RememberLKI"),       QStringLiteral("Remember"),
-        QStringLiteral("RememberSacrificed"), QStringLiteral("RememberDiscarded"), QStringLiteral("RememberDestroyed")};
-    const auto destination = [](const rules::ScriptAbility &link) {
-        for (const char *key : {"DestinationZone", "Destination"}) {
-            const QStringList zones = link.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts);
-            QString one;
-            for (const QString &zone : zones) {
-                const QString trimmed = zone.trimmed();
-                if (trimmed.isEmpty()) {
-                    continue;
-                }
-                if (!one.isEmpty() && one != trimmed) {
-                    return QString();
-                }
-                one = trimmed;
-            }
-            if (!one.isEmpty()) {
-                return one;
-            }
-        }
-        return QString();
-    };
-    for (const rules::ScriptAbility &link : pass) {
-        if (link.api == QLatin1String("Cleanup")) {
-            if (link.param(QStringLiteral("ClearRemembered"))
-                    .trimmed()
-                    .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
-                remembered.clear();
-                clearedRemembered = true;
-            }
-            if (link.param(QStringLiteral("ClearImprinted"))
-                    .trimmed()
-                    .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
-                imprinted.clear();
-                clearedImprinted = true;
-            }
-            continue;
-        }
-        const QString to = destination(link);
-        if (link.has(QStringLiteral("ImprintCards"))) {
-            imprinted = mergeZone(imprinted, remembered);
-        }
-        bool remembers = false;
-        for (const QString &key : rememberKeys) {
-            remembers = remembers || link.has(key);
-        }
-        if (remembers) {
-            remembered = mergeZone(remembered, to);
-        }
-        if (link.has(QStringLiteral("Imprint")) || link.has(QStringLiteral("ImprintFound"))) {
-            imprinted = mergeZone(imprinted, to);
-        }
-    }
-    // only a set the pass cleared is the pass's own: the cards already there before it are not modelled
-    return {clearedRemembered ? remembered : QStringLiteral("?"), clearedImprinted ? imprinted : QStringLiteral("?")};
-}
-
 /// Counts the planned Remembered or Imprinted set in the zone a `Count$Valid<Zone> ...Is(Remembered|Imprinted)`
 /// check names, when the pass puts the set there (the same model the support check reads). @p zone is the match of
 /// that form against the check's SVar body.
@@ -186,7 +107,8 @@ bool countPlannedSetInZone(const QRegularExpressionMatch &zone,
     }
     const QString counted = countedZone(zone.captured(1));
     const bool imprinted = zone.captured(2) == QLatin1String("Imprinted");
-    const QPair<QString, QString> zones = plannedSetZones(pass);
+    static const QMap<QString, QString> noSvars;
+    const QPair<QString, QString> zones = rules::plannedSetZones(pass, ctx.svars ? *ctx.svars : noSvars);
     if (counted.isEmpty() || (imprinted ? zones.second : zones.first) != counted) {
         return false;
     }

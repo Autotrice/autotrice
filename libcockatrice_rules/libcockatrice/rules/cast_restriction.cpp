@@ -2,6 +2,7 @@
 
 #include "script_support.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -42,10 +43,10 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         return out;
     }
 
-    static const QSet<QString> plain = {"Description",      "Secondary",    "EffectZone", "ValidCard",
-                                        "ValidSA",          "Caster",       "Activator",  "NumLimitEachTurn",
-                                        "Origin",           "AffectedZone", "Mode",       "Phases",
-                                        "OnlySorcerySpeed", "Twice",        "Additional", "cmcGT"};
+    static const QSet<QString> plain = {"Description", "Secondary",    "EffectZone",       "ValidCard", "ValidSA",
+                                        "Caster",      "Activator",    "NumLimitEachTurn", "Origin",    "AffectedZone",
+                                        "Mode",        "Phases",       "OnlySorcerySpeed", "Twice",     "Additional",
+                                        "cmcGT",       "OnlySourceAbs"};
     static const QSet<QString> conditionKeys = {"Condition", "CheckSVar",      "SVarCompare",
                                                 "IsPresent", "PresentCompare", "PresentZone"};
     for (const auto &[key, value] : ability.params) {
@@ -76,6 +77,24 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             validCard.remove(QLatin1Char('+') + notFromHand);
             out.notFromCasterHand = true;
         }
+        // NumLoyaltyAct `Card.EffectSource` (Comet, Kaito): the card the hosting Effect came from. The plain
+        // selector is matched against it and the server compares the result with the line's source. `!EffectSource`
+        // is the negation, which nothing would enforce.
+        if (out.kind == NumLoyaltyAct) {
+            static const QRegularExpression effectSource(QStringLiteral("(^|[.+])(!?)EffectSource\\b"));
+            const QRegularExpressionMatch match = effectSource.match(validCard);
+            if (match.hasMatch() && match.captured(2).isEmpty()) {
+                out.effectSource = true;
+                validCard.remove(match.capturedStart(), match.capturedLength());
+                if (validCard.isEmpty()) {
+                    validCard = QStringLiteral("Card");
+                } else if (validCard.startsWith(QLatin1Char('.')) || validCard.startsWith(QLatin1Char('+'))) {
+                    validCard = QStringLiteral("Card") + validCard;
+                }
+            } else if (match.hasMatch()) {
+                out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidCard")));
+            }
+        }
         out.card = ValidSelector::parse(validCard);
         out.hasCard = true;
         for (const QString &why : out.card.unsupported) {
@@ -101,6 +120,13 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         }
         if (out.loyaltyTwice == (out.loyaltyAdditional > 0)) {
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Twice|Additional")));
+        }
+        if (ability.has(QStringLiteral("OnlySourceAbs"))) {
+            // The extra activations are the source's alone. Only the explicit True is read.
+            out.onlySourceAbs = ability.param(QStringLiteral("OnlySourceAbs")).trimmed() == QLatin1String("True");
+            if (!out.onlySourceAbs) {
+                out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:OnlySourceAbs")));
+            }
         }
         if (!out.hasCard) {
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidCard")));
@@ -134,7 +160,10 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             out.who = ValidSelector::parsePlayerWord(pieces.first());
             for (int i = 1; i < pieces.size() && out.who != ValidSelector::PlayerWord::None; ++i) {
                 const QString &word = pieces[i];
-                if (word == QLatin1String("Active") && out.activeFilter == ActiveFilter::Any) {
+                if (out.casterSuffix != CasterSuffix::None) {
+                    // One source-relative suffix only: a further property would not be enforced.
+                    out.who = ValidSelector::PlayerWord::None;
+                } else if (word == QLatin1String("Active") && out.activeFilter == ActiveFilter::Any) {
                     out.activeFilter = ActiveFilter::Active;
                 } else if (word == QLatin1String("!Active") && out.activeFilter == ActiveFilter::Any) {
                     out.activeFilter = ActiveFilter::NotActive;
@@ -145,8 +174,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                     out.who = ValidSelector::PlayerWord::Opponent;
                 } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("You")) {
                     out.who = ValidSelector::PlayerWord::You;
-                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
-                           word == QLatin1String("IsRemembered")) {
+                } else if (i == 1 && (out.kind == CantBeCast || out.kind == CantBeActivated) &&
+                           out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("IsRemembered")) {
                     // Only an Effect that remembered players can read this; a printed static has none, so the reason
                     // stays until the Effect reader (effectOnlyReasons) takes it off.
                     out.rememberedCaster = true;
@@ -164,6 +193,15 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                             out.who == ValidSelector::PlayerWord::You) &&
                            word == QLatin1String("attackedWithCreaturesThisTurn")) {
                     out.casterAttackedThisTurn = true;
+                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
+                           word == QLatin1String("EnchantedBy")) {
+                    out.casterSuffix = CasterSuffix::EnchantedBy;
+                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
+                           word == QLatin1String("EnchantedController")) {
+                    out.casterSuffix = CasterSuffix::EnchantedController;
+                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
+                           word == QLatin1String("attackedBySourceThisCombat")) {
+                    out.casterSuffix = CasterSuffix::AttackedBySourceThisCombat;
                 } else {
                     out.who = ValidSelector::PlayerWord::None;
                 }

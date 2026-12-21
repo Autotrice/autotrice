@@ -41,7 +41,9 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
         }
     }
     const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (effectZone != QLatin1String("Battlefield")) {
+    if (effectZone == QLatin1String("Stack")) {
+        out.fromStack = true; // the static works while its own spell is on the stack
+    } else if (effectZone != QLatin1String("Battlefield")) {
         out.reasons.append(QStringLiteral("zone:") + effectZone);
     }
 
@@ -86,7 +88,14 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
     }
 
     if (ability.has(QStringLiteral("ValidSource"))) {
-        out.source = ValidSelector::parse(ability.param(QStringLiteral("ValidSource")));
+        QString text = ability.param(QStringLiteral("ValidSource")).trimmed();
+        // `Spell[.Self]`: a spell source (`.Self`: this card while it is on the stack). A spell is a card here, so the
+        // selector is read as `Card[.Self]`; sourceIsSpell keeps abilities from matching it.
+        if (text == QLatin1String("Spell") || text.startsWith(QLatin1String("Spell."))) {
+            out.sourceIsSpell = true;
+            text = QStringLiteral("Card") + text.mid(5);
+        }
+        out.source = ValidSelector::parse(text);
         out.hasSource = true;
         for (const QString &why : out.source.unsupported) {
             out.reasons.append(QStringLiteral("source:") + why);

@@ -282,7 +282,9 @@ Servatrice::~Servatrice()
     }
 
     // we are destroying the clients outside their thread!
-    for (auto *client : clients) {
+    // Iterate a copy: prepareDestroy() removes each client from `clients`.
+    const QList<Server_ProtocolHandler *> clientsToDestroy = clients;
+    for (auto *client : clientsToDestroy) {
         client->prepareDestroy();
     }
 

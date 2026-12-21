@@ -5,7 +5,9 @@
 #include "static_condition.h"
 #include "valid_selector.h"
 
+#include <QMap>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -23,12 +25,12 @@ struct AbilityGrant
     bool present = false; ///< a Continuous static with AddAbility$, AddTrigger$, AddStaticAbility$ or AddSVar$
     ValidSelector affected;
     StaticCondition condition;
-    QStringList abilities;   ///< SVar names from AddAbility$ (split on " & ")
-    QStringList triggers;    ///< SVar names from AddTrigger$
-    QStringList statics;     ///< SVar names from AddStaticAbility$
+    QStringList abilities;    ///< SVar names from AddAbility$ (split on " & ")
+    QStringList triggers;     ///< SVar names from AddTrigger$
+    QStringList statics;      ///< SVar names from AddStaticAbility$
     QStringList replacements; ///< SVar names from AddReplacementEffect$
-    QStringList addSvars;    ///< names from AddSVar$; fine when each is an SVar of the grantor face
-    QStringList unsupported; ///< stable reasons
+    QStringList addSvars;     ///< names from AddSVar$; fine when each is an SVar of the grantor face
+    QStringList unsupported;  ///< stable reasons
     /// GRANTED-ABILITIES S2: the grant adds only `AB$ Mana` lines the mana path can run for the affected permanent
     /// (no triggers, statics, SVars, riders or conditions), so the server runs it.
     bool manaOnly = false;
@@ -41,6 +43,10 @@ struct AbilityGrant
     /// CONT-GRANTS-2: the AddAbility$ names split by the reader that runs them (mana path, activate path).
     QStringList manaAbilities;
     QStringList activatedAbilities;
+    /// T5b-CONT-ADDABILITY: every AddAbility$ line is run by one of those readers and none of them is refused (the
+    /// granted line's own reasons are empty). The outer line's other keys may still be unsupported: they are the
+    /// line's blockers then, not the grant.
+    bool abilitiesRun = false;
     /// CONT-GRANTS-2: the grant adds only AddSVar$ names the grantor face holds and no line, so it changes nothing the
     /// rules engine reads (AI hints such as `SVar:HasAttackEffect:TRUE`).
     bool hintOnly = false;
@@ -116,29 +122,62 @@ ScriptAbility grantedAbilityLine(const CardFace &grantor, const QString &svar);
 /// judge.
 ///
 /// With @p allowLoyalty a `Planeswalker$ True` line whose whole cost is one loyalty part (`AddCounter<N/LOYALTY>`,
-/// `SubCounter<N/LOYALTY>`) is read too: a static's AddAbility$ gives it to a planeswalker, which pays it like a
-/// printed loyalty ability. Only the Continuous AddAbility$ path asks for this; gained abilities do not.
+/// `SubCounter<N/LOYALTY>`, `SubCounter<X/LOYALTY>`) is read too: a static's AddAbility$ gives it to a planeswalker,
+/// which pays it like a printed loyalty ability. The Continuous AddAbility$ path and the GainsAbilitiesOf$ path
+/// (Kasmina, Nicol Bolas, Dragon-God) ask for this; the activation path keeps CR 606.3 (one loyalty ability per
+/// permanent per turn, printed and granted together).
 bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, bool allowLoyalty = false);
 
 /**
  * GRANTED-ABILITIES-REST: `GainsAbilitiesOf$ <selector> | GainsAbilitiesOfZones$ <zones>`: the affected permanent has
  * the activated abilities of every card the selector matches (Necrotic Ooze). Only the battlefield, graveyards and
- * exile are read, and only selectors that need no link between the source and the card. Each ability that is gained is
- * judged when it is asked for: one no path runs is not offered and stays with the player.
+ * exile are read, and only selectors that need no link between the source and the card. `GainsAbilitiesOfDefined$
+ * Self|ChosenCard` names the source or its chosen cards instead, and `GainsValidAbilities$` narrows the gained set
+ * (loyalty / mana abilities). Each ability that is gained is judged when it is asked for: one no path runs is not
+ * offered and stays with the player.
  */
 struct GainedAbilities
 {
+    /// Which of the source card's abilities are gained. Forge's `GainsValidAbilities$ Activated[.<predicate>]` narrows
+    /// the activated set; every form so far starts with Activated (Triggered and other categories stay manual).
+    struct AbilityFilter
+    {
+        std::optional<bool> loyalty; ///< true: loyalty abilities only, false: none of them
+        std::optional<bool> mana;    ///< true: mana abilities only, false: none of them
+
+        /// Whether @p line is one the filter keeps. A mana ability is `Mana$` / `ManaReflected$`; a loyalty ability is
+        /// a `Planeswalker$ True` line (the same test the activate path uses).
+        [[nodiscard]] bool accepts(const ScriptAbility &line) const;
+    };
+
+    /// What `GainsAbilitiesOfDefined$` names, when the server can find it.
+    enum class FromDefined
+    {
+        None,
+        Self,       ///< the static's own source (Kasmina gives her loyalty abilities)
+        ChosenCard, ///< the cards a ChooseCard link kept on the source
+    };
+
     bool present = false;
     ValidSelector affected;
     ValidSelector from; ///< whose abilities; judged with the static's source as the source
-    QStringList zones;  ///< Battlefield, Graveyard, Exile
+    FromDefined fromDefined = FromDefined::None;
+    AbilityFilter filter;
+    QStringList zones; ///< Battlefield, Graveyard, Exile
     StaticCondition condition;
     QStringList unsupported;
+    /// The keys this parse did not read, each with the reason it left (an empty list: no reason more specific than
+    /// the key itself). A key missing here was read; keys the gain does not own at all are not listed.
+    QMap<QString, QStringList> unreadKeys;
 
     [[nodiscard]] bool supported() const
     {
         return present && unsupported.isEmpty();
     }
+
+    /// Whether @p key is one this gain judges: the Gains* parameters it reads, Affected / AffectedDefined / EffectZone
+    /// and the static's gate keys. Every other key of the line belongs to another reader.
+    static bool ownsKey(const QString &key);
 
     static GainedAbilities parse(const ScriptAbility &ability, const CardFace &face);
 };

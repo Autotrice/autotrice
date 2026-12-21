@@ -86,9 +86,9 @@ bool parseEventPhases(const QString &text, QList<int> &out)
 void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     static const QSet<QString> known = {
-        "Destination", "ValidCard",         "Origin", "Execute",   "OptionalDecider",      "TriggerZones",
-        "Static",      "TriggerController", "Phase",  "ManaSpent", "ExcludedDestinations", "NotThisAbility",
-        "ManaNotSpent"};
+        "Destination",  "ValidCard",         "Origin", "Execute",   "OptionalDecider",      "TriggerZones",
+        "Static",       "TriggerController", "Phase",  "ManaSpent", "ExcludedDestinations", "NotThisAbility",
+        "ManaNotSpent", "ExcludedOrigins"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -135,6 +135,15 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(QStringLiteral("trigger-zone:ExcludedDestinations.") + excluded);
         } else {
             eventparams::parseZones(excluded, QStringLiteral("ExcludedDestinations"), spec.excludedDestinations, spec);
+        }
+    }
+    // ExcludedOrigins$: the mirror of ExcludedDestinations$, "from anywhere other than ..." (a missing Origin$ is Any).
+    if (trigger.has(QStringLiteral("ExcludedOrigins"))) {
+        const QString excluded = trigger.param(QStringLiteral("ExcludedOrigins")).trimmed();
+        if (excluded.isEmpty()) {
+            spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ExcludedOrigins"));
+        } else {
+            eventparams::parseZones(excluded, QStringLiteral("ExcludedOrigins"), spec.excludedOrigins, spec);
         }
     }
     if (destination == QLatin1String("Battlefield") && origin == QLatin1String("Any")) {
@@ -240,10 +249,12 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 /// Only a clear yes offers; an unknown type or a selector the facts can't answer does not.
 bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    if (spec.staticCleanup || (spec.damagedBySource && !context.damagedBySource)) {
+    if (spec.staticCleanup || (spec.damagedBySource && !context.damagedBySource) ||
+        (spec.destroyedOnly && !context.destroyed)) {
         return false;
     }
-    if (spec.excludedDestinations.contains(context.destinationZone)) {
+    if (spec.excludedDestinations.contains(context.destinationZone) ||
+        spec.excludedOrigins.contains(context.originZone)) {
         return false;
     }
     if (!spec.destinationZones.isEmpty() && !context.destinationZone.isEmpty() &&
@@ -268,8 +279,19 @@ bool zoneChangedMatches(const TriggerSpec &spec, const TriggerContext &context)
         return false;
     }
     if (spec.excludedDestinations.contains(context.destinationZone) ||
+        spec.excludedOrigins.contains(context.originZone) ||
         (!spec.originZones.isEmpty() && !spec.originZones.contains(context.originZone)) ||
         (!spec.destinationZones.isEmpty() && !spec.destinationZones.contains(context.destinationZone))) {
+        return false;
+    }
+    // ValidPlayer$ (Milled): the player the card came from, judged as its controller in the zone it went to.
+    if (spec.player != TriggerSpec::PlayerFilter::Any &&
+        (spec.player == TriggerSpec::PlayerFilter::You) != context.facts.youControl) {
+        return false;
+    }
+    // PlayerTurn$ / OpponentTurn$ (Milled): whose turn it is.
+    if ((spec.turn == TriggerSpec::TurnFilter::YourTurn && !context.controllerIsTurnPlayer) ||
+        (spec.turn == TriggerSpec::TurnFilter::OpponentTurn && context.controllerIsTurnPlayer)) {
         return false;
     }
     return spec.validCard.matches(context.facts) == Match::Yes && spec.selfState.matches(context.facts);

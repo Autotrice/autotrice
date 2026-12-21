@@ -266,8 +266,9 @@ protected:
         return player->getZones().value(name, nullptr);
     }
 
-    /// Moves the first card called @p name from hand or library to the battlefield.
-    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    /// Moves the first card called @p name from hand or library to the battlefield. A permanent a test puts there
+    /// counts as having been on the battlefield since the turn began (CR 302.6) unless @p sick is set.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE, bool sick = false)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
@@ -281,6 +282,7 @@ protected:
                               Response::RespOk);
                     for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
+                            moved->setSummoningSick(sick);
                             return moved;
                         }
                     }
@@ -527,6 +529,23 @@ TEST_F(CombatTest, ForceDeclaresWhenACheckFails)
     EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::COMBAT_REFUSED).isEmpty());
 }
 
+// CR 302.6: a creature that entered this turn (or changed controller) can't attack without haste. It is reported as
+// an advisory issue, never a refusal: the client warns and the player may still declare it.
+TEST_F(CombatTest, SummoningSickCreatureIsAnIssueNotARefusal)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE, true);
+    ASSERT_TRUE(bear->getSummoningSick());
+    game->setActivePhase(kDeclareAttackers);
+    GameEventStorage ges;
+    EXPECT_EQ(declare(players[0], bear, 1, ges), Response::RespOk);
+    EXPECT_TRUE(bear->getAttacking());
+    const auto changed = combatEventsOf(ges);
+    ASSERT_EQ(changed.size(), 1);
+    ASSERT_GT(changed.first().combat().issue_size(), 0);
+    EXPECT_NE(QString::fromStdString(changed.first().combat().issue(0).reason()).indexOf("summoning sick"), -1);
+}
+
 TEST_F(CombatTest, PlaneswalkerCanBeAttackedAndRetargeted)
 {
     startGame();
@@ -709,18 +728,19 @@ TEST_F(CombatTest, LeavingTheBattlefieldLeavesCombat)
     EXPECT_EQ(attackCount(), 1);
     EXPECT_FALSE(combatEventsOf(ges).isEmpty());
 
-    // An attacked planeswalker that leaves drops the attack on it; the creature stops attacking.
+    // An attacked planeswalker that leaves keeps the creature attacking (CR 506.4c): nothing is left to damage.
     GameEventStorage ges2;
     CardToMove walkerMove;
     walkerMove.set_card_id(walker->getId());
     ASSERT_EQ(players[1]->moveCard(ges2, zone(players[1], ZoneNames::TABLE), {&walkerMove},
                                    zone(players[1], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
-    EXPECT_EQ(attackCount(), 0);
-    EXPECT_FALSE(other->getAttacking());
+    EXPECT_EQ(attackCount(), 1);
+    EXPECT_TRUE(other->getAttacking());
 }
 
-TEST_F(CombatTest, AttackerKeepsNoAttackingFlagWhenItsPlaneswalkerLeaves)
+// CR 506.4c / 510.1b: an attacker whose planeswalker left is still an attacking creature; it assigns no damage.
+TEST_F(CombatTest, AttackerStaysAttackingWhenItsPlaneswalkerLeaves)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
@@ -733,8 +753,8 @@ TEST_F(CombatTest, AttackerKeepsNoAttackingFlagWhenItsPlaneswalkerLeaves)
     ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE),
                                    0, 0),
               Response::RespOk);
-    EXPECT_EQ(attackCount(), 0);
-    EXPECT_FALSE(bear->getAttacking());
+    EXPECT_EQ(attackCount(), 1) << "the attack is kept, it just has nothing to damage";
+    EXPECT_TRUE(bear->getAttacking());
 }
 
 TEST_F(CombatTest, AttackerKeepsNoAttackingFlagWhenItsDefenderConcedes)

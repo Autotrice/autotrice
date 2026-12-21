@@ -77,6 +77,9 @@ bool eachCastCountMatches(const TriggerSpec &spec, const TriggerContext &context
 bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     using Filter = TriggerSpec::PlayerFilter;
+    if (!spec.saNamesSpell) {
+        return false; // SpellAbilityCast whose ValidSA$ named abilities only
+    }
     if ((spec.activator == Filter::You && !context.casterIsController) ||
         (spec.activator == Filter::Opponent && context.casterIsController)) {
         return false;
@@ -158,19 +161,23 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
     return true;
 }
 
-/// parseSpellCast, then the `.!Active` caster words it leaves as unsupported.
+/// parseSpellCast, then the caster words built from `+` properties that it leaves as unsupported: `.!Active`
+/// (the caster is not the turn player) and `Player.Opponent+Active` (an opponent casting during their own turn).
 void parseSpellCastActive(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     parseSpellCast(trigger, spec);
     const QString who = trigger.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
     const bool any = who == QLatin1String("Player.!Active");
     const bool opponent = who == QLatin1String("Opponent.!Active") || who == QLatin1String("Player.Opponent+!Active");
-    if (!any && !opponent) {
+    const bool opponentActive =
+        who == QLatin1String("Player.Opponent+Active") || who == QLatin1String("Opponent+Active");
+    if (!any && !opponent && !opponentActive) {
         return;
     }
     spec.unsupported.removeAll(QStringLiteral("trigger-param:SpellCast.ValidActivatingPlayer"));
-    spec.activator = opponent ? TriggerSpec::PlayerFilter::Opponent : TriggerSpec::PlayerFilter::Any;
-    spec.activatorNotActive = true;
+    spec.activator = opponent || opponentActive ? TriggerSpec::PlayerFilter::Opponent : TriggerSpec::PlayerFilter::Any;
+    spec.activatorNotActive = any || opponent;
+    spec.activatorActive = opponentActive;
 }
 
 } // namespace

@@ -469,8 +469,15 @@ TEST(ReplacementCounterAmount, SourceYouAndPlayerYouLines)
     EXPECT_FALSE(s.counterAmount.cards);
     EXPECT_EQ(s.counterAmount.apply(1), 2);
 
+    // #1811 reads ValidSource$ Opponent too (Vorinclex, Halving Season): the server passes who puts the counters.
+    s = oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | "
+                    "ValidCard$ Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters");
+    EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
+    EXPECT_TRUE(s.counterAmount.sourceOpponent);
+    EXPECT_FALSE(s.counterAmount.sourceYou);
+
     // Sources and players the layer doesn't read stay manual.
-    EXPECT_EQ(oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | "
+    EXPECT_EQ(oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Card.Creature | "
                           "ValidCard$ Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters")
                   .kind,
               ReplacementSpec::Unsupported);
@@ -598,9 +605,9 @@ TEST(ReplacementUntapPrevent, ConditionalUntapAndRelationalSourceFilters)
                           "Layer$ CantHappen | IsPresent$ Reflection.YouCtrl";
     const ReplacementSpec held = parse(face(untap + " | PresentCompare$ GE2"));
     EXPECT_EQ(held.kind, ReplacementSpec::UntapPrevention);
-    EXPECT_TRUE(held.untapBlock.hasPresent);
-    EXPECT_EQ(held.untapBlock.presentN, 2);
-    EXPECT_EQ(parse(face(untap + " | PresentCompare$ GEX")).kind, ReplacementSpec::Unsupported);
+    EXPECT_TRUE(held.untapBlock.condition.hasPresence);
+    EXPECT_EQ(held.untapBlock.condition.presentCompare.value, 2);
+    EXPECT_EQ(parse(face(untap + " | PresentCompare$ Foo")).kind, ReplacementSpec::Unsupported);
 
     const QString prevent = "Event$ DamageDone | Prevent$ True | ValidSource$ ";
     const ReplacementSpec wall = parse(face(prevent + "Creature.blockedBySource | ValidTarget$ Creature.Self"));

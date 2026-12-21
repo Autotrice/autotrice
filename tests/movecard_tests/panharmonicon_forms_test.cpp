@@ -110,13 +110,18 @@ const char *kScripts[][2] = {
     {"plain", "Name:Test Plain\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
               "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // Doubles a permanent's trigger only while the Storied condition provably holds (the Bifur form).
+    {"story_doubler", "Name:Test Story Doubler\nManaCost:2\nTypes:Artifact\n"
+                      "S:Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | Condition$ EnduringStory | "
+                      "Description$ doubles while storied\n"},
+    {"story_rock", "Name:Test Story Rock\nManaCost:1\nTypes:Artifact\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Land Doubler", "Test Etb Land", "Test Etb Creature", "Test Wolf Doubler",
-                             "Test Wolf", "Test Plain", "Test Bear"}) {
+                             "Test Wolf", "Test Plain", "Test Bear", "Test Story Doubler", "Test Story Rock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -306,6 +311,29 @@ TEST_F(PanharmoniconFormsTest, OtherExcludesTheDoublerItself)
     Server_Card *chief = put(players[0], "Test Wolf Doubler", ZoneNames::HAND);
     ASSERT_EQ(castToTable(game, players[0], chief), Response::RespOk);
     EXPECT_EQ(offerCount(players[0]), 1) << "Other: the doubler's own trigger is not doubled";
+}
+
+// A gate the board cannot prove (EnduringStory below three artifacts/legendaries/Sagas, the latch untracked) is
+// Unknown: the doubler stays off rather than adding a trigger that may not exist.
+TEST_F(PanharmoniconFormsTest, UnknownConditionGateDoesNotDouble)
+{
+    startGame();
+    put(players[0], "Test Story Doubler");
+    put(players[0], "Test Etb Land");
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
+    ASSERT_EQ(castToTable(game, players[0], forest), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 1) << "two artifacts do not prove the story: no extra offer";
+}
+
+TEST_F(PanharmoniconFormsTest, ProvableConditionGateDoubles)
+{
+    startGame();
+    put(players[0], "Test Story Doubler");
+    put(players[0], "Test Etb Land");
+    put(players[0], "Test Story Rock"); // a third artifact proves the story
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
+    ASSERT_EQ(castToTable(game, players[0], forest), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), 2) << "the land-entering trigger fires once more";
 }
 
 } // namespace

@@ -52,6 +52,11 @@ struct AnimateSpec
     /// LKI-TRIGGERED: the `Triggered<...>LKICopy` spelling `defineTriggered` read (empty: `TriggeredCard`). The
     /// handler resolves this exact form, so an attacking or blocking creature is read from the offer's record.
     QString defineTriggeredForm;
+    /// MEMORY-DEFINED: `Defined$ Enchanted|Equipped|ChosenCard|Imprinted`: the card the shared Defined reader names
+    /// (the host of an attachment, or a card an earlier link kept). The handler resolves this exact form, so the
+    /// per-effect allow list does not have to know each one.
+    bool defineMemory = false;
+    QString defineMemoryForm;
     bool noteRemembered = false; ///< `RememberObjects$ RememberedLKI`: note those cards on the animated permanents
     TargetSpec targets;          ///< `ValidTgts$`
     bool hasTargets = false;
@@ -103,8 +108,9 @@ struct AnimateSpec
     /// which lives apart from the keyword list: it is refused until the server can take one away.
     QStringList removeKeywords;
     /// `RemoveAllAbilities$ True`: the permanent loses all abilities for the duration
-    /// (EndOfTurnBuff::removeAllAbilities, read by abilityLossOf like a `RemoveAllAbilities$` static). Not combined
-    /// with grants in the same line.
+    /// (EndOfTurnBuff::removeAllAbilities, read by abilityLossOf like a `RemoveAllAbilities$` static). A keyword or
+    /// activated-ability grant on the same line is applied after the removal (the buff is one effect), so it survives;
+    /// a trigger or static grant stays manual.
     bool removeAllAbilities = false;
     /// M5c: `RemoveThisAbility$ True`: the activated ability that made this animation is removed while it stands (a
     /// Licid stops being a creature and cannot turn itself into a second Aura).
@@ -129,6 +135,9 @@ struct AnimateSpec
     /// `AtEOT$ Sacrifice|Exile|Destroy` with `Duration$ Permanent`: each animated permanent is dealt with at the
     /// beginning of the next end step (an EndStepDuty kept by Server_Game). Other values and other durations refuse.
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
+    /// `Optional$ True`: the animation is asked about as it resolves ("you may have it become...") and the answer is
+    /// part of the plan, so undo and a replayed resolve see the same choice.
+    bool optional = false;
     /// `Triggers$`: the SVars of the trigger lines the permanent gets for the duration (offered like printed ones).
     QStringList triggers;
     /// CONT-GRANTS-5, `Abilities$`: the SVars of the activated `AB$` lines the permanent gets for the duration (the

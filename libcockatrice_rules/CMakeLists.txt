@@ -6,7 +6,7 @@ set(HEADERS libcockatrice/rules/class_spec.h libcockatrice/rules/alt_cast_spec.h
             libcockatrice/rules/count_expr.h libcockatrice/rules/defined_spec.h libcockatrice/rules/player_spec.h libcockatrice/rules/effect_registry.h libcockatrice/rules/effects/effect_static.h libcockatrice/rules/effects/add_phase.h
             libcockatrice/rules/etb_counter.h
             libcockatrice/rules/flow_spec.h libcockatrice/rules/hand_size_static.h libcockatrice/rules/land_play_static.h libcockatrice/rules/play_permission_static.h libcockatrice/rules/untap_other_static.h libcockatrice/rules/panharmonicon_static.h libcockatrice/rules/keyword_grant.h libcockatrice/rules/block_count_grant.h libcockatrice/rules/protection_spec.h libcockatrice/rules/protection_choices.h libcockatrice/rules/ability_grant.h
-            libcockatrice/rules/mana_ability.h libcockatrice/rules/memory_spec.h libcockatrice/rules/pt_static.h libcockatrice/rules/parsed_specs.h libcockatrice/rules/branch_spec.h libcockatrice/rules/repeat_each.h libcockatrice/rules/replacement_spec.h libcockatrice/rules/saga_spec.h
+            libcockatrice/rules/mana_ability.h libcockatrice/rules/memory_spec.h libcockatrice/rules/pt_static.h libcockatrice/rules/parsed_specs.h libcockatrice/rules/branch_spec.h libcockatrice/rules/planned_set_zones.h libcockatrice/rules/repeat_each.h libcockatrice/rules/replacement_spec.h libcockatrice/rules/saga_spec.h
             libcockatrice/rules/cast_restriction.h libcockatrice/rules/cant_action_static.h libcockatrice/rules/cant_attach.h libcockatrice/rules/cant_prevent_static.h libcockatrice/rules/cant_regenerate.h libcockatrice/rules/cant_target.h libcockatrice/rules/life_static.h libcockatrice/rules/lose_abilities.h libcockatrice/rules/script_support.h libcockatrice/rules/statics/static_checks.h libcockatrice/rules/set_state_spec.h libcockatrice/rules/target_spec.h libcockatrice/rules/token_effect.h
             libcockatrice/rules/trigger_attacks.h libcockatrice/rules/trigger_mode.h libcockatrice/rules/trigger_spec.h libcockatrice/rules/trigger_spellcast.h
             libcockatrice/rules/triggers/chapter.h libcockatrice/rules/triggers/damage_done.h
@@ -33,10 +33,11 @@ add_library(
                              libcockatrice/rules/effects/mana.cpp libcockatrice/rules/effects/zone.cpp libcockatrice/rules/effects/zone_all.cpp
                              libcockatrice/rules/effects/change_targets.cpp libcockatrice/rules/effects/change_text.cpp
                              libcockatrice/rules/effects/alter_attribute.cpp
-                             libcockatrice/rules/effects/debuff.cpp libcockatrice/rules/effects/fog.cpp libcockatrice/rules/effects/goad.cpp libcockatrice/rules/effects/soulbond.cpp libcockatrice/rules/effects/charm_memory.cpp
+                             libcockatrice/rules/effects/day_time.cpp libcockatrice/rules/effects/debuff.cpp libcockatrice/rules/effects/fog.cpp libcockatrice/rules/effects/goad.cpp libcockatrice/rules/effects/soulbond.cpp libcockatrice/rules/effects/charm_memory.cpp
                              libcockatrice/rules/effects/must_block.cpp
+                             libcockatrice/rules/effects/combat_block.cpp
                              libcockatrice/rules/effects/learn.cpp
-                             libcockatrice/rules/effects/connive.cpp libcockatrice/rules/effects/detain.cpp libcockatrice/rules/effects/endure.cpp libcockatrice/rules/effects/protection_all.cpp
+                             libcockatrice/rules/effects/airbend.cpp libcockatrice/rules/effects/connive.cpp libcockatrice/rules/effects/detain.cpp libcockatrice/rules/effects/endure.cpp libcockatrice/rules/effects/protection_all.cpp
                              libcockatrice/rules/effects/each_damage.cpp
                              libcockatrice/rules/effects/remove_from_combat.cpp
                              libcockatrice/rules/effects/add_phase.cpp

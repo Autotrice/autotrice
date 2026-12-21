@@ -17,6 +17,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
+#include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -145,15 +146,15 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
 /// COPY-PARENT-TARGET: `Defined$ Targeted` with no `ValidTgts$` of its own copies what an earlier link targeted.
 bool inheritsTarget(const rules::CopySpec &spec)
 {
-    return spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Targeted") &&
-           spec.validTgts.isEmpty();
+    return (spec.api == rules::CopySpec::Api::CopyPermanent || spec.api == rules::CopySpec::Api::Clone) &&
+           spec.defined == QLatin1String("Targeted") && spec.validTgts.isEmpty();
 }
 
 /// `PumpKeywords$` on tokens that leave at the next end step: applied as keywords on the tokens.
 bool pumpIsKeywords(const rules::CopySpec &spec)
 {
     return spec.api == rules::CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
-           ((spec.atEot != rules::TokenEffect::EndStep::None && !spec.populate) || spec.pumpIsHasteUntilEot());
+           (spec.atEot != rules::TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot());
 }
 
 /// @p card's facts for a copy link, with the type, colour or name an earlier ChooseType / ChooseColor / NameCard link
@@ -390,6 +391,21 @@ public:
         attackCardId = _defenderCardId;
     }
 
+    /// `WithCountersType$` / `WithCountersAmount$`: the new tokens enter with these counters. The board's counter
+    /// lines are applied as they enter (COUNTER-WRITERS), so the effect keeps what they need to work them out.
+    void armCounters(Server_Game *_game,
+                     const rules::CardScriptLibrary *_library,
+                     const QList<Server_Player *> &_players,
+                     const QString &_type,
+                     int _amount)
+    {
+        game = _game;
+        library = _library;
+        players = _players;
+        countersType = _type;
+        countersAmount = _amount;
+    }
+
     [[nodiscard]] QList<Server_Card *> madeTokens() const override
     {
         return made;
@@ -412,6 +428,14 @@ public:
             }
             if (tapped) {
                 mutators::setCardTapped(caster, ges, token->getId(), true, false);
+            }
+            if (game && library && !countersType.isEmpty() && countersAmount > 0) {
+                const int counters = effectsupport::replacedCounterCount(
+                    *library, players, token, caster, countersType, countersAmount, caster, enteringWith(game, token));
+                if (counters > 0) {
+                    (void)mutators::setCardCounterByType(ges, caster->getPlayerId(), table, token, countersType,
+                                                         counters);
+                }
             }
             undoStep.createdTokenIds.append(token->getId());
             made.append(token);
@@ -463,6 +487,10 @@ private:
     rules::TokenEffect::EndStep endStep = rules::TokenEffect::EndStep::None;
     QString endStepSource;
     QString hasteSource; ///< non-null: grant the new tokens Haste until end of turn
+    const rules::CardScriptLibrary *library = nullptr; ///< armCounters: to work out the counters after replacements
+    QList<Server_Player *> players;                    ///< armCounters: every player, as the replacement scan wants
+    QString countersType;                              ///< armCounters: `WithCountersType$`, normalized
+    int countersAmount = 0;                            ///< armCounters: `WithCountersAmount$` (1 when absent)
 };
 
 class CloneEffect : public PlannedEffect
@@ -714,6 +742,9 @@ void appendTokens(const rules::CopySpec &spec,
                   const std::shared_ptr<CopyTokensEffect> &effect)
 {
     const QString source = ctx.spell ? ctx.spell->getName() : QString();
+    if (!spec.withCountersType.isEmpty() && spec.withCountersAmount > 0) {
+        effect->armCounters(ctx.game, ctx.library, ctx.players, spec.withCountersType, spec.withCountersAmount);
+    }
     effect->armEndStep(ctx.game, spec.atEot, source);
     if (spec.pumpIsHasteUntilEot()) {
         effect->armHaste(ctx.game, source.isNull() ? QStringLiteral("") : source);
@@ -786,6 +817,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     }
     rules::CardFacts copyFacts = serverrules::factsOf(*ctx.library, copied, true);
     copyFacts.tapped = spec.tapped;
+    const CardRulesState::CopyMods mods = modsOf(spec);
     int numCopies = spec.numCopies;
     QString why;
     if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, ctx.caster, copyFacts, spec.numCopies, &numCopies,
@@ -808,15 +840,16 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         appendTokens(spec, ctx, out,
                      std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), QString(), copied->getColor(),
                                                         look.pt, numCopies, spec.tapped, look.row,
-                                                        copied->getTokenScript(), QString(), look.annotation));
+                                                        copied->getTokenScript(), QString(), look.annotation, mods));
     } else {
         int p = 0;
         int t = 0;
         const QString pt = rules::parsePT(face->pt, p, t) ? face->pt : QString();
         appendTokens(spec, ctx, out,
-                     std::make_shared<CopyTokensEffect>(
-                         ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies,
-                         spec.tapped, rules::tableGridRow(copyFacts.types), QString(), copied->getCopyOf()));
+                     std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), copied->getProviderId(),
+                                                        copied->getColor(), pt, numCopies, spec.tapped,
+                                                        rules::tableGridRow(copyFacts.types), QString(),
+                                                        copied->getCopyOf(), QString(), mods));
     }
     return {};
 }
@@ -1700,6 +1733,19 @@ public:
                     onTable ? copyBlock(*ctx.library, copied) : publicZoneCopyBlock(*ctx.library, copied);
                 !reason.isEmpty()) {
                 return reason;
+            }
+        }
+        if (spec.optional && !spec.clonesDefinedCard()) {
+            // "You may have it become a copy": ask before changing the permanent. A defined-card clone asked already.
+            PromptSpec may;
+            may.kind = PromptSpec::Confirm;
+            may.responderId = controller->getPlayerId();
+            may.text = QStringLiteral("Do you want %1 to become a copy of %2?").arg(nameOf(source), nameOf(copied));
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                           {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList keys;
+            if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
+                return {};
             }
         }
         out.effects.append(std::make_shared<CloneEffect>(source, controller, copied->getName(), spec));

@@ -18,6 +18,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
 #include "resolve_pause.h"
+#include "rewind_vote.h"
 #include "server_abilities.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
@@ -38,6 +39,7 @@
 #include "server_prerelease_deck_validation.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "undo_entries.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -175,9 +177,8 @@ void Server_Player::setupZones()
     speedCounterId = -1;
     speedRaisedTurn = -1;
     speedRaisedTo = 0;
-    if (game->getCommanderRules()) {
-        poisonCounterId = createCounter("poison", makeColor(150, 220, 90), 0, nullptr)->getId();
-    }
+    // Every player has a poison counter in every format (CR 122.1f, 704.5c), not only under Commander rules.
+    poisonCounterId = createCounter("poison", makeColor(150, 220, 90), 0, nullptr)->getId();
 
     // ------------------------------------------------------------------
 
@@ -493,6 +494,17 @@ bool Server_Player::isCommanderDamageCounter(int counterId) const
                        [counterId](int id) { return id == counterId; });
 }
 
+bool Server_Player::isGameCounter(int counterId) const
+{
+    if (counterId == LIFE_COUNTER_ID || counterId == speedCounterId || manaTypeForCounter(counterId) >= 0 ||
+        isCommanderDamageCounter(counterId) || commanderTaxCounters.values().contains(counterId)) {
+        return false;
+    }
+    // The storm tally kept beside the mana counters is a display number, not a counter (CR 122.1).
+    const Server_Counter *counter = counters.value(counterId, nullptr);
+    return counter && counter->getName() != QStringLiteral("storm");
+}
+
 void Server_Player::syncRestrictedMana()
 {
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
@@ -663,6 +675,10 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
         }
     }
     if (!game->getCommanderRules()) {
+        // The poison loss (CR 704.5c) holds in every format; the life and commander-damage notices stay Commander's.
+        if (counterId == poisonCounterId) {
+            checkLossThresholds(counterId, oldValue, newValue, ges);
+        }
         return;
     }
     if (!isCommanderDamageCounter(counterId)) {
@@ -753,6 +769,7 @@ void Server_Player::clearZones()
 
     lastDrawList.clear();
     miracleCasts.clear();
+    deferredMiracles.clear();
 }
 
 void Server_Player::addCounter(Server_Counter *counter)
@@ -839,9 +856,12 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
     eventOthers.set_number(number);
     Event_DrawCards eventPrivate(eventOthers);
 
+    // DRAW-FROM-BOTTOM: a DrawFromBottom static naming this player (Lantern of Undersight, River Song) draws from the
+    // bottom of the library instead of the top.
+    const bool fromBottom = serverrules::drawsFromBottom(this);
     QList<const Server_Card *> drawnCommanders;
     for (int i = 0; i < number; ++i) {
-        Server_Card *card = deckZone->getCard(0, nullptr, true);
+        Server_Card *card = deckZone->getCard(fromBottom ? deckZone->getCards().size() - 1 : 0, nullptr, true);
         handZone->insertCard(card, -1, 0);
         lastDrawList.append(card->getId());
         game->noteCardDrawn(card);
@@ -864,7 +884,9 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
 
     game->noteCardsDrawn(playerId, number);
     if (number > 0) {
-        revealTopCardIfNeeded(deckZone, ges);
+        if (!fromBottom) {
+            revealTopCardIfNeeded(deckZone, ges); // the card that left is the top one; a bottom draw reveals nothing
+        }
         int currentKnownCards = deckZone->getCardsBeingLookedAt();
         deckZone->setCardsBeingLookedAt(currentKnownCards - number);
     }
@@ -1109,7 +1131,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     Event_GameLogNotice notice;
                     notice.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
                     notice.set_card_id(card->getId());
-                    notice.set_card_name(card->getName().toStdString());
+                    if (!card->getFaceDown()) { // #1986: a face-down spell's name stays hidden
+                        notice.set_card_name(card->getName().toStdString());
+                    }
                     notice.set_reason(why.toStdString());
                     ges.enqueueGameEvent(notice, playerId);
                 }
@@ -1458,15 +1482,37 @@ void Server_Player::noteDrawEvents(int drawn, GameEventStorage *miracleGes)
     QString why;
     if (keyword.isEmpty()) {
         why = QStringLiteral("a miracle the server can't read or decide: cast it by hand");
-    } else if (!miracleGes) {
-        why = QStringLiteral("drawn by an effect: cast it for its miracle cost by hand");
-    } else if (!openMiraclePrompt(first, keyword, *miracleGes)) {
-        why = QStringLiteral("another question is open: cast it for its miracle cost by hand");
+    } else if (!miracleGes || !openMiraclePrompt(first, keyword, *miracleGes)) {
+        // A draw during a resolve (or another question) can't interrupt it: the offer waits for it to finish.
+        deferMiracle(first, keyword);
+        return;
     }
     if (!why.isEmpty()) {
         gaplog::recordGap(game, QStringLiteral("manual:miracle"), first->getName(), QStringLiteral("miracle"), {}, why,
                           QStringLiteral("noteDrawEvents"));
     }
+}
+
+void Server_Player::deferMiracle(Server_Card *card, const QString &keyword)
+{
+    if (card && !keyword.isEmpty()) {
+        deferredMiracles.append({card->getId(), keyword});
+    }
+}
+
+void Server_Player::openDeferredMiraclePrompt(GameEventStorage &ges)
+{
+    if (conceded || game->getPendingResolve() || deferredMiracles.isEmpty()) {
+        return;
+    }
+    const DeferredMiracle next = deferredMiracles.takeFirst();
+    Server_CardZone *hand = zones.value(ZoneNames::HAND);
+    Server_Card *card = hand ? hand->getCard(next.cardId) : nullptr;
+    if (!card) {
+        openDeferredMiraclePrompt(ges); // it left the hand meanwhile (discarded, played): the next one
+        return;
+    }
+    openMiraclePrompt(card, next.keyword, ges);
 }
 
 bool Server_Player::openMiraclePrompt(Server_Card *card, const QString &keyword, GameEventStorage &ges)
@@ -1495,7 +1541,9 @@ bool Server_Player::openMiraclePrompt(Server_Card *card, const QString &keyword,
     pending.spec.responderId = playerId;
     pending.spec.min = 1;
     pending.spec.max = 1;
-    pending.spec.text = QStringLiteral("Reveal %1 and cast it for its miracle cost (%2)?").arg(card->getName(), cost);
+    // A card in hand is hidden: the others are told neither which card was drawn nor its cost (the options name it).
+    pending.spec.hidesSource = true;
+    pending.spec.text = QStringLiteral("Reveal the card you drew and cast it for its miracle cost?");
     pending.spec.options = {{QStringLiteral("pay"), QStringLiteral("Cast it for %1").arg(cost)},
                             {QStringLiteral("decline"), QStringLiteral("Keep it in hand")}};
     pending.deadline = game->promptDeadline();
@@ -1779,6 +1827,11 @@ Response::ResponseCode Server_Player::cmdSetActivePhase(const Command_SetActiveP
         }
     }
 
+    // Cockatrice phases run from untap (0) to end step (10); anything else would index past the phase tables.
+    if (cmd.phase() > 10) {
+        return Response::RespInvalidData;
+    }
+
     game->setActivePhase(cmd.phase());
 
     return Response::RespOk;
@@ -2035,6 +2088,10 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         return Response::RespNameNotFound;
     }
 
+    if (cmd.merge()) {
+        // #2018: merging resolves nothing, so it leaves an open question (and a paused resolve) as it is.
+        return mergeOfferGroup(card, *library, ges);
+    }
     if (const PendingResolve *pending = game->getPendingResolve()) {
         if (pending->paused) {
             // F1-6: part of that spell has happened; nothing else resolves until its last pick is made or given up.
@@ -2176,6 +2233,90 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         ges.enqueueGameEvent(event, playerId);
     }
     return resolved > 0 ? Response::RespOk : first;
+}
+
+Response::ResponseCode
+Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary &library, GameEventStorage &ges)
+{
+    // #1748: a player asks for the repeated offers on their stack to become one group; nothing merges on its own.
+    const auto refuse = [&](const QString &reason) {
+        gaplog::recordGap(game, QStringLiteral("refused:merge"), card->getName(), {}, {}, reason,
+                          QStringLiteral("resolve"));
+        Event_GameLogNotice event;
+        event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason(reason.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    };
+    if (!card->isOfferedTrigger() || card->isOfferedAbility()) {
+        return refuse(QStringLiteral("only a trigger offer merges with other offers"));
+    }
+    // #2018: an undo still in reach that resolved a member of an offer token (its spellCardId, or a folded member's)
+    // would look for that token, so the token is never taken in by a merge, nor is it the survivor, until that undo is
+    // out of reach. Offers a reachable resolve put on the stack may merge: undoing it withdraws them through the group
+    // they are in now (withdrawOffers).
+    const auto undoReaches = [this](const Server_Card *offer) {
+        const std::function<bool(const ResolveRecord &)> names = [&](const ResolveRecord &record) {
+            if (record.casterPlayerId == playerId && record.spellCardId == offer->getId()) {
+                return true;
+            }
+            for (const ResolveRecord &member : record.members) {
+                if (names(member)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (int i = 0; i < game->resolveRecordCount(); ++i) {
+            if (names(game->resolveRecordAt(i))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // #2018: a member paused on a question stays where it is; the merge is refused if it would be the survivor.
+    const PendingResolve *pending = game->getPendingResolve();
+    const auto isPending = [pending, this](const Server_Card *offer) {
+        return pending && pending->casterId == playerId && pending->cardId == offer->getId();
+    };
+    if (isPending(card)) {
+        return refuse(QStringLiteral("this offer is waiting on an answer; merge it once that is settled"));
+    }
+    if (undoReaches(card)) {
+        return refuse(QStringLiteral("an undo can still reach this offer; merge it once that is settled"));
+    }
+    QString heldReason; // why a neighbouring offer of this group was held back, if one was
+    const auto keepApart = [&](const Server_Card *offer) {
+        if (isPending(offer)) {
+            heldReason = QStringLiteral("the next offer of this trigger is waiting on an answer; merge once that is "
+                                        "settled");
+            return true;
+        }
+        if (undoReaches(offer)) {
+            heldReason = QStringLiteral("an undo can still reach the next offer of this trigger; merge once that is "
+                                        "settled");
+            return true;
+        }
+        return false;
+    };
+    const QString name = card->getName();
+    const int tokenId = card->getId();
+    const int merged = effectsupport::mergeOffers(
+        this, card, library, game->getRoom()->getServer()->getTriggerOfferMemberLimit(), ges, keepApart);
+    if (merged == 0) {
+        return refuse(heldReason.isEmpty()
+                          ? QStringLiteral("there is no other offer of this trigger next to it on the stack to merge")
+                          : heldReason);
+    }
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::OFFERS_MERGED);
+    event.set_card_id(tokenId);
+    event.set_card_name(name.toStdString());
+    event.set_value(merged);
+    event.set_remaining(card->getOfferCount());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
 }
 
 void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
@@ -2644,7 +2785,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
 }
 
 Response::ResponseCode
-Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseContainer & /*rc*/, GameEventStorage &ges)
+Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
     if (!game->getAutomateCardEffects()) {
         return Response::RespFunctionNotAllowed;
@@ -2655,46 +2796,92 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
     if (conceded) {
         return Response::RespContextError;
     }
+    const auto fail = [&](const QString &spellName, const QString &why) {
+        Event_GameLogNotice event;
+        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
+        if (!spellName.isEmpty()) {
+            event.set_card_name(spellName.toStdString());
+        }
+        event.set_reason(why.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+    };
+    // #2088: a face-down spell is named only to its controller and a judge (CR 708.6); everyone else gets the
+    // placeholder, and the named copy never leaves the private event.
+    const auto enqueueNotice = [&](Event_GameLogNotice event, const ResolveRecord &record, bool maySeeName) {
+        if (!record.spellNameHidden || !maySeeName) {
+            ges.enqueueGameEvent(event, playerId);
+            return;
+        }
+        ges.enqueueGameEvent(event, playerId, GameEventStorageItem::SendToPrivate, playerId);
+        event.set_card_name(QStringLiteral("a face-down spell").toStdString());
+        ges.enqueueGameEvent(event, -1, GameEventStorageItem::SendToOthers);
+    };
     // F1-6: a resolve waiting for its last pick is not in the history yet; undo takes back what it did so far.
     const bool paused = resolvepause::isPaused(game);
-    if (!paused && !game->hasResolveHistory()) {
-        Event_GameLogNotice event;
-        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
-        event.set_reason("there is no resolved spell to undo");
-        ges.enqueueGameEvent(event, playerId);
+    if (!paused && !game->hasUndoEntries()) {
+        fail({}, QStringLiteral("there is no resolved spell to undo"));
         return Response::RespContextError;
     }
+    // UNDO-S4: a rewind that ran after every asked player approved it skips the caster checks below.
+    const bool approved = rewindvote::approvedRunActive(game);
+    // True when the rewind from history index @p firstIndex holds other players' entries: it is not run, a request
+    // asks them instead (@p gateResponse is the answer). An own-only rewind runs, and cancels a pending request.
+    Response::ResponseCode gateResponse = Response::RespOk;
+    const auto askOthers = [&](int firstIndex, int targetId) {
+        if (approved || paused) {
+            return false;
+        }
+        const QMap<int, int> owners =
+            isJudge() ? QMap<int, int>() : rewindvote::otherOwners(game, playerId, firstIndex);
+        if (owners.isEmpty()) {
+            rewindvote::cancelOnAction(game, playerId, ges);
+            return false;
+        }
+        gateResponse = rewindvote::open(game, playerId, targetId, firstIndex, owners, ges);
+        return true;
+    };
 
-    const std::shared_ptr<resolvepause::PausedResolve> pausedState =
-        paused ? game->getPendingResolve()->paused : nullptr;
-    const ResolveRecord &record = pausedState ? pausedState->record : game->lastResolveRecord();
-    if (record.casterPlayerId != playerId && !isJudge()) {
-        Event_GameLogNotice event;
-        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
-        event.set_card_name(record.spellName.toStdString());
-        event.set_reason("only the caster or a judge can undo the last resolve");
-        ges.enqueueGameEvent(event, playerId);
-        return Response::RespFunctionNotAllowed;
-    }
-
-    const QString spellName = record.spellName;
-    const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
-    QString reason = paused         ? resolvepause::undoPausedResolve(game, ges)
-                     : combatDamage ? CombatResolver::undo(game, record, ges)
-                                    : CardEffectResolver::undo(game, record, ges);
-    // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
-    for (auto member = record.members.rbegin(); reason.isEmpty() && member != record.members.rend(); ++member) {
-        reason = CardEffectResolver::undo(game, *member, ges);
-    }
-    Event_GameLogNotice event;
-    event.set_card_name(spellName.toStdString());
-    if (!reason.isEmpty()) {
-        gaplog::recordGap(game, QStringLiteral("refused:undo"), spellName, {}, {}, reason,
-                          QStringLiteral("undo")); // GAP-LOG-3
-        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
-        event.set_reason(reason.toStdString());
-        ges.enqueueGameEvent(event, playerId);
-        return Response::RespContextError;
+    // QOL-UNDO-TO-POINT: how many records, newest first, this command takes back.
+    int count = 1;
+    if (cmd.has_to_record_id()) {
+        if (paused) {
+            fail({}, QStringLiteral("answer or undo the resolve that is waiting first"));
+            return Response::RespContextError;
+        }
+        const int index = game->findResolveRecord(cmd.to_record_id());
+        if (index < 0) {
+            fail({}, QStringLiteral("that resolve is not in the history"));
+            return Response::RespContextError;
+        }
+        count = game->resolveRecordCount() - index;
+        if (askOthers(index, cmd.to_record_id())) {
+            return gateResponse;
+        }
+        // All or nothing: everyone in the range must be allowed before anything changes.
+        bool onlySnapshots = true;
+        for (int i = index; i < game->resolveRecordCount(); ++i) {
+            const ResolveRecord &queued = game->resolveRecordAt(i);
+            if (undoentries::needsApprovalFrom(queued, playerId) && !isJudge() && !approved) {
+                fail(queued.displayName(false), QStringLiteral("only the caster or a judge can undo this resolve"));
+                return Response::RespFunctionNotAllowed;
+            }
+            onlySnapshots = onlySnapshots && queued.kind == ResolveRecord::Snapshot;
+        }
+        // A long rewind over Snapshot entries only: the keyframe taken before the oldest one is the state to go back
+        // to.
+        if (onlySnapshots && count > 1 && undoentries::restoreKeyframeBefore(game, game->resolveRecordAt(index).id)) {
+            Event_GameLogNotice event;
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_UNDONE);
+            event.set_card_name(game->resolveRecordAt(index).spellName.toStdString());
+            for (int done = 0; done < count; ++done) {
+                game->popResolveRecord();
+            }
+            ges.enqueueGameEvent(event, playerId);
+            game->markRewindResync();
+            return Response::RespOk;
+        }
+    } else if (askOthers(game->resolveRecordCount() - 1, -1)) {
+        return gateResponse;
     }
 
     const auto takeBackPersistentMana = [this](const ResolveRecord &undone) {
@@ -2714,17 +2901,57 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
             }
         }
     };
-    takeBackPersistentMana(record);
-    for (auto member = record.members.rbegin(); member != record.members.rend(); ++member) {
-        takeBackPersistentMana(*member);
-    }
 
-    if (!paused) {
-        game->popResolveRecord();
+    for (int done = 0; done < count; ++done) {
+        const std::shared_ptr<resolvepause::PausedResolve> pausedState =
+            paused ? game->getPendingResolve()->paused : nullptr;
+        // A copy: popping the record below must not leave this dangling.
+        const ResolveRecord record = pausedState ? pausedState->record : game->lastUndoEntry();
+        const bool maySeeName = record.casterPlayerId == playerId || isJudge();
+        if (undoentries::needsApprovalFrom(record, playerId) && !isJudge() && !approved) {
+            fail(record.displayName(false), QStringLiteral("only the caster or a judge can undo the last resolve"));
+            return Response::RespFunctionNotAllowed;
+        }
+
+        const QString spellName = record.displayName(maySeeName);
+        const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
+        // UNDO-S3: an entry of a command that made no record is undone by applying its reverse delta.
+        QString reason = paused                                   ? resolvepause::undoPausedResolve(game, ges)
+                         : record.kind == ResolveRecord::Snapshot ? undoentries::undoEntry(game, record)
+                         : combatDamage                           ? CombatResolver::undo(game, record, ges)
+                                                                  : CardEffectResolver::undo(game, record, ges);
+        // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
+        for (auto member = record.members.rbegin(); reason.isEmpty() && member != record.members.rend(); ++member) {
+            reason = CardEffectResolver::undo(game, *member, ges);
+        }
+        if (record.kind == ResolveRecord::Snapshot && !paused && reason.isEmpty()) {
+            game->markRewindResync();
+        }
+        Event_GameLogNotice event;
+        event.set_card_name(spellName.toStdString());
+        if (!reason.isEmpty()) {
+            gaplog::recordGap(game, QStringLiteral("refused:undo"), spellName, {}, {}, reason,
+                              QStringLiteral("undo")); // GAP-LOG-3
+            // An undo to a point stops at the blocking record; what was already taken back stays undone.
+            event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
+            event.set_reason(reason.toStdString());
+            enqueueNotice(event, record, maySeeName);
+            return Response::RespContextError;
+        }
+
+        takeBackPersistentMana(record);
+        for (auto member = record.members.rbegin(); member != record.members.rend(); ++member) {
+            takeBackPersistentMana(*member);
+        }
+
+        if (!paused) {
+            game->popResolveRecord();
+        }
+        event.set_notice_type(combatDamage ? Event_GameLogNotice::COMBAT_DAMAGE_UNDONE
+                                           : Event_GameLogNotice::RESOLVE_UNDONE);
+        enqueueNotice(event, record, maySeeName);
     }
-    event.set_notice_type(combatDamage ? Event_GameLogNotice::COMBAT_DAMAGE_UNDONE
-                                       : Event_GameLogNotice::RESOLVE_UNDONE);
-    ges.enqueueGameEvent(event, playerId);
+    undoentries::noteRewind(game);
     return Response::RespOk;
 }
 
@@ -2888,6 +3115,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             const int before = zones.value(ZoneNames::HAND)->getCards().size();
             drawCards(ges, draws);
             drawn = zones.value(ZoneNames::HAND)->getCards().size() - before;
+            noteDrawEvents(drawn); // a cycling draw is a draw like any other (CR 121.1)
         }
         if (loseLife > 0) {
             mutators::changeLife(this, ges, -loseLife);
@@ -3642,7 +3870,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             Event_GameLogNotice refusal;
             refusal.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
             refusal.set_card_id(spell->getId());
-            refusal.set_card_name(spell->getName().toStdString());
+            if (!spell->getFaceDown()) { // #1986: a face-down spell's name stays hidden
+                refusal.set_card_name(spell->getName().toStdString());
+            }
             refusal.set_reason(why.toStdString());
             ges.enqueueGameEvent(refusal, playerId);
             return Response::RespContextError;
@@ -4010,27 +4240,33 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
     record.cardId = token->getId();
     record.cardName = token->getName();
     record.crewRecorded = true;
+    // Crew and Saddle share this payment, so the action is the source's: a Mount is saddled, anything else crewed
+    // (the same test crewCandidates makes). One kind of event per action, never both: a card may carry a Mode$ Crewed
+    // and a Mode$ Saddled line, and both must not fire from one payment.
+    const bool saddling = serverrules::factsOf(*library, vehicle, true, false).types.contains(QStringLiteral("Mount"));
     QStringList names;
     for (Server_Card *member : crew) {
         mutators::setCardTapped(this, ges, member, true, true);
         record.tappedIds.append(member->getId());
         record.tappedNames.append(member->getName());
         names << member->getName();
-        // P5d: each creature that crews sets off Crewed triggers (one event each). The Vehicle is the event's
-        // subject (so Defined$ TriggeredCard* names it); ValidCrew$ judges the crewing creature.
-        TriggerEvent crewed;
-        crewed.kind = rules::TriggerSpec::Event::Crewed;
-        crewed.subject = vehicle;
-        crewed.subjectZoneChanges = vehicle->getZoneChanges();
-        crewed.controllerId = playerId; // the Vehicle is on the activating player's battlefield
-        crewed.name = vehicle->getName();
-        crewed.activeFace = vehicle->getActiveFace();
-        crewed.providerId = vehicle->getProviderId();
-        crewed.crewCard = member;
-        crewed.crewControllerId = playerId; // only the activating player's creatures can crew
-        crewed.crewCount = int(crew.size());
-        crewed.crewFacts = serverrules::factsOf(*library, member, true, false);
-        game->noteTriggerEvent(crewed);
+        // P5d: each creature that crews sets off Crewed triggers (one event each), or Saddled triggers when it
+        // saddled a Mount instead. The Mount or Vehicle is the event's subject (so Defined$ TriggeredCard* names
+        // it); ValidCrew$ judges the creature.
+        TriggerEvent action;
+        action.kind = saddling ? rules::TriggerSpec::Event::Saddled : rules::TriggerSpec::Event::Crewed;
+        action.subject = vehicle;
+        action.subjectZoneChanges = vehicle->getZoneChanges();
+        action.controllerId = playerId; // the Vehicle is on the activating player's battlefield
+        action.name = vehicle->getName();
+        action.activeFace = vehicle->getActiveFace();
+        action.providerId = vehicle->getProviderId();
+        action.crewCard = member;
+        action.crewControllerId = playerId; // only the activating player's creatures can crew
+        action.crewCount = int(crew.size());
+        action.crewFacts = serverrules::factsOf(*library, member, true, false);
+        action.turnPlayerId = game->getActivePlayer();
+        game->noteTriggerEvent(action);
     }
     // The Vehicle remembers how many crewed it, for the BecomesCrewed trigger when the crew ability resolves.
     vehicle->setPendingCrewCount(int(crew.size()));

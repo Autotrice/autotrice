@@ -15,7 +15,7 @@ message Event_GameLogNotice {
         COMMANDER_DAMAGE_LETHAL = 2;
         // Commander rules: a player's life total dropped to 0 or less
         LIFE_LETHAL = 3;
-        // Commander rules: a player has 10 or more poison counters
+        // Any format: a player has 10 or more poison counters (rule 704.5c)
         POISON_LETHAL = 4;
         // Commander rules: the active player ends the turn with more than 7 cards in hand; value holds the hand size
         HAND_SIZE_EXCEEDED = 5;
@@ -184,6 +184,10 @@ message Event_GameLogNotice {
         SHORTCUT_DONE = 74;
         // Automated card effects (L1): a shortcut was refused before it ran; reason says why and nothing changed.
         SHORTCUT_REFUSED = 75;
+        // Automated card effects (#1748): a Command_ResolveCard with merge took other offers of the same trigger into
+        // one group. card_id/card_name is the surviving token; value is how many tokens were taken in, remaining how many
+        // members the group holds now.
+        OFFERS_MERGED = 76;
     }
 
     extend GameEvent {

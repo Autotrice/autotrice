@@ -308,11 +308,16 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
     pick.count = amount;
     const QString selector = part.selector.trimmed();
     if (pick.kind == AltCostPick::OpponentGainsLife) {
-        if (selector != QLatin1String("Player.Opponent") && selector != QLatin1String("Opponent")) {
-            reasons.append(tag + QStringLiteral(":") + selector);
-            return false;
+        if (selector == QLatin1String("Player.Opponent") || selector == QLatin1String("Opponent")) {
+            return true;
         }
-        return true;
+        // `Player.Other`: each other player gains the life (Reverent Silence, Skyshroud Cutter), not one chosen one.
+        if (selector == QLatin1String("Player.Other")) {
+            pick.eachOther = true;
+            return true;
+        }
+        reasons.append(tag + QStringLiteral(":") + selector);
+        return false;
     }
     // `Sac<1/CARDNAME>` and, for an ability activated from the hand, `Discard<1/CARDNAME>` ("Discard this card": the
     // channel cards, Gideon's Memorial): the source pays for itself.
@@ -425,10 +430,12 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     out.valid = true;
     out.evoke = line.param(QStringLiteral("Evoke")).trimmed() == QLatin1String("True");
     out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
-    static const QStringList known = {
-        "Mode",        "ValidSA",         "ValidCard",         "ValidPlayer", "Cost",      "EffectZone",
-        "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
-        "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Overload",  "StackDescription"};
+    out.awaken = line.param(QStringLiteral("Awaken")).trimmed() == QLatin1String("True");
+    static const QStringList known = {"Mode",           "ValidSA",         "ValidCard",         "ValidPlayer",
+                                      "Cost",           "EffectZone",      "Description",       "IsPresent",
+                                      "PresentCompare", "PresentZone",     "Condition",         "CheckSVar",
+                                      "SVarCompare",    "CheckSecondSVar", "SecondSVarCompare", "Evoke",
+                                      "Overload",       "Awaken",          "StackDescription"};
     for (const auto &pair : line.params) {
         if (pair.first == QLatin1String("Announce")) {
             continue; // read below: a hint for X, which the cost itself must fill
@@ -463,10 +470,13 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         if (!out.cost.mana.valid) {
             out.reasons.append(QStringLiteral("cost:mana"));
         }
-        if (out.cost.mana.xCount() > 0) {
-            out.reasons.append(QStringLiteral("cost:X"));
+        // X-PAID: an X in the cost is chosen by the payer and charged as that much generic mana (server_mana fills
+        // every X shard from the announced X), so it is not a reason by itself.
+        for (const QString &reason : out.cost.unsupportedReasons()) {
+            if (reason != QLatin1String("cost:X")) {
+                out.reasons.append(reason);
+            }
         }
-        out.reasons.append(out.cost.unsupportedReasons());
     }
     const QString announce = line.param(QStringLiteral("Announce")).trimmed();
     if (!announce.isEmpty()) {

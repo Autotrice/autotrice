@@ -68,7 +68,7 @@ TEST(PlayerTargetFormsTest, ChoosePlayerAcceptsEverySpellingOfOpponents)
         EXPECT_EQ(check(text.constData()), QStringList{}) << choices;
     }
     EXPECT_EQ(check("DB$ ChoosePlayer | Defined$ You | Choices$ Player.Active"),
-              QStringList{"valid:ChoosePlayer.Player.Active"});
+              QStringList{"valid:ChoosePlayer.Choices.Player.Active"});
 }
 
 // S1a2: `TargetingPlayer$` names who picks the target; `TargetingPlayerControls$ True` limits the pick to what that

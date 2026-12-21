@@ -758,7 +758,8 @@ TEST_F(CommanderRulesTest, DesignationsNeedCommanderRules)
     startGame(false);
     EXPECT_EQ(setDesignation(playerA, Command_SetDesignation::MONARCH, playerA->getPlayerId()),
               Response::RespFunctionNotAllowed);
-    EXPECT_EQ(playerA->getPoisonCounterId(), -1);
+    // #2282: poison counters are not a Commander rule (CR 122.1f); every game has one.
+    EXPECT_NE(playerA->getPoisonCounterId(), -1);
 }
 
 TEST_F(CommanderRulesTest, DeletingTaxCounterKeepsCommanderOwnershipAndSafeDetach)

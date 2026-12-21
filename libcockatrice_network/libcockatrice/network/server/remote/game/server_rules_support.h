@@ -74,6 +74,26 @@ struct FaceChoice
 /// named "A // B" with no usable face name is ambiguous (face -1). With no script, no script at all.
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName = {});
 
+/// U-MECH-MUTATE: the merged permanent's face as a one-face script: name, mana cost, colours, types, P/T and loyalty
+/// from the top component; keywords (no equal repeats), abilities, triggers, statics, replacements and SVars from
+/// every component in merge order. Empty (with @p reason) when a component has no script or two components use one
+/// SVar name for different values. Cached for the life of the process: the script pointer is stable.
+FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *host, QString *reason = nullptr);
+
+/// U-MECH-MUTATE: why @p spell cannot be merged into @p host (a token, copy, face-down or other-face host; a copied,
+/// transforming or already-merged spell; a repeated name; an SVar clash). Empty when it can be merged.
+QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell);
+
+/// U-MECH-MUTATE: merges @p spell into @p host, taking it out of its zone (@p over puts it on top): updates the host's
+/// annotation, notes a Mutates event on it and invalidates the eval cache. False, changing nothing, when mergeBlock
+/// refuses; @p reason says why.
+bool mergeCardInto(Server_Game *game,
+                   const rules::CardScriptLibrary &library,
+                   Server_Card *host,
+                   Server_Card *spell,
+                   bool over,
+                   QString *reason = nullptr);
+
 /// The card's printed script face (ignoring Layer 6 ability removal), or nullptr for cards without one (most tokens)
 /// or an unpicked half of a split card. Serves layers 2-5 (including Changeling/Devoid), the removal check itself,
 /// Layer 1 copy sources, off-battlefield zones, and abilities already on the stack.

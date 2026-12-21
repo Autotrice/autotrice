@@ -1,7 +1,8 @@
-// SetState (Transform, Flip, TurnFaceDown and TurnFaceUp): the support side. The resolve side is
+// SetState (Transform, Flip, TurnFaceDown and TurnFaceUp) and Meld: the support side. The resolve side is
 // game/effects/set_state_handler.cpp in the network library. The parsing is rules::SetStateSpec (XFORM-S1a); only
 // `Mode$ Transform`, `Mode$ Flip` and `Mode$ TurnFaceDown` (without FaceDownPower$ and the like) and `Mode$ TurnFaceUp`
-// on the source itself or one targeted permanent are resolved. Unspecialize and Meld stay manual.
+// on the source itself or one targeted permanent are resolved. Unspecialize and the meld itself stay manual, but a
+// well-formed `Meld` link is read like a state change so the rest of the card can automate.
 
 #include "../effect_registry.h"
 #include "../set_state_spec.h"
@@ -30,9 +31,12 @@ QStringList checkSetState(const ScriptAbility &ability, const QMap<QString, QStr
         reasons.append(QStringLiteral("param:SetState.CheckSVar"));
     }
     reasons.removeAll(QStringLiteral("condition:CheckSVar"));
-    if (spec.mode != SetStateSpec::Transform && spec.mode != SetStateSpec::Flip &&
-        spec.mode != SetStateSpec::TurnFaceDown && spec.mode != SetStateSpec::TurnFaceUp &&
-        spec.mode != SetStateSpec::UnknownMode) {
+    const bool meldApi = ability.api == QLatin1String("Meld");
+    const bool knownMode = meldApi ? spec.mode == SetStateSpec::Meld
+                                   : (spec.mode == SetStateSpec::Transform || spec.mode == SetStateSpec::Flip ||
+                                      spec.mode == SetStateSpec::TurnFaceDown ||
+                                      spec.mode == SetStateSpec::TurnFaceUp || spec.mode == SetStateSpec::UnknownMode);
+    if (!knownMode) {
         reasons.append(QStringLiteral("mode:") + SetStateSpec::modeName(spec.mode));
     }
     if (spec.mode == SetStateSpec::TurnFaceDown && spec.target == SetStateSpec::Other) {
@@ -41,13 +45,35 @@ QStringList checkSetState(const ScriptAbility &ability, const QMap<QString, QStr
     SetStateSpec::Condition condition = spec.condition;
     condition.checkSVar.clear();
     if (!condition.isEmpty()) {
-        reasons.append(QStringLiteral("condition:SetState"));
+        reasons.append(meldApi ? QStringLiteral("condition:Meld") : QStringLiteral("condition:SetState"));
     }
     if (spec.target == SetStateSpec::Targeted) {
         // No ValidTgts$ means `Defined$ Targeted`: the target of an earlier link (TARGETS-NONE-2).
         if (!spec.validTgts.isEmpty() && TargetSpec::parse(spec.validTgts).players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
         }
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
+/// UnlockDoor: unlocks or locks one door of a target Room (CR 709.5). The door state is on the permanent, so only
+/// the target form is read; the `Choices$` forms stay manual.
+QStringList checkUnlockDoor(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"ValidTgts", "TgtPrompt", "TargetMin", "TargetMax", "Mode", "SorcerySpeed"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
+    if (mode != QLatin1String("Unlock") && mode != QLatin1String("Lock") && mode != QLatin1String("LockOrUnlock")) {
+        reasons.append(QStringLiteral("param:UnlockDoor.Mode"));
+    }
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (spec.players != TargetSpec::None || spec.cardTerms.isEmpty() || !spec.isSupported()) {
+            reasons.append(QStringLiteral("targets:UnlockDoor"));
+        }
+    } else {
+        reasons.append(QStringLiteral("param:UnlockDoor.ValidTgts")); // a Choices$ pick stays manual
     }
     reasons.removeDuplicates();
     return reasons;
@@ -63,6 +89,11 @@ void registerSetStateChecks(EffectRegistry &registry)
         return checkSetState(ability, svars);
     };
     registry.add(QStringLiteral("SetState"), check);
+    // MELD: the pair (Name/Primary/Secondary) is read by SetStateSpec; the meld itself is resolved by hand.
+    registry.add(QStringLiteral("Meld"), check);
+    EffectCheck unlock;
+    unlock.check = checkUnlockDoor;
+    registry.add(QStringLiteral("UnlockDoor"), unlock);
 }
 
 } // namespace rules

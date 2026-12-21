@@ -69,6 +69,11 @@ void parseRolledDie(const ScriptAbility &trigger, TriggerSpec &spec)
     const QString results = trigger.param(QStringLiteral("ValidResult")).trimmed();
     if (!results.isEmpty()) {
         for (const QString &part : results.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            // Highest: the die's top face, judged with the result and the sides the event carries.
+            if (part.trimmed() == QLatin1String("Highest")) {
+                spec.rolledHighest = true;
+                continue;
+            }
             TriggerSpec::RollTest test;
             if (!parseResultTest(part, test)) {
                 spec.rolledResults.clear();
@@ -108,6 +113,9 @@ bool rolledDieMatches(const TriggerSpec &spec, const TriggerContext &context)
         return false;
     }
     if (spec.rolledSides > 0 && context.rolledSides != spec.rolledSides) {
+        return false;
+    }
+    if (spec.rolledHighest && (context.rolledSides <= 0 || context.rolledResult != context.rolledSides)) {
         return false;
     }
     if (spec.rolledResults.isEmpty()) {

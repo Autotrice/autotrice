@@ -194,7 +194,9 @@ QStringList keywordsSoFar(Server_Game *game,
             if (buff.addKeywords.isEmpty() || buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
                 continue;
             }
-            if (grantedSurvives(loss, buff.timestamp) == GrantedSurvival::Survives) {
+            // A keyword granted by the same Animate line that removed the abilities is one effect: the removal
+            // applies first, the grant after it.
+            if (grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) == GrantedSurvival::Survives) {
                 for (const QString &keyword : buff.addKeywords) {
                     if (!list.contains(keyword)) {
                         list.append(keyword);
@@ -548,7 +550,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         const int playerId = card->getZone()->getPlayer()->getPlayerId();
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (!buff.addKeywords.isEmpty() && buff.targetPlayerId == playerId && buff.targetCardId == card->getId() &&
-                grantedSurvives(loss, buff.timestamp) == GrantedSurvival::Unknown) {
+                grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) == GrantedSurvival::Unknown) {
                 result.unknown = true;
                 addUncertain(buff.addKeywords);
                 if (anyProtection(buff.addKeywords)) {

@@ -146,6 +146,12 @@ const char *kScripts[][2] = {
             "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Creature/creature> | UnlessPayer$ "
             "Opponent\n"},
+    // t5b-cost-unless: the activator (the controller of this link) draws when another player pays (Shakedown Heavy,
+    // Development), so the payer's own hand and library are not used.
+    {"dra", "Name:Test Dra\nManaCost:3 W\nTypes:Enchantment\n"
+            "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Draw<1/Player.Activator> | UnlessPayer$ "
+            "Opponent\n"},
     // L1a: Remembered names players an earlier discard saw; none were remembered, so it can't be resolved.
     {"rem", "Name:Test Rem\nManaCost:3 W\nTypes:Enchantment\n"
             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
@@ -177,6 +183,11 @@ const char *kScripts[][2] = {
     {"dany", "Name:Test Dany\nManaCost:3 W\nTypes:Enchantment\n"
              "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ DamageYou<4> | UnlessPayer$ Player\n"},
+    // CR 118.3: "you" in a cost is the payer, so the payer's own creature matches Creature.YouCtrl.
+    {"pown", "Name:Test Pown\nManaCost:3 W\nTypes:Enchantment\n"
+             "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Sac<1/Creature.YouCtrl/creature you "
+             "control> | UnlessPayer$ Player\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -184,8 +195,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Rem", "Test Rec",
-                             "Test Nvar", "Test Nman", "Test Pany", "Test Dany"}) {
+    for (const char *name : {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Dra", "Test Rem",
+                             "Test Rec", "Test Nvar", "Test Nman", "Test Pany", "Test Dany", "Test Pown"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -486,8 +497,8 @@ TEST(UnlessNonManaSupportTest, TheNewPartsAreReadForYouAndTheTriggeringPlayer)
 
 TEST(UnlessNonManaSupportTest, UnsupportedFormsKeepTheirCostReason)
 {
-    for (const char *cost : {"PayEnergy<X>", "Return<X/Land>", "Return<1/CARDNAME>", "SubCounter<1/LOYALTY>",
-                             "SubCounter<X/OIL>", "Return<0/Land>"}) {
+    for (const char *cost :
+         {"PayEnergy<X>", "Return<X/Land>", "SubCounter<1/LOYALTY>", "SubCounter<X/OIL>", "Return<0/Land>"}) {
         const UnlessSpec spec =
             parseUnless((std::string("DB$ Tap | UnlessCost$ ") + cost + " | UnlessPayer$ You").c_str());
         EXPECT_FALSE(spec.hasPart) << cost;
@@ -626,16 +637,20 @@ TEST(UnlessNonManaSupportTest, DamageYouIsReadForEveryPayerAndAmount)
     EXPECT_FALSE(parseUnless("DB$ Destroy | UnlessCost$ DamageYou<2> PayLife<1> | UnlessPayer$ Player").isSupported());
 }
 
-TEST(UnlessNonManaSupportTest, TargetedAndAnyPayersStayUnsupported)
+TEST(UnlessNonManaSupportTest, TargetedAndAnyPayersPayTheirOwnPicks)
 {
+    // L1c: a Return or graveyard exile is picked from the payer's own cards, whoever is asked, so these are paid;
+    // the source's own counters are not a resource a targeted or any player pays.
     for (const char *payer : {"Targeted", "TargetedController", "Player"}) {
-        for (const char *cost : {"Return<1/Land>", "ExileFromGrave<1/Card>", "SubCounter<1/OIL>"}) {
+        for (const char *cost : {"Return<1/Land>", "ExileFromGrave<1/Card>"}) {
             const UnlessSpec spec =
                 parseUnless((std::string("DB$ Tap | UnlessCost$ ") + cost + " | UnlessPayer$ " + payer).c_str());
-            EXPECT_FALSE(spec.isSupported()) << cost << " " << payer;
-            EXPECT_EQ(spec.unsupported, QStringList{QStringLiteral("unless:cost:") + QString::fromLatin1(cost)})
-                << cost << " " << payer;
+            EXPECT_TRUE(spec.isSupported()) << cost << " " << payer;
         }
+        const UnlessSpec counter =
+            parseUnless((std::string("DB$ Tap | UnlessCost$ SubCounter<1/OIL> | UnlessPayer$ ") + payer).c_str());
+        EXPECT_FALSE(counter.isSupported()) << payer;
+        EXPECT_EQ(counter.unsupported, QStringList{QStringLiteral("unless:cost:SubCounter<1/OIL>")}) << payer;
     }
 }
 
@@ -676,6 +691,25 @@ TEST_F(UnlessNonManaTest, PayingReturnsTheOpponentsOwnPickAndSkipsTheEffect)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 2);
     EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Bear"), inHand);
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessNonManaTest, DrawPaidByAnotherPlayerDrawsForTheActivator)
+{
+    startGame();
+    place(players[0], "Test Dra", ZoneNames::TABLE);
+    const int casterHand = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "an opponent pays";
+    const int payerHand = int(zone(players[1], ZoneNames::HAND)->getCards().size());
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), casterHand + 1)
+        << "the activator draws, not the payer";
+    EXPECT_EQ(int(zone(players[1], ZoneNames::HAND)->getCards().size()), payerHand)
+        << "the payer does not draw for themselves";
 }
 
 TEST_F(UnlessNonManaTest, DecliningReturnLetsTheEffectHappenAndPaysNothing)
@@ -885,6 +919,24 @@ TEST_F(UnlessNonManaTest, AnyPlayerSacrificesFromTheirOwnCardsOfEitherKindAndUnd
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
+// CR 118.3: "you" in a cost is the player paying it, so a non-caster payer's own creature matches Creature.YouCtrl
+// and they are asked (before the fix the prompt was skipped as if declined).
+TEST_F(UnlessNonManaTest, AnyPlayerWithAYouCtrlCreatureIsAskedToPay)
+{
+    startGame();
+    place(players[0], "Test Pown", ZoneNames::TABLE);
+    place(players[1], "Test Bear", ZoneNames::TABLE); // the other payer's own creature
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the payer controls a creature, so they are asked";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    ASSERT_EQ(answer({1}), Response::RespOk); // declines
+    EXPECT_EQ(lifeOf(players[0]), life + 3);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
 TEST_F(UnlessNonManaTest, AnyPlayerWithNothingToSacrificeIsNotAskedAndTheEffectHappens)
 {
     startGame();
@@ -1092,7 +1144,8 @@ TEST(UnlessEnergySupportTest, UnreadableEnergyAmountsKeepTheirReason)
     EXPECT_EQ(reasons("PayEnergy<P>"), QStringList{QStringLiteral("unless:cost:PayEnergy<P>")});
     EXPECT_EQ(reasons("Mandatory PayEnergy<P>"), QStringList{QStringLiteral("unless:cost:Mandatory PayEnergy<P>")});
     EXPECT_FALSE(reasons("PayEnergy<X> PayLife<2>").isEmpty());
-    EXPECT_FALSE(reasons("1 PayEnergy<X>").isEmpty());
+    // t5b-cost-unless: one energy part plus mana is one whole cost, like any single part.
+    EXPECT_TRUE(reasons("1 PayEnergy<X>").isEmpty());
     // Mandatory is not read for another kind of cost on an ordinary link.
     EXPECT_FALSE(reasons("Mandatory PayLife<2>").isEmpty());
 }

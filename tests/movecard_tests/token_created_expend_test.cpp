@@ -11,12 +11,15 @@
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
+#include "game/undo_entries.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
 #include <QList>
+#include <QPair>
+#include <QSet>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -33,6 +36,7 @@
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_create_token.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -125,6 +129,10 @@ const char *kScripts[][2] = {
                       "T:Mode$ TokenCreated | ValidPlayer$ You | ValidToken$ Card.token+YouCtrl | "
                       "TriggerZones$ Battlefield | Execute$ TrigDrain\n"
                       "SVar:TrigDrain:DB$ LoseLife | LifeAmount$ 1 | Defined$ Opponent\n"},
+    {"etb_watcher", "Name:Test ETB Watcher\nManaCost:1 W\nTypes:Creature Cat\nPT:1/1\n"
+                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+                    "TriggerZones$ Battlefield | Execute$ TrigGain\n"
+                    "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
     {"story_watcher",
      "Name:Test Story Watcher\nManaCost:1 W\nTypes:Artifact\n"
      "T:Mode$ TokenCreatedOnce | ValidToken$ Creature.YouOwn | TriggerZones$ Battlefield | Execute$ TrigStory\n"
@@ -363,6 +371,47 @@ protected:
             }
         }
         return -1;
+    }
+
+    /// A client's Command_CreateToken of @p count tokens named @p name at (0, 0); the count is left unset when empty.
+    static Response::ResponseCode
+    createTokens(Server_Player *player, const QString &name, std::optional<int> count, GameEventStorage &ges)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateToken::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_name(name.toStdString());
+        cmd->set_types("Creature");
+        cmd->set_destroy_on_zone_change(true);
+        if (count) {
+            cmd->set_count(*count);
+        }
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        return player->processGameCommand(command, rc, ges);
+    }
+
+    /// The tokens on @p player's battlefield.
+    static QList<Server_Card *> tokensOn(Server_Player *player)
+    {
+        QList<Server_Card *> tokens;
+        for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            if (card->getDestroyOnZoneChange()) {
+                tokens.append(card);
+            }
+        }
+        return tokens;
+    }
+
+    /// How many trigger offers wait on @p player's stack, counting each merged offer's members.
+    static int offeredCount(Server_Player *player)
+    {
+        int count = 0;
+        for (const Server_Card *offer : offersOnStack(player)) {
+            count += offer->getOfferCount();
+        }
+        return count;
     }
 };
 
@@ -738,6 +787,121 @@ TEST_F(TokenCreatedExpendTest, ConvokeCreatureTapsDoNotCountTowardManaExpend)
     ASSERT_EQ(paySpell(p0, followUp, p2Ges), Response::RespOk);
     ASSERT_EQ(offersOnStack(p0).size(), 1);
     EXPECT_EQ(offersOnStack(p0).first()->getName(), QStringLiteral("Test Expend Four"));
+}
+
+// #2102: one Command_CreateToken with count 3 makes three tokens, each in its own grid slot, each with its own create
+// event and enters trigger.
+TEST_F(TokenCreatedExpendTest, CreateTokenCountMakesEachTokenWithItsOwnSlotAndEntersTrigger)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    ASSERT_NE(put(p0, "Test ETB Watcher"), nullptr);
+
+    GameEventStorage ges;
+    ASSERT_EQ(createTokens(p0, "Treasure", 3, ges), Response::RespOk);
+    const QList<Server_Card *> tokens = tokensOn(p0);
+    ASSERT_EQ(tokens.size(), 3);
+    QSet<QPair<int, int>> positions;
+    for (const Server_Card *token : tokens) {
+        positions.insert(qMakePair(token->getX(), token->getY()));
+    }
+    EXPECT_EQ(positions.size(), 3) << "each token gets its own grid slot";
+
+    int createEvents = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_CreateToken::ext) &&
+            event.GetExtension(Event_CreateToken::ext).zone_name() == ZoneNames::TABLE) {
+            ++createEvents;
+        }
+    }
+    EXPECT_EQ(createEvents, 3) << "each token has its own create event";
+    EXPECT_EQ(offeredCount(p0), 3) << "each token offers its enters trigger";
+
+    for (int i = 0; i < 3; ++i) {
+        GameEventStorage triggerGes;
+        ASSERT_EQ(resolve(p0, offersOnStack(p0).first(), triggerGes), Response::RespOk);
+    }
+    EXPECT_EQ(lifeOf(p0), 43) << "all three enters triggers resolved";
+}
+
+// #2102: the whole count command is one undo step, so one undo takes back every token it made and their offers.
+TEST_F(TokenCreatedExpendTest, CreateTokenCountIsOneUndoStep)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    ASSERT_NE(put(p0, "Test ETB Watcher"), nullptr);
+
+    GameEventStorage createGes;
+    ASSERT_EQ(createTokens(p0, "Treasure", 3, createGes), Response::RespOk);
+    ASSERT_EQ(tokensOn(p0).size(), 3);
+    ASSERT_EQ(offeredCount(p0), 3);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(p0, undoGes), Response::RespOk);
+    EXPECT_TRUE(tokensOn(p0).isEmpty()) << "one undo takes back all three tokens";
+    EXPECT_TRUE(offersOnStack(p0).isEmpty()) << "and their offers";
+}
+
+// #2102: the client's count is clamped to 1..100 (an unset count is one).
+TEST_F(TokenCreatedExpendTest, CreateTokenCountIsClampedToOneToAHundred)
+{
+    startGame(false, false); // no automation: no triggers to resolve, so this stays fast
+    Server_Player *p0 = players[0];
+
+    GameEventStorage unsetGes;
+    ASSERT_EQ(createTokens(p0, "Treasure", std::nullopt, unsetGes), Response::RespOk);
+    EXPECT_EQ(tokensOn(p0).size(), 1) << "an unset count is one";
+
+    GameEventStorage zeroGes;
+    ASSERT_EQ(createTokens(p0, "Treasure", 0, zeroGes), Response::RespOk);
+    EXPECT_EQ(tokensOn(p0).size(), 2) << "count 0 is clamped to 1";
+
+    GameEventStorage manyGes;
+    ASSERT_EQ(createTokens(p0, "Treasure", 101, manyGes), Response::RespOk);
+    EXPECT_EQ(tokensOn(p0).size(), 102) << "count 101 is clamped to 100";
+}
+
+// #2102: ATTACH_TO and TRANSFORM_INTO handle one card, so a count above 1 is refused and nothing is made or replaced.
+TEST_F(TokenCreatedExpendTest, CreateTokenCountAboveOneIsRefusedForTargetModes)
+{
+    startGame(false, false);
+    Server_Player *p0 = players[0];
+    Server_Card *bear = put(p0, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    const int before = zone(p0, ZoneNames::TABLE)->getCards().size();
+
+    for (const auto mode : {Command_CreateToken::ATTACH_TO, Command_CreateToken::TRANSFORM_INTO}) {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateToken::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_name("Treasure");
+        cmd->set_destroy_on_zone_change(true);
+        cmd->set_count(2);
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_target_card_id(bear->getId());
+        cmd->set_target_mode(mode);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(p0->processGameCommand(command, rc, ges), Response::RespFunctionNotAllowed);
+        EXPECT_EQ(zone(p0, ZoneNames::TABLE)->getCards().size(), before) << "nothing is made or replaced";
+        EXPECT_NE(zone(p0, ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
+    }
+}
+
+// #2102: the undo label names how many tokens the command made.
+TEST_F(TokenCreatedExpendTest, CreateTokenUndoLabelNamesTheCount)
+{
+    startGame(false, false);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_CreateToken::ext);
+    cmd->set_card_name("Treasure");
+    const auto label = [&] { return undoentries::labelForCommand(game, players[0]->getPlayerId(), command); };
+    EXPECT_EQ(label(), QStringLiteral("Create token: Treasure"));
+    cmd->set_count(3);
+    EXPECT_EQ(label(), QStringLiteral("Create 3 tokens: Treasure"));
+    cmd->set_count(101);
+    EXPECT_EQ(label(), QStringLiteral("Create 100 tokens: Treasure"));
 }
 
 } // namespace

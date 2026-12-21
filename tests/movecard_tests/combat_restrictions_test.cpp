@@ -211,6 +211,8 @@ const char *kScripts[][2] = {
               "S:Mode$ Continuous | Affected$ Player | DeclaresBlockers$ AttackingPlayer\n"},
     {"evenward", "Name:Test Even Ward\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ "
                  "Creature.YouCtrl | ValidBlocker$ Creature.cmcEven\n"},
+    {"rally", "Name:Test Rally\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ AttackRequirement | ValidCard$ "
+              "Creature.YouCtrl | ValidAttacker$ Creature.YouCtrl\n"},
 };
 
 std::string makeDeck()
@@ -232,7 +234,7 @@ std::string makeDeck()
     }
     for (const char *name : {"Test Stasis", "Test Shackle", "Test Lobster Ban", "Test Legion", "Test Aura Ward",
                              "Test Leash", "Test Bridge", "Test Queen", "Test Mindful", "Test Gargoyle", "Test Glimmer",
-                             "Test Self Bite", "Test Warlord", "Test Plans", "Test Even Ward"}) {
+                             "Test Self Bite", "Test Warlord", "Test Plans", "Test Even Ward", "Test Rally"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -444,6 +446,25 @@ TEST_F(RestrictionTest, MustAttackNamesTheCreatureThatStayedHome)
     EXPECT_EQ(result[0].playerId, 0);
     EXPECT_EQ(result[0].cardId, home->getId());
     EXPECT_TRUE(result[0].reason.contains("Test Rage"));
+    EXPECT_TRUE(issues({}).isEmpty()); // nobody declared yet
+    EXPECT_TRUE(issues({attack(bear, 0, 1), attack(home, 0, 1)}).isEmpty());
+}
+
+// ATTACK-REQUIREMENT: "if a creature you control attacks, each creature you control attacks if able".
+TEST_F(RestrictionTest, AttackRequirementNamesTheCreatureThatStayedHome)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *home = put(players[0], "Test Bear");
+    Server_Card *tapped = put(players[0], "Test Bear");
+    put(players[0], "Test Rally");
+    GameEventStorage ges;
+    players[0]->setCardAttrHelper(ges, 0, ZoneNames::TABLE, tapped->getId(), AttrTapped, "1");
+    const auto result = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].playerId, 0);
+    EXPECT_EQ(result[0].cardId, home->getId());
+    EXPECT_TRUE(result[0].reason.contains("Test Rally"));
     EXPECT_TRUE(issues({}).isEmpty()); // nobody declared yet
     EXPECT_TRUE(issues({attack(bear, 0, 1), attack(home, 0, 1)}).isEmpty());
 }
@@ -776,23 +797,24 @@ TEST_F(RestrictionTest, UntapOtherPlayerParsesAndRefusesGates)
                      .isSupported());
 }
 
-TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringOthersTurnOnly)
+TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringAnothersTurn)
 {
     startGame();
     Server_Card *muse = put(players[1], "Test Muse");
     Server_Card *mine = put(players[1], "Test Bear");
-    Server_Card *theirs = put(players[2], "Test Bear");
+    // Neither the Muse's controller nor the active player on player 2's turn, so only the Muse could untap it.
+    Server_Card *theirs = put(players[0], "Test Bear");
     Server_Card *rock = put(players[1], "Test Self Rock");
     Server_Card *gated = put(players[1], "Test Gated Muse");
+    ASSERT_EQ(game->getActivePlayer(), 0);
+
+    // #2013: the server now runs player 1's own untap step (CR 502.3), which untaps everything player 1 controls, so
+    // tap the cards once that turn has started. Player 1's own turn is no longer a case the Muse can be seen in.
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), 1);
     for (Server_Card *c : {muse, mine, theirs, rock, gated}) {
         c->setTapped(true);
     }
-    ASSERT_EQ(game->getActivePlayer(), 0);
-
-    game->nextTurn(); // player 1's own turn: its Muse does nothing for it
-    ASSERT_EQ(game->getActivePlayer(), 1);
-    EXPECT_TRUE(muse->getTapped());
-    EXPECT_TRUE(mine->getTapped());
 
     game->nextTurn(); // player 2's untap step: player 1's creatures and the self-untapper untap
     ASSERT_EQ(game->getActivePlayer(), 2);

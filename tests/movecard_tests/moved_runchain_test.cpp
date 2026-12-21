@@ -312,6 +312,15 @@ protected:
         return n;
     }
 
+    static QList<int> libraryIds(Server_Player *player)
+    {
+        QList<int> ids;
+        for (const Server_Card *card : zone(player, ZoneNames::DECK)->getCards()) {
+            ids.append(card->getId());
+        }
+        return ids;
+    }
+
     static QString noticeText(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -422,18 +431,21 @@ TEST_F(MovedRunchainTest, AResolveExilesInsteadOfTheGraveyardAndUndoRestoresIt)
     EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Doomed"), 0);
 }
 
-TEST_F(MovedRunchainTest, AShuffleIntoTheLibraryRefusesUndo)
+TEST_F(MovedRunchainTest, AShuffleIntoTheLibraryIsUndoneToo)
 {
     startGame();
     ASSERT_NE(put(players[0], "Test Colossus"), nullptr);
     Server_Card *wipe = put(players[0], "Test Wipe", ZoneNames::STACK);
     ASSERT_NE(wipe, nullptr);
+    const QList<int> before = libraryIds(players[0]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], wipe, ges), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::DECK, "Test Colossus"), 1);
+    ASSERT_NE(libraryIds(players[0]), before) << "the self-shuffle changed the order";
     GameEventStorage undo;
-    EXPECT_EQ(undoResolve(players[0], undo), Response::RespContextError);
-    EXPECT_EQ(count(players[0], ZoneNames::DECK, "Test Colossus"), 1); // the refused undo changed nothing
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk) << noticeText(undo).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Colossus"), 1) << "the permanent is back";
+    EXPECT_EQ(libraryIds(players[0]), before) << "the order the shuffle replaced is back";
 }
 
 TEST_F(MovedRunchainTest, AResolvingSpellGoesToExileInsteadOfTheGraveyard)

@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/change_targets.h>
@@ -163,7 +164,8 @@ QString keyOf(const TargetRef &ref)
 }
 
 /// The public objects of the same kind as @p current: every live player for a player arrow, every card of the same
-/// public zone (battlefield or stack) for a card arrow. Used for a face-down spell, whose own restrictions are hidden.
+/// public zone (battlefield or stack) on every player's side for a card arrow. Used for a face-down spell, whose own
+/// restrictions are hidden.
 QList<TargetRef> publicPeers(Server_Game *game, const TargetRef &current)
 {
     QList<TargetRef> out;
@@ -176,30 +178,32 @@ QList<TargetRef> publicPeers(Server_Game *game, const TargetRef &current)
     if (current.zone != QLatin1String(ZoneNames::TABLE) && current.zone != QLatin1String(ZoneNames::STACK)) {
         return out; // a hidden zone's contents are not public, so they can't be offered
     }
-    Server_Player *holder = findLivePlayer(game, current.playerId);
-    Server_CardZone *zone = holder ? holder->getZones().value(current.zone) : nullptr;
-    for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-        out.append({current.playerId, current.zone, card->getId()});
+    // The current target's zone tells the kind; any player may hold the next one (a face-down spell's controller
+    // restrictions can't be read).
+    for (Server_Player *holder : serverrules::livePlayers(game)) {
+        Server_CardZone *zone = holder ? holder->getZones().value(current.zone) : nullptr;
+        for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+            out.append({holder->getPlayerId(), current.zone, card->getId()});
+        }
     }
     return out;
 }
 
-/// Whether @p candidate passes the link's `TargetRestriction$` (@p current is the arrow's old target, the source of an
-/// `Other` property). No/Unknown drops it: a restriction must be certain, and a card selector the server can't judge
-/// on this candidate keeps it out rather than guessing.
-bool restrictionAllows(const rules::ChangeTargetsSpec &spec,
+/// Whether @p candidate passes one restriction (player words and/or a card selector; @p current is the arrow's old
+/// target, the source of an `Other` property). No/Unknown drops it: a restriction must be certain, and a card selector
+/// the server can't judge on this candidate keeps it out rather than guessing.
+bool restrictionAllows(const QList<rules::ValidSelector::PlayerWord> &players,
+                       const rules::ValidSelector &selector,
+                       bool restrictsCards,
                        const EffectPlanContext &ctx,
                        const TargetRef &candidate,
                        const TargetRef &current)
 {
-    if (!spec.hasRestriction()) {
-        return true;
-    }
     const bool isYou = candidate.playerId == ctx.caster->getPlayerId();
     if (candidate.cardId < 0) {
-        return rules::ChangeTargetsSpec::playerAdmitted(spec.restrictPlayers, isYou);
+        return rules::ChangeTargetsSpec::playerAdmitted(players, isYou);
     }
-    if (!spec.restrictsCards) {
+    if (!restrictsCards) {
         return false;
     }
     Server_Card *card = qobject_cast<Server_Card *>(targetOf(ctx.game, candidate));
@@ -208,7 +212,7 @@ bool restrictionAllows(const rules::ChangeTargetsSpec &spec,
     }
     const bool isSource =
         candidate.playerId == current.playerId && candidate.zone == current.zone && candidate.cardId == current.cardId;
-    const rules::Match match = spec.restrict.matches(serverrules::factsOf(*ctx.library, card, isYou, isSource));
+    const rules::Match match = selector.matches(serverrules::factsOf(*ctx.library, card, isYou, isSource));
     return match == rules::Match::Yes;
 }
 
@@ -403,7 +407,10 @@ public:
             for (const ArrowChange &each : arrows) {
                 taken.insert(keyOf(refOf(each.arrow->getTargetItem())));
             }
-            for (const ArrowChange &each : arrows) {
+            // ChangeSingleTarget$ True changes one target only: the first arrow, in the order they were drawn.
+            const QList<ArrowChange> toChange =
+                spec.changeSingleTarget && arrows.size() > 1 ? QList<ArrowChange>{arrows.first()} : arrows;
+            for (const ArrowChange &each : toChange) {
                 const TargetRef current = refOf(each.arrow->getTargetItem());
                 if (spec.hasTargeting()) {
                     // TargetValidTargeting$: the spell's target must be one the filter names.
@@ -436,7 +443,14 @@ public:
                         candidate.playerId == controller->getPlayerId()) {
                         continue;
                     }
-                    if (!restrictionAllows(spec, ctx, candidate, current)) {
+                    if (spec.hasRestriction() && !restrictionAllows(spec.restrictPlayers, spec.restrict,
+                                                                    spec.restrictsCards, ctx, candidate, current)) {
+                        continue;
+                    }
+                    // RandomTargetRestriction$ narrows a random pick (the support check wants RandomTarget$ with it).
+                    if (spec.randomTarget && spec.hasRandomRestriction() &&
+                        !restrictionAllows(spec.randomRestrictPlayers, spec.randomRestrict, spec.randomRestrictsCards,
+                                           ctx, candidate, current)) {
                         continue;
                     }
                     candidates.append(candidate);
@@ -444,46 +458,60 @@ public:
                 if (candidates.isEmpty()) {
                     continue; // no other legal target for this arrow: it stays
                 }
-                bool anyCard = false;
-                bool anyPlayer = false;
-                for (const TargetRef &c : candidates) {
-                    (c.cardId < 0 ? anyPlayer : anyCard) = true;
-                }
-                PromptSpec prompt;
-                prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode
-                              : anyCard            ? PromptSpec::PickCards
-                                                   : PromptSpec::PickPlayer;
-                prompt.min = 1; // "you may" (Optional$) was already asked by the resolver as a yes / no
-                prompt.max = 1;
-                prompt.text =
-                    QStringLiteral("Choose a new target for %1 (%2)").arg(nameOf(spell), labelOf(ctx.game, current));
-                for (const TargetRef &c : candidates) {
-                    PromptOption o;
-                    o.key = keyOf(c);
-                    o.label = labelOf(ctx.game, c);
-                    o.playerId = c.playerId;
-                    if (c.cardId >= 0) {
-                        o.zoneName = c.zone;
-                        o.cardId = c.cardId;
+                TargetRef pick;
+                bool picked = false;
+                if (spec.randomTarget) {
+                    // RandomTarget$ True: the server picks, on its RNG (a test fixes it to the lowest index).
+                    pick = candidates.at(static_cast<int>(rng->rand(0, static_cast<int>(candidates.size()) - 1)));
+                    picked = true;
+                } else {
+                    bool anyCard = false;
+                    bool anyPlayer = false;
+                    for (const TargetRef &c : candidates) {
+                        (c.cardId < 0 ? anyPlayer : anyCard) = true;
                     }
-                    prompt.options.append(o);
+                    PromptSpec prompt;
+                    prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode
+                                  : anyCard            ? PromptSpec::PickCards
+                                                       : PromptSpec::PickPlayer;
+                    prompt.min = 0; // CR 115.7: any or all of the targets may stay unchanged
+                    prompt.max = 1;
+                    prompt.text =
+                        QStringLiteral("Choose a new target for %1 (%2), or none to leave it unchanged")
+                            .arg(nameOf(spell), labelOf(ctx.game, current));
+                    for (const TargetRef &c : candidates) {
+                        PromptOption o;
+                        o.key = keyOf(c);
+                        o.label = labelOf(ctx.game, c);
+                        o.playerId = c.playerId;
+                        if (c.cardId >= 0) {
+                            o.zoneName = c.zone;
+                            o.cardId = c.cardId;
+                        }
+                        prompt.options.append(o);
+                    }
+                    QStringList keys;
+                    if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                        return {};
+                    }
+                    if (keys.isEmpty()) {
+                        continue;
+                    }
+                    for (const TargetRef &c : candidates) {
+                        if (keyOf(c) == keys.first()) {
+                            pick = c;
+                            picked = true;
+                            break;
+                        }
+                    }
                 }
-                QStringList keys;
-                if (!ctx.ask || !ctx.ask(prompt, keys)) {
-                    return {};
-                }
-                if (keys.isEmpty()) {
+                if (!picked) {
                     continue;
                 }
-                for (const TargetRef &c : candidates) {
-                    if (keyOf(c) == keys.first()) {
-                        out.effects.append(std::make_shared<ChangeTargetsEffect>(ctx.game, spell, each.arrow->getId(),
-                                                                                 each.owner->getPlayerId(), c));
-                        taken.remove(keyOf(current));
-                        taken.insert(keyOf(c));
-                        break;
-                    }
-                }
+                out.effects.append(std::make_shared<ChangeTargetsEffect>(ctx.game, spell, each.arrow->getId(),
+                                                                         each.owner->getPlayerId(), pick));
+                taken.remove(keyOf(current));
+                taken.insert(keyOf(pick));
             }
         }
         return {};

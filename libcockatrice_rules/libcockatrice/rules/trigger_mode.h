@@ -18,6 +18,11 @@ struct TriggerContext
     int phaseCount = -1;                 ///< Phase events: this is the Nth time this phase began this turn; -1 unknown
     int mainPhaseCount = -1;             ///< Phase events: the Nth main phase (either one) this turn; -1 unknown
     bool controllerIsTurnPlayer = false; ///< Phase events: the watcher's controller is the turn player
+    /// Drawn / LifeGained / LifeLost events: the player it happened to is the turn player (`Player.Active`).
+    bool subjectIsTurnPlayer = false;
+    /// Phase events: this is the first upkeep of the game (`FirstUpkeepThisGame$`), from the turn number and the
+    /// per-turn phase tally.
+    bool firstUpkeepThisGame = false;
     bool turnPlayerIsMonarch = false;    ///< Phase events: the turn player holds the monarch designation
     bool turnPlayerIsEnchanted = false;  ///< Phase events: the watcher enchants the turn player
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
@@ -32,7 +37,8 @@ struct TriggerContext
     CardFacts crew;
     /// Crewed / BecomesCrewed events: how many creatures crewed the Vehicle.
     int crewCount = 0;
-    bool firstTimeCrewed = false; ///< BecomesCrewed events: the first crew of the turn (FirstTimeCrewed$)
+    bool firstTimeCrewed = false;  ///< BecomesCrewed events: the first crew of the turn (FirstTimeCrewed$)
+    bool firstTimeSaddled = false; ///< BecomesSaddled events: the first saddle of the turn (FirstTimeSaddled$)
     /// Explores events: the card the exploring creature revealed (ValidExplored$), and whether one was revealed.
     CardFacts explored;
     bool exploredKnown = false;
@@ -84,11 +90,20 @@ struct TriggerContext
     bool defendingPlayerPoisoned = false;    ///< the defending player has poison counters (DefendingPlayerPoisoned$)
     /// `AttackingPlayer$ Player.EnchantedBy`: the attacker's controller is the player the watcher (an Aura) enchants.
     bool attackerControllerIsEnchantedPlayer = false;
+    /// AttackerUnblocked / AttackerBlocked events: the watcher's controller controls the attacker
+    /// (`ValidAttackingPlayer$ You/Opponent`).
+    bool attackerIsController = false;
     /// AttackersDeclared / AttackersDeclaredOneTarget: every attacker of the same declaration (OneTarget: of the same
     /// attacked target), as the watcher sees them. ValidAttackersAmount$ counts the ones passing ValidAttackers$.
     QList<CardFacts> declared;
+    /// What each of `declared` attacks, as the watcher sees it (same order). AttackedTarget$ keeps only the attackers
+    /// whose target it accepts (#1995).
+    QList<AttackTargets::Facts> declaredAttacked;
     // AttackerBlocked / AttackerBlockedByCreature events: `facts` is the attacker; this is the blocker.
     CardFacts blocker; ///< the blocker, with youControl / isSource set for the watcher
+    /// AttackerBlocked events: every blocker of the attacker, with youControl / isSource set for the watcher
+    /// (`ValidBlockerAmount$` counts the ones ValidBlocker$ passes).
+    QList<CardFacts> blockers;
     // Blocks events: `facts` is the blocker and `blocker` holds the attacker it blocks (the other party of the pair).
     QString produced; ///< TapsForMana events: the mana letters the tap added
     /// TapsForMana events: the colour the watcher (the trigger's source) chose, for `Produced$ Chosen`.
@@ -101,6 +116,7 @@ struct TriggerContext
     bool damageCombat = false;      ///< combat damage
     int damageAmount = 0;           ///< how much was dealt (DamageAmount$)
     bool damagedBySource = false;   ///< Dies events: the watcher dealt damage to the dead card this turn
+    bool destroyed = false;         ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
     int counterTotal = 0;           ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
     QStringList activationKinds;  ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
@@ -116,6 +132,12 @@ struct TriggerContext
     int dayTime = 0;                      ///< DayTimeChanges events: the new state (1 day, 2 night)
     bool dayTimeKnown = false;            ///< DayTimeChanges events: dayTime is meaningful
 };
+
+/// The attacked-target facts of an Attacks / AttackersDeclared event, as @p context carries them.
+[[nodiscard]] AttackTargets::Facts attackedFactsOf(const TriggerContext &context);
+/// Whether the declaration's attacker at @p index attacks something @p attacks' AttackedTarget$ accepts (always, with
+/// no AttackedTarget$). An attacker whose target the server did not describe is left out.
+[[nodiscard]] bool declaredAttackerCounts(const AttacksSpec &attacks, const TriggerContext &context, int index);
 
 /// How one server event kind is matched against a parsed TriggerSpec of that kind, and how the server gathers the
 /// watchers and subject for it.
