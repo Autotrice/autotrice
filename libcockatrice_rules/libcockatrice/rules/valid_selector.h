@@ -28,6 +28,25 @@ struct PowerExtremes
     QHash<int, int> maxByController; ///< controller id -> greatest power among their creatures
     QHash<int, int> minByController; ///< controller id -> least power among their creatures
     QSet<int> unknownControllers;    ///< controller id -> one of their creatures' power is unreadable
+    /// leastToughness / greatestToughness: the same creature set, read for toughness. allKnown and
+    /// unknownControllers are shared with the power extremes (a card's P/T is read together).
+    int allMaxToughness = 0;
+    int allMinToughness = std::numeric_limits<int>::max(); ///< sentinel like allMin: leastToughness is Unknown
+    QHash<int, int> maxToughnessByController;
+    QHash<int, int> minToughnessByController;
+    /// lowestCMC / greatestCMC_Creature: the battlefield's mana values. cmcAllKnown is false when one
+    /// permanents's mana value could not be read; allMinCMC is the least among every permanent and
+    /// greatestCreatureCMC the greatest among creatures.
+    bool cmcAllKnown = false;
+    int allMinCMC = std::numeric_limits<int>::max();
+    int greatestCreatureCMC = 0;
+    /// yardGreatestPower: the greatest power among the cards of each graveyard group (yours and the
+    /// opponents'). A card in a graveyard group compares against its own group; Known is false when a
+    /// card's power in that group is unreadable.
+    bool yourYardKnown = false;
+    int yourYardMaxPower = 0;
+    bool oppYardKnown = false;
+    int oppYardMaxPower = 0;
 };
 
 /**
@@ -39,6 +58,10 @@ struct BoardSummary
 {
     bool known = false;
     QStringList mostProminentColors;
+    /// MostProminentCreatureType: creatureTypesKnown is false when a battlefield creature's type line could not
+    /// be read, which could change the most common subtype. The list holds every tied subtype.
+    bool creatureTypesKnown = false;
+    QStringList mostProminentCreatureTypes;
 };
 
 /**
@@ -747,6 +770,10 @@ private:
 /// The selector a keyword's quality word names (`Hexproof:Black`, `Hexproof:Instant`): a bare colour word (or its
 /// `non`/`Colorless`/`MonoColor` kin) is the card's colour property (`Card.Black`), anything else is read as written.
 ValidSelector keywordQualitySelector(const QString &quality);
+
+/// CR 205.3d: true when @p word is one of the official creature subtypes (Elf, Human, ...), so a board read can
+/// count the most prominent creature type.
+bool isCreatureTypeWord(const QString &word);
 
 } // namespace rules
 

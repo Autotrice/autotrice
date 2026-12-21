@@ -2041,6 +2041,7 @@ bool parseBottomTypeProp(const QString &prop, QString &zone, QString &type)
 
 // Defined below with the other set-relative readers; parse() checks it while validating properties.
 bool parseMostProminentColorProp(const QString &prop, QString &color);
+bool parseMostProminentCreatureTypeProp(const QString &prop, QString &type);
 
 ValidSelector ValidSelector::parse(const QString &text,
                                    bool allowX,
@@ -2059,11 +2060,28 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "greatestPowerControlledByTargeted",
                                         "greatestPowerControlledByRemembered",
                                         "greatestPowerControlledByCardController",
+                                        "greatestPowerControlledByTriggeredPlayer",
                                         "leastPower",
                                         "leastPowerControlledByYou",
                                         "leastPowerControlledByTargeted",
                                         "leastPowerControlledByRemembered",
                                         "leastPowerControlledByCardController",
+                                        "leastPowerControlledByTriggeredPlayer",
+                                        "leastPowerControlledByTriggeredTarget",
+                                        "leastPowerControlledByTriggeredDefendingPlayer",
+                                        "greatestToughness",
+                                        "greatestToughnessControlledByYou",
+                                        "leastToughness",
+                                        "leastToughnessControlledByYou",
+                                        "leastToughnessControlledByOpponent",
+                                        "leastToughnessControlledByTargeted",
+                                        "leastToughnessControlledByRemembered",
+                                        "leastToughnessControlledByCardController",
+                                        "leastToughnessControlledByTriggeredPlayer",
+                                        "leastToughnessControlledByTriggeredDefendingPlayer",
+                                        "lowestCMC",
+                                        "greatestCMC_Creature",
+                                        "yardGreatestPower",
                                         "greatestRememberedCMC",
                                         "AllColors",
                                         "Other",
@@ -2318,7 +2336,8 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString bottomZone;
             QString bottomType;
             return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
-                   stateProps.contains(p) || parseBottomTypeProp(p, bottomZone, bottomType) ||
+                   parseMostProminentCreatureTypeProp(p, mode) || stateProps.contains(p) ||
+                   parseBottomTypeProp(p, bottomZone, bottomType) ||
                    triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
@@ -2540,6 +2559,27 @@ Match powerExtremeProp(const QString &prop, const CardFacts &card, bool greatest
         if (!card.controlledByRememberedPlayer) {
             return Match::No;
         }
+    } else if (who == QLatin1String("TriggeredPlayer")) {
+        if (!card.triggeredPlayerKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByTriggeredPlayer) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("TriggeredTarget")) {
+        if (!card.triggeredTargetKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByTriggeredTarget) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("TriggeredDefendingPlayer")) {
+        if (!card.triggeredDefenderKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByTriggeredDefender) {
+            return Match::No;
+        }
     } else {
         return Match::Unknown;
     }
@@ -2588,6 +2628,187 @@ Match mostProminentColorMatch(const QString &color, const CardFacts &card)
         }
     }
     return Match::No;
+}
+
+/// `MostProminentCreatureType <type>`: <type> is one of the creature subtypes tied for the most creatures on the
+/// battlefield (Forge's property of the same name). Read from the same board read as MostProminentColor.
+bool parseMostProminentCreatureTypeProp(const QString &prop, QString &type)
+{
+    static const QString prefix = QStringLiteral("MostProminentCreatureType ");
+    if (!prop.startsWith(prefix)) {
+        return false;
+    }
+    const QString word = prop.mid(prefix.size()).trimmed();
+    if (!creatureTypeWords().contains(word)) {
+        return false;
+    }
+    type = word;
+    return true;
+}
+
+Match mostProminentCreatureTypeMatch(const QString &type, const CardFacts &card)
+{
+    if (!card.boardSummary.creatureTypesKnown) {
+        return Match::Unknown;
+    }
+    for (const QString &prominent : card.boardSummary.mostProminentCreatureTypes) {
+        if (prominent.compare(type, Qt::CaseInsensitive) == 0) {
+            return Match::Yes;
+        }
+    }
+    return Match::No;
+}
+
+/// leastToughness[ControlledBy<Who>] / greatestToughness[ControlledBy<Who>]: the toughness twin of
+/// powerExtremeProp over the same board read (a card's P/T is read together).
+Match toughnessExtremeProp(const QString &prop, const CardFacts &card, bool greatest)
+{
+    const QString prefix = greatest ? QStringLiteral("greatestToughness") : QStringLiteral("leastToughness");
+    static const QString by = QStringLiteral("ControlledBy");
+    const QString qualifier = prop.mid(prefix.size());
+    if (!qualifier.isEmpty() && !qualifier.startsWith(by)) {
+        return Match::Unknown; // not a form this reader knows
+    }
+    if (!card.powerKnown) {
+        return Match::Unknown;
+    }
+    if (qualifier.isEmpty()) {
+        const int extreme = greatest ? card.powerExtremes.allMaxToughness : card.powerExtremes.allMinToughness;
+        if (greatest ? card.toughness < extreme : card.toughness > extreme) {
+            return Match::No; // a greater (smaller) creature was read, whatever else is unknown
+        }
+        if (!card.powerExtremes.allKnown || extreme == std::numeric_limits<int>::max()) {
+            return Match::Unknown; // the sentinel means no creature was read at all
+        }
+        return Match::Yes;
+    }
+    if ((card.typesKnown && !card.types.contains(QStringLiteral("Creature"))) || card.offBattlefield ||
+        card.onStackZone) {
+        return Match::No; // the compared set holds creatures on the battlefield
+    }
+    const QString who = qualifier.mid(by.size());
+    int controller = card.controllerId;
+    if (who == QLatin1String("You")) {
+        const int you =
+            card.sourceControllerId >= 0 ? card.sourceControllerId : (card.youControl ? card.controllerId : -1);
+        if (you < 0 || controller != you) {
+            return Match::No;
+        }
+        controller = you;
+    } else if (who == QLatin1String("Opponent")) {
+        if (!card.youControlKnown) {
+            return Match::Unknown;
+        }
+        if (card.youControl) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("CardController")) {
+        if (controller < 0 || card.sourceControllerId < 0) {
+            return Match::Unknown;
+        }
+        if (controller != card.sourceControllerId) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("Targeted")) {
+        if (!card.targetPlayerKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByTarget) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("Remembered")) {
+        if (!card.rememberedPlayerKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByRememberedPlayer) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("TriggeredPlayer")) {
+        if (!card.triggeredPlayerKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByTriggeredPlayer) {
+            return Match::No;
+        }
+    } else if (who == QLatin1String("TriggeredDefendingPlayer")) {
+        if (!card.triggeredDefenderKnown) {
+            return Match::Unknown;
+        }
+        if (!card.controlledByTriggeredDefender) {
+            return Match::No;
+        }
+    } else {
+        return Match::Unknown;
+    }
+    if (controller < 0) {
+        return Match::Unknown;
+    }
+    const QHash<int, int> &byController =
+        greatest ? card.powerExtremes.maxToughnessByController : card.powerExtremes.minToughnessByController;
+    const auto it = byController.constFind(controller);
+    if (it != byController.cend() && (greatest ? card.toughness < it.value() : card.toughness > it.value())) {
+        return Match::No;
+    }
+    if (it == byController.cend() || card.powerExtremes.unknownControllers.contains(controller)) {
+        return Match::Unknown;
+    }
+    return Match::Yes;
+}
+
+/// `lowestCMC`: the card has the least mana value among the battlefield's permanents (Forge's property; ties all
+/// match). Unknown outside a board read; a card not on the battlefield is never one of the compared permanents.
+Match lowestCMCMatch(const CardFacts &card)
+{
+    if (!card.cmcKnown) {
+        return Match::Unknown;
+    }
+    if (card.offBattlefield || card.onStackZone) {
+        return Match::No;
+    }
+    const int extreme = card.powerExtremes.allMinCMC;
+    if (card.cmc > extreme) {
+        return Match::No;
+    }
+    if (!card.powerExtremes.cmcAllKnown || extreme == std::numeric_limits<int>::max()) {
+        return Match::Unknown;
+    }
+    return Match::Yes;
+}
+
+/// `greatestCMC_Creature`: the card has the greatest mana value among the battlefield's creatures. A card that is
+/// not a creature is never in that set.
+Match greatestCreatureCMCMatch(const CardFacts &card)
+{
+    if (card.offBattlefield || card.onStackZone ||
+        (card.typesKnown && !card.types.contains(QStringLiteral("Creature")))) {
+        return Match::No;
+    }
+    if (!card.cmcKnown) {
+        return Match::Unknown;
+    }
+    const int extreme = card.powerExtremes.greatestCreatureCMC;
+    if (card.cmc < extreme) {
+        return Match::No;
+    }
+    return card.powerExtremes.cmcAllKnown ? Match::Yes : Match::Unknown;
+}
+
+/// `yardGreatestPower`: the card's power is the greatest among the cards of its graveyard group (yours or the
+/// opponents'). A non-creature has no power to compare, so it is never the greatest.
+Match yardGreatestPowerMatch(const CardFacts &card)
+{
+    if (card.typesKnown && !card.types.contains(QStringLiteral("Creature"))) {
+        return Match::No;
+    }
+    if (!card.powerKnown) {
+        return Match::Unknown;
+    }
+    const bool known = card.youOwn ? card.powerExtremes.yourYardKnown : card.powerExtremes.oppYardKnown;
+    const int extreme = card.youOwn ? card.powerExtremes.yourYardMaxPower : card.powerExtremes.oppYardMaxPower;
+    if (card.power < extreme) {
+        return Match::No;
+    }
+    return known ? Match::Yes : Match::Unknown;
 }
 
 /// `greatestRememberedCMC`: the card's mana value is the greatest among the remembered cards (ties included).
@@ -2715,6 +2936,18 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = powerExtremeProp(prop, card, true);
         } else if (prop.startsWith(QLatin1String("leastPower"))) {
             m = powerExtremeProp(prop, card, false);
+        } else if (prop.startsWith(QLatin1String("greatestToughness"))) {
+            m = toughnessExtremeProp(prop, card, true);
+        } else if (prop.startsWith(QLatin1String("leastToughness"))) {
+            m = toughnessExtremeProp(prop, card, false);
+        } else if (prop == QLatin1String("lowestCMC")) {
+            m = lowestCMCMatch(card);
+        } else if (prop == QLatin1String("greatestCMC_Creature")) {
+            m = greatestCreatureCMCMatch(card);
+        } else if (prop == QLatin1String("yardGreatestPower")) {
+            m = yardGreatestPowerMatch(card);
+        } else if (QString prominentType; parseMostProminentCreatureTypeProp(prop, prominentType)) {
+            m = mostProminentCreatureTypeMatch(prominentType, card);
         } else if (prop == QLatin1String("greatestRememberedCMC")) {
             m = greatestRememberedCMCMatch(card);
         } else if (QString prominentColor; parseMostProminentColorProp(prop, prominentColor)) {
@@ -3462,6 +3695,11 @@ Match ValidSelector::matches(const CardFacts &card) const
         reportGap(QStringLiteral("valid:unknown"), source); // GAP-LOG
     }
     return result;
+}
+
+bool isCreatureTypeWord(const QString &word)
+{
+    return creatureTypeWords().contains(word);
 }
 
 } // namespace rules
