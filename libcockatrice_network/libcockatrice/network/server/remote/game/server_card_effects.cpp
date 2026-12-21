@@ -288,6 +288,11 @@ bool unlessOwed(const rules::UnlessSpec &unless,
     }
     if (!unless.variable) {
         cost = unless.cost;
+        if (unless.manaX) {
+            // t6-cost-trigger: an X shard in the trigger's own cost is the announced X, stored on the card by the
+            // X prompt above; price the mana with it.
+            cost = cost.withX(ctx.spell ? qMax(0, ctx.spell->getXPaid()) : 0);
+        }
         text = literalText;
         if (unless.hasPart) {
             // G9c: the mana (when the cost has some) and every part, as one cost.
@@ -4567,6 +4572,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                 capacity = qMin(capacity, unlessPartCapacity(each, library, payer, caster,
                                                                              sourcePermanent, offerEvent));
                             }
+                        }
+                        if (unless.manaX) {
+                            // t6-cost-trigger: an X mana shard is generic, so the pool bounds the announced X.
+                            const rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
+                            int low = 0;
+                            int high = pool.total();
+                            while (low < high) {
+                                const int middle = (low + high + 1) / 2;
+                                if (!unlessPayment(unless.cost.withX(middle), pool, unlessConv(payer, library))
+                                         .isEmpty()) {
+                                    low = middle;
+                                } else {
+                                    high = middle - 1;
+                                }
+                            }
+                            capacity = qMin(capacity, low);
                         }
                         const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
                         bool othersPayable =
