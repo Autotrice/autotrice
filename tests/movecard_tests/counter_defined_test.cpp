@@ -1082,8 +1082,7 @@ TEST_F(CounterDefinedTest, SupportCheckAndExpansion)
 }
 
 TEST_F(CounterDefinedTest, SupportPutsACounterOnEachTargetAndUndoes)
-{
-    startGame();
+{    startGame();
     Server_Card *first = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *untouched = put(players[0], "Test Bear", ZoneNames::TABLE);
@@ -1098,6 +1097,17 @@ TEST_F(CounterDefinedTest, SupportPutsACounterOnEachTargetAndUndoes)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(first, "+1/+1"), 0);
     EXPECT_EQ(countOf(second, "+1/+1"), 0);
+}
+
+// TargetMin$ 0 (support is "up to N"): resolving with no target chosen does nothing instead of refusing.
+TEST_F(CounterDefinedTest, SupportWithNoTargetDoesNothing)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Supporter", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(pendingId(), 0u);
 }
 
 TEST_F(CounterDefinedTest, RealSupportCardsAreSupportedWhenTheCardsFolderIsSet)
