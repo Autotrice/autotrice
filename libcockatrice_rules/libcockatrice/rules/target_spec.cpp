@@ -341,6 +341,26 @@ bool mayTakeSeveralTargets(const ScriptAbility &ability)
     return max != QLatin1String("0") && max != QLatin1String("1");
 }
 
+QStringList playerOnlyTargetReasons(const ScriptAbility &ability)
+{
+    QStringList reasons;
+    if (!ability.has(QStringLiteral("ValidTgts"))) {
+        return reasons;
+    }
+    const QString value = ability.param(QStringLiteral("ValidTgts"));
+    const TargetSpec target = TargetSpec::parse(value);
+    // One player: the handler acts for them (shuffles their library, asks them to scry). A card or a mixed list is
+    // something else's pick. A selector the parser can't read is already reported by the caller's ValidTgts check.
+    if (target.players == TargetSpec::None || target.hasCards) {
+        reasons.append(QStringLiteral("valid:%1").arg(value));
+    }
+    const TargetCountBounds bounds = targetCountBounds(ability);
+    if (!bounds.amounts.isEmpty() || bounds.min < 1 || bounds.max != 1) {
+        reasons.append(QStringLiteral("targets:many"));
+    }
+    return reasons;
+}
+
 QStringList attributedZoneReasons(const QStringList &reasons)
 {
     // The zone words a list parameter may name, plus `All` (a whole set of zones, written by AffectedZone$).

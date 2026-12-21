@@ -50,8 +50,19 @@ void checkOptionalForCaster(const ScriptAbility &ability, QStringList &reasons)
 
 QStringList checkScry(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ScryNum", "Defined"};
+    // T6-VALIDTGTS: `ValidTgts$ Player` names the player who scries: the handler looks at that player's library and
+    // asks them to order it. The arrow is the link's own (one player), and `Defined$` may not name another player.
+    QSet<QString> allowed = {"ScryNum", "Defined"};
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        allowed.unite({QStringLiteral("ValidTgts"), QStringLiteral("TargetMin"), QStringLiteral("TargetMax"),
+                       QStringLiteral("TgtPrompt")});
+    }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    reasons.append(playerOnlyTargetReasons(ability));
+    if (ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
+        ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+        reasons.append(QStringLiteral("param:Scry.Defined"));
+    }
     checkOptionalForCaster(ability, reasons);
     if (!ability.has(QStringLiteral("ScryNum"))) {
         // Without ScryNum$ it is scry 1, as in Forge.

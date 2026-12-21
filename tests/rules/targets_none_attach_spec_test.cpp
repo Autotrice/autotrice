@@ -27,7 +27,8 @@ TEST(TargetsNoneAttachSpecTest, AbilityNamingOnlyADefinedHostIsRead)
 {
     EXPECT_EQ(reasons("AB$ Attach | Cost$ 1 | Defined$ TriggeredCard"), QStringList{});
     EXPECT_EQ(reasons("AB$ Attach | Cost$ 1 | Defined$ Remembered"), QStringList{});
-    EXPECT_EQ(reasons("AB$ Attach | Cost$ 1 | Defined$ Self"), QStringList{});
+    // ATTACH-SELF (#2285): Object$ defaults to Self, so a Self host would attach the permanent to itself.
+    EXPECT_FALSE(reasons("AB$ Attach | Cost$ 1 | Defined$ Self").isEmpty());
 }
 
 TEST(TargetsNoneAttachSpecTest, PlayerHostStaysManual)

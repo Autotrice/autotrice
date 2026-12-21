@@ -37,18 +37,20 @@ TEST(PlayerTargetOtherApisSpecTest, GainControlMassTakeFromTargetedPlayer)
                           "Targeted,Creature.ControlledBy Targeted | NewController$ You"));
     EXPECT_TRUE(supported("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature.TargetedPlayerCtrl | "
                           "NewController$ You | LoseControl$ EOT | Untap$ True | AddKWs$ Haste"));
+    // #2306: the mass-take handler hands the matches to the targeted player when NewController$ names it.
+    EXPECT_TRUE(supported("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature.TargetedPlayerCtrl | "
+                          "NewController$ TargetedPlayer"));
+    // RememberControlled$ is read by the mass-take handler: it remembers every permanent it moved.
+    EXPECT_TRUE(supported("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature.TargetedPlayerCtrl | "
+                          "RememberControlled$ True"));
 }
 
 TEST(PlayerTargetOtherApisSpecTest, GainControlMassTakeStillRefusedWhenUnreadable)
 {
-    // a card target with a mass take, a targeted selector with no target, another new controller, a remembered result
+    // a card target with a mass take, a targeted selector with no target, a triggered selector, a second subject
     EXPECT_FALSE(supported("SP$ GainControl | ValidTgts$ Creature | AllValid$ Creature.TargetedPlayerCtrl"));
     EXPECT_FALSE(supported("SP$ GainControl | AllValid$ Creature.TargetedPlayerCtrl | NewController$ You"));
-    EXPECT_FALSE(supported("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature.TargetedPlayerCtrl | "
-                           "NewController$ TargetedPlayer"));
     EXPECT_FALSE(supported("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature.TriggeredPlayerCtrl"));
-    EXPECT_FALSE(supported("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature.TargetedPlayerCtrl | "
-                           "RememberControlled$ True"));
     EXPECT_FALSE(supported("SP$ GainControl | ValidTgts$ Opponent | Defined$ Self | AllValid$ Creature"));
 }
 
