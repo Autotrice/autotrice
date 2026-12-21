@@ -487,9 +487,16 @@ TEST_F(LibrarySearchTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ True")),
               QStringList{});
-    // MANDATORY (#1913): a search is always declinable, so `Mandatory$ False` (ask) is not read.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ "
-                                                      "Hand | ChangeType$ Creature | ChangeNum$ 2 | Mandatory$ False"))
+    // A search is always declinable, so `Mandatory$ False` is the handler's default pick (#2287).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ "
+                                                    "Hand | ChangeType$ Creature | ChangeNum$ 2 | Mandatory$ False")),
+              QStringList{});
+    // Other ChangeZone moves still refuse it, and Mandatory$ can't sit beside Optional$.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
+                                                      "ChangeType$ Creature | Mandatory$ False"))
+                    .contains(QStringLiteral("param:ChangeZone.Mandatory")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
+                                                      "ChangeType$ Creature | Optional$ True | Mandatory$ False"))
                     .contains(QStringLiteral("param:ChangeZone.Mandatory")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Graveyard | ChangeType$ Creature")),
