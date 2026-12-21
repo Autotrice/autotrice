@@ -123,13 +123,13 @@ TEST(T5bManaTail, TapsForManaBonusForTheTappedCardsController)
 {
     // Extraplanar Lens: `DB$ ManaReflected | Defined$ TriggeredCardController`. A mana ability is activated by the
     // permanent's controller, so that player is the activator the mana goes to.
-    const CardFace face = CardScript::parse(QStringLiteral(
-                                                "Name:Test Lens\nTypes:Artifact\n"
-                                                "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ TrigMana | "
-                                                "Static$ True\n"
-                                                "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ "
-                                                "Produced | Defined$ TriggeredCardController\n"))
-                              .faces[0];
+    const CardFace face =
+        CardScript::parse(QStringLiteral("Name:Test Lens\nTypes:Artifact\n"
+                                         "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ TrigMana | "
+                                         "Static$ True\n"
+                                         "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ "
+                                         "Produced | Defined$ TriggeredCardController\n"))
+            .faces[0];
     const QList<ManaBonus> bonuses = manaBonuses(face);
     ASSERT_EQ(bonuses.size(), 1);
     EXPECT_TRUE(bonuses[0].unsupported.isEmpty()) << bonuses[0].unsupported.join(',').toStdString();
