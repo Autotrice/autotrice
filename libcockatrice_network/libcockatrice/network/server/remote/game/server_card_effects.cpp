@@ -52,6 +52,7 @@
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
@@ -3155,6 +3156,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         0; // DICE-AND-COINS: rolls made so far in this plan (their results are kept on the spell by number)
     int offersPlanned =
         0; // RANDOM-PICKS: NumRandomChoices$ offers made so far in this plan (their shown options are kept by number)
+    int randomCharmsPlanned =
+        0; // RANDOM-PICKS: random Charm picks made so far in this plan (their draws are kept on the spell)
     QMap<QString, QString> expandedSvars = face.svars;
     // EXCESS-DAMAGE: SVars an earlier link of this chain stores (ExcessSVar$), which the links after it read. The value
     // is a placeholder here, as on the support side: only its presence matters while the chain is expanded.
@@ -3861,7 +3864,28 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 keys.clear();
                 QList<PromptOption> pool = spec.options;
                 int budgetLeft = spec.budget;
-                for (int pick = 0; pick < spec.max && !pool.isEmpty(); ++pick) {
+                // RANDOM-PICKS (#1925): the draws stay on the spell, keyed by this link's place in the expanded
+                // chain (a RepeatEach pass plans it at another place) and by what each draw is for, so a replan or
+                // an undo-and-redo picks the same modes instead of drawing anew. Negative: dice rolls count from 0.
+                const QString drawShape = link.api + QLatin1Char('|') + modes.join(QLatin1Char(',')) +
+                                          QLatin1Char('#') + QString::number(chain.size()) + QLatin1Char('.') +
+                                          QString::number(randomCharmsPlanned++);
+                bool drew = false;
+                const auto draw = [&](const QString &what, int span) {
+                    const int key = -(10000000 + int(qHash(drawShape + QLatin1Char('.') + what) % 900000));
+                    std::optional<int> rank = card->getRolledResult(key);
+                    if (!rank) {
+                        rank = int(rng->rand(0, 1000000));
+                        card->setRolledResult(key, *rank);
+                        drew = true;
+                    }
+                    return *rank % span;
+                };
+                // CHARM-NUM: MinCharmNum$ below CharmNum$ draws how many modes to take between the two (Forge's
+                // CharmEffect does the same for Random), instead of always taking the most.
+                const int countSpan = spec.max - spec.min + 1;
+                const int count = countSpan > 1 ? spec.min + draw(QStringLiteral("count"), countSpan) : spec.max;
+                for (int pick = 0; pick < count && !pool.isEmpty(); ++pick) {
                     QList<int> candidates;
                     for (int i = 0; i < pool.size(); ++i) {
                         if (spec.budget <= 0 || pool[i].weight <= budgetLeft) {
@@ -3871,7 +3895,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (candidates.isEmpty()) {
                         break;
                     }
-                    const int chosen = candidates[int(rng->rand(0, int(candidates.size()) - 1))];
+                    const int chosen = candidates[draw(QStringLiteral("pick%1").arg(pick), int(candidates.size()))];
                     keys.append(pool[chosen].key);
                     budgetLeft -= pool[chosen].weight;
                     if (!spec.repeatable) {
@@ -3881,6 +3905,25 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (keys.size() < spec.min) {
                     refuseRandom(QStringLiteral("not enough modes fit the pawprint budget"));
                     return;
+                }
+                if (drew) {
+                    // Tell the table what the game drew: the modes are otherwise invisible.
+                    for (const QString &key : std::as_const(keys)) {
+                        QString label = key;
+                        for (const PromptOption &o : std::as_const(spec.options)) {
+                            if (o.key == key) {
+                                label = o.label;
+                                break;
+                            }
+                        }
+                        while (label.endsWith(QLatin1Char('.'))) {
+                            label.chop(1); // mode descriptions end with a period; the sentence adds its own
+                        }
+                        Event_GameSay said;
+                        said.set_message(
+                            QStringLiteral("%1 chooses %2 at random.").arg(nameOf(card), label).toStdString());
+                        ges.enqueueGameEvent(said, caster->getPlayerId());
+                    }
                 }
             } else if (!ask(spec, keys)) {
                 return;
@@ -5456,6 +5499,48 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         return readTarget(library, caster, card, sourcePermanent, link, arrow, probe, otherZones,
                                           reason, allowX, targetX) == Legality::Legal;
                     };
+                    // TGT-ORDER: match as many arrows to links that can legally take them as possible (an
+                    // augmenting-path matching, a link's capacity being its TargetMax$). A greedy per-link split
+                    // spends an arrow drawn for a later link on an earlier link that can't take it, so both are
+                    // then dropped: the earlier link reports the later link's arrow and the later link has none
+                    // (#2121: Will of the Mardu, one mode targeting a player and one a creature).
+                    QList<int> capacity;
+                    for (const LinkRange &range : ranges) {
+                        capacity.append(qMax(0, qMin(range.max, int(arrows.size()))));
+                    }
+                    QList<QList<int>> matchedTo(ranges.size()); // link -> arrow indexes, in drawn order
+                    QList<bool> arrowMatched(arrows.size(), false);
+                    {
+                        QList<bool> seen;
+                        std::function<bool(int)> augment = [&](int arrowIndex) {
+                            for (int r = 0; r < ranges.size(); ++r) {
+                                if (seen.at(r) || !arrowFits(supportedLinks.at(ranges.at(r).index),
+                                                             arrows.at(arrowIndex), ranges.at(r).otherZones)) {
+                                    continue;
+                                }
+                                seen[r] = true;
+                                if (matchedTo.at(r).size() < capacity.at(r)) {
+                                    matchedTo[r].append(arrowIndex);
+                                    arrowMatched[arrowIndex] = true;
+                                    return true;
+                                }
+                                for (int k = 0; k < matchedTo.at(r).size(); ++k) {
+                                    const int existing = matchedTo.at(r).at(k);
+                                    if (augment(existing)) {
+                                        matchedTo[r].removeAt(k);
+                                        matchedTo[r].append(arrowIndex);
+                                        arrowMatched[arrowIndex] = true;
+                                        return true;
+                                    }
+                                }
+                            }
+                            return false;
+                        };
+                        for (int a = 0; a < arrows.size(); ++a) {
+                            seen = QList<bool>(ranges.size(), false);
+                            augment(a);
+                        }
+                    }
                     for (int i = 0; i < ranges.size(); ++i) {
                         const LinkRange &range = ranges.at(i);
                         minAfter -= range.min;
@@ -5467,12 +5552,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         const int lo = qMax(range.min, int(rest.size()) - maxAfter);
                         const int hi = qMin(range.max, int(rest.size()) - minAfter);
                         if (allFixed || (lo == hi && lo == int(rest.size()))) {
-                            // Unambiguous count: the link takes `hi` arrows, the first ones that fit it, keeping
-                            // the drawn order; arrows that fit no other link fill any slots left.
+                            // Unambiguous count: the link takes `hi` arrows, the ones the matching gave it
+                            // first, keeping the drawn order; arrows that fit no link fill any slots left.
                             QList<Server_Arrow *> fits;
+                            for (int a = 0; a < arrows.size() && fits.size() < hi; ++a) {
+                                if (matchedTo.at(i).contains(a) && rest.contains(arrows.at(a))) {
+                                    fits.append(arrows.at(a));
+                                }
+                            }
                             for (Server_Arrow *arrow : std::as_const(rest)) {
-                                if (fits.size() < hi &&
-                                    arrowFits(supportedLinks.at(range.index), arrow, range.otherZones)) {
+                                if (fits.size() >= hi) {
+                                    break;
+                                }
+                                const int a = arrows.indexOf(arrow);
+                                if (!fits.contains(arrow) && (a < 0 || !arrowMatched.at(a))) {
                                     fits.append(arrow);
                                 }
                             }
@@ -5481,7 +5574,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                     break;
                                 }
                                 if (!fits.contains(arrow)) {
-                                    fits.append(arrow);
+                                    fits.append(arrow); // nothing fits anywhere: drawn order decides
                                 }
                             }
                             QList<Server_Arrow *> took;

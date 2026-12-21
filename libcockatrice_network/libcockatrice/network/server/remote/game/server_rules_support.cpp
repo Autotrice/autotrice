@@ -1509,6 +1509,26 @@ void fillCombatRelations(rules::CardFacts &facts,
             facts.blockedThisTurn = facts.blockedThisTurn || attack.blockers.contains(keyOf(card));
         }
     }
+    // T6-SEL-COMBAT-REFS: `blockingCreatureYouCtrl` (the attacker the card blocks is controlled by the resolving
+    // player) and `blockingEnchanted` / `blockingEquipped` (the attacker is the card the source is attached to).
+    // Both stay unknown when there is no combat entry to read, never a guess.
+    if (youPlayer && inCombat) {
+        facts.combat.blockingYouCtrlKnown = true;
+        for (const CombatAttack &attack : combat.getAttacks()) {
+            if (attack.blockers.contains(keyOf(card))) {
+                facts.combat.blockingYouCtrl =
+                    facts.combat.blockingYouCtrl || attack.attackerPlayerId == youPlayer->getPlayerId();
+            }
+        }
+    }
+    if (inCombat && onBattlefield(source)) {
+        if (const Server_Card *host = source->getParentCard(); onBattlefield(host)) {
+            if (const CombatAttack *hostAttack = combat.findAttack(keyOf(host).first, keyOf(host).second)) {
+                facts.combat.blockingAttachedSourceKnown = true;
+                facts.combat.blockingAttachedSource = hostAttack->blockers.contains(keyOf(card));
+            }
+        }
+    }
     // Q1c: the combat forms that name the cards an Effect remembered. A match is settled at once; a "no" needs every
     // remembered card to be on a battlefield so its combat entry can be read.
     if (remembered && !remembered->isEmpty()) {

@@ -662,11 +662,8 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
         ids.append(c->getId());
     }
     // KW-MADNESS / MADNESS-MORE: every discarded card with madness is exiled instead and marked pending; its owner
-    // is asked one at a time, in discard order. With another (non-madness) question already open nothing is exiled
-    // (the cards go to the graveyard, to be cast by hand if wanted): no hook there reopens the asking.
-    const PendingResolve *open = game->getPendingResolve();
-    // An open prompt here is the one just answered (a replacement choice of this very discard), not a rival question.
-    const bool canQueue = !open || open->madness || !step.discardRedirects.isEmpty();
+    // is asked one at a time, in discard order. The question waits for the current resolve to finish (the deferred
+    // hook in Server_Game::openDeferredEnterPrompt), so a discard answered through a pick prompt still exiles.
     QList<Server_Card *> madnessCards;
     QList<Server_Card *> toGrave;
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
@@ -689,16 +686,15 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
             continue;
         }
         if (picked != step.discardRedirects.constEnd()) {
-            // The owner's pick (exile only; other results stay manual at planning). A madness exile that can't
-            // be queued goes to the graveyard, as it does without a choice.
-            if (exileZone && (!picked->madness || canQueue)) {
+            // The owner's pick (exile only; other results stay manual at planning).
+            if (exileZone) {
                 (picked->madness ? madnessCards : exiledInstead).append(c);
             } else {
                 toGrave.append(c);
             }
             continue;
         }
-        if (library && exileZone && canQueue) {
+        if (library && exileZone) {
             const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
                 *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
             if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {

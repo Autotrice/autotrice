@@ -454,6 +454,11 @@ public:
             // RANDOM-PICKS: the server draws the number itself, nobody is asked (the range was checked above).
             // The draw is kept on the spell like the name and type draws, so a replan after another link's
             // prompt, or an undo and redo, plans the same number again instead of drawing anew.
+            if (spec.unbounded) {
+                // #1925: an unbounded range is kMaxFree, the engine's free-number limit rather than a card rule;
+                // a random draw from it would be arbitrary, so the choice stays manual.
+                return refuseBounds(QStringLiteral("a random number has no bounds to draw from"));
+            }
             if (!ctx.spell || !rng) {
                 return refuseBounds(QStringLiteral("the server can't draw a random number here"));
             }

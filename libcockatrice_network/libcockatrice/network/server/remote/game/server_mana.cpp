@@ -2817,8 +2817,10 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 return problem;
             }
         }
-        if (record.altLifePlayer >= 0 && !game->getPlayers().value(record.altLifePlayer, nullptr)) {
-            return QStringLiteral("the player who gained life has left the game");
+        for (const ManaRecord::AltLifeGain &gain : record.altLifeGains) {
+            if (gain.playerId >= 0 && !game->getPlayers().value(gain.playerId, nullptr)) {
+                return QStringLiteral("a player who gained life has left the game");
+            }
         }
         if (record.loyaltyRecorded) {
             const Server_Card *source = table ? table->getCard(record.loyaltySourceId) : nullptr;
@@ -2950,8 +2952,10 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     }
     if (record.kind == ManaRecord::PayCost) {
         // ALT-COST-PICK: what the alternative cost moved goes back, newest first.
-        if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(record.altLifePlayer, nullptr))) {
-            gainer->changeLife(-record.altLifeAmount, ges);
+        for (const ManaRecord::AltLifeGain &gain : record.altLifeGains) {
+            if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(gain.playerId, nullptr))) {
+                gainer->changeLife(-gain.amount, ges);
+            }
         }
         QMap<QPair<int, int>, int> restoredIds;
         for (auto it = record.altLeft.crbegin(); it != record.altLeft.crend(); ++it) {
@@ -4006,14 +4010,19 @@ void applyAltPicks(Server_Game *game,
                    QList<RememberedObject> *paidObjects = nullptr)
 {
     if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
-        auto *opponent = qobject_cast<Server_Player *>(game->getPlayers().value(chosen.value(0), nullptr));
-        if (opponent) {
+        for (const int id : chosen) {
+            auto *opponent = qobject_cast<Server_Player *>(game->getPlayers().value(id, nullptr));
+            if (!opponent) {
+                continue;
+            }
             // LIFE-GAIN-REPLACE: the opponent's gain may be replaced (+1, twice); undo takes back what really came.
             const int lifeBefore = opponent->getLifeTotal();
             mutators::changeLife(opponent, ges, pick.count);
             const int gained = opponent->getLifeTotal() - lifeBefore;
-            record.altLifePlayer = opponent->getPlayerId();
-            record.altLifeAmount = gained; // payable only if they can gain (checked when offered)
+            ManaRecord::AltLifeGain gain;
+            gain.playerId = opponent->getPlayerId();
+            gain.amount = gained; // payable only if they can gain (checked when offered)
+            record.altLifeGains.append(gain);
             issues << QStringLiteral("%1 gained %2 life").arg(opponent->getPlayerName()).arg(gained);
         }
         return;
@@ -4616,6 +4625,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, unavailable.join(QStringLiteral("; ")));
         }
         cost = chosen->cost;
+        if (cost.mana.xCount() > 0 && !request.hasX) {
+            // X-PAID: an X in the alternative cost needs the payer's X (the announced one when the printed cost has X).
+            return refusedPayment(result,
+                                  QStringLiteral("the alternative cost has X: send x to choose it, or pay by hand"));
+        }
         result.altCharged = true;
         sneakChosen = chosen->sneak;
         result.evokeCharged = chosen->evoke;
@@ -4642,7 +4656,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
                 QList<Server_Player *> opponents;
                 for (Server_Player *other : serverrules::livePlayers(game)) {
-                    if (other != player && serverrules::canGainLife(other)) {
+                    if (other == player) {
+                        continue;
+                    }
+                    // `Player.Other`: every other player gains the life, so none of them is skipped.
+                    if (pick.eachOther || serverrules::canGainLife(other)) {
                         opponents.append(other);
                     }
                 }
@@ -4650,7 +4668,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     return refusedPayment(result,
                                           QStringLiteral("alt-cost: there is no opponent to gain life: pay by hand"));
                 }
-                if (request.hasAltPicks) {
+                if (pick.eachOther) {
+                    // No choice to make: each of them gains it (undo takes back each one's gain).
+                    for (Server_Player *other : opponents) {
+                        altChosen << other->getPlayerId();
+                    }
+                } else if (request.hasAltPicks) {
                     bool found = false;
                     for (Server_Player *other : opponents) {
                         found =
