@@ -222,6 +222,7 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
     bool faceNamed = false;
     QStringList subtypes;
     QStringList landSubtypes;
+    QStringList nonLandSubtypes;
     QString mode;
     QList<FaceStub> stubs; ///< Q3c: the type line and mana cost of each face
     for (const QString &raw : text.split(QLatin1Char('\n'))) {
@@ -266,6 +267,12 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
                         landSubtypes.append(word);
                     }
                 }
+            } else {
+                for (const QString &word : words) {
+                    if (!notSubtypes.contains(word)) {
+                        nonLandSubtypes.append(word);
+                    }
+                }
             }
         }
     }
@@ -280,6 +287,9 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
     }
     for (const QString &subtype : landSubtypes) {
         landTypeSet.insert(subtype);
+    }
+    for (const QString &subtype : nonLandSubtypes) {
+        nonLandSubtypeSet.insert(subtype);
     }
     auto add = [this](const QString &name, const Entry &entry, bool replace) {
         if (replace || !byName.contains(name.toLower())) {
@@ -554,7 +564,14 @@ QStringList CardScriptLibrary::creatureTypes() const
 QStringList CardScriptLibrary::landTypes() const
 {
     QMutexLocker locker(&mutex);
-    QStringList types(landTypeSet.begin(), landTypeSet.end());
+    QStringList types;
+    // A word on a Land line can also be another card's subtype (Dryad Arbor is a Creature Land Dryad): only the
+    // words that never appear off a land type line are land types.
+    for (const QString &type : landTypeSet) {
+        if (!nonLandSubtypeSet.contains(type)) {
+            types.append(type);
+        }
+    }
     types.sort();
     return types;
 }

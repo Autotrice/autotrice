@@ -290,8 +290,22 @@ public:
             }
             value = pool.at(*rank % int(pool.size()));
         } else if (spec.random) {
-            // The game picks, nobody is asked: one of the options, with the game's own RNG.
-            value = spec.options.value(int(rng->rand(0, int(spec.options.size()) - 1)));
+            // The game picks, nobody is asked: one of the options, with the game's own RNG. The draw is kept on the
+            // spell like the name draw, so a replan or an undo plans the same pick again instead of drawing anew.
+            if (!ctx.spell || !rng) {
+                const QString reason = QStringLiteral("the server can't draw a random choice here; choose by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(source), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            const QString shape = link.api + QLatin1Char('|') + spec.options.join(QLatin1Char(','));
+            const int key = -(8000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
+            std::optional<int> rank = ctx.spell->getRolledResult(key);
+            if (!rank) {
+                rank = static_cast<int>(rng->rand(0, 1000000));
+                ctx.spell->setRolledResult(key, *rank);
+            }
+            value = spec.options.value(*rank % int(spec.options.size()));
         } else if (spec.open) {
             // N1: the player types the name; the server checked it against the library and the filter when it
             // took the answer (Server_Player::cmdPromptResponse) and kept the card's own name.
@@ -426,13 +440,15 @@ public:
                     QStringLiteral("the range %1 to %2 is too long to list").arg(spec.min).arg(spec.max));
             }
         }
+        if (spec.unbounded && spec.min > rules::ChooseNumberSpec::kMaxFree) {
+            return refuseBounds(QStringLiteral("the lowest number is above the highest free number"));
+        }
         if (spec.random) {
             // RANDOM-PICKS: the server draws the number itself, nobody is asked (the range was checked above).
             if (!rng) {
                 return refuseBounds(QStringLiteral("the server can't draw a random number here"));
             }
-            const int value = spec.unbounded ? int(rng->rand(spec.min, rules::ChooseNumberSpec::kMaxFree))
-                                             : int(rng->rand(spec.min, spec.max));
+            const int value = int(rng->rand(spec.min, spec.max)); // kMaxFree is the top of an unbounded range
             ctx.remembered->chosenNumber = value;
             out.counts = false;
             return {};

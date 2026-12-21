@@ -74,6 +74,19 @@ public:
     }
 };
 
+/// Returns a different value on every draw, so a test can tell a kept draw from a new one.
+class CountingRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int max) override
+    {
+        ++calls;
+        const int span = qMax(1, max - min + 1);
+        return static_cast<unsigned int>(min + (calls - 1) % span);
+    }
+    int calls = 0;
+};
+
 class QuietUserInterface : public Server_AbstractUserInterface
 {
 public:
@@ -133,6 +146,10 @@ const char *kScripts[][2] = {
     // The land types come from the library: a placeholder option would enter with a type nothing matches.
     {"landchooser", "Name:Test Landchooser\nManaCost:2\nTypes:Artifact\n"
                     "K:ETBReplacement:Other:ChooseLT\nSVar:ChooseLT:DB$ ChooseType | Type$ Land\n"},
+    {"randomizer", "Name:Test Randomizer\nManaCost:2\nTypes:Artifact\n"
+                   "A:AB$ ChooseType | Cost$ T | Type$ Creature | AtRandom$ True | SubAbility$ DBAsk\n"
+                   "SVar:DBAsk:DB$ ChooseNumber | Min$ 1 | Max$ 3 | SubAbility$ DBDraw\n"
+                   "SVar:DBDraw:DB$ Draw | NumCards$ Y\nSVar:Y:Count$ChosenNumber\n"},
     {"fancy", "Name:Test Fancy\nManaCost:2\nTypes:Artifact\n"
               "K:ETBReplacement:Other:ChooseL\nSVar:ChooseL:DB$ ChooseType | Type$ Letter\n"},
     {"player", "Name:Test Player\nManaCost:2\nTypes:Artifact\n"
@@ -222,11 +239,11 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Cave",    "Test Elf",        "Test Bear",      "Test Adaptive",   "Test Hue",        "Test Solo",
-          "Test Culler",  "Test Fancy",      "Test Player",    "Test Goblin",     "Test Mox",        "Test Picker",
-          "Test Dicer",   "Test Handpicker", "Test Bouncer",   "Test Banner",     "Test Permpicker", "Test Bolt",
-          "Test Pol",     "Test Handputter", "Test Graveback", "Test Sweep",      "Test Purge",      "Test Tgtpurge",
-          "Test Tgthand", "Test Barepicker", "Test Digpicker", "Test Landchooser"}) {
+         {"Test Cave",    "Test Elf",        "Test Bear",      "Test Adaptive",    "Test Hue",        "Test Solo",
+          "Test Culler",  "Test Fancy",      "Test Player",    "Test Goblin",      "Test Mox",        "Test Picker",
+          "Test Dicer",   "Test Handpicker", "Test Bouncer",   "Test Banner",      "Test Permpicker", "Test Bolt",
+          "Test Pol",     "Test Handputter", "Test Graveback", "Test Sweep",       "Test Purge",      "Test Tgtpurge",
+          "Test Tgthand", "Test Barepicker", "Test Digpicker", "Test Landchooser", "Test Randomizer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -540,6 +557,24 @@ TEST_F(ChooseTest, ChoosingATypeStoresItAndUndoClearsIt)
     ASSERT_EQ(undoResolve(), Response::RespOk);
     EXPECT_TRUE(cave->getChosenType().isEmpty());
     EXPECT_FALSE(cave->getAnnotation().contains(QStringLiteral("Chosen:")));
+}
+
+TEST_F(ChooseTest, ARandomTypePickIsKeptForAReplan)
+{
+    startGame();
+    CountingRng counting;
+    rng = &counting;
+    Server_Card *randomizer = put(players[0], QStringLiteral("Test Randomizer"));
+    ASSERT_NE(randomizer, nullptr);
+    // The number prompt makes the plan run again when it is answered: the type draw must not be made twice.
+    GameEventStorage opened;
+    ASSERT_EQ(run(randomizer, 0, opened), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(counting.calls, 1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(0, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(counting.calls, 1) << "the replan reads the kept draw";
 }
 
 /// Autotrice/autotrice-web#410: the creature types on the chooser's own cards come first, most common first (Elf: Test

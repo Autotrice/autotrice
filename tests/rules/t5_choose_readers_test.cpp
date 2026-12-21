@@ -52,6 +52,9 @@ TEST(T5ChooseReaders, TheLibraryIndexesLandSubtypes)
     library.addScript("a", QStringLiteral("Name:Test Gate\nTypes:Land Gate\n"));
     library.addScript("b", QStringLiteral("Name:Test Forest\nTypes:Basic Land Forest\n"));
     library.addScript("c", QStringLiteral("Name:Test Bear\nTypes:Creature Bear\n"));
+    // A creature land's Dryad is a creature type, not a land type.
+    library.addScript("d", QStringLiteral("Name:Test Arbor\nTypes:Creature Land Forest Dryad\n"));
+    library.addScript("e", QStringLiteral("Name:Test Dryad\nTypes:Creature Dryad\n"));
     EXPECT_EQ(library.landTypes(), (QStringList{"Forest", "Gate"}));
 }
 
