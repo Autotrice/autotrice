@@ -80,6 +80,18 @@ public:
     {
         return users.value(name);
     }
+    /// An ISL peer reporting that @p name logged in with @p sessionId.
+    void peerUserJoined(const QString &name, qint64 sessionId)
+    {
+        ServerInfo_User info;
+        info.set_name(name.toStdString());
+        info.set_session_id(sessionId);
+        externalUserJoined(info);
+    }
+    int externalSessionCount() const
+    {
+        return externalUsersBySessionId.size();
+    }
 };
 
 class TestHandler : public Server_ProtocolHandler
@@ -262,4 +274,16 @@ TEST_F(ServerLivenessTest, ASupersededSessionLeavesWithoutAnnouncingTheUserLeft)
     EXPECT_EQ(server->owner(QStringLiteral("alice")), nullptr);
     delete oldSession;
     delete newSession;
+}
+
+// #2006 over ISL: a peer no longer sends a user-left for a superseded session, so a second join of the same user
+// retires the old remote user instead of leaking it and its session id.
+TEST_F(ServerLivenessTest, APeersSecondJoinOfAUserReplacesTheOldRemoteUser)
+{
+    server->peerUserJoined(QStringLiteral("alice"), 201);
+    server->peerUserJoined(QStringLiteral("alice"), 202);
+    EXPECT_EQ(server->getExternalUsers().size(), 1);
+    EXPECT_EQ(server->externalSessionCount(), 1) << "the old session id is gone";
+    EXPECT_EQ(server->getExternalUsers().value(QStringLiteral("alice"))->getUserInfo()->session_id(), 202);
+    EXPECT_EQ(handler->usersLeft, 0) << "alice never left";
 }
