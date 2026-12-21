@@ -972,6 +972,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
 {
     TriggerScope scope = triggerScopeForEvent(spec.event);
+    // UNTAP-ALL-AMOUNT: an UntapAll offer is a batch of untapped permanents, the number TriggerCount$Amount reads.
+    if (spec.event == TriggerSpec::Event::Untaps && spec.batchScope == TriggerSpec::BatchScope::Watcher) {
+        scope.hasTriggerAmount = true;
+    }
     scope.newCardInGraveyard = spec.event == TriggerSpec::Event::Dies || spec.event == TriggerSpec::Event::Discarded ||
                                spec.event == TriggerSpec::Event::Sacrificed ||
                                (spec.event == TriggerSpec::Event::ZoneChanged &&
@@ -2485,11 +2489,13 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("DefinedKW")) {
             // PUMP-PARAMS: `DefinedKW$` is Forge's name for the parameter inside `KW$` (`KW$ Hexproof:ChosenColor`
             // with `DefinedKW$ ChosenColor`). The server reads the parameterized keyword text itself, so a hint the
-            // text already spells changes nothing; one the text doesn't spell may mean another keyword was intended,
-            // which stays manual.
+            // text already spells changes nothing. A player-valued hint (`DefinedKW$ TargetedPlayer` beside
+            // `KW$ Protection:Player.PlayerUID_ChosenPlayerUID`) names who the parameter is, and the shared player
+            // reader resolves that from the trigger, a target or the chain; the text never spells it. Any other hint
+            // may mean another keyword was intended, which stays manual.
             const QString hint = value.trimmed();
             const QString keywordText = ability.param(QStringLiteral("KW")).trimmed();
-            if (hint.isEmpty() || keywordText.isEmpty() || !keywordText.contains(hint)) {
+            if (hint.isEmpty() || keywordText.isEmpty() || (!keywordText.contains(hint) && !playerSupported(hint))) {
                 reasons.append(QStringLiteral("param:%1.DefinedKW").arg(ability.api));
             }
             continue;
