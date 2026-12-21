@@ -10,6 +10,8 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -17,49 +19,53 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <iostream>
 #include <QString>
+#include <cstdlib>
+#include <fstream>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
-#include <cstdlib>
-#include <fstream>
-#include <sstream>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/triggers/chapter.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+#include <sstream>
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
@@ -231,6 +237,23 @@ const char *kScripts[][2] = {
     {"barbara", "Name:Test Barbara\nManaCost:1 W\nTypes:Legendary Creature Human\nPT:1/3\n"
                 "S:Mode$ Continuous | Affected$ Saga.YouCtrl | AddKeyword$ Read ahead | Description$ x\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // Urza's Saga's chapters under another name (#2074, #2075).
+    {"construct_saga",
+     "Name:Test Construct Saga\nManaCost:no cost\nTypes:Enchantment Land Saga\n"
+     "K:Chapter:3:Animate1,Animate2,Tutor\n"
+     "SVar:Animate1:DB$ Animate | Defined$ Self | Abilities$ ABMana | Duration$ Permanent | SpellDescription$ CARDNAME "
+     "gains \"{T}: Add {C}.\"\n"
+     "SVar:ABMana:AB$ Mana | Cost$ T | Produced$ C | SpellDescription$ Add {C}.\n"
+     "SVar:Animate2:DB$ Animate | Defined$ Self | Abilities$ ABToken | Duration$ Permanent | SpellDescription$ "
+     "CARDNAME gains \"{2}, {T}: Create a Construct token.\"\n"
+     "SVar:ABToken:AB$ Token | Cost$ 2 T | TokenScript$ c_0_0_a_construct_total_artifacts | SpellDescription$ Create a "
+     "0/0 colorless Construct artifact creature token.\n"
+     "SVar:Tutor:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ "
+     "Artifact.ManaCost0,Artifact.ManaCost1 | ChangeNum$ 1 | SpellDescription$ Search your library for an artifact "
+     "card with mana cost {0} or {1}, put it onto the battlefield, then shuffle.\n"},
+    {"bauble", "Name:Test Bauble\nManaCost:0\nTypes:Artifact\n"},
+    {"trinket", "Name:Test Trinket\nManaCost:1\nTypes:Artifact\n"},
+    {"white_trinket", "Name:Test White Trinket\nManaCost:W\nTypes:Artifact\n"},
 };
 
 /// @p withBinding adds the real Binding the Old Gods, only when its script is loaded: an unscripted card in the
@@ -238,11 +261,28 @@ const char *kScripts[][2] = {
 std::string makeDeck(bool withBinding)
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Saga", "Test Saga", "Test Saga B", "Test Saga C", "Test Short Saga", "Test Ahead Saga",
-          "Test Bogus Saga", "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga",
-          "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Test Binding Saga", "Test Barbara", "Test Chapter Drainer",
-          "Test Three Drop Saga"}) {
+    for (const char *name : {"Test Saga",
+                             "Test Saga",
+                             "Test Saga B",
+                             "Test Saga C",
+                             "Test Short Saga",
+                             "Test Ahead Saga",
+                             "Test Bogus Saga",
+                             "Test Plain",
+                             "Test Turning Saga",
+                             "Test Exiling Saga",
+                             "Test Hollow Saga",
+                             "Test Chapter Watcher",
+                             "Test Chapter Trigger Watcher",
+                             "Test Fetch",
+                             "Test Binding Saga",
+                             "Test Barbara",
+                             "Test Chapter Drainer",
+                             "Test Three Drop Saga",
+                             "Test Construct Saga",
+                             "Test Bauble",
+                             "Test Trinket",
+                             "Test White Trinket"}) {
         deck.addCard(name, "main");
     }
     if (withBinding) {
@@ -273,6 +313,12 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("c_0_0_a_construct_total_artifacts",
+                                      "Name:Construct Token\nManaCost:no cost\nTypes:Artifact Creature Construct\n"
+                                      "PT:0/0\n"
+                                      "S:Mode$ Continuous | Affected$ Card.Self | AddPower$ X | AddToughness$ X | "
+                                      "Description$ This creature gets +1/+1 for each artifact you control.\n"
+                                      "SVar:X:Count$Valid Artifact.YouCtrl\n");
         // The real Forge script, read at runtime and never copied (its backslashes are part of the text).
         std::ifstream file(bindingPath(), std::ios::binary);
         if (!bindingPath().empty() && file) {
@@ -517,6 +563,77 @@ protected:
     int noticeCount(Event_GameLogNotice::NoticeType type) const
     {
         return int(uis[0]->notices.count(int(type)));
+    }
+
+    Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    /// Command_QueryCardSupport for @p card by name and id, as a client asks for a permanent's abilities.
+    Response_CardSupport query(Server_Player *player, Server_Card *card)
+    {
+        Command_QueryCardSupport cmd;
+        cmd.set_card_name(card->getName().toStdString());
+        cmd.set_card_id(static_cast<uint32_t>(card->getId()));
+        ResponseContainer queryRc(0);
+        EXPECT_EQ(player->cmdQueryCardSupport(cmd, queryRc), Response::RespOk);
+        Response_CardSupport answer;
+        if (auto *re = dynamic_cast<Response_CardSupport *>(queryRc.getResponseExtension())) {
+            answer = *re;
+        }
+        return answer;
+    }
+
+    static void addMana(Server_Player *player, QChar letter, int amount)
+    {
+        const int id = ManaTapper::counterIdFor(player, letter);
+        const Server_Counter *c = player->getCounters().value(id, nullptr);
+        ASSERT_NE(c, nullptr) << "no mana counter " << letter.toLatin1();
+        Command_SetCounter cmd;
+        cmd.set_counter_id(id);
+        cmd.set_value(c->getCount() + amount);
+        ResponseContainer counterRc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdSetCounter(cmd, counterRc, ges), Response::RespOk);
+    }
+
+    static int manaOf(Server_Player *player, QChar letter)
+    {
+        const Server_Counter *c = player->getCounters().value(ManaTapper::counterIdFor(player, letter), nullptr);
+        return c ? c->getCount() : -1;
+    }
+
+    static int countNamed(Server_Player *player, const char *zoneName, const QString &name)
+    {
+        int count = 0;
+        for (const Server_Card *card : zone(player, zoneName)->getCards()) {
+            count += card->getName() == name ? 1 : 0;
+        }
+        return count;
+    }
+
+    /// Removes the waiting chapter offers, so the test picks which chapter runs.
+    void dropOffers(Server_Player *player)
+    {
+        for (Server_Card *token : offers(player)) {
+            zone(player, ZoneNames::STACK)->removeCard(token);
+        }
+    }
+
+    Server_Card *offerFor(Server_Player *player, int chapter)
+    {
+        for (Server_Card *token : offers(player)) {
+            if (token->getOfferedTrigger() == rules::kChapterOfferBase + chapter - 1) {
+                return token;
+            }
+        }
+        return nullptr;
     }
 };
 
@@ -1130,6 +1247,101 @@ TEST_F(SagaChaptersTest, ABindingSagaWithAutomationOffOffersNothingAndManualLore
     ASSERT_EQ(setLore(players[0], saga, 1), Response::RespOk);
     EXPECT_EQ(lore(saga), 1);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// #2074: chapter II's Animate gives the Saga "{2}, {T}: create a Construct token". The client lists it by asking for
+// the permanent's abilities with its card id, activates it by key, and the server pays {2} and the tap, then makes the
+// token.
+TEST_F(SagaChaptersTest, AnUrzaStyleChapterTwoGrantsATokenAbilityThatActivatesPaysAndUndoes)
+{
+    startGame();
+    Server_Card *saga = enter(players[0], "Test Construct Saga");
+    ASSERT_NE(saga, nullptr);
+    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk); // I: "{T}: Add {C}."
+    EXPECT_TRUE(grantedAbilitiesOf(game, server.library, saga).isEmpty())
+        << "chapter I's mana line is offered by the mana path, not as an activated ability";
+
+    ASSERT_EQ(setLore(players[0], saga, 2), Response::RespOk);
+    ASSERT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase + 1}));
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk); // II
+    const auto granted = grantedAbilitiesOf(game, server.library, saga);
+    ASSERT_EQ(granted.size(), 1);
+    EXPECT_EQ(granted[0].svar, QStringLiteral("ABToken"));
+
+    bool listed = false;
+    for (const auto &ability : query(players[0], saga).abilities()) {
+        if (ability.ability_key() == granted[0].key.toStdString()) {
+            listed = true;
+            EXPECT_TRUE(ability.automated()) << ability.reason();
+            EXPECT_FALSE(ability.is_mana_ability());
+            EXPECT_EQ(ability.cost(), "2 T");
+        }
+    }
+    EXPECT_TRUE(listed) << "the card support answer for the Saga's id lists the granted ability";
+
+    addMana(players[0], QLatin1Char('C'), 2);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+    cmd->set_card_id(saga->getId());
+    cmd->set_ability_key(granted[0].key.toStdString());
+    cmd->set_pay_cost(true);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedAbility() && card->getOfferedTriggerSource() == saga) {
+            ability = card;
+        }
+    }
+    ASSERT_NE(ability, nullptr);
+    EXPECT_TRUE(saga->getTapped()) << "{T} is paid";
+    EXPECT_EQ(manaOf(players[0], QLatin1Char('C')), 0) << "{2} is paid";
+
+    const QString constructName = QStringLiteral("Construct Token");
+    ASSERT_EQ(countNamed(players[0], ZoneNames::TABLE, constructName), 0);
+    ASSERT_EQ(resolve(players[0], ability), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, constructName), 1);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, constructName), 0) << "undo takes the token back";
+}
+
+// #2075: chapter III searches the library for an artifact card with mana cost {0} or {1} (`ManaCost0` / `ManaCost1`).
+TEST_F(SagaChaptersTest, AnUrzaStyleChapterThreeSearchesForAZeroOrOneCostArtifact)
+{
+    startGame();
+    Server_Card *saga = enter(players[0], "Test Construct Saga");
+    ASSERT_NE(saga, nullptr);
+    dropOffers(players[0]);
+    ASSERT_EQ(setLore(players[0], saga, 3), Response::RespOk);
+    Server_Card *chapter = offerFor(players[0], 3);
+    ASSERT_NE(chapter, nullptr);
+    int options = 0;
+    const unsigned promptId = resolveAsking(players[0], chapter, &options);
+    ASSERT_NE(promptId, 0u) << "the search asks which artifact";
+    // Test Plain ({2}), Test White Trinket ({W}) and the lands are not offered.
+    ASSERT_EQ(options, 2);
+    QStringList offered;
+    for (const auto &option : lastPrompt.options()) {
+        offered << QString::fromStdString(option.card().name());
+    }
+    QStringList sorted = offered;
+    sorted.sort();
+    EXPECT_EQ(sorted, (QStringList{QStringLiteral("Test Bauble"), QStringLiteral("Test Trinket")}));
+
+    const QString picked = offered.value(0);
+    const unsigned pickIndex = 0;
+    ASSERT_EQ(answer(players[0], promptId, pickIndex), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, picked), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, picked), 0);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, picked), 0) << "undo puts the artifact back";
+    EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, picked), 1);
 }
 
 } // namespace
