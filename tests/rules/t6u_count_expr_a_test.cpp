@@ -172,7 +172,7 @@ TEST(T6uCountExprA, RememberedPlayersHandSizes)
 // Hand selectors that could match cards the server never lists stay manual.
 TEST(T6uCountExprA, OtherHandSelectorsStayManual)
 {
-    for (const char *text : {"Count$ValidHand Mountain.TargetedPlayerCtrl", "Count$ValidHand Card.ChosenCtrl",
+    for (const char *text : {"Count$ValidHand Mountain.TargetedPlayerCtrl",
                              "Count$ValidHand Creature.Legendary+IsRemembered"}) {
         const CountExpr expr = CountExpr::parseAmount(text, {});
         EXPECT_FALSE(expr.isSupported()) << text;
@@ -180,4 +180,5 @@ TEST(T6uCountExprA, OtherHandSelectorsStayManual)
             << text << ": " << joined(expr.unsupported).toStdString();
     }
     EXPECT_TRUE(CountExpr::parseAmount("Count$ValidHand Card.YouOwn", {}).isSupported());
+    EXPECT_TRUE(CountExpr::parseAmount("Count$ValidHand Card.ChosenCtrl", {}).isSupported());
 }
