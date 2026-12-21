@@ -16,12 +16,14 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (key == QLatin1String("Mode") || isIgnoredParam(key) || key == QLatin1String("Secondary") ||
-            allowed.contains(key)) {
+            allowed.contains(key) || StaticCondition::isGateKey(key)) {
             continue;
         }
-        // ValidCard$ (a set or a chosen name), Origin$ and conditions are not read: the static stays manual.
+        // ValidCard$ (a set or a chosen name) and Origin$ are not read: the static stays manual.
         result.reasons.append(QStringLiteral("static-param:CantPlayLand.") + key);
     }
+    result.condition = StaticCondition::parseParams(ability);
+    result.reasons.append(result.condition.reasons);
     const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
     if (zone != QLatin1String("Battlefield")) {
         result.reasons.append(QStringLiteral("zone:CantPlayLand.EffectZone.") + zone);
@@ -62,11 +64,14 @@ LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)
     static const QSet<QString> allowed = {"Affected", "EffectZone", "AdjustLandPlays"};
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
-        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key)) {
+        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key) ||
+            StaticCondition::isGateKey(key)) {
             continue;
         }
         result.reasons.append(QStringLiteral("static-param:Continuous.") + key);
     }
+    result.condition = StaticCondition::parseParams(ability);
+    result.reasons.append(result.condition.reasons);
     const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
     if (zone != QLatin1String("Battlefield")) {
         result.reasons.append(QStringLiteral("zone:Continuous.EffectZone.") + zone);
