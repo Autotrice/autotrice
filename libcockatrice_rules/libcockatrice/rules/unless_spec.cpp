@@ -80,14 +80,6 @@ QString normalizedCostSelector(const QString &selector)
     return selector;
 }
 
-/// t5b-cost-trigger: a cost selector naming the trigger event's source object(s) (`Card.TriggeredSource`). The
-/// payment link hands them to the handler, which resolves them from the offer's record.
-bool isTriggeredSourceSelector(const QString &selector)
-{
-    const QString form = selector.startsWith(QLatin1String("Card.")) ? selector.mid(5) : selector;
-    return DefinedSpec::parse(form).kind == DefinedSpec::TriggeredSource;
-}
-
 /// UNLESS-COSTS: a non-mana part the resolver can pay through an effect link: a literal amount of at least one, and
 /// for Discard and Sac a card type the server can read (Discard also takes `Hand` and `Random`). UNLESS-W24-6 adds
 /// SubCounter and AddCounter on the source, and Return and ExileFromGrave of that many own cards of a type.
@@ -281,6 +273,12 @@ bool payerPaysOwnParts(const QList<CostPart> &parts)
     });
 }
 } // namespace
+
+bool isTriggeredSourceSelector(const QString &selector)
+{
+    const QString form = selector.startsWith(QLatin1String("Card.")) ? selector.mid(5) : selector;
+    return DefinedSpec::parse(form).kind == DefinedSpec::TriggeredSource;
+}
 
 UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QString> *svars)
 {

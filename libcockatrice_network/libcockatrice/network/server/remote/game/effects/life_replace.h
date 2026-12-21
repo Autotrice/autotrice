@@ -49,9 +49,11 @@ inline rules::Match lifeReplacementCondition(const rules::StaticCondition &condi
 }
 
 /// The life @p gainer really gains when @p amount is gained: every face-up, phased-in battlefield permanent's
-/// LifeGainAmountLine about its holder gaining life applies (CR 616.1). When a line the server can't apply (an
-/// unreadable GainLife replacement, or any such line held by an Effect) could apply, or the order can't be settled,
-/// @p amount is returned unchanged and @p unknownReplacer names the card, so the caller can say so.
+/// LifeGainAmountLine about its holder gaining life applies (CR 616.1). A negative result means a line replaced the
+/// gain with a loss of that much life (Plague Drone, Tainted Remedy); the caller applies the loss's own replacements.
+/// When a line the server can't apply (an unreadable GainLife replacement, or any such line held by an Effect) could
+/// apply, or the order can't be settled, @p amount is returned unchanged and @p unknownReplacer names the card, so the
+/// caller can say so.
 inline int replacedLifeGain(const rules::CardScriptLibrary &library,
                             const QList<Server_Player *> &players,
                             int amount,
@@ -65,6 +67,7 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
         int rankClass = 0;
         QString kind;
         const Server_Card *holder = nullptr;
+        bool lose = false; ///< "that player loses that much life instead": the gain becomes a loss
     };
     const auto couldNameGainer = [&](const rules::ScriptAbility &line, const Server_Player *holder) {
         const QString valid = line.param(QStringLiteral("ValidPlayer")).trimmed();
@@ -107,7 +110,11 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
                             prevented = true;
                         } else {
                             lines.append({gain.add, gain.multiplier, 0,
-                                          QStringLiteral("%1x%2+%3").arg(gain.multiplier).arg(gain.add), permanent});
+                                          QStringLiteral("%1%2x%3+%4")
+                                              .arg(gain.loseInstead ? QStringLiteral("lose:") : QString())
+                                              .arg(gain.multiplier)
+                                              .arg(gain.add),
+                                          permanent, gain.loseInstead});
                         }
                     }
                 } else if (spec.kind == rules::ReplacementSpec::Unsupported && couldNameGainer(r, holder)) {
@@ -143,7 +150,8 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
     static constexpr qint64 kCap = 1000000000;
     const auto applies = [](const int &, const Line &) { return Applicability::Yes; };
     const auto apply = [](const int &life, const Line &line) {
-        return int(std::min<qint64>(qint64(life) * line.multiplier + line.add, kCap));
+        const int next = int(std::min<qint64>(qint64(life) * line.multiplier + line.add, kCap));
+        return line.lose ? -next : next;
     };
     const auto better = [](const int &a, const int &b) { return a >= b; };
     const auto stateKey = [](const int &life) { return QString::number(life); };

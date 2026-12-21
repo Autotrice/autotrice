@@ -2091,6 +2091,69 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
     return applyCounterLines(lines, count, counterName);
 }
 
+int replacedMillCount(const rules::CardScriptLibrary &library,
+                      const QList<Server_Player *> &players,
+                      const Server_Player *miller,
+                      int count,
+                      const Server_Card **unknownReplacer)
+{
+    if (count <= 0 || !miller) {
+        return count;
+    }
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (!players.isEmpty() && players.first()->getGame()) {
+        evalScope.emplace(players.first()->getGame(), library);
+    }
+    int add = 0;
+    int multiplier = 1;
+    const Server_Card *unknown = nullptr;
+    for (Server_Player *holder : players) {
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (!(spec.events & rules::ReplacementSpec::MillEvent) || spec.isInert()) {
+                    continue;
+                }
+                if (spec.kind == rules::ReplacementSpec::MillAmountLine) {
+                    // A `You` line is about its holder's mill, an `Opponent` line about anyone else's, and a line
+                    // with no player filter about every mill.
+                    if ((spec.millAmount.you && holder != miller) || (spec.millAmount.opponent && holder == miller)) {
+                        continue;
+                    }
+                    multiplier *= spec.millAmount.multiplier;
+                    add += spec.millAmount.add;
+                } else {
+                    unknown = unknown ? unknown : permanent;
+                }
+            }
+        }
+    }
+    if (!players.isEmpty() && players.first()->getGame()) {
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+            for (const rules::ScriptAbility &r : source.lines) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+                if ((spec.events & rules::ReplacementSpec::MillEvent) && spec.kind != rules::ReplacementSpec::Inert) {
+                    unknown = unknown ? unknown : source.card; // an Effect's line is never applied
+                }
+            }
+        }
+    }
+    if (unknown) {
+        if (unknownReplacer) {
+            *unknownReplacer = unknown;
+        }
+        return count;
+    }
+    // The milling player orders the lines; multiplying first then adding mills the fewest cards.
+    return int(qMin<qint64>(qint64(count) * multiplier + add, 1000000));
+}
+
 bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller)
 {
     if (!card || !controller || !controller->getGame()) {

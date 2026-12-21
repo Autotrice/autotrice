@@ -18,6 +18,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 #include "server_game.h"
+#include "game_state_snapshot.h"
 
 #include "../server.h"
 #include "../server_database_interface.h"
@@ -6004,7 +6005,7 @@ void removeCardFromGameZone(Server_Game *game,
         event.set_ability_token(true);
     }
     ges.enqueueGameEvent(event, holder->getPlayerId());
-    card->deleteLater();
+    SnapshotRegistry::retire(game, card);
     if (zone->hasCoords()) {
         zone->fixFreeSpaces(ges);
     }

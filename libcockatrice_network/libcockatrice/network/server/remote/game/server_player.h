@@ -26,9 +26,15 @@ class Server_Counter;
 class color;
 class Server_Game;
 
+namespace gamestate
+{
+struct Access;
+}
+
 class Server_Player : public Server_AbstractPlayer
 {
     Q_OBJECT
+    friend struct gamestate::Access; // game_state_snapshot.cpp: whole-state capture and restore
 private:
     QMap<int, Server_Counter *> counters;
     QList<int> lastDrawList;
