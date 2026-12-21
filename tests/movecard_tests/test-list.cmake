@@ -658,6 +658,7 @@ set(MOVECARD_STANDARD_TESTS
   t6_repeateach_remembered_values_a_test
   t6_repl_count_events_test
   t6_etb_modifiers_a_test
+  t6u_bookkeeping_storesvar_test
   t6u_choice_apis_a_test
   t6u_animate_pump_effect_a_test
   t6u_mech_mutate_test
