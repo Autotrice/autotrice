@@ -1918,7 +1918,8 @@ void checkParams(const ScriptAbility &ability,
         }
         // A flag that only turns the remembering on: True remembers, False (or absent) does not.
         if ((key == QLatin1String("RememberPumped") || key == QLatin1String("RememberAmount") ||
-             key == QLatin1String("RememberPut")) &&
+             key == QLatin1String("RememberPut") || key == QLatin1String("RememberAffected") ||
+             key == QLatin1String("RememberValids") || key == QLatin1String("RememberAltered")) &&
             allowed.contains(key) && value.trimmed() != QLatin1String("True") &&
             value.trimmed() != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
@@ -3077,13 +3078,15 @@ struct ChainFlow
 /// wherever they are (RememberedCards in game/effect_handler.h). Only the remember forms whose handler plans the
 /// card list are listed, mirroring the server: a move, dig, mill, reveal, destroy, sacrifice, discard, draw, choose or
 /// counter of cards, a PutCounter's RememberPut, a Goad's RememberGoaded, an AddOrRemoveCounter's
-/// RememberRemovedCards, and a Surveil's RememberMoved/RememberKept. Everything else stays manual: Token remembers
+/// RememberRemovedCards, a Surveil's RememberMoved/RememberKept, a Phases' RememberAffected/RememberValids and an
+/// AlterAttribute's RememberAltered. Everything else stays manual: Token remembers
 /// the token groups it makes (they only exist once the plan runs), RememberRemoved/RememberAmount remember a number,
 /// MakeCard's RememberMade has no card yet, and RememberObjects on an Effect belongs to that effect's own static,
 /// not to this chain.
 static bool plansRememberedCards(const ScriptAbility &ability)
 {
-    static const QSet<QString> planned = {QStringLiteral("RememberAllObjects"), QStringLiteral("RememberChanged"),
+    static const QSet<QString> planned = {QStringLiteral("RememberAffected"),   QStringLiteral("RememberAllObjects"),
+                                          QStringLiteral("RememberAltered"),    QStringLiteral("RememberChanged"),
                                           QStringLiteral("RememberChosen"),     QStringLiteral("RememberControlled"),
                                           QStringLiteral("RememberCountered"),  QStringLiteral("RememberCounteredSA"),
                                           QStringLiteral("RememberDestroyed"),  QStringLiteral("RememberDiscarded"),
@@ -3095,7 +3098,7 @@ static bool plansRememberedCards(const ScriptAbility &ability)
                                           QStringLiteral("RememberPeeked"),     QStringLiteral("RememberPumped"),
                                           QStringLiteral("RememberPut"),        QStringLiteral("RememberRemovedCards"),
                                           QStringLiteral("RememberRevealed"),   QStringLiteral("RememberSacrificed"),
-                                          QStringLiteral("RememberTargets")};
+                                          QStringLiteral("RememberTargets"),    QStringLiteral("RememberValids")};
     bool remembers = false;
     for (const auto &[key, value] : ability.params) {
         if (!key.startsWith(QLatin1String("Remember")) || value.trimmed() == QLatin1String("False")) {
