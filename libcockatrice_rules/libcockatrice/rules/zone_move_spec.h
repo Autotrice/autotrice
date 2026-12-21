@@ -85,6 +85,10 @@ struct ZoneMoveSpec
     bool forgetOtherRemembered = false;
     bool rememberTargets =
         false; ///< `RememberTargets$ True` (ChangeZone only): the targeted cards are remembered, as `RememberChanged$`.
+    /// `RememberLKI$ True` (ChangeZone, ChangeZoneAll): the cards the move really happened to are remembered, by the
+    /// values they had before it (`RememberedLKI`). Kept apart from rememberTargets: a RememberLKI move need not be
+    /// targeted, while RememberTargets only makes sense on one.
+    bool rememberLki = false;
     bool imprint =
         false; ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone, ChangeZoneAll): exiled until the
