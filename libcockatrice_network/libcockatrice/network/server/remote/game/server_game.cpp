@@ -3787,6 +3787,8 @@ void Server_Game::untapActivePlayer()
         }
     }
     GameEventStorage ges;
+    serverUntapTurn = -1; // the helper below must not see last turn's kept set
+    serverUntapKeptTapped.clear();
     if (player->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, -1, AttrTapped, QStringLiteral("0")) ==
         Response::RespOk) {
         for (Server_Card *card : candidates) {
@@ -3795,10 +3797,23 @@ void Server_Game::untapActivePlayer()
             }
         }
     }
+    // What stayed tapped stays tapped against an old client's untap-all echo (keptTappedByServerUntap).
+    for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getTapped()) {
+            serverUntapKeptTapped.insert(card);
+        }
+    }
+    serverUntapTurn = turnNumber;
     // Offered now: Command_NextTurn's own tail does not offer, and clears what is still pending.
     offerTriggers(ges);
     flushRulesState(ges);
     ges.sendToGame(this);
+}
+
+bool Server_Game::keptTappedByServerUntap(int playerId, const Server_Card *card) const
+{
+    return serverUntapTurn == turnNumber && playerId == activePlayer && activePhase <= UPKEEP_PHASE + 2 &&
+           serverUntapKeptTapped.contains(card);
 }
 
 void Server_Game::holdUntapRestricted()

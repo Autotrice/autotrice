@@ -18,12 +18,14 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -248,6 +250,18 @@ protected:
         return nullptr;
     }
 
+    /// The untap-all an old client still sends right after Command_NextTurn.
+    Response::ResponseCode untapAll(Server_Player *player)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(-1);
+        cmd->set_attribute(AttrTapped);
+        cmd->set_attr_value("0");
+        return run(player, command);
+    }
+
     Response::ResponseCode resolve(Server_Player *player, const Server_Card *card)
     {
         GameCommand command;
@@ -418,4 +432,32 @@ TEST_F(TurnAutoAdvance, TheUntapStepSetsOffBecomesUntappedTriggers)
     ASSERT_EQ(passTurn(players[0]), Response::RespOk);
     EXPECT_FALSE(forest->getTapped());
     EXPECT_NE(offeredTrigger(players[1]), nullptr) << "the Forest becoming untapped sets off the trigger";
+}
+
+// #2013: an old client still sends its own untap-all after Command_NextTurn. That echo must not untap what the
+// server's untap step kept tapped (here a spent "doesn't untap next time" mark), but it still untaps the rest.
+TEST_F(TurnAutoAdvance, AnOldClientsUntapAllEchoKeepsWhatTheUntapStepKeptTapped)
+{
+    startGame();
+    putOnTable(players[1], "Forest");
+    Server_Card *marked = onTable(players[1], "Forest");
+    ASSERT_NE(marked, nullptr);
+    marked->setTapped(true);
+    marked->setDoesntUntap(true);
+    marked->setDoesntUntapOnce(true);
+    ASSERT_EQ(passTurn(players[0]), Response::RespOk);
+    ASSERT_TRUE(marked->getTapped()) << "the untap step spends the mark and leaves it tapped";
+    ASSERT_FALSE(marked->getDoesntUntapOnce());
+    putOnTable(players[1], "Forest");
+    Server_Card *tappedSince = nullptr;
+    for (Server_Card *c : players[1]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (c->getName() == QLatin1String("Forest") && c != marked) {
+            tappedSince = c;
+        }
+    }
+    ASSERT_NE(tappedSince, nullptr);
+    tappedSince->setTapped(true);
+    ASSERT_EQ(untapAll(players[1]), Response::RespOk);
+    EXPECT_TRUE(marked->getTapped()) << "the echo leaves the kept permanent tapped";
+    EXPECT_FALSE(tappedSince->getTapped()) << "a permanent tapped after the untap step still untaps";
 }
