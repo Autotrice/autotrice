@@ -110,3 +110,23 @@ TEST(T5StaticCantMisc, CantTargetKeepsWhatItCannotReadManual)
                      ScriptAbility::parse(QStringLiteral("Mode$ CantTarget | ValidTarget$ Creature | Bogus$ True")))
                      .isSupported());
 }
+
+TEST(T5StaticCantMisc, FormsAtOtherSeamsKeepTheirExactReasons)
+{
+    // Deferred on purpose (see the PR): each needs a reader at another seam - the attach spec, the cast-restriction
+    // slice, and command-zone statics - so the reason stays exact and the coverage report keeps naming what is
+    // missing rather than the form being silently counted as automated.
+    const QStringList attach = reasonsOf("S:Mode$ CantAttach | ValidCardToTarget$ Aura.!Attached | "
+                                         "Target$ Artifact.nonCreature+YouCtrl | IsPresent$ Card.Self+untapped | "
+                                         "Description$ x");
+    EXPECT_TRUE(attach.contains(QStringLiteral("static:CantAttach:param:CantAttach.ValidCardToTarget")))
+        << attach.join(',').toStdString();
+
+    const QStringList activate = reasonsOf("S:Mode$ CantBeActivated | Activator$ Player.EnchantedBy | "
+                                           "ValidSA$ Activated.!ManaAbility+!Loyalty | Description$ x");
+    EXPECT_TRUE(activate.contains(QStringLiteral("static:CantBeActivated:param:CantBeActivated.Activator")))
+        << activate.join(',').toStdString();
+
+    const QStringList draw = reasonsOf("S:Mode$ CantDraw | ValidPlayer$ You | EffectZone$ Command | Description$ x");
+    EXPECT_TRUE(draw.contains(QStringLiteral("static:CantDraw:zone:Command"))) << draw.join(',').toStdString();
+}
