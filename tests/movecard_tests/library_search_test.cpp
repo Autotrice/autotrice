@@ -110,6 +110,9 @@ const char *kScripts[][2] = {
     // A search naming a quality may still fail to find, Mandatory or not.
     {"mustland", "Name:Test Must Land\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                  "Destination$ Hand | ChangeType$ Land.Basic | ChangeNum$ 1 | Mandatory$ True\n"},
+    // #2287: an explicit `Mandatory$ False` asks for no more than the handler does by default.
+    {"maytutor", "Name:Test May Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+                 "Hand | ChangeType$ Creature | ChangeNum$ 1 | Mandatory$ False\n"},
     {"none", "Name:Test Nothing\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
              "ChangeType$ Planeswalker\n"},
     {"two", "Name:Test Two\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
@@ -218,6 +221,7 @@ std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker 
                              "Test Any Tutor",
                              "Test Must Tutor",
                              "Test Must Land",
+                             "Test May Tutor",
                              "Test Nothing",
                              "Test Two",
                              "Test Mill Tutor",
@@ -487,9 +491,21 @@ TEST_F(LibrarySearchTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ True")),
               QStringList{});
-    // MANDATORY (#1913): a search is always declinable, so `Mandatory$ False` (ask) is not read.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ "
-                                                      "Hand | ChangeType$ Creature | ChangeNum$ 2 | Mandatory$ False"))
+    // A search is always declinable, so `Mandatory$ False` is the handler's default pick (#2287).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ "
+                                                    "Hand | ChangeType$ Creature | ChangeNum$ 2 | Mandatory$ False")),
+              QStringList{});
+    // Other ChangeZone moves still refuse it, and Mandatory$ can't sit beside Optional$.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
+                                                      "ChangeType$ Creature | Mandatory$ False"))
+                    .contains(QStringLiteral("param:ChangeZone.Mandatory")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
+                                                      "ChangeType$ Creature | Optional$ True | Mandatory$ False"))
+                    .contains(QStringLiteral("param:ChangeZone.Mandatory")));
+    // A move of remembered library cards still refuses it: its handler moves every remembered card.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Library | Destination$ Hand | Defined$ Remembered | ConditionPresent$ "
+                  "Card | Mandatory$ False"))
                     .contains(QStringLiteral("param:ChangeZone.Mandatory")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Graveyard | ChangeType$ Creature")),
@@ -1357,6 +1373,29 @@ TEST_F(LibrarySearchTest, AMandatoryTutorForAnyCardMustFindOne)
     GameEventStorage landGes;
     ASSERT_EQ(resolve(players[0], land, landGes), Response::RespOk);
     EXPECT_EQ(requestOf(landGes).prompt().min(), 0u); // a quality: failing to find stays allowed
+}
+
+// #2287: `Mandatory$ False` is the pick the search handler already makes by default: none may be taken.
+TEST_F(LibrarySearchTest, ALibrarySearchWithMandatoryFalseMayTakeNone)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test May Tutor");
+    const int librarySize = library(players[0]).size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_EQ(request.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(request.prompt().min(), 0u);
+    EXPECT_EQ(request.prompt().max(), 1u);
+    // Taking none is a legal answer: nothing leaves the library, and the search still shuffles it.
+    GameEventStorage none;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {}, none), Response::RespOk);
+    EXPECT_TRUE(hasShuffle(none));
+    EXPECT_EQ(library(players[0]).size(), librarySize);
+    const auto notices = noticesOf(none, Event_GameLogNotice::LIBRARY_SEARCHED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_id(), -1);
+    EXPECT_EQ(notices[0].value(), 0);
 }
 
 // Z6 tail: `Optional$` on the untargeted picks the server asks about (planChosen / planPickFromBattlefield /
