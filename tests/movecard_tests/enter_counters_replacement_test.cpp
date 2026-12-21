@@ -130,9 +130,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Revive", "Test Revive", "Test Takeback", "Test Scales", "Test Doubler",
-                             "Test Meddler", "Test Boost", "Test Dawn Bear", "Test Dawn Bear", "Test Once",
-                             "Test Recall"}) {
+    for (const char *name :
+         {"Test Revive", "Test Revive", "Test Takeback", "Test Scales", "Test Doubler", "Test Meddler", "Test Boost",
+          "Test Dawn Bear", "Test Dawn Bear", "Test Once", "Test Recall"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -305,7 +305,7 @@ protected:
         move.set_card_id(card->getId());
         GameEventStorage ges;
         ASSERT_EQ(players[0]->moveCard(ges, players[0]->getZones().value(ZoneNames::HAND), {&move},
-                                      players[0]->getZones().value(ZoneNames::STACK), 0, 0),
+                                       players[0]->getZones().value(ZoneNames::STACK), 0, 0),
                   Response::RespOk);
     }
 
@@ -332,7 +332,7 @@ protected:
 
     bool refusalExpected = false; ///< the resolve may be refused: the spell is left to the player
     Server_Card *spell = nullptr;
-    QList<int> movers; ///< the player each public move onto a battlefield was sent as (who the client's log names)
+    QList<int> movers;    ///< the player each public move onto a battlefield was sent as (who the client's log names)
     QStringList refusals; ///< the RESOLVE_REFUSED reasons the last resolve sent
 };
 
@@ -429,14 +429,15 @@ TEST_F(EnterCountersTest, ABareRememberedLineWithNothingRememberedRefusesInstead
     move.set_card_id(mark->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->moveCard(ges, players[0]->getZones().value(ZoneNames::STACK), {&move},
-                                  players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+                                   players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::GRAVE);
     resolveAt("Test Revive", bear);
     // The move happens by hand, with only Test Revive's own counter: the remembered line is refused, not skipped.
     ASSERT_TRUE(cards(players[1], ZoneNames::TABLE).contains(bear));
     EXPECT_EQ(plusCounters(bear), 1);
-    EXPECT_TRUE(refusals.join(QLatin1Char(' ')).contains(QLatin1String("remembered"))) << refusals.join(QLatin1Char(' ')).toStdString();
+    EXPECT_TRUE(refusals.join(QLatin1Char(' ')).contains(QLatin1String("remembered")))
+        << refusals.join(QLatin1Char(' ')).toStdString();
 }
 
 TEST_F(EnterCountersTest, ACounterLineTheServerCannotApplyLeavesTheMoveToThePlayer)
