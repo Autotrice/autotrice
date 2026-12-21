@@ -565,7 +565,8 @@ struct ReplacementSpec
             Holder,           ///< `VarValue$ Self` / `EffectSource`: this permanent
             Controller,       ///< `VarValue$ You`: the holder's controller
             SourceController, ///< `VarValue$ ReplacedSourceController`: the damage source's controller
-            Remembered        ///< `VarValue$ Remembered`: the card or player the holder remembers
+            Remembered,       ///< `VarValue$ Remembered`: the card or player the holder remembers
+            AttachedTo        ///< `VarValue$ Enchanted` / `Equipped`: the permanent the holder is attached to
         };
         Api api = Mill;
         Who who = Victim;

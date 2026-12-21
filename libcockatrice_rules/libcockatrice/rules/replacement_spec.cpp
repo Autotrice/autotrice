@@ -2262,9 +2262,18 @@ static bool parseDamageRedirect(const CardFace &face, const ScriptAbility &r, Re
             filterLine.params.removeAt(i);
         }
     }
-    out.filter = parsePrevention(filterLine, true);
+    out.filter = parsePrevention(filterLine, true, /*allowGate=*/true);
     if (!out.filter.permanentSupported() || out.filter.anyTarget) {
         return false;
+    }
+    // t6-repl-dmg-redirect: "as long as CARDNAME is untapped" (Martyrs of Korlis, Veteran Bodyguard): the gate is
+    // measured from the holder when the damage is matched.
+    const StaticCondition gate = StaticCondition::parseParams(filterLine);
+    if (gate.conditional) {
+        if (!gate.isSupported() || !gate.unmeasurable(face.svars).isEmpty()) {
+            return false;
+        }
+        out.filter.condition = gate;
     }
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
     static const QSet<QString> bodyKeys = {"VarName", "VarValue", "VarType"};
@@ -2603,6 +2612,10 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
             out.redirectTo = ReplacementSpec::DamageBody::SourceController;
         } else if (redirect == QLatin1String("Remembered")) {
             out.redirectTo = ReplacementSpec::DamageBody::Remembered;
+        } else if (redirect == QLatin1String("Enchanted") || redirect == QLatin1String("Equipped")) {
+            // t6-repl-dmg-redirect: Pariah / Pariah's Shield send the damage to the permanent the aura or equipment
+            // is attached to.
+            out.redirectTo = ReplacementSpec::DamageBody::AttachedTo;
         } else {
             return false;
         }
@@ -2617,7 +2630,7 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
             filterLine.params.append({key, value});
         }
     }
-    out.filter = parsePrevention(filterLine, true);
+    out.filter = parsePrevention(filterLine, true, /*allowGate=*/true);
     const ReplacementSpec::Prevention &f = out.filter;
     // t5b-repl-dmg-redirect: an Effect's line (no ActiveZones, or ActiveZones$ Command) may send damage to what the
     // Effect remembers; the server plans that body for Effect hosts too (hasDamageRedirectBody). A chosen source's
@@ -2630,6 +2643,15 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
     // own: its filters are read when nothing but the holder-relative forms is left.
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     const bool effectHost = zones.isEmpty() || zones == QLatin1String("Command");
+    // t6-repl-dmg-redirect: a permanent's own line may be gated ("as long as CARDNAME is untapped", Pariah's Shield's
+    // "while equipped"). The server measures the gate from the holder; an Effect's line has no board of its own.
+    const StaticCondition gate = StaticCondition::parseParams(filterLine);
+    if (gate.conditional) {
+        if (effectHost || !gate.isSupported() || !gate.unmeasurable(face.svars).isEmpty()) {
+            return false;
+        }
+        out.filter.condition = gate;
+    }
     const bool redirectToRemembered = redirect == QLatin1String("Remembered");
     const bool hasVictim = f.targetYou || f.targetPlayer || f.targetOpponent || f.hasTargetCard;
     // Only a redirect body reads a card victim: the Mill/GainLife/PutCounter bodies name a player.
