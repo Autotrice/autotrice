@@ -168,6 +168,10 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
         for (const QString &part : out.reflectValid.unsupported) {
             out.unsupported << QStringLiteral("valid:") + part;
         }
+    } else if (valid == QLatin1String("Defined.Self") && out.reflectIs) {
+        // MANA-REFLECT-SELF: the permanent's own colours (Katilda, Dawnhart Prime). The server scans the board for
+        // the selector, and `Card.Self` matches only the source, so that is the same set.
+        out.reflectValid = ValidSelector::parse(QStringLiteral("Card.Self"));
     } else if (valid.startsWith(QLatin1String("Defined")) || valid.isEmpty()) {
         out.unsupported << QStringLiteral("reflect-valid:%1").arg(valid);
         return;
