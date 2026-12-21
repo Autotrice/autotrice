@@ -125,9 +125,11 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"veil", "Name:Test Veil\nManaCost:2\nTypes:Enchantment\n"
-             "S:Mode$ CantTarget | ValidTarget$ Player.You | ValidSA$ Spell | Activator$ Opponent | Description$ You cant be the target of spells your opponents control.\n"},
+             "S:Mode$ CantTarget | ValidTarget$ Player.You | ValidSA$ Spell | Activator$ Opponent | Description$ You "
+             "cant be the target of spells your opponents control.\n"},
     {"leash", "Name:Test Leash\nManaCost:3\nTypes:Enchantment Aura\nK:Enchant:Permanent\n"
-              "S:Mode$ CantTarget | ValidTarget$ Permanent.untapped | EffectZone$ Stack | ValidSource$ Spell.Self | Description$ You cant choose an untapped permanent as this spells target.\n"},
+              "S:Mode$ CantTarget | ValidTarget$ Permanent.untapped | EffectZone$ Stack | ValidSource$ Spell.Self | "
+              "Description$ You cant choose an untapped permanent as this spells target.\n"},
 };
 
 /// The Forge cardsfolder: FORGE_CARDSFOLDER is the folder itself, or the Forge checkout root.
@@ -143,7 +145,8 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Karplusan Strider", "Dense Foliage", "Shock", "Shock", "Unsummon", "Unsummon", "Test Veil", "Test Leash", "Test Bear"}) {
+    for (const char *name : {"Karplusan Strider", "Dense Foliage", "Shock", "Shock", "Unsummon", "Unsummon",
+                             "Test Veil", "Test Leash", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
