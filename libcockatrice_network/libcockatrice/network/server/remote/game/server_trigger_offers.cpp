@@ -1072,17 +1072,6 @@ void offerTriggers(Server_Game *game,
                                   const QObject *causeCard, bool attacking = false) {
         return selectorMatchesStatic(st, st.spec.validCause, cause, causeController, causeCard, attacking);
     };
-    // A player named by ValidTarget$ (`Player`, `You`, `Opponent`): not a card selector.
-    auto targetPlayerMatches = [&](const Doubler &st, const rules::ValidSelector &selector, int playerId) {
-        if (selector.source.isEmpty()) {
-            return true;
-        }
-        const auto word = rules::ValidSelector::parsePlayerWord(selector.source);
-        if (word == rules::ValidSelector::PlayerWord::None) {
-            return false;
-        }
-        return playerMatchesStatic(word, playerId == st.controller->getPlayerId());
-    };
     auto playerMatchesStatic = [](rules::ValidSelector::PlayerWord word, bool isController) {
         switch (word) {
             case rules::ValidSelector::PlayerWord::You:
@@ -1094,6 +1083,17 @@ void offerTriggers(Server_Game *game,
                 return true;
         }
         return true;
+    };
+    // A player named by ValidTarget$ (`Player`, `You`, `Opponent`): not a card selector.
+    auto targetPlayerMatches = [&](const Doubler &st, const rules::ValidSelector &selector, int playerId) {
+        if (selector.source.isEmpty()) {
+            return true;
+        }
+        const auto word = rules::ValidSelector::parsePlayerWord(selector.source);
+        if (word == rules::ValidSelector::PlayerWord::None) {
+            return false;
+        }
+        return playerMatchesStatic(word, playerId == st.controller->getPlayerId());
     };
     auto zoneMatchesStatic = [](const QStringList &filter, const QString &zone) {
         return filter.isEmpty() || filter.contains(zone);

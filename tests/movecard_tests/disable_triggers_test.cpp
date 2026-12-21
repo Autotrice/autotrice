@@ -530,13 +530,13 @@ TEST_F(DisableTriggersTest, NothingIsDroppedWithAutomationOff)
 
 TEST_F(DisableTriggersTest, UnknownKeysAndValuesStayRefused)
 {
-    for (const char *name : {"Test Ward Line", "Test Odd Mode", "Test No Mode", "Test Secondary False", "Test Odd Key",
+    for (const char *name : {"Test Odd Mode", "Test No Mode", "Test Secondary False", "Test Odd Key",
                              "Test Odd Cause", "Test Leaves Form"}) {
         const auto lookup = server.library.find(name);
         ASSERT_TRUE(lookup) << name;
         EXPECT_TRUE(rules::checkSupport(lookup.script->faces[lookup.face]).vetoedByStatic) << name;
     }
-    for (const char *name : {"Test Torpor", "Test Hush", "Test Opp Torpor", "Test Elesh"}) {
+    for (const char *name : {"Test Torpor", "Test Hush", "Test Opp Torpor", "Test Elesh", "Test Ward Line"}) {
         EXPECT_TRUE(staticAccepted(name)) << name;
     }
 }
