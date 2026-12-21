@@ -144,6 +144,9 @@ public:
                 buff.sourceName = source;
                 buff.mustBlockAttackerPlayerId = attacker.controller->getPlayerId();
                 buff.mustBlockAttackerCardId = attacker.card->getId();
+                if (link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilEndOfCombat")) {
+                    buff.duration = serverrules::Duration::endOfCombat(); // lapses with this combat (CR 511.2)
+                }
                 out.effects.append(std::make_shared<GrantEffect>(ctx.game, buff));
             }
         }
