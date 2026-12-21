@@ -168,6 +168,7 @@ struct CountExpr::Node
                                ///< any other player controls
         HistoryLandsPlayed,    ///< PlayerCountPropertyYou$LandsPlayed
         HistoryOpponentsAttacked,     ///< PlayerCountPropertyYou$OpponentsAttackedThisTurn
+        HistoryBeenAttacked,          ///< PlayerCountPropertyYou$HasPropertyBeenAttackedThisCombat
         DungeonsCompleted,            ///< DungeonsCompleted$Amount / $DifferentCardNames / $Valid Card.named<Name>
         EnchantedControllerCreatures, ///< Count$EnchantedControllerCreatures
         SecondMostProminentColor,     ///< Count$SecondMostProminentColor <selector>
@@ -2082,6 +2083,21 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = count;
             }
             break;
+        case Node::HistoryBeenAttacked:
+            if (board.turnHistory && board.turnHistory->combatsBegun <= 1) {
+                // Whether an opponent attacked the viewer (or their planeswalker/battle: the defender is its
+                // controller) this combat. The history keeps this turn's attacks, so it equals this combat's only
+                // while no second combat has begun; a gate reading it is measured in the combat step (the cards are
+                // phase-restricted), and after the second combat begins it stays unknown rather than guess.
+                int attacked = 0;
+                for (auto it = board.turnHistory->attackedOpponentsByPlayer.cbegin();
+                     it != board.turnHistory->attackedOpponentsByPlayer.cend(); ++it) {
+                    attacked =
+                        (it.key() != board.viewerId && !it.value().value(board.viewerId).isEmpty()) ? 1 : attacked;
+                }
+                value = attacked;
+            }
+            break;
         case Node::HighestOppLifeLost:
             if (board.turnHistory && !board.opponentIds.isEmpty()) {
                 int best = 0;
@@ -3548,6 +3564,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisCombat")) {
         node->kind = Node::TriggerOpponentsAttackedCount;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountPropertyYou$HasPropertyBeenAttackedThisCombat")) {
+        node->kind = Node::HistoryBeenAttacked;
         return node;
     }
     {

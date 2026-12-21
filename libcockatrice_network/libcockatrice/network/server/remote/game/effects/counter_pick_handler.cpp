@@ -12,6 +12,7 @@
 #include "../server_cardzone.h"
 #include "../server_counter.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 #include "server_response_containers.h"
 
 #include <QMap>
@@ -21,6 +22,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace effecthandlers
@@ -35,6 +37,9 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("CounterPick");
+
+/// The most permanents a Choices$ pick offers (the same cap as the PutCounter pick).
+constexpr int kMaxChoices = 40;
 
 /// The named counters on @p card, kind to count (only counts above zero).
 QMap<QString, int> namedCounters(const Server_Card *card)
@@ -256,6 +261,7 @@ public:
     {
         const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
         return rules::removesPlayerCounters(link) || link.api == QLatin1String("MoveCounter") || isUpTo(link) ||
+               (link.api == QLatin1String("RemoveCounter") && link.has(QStringLiteral("Choices"))) ||
                link.api == QLatin1String("AddOrRemoveCounter") ||
                link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any") ||
                num == QLatin1String("All") || num == QLatin1String("Any") ||
@@ -308,10 +314,176 @@ public:
         return {};
     }
 
+    /// CHOICES-PICK: `RemoveCounter | Choices$ <valid>` picks battlefield permanents and takes `CounterNum$`
+    /// counters of one fixed kind off each (`Any`: the player says how many per picked permanent). `ChoiceAmount$`
+    /// caps the pick, `MinChoiceAmount$ 0` / `ChoiceOptional$ True` allow an empty one, and `RememberAmount$ True`
+    /// remembers the total taken.
+    QString planChoicesRemoval(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        const QString valid = link.param(QStringLiteral("Choices"));
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        if (!ctx.library || !selector.unsupported.isEmpty()) {
+            return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
+        }
+        if (link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed() !=
+            QLatin1String("Battlefield")) {
+            return QStringLiteral("counters are only picked on the battlefield; do it by hand");
+        }
+        const QString kind = Server_Card::normalizeCounterType(link.param(QStringLiteral("CounterType")).trimmed());
+        if (kind.isEmpty() || kind == QLatin1String("Any") || kind == QLatin1String("All")) {
+            return QStringLiteral("this removal needs one kind of counter; do it by hand");
+        }
+        const bool rememberAmount = link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True");
+        const auto markProduced = [&](int taken = 0) {
+            if (!rememberAmount || !ctx.remembered) {
+                return;
+            }
+            ctx.remembered->produced = true;
+            if (taken > 0) {
+                ctx.remembered->amount = ctx.remembered->amount.value_or(0) + taken;
+            } else if (!ctx.remembered->amount) {
+                ctx.remembered->amount = 0;
+            }
+        };
+        PromptSpec pick;
+        pick.kind = PromptSpec::PickCards;
+        pick.responderId = ctx.caster->getPlayerId();
+        pick.text = QStringLiteral("Choose permanents to remove %1 counters from").arg(kind);
+        QMap<QString, Permanent> byKey;
+        for (Server_Player *p : ctx.players) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                if ((ctx.isLeaving && ctx.isLeaving(permanent)) ||
+                    permanent->getCounter(permanent->counterIdForType(kind)) <= 0) {
+                    continue; // nothing to take
+                }
+                const rules::Match m = selector.matches(serverrules::factsOf(
+                    *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
+                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(permanent), valid);
+                }
+                if (m != rules::Match::Yes) {
+                    continue;
+                }
+                PromptOption o;
+                o.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(permanent->getId());
+                o.label = nameOf(permanent);
+                o.playerId = p->getPlayerId();
+                o.zoneName = ZoneNames::TABLE;
+                o.cardId = permanent->getId();
+                pick.options.append(o);
+                byKey.insert(o.key, {permanent, p});
+            }
+        }
+        if (pick.options.size() > kMaxChoices) {
+            return QStringLiteral("too many permanents to choose from; do it by hand");
+        }
+        // ChoiceOptional$ with no ChoiceAmount$ is "any number" (Forge sets max to every card in the pool).
+        int most = link.param(QStringLiteral("ChoiceOptional")).trimmed() == QLatin1String("True")
+                       ? int(pick.options.size())
+                       : 1;
+        if (link.has(QStringLiteral("ChoiceAmount")) &&
+            !effectsupport::amountOf(link, QStringLiteral("ChoiceAmount"), ctx, &most, QStringLiteral("1"))) {
+            return QStringLiteral("this effect has no pick amount the server can read");
+        }
+        most = qMin(most, int(pick.options.size()));
+        int least = 1;
+        if (link.param(QStringLiteral("ChoiceOptional")).trimmed() == QLatin1String("True") ||
+            link.param(QStringLiteral("MinChoiceAmount")).trimmed() == QLatin1String("0")) {
+            least = 0;
+        }
+        least = qMin(least, most);
+        pick.min = least;
+        pick.max = most;
+        QList<Permanent> picked;
+        if (most > 0) {
+            if (pick.options.size() == 1 && least == 1 && most == 1) {
+                picked.append(byKey.value(pick.options.first().key));
+            } else {
+                QStringList keys;
+                if (!ctx.ask || !ctx.ask(pick, keys)) {
+                    return {}; // asked: the resolver reports the question
+                }
+                for (const QString &key : keys) {
+                    const Permanent subject = byKey.value(key);
+                    const bool seen = std::any_of(picked.cbegin(), picked.cend(),
+                                                  [&](const Permanent &s) { return s.card == subject.card; });
+                    if (subject.card && !seen) {
+                        picked.append(subject);
+                    }
+                }
+            }
+        }
+        if (picked.isEmpty()) {
+            markProduced();
+            return {};
+        }
+        QList<int> amounts;
+        const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
+        if (num == QLatin1String("Any")) {
+            // How many counters of the kind come off each picked permanent: one amount per permanent.
+            PromptSpec howMany;
+            howMany.kind = PromptSpec::PickAmounts;
+            howMany.min = 0;
+            howMany.text = QStringLiteral("Choose how many %1 counters to remove from each permanent").arg(kind);
+            int totalMax = 0;
+            for (const Permanent &subject : picked) {
+                PromptOption o;
+                o.key = QStringLiteral("c%1:%2").arg(subject.controller->getPlayerId()).arg(subject.card->getId());
+                o.label = nameOf(subject.card);
+                o.playerId = subject.controller->getPlayerId();
+                o.zoneName = ZoneNames::TABLE;
+                o.cardId = subject.card->getId();
+                o.max = subject.card->getCounter(subject.card->counterIdForType(kind));
+                totalMax += o.max;
+                howMany.options.append(o);
+            }
+            howMany.max = totalMax;
+            QStringList answers;
+            if (!ctx.ask || !ctx.ask(howMany, answers)) {
+                return {}; // asked: the resolver reports the question
+            }
+            if (answers.size() != picked.size()) {
+                return QStringLiteral("the answer no longer fits the permanents to take counters from; do it by hand");
+            }
+            for (const QString &answer : answers) {
+                amounts.append(answer.toInt());
+            }
+        } else {
+            int count = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) ||
+                count <= 0) {
+                return QStringLiteral("this effect has no counter amount the server can read");
+            }
+            for (int i = 0; i < picked.size(); ++i) {
+                amounts.append(count);
+            }
+        }
+        int total = 0;
+        for (int i = 0; i < picked.size(); ++i) {
+            const Permanent &subject = picked.at(i);
+            const int have = subject.card->getCounter(subject.card->counterIdForType(kind));
+            const int take = qBound(0, amounts.value(i), have);
+            if (take <= 0) {
+                continue;
+            }
+            out.effects.append(std::make_shared<CounterPickEffect>(subject.controller, subject.card, nullptr, nullptr,
+                                                                   QMap<QString, int>{{kind, take}}));
+            total += take;
+        }
+        markProduced(total);
+        return {};
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (rules::removesPlayerCounters(link)) {
             return planPlayerRemoval(link, ctx, out);
+        }
+        if (link.api == QLatin1String("RemoveCounter") && link.has(QStringLiteral("Choices"))) {
+            return planChoicesRemoval(link, ctx, out);
         }
         const bool move = link.api == QLatin1String("MoveCounter");
         const QString num = link.param(QStringLiteral("CounterNum")).trimmed();

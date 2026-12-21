@@ -394,8 +394,11 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
                          spec.kind == PlayerSpec::Kind::RememberedController;
     const bool keepsPick = who == QLatin1String("Targeted") || who == QLatin1String("TargetedOwner") ||
                            spec.kind == PlayerSpec::Kind::TriggeredTarget;
-    const bool remembersPick =
-        keepsPick && (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("RememberChanged")));
+    // T6: with `Chooser$ You` the caster picks the cards (from each player's library, say), so the pick may be
+    // imprinted or remembered on the source even when the zone's player is someone else.
+    const bool casterChooses = ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("You");
+    const bool remembersPick = (keepsPick || casterChooses) && (ability.has(QStringLiteral("Imprint")) ||
+                                                                ability.has(QStringLiteral("RememberChanged")));
     if (!(forms.contains(who) || chained) ||
         (others && !remembersPick &&
          (ability.has(QStringLiteral("Imprint")) ||
@@ -423,10 +426,15 @@ QStringList forgetOtherReasons(const ScriptAbility &ability)
     const bool remembersMoved = ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True") ||
                                 ability.param(QStringLiteral("RememberLKI")).trimmed() == QLatin1String("True") ||
                                 ability.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True");
+    const PlayerSpec picker = PlayerSpec::parse(ability.param(QStringLiteral("DefinedPlayer")).trimmed());
+    // One player named by an earlier target picks (or owns) the cards: the pick path reads that player.
+    const bool oneTargetedPlayer = picker.kind == PlayerSpec::Kind::TargetedPlayer ||
+                                   picker.kind == PlayerSpec::Kind::TargetedOwner ||
+                                   picker.kind == PlayerSpec::Kind::TargetedController;
     if (ability.param(QStringLiteral("ForgetOtherRemembered")).trimmed() != QLatin1String("True") || forgetful ||
         ownHand || (!movesRemembered && !remembersMoved) ||
         (ability.has(QStringLiteral("DefinedPlayer")) &&
-         ability.param(QStringLiteral("DefinedPlayer")).trimmed() != QLatin1String("You"))) {
+         ability.param(QStringLiteral("DefinedPlayer")).trimmed() != QLatin1String("You") && !oneTargetedPlayer)) {
         return {QStringLiteral("param:ChangeZone.ForgetOtherRemembered")};
     }
     return {};
@@ -1061,6 +1069,7 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
                                           "Hidden",
                                           "RememberChanged",
                                           "ForgetChanged",
+                                          "Imprint",
                                           "SelectPrompt",
                                           "ChangeTypeDesc",
                                           "GainControl",
@@ -1101,6 +1110,11 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
     if (ability.has(QStringLiteral("ForgetChanged")) &&
         ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.ForgetChanged"));
+    }
+    // T6-REMEMBER: `Imprint$ True` keeps the picked cards on the source (planChosen does it after the move).
+    if (ability.has(QStringLiteral("Imprint")) &&
+        ability.param(QStringLiteral("Imprint")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Imprint"));
     }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // P3d1: "put a card an opponent owns from exile into its owner's graveyard": Origin$ Exile only, every alternative
@@ -1812,17 +1826,9 @@ bool stackDefinedForm(const QString &defined)
 /// reads the same forms (planStackDefined in game/effects/zone_handler.cpp).
 QStringList checkChangeZoneFromStack(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Origin",
-                                          "Destination",
-                                          "Defined",
-                                          "LibraryPosition",
-                                          "Shuffle",
-                                          "ShuffleNonMandatory",
-                                          "RememberChanged",
-                                          "WithCountersType",
-                                          "WithCountersAmount",
-                                          "Mandatory",
-                                          "Hidden"};
+    static const QSet<QString> allowed = {
+        "Origin",          "Destination", "Defined",          "LibraryPosition",    "Shuffle",   "ShuffleNonMandatory",
+        "RememberChanged", "Imprint",     "WithCountersType", "WithCountersAmount", "Mandatory", "Hidden"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
     reasons.removeAll(QStringLiteral("defined:ChangeZone.") + defined); // read here
@@ -1842,6 +1848,11 @@ QStringList checkChangeZoneFromStack(const ScriptAbility &ability, bool playerCh
          ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Shuffle"));
     }
+    // T6-REMEMBER: `Imprint$ True` keeps the exiled spell on the source (planStackDefined does it).
+    if (ability.has(QStringLiteral("Imprint")) &&
+        ability.param(QStringLiteral("Imprint")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Imprint"));
+    }
     // Counters on the exiled spell (a hit counter, a suspend-like exile) ride along.
     reasons.append(counterShapeReasons(ability, {QStringLiteral("Stack")}, QStringLiteral("Exile")));
     return reasons;
@@ -1853,10 +1864,16 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     if (ability.isSpellSelfExile()) {
         // TGT-NONE: "Exile CARDNAME": the resolving spell goes to exile instead of the graveyard. CHANGEZONE-V3: it may
         // carry counters (Arc Blade, suspend-like: one type, a literal amount); any other parameter stays manual.
-        static const QSet<QString> allowed = {"Origin", "Destination", "WithCountersType", "WithCountersAmount",
-                                              "Defined"};
+        // T6-REMEMBER: RememberChanged$ True lets a later link of the resolve read the exiled spell back (All
+        // Hallow's Eve, Esper Origins); planOwnSpell keeps it in the resolve's memory.
+        static const QSet<QString> allowed = {"Origin",  "Destination",    "WithCountersType", "WithCountersAmount",
+                                              "Defined", "RememberChanged"};
         QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
         reasons.removeAll(QStringLiteral("defined:ChangeZone.Self"));
+        if (ability.has(QStringLiteral("RememberChanged")) &&
+            ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
+        }
         reasons.append(counterShapeReasons(ability, {QStringLiteral("Stack")}, QStringLiteral("Exile")));
         return reasons;
     }

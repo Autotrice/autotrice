@@ -1686,6 +1686,12 @@ public:
             }
             ctx.remembered->produced = true;
         }
+        // T6-REMEMBER: `Imprint$ True` keeps the exiled spell on the source for `Defined$ Imprinted` later
+        // (Knowledge Pool, Possibility Storm).
+        if (spec.imprint && ctx.remembered && ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+            ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            imprint(ctx, ctx.sourcePermanent, {card}, out);
+        }
         if (destination == QLatin1String(ZoneNames::DECK) && spec.shuffle) {
             Server_Player *owner = effectsupport::cardOwner(ctx.game, card, holder);
             bool doShuffle = true;
@@ -2327,10 +2333,16 @@ public:
             const bool spellOk = !sourceOk && ctx.spell && !ctx.targeted &&
                                  spec.defined == QLatin1String("ChosenCard") &&
                                  origin == QLatin1String(ZoneNames::DECK);
-            if ((!sourceOk && !spellOk) || !ctx.remembered ||
+            // T6-REMEMBER: an exile pick (no target, no Defined$, hidden, ChangeType$) applies the imprint itself
+            // after the pick, below.
+            const bool exilePickOk = !ctx.targeted && spec.hidden && !spec.changeType.isEmpty() &&
+                                     !link.has(QStringLiteral("ValidTgts")) && spec.chooser.isEmpty() &&
+                                     !link.has(QStringLiteral("DefinedPlayer")) &&
+                                     origin == QLatin1String(ZoneNames::EXILE);
+            if (((!sourceOk && !spellOk) && !exilePickOk) || !ctx.remembered ||
                 (!spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted") &&
                  spec.defined != QLatin1String("Self") && spec.defined != QLatin1String("Remembered") && !spellOk) ||
-                (!ctx.targeted && spec.defined.isEmpty() && origin != QLatin1String(ZoneNames::HAND))) {
+                (!ctx.targeted && spec.defined.isEmpty() && origin != QLatin1String(ZoneNames::HAND) && !exilePickOk)) {
                 return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
             }
             imprintOn = sourceOk ? source : nullptr;
@@ -2468,9 +2480,6 @@ public:
             }
             return reason;
         }
-        if (imprintOn && !useDefined && !ctx.targeted) {
-            return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
-        }
         if (!useDefined && picking && origin == QLatin1String(ZoneNames::GRAVE)) {
             return effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
                 return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, nullptr, who);
@@ -2478,7 +2487,17 @@ public:
         }
         if (!useDefined && picking && !ctx.targeted && (origin == QLatin1String(ZoneNames::EXILE) || commandPick) &&
             spec.hidden && spec.chooser.isEmpty() && !link.has(QStringLiteral("DefinedPlayer"))) {
-            return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
+            QList<Server_Card *> moved;
+            const QString reason = planChosen(link, spec, ctx, origin, destination, libraryX(spec), out, &moved);
+            // T6-REMEMBER: `Imprint$ True` keeps the picked cards on the source (Anzrag's Rampage animates them). A
+            // spell has no permanent, so the resolve's own imprint memory is enough.
+            if (reason.isEmpty() && spec.imprint && ctx.remembered) {
+                imprint(ctx, imprintOn, moved, out);
+            }
+            return reason;
+        }
+        if (imprintOn && !useDefined && !ctx.targeted) {
+            return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
         }
         // Q2b: a two-zone own pick reads its pool in planChosen, whichever of the zones comes first.
         if (!useDefined && picking && ownTwoZone) {
@@ -3599,7 +3618,7 @@ private:
         const bool exileOnly = (origin == QLatin1String(ZoneNames::EXILE) || commandOnly) && !graveOrExile;
         if (exileOnly &&
             (anyGrave || (spec.gainControl && !exiledWithPick && !boundedPool) || (spec.atRandom && !boundedPool) ||
-             spec.reorder || spec.shuffle || spec.imprint || !spec.withCountersType.isEmpty() ||
+             spec.reorder || spec.shuffle || !spec.withCountersType.isEmpty() ||
              destination == QLatin1String(ZoneNames::EXILE) || destination == QLatin1String(ZoneNames::DECK))) {
             return manual;
         }
