@@ -23,8 +23,7 @@ void parseLifeLost(const ScriptAbility &trigger, TriggerSpec &spec, bool all)
         trigger, spec, mode,
         {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn", "OpponentTurn"});
     if (!trigger.has(QStringLiteral("ValidPlayer")) ||
-        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player,
-                                   &spec.playerActive)) {
+        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive)) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
     }
     eventparams::parseTurnFilter(trigger, spec, mode);

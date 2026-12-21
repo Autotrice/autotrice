@@ -41,8 +41,7 @@ bool tappedMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     // ValidPlayer$: who tapped it, known from the event's source controller. An unknown actor never matches.
     if (spec.player != TriggerSpec::PlayerFilter::Any &&
-        (!context.sourceKnown ||
-         !eventparams::playerAccepts(spec.player, 0, context.sourceIsController, false))) {
+        (!context.sourceKnown || !eventparams::playerAccepts(spec.player, 0, context.sourceIsController, false))) {
         return false;
     }
     return spec.validCard.matches(context.facts) == Match::Yes;

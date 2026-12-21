@@ -242,8 +242,7 @@ bool counterRemovedMatches(const TriggerSpec &spec, const TriggerContext &contex
         return false;
     }
     if (spec.player != TriggerSpec::PlayerFilter::Any &&
-        (!context.sourceKnown ||
-         !eventparams::playerAccepts(spec.player, 0, context.sourceIsController, false))) {
+        (!context.sourceKnown || !eventparams::playerAccepts(spec.player, 0, context.sourceIsController, false))) {
         return false;
     }
     return spec.validCard.matches(context.facts) == Match::Yes;

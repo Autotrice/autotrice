@@ -142,7 +142,7 @@ TEST(T6TrigPhasePlayerParams, CheckDefinedPlayerConditionsTheGateCannotJudgeStay
     for (const char *word : {"You.withMostLife", "You.committedCrimeThisTurn", "Player.withMostTypeWizardOnly",
                              "Player.IsRemembered+counters_EQ0_Contract"}) {
         EXPECT_TRUE(specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckDefinedPlayer$ %1 | "
-                                         "Execute$ X")
+                                          "Execute$ X")
                                .arg(QLatin1String(word)))
                         .unsupported.contains(QStringLiteral("trigger-param:Phase.CheckDefinedPlayer")))
             << word;

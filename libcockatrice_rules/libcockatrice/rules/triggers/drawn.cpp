@@ -19,8 +19,7 @@ void parseDrawn(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(
         trigger, spec, QStringLiteral("Drawn"),
         {"ValidCard", "ValidPlayer", "Number", "Execute", "TriggerZones", "OptionalDecider", "FirstCardInDrawStep"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player,
-                                   &spec.playerActive)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Drawn.ValidPlayer"));
     }
     if (trigger.has(QStringLiteral("FirstCardInDrawStep"))) {

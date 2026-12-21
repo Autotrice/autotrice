@@ -23,8 +23,7 @@ void parseLifeGained(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     if (!trigger.has(QStringLiteral("ValidPlayer")) ||
-        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player,
-                                   &spec.playerActive)) {
+        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive)) {
         spec.unsupported.append(QStringLiteral("trigger-param:LifeGained.ValidPlayer"));
     }
 }

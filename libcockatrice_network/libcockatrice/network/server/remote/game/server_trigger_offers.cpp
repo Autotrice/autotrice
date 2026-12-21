@@ -1239,13 +1239,11 @@ void offerTriggers(Server_Game *game,
                 event.kind == rules::TriggerSpec::Event::CounterRemoved) {
                 // ValidSource$ / ValidPlayer$: who put the counters on or took them off. The counter actor when
                 // the turn history named one, else the player the counter change was made by.
-                const int actor =
-                    event.counterPutter >= 0 ? event.counterPutter : event.sourceControllerId;
+                const int actor = event.counterPutter >= 0 ? event.counterPutter : event.sourceControllerId;
                 context.sourceKnown = actor >= 0;
                 context.sourceIsController = actor == watcher.controller->getPlayerId();
             }
-            if (event.kind == rules::TriggerSpec::Event::Taps ||
-                event.kind == rules::TriggerSpec::Event::Untaps) {
+            if (event.kind == rules::TriggerSpec::Event::Taps || event.kind == rules::TriggerSpec::Event::Untaps) {
                 // ValidPlayer$: who tapped or untapped it, carried as the event's source controller.
                 context.sourceKnown = event.sourceControllerId >= 0;
                 context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
@@ -1338,8 +1336,7 @@ void offerTriggers(Server_Game *game,
                 // A player drew or gained life: no card is named, only whose it happened to.
                 context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();
                 // `Player.Active` / `+Active` / `+!Active`: the player it happened to is (not) the turn player.
-                context.subjectIsTurnPlayer =
-                    event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
+                context.subjectIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
                 context.firstCardInDrawStep =
                     event.kind == rules::TriggerSpec::Event::Drawn ? event.firstCardInDrawStep : -1;
