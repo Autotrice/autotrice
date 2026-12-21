@@ -300,9 +300,14 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result)
         }
     }
     if (ability.has(QStringLiteral("PresentDefined"))) {
-        result.presentSelfOnly = ability.param(QStringLiteral("PresentDefined")).trimmed() == QLatin1String("Self") &&
-                                 !zoneListContains(result.presentZone, QStringLiteral("Hand"));
-        if (!result.presentSelfOnly) {
+        const QString defined = ability.param(QStringLiteral("PresentDefined")).trimmed();
+        if (defined == QLatin1String("Self") && !zoneListContains(result.presentZone, QStringLiteral("Hand"))) {
+            result.presentSelfOnly = true;
+            result.presentDefined = QStringLiteral("Self");
+        } else if (defined == QLatin1String("Remembered")) {
+            // The cards the source remembers: the board carries them for a gate that is judged with one.
+            result.presentDefined = QStringLiteral("Remembered");
+        } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:PresentDefined")));
         }
     }
@@ -709,7 +714,14 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
         };
         const bool yours = presentPlayer != QLatin1String("Opponent");
         const bool theirs = presentPlayer != QLatin1String("You");
-        if (presentSelfOnly) {
+        if (presentDefined == QLatin1String("Remembered")) {
+            // PresentDefined$ Remembered: the cards the source remembers, in whatever zone they are now.
+            if (board.remembered) {
+                scan(*board.remembered);
+            } else {
+                known = false; // the caller does not know the remembered set
+            }
+        } else if (presentSelfOnly) {
             // The source wherever the board can see it, whatever PresentZone$ says by default.
             for (const QList<CardFacts> *cards : {&board.battlefield, &board.yourGraveyard, &board.oppGraveyards}) {
                 for (const CardFacts &card : *cards) {

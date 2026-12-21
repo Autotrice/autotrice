@@ -373,6 +373,7 @@ bool namedGatePart(const StaticCondition &gate, const QString &key, StaticCondit
         named.presentZone = gate.presentZone;
         named.presentPlayer = gate.presentPlayer;
         named.presentSelfOnly = gate.presentSelfOnly;
+        named.presentDefined = gate.presentDefined;
     } else if (key == QLatin1String("IsPresent2") || key == QLatin1String("PresentCompare2") ||
                key == QLatin1String("PresentZone2") || key == QLatin1String("PresentPlayer2")) {
         if (!gate.secondPresence) {

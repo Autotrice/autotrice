@@ -96,6 +96,31 @@ TEST(TrigGatesNonPhase6, PhaseRevoltNoneIsTheInverse)
     EXPECT_TRUE(hasModeReason(other, QStringLiteral("Revolt")));
 }
 
+TEST(TrigGatesNonPhase6, PresentDefinedRememberedCountsRememberedCards)
+{
+    // Planetarium of Wan Shi Tong: `PresentDefined$ Remembered | IsPresent$ Card.ThisTurnCast | PresentCompare$ EQ0`.
+    const TriggerSpec spec = specOf(QStringLiteral(
+        "Mode$ Scry | ValidPlayer$ You | PresentDefined$ Remembered | IsPresent$ Card.ThisTurnCast | "
+        "PresentCompare$ EQ0 | Execute$ X"));
+    EXPECT_EQ(spec.gate.presentDefined, QStringLiteral("Remembered"));
+    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("IsPresent")));
+    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("PresentCompare")));
+    EXPECT_FALSE(hasModeReason(spec, QStringLiteral("PresentDefined")));
+
+    BoardView board;
+    CardFacts card;
+    card.castThisTurnKnown = true;
+    card.castThisTurn = false;
+    board.remembered = QList<CardFacts>{card};
+    EXPECT_EQ(spec.gate.evaluate(spec.gate.measure(board, {})), Match::Yes);
+    card.castThisTurn = true;
+    board.remembered = QList<CardFacts>{card};
+    EXPECT_EQ(spec.gate.evaluate(spec.gate.measure(board, {})), Match::No);
+    // The caller doesn't know the remembered set: unknown, never a wrong yes.
+    board.remembered.reset();
+    EXPECT_EQ(spec.gate.evaluate(spec.gate.measure(board, {})), Match::Unknown);
+}
+
 TEST(TrigGatesNonPhase6, LifeLostAmountIsTheEventsAmount)
 {
     const TriggerSpec spec =
