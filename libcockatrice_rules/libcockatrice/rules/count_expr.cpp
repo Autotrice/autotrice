@@ -3283,6 +3283,14 @@ bool parseTriggeredPlayerProp(const QString &object, const QString &prop, Node &
 NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int depth, QStringList &reasons)
 {
     auto node = std::make_shared<Node>();
+    // An SVar may hold a plain number (`SVar:X:SVar$Y` with `SVar:Y:3`): follow it like a Number$.
+    bool headIsNumber = false;
+    const int headNumber = head.trimmed().toInt(&headIsNumber);
+    if (headIsNumber) {
+        node->kind = Node::Number;
+        node->number = headNumber;
+        return node;
+    }
     if (head.startsWith(QLatin1String("Number$"))) {
         bool ok = false;
         node->number = head.mid(7).trimmed().toInt(&ok);

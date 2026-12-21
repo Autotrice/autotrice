@@ -68,8 +68,8 @@ TEST(DigUntilParamsSpecTest, OtherValuesAreRefused)
 
 TEST(DigUntilParamsSpecTest, OutOfScopeFormsStayRefused)
 {
-    EXPECT_TRUE(
-        checkDb("MinTotalCMC$ 5 | NoMoveRevealed$ True").contains(QStringLiteral("param:DigUntil.MinTotalCMC")));
+    EXPECT_TRUE(checkDb("AttachedTo$ TriggeredCardLKICopy | NoMoveRevealed$ True")
+                    .contains(QStringLiteral("param:DigUntil.AttachedTo")));
     EXPECT_TRUE(checkDb("FoundLibraryPosition$ 2").contains(QStringLiteral("param:DigUntil.FoundLibraryPosition")));
 }
 

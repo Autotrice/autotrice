@@ -209,6 +209,8 @@ struct LookResult
     int mayLookPlayerId = -1;
     /// ForceRevealToController$ / ForceRevealToChoser$: players shown the looked cards in a private reveal.
     QList<int> privateRevealTo;
+    bool fromBottom = false;   ///< FromBottom$: the bottom cards of the library are looked at, in library order
+    QString exileCountersType; ///< ExileWithCounters$: the counter put on each exiled card
 };
 
 /// Does one player's look. Execute rechecks that the top of the library is what was planned; if it moved on the look
@@ -237,10 +239,19 @@ public:
         notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
         notice.set_card_name(spellName.toStdString());
         notice.set_zone_name(ZoneNames::DECK);
-        if (!deck || !grave || !hand || libraryIds(deck).mid(0, result.looked.size()) != result.looked) {
+        bool lookedIntact = false;
+        if (deck) {
+            const QList<int> now = libraryIds(deck);
+            const QList<int> expected = result.fromBottom
+                                            ? now.mid(qMax<qsizetype>(0, now.size() - result.looked.size()))
+                                            : now.mid(0, result.looked.size());
+            lookedIntact = expected == result.looked;
+        }
+        if (!deck || !grave || !hand || !lookedIntact) {
             rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
             notice.set_value(0);
-            notice.set_reason(QStringLiteral("%1 was skipped because the top of %2's library changed; do it by hand")
+            notice.set_reason(QStringLiteral("%1 was skipped because the looked-at cards of %2's library changed; do "
+                                             "it by hand")
                                   .arg(result.what, player->getPlayerName())
                                   .toStdString());
             ges.enqueueGameEvent(notice, caster->getPlayerId());
@@ -290,6 +301,16 @@ public:
             if (exileZone && card && moveFromLibrary(player, ges, id, exileZone, 0, result.exileFaceDown)) {
                 movedExile.append(card->getId());
                 exileOldIds.append(id);
+            }
+        }
+        // DIG-PARAMS: ExileWithCounters$ marks each exiled card with a counter of that type (the permission a later
+        // "cards exiled with a X counter" line reads).
+        if (!result.exileCountersType.isEmpty() && exileZone) {
+            for (int id : movedExile) {
+                if (Server_Card *card = exileZone->getCard(id)) {
+                    (void)mutators::setCardCounterByType(ges, player->getPlayerId(), exileZone, card,
+                                                         result.exileCountersType, 1);
+                }
             }
         }
         // DIG-WITHMAYLOOK: the activator may look at the exiled face-down cards. The permission lives on the card (so
@@ -392,6 +413,8 @@ public:
         step.handler = kFamily;
         step.playerId = player->getPlayerId();
         step.data.insert(QStringLiteral("looked"), toVariants(result.looked));
+        step.data.insert(QStringLiteral("fromBottom"), result.fromBottom);
+        step.data.insert(QStringLiteral("exileCounters"), result.exileCountersType);
         step.data.insert(QStringLiteral("top"), toVariants(result.top));
         step.data.insert(QStringLiteral("bottom"), toVariants(result.bottom));
         step.data.insert(QStringLiteral("mid"), toVariants(result.mid));
@@ -563,8 +586,10 @@ public:
             isDig ? QStringLiteral("DigNum")
                   : (api == QLatin1String("Scry") ? QStringLiteral("ScryNum") : QStringLiteral("Amount"));
         int count = 0;
-        // A Scry without ScryNum$ is scry 1; the other counts have to be written out.
-        const QString fallback = api == QLatin1String("Scry") ? QStringLiteral("1") : QString();
+        // A Scry without ScryNum$ is scry 1 and a Surveil without Amount$ is surveil 1; the Dig counts have to be
+        // written out.
+        const QString fallback =
+            (api == QLatin1String("Scry") || api == QLatin1String("Surveil")) ? QStringLiteral("1") : QString();
         bool ok = effectsupport::amountOf(link, countKey, ctx, &count, fallback);
         // A computed Dig count may come to nothing ("the rest of them" after taking the only one).
         if (!ok || count < 0) {
@@ -635,7 +660,7 @@ public:
         const bool noReveal = link.param(QStringLiteral("NoReveal")).trimmed() == QLatin1String("True");
         const QString pickedZone =
             zoneOfForge(link.param(QStringLiteral("DestinationZone"), QStringLiteral("Hand")).trimmed());
-        const QString restZone =
+        QString restZone =
             zoneOfForge(link.param(QStringLiteral("DestinationZone2"), QStringLiteral("Library")).trimmed());
         // A DigMultiple has one LibraryPosition$, for the rest.
         // -1 is the bottom, 0 the top, N >= 1 the place N cards down.
@@ -645,7 +670,7 @@ public:
             return (ok && value >= -1 && value <= kMaxLook) ? value : -1;
         };
         const int pickedPos = multiple ? -1 : libraryPosition(QStringLiteral("LibraryPosition"));
-        const int restPos =
+        int restPos =
             libraryPosition(multiple ? QStringLiteral("LibraryPosition") : QStringLiteral("LibraryPosition2"));
         const bool restOnTop = restPos == 0;
         const bool revealAll = link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True");
@@ -709,6 +734,9 @@ public:
             return reason;
         }
         const bool exileFaceDown = link.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True");
+        // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library; ExileWithCounters$ marks the exiled ones.
+        const bool fromBottom = isDig && link.param(QStringLiteral("FromBottom")).trimmed() == QLatin1String("True");
+        const QString exileCountersType = isDig ? link.param(QStringLiteral("ExileWithCounters")).trimmed() : QString();
         // DIG-WITHMAYLOOK: the activator may look at the face-down exiled cards, whoever's library they came from
         // (the permission is kept per card). ForceRevealToController$ / ForceRevealToChoser$ show the looked cards to
         // them privately.
@@ -764,15 +792,26 @@ public:
             const QString yours = chooser == p ? QStringLiteral("your") : p->getPlayerName() + QStringLiteral("'s");
             const int chooserPlayerId = chooser ? chooser->getPlayerId() : -1;
             const int activatorId = ctx.caster ? ctx.caster->getPlayerId() : -1;
-            // The top cards as they will be once the earlier links have taken theirs out of the library.
-            QList<Server_Card *> looked;
-            QList<int> positions;
-            for (int i = 0; i < deck->getCards().size() && looked.size() < count; ++i) {
+            // The top (or FromBottom$: bottom) cards as they will be once the earlier links have taken theirs out of
+            // the library. Both keep library order, top first.
+            QList<int> indexes;
+            for (int i = fromBottom ? int(deck->getCards().size()) - 1 : 0;
+                 fromBottom ? i >= 0 && indexes.size() < count : i < deck->getCards().size() && indexes.size() < count;
+                 i += fromBottom ? -1 : 1) {
                 Server_Card *card = deck->getCards().at(i);
                 if (!ctx.remembered || !ctx.remembered->movedFromLibrary.contains(card)) {
-                    looked.append(card);
-                    positions.append(i);
+                    if (fromBottom) {
+                        indexes.prepend(i);
+                    } else {
+                        indexes.append(i);
+                    }
                 }
+            }
+            QList<Server_Card *> looked;
+            QList<int> positions;
+            for (int i : indexes) {
+                looked.append(deck->getCards().at(i));
+                positions.append(i);
             }
             const int n = int(looked.size());
             if (n == 0) {
@@ -959,6 +998,25 @@ public:
                     rest.append(c);
                 }
             }
+            // DIG-PARAMS: DestZone2Optional$ asks whether the rest goes to DestinationZone2$; declined, it stays in
+            // the library (at LibraryPosition2$).
+            if (isDig && !rest.isEmpty() &&
+                link.param(QStringLiteral("DestZone2Optional")).trimmed() == QLatin1String("True")) {
+                PromptSpec confirm;
+                confirm.kind = PromptSpec::Confirm;
+                confirm.responderId = chooser->getPlayerId();
+                confirm.text = QStringLiteral("Put the rest into %1?").arg(effectsupport::forgeZone(restZone));
+                confirm.options.append({QStringLiteral("yes"), QStringLiteral("Yes")});
+                confirm.options.append({QStringLiteral("no"), QStringLiteral("No, leave them in the library")});
+                QStringList answer;
+                if (!ctx.ask(confirm, answer)) {
+                    return {};
+                }
+                if (answer.value(0) != QLatin1String("yes")) {
+                    restZone = ZoneNames::DECK;
+                    restPos = -1;
+                }
+            }
             QList<Server_Card *> ordered = rest;
             if (isDig && restZone != QLatin1String(ZoneNames::DECK)) {
                 for (const Server_Card *c : rest) {
@@ -1105,6 +1163,8 @@ public:
             result.tapped = tapped;
             result.defenderPlayerId = defenderPlayerId;
             result.exileFaceDown = exileFaceDown;
+            result.fromBottom = fromBottom;
+            result.exileCountersType = exileCountersType;
             result.withCountersType = withCountersType;
             result.withCountersAmount = withCountersAmount;
             result.what = isDig ? QStringLiteral("looked at the top %1").arg(n)
@@ -1206,9 +1266,17 @@ public:
         }
         const QList<int> exiled = fromVariants(step.data.value(QStringLiteral("exile")));
         const QList<int> exiledFrom = fromVariants(step.data.value(QStringLiteral("exileOld")));
+        const QString exileCounters = step.data.value(QStringLiteral("exileCounters")).toString();
+        Server_CardZone *exile = p->getZones().value(ZoneNames::EXILE);
         Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
         for (int i = 0; i < exiled.size(); ++i) {
-            moveToLibrary(p, ges, p->getZones().value(ZoneNames::EXILE), exiled[i], 0);
+            // The counter ExileWithCounters$ put on the card goes with it: a card changing zones is a new object.
+            if (!exileCounters.isEmpty() && exile) {
+                if (Server_Card *card = exile->getCard(exiled[i])) {
+                    (void)mutators::setCardCounterByType(ges, p->getPlayerId(), exile, card, exileCounters, 0);
+                }
+            }
+            moveToLibrary(p, ges, exile, exiled[i], 0);
             // DIG-PARAMS: a card exiled face down came back with a new id; it gets its library id again.
             const int pos = deck ? positionOf(deck, exiled[i]) : -1;
             Server_Card *card = pos >= 0 ? deck->getCards().at(pos) : nullptr;
@@ -1219,8 +1287,13 @@ public:
         for (int id : fromVariants(step.data.value(QStringLiteral("table")))) {
             moveToLibrary(p, ges, p->getZones().value(ZoneNames::TABLE), id, 0);
         }
-        // Every card looked at is in the library again; put them back in their first order on top.
-        arrangeTop(p, ges, fromVariants(step.data.value(QStringLiteral("looked"))));
+        // Every card looked at is in the library again; put them back in their first order, on top or (FromBottom$)
+        // at the bottom.
+        if (step.data.value(QStringLiteral("fromBottom")).toBool()) {
+            arrangeBottom(p, ges, fromVariants(step.data.value(QStringLiteral("looked"))));
+        } else {
+            arrangeTop(p, ges, fromVariants(step.data.value(QStringLiteral("looked"))));
+        }
     }
 };
 
