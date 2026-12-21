@@ -49,8 +49,8 @@ TEST(T5SelSpellBase, SpellBaseMatchesACardSpellOnTheStack)
 
 TEST(T5SelSpellBase, SpellWithCardPropsIsRead)
 {
-    for (const char *form : {"Spell.Sorcery", "Spell.Sorcery+YouCtrl", "Spell.Creature+YouCtrl", "Spell.Instant+YouCtrl",
-                             "Spell.nonCreature", "Spell.Legendary"}) {
+    for (const char *form : {"Spell.Sorcery", "Spell.Sorcery+YouCtrl", "Spell.Creature+YouCtrl",
+                             "Spell.Instant+YouCtrl", "Spell.nonCreature", "Spell.Legendary"}) {
         const TargetSpec spec = TargetSpec::parse(QString::fromLatin1(form));
         EXPECT_TRUE(spec.isSupported()) << form << ": " << reasonsOf(spec).toStdString();
     }

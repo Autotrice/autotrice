@@ -81,8 +81,8 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
         // T5A-SEL-SPELL-BASE: a `ValidTgts$` names what a link may target, and a link's target may be a spell or
         // an ability on the stack (a counterspell, a copy effect, a ChangeZone from the stack): read the stack
         // bases here, where the API's own target list says the stack is what it targets.
-        spec.cards = ValidSelector::parse(cardParts.join(QLatin1Char(',')), allowX, false, allowCombatRefs, false,
-                                          true, true);
+        spec.cards =
+            ValidSelector::parse(cardParts.join(QLatin1Char(',')), allowX, false, allowCombatRefs, false, true, true);
         spec.unsupported.append(spec.cards.unsupported);
     }
     return spec;
