@@ -8,8 +8,11 @@
 // (AllValid$ + PhaseInOrOut$). Everything else on the link is refused with its own reason: other AllValid$ and
 // PhaseInOrOut$ forms, WontPhaseInNormal$, RememberAffected$, UnlessCost$, Tapped$, Condition*.
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../link_condition.h"
 #include "../target_spec.h"
+#include "../token_effect.h"
 
 namespace rules
 {
@@ -90,6 +93,47 @@ QStringList checkEndTurn(const ScriptAbility &ability, bool playerChosen, const 
     return reasons;
 }
 
+/// `DB$ EndOfTurn | Defined$ Self | AtEOT$ Sacrifice`: a delayed trigger at the beginning of the next end step. The
+/// end-step duty runner does the `AtEOT$` action (EndStepDuty), so the action must be one it knows.
+/// `ConditionActivationLimit$` (Dragon Whelp's fourth activation) is not counted for an ability with no
+/// ActivationLimit$, so the link stays manual with that reason.
+QStringList checkEndOfTurn(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"Defined", "AtEOT", "ValidTgts"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (!ability.has(QStringLiteral("AtEOT"))) {
+        reasons.append(QStringLiteral("param:EndOfTurn.AtEOT"));
+    }
+    if (ability.has(QStringLiteral("Defined"))) {
+        const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+        reasons.removeAll(QStringLiteral("defined:EndOfTurn.") + defined);
+        if (!DefinedSpec::parse(defined).isSupported()) {
+            reasons.append(QStringLiteral("defined:EndOfTurn.") + defined);
+        }
+    }
+    return reasons;
+}
+
+/// `DB$ EndCombatPhase` (Mandate of Peace, Merciful Mandate): end the combat phase at once. The resolver exiles the
+/// stack and leaves combat for the postcombat main. `ConditionPhases$` (a comma list or an `A->B` range) gates it.
+QStringList checkEndCombatPhase(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"ConditionPhases"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (ability.has(QStringLiteral("ConditionPhases")) &&
+        !LinkGate::parsePhases(ability.param(QStringLiteral("ConditionPhases")), nullptr)) {
+        reasons.append(QStringLiteral("param:EndCombatPhase.ConditionPhases"));
+    }
+    return reasons;
+}
+
+/// `AB$ ReverseTurnOrder` (Aeon Engine): the turn order is a game-wide toggle the server already keeps for the
+/// manual "reverse turn order" command.
+QStringList checkReverseTurnOrder(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    return checkLinkParams(ability, {}, playerChosen, svars);
+}
+
 } // namespace
 
 void registerPhasesChecks(EffectRegistry &registry)
@@ -107,6 +151,27 @@ void registerPhasesChecks(EffectRegistry &registry)
     };
     endTurn.checkWithSvars = checkEndTurn;
     registry.add(QStringLiteral("EndTurn"), endTurn);
+
+    EffectCheck endOfTurn;
+    endOfTurn.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkEndOfTurn(ability, playerChosen, nullptr);
+    };
+    endOfTurn.checkWithSvars = checkEndOfTurn;
+    registry.add(QStringLiteral("EndOfTurn"), endOfTurn);
+
+    EffectCheck endCombatPhase;
+    endCombatPhase.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkEndCombatPhase(ability, playerChosen, nullptr);
+    };
+    endCombatPhase.checkWithSvars = checkEndCombatPhase;
+    registry.add(QStringLiteral("EndCombatPhase"), endCombatPhase);
+
+    EffectCheck reverseTurnOrder;
+    reverseTurnOrder.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkReverseTurnOrder(ability, playerChosen, nullptr);
+    };
+    reverseTurnOrder.checkWithSvars = checkReverseTurnOrder;
+    registry.add(QStringLiteral("ReverseTurnOrder"), reverseTurnOrder);
 }
 
 } // namespace rules

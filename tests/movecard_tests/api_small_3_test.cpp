@@ -566,7 +566,9 @@ TEST_F(ApiSmall3Test, ConniveWithAnEmptyHandDiscardsTheDrawnCardWithoutAsking)
 
 /// A draw replacement on the battlefield keeps Connive manual, as it keeps the Draw effect manual: nothing is drawn,
 /// nothing is asked.
-TEST_F(ApiSmall3Test, ConniveWithADrawReplacementStaysManual)
+// #2054: the draw goes through the draw replacement gate, so Connive resolves with the "gain 1 life instead" applied:
+// nothing is drawn, the only card in hand (a nonland) is discarded, and the creature gets its counter.
+TEST_F(ApiSmall3Test, ConniveWithADrawReplacementAppliesTheReplacement)
 {
     startGame();
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
@@ -574,17 +576,17 @@ TEST_F(ApiSmall3Test, ConniveWithADrawReplacementStaysManual)
     place(players[0], "Test Ogre", ZoneNames::HAND);
     Server_Card *spell = place(players[0], "Test Connive", ZoneNames::STACK);
     ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
-    const QSet<int> handBefore = idsIn(players[0], ZoneNames::HAND);
     const int libraryBefore = countIn(players[0], ZoneNames::DECK);
+    const int lifeBefore = players[0]->getLifeTotal();
 
     Command_ResolveCard cmd;
     cmd.set_card_id(spell->getId());
     GameEventStorage ges;
     players[0]->cmdResolveCard(cmd, rc, ges);
-    EXPECT_EQ(lastPrompt(ges).prompt().options_size(), 0) << "no discard question";
-    EXPECT_EQ(idsIn(players[0], ZoneNames::HAND), handBefore);
     EXPECT_EQ(countIn(players[0], ZoneNames::DECK), libraryBefore) << "nothing drawn";
-    EXPECT_EQ(plusCounters(bear), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore + 1) << "the life gain replaced the draw";
+    EXPECT_TRUE(idsIn(players[0], ZoneNames::HAND).isEmpty()) << "the Ogre was discarded";
+    EXPECT_EQ(plusCounters(bear), 1) << "a nonland was discarded";
 }
 
 /// Test Endurer's ability: the counters option, then undo; then the token option, then undo.

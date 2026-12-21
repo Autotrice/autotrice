@@ -134,8 +134,10 @@ void addImplicitSelf(ScriptAbility &ability)
 
 /// W23-8: `Radiation` puts radiation counters on players (`Num$` is the amount, `Defined$` defaults to You), which
 /// is a player-counter PutCounter. Rewritten here so support checks and resolution read the one form.
-/// `VillainousChoice` is deliberately not aliased to GenericChoice: the spell's controller applies the chosen effect
-/// against the choosing player, so the roles can differ and the api stays manual.
+/// T5B-API-VILLAINOUS-CHOICE: `VillainousChoice` asks each `Defined$` player (or the player `ValidTgts$` targeted) to
+/// pick one `Choices$` SVar; the picked chain runs for the spell's controller, and `Remembered` names the chooser.
+/// That is a GenericChoice whose chooser is remembered, so it is rewritten to that one form (Forge's VillainousChoice
+/// remembers the chooser itself; GenericChoice needs `TempRemember$ Chooser` to do the same).
 void canonicalizeAlias(ScriptAbility &ability)
 {
     if (ability.api == QLatin1String("Radiation")) {
@@ -152,6 +154,11 @@ void canonicalizeAlias(ScriptAbility &ability)
             ability.params.append({QStringLiteral("Defined"), QStringLiteral("You")});
         }
         ability.params.append({QStringLiteral("CounterType"), QStringLiteral("Radiation")});
+    } else if (ability.api == QLatin1String("VillainousChoice")) {
+        ability.api = QStringLiteral("GenericChoice");
+        if (!ability.has(QStringLiteral("TempRemember"))) {
+            ability.params.append({QStringLiteral("TempRemember"), QStringLiteral("Chooser")});
+        }
     }
 }
 } // namespace
