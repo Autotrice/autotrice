@@ -158,6 +158,7 @@ const char *kRealScripts[][2] = {
     {"d/deadly_rollick.txt", "rollick"},
     {"f/force_of_negation.txt", "negation"},
     {"i/invigorate.txt", "invigorate"},
+    {"s/skyshroud_cutter.txt", "cutter"},
     {"r/refreshing_rain.txt", "rain"},
     {"m/massacre.txt", "massacre"},
     {"f/force_of_vigor.txt", "vigor"},
@@ -172,7 +173,7 @@ std::string makeDeck()
                              "Deadly Rollick",   "Force of Negation", "Invigorate",     "Refreshing Rain",
                              "Massacre",         "Test Stack Alt",    "Test Shoal",     "Test Blue Two",
                              "Test Grave Alt",   "Test Harmonize",    "Test Reprieve",  "Test Sneak",
-                             "Test Sneak Spell", "Test Scout"}) {
+                             "Test Sneak Spell", "Test Scout",      "Skyshroud Cutter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -842,6 +843,23 @@ TEST_F(AltCostTest, AnOpponentGainsTheLifeAndUndoTakesItBack)
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "one opponent: nothing to ask";
     EXPECT_EQ(opponent->getLifeTotal(), life + 3);
     EXPECT_EQ(p->getLifeTotal(), mine);
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_EQ(opponent->getLifeTotal(), life);
+}
+
+TEST_F(AltCostTest, EachOtherPlayerGainsTheLifeAndUndoTakesItBack)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *opponent = players[1];
+    put(p, "Forest");
+    CAST(cutter, "Skyshroud Cutter", p);
+    const int life = opponent->getLifeTotal();
+    GameEventStorage ges;
+    Paid paid = pay(p, cutter, ges, Pay{.alt = true});
+    ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(opponent->getLifeTotal(), life + 5);
     EXPECT_EQ(undoMana(p, ges), Response::RespOk);
     EXPECT_EQ(opponent->getLifeTotal(), life);
 }
