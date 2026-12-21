@@ -839,9 +839,12 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
     eventOthers.set_number(number);
     Event_DrawCards eventPrivate(eventOthers);
 
+    // DRAW-FROM-BOTTOM: a DrawFromBottom static naming this player (Lantern of Undersight, River Song) draws from the
+    // bottom of the library instead of the top.
+    const bool fromBottom = serverrules::drawsFromBottom(this);
     QList<const Server_Card *> drawnCommanders;
     for (int i = 0; i < number; ++i) {
-        Server_Card *card = deckZone->getCard(0, nullptr, true);
+        Server_Card *card = deckZone->getCard(fromBottom ? deckZone->getCards().size() - 1 : 0, nullptr, true);
         handZone->insertCard(card, -1, 0);
         lastDrawList.append(card->getId());
         game->noteCardDrawn(card);
@@ -864,7 +867,9 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
 
     game->noteCardsDrawn(playerId, number);
     if (number > 0) {
-        revealTopCardIfNeeded(deckZone, ges);
+        if (!fromBottom) {
+            revealTopCardIfNeeded(deckZone, ges); // the card that left is the top one; a bottom draw reveals nothing
+        }
         int currentKnownCards = deckZone->getCardsBeingLookedAt();
         deckZone->setCardsBeingLookedAt(currentKnownCards - number);
     }

@@ -565,7 +565,8 @@ struct ReplacementSpec
             Holder,           ///< `VarValue$ Self` / `EffectSource`: this permanent
             Controller,       ///< `VarValue$ You`: the holder's controller
             SourceController, ///< `VarValue$ ReplacedSourceController`: the damage source's controller
-            Remembered        ///< `VarValue$ Remembered`: the card or player the holder remembers
+            Remembered,       ///< `VarValue$ Remembered`: the card or player the holder remembers
+            AttachedTo        ///< `VarValue$ Enchanted` / `Equipped`: the permanent the holder is attached to
         };
         Api api = Mill;
         Who who = Victim;
@@ -689,6 +690,12 @@ struct ReplacementSpec
      * - `ChoosePlayer`: `DB$ ChoosePlayer | Choices$ Player.Opponent | SubAbility$ <DB$ ChangeZone | Destination$
      *   Battlefield | Defined$ ReplacedCard | GainControl$ ChosenPlayer>` (Captive Audience, Xantcha): the permanent
      *   enters under an opponent's control.
+     * - `PayBefore`: `DB$ Sacrifice | SacValid$ <selector> | Defined$ You | RememberSacrificed$ True | [Amount$ N] |
+     *   SubAbility$ <DB$ ChangeZone | Origin$ All | Destination$ Graveyard | Defined$ ReplacedCard |
+     *   ConditionCheckSVar$ X | ConditionSVarCompare$ LT<N> | SubAbility$ <DB$ ChangeZone | Origin$ All |
+     *   Destination$ Battlefield | Defined$ ReplacedCard | ConditionSVarCompare$ GE<N>>>` with `X:Remembered$Amount`
+     *   (Lotus Vale, Kjeldoran Outpost, Scorched Ruins): the card stays only if the controller sacrificed the
+     *   permanents; otherwise it goes to its owner's graveyard. @ref paySelector and @ref payAmount are read.
      * The reasons are empty when the server can ask and apply it; otherwise they say what it can't read.
      */
     struct EnterPrompt
@@ -700,6 +707,7 @@ struct ReplacementSpec
             Copy,
             Choice,
             ChoosePlayer,
+            PayBefore,
         };
         Kind kind = Kind::None;
         QString svar;        ///< the ReplaceWith$ name
@@ -707,6 +715,9 @@ struct ReplacementSpec
         /// Devour: what may be sacrificed and the counters each sacrificed permanent gives.
         QString sacrificeSelector;
         int perSacrifice = 0;
+        /// PayBefore: the permanents the controller sacrifices to keep the card, and how many.
+        QString paySelector;
+        int payAmount = 1;
         /// Copy: "you may" (Optional$ True) and the CountExpr gate (CheckSVar$) the line names.
         bool optional = false;
         QString checkSvar;
