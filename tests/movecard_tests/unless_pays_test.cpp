@@ -138,6 +138,12 @@ const char *kScripts[][2] = {
             "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 W | UnlessPayer$ You\n"},
     {"hard", "Name:Test Hard\nManaCost:1\nTypes:Sorcery\n"
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ PayLife<2> | UnlessPayer$ You\n"},
+    // A twobrid shard takes one mana of its colour, though its mana value is two.
+    {"brid", "Name:Test Brid\nManaCost:1\nTypes:Sorcery\n"
+             "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 2/W | UnlessPayer$ You\n"},
+    // A Phyrexian shard may be paid with life, which the pool plan leaves as a choice.
+    {"phyx", "Name:Test Phyx\nManaCost:1\nTypes:Sorcery\n"
+             "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ W/P | UnlessPayer$ You\n"},
     {"leak", "Name:Test Leak\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3\n"},
     // T5b: the parent link takes the target; the sub-link's payer is that target's controller.
@@ -238,16 +244,15 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tithe",     "Test Levy",       "Test Toll",           "Test Tax",
-                             "Test Hard",      "Test Leak",       "Test Snub",           "Test Snubsac",
-                             "Test Snubdmg",   "Test Snubdx",     "Test Sink",           "Test Tariff",
-                             "Test Pick",      "Test Insight",    "Test Energy",         "Test Bear",
-                             "Test Bear",      "Test Bear",       "Abandon Attachments", "Crypt Lurker",
-                             "Test Subsa",     "Test Subsb",      "Test Subsc",          "Test Subsd",
-                             "Test Subsb",     "Test Subsd",      "Test Insight",        "Test Revunless",
-                             "Test Tapunless", "Test Lairunless", "Test Addother",       "Test Discunless",
-                             "Test Snubdisc",  "Test Parent",     "Test Parentswap",     "Test Parentplayer",
-                             "Test Sacker",    "Test Returner"}) {
+    for (const char *name :
+         {"Test Tithe",          "Test Levy",       "Test Toll",         "Test Tax",        "Test Hard",
+          "Test Brid",           "Test Phyx",       "Test Leak",         "Test Snub",       "Test Snubsac",
+          "Test Snubdmg",        "Test Snubdx",     "Test Sink",         "Test Tariff",     "Test Pick",
+          "Test Insight",        "Test Energy",     "Test Bear",         "Test Bear",       "Test Bear",
+          "Abandon Attachments", "Crypt Lurker",    "Test Subsa",        "Test Subsb",      "Test Subsc",
+          "Test Subsd",          "Test Subsb",      "Test Subsd",        "Test Insight",    "Test Revunless",
+          "Test Tapunless",      "Test Lairunless", "Test Addother",     "Test Discunless", "Test Snubdisc",
+          "Test Parent",         "Test Parentswap", "Test Parentplayer", "Test Sacker",     "Test Returner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -895,7 +900,9 @@ TEST_F(UnlessPaysTest, PayingSpendsTheMana)
     EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 2);
 }
 
-TEST_F(UnlessPaysTest, PayingWithAnEmptyPoolIsLeftToThePlayers)
+// Paying is only real when the mana is floating, but a short pool is not a dead end: the payer may tap mana and
+// answer again, or decline.
+TEST_F(UnlessPaysTest, PayingWithAnEmptyPoolAsksAgain)
 {
     startGame();
     place(players[0], "Test Tithe", ZoneNames::TABLE);
@@ -909,7 +916,76 @@ TEST_F(UnlessPaysTest, PayingWithAnEmptyPoolIsLeftToThePlayers)
     GameEventStorage ges;
     ResponseContainer rc2(0);
     ASSERT_EQ(players[1]->cmdPromptResponse(pay, rc2, ges), Response::RespOk);
-    EXPECT_EQ(lifeOf(players[0]), life) << "they said they paid (by hand): nothing is deducted, nothing happens";
+    const PendingResolve *again = game->getPendingResolve();
+    ASSERT_NE(again, nullptr) << "the question stays open so they may tap mana first";
+    EXPECT_EQ(again->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_TRUE(again->spec.text.contains(QStringLiteral("Not enough mana"))) << again->spec.text.toStdString();
+    EXPECT_EQ(lifeOf(players[0]), life) << "nothing was prevented without paying the mana";
+
+    // Tapping the mana first and answering again does pay.
+    const int green = ManaTapper::counterIdFor(players[1], QLatin1Char('G'));
+    ASSERT_GE(green, 0);
+    EXPECT_TRUE(players[1]->getCounters().value(green)->setCount(2));
+    Command_PromptResponse payAgain;
+    payAgain.set_prompt_id(again->promptId);
+    payAgain.add_option(0);
+    GameEventStorage ges2;
+    ASSERT_EQ(players[1]->cmdPromptResponse(payAgain, rc2, ges2), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 0);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+}
+
+// The generic part may be payable several ways: the server still picks one, rather than refusing a payer who has
+// the mana.
+TEST_F(UnlessPaysTest, PayingWithAnAmbiguousGenericTakesAMana)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Tax", ZoneNames::STACK);
+    const int white = ManaTapper::counterIdFor(players[0], QLatin1Char('W'));
+    const int blue = ManaTapper::counterIdFor(players[0], QLatin1Char('U'));
+    const int green = ManaTapper::counterIdFor(players[0], QLatin1Char('G'));
+    ASSERT_GE(white, 0);
+    ASSERT_GE(blue, 0);
+    ASSERT_GE(green, 0);
+    EXPECT_TRUE(players[0]->getCounters().value(white)->setCount(1));
+    EXPECT_TRUE(players[0]->getCounters().value(blue)->setCount(1));
+    EXPECT_TRUE(players[0]->getCounters().value(green)->setCount(1));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(players[0]->getCounters().value(white)->getCount(), 0);
+    EXPECT_EQ(players[0]->getCounters().value(blue)->getCount(), 0) << "generic from what is left";
+    EXPECT_EQ(players[0]->getCounters().value(green)->getCount(), 1);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+}
+
+// A twobrid shard paid with its colour is one mana, though its mana value is two: the payment is not short.
+TEST_F(UnlessPaysTest, PayingATwobridWithOneColourPays)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Brid", ZoneNames::STACK);
+    const int white = ManaTapper::counterIdFor(players[0], QLatin1Char('W'));
+    ASSERT_GE(white, 0);
+    EXPECT_TRUE(players[0]->getCounters().value(white)->setCount(1));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(players[0]->getCounters().value(white)->getCount(), 0);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+}
+
+// A Phyrexian shard may be paid with life: the plan is a choice, not a short pool, so the answer is not refused.
+TEST_F(UnlessPaysTest, PayingAPhyrexianWithLifeIsNotRefused)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Phyx", ZoneNames::STACK);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 2) << "the server can't take the life, so the effect happens";
 }
 
 TEST_F(UnlessPaysTest, SwitchedHappensOnlyWhenPaid)
@@ -1517,6 +1593,10 @@ TEST_F(UnlessPaysTest, ResolveSubsWhenNotPaidSkipsTheSubsWhenPaid)
     startGame();
     Server_Card *spell = place(players[0], "Test Subsa", ZoneNames::STACK);
     const int life = lifeOf(players[0]);
+    const int white = ManaTapper::counterIdFor(players[0], QLatin1Char('W'));
+    const int green = ManaTapper::counterIdFor(players[0], QLatin1Char('G'));
+    EXPECT_TRUE(players[0]->getCounters().value(white)->setCount(1));
+    EXPECT_TRUE(players[0]->getCounters().value(green)->setCount(1));
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     answer(0);
     EXPECT_EQ(lifeOf(players[0]), life) << "paid: neither the effect nor the SubAbility$ happens";
@@ -1527,6 +1607,10 @@ TEST_F(UnlessPaysTest, ResolveSubsWhenPaidRunsTheSubsOnlyWhenPaid)
     startGame();
     Server_Card *paidSpell = place(players[0], "Test Subsb", ZoneNames::STACK);
     const int life = lifeOf(players[0]);
+    const int white = ManaTapper::counterIdFor(players[0], QLatin1Char('W'));
+    const int green = ManaTapper::counterIdFor(players[0], QLatin1Char('G'));
+    EXPECT_TRUE(players[0]->getCounters().value(white)->setCount(1));
+    EXPECT_TRUE(players[0]->getCounters().value(green)->setCount(1));
     ASSERT_EQ(resolveCmd(players[0], paidSpell), Response::RespOk);
     answer(0);
     EXPECT_EQ(lifeOf(players[0]), life + 5) << "paid: the effect is dropped but the SubAbility$ happens";
