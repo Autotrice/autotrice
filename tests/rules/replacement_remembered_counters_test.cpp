@@ -84,15 +84,42 @@ TEST(ReplacementRememberedCounters, VariableCounterNumStaysManual)
     EXPECT_FALSE(s.isApplied());
 }
 
-/// A bare `ValidCard$ Remembered` (no type word / `.IsRemembered` suffix) stays manual: the parser only
-/// recognizes the type-qualified `<Type>.IsRemembered` form.
-TEST(ReplacementRememberedCounters, BareRememberedWordStaysManual)
+/// A bare `ValidCard$ Remembered` (no type word, no `.IsRemembered` suffix) is Forge's shorthand for
+/// `Card.IsRemembered`: the entering card is one the Effect remembered (Ainok Wayfarer, Airlift Chaplain).
+TEST(ReplacementRememberedCounters, BareRememberedWordIsTheRememberedSet)
 {
     const char *line = "Event$ Moved | Origin$ Stack | Destination$ Battlefield | ValidCard$ Remembered | "
                        "ReplaceWith$ Boon | ReplacementResult$ Updated";
     const ReplacementSpec s = parse(face(line, kPutCounter));
-    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
-    EXPECT_FALSE(s.isApplied());
+    EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
+    EXPECT_TRUE(s.isApplied());
+    EXPECT_TRUE(s.rememberedCounters.needsRemembered);
+    EXPECT_FALSE(s.rememberedCounters.effectSource);
+    EXPECT_EQ(s.rememberedCounters.counterTypes, QStringList{"P1P1"});
+}
+
+/// `Card.EffectSource` still names the Effect's own source card, not its remembered set.
+TEST(ReplacementRememberedCounters, EffectSourceStaysTheSourceCard)
+{
+    const char *line = "Event$ Moved | Origin$ Stack | Destination$ Battlefield | ValidCard$ Card.EffectSource | "
+                       "ReplaceWith$ Boon | ReplacementResult$ Updated";
+    const ReplacementSpec s = parse(face(line, kPutCounter));
+    EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
+    EXPECT_TRUE(s.isApplied());
+    EXPECT_FALSE(s.rememberedCounters.needsRemembered);
+    EXPECT_TRUE(s.rememberedCounters.effectSource);
+}
+
+/// A plain selector is judged against the entering card directly and needs no remembered set.
+TEST(ReplacementRememberedCounters, PlainSelectorNeedsNoRememberedSet)
+{
+    const char *line = "Event$ Moved | Origin$ Stack | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+                       "ReplaceWith$ Boon | ReplacementResult$ Updated";
+    const ReplacementSpec s = parse(face(line, kPutCounter));
+    EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
+    EXPECT_TRUE(s.isApplied());
+    EXPECT_FALSE(s.rememberedCounters.needsRemembered);
+    EXPECT_FALSE(s.rememberedCounters.effectSource);
 }
 
 /// A `DB$ Tap`-bodied remembered-ETB line is the global enter-tapped line: the Effect's remembered card is tapped as

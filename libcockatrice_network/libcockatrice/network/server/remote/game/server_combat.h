@@ -415,8 +415,14 @@ public:
     /// first.
     QString askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
 
+    /// Asks the attacking player how each multi-blocker attacker divides its combat damage (rule 510.1c),
+    /// recording the answers in `divisionChosen` for the plan.
+    QString askDivision(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
+
     /// Attackers (player id, card id) whose controller chose to assign as though unblocked (see askUnblocked).
     QSet<QPair<int, int>> unblockedChosen;
+    /// Attackers (player id, card id) whose controller chose a division: the damage for each blocker, in order.
+    QMap<QPair<int, int>, QList<int>> divisionChosen;
 
     /// Reverses a CombatDamage record; checks everything first, so a refusal changes nothing.
     static QString undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges);

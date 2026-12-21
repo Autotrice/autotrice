@@ -1920,7 +1920,12 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                 // Effect and must refuse rather than being silently ignored.
                 // RX3: a once-only line that sends the damage to a player is applied by damageRedirect, which the
                 // callers that apply amount lines also run.
+                // #2292: a DamageDone amount line an Effect holds (ActiveZones$ Command) is applied by
+                // replacedDamageAmount, which the callers that set appliesDamageAmount run; a "put counters instead"
+                // line is skipped there, so it still blocks.
                 const bool effectApplied =
+                    (appliesDamageAmount && spec.kind == rules::ReplacementSpec::DamageAmountLine &&
+                     spec.damageAmount.mode != rules::ReplacementSpec::DamageAmount::ToCounters) ||
                     ((spec.prevention.redirectTo.isEmpty() ? appliesPrevention : appliesDamageAmount) &&
                      (spec.kind == rules::ReplacementSpec::Unsupported ||
                       spec.kind == rules::ReplacementSpec::DamagePrevention) &&
@@ -3381,34 +3386,56 @@ int replacedDamageAmount(Server_Game *game,
     };
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        Server_CardZone *table =
-            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face =
-                (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
-            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
-                if (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
-                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
-                    (!counters || holder != victimCard)) {
-                    continue; // only the victim's own line, and only for a caller that puts the counters
+        if (!holderPlayer || holderPlayer->getConceded()) {
+            continue;
+        }
+        // A card's own line works on the battlefield and, when it says `ActiveZones$ Command`, from the command zone
+        // too (a Vanguard / Plane card, #2292). A card is in one zone, so its line is read once.
+        const auto activeInHolderZone = [](const Server_Card *holder, const rules::ScriptAbility &line) {
+            const Server_CardZone *zone = holder ? holder->getZone() : nullptr;
+            if (!zone || zone->getName() != QLatin1String(ZoneNames::COMMAND)) {
+                return true; // the battlefield path is unchanged
+            }
+            for (const QString &raw :
+                 line.param(QStringLiteral("ActiveZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                if (raw.trimmed() == QLatin1String("Command")) {
+                    return true;
                 }
-                if (unpreventable &&
-                    ((preventsIntoCounters(spec, line) && !countersEvenIfUnpreventable(line)) ||
-                     (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
-                      (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN ||
-                       spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
-                       spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfDown ||
-                       spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventAllButN)))) {
-                    continue;
+            }
+            return false;
+        };
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+            Server_CardZone *zone = holderPlayer->getZones().value(zoneName);
+            for (const Server_Card *holder : zone ? zone->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face =
+                    (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
+                for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                    if (!activeInHolderZone(holder, line)) {
+                        continue;
+                    }
+                    const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                    if (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
+                        spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
+                        (!counters || holder != victimCard)) {
+                        continue; // only the victim's own line, and only for a caller that puts the counters
+                    }
+                    if (unpreventable &&
+                        ((preventsIntoCounters(spec, line) && !countersEvenIfUnpreventable(line)) ||
+                         (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
+                          (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN ||
+                           spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
+                           spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfDown ||
+                           spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventAllButN)))) {
+                        continue;
+                    }
+                    if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
+                        !damageLineHits(library, spec.damageAmount.filter, holder, holderPlayer->getPlayerId(), source,
+                                        sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                        game->getCombat())) {
+                        continue;
+                    }
+                    applyLine(*face, holder, holderPlayer, line, spec);
                 }
-                if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
-                    !damageLineHits(library, spec.damageAmount.filter, holder, holderPlayer->getPlayerId(), source,
-                                    sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
-                                    game->getCombat())) {
-                    continue;
-                }
-                applyLine(*face, holder, holderPlayer, line, spec);
             }
         }
     }

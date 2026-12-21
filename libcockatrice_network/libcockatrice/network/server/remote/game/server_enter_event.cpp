@@ -3904,6 +3904,22 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 rules::CardFacts facts =
                     holderFactsForLookahead(lookahead, library, controller, source.controller, card, source.card);
                 if (read.needsRemembered) {
+                    if (source.remembered.isEmpty()) {
+                        // Nothing is remembered, so the selector cannot be judged: reading the empty set as "No"
+                        // would drop the counters silently. Refuse, but only when the line could apply at all.
+                        rules::CardFacts asRemembered = facts;
+                        asRemembered.rememberedKnown = true;
+                        asRemembered.isRemembered = true;
+                        if (read.validCard.matches(asRemembered) == rules::Match::No) {
+                            continue;
+                        }
+                        plan.manualFallback = true;
+                        emitPreMoveRefusal(game, controller, card,
+                                           {QStringLiteral("the cards this Effect remembered are not known"),
+                                            QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                           ges);
+                        continue;
+                    }
                     if (!source.remembered.contains(card)) {
                         continue;
                     }
