@@ -52,8 +52,7 @@ TEST(ConditionRememberedSpecTest, EffectKeepsTheTargetAcrossAnUntargetedLinkInBe
                                         "SVar:DBFx:DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big | "
                                         "Duration$ EndOfTurn\n") +
                              kBig;
-    EXPECT_TRUE(
-        supported("Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBDraw", extra.constData()));
+    EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBDraw", extra.constData()));
 }
 
 // --- ConditionCheckSVar$ counting the remembered cards ---------------------------------------------------------------
