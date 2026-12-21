@@ -377,6 +377,16 @@ TEST_F(RememberTokensTest, TheEnteringAuraMayMoveOntoTheNewToken)
     startGame();
     put(players[0], "Test Chosen", ZoneNames::TABLE);
     Server_Card *ward = enter(players[0], "Test Ward");
+    ASSERT_NE(ward, nullptr);
+    // #1781: an Aura put onto the battlefield without being cast first chooses what it enchants (CR 303.4f); Test
+    // Chosen is the only creature. Its enters trigger is offered once the Aura has entered.
+    const PendingResolve *host = game->getPendingResolve();
+    ASSERT_NE(host, nullptr);
+    ASSERT_TRUE(host->enterAttachHost);
+    GameEventStorage hostGes;
+    ASSERT_EQ(answer(players[0], host->promptId, {0}, hostGes), Response::RespOk);
+    ASSERT_NE(ward->getParentCard(), nullptr);
+    EXPECT_EQ(ward->getParentCard()->getName(), QStringLiteral("Test Chosen"));
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     GameEventStorage ges;
