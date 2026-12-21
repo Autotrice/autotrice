@@ -3072,6 +3072,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool optionalRememberAmount = false;
     int rollsPlanned =
         0; // DICE-AND-COINS: rolls made so far in this plan (their results are kept on the spell by number)
+    int offersPlanned =
+        0; // RANDOM-PICKS: NumRandomChoices$ offers made so far in this plan (their shown options are kept by number)
     QMap<QString, QString> expandedSvars = face.svars;
     // EXCESS-DAMAGE: SVars an earlier link of this chain stores (ExcessSVar$), which the links after it read. The value
     // is a placeholder here, as on the support side: only its presence matters while the chain is expanded.
@@ -3905,7 +3907,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(svarName));
                 return tempRemember ? rules::bindTempRememberedChooser(parsed, chooser->getPlayerId()) : parsed;
             };
-            if (!fallbackName.isEmpty() && (!tempRemember || !face.svars.contains(fallbackName))) {
+            if (!fallbackName.isEmpty() && !face.svars.contains(fallbackName)) {
                 halted = true;
                 const QString why = QStringLiteral("this choice's fallback can't be read; resolve it by hand");
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
@@ -3942,6 +3944,66 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 spec.min = 1;
                 spec.max = 1;
+                // RANDOM-PICKS: NumRandomChoices$ N shows N of the choices, picked with the server's RNG, and the
+                // chooser picks one of them (Davriel: "accept one of the offers" out of three shown).
+                const QString randomCount = link.param(QStringLiteral("NumRandomChoices")).trimmed();
+                if (!randomCount.isEmpty()) {
+                    bool countOk = false;
+                    const int n = randomCount.toInt(&countOk);
+                    const auto refuseOffer = [&]() {
+                        halted = true;
+                        const QString why =
+                            QStringLiteral("can't pick this choice's options at random; resolve it by hand");
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                          QStringLiteral("resolve"));
+                        prompts.refusal = why;
+                    };
+                    if (!countOk || n < 1 || n > int(spec.options.size())) {
+                        refuseOffer();
+                        return;
+                    }
+                    // The resolver plans the whole chain again after every answer, so the shown subset is kept on the
+                    // spell by offer number: drawing anew would offer different options and the stored answer would
+                    // be refused as stale.
+                    const int offerNumber = offersPlanned++;
+                    const QStringList shown = card->getRandomChoiceOffer(offerNumber);
+                    QStringList picked;
+                    if (!shown.isEmpty()) {
+                        for (const QString &key : shown) {
+                            if (spec.options.end() !=
+                                std::find_if(spec.options.begin(), spec.options.end(),
+                                             [&](const PromptOption &o) { return o.key == key; })) {
+                                picked.append(key);
+                            }
+                        }
+                        if (picked.size() != shown.size()) {
+                            refuseOffer();
+                            return;
+                        }
+                    } else {
+                        if (!rng) {
+                            refuseOffer();
+                            return;
+                        }
+                        QList<PromptOption> pool = spec.options;
+                        for (int i = 0; i < n; ++i) {
+                            const int pick = int(rng->rand(0, int(pool.size()) - 1));
+                            picked.append(pool.at(pick).key);
+                            pool.removeAt(pick);
+                        }
+                        card->setRandomChoiceOffer(offerNumber, picked);
+                    }
+                    QList<PromptOption> narrowed;
+                    for (const QString &key : std::as_const(picked)) {
+                        for (const PromptOption &o : std::as_const(spec.options)) {
+                            if (o.key == key) {
+                                narrowed.append(o);
+                                break;
+                            }
+                        }
+                    }
+                    spec.options = narrowed;
+                }
                 if (link.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True")) {
                     // RANDOM-PICKS: the server picks one of the choices itself, for each chooser.
                     if (!rng || spec.options.isEmpty()) {
@@ -4080,6 +4142,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                     }
                 }
+                if (!dice.isCoin && dice.ignoreLower > 0 && kept.size() > 1) {
+                    // "Roll two d20 and ignore the lower roll": the N lowest dice don't count toward the total or
+                    // the stores (they were still rolled and are announced). At least one die always counts.
+                    QList<int> order(kept.size());
+                    std::iota(order.begin(), order.end(), 0);
+                    std::stable_sort(order.begin(), order.end(), [&](int x, int y) { return kept.at(x) < kept.at(y); });
+                    QList<int> keptIndexes;
+                    for (int i = qMin(dice.ignoreLower, int(order.size()) - 1); i < order.size(); ++i) {
+                        keptIndexes.append(order.at(i));
+                    }
+                    std::sort(keptIndexes.begin(), keptIndexes.end());
+                    QList<int> narrowed;
+                    for (const int i : std::as_const(keptIndexes)) {
+                        narrowed.append(kept.at(i));
+                    }
+                    kept = narrowed;
+                }
                 if (!dice.isCoin && diceCount == 0) {
                     // Rolling no dice: nothing is announced (the handler sees an empty RolledDice) and no result
                     // picks a branch, but the roll's stores (ResultSVar, even/odd counts) are all zero.
@@ -4089,6 +4168,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         expandedSvars.insert(rules::oddResultsName(), QStringLiteral("Number$0"));
                         zeros << rules::evenResultsName() + QStringLiteral("=0")
                               << rules::oddResultsName() + QStringLiteral("=0");
+                    }
+                    const auto zeroStore = [&](const QString &name) {
+                        expandedSvars.insert(name, QStringLiteral("Number$0"));
+                        zeros << name + QStringLiteral("=0");
+                    };
+                    if (dice.different) {
+                        zeroStore(rules::differentResultsName());
+                    }
+                    if (dice.maxRolls) {
+                        zeroStore(rules::maxRollsName());
+                    }
+                    if (dice.noteDoubles) {
+                        zeroStore(rules::doublesName());
                     }
                     if (!dice.resultSVar.isEmpty()) {
                         expandedSvars.insert(dice.resultSVar, QStringLiteral("Number$0"));
@@ -4145,6 +4237,30 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                          QStringLiteral("Number$%1").arg(int(kept.size()) - evens));
                     stores.append(QStringLiteral("%1=%2").arg(rules::evenResultsName()).arg(evens));
                     stores.append(QStringLiteral("%1=%2").arg(rules::oddResultsName()).arg(int(kept.size()) - evens));
+                }
+                if (dice.different || dice.maxRolls || dice.noteDoubles) {
+                    // Result counts over every die rolled (an ignored one still counts as a result shown).
+                    QSet<int> distinct;
+                    int maxes = 0;
+                    bool doubles = !rolledDice.isEmpty();
+                    for (const int one : std::as_const(rolledDice)) {
+                        distinct.insert(one);
+                        maxes += one == dice.sides ? 1 : 0;
+                        doubles = doubles && one == rolledDice.first();
+                    }
+                    const auto storeCount = [&](const QString &name, int value) {
+                        expandedSvars.insert(name, QStringLiteral("Number$%1").arg(value));
+                        stores.append(QStringLiteral("%1=%2").arg(name).arg(value));
+                    };
+                    if (dice.different) {
+                        storeCount(rules::differentResultsName(), int(distinct.size()));
+                    }
+                    if (dice.maxRolls) {
+                        storeCount(rules::maxRollsName(), maxes);
+                    }
+                    if (dice.noteDoubles) {
+                        storeCount(rules::doublesName(), doubles ? 1 : 0);
+                    }
                 }
                 rules::ScriptAbility rolled = link;
                 rolled.params.append({rules::rolledParam(), QString::number(result)});

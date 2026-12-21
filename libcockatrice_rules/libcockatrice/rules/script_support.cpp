@@ -151,7 +151,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // target prompt (server_card_effects targetRange) like on every other link with ValidTgts$.
         {"GenericChoice",
          {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode", "ValidTgts", "TempRemember",
-          "FallbackAbility", "Secretly", "AtRandom", "TargetMin", "TargetMax"}},
+          "FallbackAbility", "Secretly", "AtRandom", "TargetMin", "TargetMax", "Guess", "NumRandomChoices",
+          "DamageMap"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
@@ -1834,10 +1835,29 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("FallbackAbility")) {
-            // DR2h: the fallback runs for the remembered chooser when no choice can be done; it is checked as a chain
-            // where the choices are (checkChain), and needs the chooser to be remembered.
-            if (!ability.has(QStringLiteral("TempRemember"))) {
-                reasons.append(QStringLiteral("param:GenericChoice.FallbackAbility"));
+            // DR2h: the fallback runs when no choice can be done; it is checked as a chain where the choices are
+            // (checkChain). With TempRemember$ Chooser its branch also reads the chooser as `Remembered`; without it
+            // the branch is simply run unbound (the chain check refuses a `Remembered` it has no producer for).
+            continue;
+        }
+        if (ability.api == QLatin1String("GenericChoice") &&
+            (key == QLatin1String("Guess") || key == QLatin1String("DamageMap"))) {
+            // GUESS: the chooser is guessing (the branches' own conditions decide the outcome); DAMAGE-MAP: the
+            // branches' damage is batched, which the sequential resolver cannot observe (see DamageResolve). Both
+            // are flags, so only True is read.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:GenericChoice.") + key);
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("NumRandomChoices")) {
+            // RANDOM-PICKS: N of the Choices$ are picked with the server's RNG and offered to the chooser.
+            bool ok = false;
+            const int n = value.trimmed().toInt(&ok);
+            const int choices =
+                ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts).size();
+            if (!ok || n < 1 || n > choices) {
+                reasons.append(QStringLiteral("param:GenericChoice.NumRandomChoices"));
             }
             continue;
         }
@@ -3812,9 +3832,9 @@ void checkChain(const CardFace &face,
             flow.writes.merge(modeFlow.writes);
         }
     }
-    if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("FallbackAbility")) &&
-        ability.has(QStringLiteral("TempRemember"))) {
-        // DR2h: the fallback is one more branch, run for the chooser when no choice can be done.
+    if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("FallbackAbility"))) {
+        // DR2h: the fallback is one more branch, run when no choice can be done. TempRemember$ Chooser also binds
+        // the chooser as `Remembered` inside it; without it the branch is checked unbound.
         const QString fallback = ability.param(QStringLiteral("FallbackAbility")).trimmed();
         if (!face.svars.contains(fallback)) {
             reasons.append(QStringLiteral("svar-missing:") + fallback);
@@ -3822,8 +3842,12 @@ void checkChain(const CardFace &face,
             int fallbackTargeted = ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;
             bool fallbackChosen = playerChosen;
             ChainFlow fallbackFlow = flow;
-            checkChain(face, bindTempRememberedChooser(ScriptAbility::parse(face.svars.value(fallback))), reasons,
-                       fallbackTargeted, fallbackChosen, fallbackFlow, depth + 1, triggerScope);
+            ScriptAbility fallbackLink = ScriptAbility::parse(face.svars.value(fallback));
+            if (ability.has(QStringLiteral("TempRemember"))) {
+                fallbackLink = bindTempRememberedChooser(fallbackLink);
+            }
+            checkChain(face, fallbackLink, reasons, fallbackTargeted, fallbackChosen, fallbackFlow, depth + 1,
+                       triggerScope);
         }
     }
     if (ability.api == QLatin1String("RollDice") || ability.api == QLatin1String("FlipCoin")) {
