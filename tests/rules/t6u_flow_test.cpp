@@ -45,9 +45,8 @@ TEST(T6uFlow, PlayerCountRememberedFormSurvivesThePassesOwnSacrifice)
 TEST(T6uFlow, ACountOtherPlayersBoardStillRefusesAfterThePass)
 {
     // The count is the pass player's, but the sacrifice takes the caster's cards: another player's board changes.
-    const QMap<QString, QString> svars{
-        {"DBSac", "DB$ Sacrifice | Amount$ X | SacValid$ Creature | Defined$ You"},
-        {"X", "Count$Valid Creature.RememberedPlayerCtrl"}};
+    const QMap<QString, QString> svars{{"DBSac", "DB$ Sacrifice | Amount$ X | SacValid$ Creature | Defined$ You"},
+                                       {"X", "Count$Valid Creature.RememberedPlayerCtrl"}};
     const auto plan = planFor("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBSac", svars);
     EXPECT_FALSE(plan.isSupported());
     EXPECT_TRUE(reasonsOf(plan).contains(QLatin1String("repeat:Sacrifice.Amount.after-iteration")))
