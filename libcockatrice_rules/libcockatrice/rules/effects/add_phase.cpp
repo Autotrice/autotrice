@@ -124,6 +124,13 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
         !addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")))) {
         reasons.append(QStringLiteral("phase:AddPhase.AfterPhase"));
     }
+    // An insertion after the end step (Y'shtola Rhul's extra end step) would have to begin at the turn change, which
+    // does not consult the extra-phase queue: the entry would never fire, so the link stays manual.
+    int afterNumber = -1;
+    if (ability.has(QStringLiteral("AfterPhase")) &&
+        addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")), &afterNumber) && afterNumber == 10) {
+        reasons.append(QStringLiteral("param:AddPhase.AfterPhase"));
+    }
     if (ability.has(QStringLiteral("FollowedBy")) &&
         !addphase::phaseNumber(ability.param(QStringLiteral("FollowedBy")))) {
         reasons.append(QStringLiteral("phase:AddPhase.FollowedBy"));
@@ -159,6 +166,9 @@ namespace addphase
 bool phaseNumber(const QString &name, int *out)
 {
     static const QHash<QString, int> names = {
+        // `Beginning` is the whole beginning phase (untap, upkeep, draw): Sphinx of the Second Sun and the like
+        // insert it after a main phase, so it starts at the untap step and runs through the draw step.
+        {QStringLiteral("Beginning"), 0},
         {QStringLiteral("Untap"), 0},
         {QStringLiteral("Upkeep"), 1},
         {QStringLiteral("Draw"), 2},
@@ -172,6 +182,9 @@ bool phaseNumber(const QString &name, int *out)
         {QStringLiteral("EndCombat"), 8},
         {QStringLiteral("Main2"), 9},
         {QStringLiteral("End"), 10},
+        // Forge spells the end step `End of Turn` (Y'shtola Rhul's extra end step).
+        {QStringLiteral("End of Turn"), 10},
+        {QStringLiteral("EndOfTurn"), 10},
         {QStringLiteral("Cleanup"), 10},
     };
     const auto it = names.constFind(name.trimmed());
@@ -193,7 +206,15 @@ bool phaseNumber(const QString &name)
 /// every other name is a single phase, so its own exit is the insertion itself.
 int extraPhaseExit(const QString &name, int startPhase)
 {
-    return name.trimmed() == QLatin1String("Combat") ? 8 : startPhase;
+    const QString trimmed = name.trimmed();
+    if (trimmed == QLatin1String("Combat")) {
+        return 8;
+    }
+    // The beginning phase is three steps: it ends with the draw step, so the insertion resumes after it.
+    if (trimmed == QLatin1String("Beginning")) {
+        return 2;
+    }
+    return startPhase;
 }
 
 } // namespace addphase
