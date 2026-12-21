@@ -213,6 +213,15 @@ protected:
         return nullptr;
     }
 
+    static QList<int> libraryIds(Server_Player *player)
+    {
+        QList<int> ids;
+        for (const Server_Card *card : zone(player, ZoneNames::DECK)->getCards()) {
+            ids.append(card->getId());
+        }
+        return ids;
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -269,6 +278,7 @@ TEST_F(PicksAttachingTest, ASearchedCurseEntersAttachedToTheTargetedPlayer)
     startGame();
     Server_Card *spell = put(players[0], "Test Seek", ZoneNames::STACK);
     aim(players[0], spell, players[1]);
+    const QList<int> before = libraryIds(players[0]);
     GameEventStorage asked;
     ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
     const Event_PromptRequest request = requestOf(asked);
@@ -288,10 +298,11 @@ TEST_F(PicksAttachingTest, ASearchedCurseEntersAttachedToTheTargetedPlayer)
     EXPECT_EQ(hex->getEnchantedPlayerId(), players[1]->getPlayerId());
     EXPECT_EQ(count(players[0], ZoneNames::DECK, "Test Hex"), 2);
 
-    // The search shuffled, which can't be taken back: undo is refused and the Curse stays attached.
+    // The search's shuffle is taken back: the Curse returns to the library and detaches.
     GameEventStorage undo;
-    EXPECT_NE(undoResolve(players[0], undo), Response::RespOk);
-    EXPECT_EQ(hex->getEnchantedPlayerId(), players[1]->getPlayerId());
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Hex"), 0);
+    EXPECT_EQ(libraryIds(players[0]), before) << "the order the shuffle replaced is back";
 }
 
 TEST_F(PicksAttachingTest, AnAuraThatCannotEnchantAPlayerRefusesTheWholeSearch)
