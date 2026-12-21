@@ -68,7 +68,23 @@ TEST(T5ReplMovedChains, ExileThenPutCounterRunsTheFollowUp)
 
 TEST(T5ReplMovedChains, ExileThenEffectRunsTheFollowUp)
 {
-    // Opposition Agent: a card found while an opponent searches is exiled, and the Effect lets you play it.
+    // A card leaving a library for exile, with an Effect remembering it: the Effect follow-up is planned.
+    const ReplacementSpec s = parseLine(
+        "Event$ Moved | ValidCard$ Card.OppOwn | Origin$ Library | ReplaceWith$ RepExile | ActiveZones$ Battlefield",
+        "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard | SubAbility$ "
+        "DBEffect",
+        {{"DBEffect", "DB$ Effect | Duration$ Permanent | StaticAbilities$ MayPlay | RememberObjects$ ReplacedCard | "
+                      "ForgetOnMoved$ Exile"},
+         {"MayPlay", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
+                     "MayPlayIgnoreColor$ True"}});
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
+    EXPECT_EQ(s.moveBody.followUpSvar, "DBEffect");
+}
+
+TEST(T5ReplMovedChains, SearchOnlyLineStaysManual)
+{
+    // Opposition Agent's line is about a card found while searching. The move verdict does not carry whether the
+    // move came from a search, so the line must stay unsupported rather than match every library move.
     const ReplacementSpec s = parseLine(
         "Event$ Moved | ValidCard$ Card.OppOwn | FoundSearchingLibrary$ True | Origin$ Library | ReplaceWith$ "
         "RepExile | ActiveZones$ Battlefield",
@@ -78,8 +94,7 @@ TEST(T5ReplMovedChains, ExileThenEffectRunsTheFollowUp)
                       "ForgetOnMoved$ Exile"},
          {"MayPlay", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
                      "MayPlayIgnoreColor$ True"}});
-    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
-    EXPECT_EQ(s.moveBody.followUpSvar, "DBEffect");
+    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
 }
 
 TEST(T5ReplMovedChains, ExileThenDelayedTriggerStaysManual)

@@ -1158,15 +1158,8 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
                                            "ReplacementResult",
                                            "ActiveZones",
                                            "Cycling",
-                                           "ExcludeDestination",
-                                           "FoundSearchingLibrary"};
+                                           "ExcludeDestination"};
     if (!onlyKeys(r, lineKeys)) {
-        return false;
-    }
-    // FoundSearchingLibrary$ True: the move is a card found while its owner searched, which is the only case this
-    // meaning of the parameter has.
-    if (r.has(QStringLiteral("FoundSearchingLibrary")) &&
-        r.param(QStringLiteral("FoundSearchingLibrary")).trimmed() != QLatin1String("True")) {
         return false;
     }
     const QString activeZones = r.param(QStringLiteral("ActiveZones")).trimmed();
