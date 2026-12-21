@@ -126,7 +126,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "Subtract"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
-        {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards", "ValidTgts", "RememberAmount", "RememberPut"}},
+        // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
+        {"PutCounterAll",
+         {"CounterType", "CounterType2", "CounterNum", "CounterNum2", "ValidCards", "ValidCards2", "ValidTgts",
+          "RememberAmount", "RememberPut"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT",
@@ -223,9 +226,10 @@ const QSet<QString> &commonParams()
 /// Parameters whose value must be a plain integer until expressions (X, Count$...) exist.
 const QSet<QString> &numericParams()
 {
-    static const QSet<QString> params = {"NumCards", "LifeAmount",         "NumDmg",     "AddPower",    "AddToughness",
-                                         "CharmNum", "MinCharmNum",        "CounterNum", "NumAtt",      "NumDef",
-                                         "Amount",   "DividedAsYouChoose", "Bolster",    "RevealNumber"};
+    static const QSet<QString> params = {"NumCards",           "LifeAmount", "NumDmg",      "AddPower",
+                                         "AddToughness",       "CharmNum",   "MinCharmNum", "CounterNum",
+                                         "CounterNum2",        "NumAtt",     "NumDef",      "Amount",
+                                         "DividedAsYouChoose", "Bolster",    "RevealNumber"};
     return params;
 }
 
@@ -1231,9 +1235,9 @@ static bool guardedWhenReached(const CardFace &face,
 /// `Targeted$CardPower`), not only read as an integer.
 const QSet<QString> &computedAmountParams()
 {
-    static const QSet<QString> params = {
-        "NumCards",    "LifeAmount", "NumDmg",       "CounterNum",        "NumAtt", "NumDef", "CharmNum",
-        "MinCharmNum", "Bolster",    "RevealNumber", "DividedAsYouChoose"};
+    static const QSet<QString> params = {"NumCards",    "LifeAmount", "NumDmg",       "CounterNum",
+                                         "CounterNum2", "NumAtt",     "NumDef",       "CharmNum",
+                                         "MinCharmNum", "Bolster",    "RevealNumber", "DividedAsYouChoose"};
     return params;
 }
 
@@ -2441,8 +2445,8 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
-        if ((key == QLatin1String("ValidCards") || key == QLatin1String("DiscardValid") ||
-             key == QLatin1String("SacValid") ||
+        if ((key == QLatin1String("ValidCards") || key == QLatin1String("ValidCards2") ||
+             key == QLatin1String("DiscardValid") || key == QLatin1String("SacValid") ||
              (key == QLatin1String("ValidCard") && ability.api == QLatin1String("Sacrifice"))) &&
             allowed.contains(key)) {
             if (key == QLatin1String("ValidCard") && ability.has(QStringLiteral("SacValid"))) {
@@ -2943,6 +2947,17 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             if (!ability.has(QStringLiteral("ValidCards"))) {
                 reasons.append(QStringLiteral("valid:PutCounterAll.nothing-valid"));
             }
+            // The second set needs its own kind; without one, its selector and amount would be ignored.
+            if ((ability.has(QStringLiteral("ValidCards2")) || ability.has(QStringLiteral("CounterNum2"))) &&
+                !ability.has(QStringLiteral("CounterType2"))) {
+                reasons.append(QStringLiteral("param:PutCounterAll.CounterType2"));
+            }
+            if (ability.has(QStringLiteral("CounterType2"))) {
+                const QString second = ability.param(QStringLiteral("CounterType2")).trimmed();
+                if (second.isEmpty() || second == QLatin1String("Any") || second == QLatin1String("All")) {
+                    reasons.append(QStringLiteral("counter:PutCounterAll.type"));
+                }
+            }
             return;
         }
         if (!ability.has(QStringLiteral("ValidTgts"))) {
@@ -3146,10 +3161,13 @@ struct ChainFlow
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
     QString
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
-    QString earlierNotToken;  ///< as `earlier`, passing over Token links (board counts see the planned tokens)
-    QString earlierNotMove;   ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
-    bool paused = false;      ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
-    bool plain = true;        ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
+    QString earlierNotToken; ///< as `earlier`, passing over Token links (board counts see the planned tokens)
+    QString earlierNotMove;  ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
+    bool paused = false;     ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
+    bool plain = true;       ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
+    /// T6: the only earlier link is the choice (Charm mode, vote, generic choice) this chain is spliced from, which
+    /// changes nothing by itself. A draw at the head of such a branch is planned from the library as it stands.
+    bool branchRoot = false;
     linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
     bool targetMoved = false; ///< an earlier link does more than pump or add counters, so the target may have left
     /// H6/T5b: an earlier rememberer plans the cards themselves (the resolver's RememberedCards), so a later
@@ -3331,19 +3349,31 @@ static bool unpromptedPick(const ScriptAbility &ability)
     return mode == QLatin1String("Hand") || mode == QLatin1String("Random");
 }
 
+/// Whether @p body reads the cards a RememberDrawn draw planned: the count reader takes these forms from the
+/// remembered list itself (`Remembered$<property>`: the amount, a mana value, a power, a filtered count;
+/// `Count$RememberedSize`; a player count over remembered cards and their controllers). A form that mixes the list
+/// with another zone (`Count$ValidHand Card.OwnedBy Player.IsRemembered`) is not one of them and stays refused.
+static bool readsPlannedRemembered(const QString &body)
+{
+    const QString text = body.trimmed();
+    return text.startsWith(QLatin1String("Remembered$")) || text.startsWith(QLatin1String("Count$RememberedSize")) ||
+           text == QLatin1String("PlayerCountOpponents$HasPropertyIsRememberedOrController");
+}
+
 /// DRAW-REMEMBER: the drawn cards are still in the library while the rest of the chain is planned, and the later
-/// library predictions don't see this draw. So only links that read how many (or the mana values) may follow, or a
-/// hand ChangeZone gated on nothing being drawn (the hand is then as the planner saw it).
+/// library predictions don't see this draw. So only links that read the drawn cards through the remembered list may
+/// follow, or a hand ChangeZone gated on nothing being drawn (the hand is then as the planner saw it).
 static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility &draw)
 {
     const QString how = draw.param(QStringLiteral("RememberDrawn")).trimmed();
     if (how != QLatin1String("True") && how != QLatin1String("AllReplaced")) {
         return false;
     }
-    static const QSet<QString> followers = {"Cleanup",       "Nothing",  "PutCounter", "PutCounterAll",
-                                            "RemoveCounter", "GainLife", "LoseLife",   "DealDamage",
-                                            "Pump",          "Draw",     "Discard"};
-    static const QSet<QString> reads = {"Remembered$Amount", "Remembered$CardManaCost"};
+    // ImmediateTrigger runs after the chain and carries the remembered cards; RepeatEach walks the remembered
+    // cards themselves (its repeat subchain is vetted by its own check).
+    static const QSet<QString> followers = {
+        "Cleanup",    "Nothing", "PutCounter", "PutCounterAll", "RemoveCounter",    "GainLife",  "LoseLife",
+        "DealDamage", "Pump",    "Draw",       "Discard",       "ImmediateTrigger", "RepeatEach"};
     QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
         const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
@@ -3373,6 +3403,10 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
                 text == QLatin1String("Card.IsRemembered")) {
                 continue;
             }
+            if (link.api == QLatin1String("RepeatEach") && key == QLatin1String("RepeatCards") &&
+                text == QLatin1String("Card.IsRemembered")) {
+                continue;
+            }
             if (key == QLatin1String("ConditionDefined") && text == QLatin1String("Remembered") &&
                 link.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card")) {
                 continue;
@@ -3382,7 +3416,7 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
                 continue;
             }
             const QString body = face.svars.value(text, text).trimmed();
-            if (body.contains(QLatin1String("Remember")) && !reads.contains(body)) {
+            if (body.contains(QLatin1String("Remember")) && !readsPlannedRemembered(body)) {
                 return false;
             }
         }
@@ -3429,7 +3463,7 @@ void checkChain(const CardFace &face,
     reasons.append(checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
                                            flow.parentTargets && flow.parentLoneTarget));
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
-        (!flow.earlier.isEmpty() || !drawRememberChainSupported(face, ability))) {
+        ((!flow.earlier.isEmpty() && !flow.branchRoot) || !drawRememberChainSupported(face, ability))) {
         reasons.append(QStringLiteral("param:Draw.RememberDrawn"));
     }
     // DRAW-UPTO: `Upto$ True` lets each drawer pick 0..NumCards (the resolver asks them). Only the plain draw takes it:
@@ -3815,6 +3849,7 @@ void checkChain(const CardFace &face,
             bool choiceChosen = playerChosen;
             ChainFlow choiceFlow = flowAfterLink(oneChoice ? before : flow, ability);
             choiceFlow.plain = plainHere; // T6: the voted choice is spliced into the chain
+            choiceFlow.branchRoot = oneChoice && choiceFlow.earlier == QLatin1String("vote");
             checkChain(choiceIndex == tiedIndex ? face : votedFace, choiceLink, reasons, choiceTargeted, choiceChosen,
                        choiceFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
@@ -3888,6 +3923,7 @@ void checkChain(const CardFace &face,
             // mode's own chain is as pausable as the chain before the choice -- a later mode asks its pick after an
             // earlier mode's plain links, exactly the chain the server plans. Links after the choice stay unplain.
             modeFlow.plain = plainHere;
+            modeFlow.branchRoot = oneMode && modeFlow.earlier == ability.api.toLower();
             ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
             if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("TempRemember"))) {
                 modeLink = bindTempRememberedChooser(modeLink);
@@ -4302,6 +4338,7 @@ void checkChain(const CardFace &face,
     }
 
     const QString sub = ability.param(QStringLiteral("SubAbility"));
+    flow.branchRoot = false; // a following link has this one before it too
     if (ability.has(QStringLiteral("ValidTgts"))) {
         // The latest targeted link, which ParentTarget names even across links that don't target.
         flow.parentTargets = true;

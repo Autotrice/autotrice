@@ -1,6 +1,7 @@
 #include "keyword_grant.h"
 
 #include "alt_cast_spec.h"
+#include "attach_spec.h"
 #include "cant_target.h"
 #include "combat_restriction.h"
 #include "cost_modifier.h"
@@ -40,8 +41,26 @@ bool isHostProtectionException(const QString &exception)
 bool isChosenColorProtection(const QString &keyword)
 {
     const QStringList parts = keyword.split(QLatin1Char(':'));
-    return (parts.size() == 2 || parts.size() == 3 || (parts.size() == 4 && isHostProtectionException(parts[3]))) &&
-           parts[0] == QLatin1String("Protection") && parts[1].trimmed() == QLatin1String("Card.ChosenColor");
+    if (parts.size() < 2 || parts[0] != QLatin1String("Protection") ||
+        parts[1].trimmed() != QLatin1String("Card.ChosenColor")) {
+        return false;
+    }
+    // part 2 is the effect text; the trailing fields name what the protection does not stop (an attached Aura or
+    // Equipment its controller owns, the card that granted it, SBA). Each is read like ProtectionSpec reads it.
+    for (int i = 3; i < parts.size(); ++i) {
+        for (const QString &raw : parts[i].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            QString exception = raw.trimmed();
+            if (exception.isEmpty() || exception == QLatin1String("SBA") || isHostProtectionException(exception)) {
+                continue;
+            }
+            exception.replace(QLatin1String("Player.PlayerUID_HostCardControllerUID"),
+                              QLatin1String("Player.EnchantedController"));
+            if (!ValidSelector::parse(exception).isSupported()) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 namespace
@@ -184,6 +203,19 @@ bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString
             selector = selector.mid(1).trimmed();
         }
         return !selector.isEmpty() && ValidSelector::parse(selector).isSupported();
+    }
+    // An aura's enchant restriction, read by the attach machinery: the selector (and the graveyard form) is the same
+    // one AttachSpec parses for a printed `K:Enchant:` line.
+    AttachSpec::Enchant enchant;
+    if (keyword.startsWith(QLatin1String("Enchant")) && AttachSpec::parseEnchant(keyword, enchant)) {
+        return enchant.isSupported();
+    }
+    // Storage Matrix / K'rrik: the keyword is shown on the card and the players apply it by hand; no server reader
+    // re-creates the choice or the alternative payment for a granted copy.
+    if ((keyword.startsWith(QLatin1String("OnlyUntapChosen:")) ||
+         keyword.startsWith(QLatin1String("PayLifeInsteadOf:"))) &&
+        !keyword.section(QLatin1Char(':'), 1).trimmed().isEmpty()) {
+        return true;
     }
     if (keyword.startsWith(QLatin1String("Hexproof:"))) {
         const QStringList parts = keyword.split(QLatin1Char(':'));
