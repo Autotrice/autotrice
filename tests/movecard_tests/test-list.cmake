@@ -181,6 +181,7 @@ set(MOVECARD_STANDARD_TESTS
   fabricate_test
   facedown_selector_test
   fight_keywords_test
+  fix_1933_repeateach_frame_test
   fix_1927_shuffle_walk_test
   gain_control_newcontroller_test
   game_state_snapshot_test
