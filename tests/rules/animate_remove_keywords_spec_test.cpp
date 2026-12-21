@@ -46,7 +46,11 @@ TEST(AnimateRemoveKeywordsSpecTest, AnimateAllSupported)
 
 TEST(AnimateRemoveKeywordsSpecTest, UnknownKeywordsStayManual)
 {
-    EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveKeywords$ Hexproof & Banding"));
-    EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveKeywords$ Protection:Card.Red"));
+    // ANIM-SPEC-KEYS: any keyword the walk carries is removable, parameterised forms included (Banding is a plain
+    // keyword, Protection:Card.Red is matched by keywordRemovalMatches).
+    EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | RemoveKeywords$ Hexproof & Banding"));
+    EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | RemoveKeywords$ Protection:Card.Red"));
+    // An enchant restriction is not one of the walk's keywords, and another unread key stays manual.
+    EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveKeywords$ Enchant:Creature"));
     EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveKeywords$ Hexproof | staticAbilities$ X"));
 }

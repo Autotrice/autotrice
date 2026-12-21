@@ -38,12 +38,17 @@ TEST(TriggerLifeGate, EachCompareOperatorIsReadAsAYourLifeTotalGate)
 TEST(TriggerLifeGate, ARefusedFormKeepsATriggerParamReason)
 {
     for (const char *line : {"LifeTotal$ Opponent | LifeAmount$ GE10", "LifeTotal$ You | LifeAmount$ GE10X",
-                             "LifeTotal$ You | LifeAmount$ GEX", "LifeTotal$ You | LifeAmount$ 10", "LifeTotal$ You",
-                             "LifeAmount$ GE10", "LifeTotal$ TriggeredPlayer | LifeAmount$ GE10"}) {
+                             "LifeTotal$ You | LifeAmount$ 10", "LifeTotal$ You", "LifeAmount$ GE10",
+                             "LifeTotal$ TriggeredPlayer | LifeAmount$ GE10"}) {
         const TriggerSpec spec = specOf(kPhase + " | " + QLatin1String(line));
         EXPECT_FALSE(spec.supported()) << line;
         EXPECT_TRUE(spec.unsupported.contains("trigger-param:Phase.LifeTotal")) << line;
     }
+    // GEX is read: the shared life gate takes an SVar operand (GE X), judged with the face's SVars.
+    const TriggerSpec x = specOf(kPhase + " | LifeTotal$ You | LifeAmount$ GEX");
+    EXPECT_TRUE(x.supported());
+    EXPECT_EQ(x.gate.svarCompare.op, ConditionCompare::GE);
+    EXPECT_EQ(x.gate.svarCompare.operandSVar, QStringLiteral("X"));
 }
 
 TEST(TriggerLifeGate, ACheckSVarOnTheSameLineIsStillJudged)
@@ -57,10 +62,14 @@ TEST(TriggerLifeGate, ACheckSVarOnTheSameLineIsStillJudged)
     EXPECT_EQ(both.gate.secondSvarCompare.value, 40);
 }
 
-TEST(TriggerLifeGate, OtherModesKeepTheirReason)
+TEST(TriggerLifeGate, OtherModesReadTheSameLifeGate)
 {
-    EXPECT_FALSE(
-        specOf(QStringLiteral("Mode$ Always | LifeTotal$ You | LifeAmount$ GE40 | Execute$ TrigDo")).supported());
+    // The shared life gate is read on any mode, not only Phase: Mode$ Always gets the same your-life-total gate.
+    const TriggerSpec always =
+        specOf(QStringLiteral("Mode$ Always | LifeTotal$ You | LifeAmount$ GE40 | Execute$ TrigDo"));
+    EXPECT_TRUE(always.supported());
+    EXPECT_TRUE(always.gate.hasSVarCheck);
+    EXPECT_EQ(always.gate.svarName, QStringLiteral("Count$YourLifeTotal"));
 }
 
 TEST(TriggerNotActiveCaster, BothWordsAreRead)

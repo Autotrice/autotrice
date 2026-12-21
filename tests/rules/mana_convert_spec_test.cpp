@@ -84,13 +84,16 @@ TEST(ManaConvertSpec, ReadsTheLinesInUse)
     EXPECT_TRUE(convert("ValidPlayer$ You | ValidCard$ Case.YouCtrl | ValidSA$ Spell,Activated | ManaConversion$ "
                         "AnyType->AnyColor")
                     .isSupported());
+    // A conspiracy in the command zone is hosted there: the zone is read.
+    const ManaConvertStatic conspiracy =
+        convert("ValidPlayer$ You | EffectZone$ Command | ManaConversion$ AnyType->AnyColor");
+    EXPECT_TRUE(conspiracy.isSupported());
 }
 
 TEST(ManaConvertSpec, RefusesWhatItDoesNotRead)
 {
     for (const char *line : {"ManaConversion$ AnyType->Purple", "ValidPlayer$ You",
                              "ValidPlayer$ Opponent | ManaConversion$ AnyType->AnyColor",
-                             "ValidPlayer$ You | EffectZone$ Command | ManaConversion$ AnyType->AnyColor",
                              "ValidSA$ Triggered | ManaConversion$ AnyType->AnyColor",
                              "Optional$ True | ManaConversion$ AnyType->AnyColor"}) {
         EXPECT_FALSE(convert(QString::fromLatin1(line)).isSupported()) << line;

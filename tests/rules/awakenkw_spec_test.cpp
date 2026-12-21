@@ -40,7 +40,15 @@ TEST(AwakenkwSpecTest, ExpandsIntoKickerAndKickedLinks)
     const CardScript script =
         CardScript::parse("Name:Test\nManaCost:1 U\nTypes:Sorcery\nK:Awaken:3:5 U\nA:SP$ Draw | NumCards$ 2\n");
     const CardFace &face = script.faces[0];
-    EXPECT_TRUE(face.keywords.contains(QStringLiteral("Kicker:5 U")));
+    // KW-AWAKEN: the awaken cost is an AlternativeCost static marked Awaken$ (the payer records the cast as kicked),
+    // not a Kicker keyword.
+    QString awakenCost;
+    for (const ScriptAbility &s : face.statics) {
+        if (s.param("Awaken") == QLatin1String("True")) {
+            awakenCost = s.param("Cost");
+        }
+    }
+    EXPECT_EQ(awakenCost, QStringLiteral("5 U"));
     EXPECT_EQ(face.abilities[0].param("SubAbility"), QStringLiteral("AwakenCounters"));
     const ScriptAbility counters = ScriptAbility::parse(face.svars.value("AwakenCounters"));
     EXPECT_EQ(counters.api, QStringLiteral("PutCounter"));

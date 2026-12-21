@@ -49,14 +49,21 @@ TEST(TapsManaBonusSpecTest, FixedStaysFixed)
 
 TEST(TapsManaBonusSpecTest, OtherChoicesAndAmountsStayUnsupported)
 {
-    for (const char *p : {"Chosen", "Combo W U", "Combo AnyDifferent", "Combo ColorIdentity"}) {
+    // `Chosen` is read: one mana of the colour the permanent chose.
+    const ManaBonus chosen = bonusOf(QStringLiteral("Chosen"));
+    EXPECT_FALSE(chosen.anyColor);
+    EXPECT_TRUE(chosen.chosenColor);
+    EXPECT_TRUE(chosen.unsupported.isEmpty());
+    for (const char *p : {"Combo W U", "Combo AnyDifferent", "Combo ColorIdentity"}) {
         const ManaBonus b = bonusOf(QString::fromLatin1(p));
         EXPECT_FALSE(b.anyColor) << p;
         EXPECT_FALSE(b.unsupported.isEmpty()) << p;
     }
+    // `Any` reads Amount$ as the number of picked colours.
     const ManaBonus two = bonusOf(QStringLiteral("Any"), QStringLiteral(" | Amount$ 2"));
-    EXPECT_FALSE(two.anyColor);
-    EXPECT_FALSE(two.unsupported.isEmpty());
+    EXPECT_TRUE(two.anyColor);
+    EXPECT_EQ(two.anyColorAmount, 2);
+    EXPECT_TRUE(two.unsupported.isEmpty());
 }
 
 TEST(TapsManaBonusSpecTest, SubAbilityStaysUnsupported)

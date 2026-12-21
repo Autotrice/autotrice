@@ -343,9 +343,6 @@ TEST(ZoneMoveJ4d, FormsThatStayManualKeepTheirReason)
         {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
          "WithCountersType$ STUN\n",
          "WithCountersType"},
-        {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ValidTgts$ Opponent | ChangeType$ Creature | "
-         "GainControl$ True | RememberChanged$ True\n",
-         "GainControl"},
         {"A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ D\nSVar:D:DB$ ChangeZone | Origin$ Library | "
          "Destination$ Battlefield | ChangeType$ Forest | ChangeNum$ 1 | GainControl$ Targeted | Tapped$ True\n",
          "GainControl"},
@@ -377,6 +374,10 @@ TEST(ZoneMoveJ4d, HandPickNoRevealAndExiledWithGainControlAreAutomated)
         // T5A-REVEAL-VISIBILITY: a pick from a graveyard shows nothing to the table either, so NoReveal$ True is
         // already what happens.
         {"A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card | NoReveal$ True\n", ""},
+        // Q2d: a creature card from that player's hand onto the battlefield under your control (Treacherous Urge).
+        {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ValidTgts$ Opponent | ChangeType$ Creature | "
+         "GainControl$ True | RememberChanged$ True\n",
+         ""},
     };
     for (const auto &c : supported) {
         EXPECT_TRUE(chainReasons(c.script).isEmpty())

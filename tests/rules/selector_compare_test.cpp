@@ -219,6 +219,6 @@ TEST(SelectorXConsumers, NewStatsNeedNoSVar)
     EXPECT_TRUE(ValidSelector::parse("Card.numColorsGE2").isSupported());
     EXPECT_FALSE(ValidSelector::parse("Card.numColorsGEX").isSupported()); // X needs a caller that binds it
     EXPECT_TRUE(ValidSelector::parse("Card.numColorsGEX", true).isSupported());
-    EXPECT_FALSE(ValidSelector::parse("Card.numColorsNE2").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Card.numColorsNE2").isSupported());
     EXPECT_FALSE(ValidSelector::parse("Card.basePowerEQ").isSupported());
 }

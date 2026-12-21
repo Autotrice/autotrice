@@ -77,8 +77,12 @@ TEST(StaticsSetPtColorSpecTest, SetColorFormsSupportedAndRefused)
     EXPECT_FALSE(vetoReasons("Name:Test Bad Color\nManaCost:1\nTypes:Enchantment\n"
                              "S:Mode$ Continuous | Affected$ Creature | SetColor$ Rainbow\n")
                      .isEmpty());
-    EXPECT_FALSE(vetoReasons("Name:Test NonCda EffZone\nManaCost:1\nTypes:Enchantment\n"
-                             "S:Mode$ Continuous | Affected$ Creature | EffectZone$ All | SetColor$ Blue\n")
+    // The colour walk reads EffectZone$ All (every zone it names); a zone it never walks stays manual.
+    EXPECT_TRUE(vetoReasons("Name:Test NonCda EffZone\nManaCost:1\nTypes:Enchantment\n"
+                            "S:Mode$ Continuous | Affected$ Creature | EffectZone$ All | SetColor$ Blue\n")
+                    .isEmpty());
+    EXPECT_FALSE(vetoReasons("Name:Test NonCda Hand EffZone\nManaCost:1\nTypes:Enchantment\n"
+                             "S:Mode$ Continuous | Affected$ Creature | EffectZone$ Hand | SetColor$ Blue\n")
                      .isEmpty());
 }
 
@@ -101,7 +105,8 @@ TEST(StaticsSetPtColorSpecTest, StandaloneAddColorFormsSupportedAndRefused)
     EXPECT_FALSE(
         continuousReasons(QStringLiteral("Mode$ Continuous | Affected$ Creature | AddColor$ Red | AffectedZone$ Hand"))
             .isEmpty());
-    EXPECT_FALSE(
+    // The standalone colour reader walks EffectZone$ All; a zone it never walks stays manual.
+    EXPECT_TRUE(
         continuousReasons(QStringLiteral("Mode$ Continuous | Affected$ Creature | AddColor$ Red | EffectZone$ All"))
             .isEmpty());
     EXPECT_FALSE(continuousReasons(QStringLiteral("Mode$ Continuous | AddColor$ Red")).isEmpty());
@@ -141,12 +146,11 @@ TEST(StaticsSetPtColorSpecTest, RemoveAllAbilitiesWithSameLineAddAbilityIsSuppor
     const QStringList plain = continuousReasons(
         QStringLiteral("Mode$ Continuous | Affected$ Land | AddAbility$ Mana | RemoveAllAbilities$ True"), mana);
     EXPECT_TRUE(plain.isEmpty()) << plain.join(',').toStdString();
-    // A line that also changes types stays manual: TypeGrant refuses AddAbility$ beside a removal.
-    EXPECT_FALSE(
-        continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Land | "
-                                         "RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ Mana"),
-                          mana)
-            .isEmpty());
+    // AbilityGrant runs the granted mana ability; the type removal is judged by its own reader.
+    EXPECT_TRUE(continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Land | "
+                                                 "RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ Mana"),
+                                  mana)
+                    .isEmpty());
     // The granted line still has to be one the server runs.
     const QMap<QString, QString> bogus = {{"Mana", "AB$ Bogus | Cost$ T"}};
     EXPECT_FALSE(
