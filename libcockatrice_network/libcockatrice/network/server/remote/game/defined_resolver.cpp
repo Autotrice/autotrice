@@ -1333,17 +1333,27 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             return {};
         }
         case Kind::HighestLife: {
-            // D4: the players tied for the highest life total among everyone still in the game.
+            // D4: the players tied for the highest life total among the ones still in the game. The base keeps the
+            // set to you (`You.lifeEQX`) or your opponents (`Player.Opponent+lifeEQX`), as it does elsewhere.
+            auto inBase = [&](const Server_Player *p) {
+                if (spec.base == Kind::You) {
+                    return p == ctx.caster;
+                }
+                if (spec.base == Kind::Opponents) {
+                    return p != ctx.caster;
+                }
+                return true;
+            };
             int highest = 0;
             bool any = false;
             for (Server_Player *p : ctx.players) {
-                if (p && !p->getConceded() && (!any || p->getLifeTotal() > highest)) {
+                if (p && !p->getConceded() && inBase(p) && (!any || p->getLifeTotal() > highest)) {
                     highest = p->getLifeTotal();
                     any = true;
                 }
             }
             for (Server_Player *p : ctx.players) {
-                if (any && p && !p->getConceded() && p->getLifeTotal() == highest) {
+                if (any && p && !p->getConceded() && inBase(p) && p->getLifeTotal() == highest) {
                     out.append(p);
                 }
             }

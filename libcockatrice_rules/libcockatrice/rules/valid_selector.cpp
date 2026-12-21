@@ -36,6 +36,13 @@ bool isSpellBase(const QString &word)
     return word == QLatin1String("Spell");
 }
 
+/// A base that names a player rather than a card (`Player`, `You`, `Opponent`; `Player.Opponent` splits to
+/// `Player`). The player readers take these words themselves, so a card selector never guesses what they mean.
+bool isPlayerBase(const QString &word)
+{
+    return word == QLatin1String("Player") || word == QLatin1String("You") || word == QLatin1String("Opponent");
+}
+
 bool isTypeWord(const QString &word)
 {
     // Card types, supertypes and subtypes are single capitalised words. Words that name players,
@@ -402,23 +409,63 @@ const QSet<QString> &subtypeProps()
         "Arcane", "Borg", "Gorgon", "Lhurgoyf", "Pegasus", "Kor", "Minion", "Spawn", "Cave", "Survivor", "Elder",
         "Otter", "Rabbit", "Mount", "Satyr", "Mutant", "Gamma", "Ape", "Monkey", "Spacecraft", "Berserker", "Mouse",
         "Wraith", "Centaur", "Detective", "Pest", "Robot", "Employee", "Performer", "Scarecrow", "Nightstalker",
-        "Villain", "Thrull", "Town", "Halfling", "God", "Avatar", "Salamander", "Pilot", "Spider", "Fox"};
+        "Villain", "Thrull", "Town", "Halfling", "God", "Avatar", "Salamander", "Pilot", "Spider", "Fox", "Sphinx",
+        "Artificer"};
     return words;
+}
+
+/// `Count$<name>` forms the count evaluator knows without a card SVar entry (it reads them from the board or the
+/// event): a selector may name them without a caller-provided SVar scope.
+bool builtinCountVar(const QString &name)
+{
+    return name == QLatin1String("ChosenNumber") || name == QLatin1String("CardPower") ||
+           name == QLatin1String("CardToughness") || name == QLatin1String("CardManaCost");
 }
 
 /// `counters_GE1_P1P1`: at least / at most / exactly / fewer than / more than / not N counters of one kind on the card.
 /// The kind is as Forge writes it
 /// (`P1P1`, `LORE`, `Flying`); the card's counters are keyed in upper case, so @p kind is returned upper-cased.
-bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kind)
+/// The amount may be a dynamic value instead of a number (`counters_GEX_CHARGE`, `counters_LTX_P1P1`): it is then
+/// named in @p var (with @p allowX / @p allowNamed, as a numeric test) and read from the facts' value. A missing
+/// amount (`counters_GE_M1M1`) means one counter.
+bool parseCounterProp(const QString &prop,
+                      QString &op,
+                      int &value,
+                      QString &kind,
+                      bool allowX = false,
+                      bool allowNamed = false,
+                      QString *var = nullptr)
 {
-    static const QRegularExpression shape(QStringLiteral("^counters_(GE|LE|EQ|LT|GT|NE)([0-9]+)_([A-Za-z0-9]+)$"));
+    static const QRegularExpression shape(
+        QStringLiteral("^counters_(GE|LE|EQ|LT|GT|NE)([0-9]+|(?:Count\\$)?[A-Z][A-Za-z0-9_]*|)_([A-Za-z0-9]+)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
         return false;
     }
     op = m.captured(1);
-    value = m.captured(2).toInt();
     kind = m.captured(3).toUpper();
+    if (var) {
+        var->clear();
+    }
+    const QString amount = m.captured(2);
+    if (amount.isEmpty()) {
+        value = 1;
+        return true;
+    }
+    bool literal = false;
+    value = amount.toInt(&literal);
+    if (literal) {
+        return true;
+    }
+    const bool countForm = amount.startsWith(QLatin1String("Count$"));
+    const QString name = countForm ? amount.mid(6) : amount;
+    const bool plainVar = name == QLatin1String("X") || name == QLatin1String("Y");
+    if (!allowX || (!plainVar && !builtinCountVar(name) && !allowNamed)) {
+        return false;
+    }
+    if (var) {
+        *var = name;
+    }
     return true;
 }
 
@@ -434,8 +481,59 @@ bool parsePowerVsToughness(const QString &prop, QString &op)
     return true;
 }
 
-/// `powerGE3`, `toughnessLE2`, `cmcGE4`, or (when @p allowX) `cmcLEX`, `powerGEX`; `powerLTY` also needs @p allowY, and
-/// any other SVar name (`cmcLEFoo`) needs @p allowNamed. @p var receives the SVar name of a non-literal value.
+/// The number of card types in a type line: supertypes (Legendary, Basic, ...) and subtypes are not card types.
+int countCardTypes(const QStringList &types)
+{
+    static const QSet<QString> cardTypes = {
+        "Artifact", "Battle",     "Conspiracy", "Creature",     "Dungeon", "Enchantment", "Instant", "Kindred",
+        "Land",     "Phenomenon", "Plane",      "Planeswalker", "Scheme",  "Sorcery",     "Tribal",  "Vanguard"};
+    int count = 0;
+    for (const QString &type : types) {
+        if (cardTypes.contains(type)) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+/// A numeric comparison, a parity test (`Even` / `Odd`) or a modulo `M<modulus><remainder>` (`cmcM20`: even,
+/// `cmcM21`: odd).
+bool compareNumbers(const QString &op, int have, int rhs)
+{
+    if (op == QLatin1String("GE")) {
+        return have >= rhs;
+    }
+    if (op == QLatin1String("LE")) {
+        return have <= rhs;
+    }
+    if (op == QLatin1String("LT")) {
+        return have < rhs;
+    }
+    if (op == QLatin1String("GT")) {
+        return have > rhs;
+    }
+    if (op == QLatin1String("NE") || op == QLatin1String("NOT")) {
+        return have != rhs;
+    }
+    if (op == QLatin1String("Even")) {
+        return have % 2 == 0;
+    }
+    if (op == QLatin1String("Odd")) {
+        return have % 2 != 0;
+    }
+    if (op.startsWith(QLatin1Char('M'))) {
+        const QString digits = op.mid(1);
+        const int remainder = digits.back().digitValue();
+        const int modulus = digits.size() > 1 ? digits.left(digits.size() - 1).toInt() : 10;
+        return modulus > 0 && have % modulus == remainder;
+    }
+    return have == rhs;
+}
+
+/// `powerGE3`, `toughnessLE2`, `cmcGE4`, `totalPT_LE5`, `powerEven`, or (when @p allowX) `cmcLEX`, `powerGEX`;
+/// `powerLTY` also needs @p allowY, and any other SVar name (`cmcLEFoo`, `Count$ChosenNumber`) needs @p allowNamed
+/// (the built-in `Count$` forms are allowed with @p allowX alone). @p var receives the SVar name of a non-literal
+/// value; @p rhsStat is the stat name when the right-hand side is another stat (`powerGTbasePower`).
 bool parseNumeric(const QString &prop,
                   QString &stat,
                   QString &op,
@@ -444,26 +542,83 @@ bool parseNumeric(const QString &prop,
                   bool allowX,
                   bool allowY = true,
                   bool allowNamed = false,
-                  QString *var = nullptr)
+                  QString *var = nullptr,
+                  QString *rhsStat = nullptr)
 {
+    if (var) {
+        var->clear();
+    }
+    if (rhsStat) {
+        rhsStat->clear();
+    }
+    static const QRegularExpression parity(
+        QStringLiteral("^(basePower|baseToughness|totalPT|numColors|toughness|power|cmc|numTypes)(Even|Odd)$"));
+    if (const QRegularExpressionMatch p = parity.match(prop); p.hasMatch()) {
+        stat = p.captured(1);
+        op = p.captured(2);
+        value = 0;
+        isX = false;
+        return true;
+    }
+    // Modulo (`cmcM20`: even, `cmcM21`: odd): the digits are modulus then remainder, so the whole tail is the
+    // operator and there is no separate right-hand value.
+    static const QRegularExpression modulo(
+        QStringLiteral("^(basePower|baseToughness|totalPT|numColors|toughness|power|cmc|numTypes)M([0-9]+)$"));
+    if (const QRegularExpressionMatch p = modulo.match(prop); p.hasMatch()) {
+        stat = p.captured(1);
+        op = QStringLiteral("M") + p.captured(2);
+        value = 0;
+        isX = false;
+        return true;
+    }
     static const QRegularExpression shape(QStringLiteral(
-        "^(power|toughness|cmc|basePower|baseToughness|numColors)(GE|LE|EQ|LT|GT)([0-9]+|[A-Z][A-Za-z0-9_]*)$"));
+        "^(basePower|baseToughness|totalPT|numColors|toughness|power|cmc|numTypes)_?"
+        "(GE|LE|EQ|LT|GT|NE|NOT)"
+        "([0-9]+|Count\\$[A-Z][A-Za-z0-9_]*|"
+        "(?:basePower|baseToughness|totalPT|numColors|toughness|power|cmc|numTypes)|[A-Z][A-Za-z0-9_]*)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
         return false;
     }
+    stat = m.captured(1);
+    op = m.captured(2);
     const QString rhs = m.captured(3);
     isX = !rhs.at(0).isDigit();
-    const bool plainXY = rhs == QLatin1String("X") || rhs == QLatin1String("Y");
-    if (isX && (!allowX || (!allowY && rhs == QLatin1String("Y")) || (!plainXY && !allowNamed))) {
+    value = isX ? 0 : rhs.toInt();
+    static const QSet<QString> statWords = {"basePower", "baseToughness", "totalPT", "numColors",
+                                            "toughness", "power",         "cmc",     "numTypes"};
+    if (statWords.contains(rhs)) {
+        if (rhsStat) {
+            *rhsStat = rhs;
+        }
+        isX = false;
+        return true;
+    }
+    if (!isX) {
+        return true;
+    }
+    const bool countForm = rhs.startsWith(QLatin1String("Count$"));
+    const QString name = rhs == QLatin1String("Chosen") ? QStringLiteral("ChosenNumber") : countForm ? rhs.mid(6) : rhs;
+    const bool plainXY = name == QLatin1String("X") || name == QLatin1String("Y");
+    if (!allowX || (!allowY && name == QLatin1String("Y")) || (!plainXY && !builtinCountVar(name) && !allowNamed)) {
         return false;
     }
     if (var) {
-        *var = isX ? rhs : QString();
+        *var = name;
     }
-    stat = m.captured(1);
-    op = m.captured(2);
-    value = isX ? 0 : m.captured(3).toInt();
+    return true;
+}
+
+/// `ManaSpent EQ0`: the mana spent to cast the card (the per-colour counts summed) compared with a number.
+bool parseManaSpentProp(const QString &prop, QString &op, int &value)
+{
+    static const QRegularExpression shape(QStringLiteral("^ManaSpent\\s*(GE|LE|EQ|LT|GT|NE)([0-9]+)$"));
+    const QRegularExpressionMatch m = shape.match(prop);
+    if (!m.hasMatch()) {
+        return false;
+    }
+    op = m.captured(1);
+    value = m.captured(2).toInt();
     return true;
 }
 
@@ -1649,7 +1804,8 @@ ValidSelector::unsupportedWithSVars(const QString &text, const QMap<QString, QSt
 {
     const ValidSelector selector = parse(text, true, true, allowCombatRefs, true);
     QStringList out = selector.unsupported;
-    if (out.isEmpty() && selector.usesX() &&
+    // A built-in `Count$` value (`Count$ChosenNumber`) is read from the board or the event, not from a card SVar.
+    if (out.isEmpty() && selector.usesX() && !builtinCountVar(selector.xVar) &&
         (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
         out = parse(text, false, false, allowCombatRefs)
                   .unsupported; // name the stat tests themselves (`cmcLEX`), as without X
@@ -1906,6 +2062,14 @@ ValidSelector ValidSelector::parse(const QString &text,
         // A bare `Remembered` base is the remembered cards of this resolve; with any other property the base is a
         // reference the property would have to consume, which only the rewrites above read.
         const bool memoryBase = term.base == QLatin1String("Remembered") && term.props.isEmpty();
+        // PLAYER-BASE: a player word handed to the card selector (`Player.EnchantedBy`, `You`, `Opponent.IsCorrupted`)
+        // is one form, read by PlayerSpec at the call sites that name a player. The selector names the whole form
+        // once, so the reason says which property was meant and not only the base.
+        if (isPlayerBase(term.base)) {
+            selector.unsupported.append(part);
+            selector.alternatives.append(term);
+            continue;
+        }
         if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isAnyBase(term.base) &&
             !term.stackAbility && !(allowSpellBase && isSpellBase(term.base)) && !memoryBase &&
             !isTypeWord(term.base)) {
@@ -1944,7 +2108,8 @@ ValidSelector ValidSelector::parse(const QString &text,
                    parseOwnedByProp(p, ownedWho, ownedNegated) ||
                    parseControlledByProp(p, controlledWho, controlledNegated) ||
                    parseEnteredUnderProp(p, enteredUnderWho, enteredUnderNegated) || isColorProp(p) ||
-                   typeProps().contains(p) || subtypeProps().contains(p) || parseCounterProp(p, o, n, ck) ||
+                   typeProps().contains(p) || subtypeProps().contains(p) || p == QLatin1String("equalPT") ||
+                   parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) || parseManaSpentProp(p, o, n) ||
                    parsePowerVsToughness(p, o) || parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) ||
                    parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
                    parseSharesProp(p, sk, sref);
@@ -1984,6 +2149,19 @@ ValidSelector ValidSelector::parse(const QString &text,
                     selector.xVar = var; // `powerLTX` reads SVar X, `powerLTY` SVar Y, `cmcLEFoo` SVar Foo
                 } else if (selector.xVar != var) {
                     selector.unsupported.append(prop); // X and Y in one selector: only one value is read
+                }
+            }
+            QString counterOp;
+            QString counterKind;
+            QString counterVar;
+            int counterAmount = 0;
+            if (parseCounterProp(numProp, counterOp, counterAmount, counterKind, allowX, allowNamedVar, &counterVar) &&
+                !counterVar.isEmpty()) {
+                selector.hasX = true;
+                if (selector.xVar.isEmpty()) {
+                    selector.xVar = counterVar; // `counters_GEX_CHARGE` reads SVar X
+                } else if (selector.xVar != counterVar) {
+                    selector.unsupported.append(prop);
                 }
             }
             static const QSet<QString> combatRefProps = {"blockingSource",
@@ -2393,6 +2571,8 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
                                                                   : card.power == card.toughness;
                 m = holds ? Match::Yes : Match::No;
             }
+        } else if (prop == QLatin1String("equalPT")) {
+            m = !card.powerKnown ? Match::Unknown : card.power == card.toughness ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("dealtDamageThisTurn")) {
@@ -2841,12 +3021,25 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         bool isX = false;
         int number = 0;
         QString numOp;
-        if (isColorProp(prop)) {
+        QString rhsStat;
+        if (QString manaOp; parseManaSpentProp(prop, manaOp, number)) {
+            // The mana spent to cast the card, summed over the per-colour counts; unknown where no payment was
+            // recorded.
+            if (card.manaSpent.isEmpty()) {
+                m = Match::Unknown;
+            } else {
+                int spent = 0;
+                for (const int amount : card.manaSpent) {
+                    spent += amount;
+                }
+                m = compareNumbers(manaOp, spent, number) ? Match::Yes : Match::No;
+            }
+        } else if (isColorProp(prop)) {
             m = colorPropMatch(prop, card);
-        } else if (parseNumeric(prop, stat, numOp, number, isX, true, true, true)) {
+        } else if (parseNumeric(prop, stat, numOp, number, isX, true, true, true, nullptr, &rhsStat)) {
             const std::optional<int> xValue = card.xValue ? card.xValue : boundX;
             // Q1a: `basePower` / `baseToughness` are the printed P/T (no counters or pumps); `numColors` counts the
-            // card's colours.
+            // card's colours; `totalPT` is power plus toughness and `numTypes` the card types of the type line.
             bool statKnown = card.powerKnown;
             int have = card.toughness;
             if (stat == QLatin1String("cmc")) {
@@ -2860,34 +3053,66 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             } else if (stat == QLatin1String("numColors")) {
                 statKnown = card.colorsKnown;
                 have = static_cast<int>(card.colors.size());
+            } else if (stat == QLatin1String("totalPT")) {
+                have = card.power + card.toughness;
+            } else if (stat == QLatin1String("numTypes")) {
+                statKnown = card.typesKnown;
+                have = countCardTypes(card.types);
+            }
+            if (!rhsStat.isEmpty()) {
+                // The property compares two stats of the card (`powerGTbasePower`).
+                bool rhsKnown = card.powerKnown;
+                int rhs = 0;
+                if (rhsStat == QLatin1String("power")) {
+                    rhs = card.power;
+                } else if (rhsStat == QLatin1String("toughness")) {
+                    rhs = card.toughness;
+                } else if (rhsStat == QLatin1String("cmc")) {
+                    rhsKnown = card.cmcKnown;
+                    rhs = card.cmc;
+                } else if (rhsStat == QLatin1String("basePower") || rhsStat == QLatin1String("baseToughness")) {
+                    rhsKnown = card.basePowerKnown;
+                    rhs = rhsStat == QLatin1String("basePower") ? card.basePower : card.baseToughness;
+                } else if (rhsStat == QLatin1String("numColors")) {
+                    rhsKnown = card.colorsKnown;
+                    rhs = static_cast<int>(card.colors.size());
+                } else if (rhsStat == QLatin1String("totalPT")) {
+                    rhs = card.power + card.toughness;
+                } else if (rhsStat == QLatin1String("numTypes")) {
+                    rhsKnown = card.typesKnown;
+                    rhs = countCardTypes(card.types);
+                }
+                statKnown = statKnown && rhsKnown;
+                number = rhs;
+                isX = false;
             }
             const bool known = statKnown && (!isX || xValue.has_value());
             if (!known) {
                 m = Match::Unknown;
             } else {
                 const int rhs = isX ? *xValue : number;
-                const bool holds = numOp == QLatin1String("GE")   ? have >= rhs
-                                   : numOp == QLatin1String("LE") ? have <= rhs
-                                   : numOp == QLatin1String("LT") ? have < rhs
-                                   : numOp == QLatin1String("GT") ? have > rhs
-                                                                  : have == rhs;
-                m = holds ? Match::Yes : Match::No;
+                m = compareNumbers(numOp, have, rhs) ? Match::Yes : Match::No;
             }
         } else if (parseKeywordProp(prop, keyword, flag)) {
             m = flag ? notType(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
-        } else if (QString op, kind; parseCounterProp(prop, op, number, kind)) {
+        } else if (QString op, kind, counterVar; parseCounterProp(prop, op, number, kind, true, true, &counterVar)) {
+            const std::optional<int> xValue = card.xValue ? card.xValue : boundX;
             const int have = card.counters.value(kind, 0);
-            const bool holds = op == QLatin1String("GE")   ? have >= number
-                               : op == QLatin1String("LE") ? have <= number
-                               : op == QLatin1String("LT") ? have < number
-                               : op == QLatin1String("GT") ? have > number
-                               : op == QLatin1String("NE") ? have != number
-                                                           : have == number;
+            const bool valueKnown = counterVar.isEmpty() || xValue.has_value();
+            const int rhs = counterVar.isEmpty() ? number : xValue.value_or(0);
+            const bool holds = !valueKnown                 ? false
+                               : op == QLatin1String("GE") ? have >= rhs
+                               : op == QLatin1String("LE") ? have <= rhs
+                               : op == QLatin1String("LT") ? have < rhs
+                               : op == QLatin1String("GT") ? have > rhs
+                               : op == QLatin1String("NE") ? have != rhs
+                                                           : have == rhs;
             // A counter the server does not track by name may be on the card: without the full picture only a
             // "has at least" that already holds is certain.
-            m = (holds && op == QLatin1String("GE")) ? Match::Yes
-                : card.countersKnown                 ? (holds ? Match::Yes : Match::No)
-                                                     : Match::Unknown;
+            m = !valueKnown                            ? Match::Unknown
+                : (holds && op == QLatin1String("GE")) ? Match::Yes
+                : card.countersKnown                   ? (holds ? Match::Yes : Match::No)
+                                                       : Match::Unknown;
         } else if (prop == QLatin1String("Adventure")) {
             // `Card.Adventure`: the spell is the Adventure half of an adventurer card (never a permanent). Not a
             // subtype test: the word is only ever on the Adventure face's type line.
