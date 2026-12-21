@@ -5747,6 +5747,8 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
                                             "Prevent all combat damage that would be dealt by CARDNAME.",
                                             "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
     return sentences.contains(text);
+}
+
 /// KW-COST-FORMS: whether a keyword's cost is one the cost reader understands. The `K:` line is reported only
 /// (KCOV): the mechanic behind it (crewing for X, a non-mana ward, turning a morph up for a non-mana cost) is still
 /// the players' to apply. X is read when the face defines it as a supported count, or when the keyword itself says
