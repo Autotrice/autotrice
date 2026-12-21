@@ -7,10 +7,12 @@
 #include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_gap_recorder.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -20,6 +22,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -117,6 +120,16 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
      "TriggerZones$ Battlefield | ResolvedLimit$ 2 | Execute$ TrigLife | TriggerDescription$ Resolved limit.\n"
      "SVar:TrigLife:DB$ Draw | NumCards$ 1\n"},
+    // #2018: a watcher whose trigger asks its controller a question, and a permanent with an activated ability.
+    {"watcher_c",
+     "Name:Test Watcher C\nManaCost:1 G\nTypes:Enchantment\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+     "TriggerZones$ Battlefield | Execute$ TrigChoose | TriggerDescription$ Whenever a creature enters, choose.\n"
+     "SVar:TrigChoose:DB$ GenericChoice | Defined$ You | Choices$ DBOne,DBTwo\n"
+     "SVar:DBOne:DB$ Draw | NumCards$ 1 | SpellDescription$ Draw one.\n"
+     "SVar:DBTwo:DB$ Draw | NumCards$ 2 | SpellDescription$ Draw two.\n"},
+    {"pinger", "Name:Test Pinger\nManaCost:1\nTypes:Artifact\n"
+               "A:AB$ Draw | Cost$ T | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
     // Grants every creature its own enters trigger (AddTrigger$).
     {"banner",
      "Name:Test Banner\nManaCost:2\nTypes:Enchantment\n"
@@ -154,6 +167,8 @@ std::string makeDeck()
     deck.addCard("Test Banner", "main");
     deck.addCard("Test Maker", "main");
     deck.addCard("Test Watcher D", "main");
+    deck.addCard("Test Watcher C", "main");
+    deck.addCard("Test Pinger", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -435,15 +450,13 @@ TEST_F(TriggerMergeFixture, ADifferentScriptDoesNotMerge)
         }
     }
     ASSERT_NE(firstA, nullptr);
+    // #2018: a merge joins only a contiguous run of its own group; the B offer between the two A offers stops it.
     GameEventStorage ges;
-    ASSERT_EQ(merge(players[0], firstA, ges), Response::RespOk);
-    QMap<QString, int> counts;
+    EXPECT_EQ(merge(players[0], firstA, ges), Response::RespContextError);
+    EXPECT_EQ(offers(players[0]).size(), 4) << "A, B, A, B: every offer keeps its place";
     for (Server_Card *token : offers(players[0])) {
-        counts[token->getName()] += token->getOfferCount();
+        EXPECT_EQ(token->getOfferCount(), 1);
     }
-    EXPECT_EQ(offers(players[0]).size(), 3) << "A x2, B, B";
-    EXPECT_EQ(counts["Test Watcher A"], 2);
-    EXPECT_EQ(counts["Test Watcher B"], 2);
 }
 
 TEST_F(TriggerMergeFixture, MergeNeverCrossesPlayers)
@@ -505,12 +518,14 @@ TEST_F(TriggerMergeFixture, LimitedOffersMergeOnlyWithTheSameWatcher)
 {
     startGame();
     put(players[0], "Test Watcher Lim");
+    enterSeparately(players[0], 2); // the first watcher's two offers, side by side
     put(players[0], "Test Watcher Lim");
-    enterSeparately(players[0], 2);
-    ASSERT_EQ(offers(players[0]).size(), 4) << "two watchers, two enters each";
+    enterSeparately(players[0], 1); // one more from each watcher, in either order
+    ASSERT_EQ(offers(players[0]).size(), 4);
     GameEventStorage ges;
     ASSERT_EQ(merge(players[0], offers(players[0]).first(), ges), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 3) << "only the first watcher's two offers became one group";
+    const int left = int(offers(players[0]).size());
+    EXPECT_TRUE(left == 2 || left == 3) << "the first watcher's run merged and stopped at the second watcher's offer";
     for (Server_Card *token : offers(players[0])) {
         QSet<Server_Card *> sources{token->getOfferedTriggerSource()};
         for (const OfferedMember &member : token->getOfferedQueue()) {
@@ -610,3 +625,217 @@ TEST_F(TriggerMergeFixture, WithdrawingAKeptDeclinedOfferRemovesTheWholeToken)
 }
 
 } // namespace
+
+// #2018: a merge never moves an offer past a spell on the stack (CR 405.5).
+TEST_F(TriggerMergeFixture, MergeDoesNotReachPastASpellOnTheStack)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    enterSeparately(players[0], 1);
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::STACK), nullptr); // a spell between the two offers
+    enterSeparately(players[0], 1);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 2);
+    GameEventStorage below;
+    EXPECT_EQ(merge(players[0], tokens[0], below), Response::RespContextError);
+    GameEventStorage above;
+    EXPECT_EQ(merge(players[0], tokens[1], above), Response::RespContextError);
+    EXPECT_EQ(offers(players[0]).size(), 2) << "both offers keep their places around the spell";
+}
+
+// #2018: an offer an undo can still reach (a member already resolved from it) is not merged, so undoing that resolve
+// still finds its token.
+TEST_F(TriggerMergeFixture, AnOfferAnUndoCanStillReachStaysApart)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    enterSeparately(players[0], 1);
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[0], 2, enterGes), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 2);
+    Server_Card *group = offers(players[0]).last();
+    ASSERT_EQ(group->getOfferCount(), 2);
+    GameEventStorage r1;
+    ASSERT_EQ(resolve(players[0], group, r1), Response::RespOk);
+    ASSERT_EQ(group->getOfferCount(), 1);
+
+    GameEventStorage onGroup;
+    EXPECT_EQ(merge(players[0], group, onGroup), Response::RespContextError);
+    EXPECT_TRUE(noticeText(onGroup).contains(QStringLiteral("undo"))) << noticeText(onGroup).toStdString();
+    GameEventStorage onSingle;
+    EXPECT_EQ(merge(players[0], offers(players[0]).first(), onSingle), Response::RespContextError);
+    EXPECT_TRUE(noticeText(onSingle).contains(QStringLiteral("an undo can still reach the next offer")))
+        << noticeText(onSingle).toStdString();
+    ASSERT_EQ(offers(players[0]).size(), 2);
+
+    GameEventStorage u1;
+    ASSERT_EQ(undoResolve(players[0], u1), Response::RespOk);
+    EXPECT_EQ(group->getOfferCount(), 2) << "the undo found its token and put the member back";
+}
+
+// #2018: the walk follows the game-wide stack order, so an opponent's spell between two offers keeps them apart.
+TEST_F(TriggerMergeFixture, AnOpponentsSpellBetweenTheOffersStopsTheMerge)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    enterSeparately(players[0], 1);
+    Server_Card *bolt = put(players[1], "Test Bear", ZoneNames::STACK);
+    ASSERT_NE(bolt, nullptr);
+    enterSeparately(players[0], 1);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 2);
+    ASSERT_LT(game->globalStackIndexOf(players[0]->getPlayerId(), tokens[0]->getId()),
+              game->globalStackIndexOf(players[1]->getPlayerId(), bolt->getId()));
+    ASSERT_LT(game->globalStackIndexOf(players[1]->getPlayerId(), bolt->getId()),
+              game->globalStackIndexOf(players[0]->getPlayerId(), tokens[1]->getId()));
+    GameEventStorage below;
+    EXPECT_EQ(merge(players[0], tokens[0], below), Response::RespContextError);
+    GameEventStorage above;
+    EXPECT_EQ(merge(players[0], tokens[1], above), Response::RespContextError);
+    EXPECT_EQ(offers(players[0]).size(), 2) << "both offers keep their places around the opponent's spell";
+}
+
+// #2018: an activated ability is not part of the group, so it stops the walk like a spell does.
+TEST_F(TriggerMergeFixture, AnActivatedAbilityBetweenTheOffersStopsTheMerge)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    Server_Card *pinger = put(players[0], "Test Pinger");
+    ASSERT_NE(pinger, nullptr);
+    enterSeparately(players[0], 1);
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(pinger->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    }
+    enterSeparately(players[0], 1);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 3) << "offer, ability, offer";
+    ASSERT_TRUE(tokens[1]->isOfferedAbility());
+    GameEventStorage below;
+    EXPECT_EQ(merge(players[0], tokens[0], below), Response::RespContextError);
+    GameEventStorage above;
+    EXPECT_EQ(merge(players[0], tokens[2], above), Response::RespContextError);
+    EXPECT_EQ(offers(players[0]).size(), 3);
+    EXPECT_EQ(tokens[0]->getOfferCount(), 1);
+    EXPECT_EQ(tokens[2]->getOfferCount(), 1);
+}
+
+// #2018: an offer paused on its controller's question is never taken in by a merge, nor is it the survivor, so the
+// question still finds its card.
+TEST_F(TriggerMergeFixture, AnOfferWaitingOnAnAnswerIsNotMergedAway)
+{
+    startGame();
+    put(players[0], "Test Watcher C");
+    enterSeparately(players[0], 1);
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[0], 2, enterGes), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 2);
+    Server_Card *single = offers(players[0]).first();
+    Server_Card *group = offers(players[0]).last();
+    ASSERT_EQ(group->getOfferCount(), 2);
+    GameEventStorage askGes;
+    ASSERT_EQ(resolve(players[0], group, askGes), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->cardId, group->getId());
+    const int promptId = pending->promptId;
+
+    GameEventStorage onSingle;
+    EXPECT_EQ(merge(players[0], single, onSingle), Response::RespContextError);
+    EXPECT_TRUE(noticeText(onSingle).contains(QStringLiteral("waiting on an answer")))
+        << noticeText(onSingle).toStdString();
+    GameEventStorage onGroup;
+    EXPECT_EQ(merge(players[0], group, onGroup), Response::RespContextError);
+    EXPECT_TRUE(noticeText(onGroup).contains(QStringLiteral("waiting on an answer")))
+        << noticeText(onGroup).toStdString();
+
+    ASSERT_EQ(offers(players[0]).size(), 2);
+    EXPECT_EQ(offers(players[0]).last(), group);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "a merge request leaves the open question alone";
+    EXPECT_EQ(game->getPendingResolve()->promptId, promptId);
+    EXPECT_EQ(game->getPendingResolve()->cardId, group->getId());
+}
+
+// #2018: offers that a resolve still in undo reach put on the stack merge, and undoing that resolve takes their
+// members back out of the group they joined.
+TEST_F(TriggerMergeFixture, OffersMadeByAnUndoableResolveMergeAndThatUndoStillTakesThemBack)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    put(players[0], "Test Maker");
+    enterSeparately(players[0], 1);
+    Server_Card *maker = nullptr;
+    for (Server_Card *token : offers(players[0])) {
+        if (token->getName() == "Test Maker") {
+            maker = token;
+        }
+    }
+    ASSERT_NE(maker, nullptr);
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(maker->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+    QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 2) << "the bear's Watcher A offer and the pest's, made by the Maker's resolve";
+    ASSERT_EQ(tokens[0]->getName(), QStringLiteral("Test Watcher A"));
+    ASSERT_EQ(tokens[1]->getName(), QStringLiteral("Test Watcher A"));
+
+    GameEventStorage mergeGes;
+    ASSERT_EQ(merge(players[0], tokens[0], mergeGes), Response::RespOk) << noticeText(mergeGes).toStdString();
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 2);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    QMap<QString, int> counts;
+    for (Server_Card *token : offers(players[0])) {
+        counts[token->getName()] += token->getOfferCount();
+    }
+    EXPECT_EQ(counts.value("Test Watcher A"), 1) << "only the pest's offer left the group";
+    EXPECT_EQ(counts.value("Test Maker"), 1) << "the Maker's offer is back";
+}
+
+// #2018: resolve a member, try to merge its token away, then undo to that resolve's point: the merge was refused, so
+// the undo still finds the token it names.
+TEST_F(TriggerMergeFixture, AMergeThatWouldTakeInATokenAnUndoNamesIsRefused)
+{
+    startGame();
+    put(players[0], "Test Watcher A");
+    enterSeparately(players[0], 1);
+    GameEventStorage enterGes;
+    ASSERT_EQ(enterMany(players[0], 2, enterGes), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 2);
+    Server_Card *single = offers(players[0]).first();
+    Server_Card *group = offers(players[0]).last();
+    GameEventStorage r1;
+    ASSERT_EQ(resolve(players[0], group, r1), Response::RespOk);
+    ASSERT_GT(game->resolveRecordCount(), 0);
+    const int recordId = game->resolveRecordAt(game->resolveRecordCount() - 1).id;
+
+    GameEventStorage mergeGes;
+    EXPECT_EQ(merge(players[0], single, mergeGes), Response::RespContextError);
+    EXPECT_TRUE(noticeText(mergeGes).contains(QStringLiteral("an undo can still reach the next offer")))
+        << noticeText(mergeGes).toStdString();
+    ASSERT_EQ(offers(players[0]).size(), 2);
+
+    Command_UndoResolve cmd;
+    cmd.set_to_record_id(recordId);
+    ResponseContainer rc(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(cmd, rc, undoGes), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 2);
+    EXPECT_EQ(group->getOfferCount(), 2) << "the undo found its token and put the member back";
+    EXPECT_EQ(single->getOfferCount(), 1);
+
+    GameEventStorage again;
+    ASSERT_EQ(merge(players[0], single, again), Response::RespOk) << noticeText(again).toStdString();
+    ASSERT_EQ(offers(players[0]).size(), 1) << "with the undo spent, nothing holds the group apart";
+    EXPECT_EQ(offers(players[0]).first()->getOfferCount(), 3);
+}
