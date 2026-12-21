@@ -929,8 +929,7 @@ int maxLandPlays(Server_Game *game, int playerId)
         }
         for (const rules::ScriptAbility &ability : liveStaticsOf(card, *face)) {
             const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(ability);
-            const bool rememberedPlayer =
-                spec.rememberedPlayer && permanentMemoryOf(card).players.contains(playerId);
+            const bool rememberedPlayer = spec.rememberedPlayer && permanentMemoryOf(card).players.contains(playerId);
             if (!spec.isSupported() || spec.commandZone != commandZone ||
                 !conditionHolds(spec, *face, controller, card) ||
                 !spec.affects(isController, moreLandsFor(spec, controller), rememberedPlayer)) {

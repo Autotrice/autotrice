@@ -48,9 +48,8 @@ struct LandPlayStatic
     /// @p moreLands: for a `withMoreLandsThanYou` Player$, whether that player controls more lands than the static's
     /// controller (unset: the board can't be read). An unreadable count never restricts. @p isRememberedPlayer: for a
     /// `Player.IsRemembered` line, whether that player is one the hosting Effect remembered.
-    [[nodiscard]] bool affects(bool isController,
-                               std::optional<bool> moreLands = std::nullopt,
-                               bool isRememberedPlayer = false) const
+    [[nodiscard]] bool
+    affects(bool isController, std::optional<bool> moreLands = std::nullopt, bool isRememberedPlayer = false) const
     {
         return (!rememberedPlayer || isRememberedPlayer) && target.allows(isController) &&
                target.moreLands(moreLands) == Match::Yes;
