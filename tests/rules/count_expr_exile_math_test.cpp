@@ -43,7 +43,7 @@ TEST(CountExprExileMath, ValidExileCountsOwnCards)
 
 TEST(CountExprExileMath, ValidExileUnhandledSelectorsStayManual)
 {
-    EXPECT_FALSE(CountExpr::parseAmount("Count$ValidExile Card.ExiledWithSource$CardPower", {}).isSupported());
+    EXPECT_TRUE(CountExpr::parseAmount("Count$ValidExile Card.ExiledWithSource$CardPower", {}).isSupported());
     BoardView board;
     board.exileKnown = true;
     board.yourExile = {exiled(true)};

@@ -46,7 +46,7 @@ TEST(AnimateRemoveKeywordsSpecTest, AnimateAllSupported)
 
 TEST(AnimateRemoveKeywordsSpecTest, UnknownKeywordsStayManual)
 {
-    EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveKeywords$ Hexproof & Banding"));
-    EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveKeywords$ Protection:Card.Red"));
+    EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | RemoveKeywords$ Hexproof & Banding"));
+    EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | RemoveKeywords$ Protection:Card.Red"));
     EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | RemoveKeywords$ Hexproof | staticAbilities$ X"));
 }

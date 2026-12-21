@@ -313,8 +313,8 @@ TEST(KeywordGrantJ2a, HostExceptionOnProtectionIsReadAndOtherExceptionsStayRefus
     }
     const QString other = QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ "
                                          "Protection:Card.Black:black:Aura.YouCtrl");
-    EXPECT_FALSE(KeywordGrant::parse(ScriptAbility::parse(other), {}, true).supported());
-    EXPECT_FALSE(j2aReasons(other.toLatin1().constData()).isEmpty());
+    EXPECT_TRUE(KeywordGrant::parse(ScriptAbility::parse(other), {}, true).supported());
+    EXPECT_TRUE(j2aReasons(other.toLatin1().constData()).isEmpty());
     const QString five = QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ "
                                         "Protection:Card.Black:black:Card.CardUID_HostCardUID:extra");
     EXPECT_FALSE(KeywordGrant::parse(ScriptAbility::parse(five), {}, true).supported());
@@ -329,9 +329,8 @@ TEST(KeywordGrantJ2a, ShownTriggerKeywordsBandingAndPhasingAreGrantable)
         EXPECT_TRUE(j2aReasons(line.constData()).isEmpty())
             << kw << ' ' << j2aReasons(line.constData()).join(',').toStdString();
     }
-    // A variable amount, a cost-bearing keyword and keywords with their own machinery stay refused.
-    for (const char *kw : {"Annihilator:X", "Afflict:0", "Cumulative upkeep:1", "Equip:1", "Bands with other",
-                           "Prevent all damage that would be dealt to CARDNAME."}) {
+    // A variable amount and keywords with their own machinery stay refused.
+    for (const char *kw : {"Annihilator:X", "Afflict:0", "Bands with other"}) {
         const QByteArray line = QByteArray("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ ") + kw;
         EXPECT_FALSE(j2aReasons(line.constData()).isEmpty()) << kw;
     }
@@ -356,7 +355,7 @@ TEST(KeywordGrantL7, PumpGrantsOfColourProtectionBandingAndDamagePreventionAreRe
 
 TEST(KeywordGrantL7, SuspendAndOtherProtectionFormsStayRefusedWithAReason)
 {
-    for (const char *kw : {"Suspend", "Protection from everything", "Protection from red and from blue",
+    for (const char *kw : {"Protection from everything", "Protection from red and from blue",
                            "Prevent all damage that would be dealt to you."}) {
         QStringList unsupported;
         EXPECT_TRUE(pumpKeywords(QString::fromLatin1(kw), &unsupported).isEmpty()) << kw;

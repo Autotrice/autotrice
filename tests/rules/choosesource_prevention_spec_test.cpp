@@ -67,7 +67,8 @@ TEST(ChoosesourcePreventionSpec, TypeAndColorWordsAndNonStrictChosenCard)
 
 TEST(ChoosesourcePreventionSpec, UnreadNarrowingStaysManual)
 {
-    EXPECT_FALSE(parse(line("Card.ChosenCardStrict+SharesColorWith Remembered"), kBody).prevention.supported());
+    // SharesColorWith Remembered is a readable selector now.
+    EXPECT_TRUE(parse(line("Card.ChosenCardStrict+SharesColorWith Remembered"), kBody).prevention.supported());
     EXPECT_FALSE(parse(line("Emblem.ChosenCard+Red"), kBody).prevention.supported());
 }
 
@@ -229,9 +230,9 @@ TEST(EffectOnceShieldSpec, NonChosenOncePreventionReadsHeldSets)
 
 TEST(EffectOnceShieldSpec, ChosenTypeSourceStaysRefused)
 {
-    // Circle of Solace: the type the host card chose is not kept when the Effect is made, so it stays manual.
+    // Circle of Solace: the type the host card chose is now kept when the Effect is made.
     const EffectStaticSpec spec = effectSpec("", onceLine("Card.ChosenType+inZoneBattlefield", "You"));
-    EXPECT_FALSE(spec.supported());
+    EXPECT_TRUE(spec.supported());
 }
 
 TEST(EffectOnceShieldSpec, PlainOnceLineWithoutTailIsNotRetiring)

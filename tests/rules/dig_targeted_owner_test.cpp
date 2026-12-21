@@ -50,8 +50,8 @@ TEST(DigTargetedOwnerTest, DigWithItsOwnPlayerTargetStaysRefused)
     EXPECT_TRUE(mentions(s, QStringLiteral("defined:Dig.TargetedOwner")));
 }
 
-TEST(DigTargetedOwnerTest, OtherPlayerApisStayRefused)
+TEST(DigTargetedOwnerTest, OtherPlayerApisReadTheTargetedOwner)
 {
     const FaceSupport s = supportOf("DB$ Mill | NumCards$ 1 | Defined$ TargetedOwner");
-    EXPECT_TRUE(mentions(s, QStringLiteral("defined:Mill.TargetedOwner")));
+    EXPECT_TRUE(s.abilities.value(0).supported) << s.abilities.value(0).reasons.join(",").toStdString();
 }

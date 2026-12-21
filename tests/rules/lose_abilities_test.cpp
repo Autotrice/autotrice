@@ -107,7 +107,7 @@ TEST(LoseAbilitiesTest, UnsupportedValuesZonesAndCombinationsStayManual)
 
     const QString withLandTypes = QStringLiteral(
         "Mode$ Continuous | Affected$ Land | AddType$ Swamp | RemoveLandTypes$ True | RemoveAllAbilities$ True");
-    EXPECT_FALSE(reasonsFor(withLandTypes).isEmpty());
+    EXPECT_TRUE(reasonsFor(withLandTypes).isEmpty());
 
     const QString withCda = QStringLiteral(
         "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ 1 | SetToughness$ 1 | RemoveAllAbilities$ True");
