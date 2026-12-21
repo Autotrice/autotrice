@@ -2042,6 +2042,10 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         return Response::RespNameNotFound;
     }
 
+    if (cmd.merge()) {
+        // #2018: merging resolves nothing, so it leaves an open question (and a paused resolve) as it is.
+        return mergeOfferGroup(card, *library, ges);
+    }
     if (const PendingResolve *pending = game->getPendingResolve()) {
         if (pending->paused) {
             // F1-6: part of that spell has happened; nothing else resolves until its last pick is made or given up.
@@ -2084,9 +2088,6 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             return Response::RespContextError;
         }
         game->closePrompt(Event_PromptClosed::SUPERSEDED, QStringLiteral("replaced by a new resolve"), ges);
-    }
-    if (cmd.merge()) {
-        return mergeOfferGroup(card, *library, ges);
     }
     const QString faceName = nameFromStdString(cmd.face_name());
     const quint32 count = cmd.has_count() ? cmd.count() : 1;
@@ -2205,12 +2206,62 @@ Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary
     if (!card->isOfferedTrigger() || card->isOfferedAbility()) {
         return refuse(QStringLiteral("only a trigger offer merges with other offers"));
     }
+    // #2018: an undo still in reach that resolved a member of an offer token (its spellCardId, or a folded member's)
+    // would look for that token, so the token is never taken in by a merge, nor is it the survivor, until that undo is
+    // out of reach. Offers a reachable resolve put on the stack may merge: undoing it withdraws them through the group
+    // they are in now (withdrawOffers).
+    const auto undoReaches = [this](const Server_Card *offer) {
+        const std::function<bool(const ResolveRecord &)> names = [&](const ResolveRecord &record) {
+            if (record.casterPlayerId == playerId && record.spellCardId == offer->getId()) {
+                return true;
+            }
+            for (const ResolveRecord &member : record.members) {
+                if (names(member)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (int i = 0; i < game->resolveRecordCount(); ++i) {
+            if (names(game->resolveRecordAt(i))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // #2018: a member paused on a question stays where it is; the merge is refused if it would be the survivor.
+    const PendingResolve *pending = game->getPendingResolve();
+    const auto isPending = [pending, this](const Server_Card *offer) {
+        return pending && pending->casterId == playerId && pending->cardId == offer->getId();
+    };
+    if (isPending(card)) {
+        return refuse(QStringLiteral("this offer is waiting on an answer; merge it once that is settled"));
+    }
+    if (undoReaches(card)) {
+        return refuse(QStringLiteral("an undo can still reach this offer; merge it once that is settled"));
+    }
+    QString heldReason; // why a neighbouring offer of this group was held back, if one was
+    const auto keepApart = [&](const Server_Card *offer) {
+        if (isPending(offer)) {
+            heldReason = QStringLiteral("the next offer of this trigger is waiting on an answer; merge once that is "
+                                        "settled");
+            return true;
+        }
+        if (undoReaches(offer)) {
+            heldReason = QStringLiteral("an undo can still reach the next offer of this trigger; merge once that is "
+                                        "settled");
+            return true;
+        }
+        return false;
+    };
     const QString name = card->getName();
     const int tokenId = card->getId();
-    const int merged = effectsupport::mergeOffers(this, card, library,
-                                                  game->getRoom()->getServer()->getTriggerOfferMemberLimit(), ges);
+    const int merged = effectsupport::mergeOffers(
+        this, card, library, game->getRoom()->getServer()->getTriggerOfferMemberLimit(), ges, keepApart);
     if (merged == 0) {
-        return refuse(QStringLiteral("there is no other offer of this trigger to merge"));
+        return refuse(heldReason.isEmpty()
+                          ? QStringLiteral("there is no other offer of this trigger next to it on the stack to merge")
+                          : heldReason);
     }
     Event_GameLogNotice event;
     event.set_notice_type(Event_GameLogNotice::OFFERS_MERGED);
