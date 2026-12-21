@@ -64,8 +64,8 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         ready = false;
     }
     // FirstUpkeep$ True: only the first upkeep of the turn (an extra upkeep is the second). Forge leaves Phase$
-    // out when it says this, so the step is the upkeep. FirstUpkeepThisGame$ needs a game-wide count the server
-    // does not keep; the step is still read, and the parameter stays a reason.
+    // out when it says this, so the step is the upkeep. FirstUpkeepThisGame$ is the game's first upkeep, which the
+    // server knows from the turn number and the per-turn phase tally.
     const bool firstUpkeep = trigger.param(QStringLiteral("FirstUpkeep")).trimmed() == QLatin1String("True");
     const bool firstUpkeepThisGame =
         trigger.param(QStringLiteral("FirstUpkeepThisGame")).trimmed() == QLatin1String("True");
@@ -89,6 +89,8 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     if (firstUpkeepThisGame) {
+        spec.firstUpkeepThisGame = true; // the server knows the game's first upkeep from the turn and phase tally
+    } else if (trigger.has(QStringLiteral("FirstUpkeepThisGame"))) {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.FirstUpkeepThisGame"));
         ready = false;
     }
@@ -244,6 +246,9 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
         return false;
     }
     if (spec.firstCombat && !context.firstCombat) {
+        return false;
+    }
+    if (spec.firstUpkeepThisGame && !context.firstUpkeepThisGame) {
         return false;
     }
     if (spec.phaseCount > 0) {

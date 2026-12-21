@@ -144,6 +144,11 @@ bool parseTargets(const QString &text, AttackTargets &out)
 
 } // namespace
 
+bool AttackTargets::parse(const QString &text, AttackTargets &out)
+{
+    return parseTargets(text, out);
+}
+
 bool AttacksSpec::amountHolds(int count) const
 {
     return !hasAmount || (amountOp == QLatin1String("EQ")   ? count == amountN
@@ -170,7 +175,7 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
-            common.contains(key) || key == validKey || key == targetKey ||
+            common.contains(key) || key == validKey || key == targetKey || key == QLatin1String("FirstCombat") ||
             (!spec.declaredBatch && attackOnly.contains(key)) ||
             (spec.declaredBatch &&
              (key == QLatin1String("AttackingPlayer") || key == QLatin1String("ValidAttackersAmount")))) {
@@ -233,6 +238,15 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
             spec.alone = true;
         } else {
             spec.unsupported.append(prefix + QStringLiteral("Alone"));
+        }
+    }
+    // FirstCombat$ True: only the turn's first combat phase (both modes; the offer knows the combat count).
+    if (trigger.has(QStringLiteral("FirstCombat"))) {
+        const QString value = trigger.param(QStringLiteral("FirstCombat")).trimmed();
+        if (value == QLatin1String("True")) {
+            spec.firstCombat = true;
+        } else if (value != QLatin1String("False")) {
+            spec.unsupported.append(prefix + QStringLiteral("FirstCombat"));
         }
     }
     if (!spec.declaredBatch) {

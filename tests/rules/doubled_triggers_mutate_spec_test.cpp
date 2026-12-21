@@ -99,12 +99,12 @@ TEST(DoubledTriggersMutateSpecTest, ZoneChangeAndBatchTriggerShapesParseForDoubl
     EXPECT_EQ(oneTarget.event, TriggerSpec::Event::AttackersDeclaredOneTarget);
 }
 
-TEST(DoubledTriggersMutateSpecTest, MutatesTriggerRemainsExplicitlyUnsupported)
+TEST(DoubledTriggersMutateSpecTest, MutatesTriggerParsesAsItsOwnEvent)
 {
     const TriggerSpec mutates = triggerOf("Mode$ Mutates | ValidCard$ Card.Self | Execute$ TrigGain");
-    EXPECT_FALSE(mutates.supported());
-    EXPECT_EQ(mutates.event, TriggerSpec::Event::None);
-    EXPECT_TRUE(mutates.unsupported.contains(QStringLiteral("trigger:Mutates")));
+    EXPECT_TRUE(mutates.supported()) << mutates.unsupported.join(QLatin1Char(',')).toStdString();
+    EXPECT_EQ(mutates.event, TriggerSpec::Event::Mutates);
+    EXPECT_TRUE(mutates.unsupported.isEmpty());
 
     const FaceSupport face = supportOf(QStringLiteral("Name:Test Mutater\nManaCost:2 G\nTypes:Creature Beast\nPT:3/3\n"
                                                       "K:Mutate:1 G\n"
@@ -112,6 +112,6 @@ TEST(DoubledTriggersMutateSpecTest, MutatesTriggerRemainsExplicitlyUnsupported)
                                                       "SVar:TrigGain:DB$ GainLife | LifeAmount$ 2\n"));
     EXPECT_FALSE(face.vetoed);
     ASSERT_FALSE(face.abilities.isEmpty());
-    EXPECT_FALSE(face.abilities[0].supported);
-    EXPECT_TRUE(face.abilities[0].reasons.contains(QStringLiteral("trigger:Mutates")));
+    EXPECT_TRUE(face.abilities[0].supported) << face.abilities[0].reasons.join(QLatin1Char(',')).toStdString();
+    EXPECT_TRUE(face.abilities[0].reasons.filter(QStringLiteral("trigger:Mutates")).isEmpty());
 }

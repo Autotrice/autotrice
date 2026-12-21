@@ -1406,6 +1406,9 @@ Response::ResponseCode AbstractServerSocketInterface::cmdDeckNewDir(const Comman
 
 void AbstractServerSocketInterface::sendServerMessage(const QString userName, const QString message)
 {
+    // Hold clientsLock while the target is looked up and used: a concurrent disconnect
+    // removes and later deletes it.
+    QReadLocker clientsLocker(&servatrice->clientsLock);
     AbstractServerSocketInterface *user =
         static_cast<AbstractServerSocketInterface *>(server->getUsers().value(userName));
     if (!user) {
@@ -5196,7 +5199,7 @@ void WebsocketServerSocketInterface::binaryMessageReceived(const QByteArray &mes
     servatrice->incRxBytes(message.size());
 
     CommandContainer newCommandContainer;
-    bool ok;
+    bool ok = false; // a throwing parse must not leave this uninitialized
     try {
         ok = newCommandContainer.ParseFromArray(message.data(), message.size());
     } catch (std::exception &e) {

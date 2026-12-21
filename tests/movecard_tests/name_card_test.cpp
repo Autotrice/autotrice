@@ -112,7 +112,7 @@ const char *kScripts[][2] = {
                "SVar:DBD:DB$ DestroyAll | ValidCards$ Card.NamedCard\n"},
     {"late", "Name:Test Late\nManaCost:2\nTypes:Sorcery\n"
              "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBL\n"
-             "SVar:DBL:DB$ GainLife | LifeAmount$ X\nSVar:X:Count$Valid Card.NamedCard\n"},
+             "SVar:DBL:DB$ Pump | ValidTgts$ Card.NamedCard\n"},
     {"yarder", "Name:Test Yarder\nManaCost:3 B\nTypes:Sorcery\n"
                "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBYard\n"
                "SVar:DBYard:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Player | "
@@ -268,6 +268,15 @@ protected:
     static Server_CardZone *zone(Server_Player *player, const char *name)
     {
         return player->getZones().value(name, nullptr);
+    }
+
+    static QList<int> libraryIds(Server_Player *player)
+    {
+        QList<int> ids;
+        for (const Server_Card *card : zone(player, ZoneNames::DECK)->getCards()) {
+            ids.append(card->getId());
+        }
+        return ids;
     }
 
     static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
@@ -710,6 +719,9 @@ TEST_F(NameCardTest, ASpellNamesACardAndExilesItFromTheTargetsGraveyardHandAndLi
     ASSERT_NE(spell, nullptr);
     aim(players[0], spell, players[1]);
     const int deckB = zone(players[1], ZoneNames::DECK)->getCards().size();
+    const int handBefore = zone(players[1], ZoneNames::HAND)->getCards().size();
+    const int graveBefore = zone(players[1], ZoneNames::GRAVE)->getCards().size();
+    const QList<int> before = libraryIds(players[1]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_NE(pendingId(), 0u);
@@ -731,9 +743,14 @@ TEST_F(NameCardTest, ASpellNamesACardAndExilesItFromTheTargetsGraveyardHandAndLi
     EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), bearsInLibrary + 2);
     EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), deckB - bearsInLibrary);
     EXPECT_TRUE(inHand->getZone() && inHand->getZone()->getName() == QString(ZoneNames::EXILE));
-    // The search shuffled the target's library, which can't be taken back: the undo is refused.
+    // The search's shuffle is taken back: the target's library gets its old order and every card again.
     GameEventStorage undone;
-    EXPECT_NE(undoResolve(players[0], undone), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), deckB);
+    EXPECT_EQ(libraryIds(players[1]), before) << "the order the shuffle replaced is back";
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handBefore) << "the hand card is back";
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), graveBefore) << "the grave card is back";
 }
 
 TEST_F(NameCardTest, ASpellNamesACardAndPicksItFromThreeZonesOfTheTarget)

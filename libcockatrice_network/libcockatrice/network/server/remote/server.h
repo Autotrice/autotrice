@@ -331,6 +331,8 @@ private:
     mutable QReadWriteLock persistentPlayersLock;
     int nextLocalGameId, tcpUserCount, webSocketUserCount;
     QMutex nextLocalGameIdMutex;
+    /// Disconnects a remote (ISL) user from every game it was in; the caller has already taken it out of the maps.
+    void disconnectExternalUserGames(Server_AbstractUserInterface *user);
 
 protected slots:
     void externalUserJoined(const ServerInfo_User &userInfo);

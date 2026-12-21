@@ -86,6 +86,10 @@ QStringList checkSurveil(const ScriptAbility &ability, bool playerChosen, const 
         ability.param(QStringLiteral("RememberKept")).trimmed() == QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Surveil.RememberKept")); // one card goes one way
     }
+    if (!ability.has(QStringLiteral("Amount"))) {
+        // Without Amount$ it is surveil 1, as in Forge (the handler reads the missing amount as 1 too).
+        return reasons;
+    }
     // Like Scry, Amount may be computed when the Surveil resolves; it is checked against the cap then.
     bool isInteger = false;
     ability.param(QStringLiteral("Amount")).trimmed().toInt(&isInteger);
@@ -117,6 +121,9 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "Tapped",
                                           "Attacking",
                                           "ExileFaceDown",
+                                          "ExileWithCounters",
+                                          "DestZone2Optional",
+                                          "FromBottom",
                                           "WithCounters",
                                           "WithCountersAmount",
                                           "WithMayLook",
@@ -194,11 +201,10 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         }
     }
     if (ability.has(QStringLiteral("ChangeValid"))) {
+        // VALID-SELECTOR-EXT: the resolver reads `cmcLEX`-style tests through the selector's own SVar
+        // (library_look_handler), so the whole scope is passed, not only X.
         for (const QString &part :
-             ValidSelector::parse(ability.param(QStringLiteral("ChangeValid")),
-                                  svars && svars->contains(QStringLiteral("X")) &&
-                                      CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported())
-                 .unsupported) {
+             ValidSelector::unsupportedWithSVars(ability.param(QStringLiteral("ChangeValid")), svars)) {
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
@@ -263,6 +269,18 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
+    // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library instead of the top.
+    flag(QStringLiteral("FromBottom"), true);
+    // DIG-PARAMS: DestZone2Optional$ asks before the rest cards go to DestinationZone2$ (declined, they stay in the
+    // library at LibraryPosition2$).
+    flag(QStringLiteral("DestZone2Optional"), true);
+    // DIG-PARAMS: ExileWithCounters$ <type> marks the exiled cards with a counter of that type.
+    if (ability.has(QStringLiteral("ExileWithCounters"))) {
+        const QString counterType = ability.param(QStringLiteral("ExileWithCounters")).trimmed();
+        if (!toExile || counterType.isEmpty() || counterType.contains(QLatin1Char(','))) {
+            reasons.append(QStringLiteral("param:Dig.ExileWithCounters"));
+        }
+    }
     // WithMayLook$ True lets the digger (the activator, whoever's library it is) look at the cards exiled face down;
     // the server keeps that permission per card and player (Server_Card::addMayLookFaceDown), so a targeted Dig or
     // one of another player's cards works too. Only exiling face down has anything to look at.
@@ -345,13 +363,11 @@ QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, co
     if (ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Library")) {
         refuse(QStringLiteral("dig:destination"));
     }
-    const bool xKnown = svars && svars->contains(QStringLiteral("X")) &&
-                        CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
     for (const QString &kind : ability.param(QStringLiteral("ChangeValid")).split(QLatin1Char(','))) {
         if (kind.trimmed().isEmpty()) {
             continue;
         }
-        for (const QString &part : ValidSelector::parse(kind.trimmed(), xKnown).unsupported) {
+        for (const QString &part : ValidSelector::unsupportedWithSVars(kind.trimmed(), svars)) {
             refuse(QStringLiteral("valid:") + part);
         }
     }

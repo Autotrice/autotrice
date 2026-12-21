@@ -173,15 +173,72 @@ const char *kScripts[][2] = {
      "ConditionPresent$ Card | SubAbility$ Clean\n"
      "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"
      "SVar:Clean:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"wizard", "Name:Test Wizard\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"},
+    {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/3\n"},
+    // DELAYED-CONDITION: the condition is judged when the delayed link resolves, not when the trigger is offered.
+    {"wizard delay", "Name:Test Wizard Delay\nManaCost:1 U\nTypes:Sorcery\n"
+                     "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ Delay\n"
+                     "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
+                     "RememberObjects$ Valid Creature | ConditionPresent$ Wizard\n"
+                     "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    // The Valid scan of a delayed RememberObjects$ reads face-down permanents as what they show.
+    {"imp delay", "Name:Test Imp Delay\nManaCost:2 B\nTypes:Sorcery\n"
+                  "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ Delay\n"
+                  "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
+                  "RememberObjects$ Valid Creature.ActivePlayerCtrl+nonWall\n"
+                  "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"wall delay", "Name:Test Wall Delay\nManaCost:2 B\nTypes:Sorcery\n"
+                   "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ Delay\n"
+                   "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
+                   "RememberObjects$ Valid Creature.Wall\n"
+                   "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    // A compare with no set to judge: nothing is registered and the trigger would never happen.
+    {"empty set", "Name:Test Empty Set\nManaCost:1 U\nTypes:Sorcery\n"
+                  "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ Delay\n"
+                  "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
+                  "ConditionPresent$ Card | ConditionCompare$ GE1\n"
+                  "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    // The Phase filter reads a remembered player: a card target carries none, a player target does.
+    {"card target delay", "Name:Test Card Target Delay\nManaCost:1 U\nTypes:Sorcery\n"
+                          "A:SP$ Tap | ValidTgts$ Creature | SubAbility$ Delay\n"
+                          "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
+                          "RememberObjects$ Targeted | ValidPlayer$ Player.IsTriggerRemembered\n"
+                          "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"player target delay", "Name:Test Player Target Delay\nManaCost:1 U\nTypes:Sorcery\n"
+                            "A:SP$ GainLife | LifeAmount$ 1 | ValidTgts$ Player | SubAbility$ Delay\n"
+                            "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
+                            "RememberObjects$ Targeted | ValidPlayer$ Player.IsTriggerRemembered\n"
+                            "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Tide", "Test Tide", "Test Lull", "Test Later", "Test Doom", "Test Odd", "A Good Day to Die",
-          "A Good Day to Die", "Searing Blood", "Desperate Measures", "Desperate Measures", "Grave Mark",
-          "Bounce Then Heal", "Test Leash", "Test Defined Delay", "Test Target Delay"}) {
+    for (const char *name : {"Test Tide",
+                             "Test Tide",
+                             "Test Lull",
+                             "Test Later",
+                             "Test Doom",
+                             "Test Odd",
+                             "A Good Day to Die",
+                             "A Good Day to Die",
+                             "Searing Blood",
+                             "Desperate Measures",
+                             "Desperate Measures",
+                             "Grave Mark",
+                             "Bounce Then Heal",
+                             "Test Leash",
+                             "Test Defined Delay",
+                             "Test Target Delay",
+                             "Test Wizard",
+                             "Test Wall",
+                             "Test Wizard Delay",
+                             "Test Wizard Delay",
+                             "Test Imp Delay",
+                             "Test Wall Delay",
+                             "Test Empty Set",
+                             "Test Card Target Delay",
+                             "Test Player Target Delay"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -326,6 +383,20 @@ protected:
             const GameEvent &event = item->getGameEvent();
             if (event.HasExtension(Event_GameLogNotice::ext) &&
                 event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
+    }
+
+    /// The reason of a partial resolve: a later link of the chain was left to the players.
+    static QString partialOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                    Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
                 return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
             }
         }
@@ -785,4 +856,97 @@ TEST_F(DelayedTriggerTest, DefinedPlayerTargetedWaitsForThatPlayersPhase)
     game->setActivePlayer(1);
     game->setActivePhase(1);
     EXPECT_EQ(offersOn(players[0]), 1) << "the delayed trigger belongs to the caster";
+}
+
+// DELAYED-CONDITION: a bare ConditionPresent$ is judged when the delayed link resolves, not when it fires.
+TEST_F(DelayedTriggerTest, AConditionTrueAtResolveStillFiresAfterItTurnsFalse)
+{
+    startGame();
+    Server_Card *wizard = put(players[0], "Test Wizard", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Wizard Delay", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1) << "the Wizard was there when the delayed link resolved";
+    ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
+
+    moveTo(game, players[0], wizard, ZoneNames::GRAVE);
+    game->setActivePhase(10);
+    ASSERT_EQ(offersOn(players[0]), 1) << "the condition is not judged again when the trigger is offered";
+    const int before = life(players[0]);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], firstOffer(players[0]), ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
+}
+
+TEST_F(DelayedTriggerTest, AConditionFalseAtResolveDoesNotFireWhenItTurnsTrue)
+{
+    startGame();
+    // No creature at all: the carried set is empty and the condition fails.
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Wizard Delay", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "nothing is registered once the condition fails";
+
+    put(players[0], "Test Wizard", ZoneNames::TABLE);
+    game->setActivePhase(10);
+    EXPECT_EQ(offersOn(players[0]), 0) << "the trigger is not offered on a later truth";
+}
+
+// DELAYED-REFS: the Valid scan of RememberObjects$ reads a face-down permanent as the 2/2 it shows, not its face.
+TEST_F(DelayedTriggerTest, AFaceDownCreatureMatchesTheValidScanAsATwoByTwo)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Wall", ZoneNames::TABLE);
+    wall->setFaceDown(true);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Imp Delay", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1) << "a face-down 2/2 is a Creature, and it is no Wall";
+    EXPECT_EQ(game->getEffectStatics()[0].remembered[0].cardId, wall->getId());
+
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Wall Delay", ZoneNames::STACK), ges2), Response::RespOk)
+        << partialOf(ges2).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 2);
+    EXPECT_TRUE(game->getEffectStatics()[1].remembered.isEmpty()) << "its face stays hidden: it is no Wall";
+}
+
+// DELAYED-CONDITION: a compare with neither ConditionDefined$ nor RememberObjects$ is refused, not silently inert.
+TEST_F(DelayedTriggerTest, AConditionWithNoSetToCompareIsRefused)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Empty Set", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_TRUE(partialOf(ges).contains("DelayedTrigger"))
+        << "the line is refused instead of registering an inert trigger: " << partialOf(ges).toStdString();
+}
+
+// DELAYED-CONDITION: ValidPlayer$ Remembered beside a Targeted part that targets only a card is refused.
+TEST_F(DelayedTriggerTest, ACardTargetDoesNotCarryARememberedPlayer)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Card Target Delay", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    const QString why = refusalOf(ges).isEmpty() ? partialOf(ges) : refusalOf(ges);
+    EXPECT_TRUE(why.contains("remembered player"))
+        << "the trigger could never read the player it waits for: " << why.toStdString();
+}
+
+// DELAYED-CONDITION: a player target is carried, so the Phase filter that reads it is registered.
+TEST_F(DelayedTriggerTest, APlayerTargetCarriesARememberedPlayer)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Player Target Delay", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << partialOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics()[0].remembersPlayer);
+    EXPECT_EQ(game->getEffectStatics()[0].rememberedPlayers, QList<int>{players[1]->getPlayerId()});
 }

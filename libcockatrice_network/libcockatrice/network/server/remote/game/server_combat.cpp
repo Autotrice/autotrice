@@ -129,6 +129,10 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
             return storeAndReturn({});
         }
         // KW-MORPH (CR 702.168a): a face-down Disguise permanent has ward {2}; nothing else of the face shows through.
+        // CR 701.58a: a cloaked permanent has ward {2} too (#1986).
+        if (zone && zone->getName() == ZoneNames::TABLE && card->isCloaked()) {
+            return storeAndReturn({QStringLiteral("Ward:2")});
+        }
         if (zone && zone->getName() == ZoneNames::TABLE) {
             if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
                 for (const QString &line : chosen.script->faces[qMax(0, chosen.face)].keywords) {
@@ -162,7 +166,9 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                     buff.targetCardId != card->getId()) {
                     continue;
                 }
-                const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp);
+                // A keyword granted by the same Animate line that removed the abilities is one effect: the removal
+                // applies first, the grant after it.
+                const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities);
                 if (survival == GrantedSurvival::Survives) {
                     for (const QString &granted : buff.addKeywords) {
                         if (!keywords.contains(granted)) {
@@ -459,6 +465,29 @@ QString nameOf(const Server_Card *card)
     return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
 }
 
+Server_Player *findLivePlayer(Server_Game *game, int playerId)
+{
+    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
+    return (player && !player->getConceded()) ? player : nullptr;
+}
+
+void setAttr(GameEventStorage &ges, Server_Player *player, int cardId, CardAttribute attribute, const char *value)
+{
+    player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, cardId, attribute, value);
+}
+
+} // namespace
+
+namespace combat
+{
+
+void sendChanged(Server_Game *game, GameEventStorage &ges)
+{
+    Event_CombatChanged event;
+    game->getCombat().fillInfo(event.mutable_combat());
+    ges.enqueueGameEvent(event, -1);
+}
+
 /// How many creatures @p card can block: one, plus what CanBlockAmount$ statics add; CanBlockAny$ is unlimited.
 /// Not through combat keywords: two sources of "one additional creature" add up.
 int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -504,29 +533,6 @@ int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, co
     return capacity;
 }
 
-Server_Player *findLivePlayer(Server_Game *game, int playerId)
-{
-    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
-    return (player && !player->getConceded()) ? player : nullptr;
-}
-
-void setAttr(GameEventStorage &ges, Server_Player *player, int cardId, CardAttribute attribute, const char *value)
-{
-    player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, cardId, attribute, value);
-}
-
-} // namespace
-
-namespace combat
-{
-
-void sendChanged(Server_Game *game, GameEventStorage &ges)
-{
-    Event_CombatChanged event;
-    game->getCombat().fillInfo(event.mutable_combat());
-    ges.enqueueGameEvent(event, -1);
-}
-
 /// Turns the attacking flag off on attackers whose attack was dropped from @p before, except those of
 /// @p exceptPlayerId (who is leaving or whose card is leaving) and @p exceptCardId.
 static void clearDroppedAttackers(Server_Game *game,
@@ -550,7 +556,10 @@ static void clearDroppedAttackers(Server_Game *game,
     }
 }
 
-static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
+void offerBlockTriggers(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        GameEventStorage &ges,
+                        const QList<BlockChange> &changes);
 
 /// Locks the blocks once every remaining defending player has confirmed theirs: the last unconfirmed defender
 /// can drop out of combat (they left, or the attacks on them ended) without confirming.
@@ -584,10 +593,10 @@ QString enterAttacking(Server_Game *game,
         Server_CardZone *defenderTable = defender->getZones().value(ZoneNames::TABLE);
         const Server_Card *target = defenderTable ? defenderTable->getCard(defenderCardId) : nullptr;
         if (!target) {
-            defenderCardId = -1; // the planeswalker is gone: the token attacks its controller
-        } else {
-            name = target->getName();
+            // The chosen permanent is gone: the creature still enters, but it isn't attacking anything (CR 508.4a).
+            return {};
         }
+        name = target->getName();
     }
     CombatAttack attack;
     attack.attackerPlayerId = owner->getPlayerId();
@@ -860,6 +869,13 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
         }
         bool keywordsUnknown = false;
         const QStringList keywords = combatKeywordsOf(library, card, &keywordsUnknown);
+        // CR 302.6: a creature can't attack while summoning sick unless it has haste. Advisory: the client warns
+        // and the one-time refusal is its own, so a rule the server can't read ("may attack as though it had haste")
+        // stays playable.
+        if (card->getSummoningSick() && !keywordsUnknown && !keywords.contains(QStringLiteral("Haste"))) {
+            issues.append({attack.attackerPlayerId, attack.attackerCardId,
+                           QStringLiteral("%1 is summoning sick and has no haste; it can't attack").arg(nameOf(card))});
+        }
         for (const QString &keyword : keywords) {
             for (const QString &word : evasion) {
                 if (keyword == word || keyword.startsWith(word + QLatin1Char(':')) ||
@@ -908,7 +924,10 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
     state.setIssues(issues);
 }
 
-static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
+void offerBlockTriggers(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        GameEventStorage &ges,
+                        const QList<BlockChange> &changes);
 static void withdrawBlockOffers(Server_Game *game, GameEventStorage &ges);
 
 static QString confirmBlockers(Server_Game *game,
@@ -1130,6 +1149,29 @@ static void withdrawBlockOffers(Server_Game *game, GameEventStorage &ges)
     state.setBlockOffers({});
 }
 
+/// Names what an attack hit on a trigger event: the player, or the planeswalker / battle card on their battlefield.
+/// `Attacked$` words and AttackerUnblocked's `ValidDefender$` read the kind.
+static void noteDefender(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         TriggerEvent &event,
+                         const CombatAttack &attack)
+{
+    event.defenderPlayerId = attack.defenderPlayerId;
+    event.defenderCardId = attack.defenderCardId;
+    if (attack.defenderCardId == -1) {
+        return;
+    }
+    Server_Player *defender = findLivePlayer(game, attack.defenderPlayerId);
+    Server_CardZone *defenderTable = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
+    const Server_Card *target = defenderTable ? defenderTable->getCard(attack.defenderCardId) : nullptr;
+    const rules::CardFacts facts = target ? serverrules::factsOf(library, target, false) : rules::CardFacts();
+    if (facts.typesKnown && facts.types.contains(QStringLiteral("Planeswalker"))) {
+        event.defenderIsPlaneswalker = true;
+    } else {
+        event.defenderIsBattle = true;
+    }
+}
+
 /// Mode$ Attacks triggers: one event per declared attacker, offered once the attackers are confirmed. Offers only;
 /// attackers noted any other way (tapping by hand) are not in the combat state and offer nothing.
 static void offerAttackTriggers(Server_Game *game,
@@ -1148,8 +1190,13 @@ static void offerAttackTriggers(Server_Game *game,
         if (!card || card->getFaceDown()) {
             continue;
         }
-        declared.append({card, attack.attackerPlayerId, attack.defenderPlayerId, attack.defenderCardId,
-                         serverrules::factsOf(library, card, true)});
+        TriggerEvent::DeclaredAttacker entry{card, attack.attackerPlayerId, attack.defenderPlayerId,
+                                             attack.defenderCardId, serverrules::factsOf(library, card, true)};
+        TriggerEvent probe; // what it attacks: a player, a planeswalker or a battle
+        noteDefender(game, library, probe, attack);
+        entry.defenderIsPlaneswalker = probe.defenderIsPlaneswalker;
+        entry.defenderIsBattle = probe.defenderIsBattle;
+        declared.append(entry);
     }
     for (const CombatAttack &attack : state.getAttacks()) {
         if (attack.enteredAttacking) {
@@ -1168,25 +1215,13 @@ static void offerAttackTriggers(Server_Game *game,
         event.activeFace = card->getActiveFace();
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
-        event.defenderPlayerId = attack.defenderPlayerId;
-        event.defenderCardId = attack.defenderCardId;
+        noteDefender(game, library, event, attack);
         event.facts = serverrules::factsOf(library, card, true); // EVENT-CARD-AMOUNTS: the attacker as declared
         int declaredAttackers = 0;
         for (const CombatAttack &other : state.getAttacks()) {
             declaredAttackers += other.enteredAttacking ? 0 : 1;
         }
         event.attackAlone = declaredAttackers == 1;
-        if (attack.defenderCardId != -1) {
-            Server_Player *defender = findLivePlayer(game, attack.defenderPlayerId);
-            Server_CardZone *defenderTable = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
-            const Server_Card *target = defenderTable ? defenderTable->getCard(attack.defenderCardId) : nullptr;
-            const rules::CardFacts facts = target ? serverrules::factsOf(library, target, false) : rules::CardFacts();
-            if (facts.typesKnown && facts.types.contains(QStringLiteral("Planeswalker"))) {
-                event.defenderIsPlaneswalker = true;
-            } else {
-                event.defenderIsBattle = true;
-            }
-        }
         events.append(event);
         event.declared = declared;
         event.kind = rules::TriggerSpec::Event::AttackersDeclared; // the batch trigger offers once per watcher
@@ -1223,13 +1258,26 @@ static void offerAttackTriggers(Server_Game *game,
     state.setAttackOffers(created);
 }
 
-/// Mode$ AttackerBlocked / AttackerBlockedByCreature / AttackerUnblocked / Blocks triggers, offered once the blockers
-/// are confirmed: one event per (attacker, blocker) pair for the first two, one per unblocked attacker for the last.
-static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
+/// Mode$ AttackerBlocked / AttackerBlockedByCreature / AttackerUnblocked / Blocks triggers: the whole combat when
+/// the blockers are confirmed (@p changes empty), or the events an effect's @p changes made.
+void offerBlockTriggers(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        GameEventStorage &ges,
+                        const QList<BlockChange> &changes)
 {
     CombatState &state = game->getCombat();
     QList<TriggerEvent> events;
+    QSet<QPair<int, int>> blockedOffered; // AttackerBlocked once per attacker, however many blockers it gained
     for (const CombatAttack &attack : state.getAttacks()) {
+        QList<BlockChange> mine;
+        for (const BlockChange &change : changes) {
+            if (change.attackerPlayerId == attack.attackerPlayerId && change.attackerCardId == attack.attackerCardId) {
+                mine.append(change);
+            }
+        }
+        if (!changes.isEmpty() && mine.isEmpty()) {
+            continue;
+        }
         Server_Player *attacker = findLivePlayer(game, attack.attackerPlayerId);
         Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
@@ -1242,13 +1290,11 @@ static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary
         event.activeFace = card->getActiveFace();
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
-        event.defenderPlayerId = attack.defenderPlayerId;
+        noteDefender(game, library, event, attack);
         event.facts = serverrules::factsOf(library, card, true); // EVENT-CARD-AMOUNTS: the attacker as it was blocked
-        if (!attack.blocked && attack.blockers.isEmpty()) {
-            event.kind = rules::TriggerSpec::Event::AttackerUnblocked;
-            events.append(event);
-            continue;
-        }
+        // Every live blocker of the attacker, for ValidBlockerAmount$: the offers below are one per (attacker,
+        // blocker).
+        QList<TriggerEvent::BlockerRecord> blockers;
         for (const auto &entry : attack.blockers) {
             Server_Player *owner = findLivePlayer(game, entry.first);
             Server_CardZone *ownerTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -1256,13 +1302,24 @@ static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary
             if (!blocker) {
                 continue;
             }
+            TriggerEvent::BlockerRecord record;
+            record.card = blocker;
+            record.controllerId = entry.first;
+            record.facts = serverrules::factsOf(library, blocker, true);
+            record.facts.blockingKnown = true;
+            record.facts.blocking = true;
+            blockers.append(record);
+        }
+        event.blockers = blockers;
+        // AttackerBlockedByCreature and Blocks for one blocker of the attacker.
+        auto offerBlocker = [&](const TriggerEvent::BlockerRecord &record) {
+            Server_Card *blocker = qobject_cast<Server_Card *>(record.card.data());
+            if (!blocker) {
+                return;
+            }
             event.blockerCard = blocker;
-            event.blockerControllerId = entry.first;
-            event.blockerFacts = serverrules::factsOf(library, blocker, true);
-            event.blockerFacts.blockingKnown = true;
-            event.blockerFacts.blocking = true;
-            event.kind = rules::TriggerSpec::Event::AttackerBlocked;
-            events.append(event);
+            event.blockerControllerId = record.controllerId;
+            event.blockerFacts = record.facts;
             event.kind = rules::TriggerSpec::Event::AttackerBlockedByCreature;
             events.append(event);
             // Mode$ Blocks: the blocker is the subject and the attacker it blocks is the other party.
@@ -1273,7 +1330,7 @@ static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary
                 blocks.name = blocker->getName();
                 blocks.activeFace = blocker->getActiveFace();
                 blocks.providerId = blocker->getProviderId();
-                blocks.controllerId = entry.first;
+                blocks.controllerId = record.controllerId;
                 blocks.blockerCard = card;
                 blocks.blockerControllerId = attack.attackerPlayerId;
                 blocks.facts = serverrules::factsOf(library, blocker, true); // EVENT-CARD-AMOUNTS: the blocker
@@ -1281,11 +1338,68 @@ static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary
                 blocks.blockerFacts.attacking = true;
                 events.append(blocks);
             }
+        };
+        if (changes.isEmpty()) {
+            if (!attack.blocked && attack.blockers.isEmpty()) {
+                event.kind = rules::TriggerSpec::Event::AttackerUnblocked;
+                events.append(event);
+                continue;
+            }
+            if (attack.blocked && blockers.isEmpty()) {
+                // Blocked with no blocker (an effect made it blocked): still a "becomes blocked" event.
+                event.kind = rules::TriggerSpec::Event::AttackerBlocked;
+                events.append(event);
+            }
+            for (const TriggerEvent::BlockerRecord &record : blockers) {
+                event.blockerCard = record.card;
+                event.blockerControllerId = record.controllerId;
+                event.blockerFacts = record.facts;
+                event.kind = rules::TriggerSpec::Event::AttackerBlocked;
+                events.append(event);
+                offerBlocker(record);
+            }
+            continue;
+        }
+        for (const BlockChange &change : mine) {
+            const TriggerEvent::BlockerRecord *record = nullptr;
+            for (const TriggerEvent::BlockerRecord &candidate : blockers) {
+                const auto *blocker = qobject_cast<const Server_Card *>(candidate.card.data());
+                if (candidate.controllerId == change.blockerPlayerId && blocker &&
+                    blocker->getId() == change.blockerCardId) {
+                    record = &candidate;
+                    break;
+                }
+            }
+            if (change.becomesBlocked && !blockedOffered.contains({attack.attackerPlayerId, attack.attackerCardId})) {
+                if (record) {
+                    event.blockerCard = record->card;
+                    event.blockerControllerId = record->controllerId;
+                    event.blockerFacts = record->facts;
+                } else {
+                    // "Becomes blocked" with no creature blocking (Dazzling Beauty).
+                    event.blockerCard.clear();
+                    event.blockerControllerId = -1;
+                    event.blockerFacts = rules::CardFacts();
+                }
+                event.kind = rules::TriggerSpec::Event::AttackerBlocked;
+                events.append(event);
+                blockedOffered.insert({attack.attackerPlayerId, attack.attackerCardId});
+            }
+            if (record) {
+                offerBlocker(*record);
+            }
         }
     }
     QList<QPair<int, int>> created;
     offerTriggers(game, events, ges, &created);
-    state.setBlockOffers(created);
+    if (changes.isEmpty()) {
+        state.setBlockOffers(created);
+    } else {
+        // The offers made earlier stay withdrawable: keep their tokens with the new ones.
+        QList<QPair<int, int>> offers = state.getBlockOffers();
+        offers.append(created);
+        state.setBlockOffers(offers);
+    }
 }
 
 QString confirmCombat(Server_Game *game,
@@ -1336,7 +1450,10 @@ QString confirmCombat(Server_Game *game,
     game->clearTriggerEvents();
     for (const CombatAttack &attack : state.getAttacks()) {
         Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
-        if (!card || card->getTapped() || hasKeyword(library, card, QStringLiteral("Vigilance"))) {
+        // CR 508.1f: only the creatures chosen as attackers tap. One put onto the battlefield attacking was never
+        // declared, so it doesn't.
+        if (!card || attack.enteredAttacking || card->getTapped() ||
+            hasKeyword(library, card, QStringLiteral("Vigilance"))) {
             continue;
         }
         state.addTappedByDeclare(playerId, attack.attackerCardId);

@@ -48,9 +48,13 @@ QStringList checkProtection(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("param:Protection.Choices"));
         }
     } else {
+        // Fixed qualities: a colour, a card type (`Gains$ Artifact`) or colorless. The handler turns each into
+        // `Protection:Card.<Quality>`, which the keyword reader matches like any other protection selector.
         bool ok = !gains.isEmpty();
         for (const QString &part : gains.split(QLatin1Char(','))) {
-            ok = ok && kColors.contains(part.trimmed());
+            const QString quality = part.trimmed();
+            ok = ok &&
+                 (kColors.contains(quality) || kCardTypes.contains(quality) || quality == QLatin1String("colorless"));
         }
         if (!ok) {
             reasons.append(QStringLiteral("param:Protection.Gains"));

@@ -197,11 +197,12 @@ public:
             return planNumber(link, ctx, out);
         }
         const QStringList creatureTypes = ctx.library ? ctx.library->creatureTypes() : QStringList();
+        const QStringList landTypes = ctx.library ? ctx.library->landTypes() : QStringList();
         // The face's SVars: a colour choice stored for an Animate to read (OrColors, Random) is judged on them.
         const rules::CardFace *spellFace =
             ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
-        const rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes, svars);
+        const rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes, svars, &landTypes);
         if (!spec.reasons.isEmpty()) {
             const QString reason = QStringLiteral("%1 can't be done by the server (%2); choose by hand")
                                        .arg(link.api, spec.reasons.join(QStringLiteral(", ")));
@@ -279,8 +280,11 @@ public:
             if (pool.isEmpty()) {
                 return refuse(QStringLiteral("no card can be named here; choose by hand"));
             }
-            QString shape = link.param(QStringLiteral("ChooseFromList")) + QLatin1Char('|') +
-                            link.param(QStringLiteral("ValidCards"));
+            // The link's place in the expanded chain is part of the key: a RepeatEach pass plans this link again,
+            // and each planned invocation draws its own name while a replan of one invocation reads the kept one.
+            const QString shape = link.param(QStringLiteral("ChooseFromList")) + QLatin1Char('|') +
+                                  link.param(QStringLiteral("ValidCards")) + QLatin1Char('#') +
+                                  QString::number(ctx.plannedLinkIndex);
             const int key = -(7000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
             std::optional<int> rank = ctx.spell->getRolledResult(key);
             if (!rank) {
@@ -289,8 +293,26 @@ public:
             }
             value = pool.at(*rank % int(pool.size()));
         } else if (spec.random) {
-            // The game picks, nobody is asked: one of the options, with the game's own RNG.
-            value = spec.options.value(int(rng->rand(0, int(spec.options.size()) - 1)));
+            // The game picks, nobody is asked: one of the options, with the game's own RNG. The draw is kept on the
+            // spell like the name draw, so a replan or an undo plans the same pick again instead of drawing anew.
+            if (!ctx.spell || !rng) {
+                const QString reason = QStringLiteral("the server can't draw a random choice here; choose by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(source), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            // The link's place in the expanded chain is part of the key: a RepeatEach pass plans this link again,
+            // and each planned invocation draws its own type or colour while a replan of one invocation reads the
+            // kept draw.
+            const QString shape = link.api + QLatin1Char('|') + spec.options.join(QLatin1Char(',')) + QLatin1Char('#') +
+                                  QString::number(ctx.plannedLinkIndex);
+            const int key = -(8000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
+            std::optional<int> rank = ctx.spell->getRolledResult(key);
+            if (!rank) {
+                rank = static_cast<int>(rng->rand(0, 1000000));
+                ctx.spell->setRolledResult(key, *rank);
+            }
+            value = spec.options.value(*rank % int(spec.options.size()));
         } else if (spec.open) {
             // N1: the player types the name; the server checked it against the library and the filter when it
             // took the answer (Server_Player::cmdPromptResponse) and kept the card's own name.
@@ -425,14 +447,36 @@ public:
                     QStringLiteral("the range %1 to %2 is too long to list").arg(spec.min).arg(spec.max));
             }
         }
+        if (spec.unbounded && spec.min > rules::ChooseNumberSpec::kMaxFree) {
+            return refuseBounds(QStringLiteral("the lowest number is above the highest free number"));
+        }
         if (spec.random) {
             // RANDOM-PICKS: the server draws the number itself, nobody is asked (the range was checked above).
-            if (!rng) {
+            // The draw is kept on the spell like the name and type draws, so a replan after another link's
+            // prompt, or an undo and redo, plans the same number again instead of drawing anew.
+            if (!ctx.spell || !rng) {
                 return refuseBounds(QStringLiteral("the server can't draw a random number here"));
             }
-            const int value = spec.unbounded ? int(rng->rand(0, rules::ChooseNumberSpec::kMaxFree))
-                                             : int(rng->rand(spec.min, spec.max));
+            // The script's own bounds rather than the evaluated range (a computed bound can change between
+            // plans), plus the link's place in the expanded chain so two identical random links draw separately.
+            const QString shape = link.api + QLatin1Char('|') + link.param(QStringLiteral("Min")) + QLatin1Char('-') +
+                                  link.param(QStringLiteral("Max")) + QLatin1Char('#') +
+                                  QString::number(ctx.plannedLinkIndex);
+            const int key = -(9000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
+            std::optional<int> drawn = ctx.spell->getRolledResult(key);
+            if (!drawn) {
+                drawn = int(rng->rand(spec.min, spec.max)); // kMaxFree is the top of an unbounded range
+                ctx.spell->setRolledResult(key, *drawn);
+            }
+            const int value = *drawn;
             ctx.remembered->chosenNumber = value;
+            // RememberChosen$ / RememberHighest$: the chosen number is also a remembered number
+            // (`Count$RememberedNumber`); with one chooser the highest is the chosen one.
+            if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
+                link.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True")) {
+                ctx.remembered->amount = value;
+                ctx.remembered->produced = true;
+            }
             out.counts = false;
             return {};
         }
@@ -442,7 +486,7 @@ public:
             // answer is a protocol integer, and anything outside 0..kMaxFree changes nothing).
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickAmounts;
-            prompt.min = 0;
+            prompt.min = qMax(0, spec.min);
             prompt.max = rules::ChooseNumberSpec::kMaxFree;
             const QString title = link.param(QStringLiteral("ListTitle")).trimmed();
             prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(nameOf(ctx.spell));
@@ -457,8 +501,9 @@ public:
             }
             bool ok = false;
             value = keys.value(0).toInt(&ok);
-            if (!ok || keys.size() != 1 || value < 0 || value > rules::ChooseNumberSpec::kMaxFree) {
-                return QStringLiteral("the number chosen is not a whole number from 0 up; choose by hand");
+            if (!ok || keys.size() != 1 || value < prompt.min || value > rules::ChooseNumberSpec::kMaxFree) {
+                return QStringLiteral("the number chosen is not a whole number from %1 up; choose by hand")
+                    .arg(prompt.min);
             }
         } else if (spec.max > spec.min) {
             PromptSpec prompt;
@@ -484,6 +529,13 @@ public:
             }
         }
         ctx.remembered->chosenNumber = value;
+        // RememberChosen$ / RememberHighest$: the chosen number is also a remembered number
+        // (`Count$RememberedNumber`); with one chooser the highest is the chosen one.
+        if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
+            link.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True")) {
+            ctx.remembered->amount = value;
+            ctx.remembered->produced = true;
+        }
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
@@ -825,12 +877,11 @@ public:
                     choosers.append(only);
                 }
             }
-            if (choosers.isEmpty() && (chooserKind == rules::PlayerSpec::Kind::ChosenPlayer ||
-                                       chooserKind == rules::PlayerSpec::Kind::TargetedController ||
-                                       chooserKind == rules::PlayerSpec::Kind::TriggeredPlayer ||
-                                       chooserKind == rules::PlayerSpec::Kind::TriggeredCardController ||
-                                       chooserKind == rules::PlayerSpec::Kind::TriggeredCardOwner ||
-                                       chooserKind == rules::PlayerSpec::Kind::TriggeredDefendingPlayer)) {
+            // Every player form but "each player" / "each opponent" needs something the resolve may lack (a
+            // trigger's player, the target's controller, a remembered player...). Asking nobody would silently do
+            // nothing, so refuse instead.
+            if (choosers.isEmpty() && chooserKind != rules::PlayerSpec::Kind::Each &&
+                chooserKind != rules::PlayerSpec::Kind::Opponents) {
                 const QString reason = QStringLiteral("no player was found to choose a card; choose by hand");
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                                   QStringLiteral("resolve"));
@@ -880,60 +931,81 @@ public:
                         pool.append(each.card);
                     }
                 }
-            } else if (spec.library) {
-                // Q3b1: the caster's own library: the cards this resolve remembered that are still in it, or
-                // (AtRandom$) every card of it. Only the chooser is shown the pool (the prompt's options go to the
-                // responder).
-                Server_CardZone *deck = ctx.caster->getZones().value(ZoneNames::DECK);
-                if (!deck) {
-                    const QString reason = QStringLiteral("the chooser's library can't be found; choose by hand");
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      reason, QStringLiteral("resolve"));
-                    return reason;
-                }
-                if (spec.fromRemembered) {
-                    for (Server_Card *card : ctx.remembered->cards) {
-                        if (card && card->getZone() == deck && !pool.contains(card)) {
-                            pool.append(card);
-                        }
-                    }
-                } else {
-                    pool = deck->getCards();
-                }
-            } else if (spec.fromRemembered) {
+            } else if (spec.fromRemembered && !spec.library) {
                 pool = ctx.remembered->cards;
-            } else if (spec.hand) {
-                // the chooser's own hand (the caster, or the RepeatEach player who chooses)
-                Server_Player *chooser = ctx.caster;
-                if (chooserId >= 0) {
-                    chooser = nullptr;
-                    for (Server_Player *player : ctx.players) {
-                        if (player->getPlayerId() == chooserId) {
-                            chooser = player;
-                        }
-                    }
-                }
-                Server_CardZone *zone = chooser ? chooser->getZones().value(ZoneNames::HAND) : nullptr;
-                if (!zone) {
-                    return QStringLiteral("the chooser's hand can't be found; choose by hand");
-                }
-                pool = zone->getCards();
             } else {
-                const QString zoneName = spec.exile       ? QString(ZoneNames::EXILE)
-                                         : spec.graveyard ? QString(ZoneNames::GRAVE)
-                                                          : QString(ZoneNames::TABLE);
-                for (Server_Player *player : ctx.players) {
-                    if (spec.ofRememberedPlayer && player->getPlayerId() != spec.controllerId) {
+                // Every `ChoiceZone$` entry of the link, in script order: the battlefield by default, or a list
+                // such as `Hand,Graveyard` or `Command,Battlefield`.
+                for (const QString &zoneName : spec.zones) {
+                    if (zoneName == QLatin1String("Library")) {
+                        // Q3b1: the caster's own library: the cards this resolve remembered that are still in it,
+                        // or (AtRandom$) every card of it. Only the chooser is shown the pool (the prompt's options
+                        // go to the responder).
+                        Server_CardZone *deck = ctx.caster->getZones().value(ZoneNames::DECK);
+                        if (!deck) {
+                            const QString reason =
+                                QStringLiteral("the chooser's library can't be found; choose by hand");
+                            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                              link.api, reason, QStringLiteral("resolve"));
+                            return reason;
+                        }
+                        if (spec.fromRemembered) {
+                            for (Server_Card *card : ctx.remembered->cards) {
+                                if (card && card->getZone() == deck && !pool.contains(card)) {
+                                    pool.append(card);
+                                }
+                            }
+                        } else {
+                            for (Server_Card *card : deck->getCards()) {
+                                if (!pool.contains(card)) {
+                                    pool.append(card);
+                                }
+                            }
+                        }
                         continue;
                     }
-                    if (spec.chooserCards &&
-                        player->getPlayerId() != (chooserId >= 0 ? chooserId : ctx.caster->getPlayerId())) {
-                        continue;
-                    }
-                    if (Server_CardZone *zone = player->getZones().value(zoneName)) {
+                    if (zoneName == QLatin1String("Hand")) {
+                        // the chooser's own hand (the caster, or the player who chooses this pass)
+                        Server_Player *chooser = ctx.caster;
+                        if (chooserId >= 0) {
+                            chooser = nullptr;
+                            for (Server_Player *player : ctx.players) {
+                                if (player->getPlayerId() == chooserId) {
+                                    chooser = player;
+                                }
+                            }
+                        }
+                        Server_CardZone *zone = chooser ? chooser->getZones().value(ZoneNames::HAND) : nullptr;
+                        if (!zone) {
+                            return QStringLiteral("the chooser's hand can't be found; choose by hand");
+                        }
                         for (Server_Card *card : zone->getCards()) {
-                            if (!spec.exile || !card->getFaceDown()) {
+                            if (!pool.contains(card)) {
                                 pool.append(card);
+                            }
+                        }
+                        continue;
+                    }
+                    const QString name = zoneName == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE)
+                                         : zoneName == QLatin1String("Exile")   ? QString(ZoneNames::EXILE)
+                                         : zoneName == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
+                                                                                : QString(ZoneNames::TABLE);
+                    for (Server_Player *player : ctx.players) {
+                        if (spec.ofRememberedPlayer && player->getPlayerId() != spec.controllerId) {
+                            continue;
+                        }
+                        if (spec.chooserCards &&
+                            player->getPlayerId() != (chooserId >= 0 ? chooserId : ctx.caster->getPlayerId())) {
+                            continue;
+                        }
+                        if (Server_CardZone *zone = player->getZones().value(name)) {
+                            for (Server_Card *card : zone->getCards()) {
+                                if (zoneName == QLatin1String("Exile") && card->getFaceDown()) {
+                                    continue;
+                                }
+                                if (!pool.contains(card)) {
+                                    pool.append(card);
+                                }
                             }
                         }
                     }
@@ -965,13 +1037,14 @@ public:
                 const int rememberedId = spec.chooserId >= 0 ? spec.chooserId : spec.controllerId;
                 if (rememberedId >= 0) {
                     facts.rememberedPlayerKnown = true;
+                    facts.rememberedPlayerIds = {rememberedId};
                     facts.controlledByRememberedPlayer = player->getPlayerId() == rememberedId;
                 }
                 // `IsRemembered`: the cards this resolve remembered, wherever the candidate is (a battlefield
                 // permanent can be remembered too).
                 facts.rememberedKnown = ctx.remembered->produced;
                 facts.isRemembered = ctx.remembered->cards.contains(card);
-                if (spec.exile || spec.graveyard || spec.hand || spec.library) {
+                if (zone->getName() != QLatin1String(ZoneNames::TABLE)) {
                     facts.offBattlefield = true; // `Permanent` must not match an instant in hand
                     facts.ownerKnown = true;     // outside the battlefield the zone's player owns the card
                     facts.youOwn = player == ctx.caster;
@@ -1291,6 +1364,15 @@ public:
         }
         ctx.remembered->chosen = chosen;
         ctx.remembered->chosenProduced = true;
+        // RememberChosen$: the chosen source is also the resolve's remembered card for the later links.
+        if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True")) {
+            for (Server_Card *card : chosen) {
+                if (!ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+            }
+            ctx.remembered->produced = true;
+        }
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }

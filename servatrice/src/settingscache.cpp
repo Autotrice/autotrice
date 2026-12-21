@@ -71,7 +71,11 @@ bool SettingsCache::parseOverride(const QString &entry, QString &key, QVariant &
 bool SettingsCache::isSecretKey(const QString &key)
 {
     const QString lower = key.toLower();
-    return lower.contains("password") || lower.contains("secret") || lower.contains("legacy_backup_key");
+    if (lower.contains("password") || lower.contains("secret") || lower.contains("legacy_backup_key")) {
+        return true;
+    }
+    // A bare "token" setting (for example [issues] token) is a credential too.
+    return lower.split('/').contains(QStringLiteral("token"));
 }
 
 QStringList SettingsCache::effectiveKeys() const

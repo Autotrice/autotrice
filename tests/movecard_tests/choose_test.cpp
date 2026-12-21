@@ -74,6 +74,19 @@ public:
     }
 };
 
+/// Returns a different value on every draw, so a test can tell a kept draw from a new one.
+class CountingRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int max) override
+    {
+        ++calls;
+        const int span = qMax(1, max - min + 1);
+        return static_cast<unsigned int>(min + (calls - 1) % span);
+    }
+    int calls = 0;
+};
+
 class QuietUserInterface : public Server_AbstractUserInterface
 {
 public:
@@ -116,6 +129,7 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"cave", "Name:Test Cave\nManaCost:2\nTypes:Artifact\n"
              "A:AB$ ChooseType | Cost$ T | Type$ Creature | Defined$ You\n"
              "A:AB$ ChooseColor | Cost$ T | Defined$ You | Exclude$ black\n"
@@ -129,6 +143,18 @@ const char *kScripts[][2] = {
             "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You | Exclude$ black\n"},
     {"solo", "Name:Test Solo\nManaCost:2\nTypes:Artifact\n"
              "K:ETBReplacement:Other:ChooseCT\nSVar:ChooseCT:DB$ ChooseType | Type$ Creature | ValidTypes$ Elf\n"},
+    // The land types come from the library: a placeholder option would enter with a type nothing matches.
+    {"landchooser", "Name:Test Landchooser\nManaCost:2\nTypes:Artifact\n"
+                    "K:ETBReplacement:Other:ChooseLT\nSVar:ChooseLT:DB$ ChooseType | Type$ Land\n"},
+    {"randomizer", "Name:Test Randomizer\nManaCost:2\nTypes:Artifact\n"
+                   "A:AB$ ChooseType | Cost$ T | Type$ Creature | AtRandom$ True | SubAbility$ DBAsk\n"
+                   "SVar:DBAsk:DB$ ChooseNumber | Min$ 1 | Max$ 3 | SubAbility$ DBDraw\n"
+                   "SVar:DBDraw:DB$ Draw | NumCards$ Y\nSVar:Y:Count$ChosenNumber\n"},
+    // RANDOM-PICKS: a RepeatEach pass plans its links once per iteration (Lydari Druid's pass is a random basic land
+    // type): each pass must draw its own type, not reuse the first pass's.
+    {"repeater", "Name:Test Repeater\nManaCost:2\nTypes:Artifact\n"
+                 "A:AB$ RepeatEach | Cost$ T | RepeatPlayers$ Player | RepeatSubAbility$ DBPick\n"
+                 "SVar:DBPick:DB$ ChooseType | Defined$ You | Type$ Creature | AtRandom$ True\n"},
     {"fancy", "Name:Test Fancy\nManaCost:2\nTypes:Artifact\n"
               "K:ETBReplacement:Other:ChooseL\nSVar:ChooseL:DB$ ChooseType | Type$ Letter\n"},
     {"player", "Name:Test Player\nManaCost:2\nTypes:Artifact\n"
@@ -218,11 +244,12 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Cave",    "Test Elf",        "Test Bear",      "Test Adaptive", "Test Hue",        "Test Solo",
-          "Test Culler",  "Test Fancy",      "Test Player",    "Test Goblin",   "Test Mox",        "Test Picker",
-          "Test Dicer",   "Test Handpicker", "Test Bouncer",   "Test Banner",   "Test Permpicker", "Test Bolt",
-          "Test Pol",     "Test Handputter", "Test Graveback", "Test Sweep",    "Test Purge",      "Test Tgtpurge",
-          "Test Tgthand", "Test Barepicker", "Test Digpicker"}) {
+         {"Test Cave",       "Test Elf",        "Test Bear",        "Test Adaptive",   "Test Hue",
+          "Test Solo",       "Test Culler",     "Test Fancy",       "Test Player",     "Test Goblin",
+          "Test Mox",        "Test Picker",     "Test Dicer",       "Test Handpicker", "Test Bouncer",
+          "Test Banner",     "Test Permpicker", "Test Bolt",        "Test Pol",        "Test Handputter",
+          "Test Graveback",  "Test Sweep",      "Test Purge",       "Test Tgtpurge",   "Test Tgthand",
+          "Test Barepicker", "Test Digpicker",  "Test Landchooser", "Test Randomizer", "Test Repeater"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -505,7 +532,9 @@ TEST_F(ChooseTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Basic Land")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseColor | Defined$ You | Exclude$ black")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Creature | AtRandom$ True")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Creature | AtRandom$ True")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Creature | AtRandom$ Maybe")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseType | Type$ Letter")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseColor | Defined$ Player | Random$ True")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("ChooseType")), nullptr);
@@ -534,6 +563,36 @@ TEST_F(ChooseTest, ChoosingATypeStoresItAndUndoClearsIt)
     ASSERT_EQ(undoResolve(), Response::RespOk);
     EXPECT_TRUE(cave->getChosenType().isEmpty());
     EXPECT_FALSE(cave->getAnnotation().contains(QStringLiteral("Chosen:")));
+}
+
+TEST_F(ChooseTest, ARandomTypePickIsKeptForAReplan)
+{
+    startGame();
+    CountingRng counting;
+    rng = &counting;
+    Server_Card *randomizer = put(players[0], QStringLiteral("Test Randomizer"));
+    ASSERT_NE(randomizer, nullptr);
+    // The number prompt makes the plan run again when it is answered: the type draw must not be made twice.
+    GameEventStorage opened;
+    ASSERT_EQ(run(randomizer, 0, opened), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(counting.calls, 1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(0, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(counting.calls, 1) << "the replan reads the kept draw";
+}
+
+TEST_F(ChooseTest, EveryRepeatPassDrawsItsOwnRandomType)
+{
+    startGame();
+    CountingRng counting;
+    rng = &counting;
+    Server_Card *repeater = put(players[0], QStringLiteral("Test Repeater"));
+    ASSERT_NE(repeater, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(run(repeater, 0, ges), Response::RespOk);
+    EXPECT_EQ(counting.calls, 2) << "each RepeatEach pass draws, instead of reusing the first pass's draw";
 }
 
 /// Autotrice/autotrice-web#410: the creature types on the chooser's own cards come first, most common first (Elf: Test
@@ -675,6 +734,20 @@ TEST_F(ChooseTest, EntersChoiceOfAColor)
     ASSERT_EQ(answer(3, done), Response::RespOk);
     EXPECT_EQ(hue->getChosenColor(), QStringLiteral("Green"));
     EXPECT_TRUE(hue->getChosenType().isEmpty());
+}
+
+TEST_F(ChooseTest, EntersLandTypeChoiceOffersTheLibrariesLandTypes)
+{
+    startGame();
+    Server_Card *chooser = enter(players[0], QStringLiteral("Test Landchooser"));
+    ASSERT_NE(chooser, nullptr);
+    ASSERT_NE(pendingId(), 0u) << "land types are a real list, not a one-option placeholder";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode);
+    const int forest = pendingOptionIndex(game, QStringLiteral("Forest"));
+    ASSERT_GE(forest, 0) << "Forest is a land type of the library";
+    GameEventStorage done;
+    ASSERT_EQ(answer(unsigned(forest), done), Response::RespOk);
+    EXPECT_EQ(chooser->getChosenType(), QStringLiteral("Forest"));
 }
 
 TEST_F(ChooseTest, DecliningLeavesTheCardWithNoChoice)

@@ -75,6 +75,9 @@ struct UnlessSpec
     /// G9c: the SVar of a free X (`SVar:X:Count$xPaid`) in the cost: the payer picks it when asked, up to what they
     /// can pay, and the effect then reads it as the paid X. Empty when the cost has none.
     QString xText;
+    /// t6-cost-trigger: the trigger root cost has an X mana shard (`Cost$ X R`) that is the paid X the payer announces
+    /// (`SVar:X:Count$xPaid`). The mana is priced with that X once the payer has chosen it.
+    bool manaX = false;
 
     /// G9c: every non-mana part, `part` first. Empty without hasPart.
     [[nodiscard]] QList<CostPart> allParts() const;
@@ -127,6 +130,12 @@ struct UnlessSpec
     /// `Cost$ 0`. Never apply it to an activated ability offer: the activation already charged its cost.
     static ScriptAbility fromTriggerCost(const ScriptAbility &link);
 };
+
+/// t5b-cost-trigger: a cost selector naming the trigger event's source object(s) (`Card.TriggeredSource`). The payment
+/// link hands them to the handler, which resolves them from the offer's record; the server makes such a cost payable
+/// only while the source is still the same object, on the battlefield and controlled by the payer
+/// (server_unless_cost.h).
+bool isTriggeredSourceSelector(const QString &selector);
 
 } // namespace rules
 

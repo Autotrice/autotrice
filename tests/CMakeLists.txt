@@ -89,6 +89,11 @@ target_precompile_headers(cockatrice_pch_tests PRIVATE "${CMAKE_SOURCE_DIR}/cmak
 # Resolved here, at include time, because CMAKE_CURRENT_SOURCE_DIR inside the function is the caller's.
 set(COCKATRICE_TEST_SUPPORT_DIR ${CMAKE_CURRENT_LIST_DIR})
 
+if(WIN32)
+  add_library(cockatrice_test_no_crash_dialogs OBJECT ${COCKATRICE_TEST_SUPPORT_DIR}/test_support/no_crash_dialogs.cpp)
+  set_target_properties(cockatrice_test_no_crash_dialogs PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+endif()
+
 function(cockatrice_add_test)
   cmake_parse_arguments(
     PARSE_ARGV 0 ARG "MANUAL;NO_SANITIZE" "NAME" "SOURCES;LIBS;LABELS;DEFINITIONS;INCLUDE_DIRS;EXTRA_LIBS"
@@ -100,10 +105,28 @@ function(cockatrice_add_test)
 
   add_executable(${ARG_NAME} ${ARG_SOURCES})
 
-  # Windows: no modal CRT/crash dialogs (abort, assert, qFatal) that hang an unattended run. Added as
-  # a source, not a library, so the linker keeps the static initializer.
+  # Windows: no modal CRT/crash dialogs (abort, assert, qFatal) that hang an unattended run. The object
+  # file is compiled once in cockatrice_test_no_crash_dialogs and added to each executable's link line
+  # as an object, not through a static library, so the linker keeps the static initializer.
   if(WIN32)
-    target_sources(${ARG_NAME} PRIVATE ${COCKATRICE_TEST_SUPPORT_DIR}/test_support/no_crash_dialogs.cpp)
+    target_sources(${ARG_NAME} PRIVATE $<TARGET_OBJECTS:cockatrice_test_no_crash_dialogs>)
+  endif()
+
+  # Test sources contain no Q_OBJECT, Q_GADGET, Q_NAMESPACE, signals or slots, so the three autogen
+  # steps (and their per-target autogen targets) are dead weight. A target that compiles a source
+  # from outside tests/ (a production .cpp, whose header may declare Q_OBJECT) keeps AUTOMOC. A
+  # generator expression or a relative path with `..` also counts as outside.
+  set(_needs_autogen FALSE)
+  foreach(_src IN LISTS ARG_SOURCES)
+    if(_src MATCHES "^\\$<")
+      continue()
+    endif()
+    if(_src MATCHES "\\.\\./" OR (IS_ABSOLUTE "${_src}" AND NOT _src MATCHES "^${CMAKE_SOURCE_DIR}/tests/"))
+      set(_needs_autogen TRUE)
+    endif()
+  endforeach()
+  if(NOT _needs_autogen)
+    set_target_properties(${ARG_NAME} PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
   endif()
 
   if(ARG_INCLUDE_DIRS)

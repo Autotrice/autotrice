@@ -64,6 +64,7 @@ class Command_UndoResolve;
 class Command_ActivateAbility;
 class Command_TapForMana;
 class Command_UndoMana;
+class Command_RewindVote;
 class Command_SetPhaseStops;
 class Command_SetFreeformBattlefield;
 class Command_SetCardPrinting;
@@ -189,6 +190,8 @@ public:
     cmdSetCardPrinting(const Command_SetCardPrinting &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    /// UNDO-S4: an answer to (or the withdrawal of) the pending rewind request.
+    Response::ResponseCode cmdRewindVote(const Command_RewindVote &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual int getManaActionsRecorded() const
     {
         return 0;

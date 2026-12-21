@@ -1,6 +1,6 @@
 /** @file granted_mana_test.cpp
- *  @brief GRANTED-ABILITIES S2: a static's `AddAbility$` whose line is `AB$ Mana` gives matching permanents a mana ability
- *         addressed by key (`G:<grantorId>:<SVar>`); it is derived from the board each time, so it ends with the grant.
+ *  @brief GRANTED-ABILITIES S2: a static's `AddAbility$` whose line is `AB$ Mana` gives matching permanents a mana
+ * ability addressed by key (`G:<grantorId>:<SVar>`); it is derived from the board each time, so it ends with the grant.
  *  @ingroup Tests
  */
 
@@ -118,6 +118,11 @@ const char *kScripts[][2] = {
               "have T: Add R and draw.\n"
               "SVar:Pain:AB$ Mana | Cost$ T | Produced$ R | SubAbility$ Dr\n"
               "SVar:Dr:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"reflector", "Name:Test Reflect Lord\nManaCost:2 U\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ ReflectMana | Description$ "
+                  "Creatures you control have T: Add one mana of any of this creature's colours.\n"
+                  "SVar:ReflectMana:AB$ ManaReflected | Cost$ T | Valid$ Defined.Self | ColorOrType$ Color | "
+                  "ReflectProperty$ Is\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"mule", "Name:Test Mule\nManaCost:2\nTypes:Creature Beast\nPT:1/1\nK:Flash\n"
              "A:AB$ Mana | Cost$ T | Produced$ C\n"},
@@ -152,9 +157,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lord", "Test Patron", "Test Rider", "Test Bear", "Test Mule", "Test Glory",
-                             "Test Bandit", "Test Sprawl", "Test Gauntlet", "Test War Room", "Test Imp", "Test Rune",
-                             "Test Dawn", "Test Costly", "Test Bandit", "Test Scorch"}) {
+    for (const char *name : {"Test Lord", "Test Patron", "Test Rider", "Test Reflect Lord", "Test Bear", "Test Mule",
+                             "Test Glory", "Test Bandit", "Test Sprawl", "Test Gauntlet", "Test War Room", "Test Imp",
+                             "Test Rune", "Test Dawn", "Test Costly", "Test Bandit", "Test Scorch"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -288,7 +293,10 @@ protected:
 
     static QString keyOf(const Server_Card *grantor, const char *svar)
     {
-        return QStringLiteral("G:%1:%2:%3").arg(grantor->getZone()->getPlayer()->getPlayerId()).arg(grantor->getId()).arg(QLatin1String(svar));
+        return QStringLiteral("G:%1:%2:%3")
+            .arg(grantor->getZone()->getPlayer()->getPlayerId())
+            .arg(grantor->getId())
+            .arg(QLatin1String(svar));
     }
 
     static int pool(Server_Player *player, const QString &counterName)
@@ -465,6 +473,20 @@ TEST_F(GrantedManaTest, ACreatureTapsForTheGrantedManaByKeyAndUndoRestores)
     EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
     EXPECT_EQ(totalPool(players[0]), 0);
     EXPECT_FALSE(bear->getTapped());
+}
+
+TEST_F(GrantedManaTest, AGrantedReflectedManaAbilityAddsTheReceiversOwnColours)
+{
+    startGame();
+    Server_Card *lord = put(players[0], "Test Reflect Lord");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(lord && bear);
+    GameEventStorage ges;
+    // The reflected selector is `Defined.Self`: the board scan has to count the receiving permanent itself.
+    const Tapped done = tap(players[0], bear, ges, 0, {}, keyOf(lord, "ReflectMana"));
+    EXPECT_EQ(done.code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_TRUE(bear->getTapped());
 }
 
 TEST_F(GrantedManaTest, TheAbilityEndsWhenTheGrantorLeaves)

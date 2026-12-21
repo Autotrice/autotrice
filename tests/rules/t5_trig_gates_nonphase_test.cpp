@@ -90,7 +90,8 @@ TEST(TrigGatesNonPhase, PresentDefinedSelfLooksOnlyAtTheSource)
     const TriggerSpec other = specOf(QStringLiteral("Mode$ Drawn | IsPresent$ Card | PresentDefined$ Remembered | "
                                                     "Execute$ X"));
     EXPECT_FALSE(other.gate.presentSelfOnly);
-    EXPECT_TRUE(hasModeReason(other, QStringLiteral("PresentDefined")));
+    EXPECT_EQ(other.gate.presentDefined, QStringLiteral("Remembered"));
+    EXPECT_FALSE(hasModeReason(other, QStringLiteral("PresentDefined")));
 
     // Scry / Surveil list neither Present* form, so the shared gate reads them there too.
     for (const char *mode : {"Mode$ Scry | IsPresent$ Card.Self | PresentDefined$ Self | Execute$ X",
@@ -290,16 +291,9 @@ TEST(TrigGatesNonPhase, NamedConditionOnChangesZone)
 
 TEST(TrigGatesNonPhase, WhatThisGateCannotJudgeStaysManual)
 {
-    // Revolt$ None is the inverse of the revolt condition, not a gate.
-    EXPECT_TRUE(hasModeReason(specOf(QStringLiteral("Mode$ Phase | Phase$ End of Turn | Revolt$ None | Execute$ X")),
+    // Revolt$ False is neither the condition nor its inverse.
+    EXPECT_TRUE(hasModeReason(specOf(QStringLiteral("Mode$ Phase | Phase$ End of Turn | Revolt$ False | Execute$ X")),
                               QStringLiteral("Revolt")));
-    // A player-level "most life" / "most cards" needs numbers the trigger board does not carry.
-    EXPECT_TRUE(hasModeReason(
-        specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | APlayerHasMoreLifeThanEachOther$ True | Execute$ X")),
-        QStringLiteral("APlayerHasMoreLifeThanEachOther")));
-    EXPECT_TRUE(hasModeReason(
-        specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | APlayerHasMostCardsInHand$ True | Execute$ X")),
-        QStringLiteral("APlayerHasMostCardsInHand")));
     // A presence count over a defined set other than Self (ConditionDefined$) is not read yet.
     const TriggerSpec defined =
         specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | ConditionPresent$ Card | "
@@ -322,7 +316,7 @@ TEST(TrigGatesNonPhase, PhaseNamedConditionsRideTheGate)
 
     // A second, unreadable part keeps the trigger manual, but Hellbent is judged and is not named as a blocker.
     const TriggerSpec mixed = specOf(QStringLiteral(
-        "Mode$ Phase | Phase$ End of Turn | Hellbent$ True | IsPresent$ Card.Self+!IsSolved | Execute$ X"));
+        "Mode$ Phase | Phase$ End of Turn | Hellbent$ True | IsPresent$ Card.Self+nonPurple | Execute$ X"));
     EXPECT_EQ(mixed.gate.named, QStringLiteral("Hellbent"));
     EXPECT_FALSE(hasModeReason(mixed, QStringLiteral("Hellbent")));
     EXPECT_TRUE(hasModeReason(mixed, QStringLiteral("IsPresent")));

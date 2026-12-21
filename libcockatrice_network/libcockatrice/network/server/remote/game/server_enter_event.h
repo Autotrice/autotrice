@@ -24,6 +24,7 @@ namespace rules
 {
 struct CardFace;
 class CardScriptLibrary;
+struct EtbCopySpec;
 } // namespace rules
 
 /**

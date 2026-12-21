@@ -418,7 +418,10 @@ public:
             return reason;
         }
         if (hand->getCards().isEmpty()) {
-            return {}; // nothing to discard
+            // Nothing to discard, but the creature still connived (CR 701.50a): announce it.
+            out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, subject, QList<int>(), 0, 0, 0,
+                                                               0));
+            return {};
         }
         const int count = qMin(num, int(hand->getCards().size()));
         PromptSpec prompt;
@@ -456,7 +459,7 @@ public:
             discardIds.append(id);
         }
         out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardIds, 0, counters, 0,
-                                                           0, 0, rules::TokenAppearance(), false));
+                                                           0, 0, rules::TokenAppearance(), true));
         return {};
     }
 

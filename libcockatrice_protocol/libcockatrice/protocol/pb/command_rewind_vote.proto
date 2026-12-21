@@ -1,0 +1,19 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Automated card effects: an undo or rewind (Command_UndoResolve) whose range holds other players' entries does not
+// run at once. The server opens a rewind request (Event_RewindRequested) and asks those players; they answer here.
+// The requester may also withdraw. A vote with no request pending is refused with RespContextError.
+message Command_RewindVote {
+    extend GameCommand {
+        optional Command_RewindVote ext = 1369;
+    }
+
+    enum Vote {
+        APPROVE = 0; // an asked player agrees to have their actions undone
+        DENY = 1;    // an asked player refuses: the request is cancelled
+        WITHDRAW = 2; // the requester takes the request back
+    }
+
+    optional Vote vote = 1 [default = APPROVE];
+}

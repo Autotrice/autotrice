@@ -1,0 +1,55 @@
+syntax = "proto2";
+import "game_event.proto";
+
+// A rewind that holds other players' actions is waiting for their approval. Sent to everyone.
+// Only one request is pending per game; it ends with Event_RewindResolved.
+message Event_RewindRequested {
+    extend GameEvent {
+        optional Event_RewindRequested ext = 2058;
+    }
+
+    optional sint32 request_id = 1 [default = -1];
+    optional sint32 requester_player_id = 2 [default = -1];
+    // The ServerInfo_ResolveHistoryEntry.id the rewind goes back to; -1 for a plain "undo the latest".
+    optional sint32 target_record_id = 3 [default = -1];
+    optional string target_label = 4;
+    // The players being asked: those who own entries in the range, other than the requester.
+    repeated sint32 approver_player_ids = 5;
+    // Seconds the request stays open before it is cancelled.
+    optional uint32 timeout_seconds = 6;
+}
+
+// Sent privately to each player being asked, next to Event_RewindRequested.
+message Event_RewindApprovalAsked {
+    extend GameEvent {
+        optional Event_RewindApprovalAsked ext = 2059;
+    }
+
+    optional sint32 request_id = 1 [default = -1];
+    optional sint32 requester_player_id = 2 [default = -1];
+    optional sint32 target_record_id = 3 [default = -1];
+    optional string target_label = 4;
+    // How many of this player's actions the rewind would undo.
+    optional uint32 action_count = 5;
+}
+
+// The pending request ended. Sent to everyone.
+message Event_RewindResolved {
+    extend GameEvent {
+        optional Event_RewindResolved ext = 2060;
+    }
+
+    enum Outcome {
+        APPROVED = 0;  // everyone asked agreed; the rewind ran
+        DENIED = 1;    // player_id denied it
+        TIMED_OUT = 2; // nobody finished voting in time
+        CANCELLED_BY_ACTION = 3; // player_id sent a state-changing command
+        WITHDRAWN = 4; // the requester took it back (or left the game)
+        REFUSED = 5;   // everyone agreed but the rewind itself was refused; nothing changed
+    }
+
+    optional sint32 request_id = 1 [default = -1];
+    optional Outcome outcome = 2 [default = APPROVED];
+    // Who denied, or whose command cancelled the request; -1 otherwise.
+    optional sint32 player_id = 3 [default = -1];
+}

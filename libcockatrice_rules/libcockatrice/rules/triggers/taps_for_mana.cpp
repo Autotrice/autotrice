@@ -1,6 +1,9 @@
 // Mode$ TapsForMana: a permanent was tapped for mana through the server's mana path. ValidCard$ is judged against the
 // tapped permanent, Activator$ (You, Opponent) against whoever tapped it (its controller), and Produced$ against the
 // mana letters the tap added.
+// Mode$ ManaAdded: a player added mana through a permanent's mana ability. It is the same event, with Forge's other
+// names for the parts: ValidSource$ judges the permanent, Player$ who added the mana, ValidSA$ whether the ability is a
+// mana ability (this event is always one) and Produced$ the mana.
 //
 // A trigger with `Static$ True` is a triggered mana ability (rule 605.1b): it adds its mana at once, never on a stack.
 // The server does that in the mana path (manaBonuses, MANA-S7), so such a trigger is never offered here; it counts as
@@ -20,10 +23,16 @@ namespace
 void parseTapsForMana(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::TapsForMana;
-    eventparams::checkParams(trigger, spec, QStringLiteral("TapsForMana"),
-                             {"ValidCard", "Activator", "Produced", "Static", "Execute", "TriggerZones", "OptionalDecider"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("Activator")), spec.player)) {
-        spec.unsupported.append(QStringLiteral("trigger-param:TapsForMana.Activator"));
+    eventparams::checkParams(trigger, spec, trigger.api,
+                             {"ValidCard", "Activator", "Produced", "Static", "Execute", "TriggerZones",
+                              "OptionalDecider", "ValidSource", "Player", "ValidSA"});
+    // Player$ (ManaAdded) and Activator$ (TapsForMana) both name who got the mana.
+    const QString who = trigger.has(QStringLiteral("Player")) ? trigger.param(QStringLiteral("Player"))
+                                                              : trigger.param(QStringLiteral("Activator"));
+    if (!eventparams::playerFilter(who, spec.player)) {
+        spec.unsupported.append(
+            QStringLiteral("trigger-param:") + spec.mode +
+            (trigger.has(QStringLiteral("Player")) ? QStringLiteral(".Player") : QStringLiteral(".Activator")));
     }
     const QString produced = trigger.param(QStringLiteral("Produced")).trimmed();
     static const QString letters = QStringLiteral("WUBRGC");
@@ -35,13 +44,19 @@ void parseTapsForMana(const ScriptAbility &trigger, TriggerSpec &spec)
         // The colour the trigger's source chose, matched against what the tap added.
         spec.producedChosen = true;
     } else if (!ok) {
-        spec.unsupported.append(QStringLiteral("trigger-param:TapsForMana.Produced"));
+        spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".Produced"));
     } else {
         spec.produced = produced;
     }
-    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
-    spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
+    // ValidSA$: the server notes this event only for a mana ability, so that is the one shape it answers.
+    if (trigger.has(QStringLiteral("ValidSA")) &&
+        trigger.param(QStringLiteral("ValidSA")).trimmed() != QLatin1String("SpellAbility.ManaAbility")) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ValidSA"));
+    }
+    const QString valid = trigger.has(QStringLiteral("ValidSource")) ? trigger.param(QStringLiteral("ValidSource"))
+                                                                     : trigger.param(QStringLiteral("ValidCard"));
+    spec.selfOnly = valid.trimmed() == QLatin1String("Card.Self");
+    spec.validCard = eventparams::cardSelector(valid.trimmed().isEmpty() ? QStringLiteral("Card") : valid, spec,
                                                QStringLiteral("ValidCard"));
     if (trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True")) {
         spec.staticMana = true;
@@ -53,7 +68,7 @@ bool tapsForManaMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.staticMana) {
         return false; // added by the mana path, not offered
     }
-    // The tapper is the permanent's controller: Activator$ You / Opponent is read from that.
+    // The tapper is the permanent's controller: Activator$ / Player$ You or Opponent is read from that.
     if (spec.player != TriggerSpec::PlayerFilter::Any &&
         (spec.player == TriggerSpec::PlayerFilter::You) != context.facts.youControl) {
         return false;
@@ -80,7 +95,7 @@ void registerTapsForManaTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("TapsForMana");
-    mode.apis = {QStringLiteral("TapsForMana")};
+    mode.apis = {QStringLiteral("TapsForMana"), QStringLiteral("ManaAdded")};
     mode.parse = parseTapsForMana;
     mode.checksChain = true;
     TriggerEventRule rule;

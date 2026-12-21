@@ -47,7 +47,7 @@ bool setCardTapped(Server_AbstractPlayer *player,
     serverrules::invalidateActiveEvalCache(game);
     if (raiseTrigger && game->getAutomateCardEffects() && !card->getFaceDown() && !card->isOfferedTrigger()) {
         game->noteCardEvent(card->getTapped() ? rules::TriggerSpec::Event::Taps : rules::TriggerSpec::Event::Untaps,
-                            card);
+                            card, player->getPlayerId()); // the player who tapped or untapped it (ValidPlayer$)
     }
     return true;
 }
@@ -122,12 +122,12 @@ bool setCardCounter(GameEventStorage &ges,
         if (kind.isEmpty()) {
             kind = Server_Card::canonicalCounterType(counterId);
         }
-        game->noteCardEvent(rules::TriggerSpec::Event::CounterAddedOnce, card, -1, nullptr, QString(), kind,
+        game->noteCardEvent(rules::TriggerSpec::Event::CounterAddedOnce, card, ownerId, nullptr, QString(), kind,
                             card->getCounter(counterId) - before); // TriggerCount$Amount
         // TRIGGER-MODES-5: Mode$ CounterAdded fires once per counter; each carries the running count of that kind.
         const int added = qMin(card->getCounter(counterId) - before, 50);
         for (int i = 1; i <= added; ++i) {
-            game->noteCardEvent(rules::TriggerSpec::Event::CounterAdded, card, -1, nullptr, QString(), kind,
+            game->noteCardEvent(rules::TriggerSpec::Event::CounterAdded, card, ownerId, nullptr, QString(), kind,
                                 before + i);
         }
     }
@@ -139,12 +139,12 @@ bool setCardCounter(GameEventStorage &ges,
         !card->getFaceDown() && !card->isOfferedTrigger()) {
         const QString &kind = kindBefore;
         const int left = card->getCounter(counterId);
-        game->noteCardEvent(rules::TriggerSpec::Event::CounterRemovedOnce, card, -1, nullptr, QString(), kind,
+        game->noteCardEvent(rules::TriggerSpec::Event::CounterRemovedOnce, card, ownerId, nullptr, QString(), kind,
                             before - left); // TriggerCount$Amount
         // Mode$ CounterRemoved fires once per counter; each carries the count of that kind left after it.
         const int removed = qMin(before - left, 50);
         for (int i = 1; i <= removed; ++i) {
-            game->noteCardEvent(rules::TriggerSpec::Event::CounterRemoved, card, -1, nullptr, QString(), kind,
+            game->noteCardEvent(rules::TriggerSpec::Event::CounterRemoved, card, ownerId, nullptr, QString(), kind,
                                 before - i);
         }
     }
@@ -208,6 +208,13 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
             const bool gain = delta > 0;
             if (gain) {
                 delta = effectsupport::replacedLifeGain(*library, all, delta, player, &unreadable);
+                if (delta < 0) {
+                    // A GainLife line replaced the gain with a loss (Plague Drone, Tainted Remedy): the loss's own
+                    // lines apply to it, and it can be locked like any loss.
+                    delta = serverrules::canLoseLife(player)
+                                ? -effectsupport::replacedLifeLoss(*library, all, -delta, player, false, &unreadable)
+                                : 0;
+                }
             } else {
                 delta = -effectsupport::replacedLifeLoss(*library, all, -delta, player, isDamage, &unreadable);
             }

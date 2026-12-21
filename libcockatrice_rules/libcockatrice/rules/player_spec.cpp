@@ -102,12 +102,51 @@ PlayerSpec::Kind baseKind(const QString &word)
     return K::Unsupported;
 }
 
+/// `..._GE1` / `_EQ0` / `_LE2`: a trailing comparison on how many the property names. Splits it off the property
+/// text; a suffix that is not one keeps the whole property.
+bool splitCountSuffix(const QString &property, QString &base, PlayerSpec::CountCompare &compare, int &amount)
+{
+    const int underscore = property.lastIndexOf(QLatin1Char('_'));
+    if (underscore <= 0) {
+        return false;
+    }
+    const QString suffix = property.mid(underscore + 1);
+    for (const auto &[word, cmp] : {std::pair{QStringLiteral("GE"), PlayerSpec::CountCompare::AtLeast},
+                                    std::pair{QStringLiteral("LE"), PlayerSpec::CountCompare::AtMost},
+                                    std::pair{QStringLiteral("EQ"), PlayerSpec::CountCompare::Exactly}}) {
+        if (!suffix.startsWith(word)) {
+            continue;
+        }
+        bool ok = false;
+        const int n = suffix.mid(word.size()).toInt(&ok);
+        if (!ok) {
+            return false; // `_EQX` and kin: X is an SVar the parser cannot read, so the form stays unsupported
+        }
+        base = property.left(underscore);
+        compare = cmp;
+        amount = n;
+        return true;
+    }
+    return false;
+}
+
 /// One property after a player base (`Player.Chosen`, `Opponent.IsCorrupted`, `Player.controlsCreature.MultiColor`).
 /// A property the server does not read leaves the form Unsupported: it never widens to every player.
 bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
 {
     using K = PlayerSpec::Kind;
-    const QString prop = property.trimmed();
+    QString prop = property.trimmed();
+    PlayerSpec::CountCompare countCompare = PlayerSpec::CountCompare::None;
+    int countAmount = 0;
+    {
+        QString base;
+        if (splitCountSuffix(prop, base, countCompare, countAmount)) {
+            prop = base;
+        } else if (prop.endsWith(QLatin1String("_EQX")) || prop.endsWith(QLatin1String("_GEX")) ||
+                   prop.endsWith(QLatin1String("_LEX"))) {
+            return false; // an X count needs the SVar's value, which the parser cannot see
+        }
+    }
     if (prop == QLatin1String("Chosen")) {
         spec.kind = K::ChosenPlayer;
     } else if (prop == QLatin1String("withMostLife")) {
@@ -141,26 +180,88 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::LostLifeThisTurn;
     } else if (prop == QLatin1String("lifeEQX")) {
         spec.kind = K::HighestLife;
+    } else if (prop.startsWith(QLatin1String("lifeEQ"))) {
+        // `Player.lifeEQ<N>`: exactly N life. `lifeEQX` above is the highest life total, the only X the resolver reads.
+        bool ok = false;
+        const int life = prop.mid(6).toInt(&ok);
+        if (!ok) {
+            return false;
+        }
+        spec.kind = K::LifeEquals;
+        spec.amount = life;
+    } else if (prop.startsWith(QLatin1String("withMostType"))) {
+        // `Player.withMostType<Type>` / `...Only`: the players controlling the most permanents of that type.
+        QString type = prop.mid(12);
+        const QString only = QStringLiteral("Only");
+        if (type.endsWith(only)) {
+            spec.uniqueOnly = true;
+            type.chop(only.size());
+        }
+        if (type.isEmpty()) {
+            return false;
+        }
+        spec.kind = K::MostOfType;
+        spec.selector = ValidSelector::parse(type);
+    } else if (prop == QLatin1String("withMostCardsInHand")) {
+        spec.kind = K::MostCardsInHand;
     } else if (prop == QLatin1String("controlsEnchantment")) {
         // `Player.controlsEnchantment`: the player controls an Enchantment permanent.
         spec.kind = K::ControlsPermanent;
         spec.selector = ValidSelector::parse(QStringLiteral("Enchantment"));
     } else if (prop.startsWith(QLatin1String("controlsCreature."))) {
         spec.kind = K::ControlsCreature;
-        // The scan reads a board, so combat references (`attacking You`) are answerable.
-        spec.selector = ValidSelector::parse(prop.mid(17), false, false, true);
+        // The scan reads a board, so combat references (`attacking You`) are answerable. A bare property word
+        // (`powerGE4`) has no base of its own: the creature base is what it tests.
+        const QString text = prop.mid(17);
+        spec.selector = ValidSelector::parse(text, false, false, true);
+        if (!spec.selector.isSupported()) {
+            const ValidSelector withBase = ValidSelector::parse(QStringLiteral("Creature.") + text, false, false, true);
+            if (withBase.isSupported()) {
+                spec.selector = withBase;
+            }
+        }
     } else if (prop.startsWith(QLatin1String("controlsPermanent."))) {
         spec.kind = K::ControlsPermanent;
-        spec.selector = ValidSelector::parse(prop.mid(18));
+        const QString text = prop.mid(18);
+        spec.selector = ValidSelector::parse(text);
+        if (!spec.selector.isSupported()) {
+            const ValidSelector withBase = ValidSelector::parse(QStringLiteral("Card.") + text);
+            if (withBase.isSupported()) {
+                spec.selector = withBase;
+            }
+        }
+    } else if (prop.startsWith(QLatin1String("controls")) && prop.size() > 8) {
+        // `controls<Type>`: any other permanent word (`controlsElf`, `controlsLegendary.Creature`, a bare
+        // `controlsCreature` left by a count suffix) is the controls scan over that selector.
+        spec.kind = K::ControlsPermanent;
+        spec.selector = ValidSelector::parse(prop.mid(8));
+    } else if (prop.startsWith(QLatin1String("HasCardsInHand"))) {
+        // `HasCardsInHand_Card` / `HasCardsInHand.Creature`: the player's hand counted over that selector.
+        QString handSelector = prop.mid(15);
+        if (handSelector.startsWith(QLatin1Char('.')) || handSelector.startsWith(QLatin1Char('_'))) {
+            handSelector = handSelector.mid(1);
+        }
+        spec.kind = K::HandCount;
+        spec.selector = ValidSelector::parse(handSelector.isEmpty() ? QStringLiteral("Card") : handSelector);
     } else {
         return false;
     }
     // A filter the selector parser can't read in full is not one the server can judge.
-    if ((spec.kind == K::ControlsCreature || spec.kind == K::ControlsPermanent) &&
+    if ((spec.kind == K::ControlsCreature || spec.kind == K::ControlsPermanent || spec.kind == K::MostOfType ||
+         spec.kind == K::HandCount) &&
         !spec.selector.unsupported.isEmpty()) {
         spec.kind = K::Unsupported;
         return false;
     }
+    // The count suffix belongs to the kinds that count: anywhere else it would be silently dropped.
+    const bool countable =
+        spec.kind == K::ControlsCreature || spec.kind == K::ControlsPermanent || spec.kind == K::HandCount;
+    if (countCompare != PlayerSpec::CountCompare::None && !countable) {
+        spec.kind = K::Unsupported;
+        return false;
+    }
+    spec.countCompare = countCompare;
+    spec.countAmount = countAmount;
     return true;
 }
 
@@ -192,6 +293,10 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
         spec.selector = parsed.selector;
         spec.base = parsed.base;
         spec.negated = parsed.negated;
+        spec.uniqueOnly = parsed.uniqueOnly;
+        spec.amount = parsed.amount;
+        spec.countCompare = parsed.countCompare;
+        spec.countAmount = parsed.countAmount;
         return true;
     }
     // `.Chosen`: Forge writes the empty base for the plain chosen player.
@@ -202,6 +307,10 @@ bool parsePropertyForm(const QString &form, PlayerSpec &spec)
             spec.selector = parsed.selector;
             spec.base = parsed.base;
             spec.negated = parsed.negated;
+            spec.uniqueOnly = parsed.uniqueOnly;
+            spec.amount = parsed.amount;
+            spec.countCompare = parsed.countCompare;
+            spec.countAmount = parsed.countAmount;
             return true;
         }
     }
@@ -286,9 +395,10 @@ PlayerSpec PlayerSpec::parse(const QString &value)
     } else if (f == QLatin1String("TriggeredAttackerOwner")) {
         spec.kind = K::TriggeredAttackerOwner;
     } else if (f == QLatin1String("TriggeredDefendingPlayer") || f == QLatin1String("TriggeredAttackedTarget") ||
-               f == QLatin1String("TriggeredDefender")) {
+               f == QLatin1String("TriggeredDefender") || f == QLatin1String("DefendingPlayer")) {
         // TriggeredAttackedTarget names the attacked player, or the controller of the attacked planeswalker;
-        // TriggeredDefender is the same player.
+        // TriggeredDefender is the same player. DefendingPlayer is Forge's short spelling, which the server's
+        // chooser also normalizes to TriggeredDefendingPlayer (defined_choosers.h).
         spec.kind = K::TriggeredDefendingPlayer;
     } else if (f == QLatin1String("TriggeredAttackerController") || f == QLatin1String("TriggeredAttackingPlayer") ||
                f == QLatin1String("AttackingPlayer")) {
