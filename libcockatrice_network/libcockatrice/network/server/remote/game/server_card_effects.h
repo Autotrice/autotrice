@@ -433,6 +433,9 @@ struct ResolveRecord
     /// G1b: the earlier resolves of one resolve-N / resolve-all command, oldest first, folded into the record of the
     /// last one (see Server_Game::foldResolveRecords). Undo takes this record back, then each member newest first.
     std::vector<ResolveRecord> members;
+    /// The oldest record the MAX_RESOLVE_HISTORY cap dropped when this one was pushed, so undo can restore the
+    /// history exactly (a shared_ptr because the type is not complete inside itself).
+    std::shared_ptr<ResolveRecord> evicted;
     /// G1a: the resolved offer stood for a group and stays on the stack for the next member (spellWasToken is false
     /// then). groupMember is the member this resolve took; undo puts it back at the front of the group's queue, or
     /// makes the token again from spellSnapshot when the group is gone.

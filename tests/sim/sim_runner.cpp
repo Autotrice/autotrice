@@ -649,6 +649,21 @@ private:
         return out.join("\n");
     }
 
+    /// Resolve-history ids are monotonic and never reused, so a redone resolve legitimately gets a new one:
+    /// compare the entries by position instead of by absolute id.
+    static Dump withResolveIdsByPosition(Dump d)
+    {
+        static const QRegularExpression idField(QStringLiteral("^(game resolve_history .*?)id: \\d+(.*)$"));
+        int seen = 0;
+        for (QString &line : d.lines) {
+            const QRegularExpressionMatch m = idField.match(line);
+            if (m.hasMatch()) {
+                line = m.captured(1) + QStringLiteral("id: #%1").arg(seen++) + m.captured(2);
+            }
+        }
+        return d;
+    }
+
     /// Empty when the two dumps agree; library order only counts when @p compareOrder.
     mutable bool lastTriggerIdOnly = false; ///< the last mismatch differed only in trigger-offer card ids
     mutable bool lastPtOnly = false;        ///< the last mismatch differed only in a card's pt field
@@ -783,7 +798,8 @@ private:
             }
         }
         if (!soft && !usedRng) {
-            const QString redone = compareDumps(post, dumpState(), true);
+            const QString redone =
+                compareDumps(withResolveIdsByPosition(post), withResolveIdsByPosition(dumpState()), true);
             if (!redone.isEmpty()) {
                 reportProbe(combat ? "redo-combat-damage" : "redo-resolve", subject, redone, false);
             }
@@ -934,7 +950,24 @@ private:
         ++turnActions;
         ++phaseActions;
         if (phaseActions > PHASE_BUDGET) {
-            fail("1 hang", QString("more than %1 actions in one phase").arg(PHASE_BUDGET));
+            // Say what the bot is stuck on: an unanswerable prompt blocks every later command.
+            QString pending;
+            const Event_GameStateChanged snap = SimGameAccess::snapshot(game, players[viewerSeat()], true);
+            if (snap.has_pending_prompt()) {
+                const ServerInfo_Prompt &p = snap.pending_prompt();
+                QStringList opts;
+                for (int i = 0; i < p.options_size(); ++i) {
+                    opts << QString::fromStdString(p.options(i).label());
+                }
+                pending = QString("; pending prompt %1 kind %2 responder %3 min %4 max %5 text \"%6\" options [%7]")
+                              .arg(p.prompt_id())
+                              .arg(int(p.kind()))
+                              .arg(p.responder_player_id())
+                              .arg(p.min())
+                              .arg(p.max())
+                              .arg(QString::fromStdString(p.text()), opts.join(QLatin1String(" | ")));
+            }
+            fail("1 hang", QString("more than %1 actions in one phase%2").arg(PHASE_BUDGET).arg(pending));
         }
         if (turnActions > TURN_BUDGET) {
             fail("1 hang", QString("more than %1 actions in one turn").arg(TURN_BUDGET));
@@ -1520,7 +1553,24 @@ private:
         if (!planMana(f, sourcesOf(me), plan)) {
             return false;
         }
+        // A sorcery needs an empty stack (and its controller's main phase); the server refuses the payment, so
+        // casting it anyway only burns the phase budget on take-backs. Every seat has its own stack zone.
+        bool stackEmpty = true;
+        for (int p = 0; p < SEATS; ++p) {
+            const Server_CardZone *stackZone = zone(p, ZoneNames::STACK);
+            if (stackZone && !stackZone->getCards().isEmpty()) {
+                stackEmpty = false;
+            }
+        }
+        if (!f.isInstant && !stackEmpty) {
+            return false;
+        }
         if (send(me, moveCmd(me, ZoneNames::HAND, ZoneNames::STACK, cardId), "cast " + name) != Response::RespOk) {
+            return false;
+        }
+        // A modal spell (or any other cast-time choice) asks before it can be paid.
+        answerPrompts();
+        if (failed) {
             return false;
         }
         // Targets, if the spell has them.
@@ -1658,7 +1708,15 @@ private:
                 }
             } else {
                 ++result.payRefused;
-                result.refusals << QString("PAY_REFUSED: %1 code %2").arg(name).arg(int(lastCode));
+                QString why;
+                if (const auto *re = dynamic_cast<Response_PayCost *>(lastRc->getResponseExtension())) {
+                    QStringList issues;
+                    for (const std::string &issue : re->issues()) {
+                        issues << QString::fromStdString(issue);
+                    }
+                    why = issues.join(QLatin1String("; "));
+                }
+                result.refusals << QString("PAY_REFUSED: %1 code %2 %3").arg(name).arg(int(lastCode)).arg(why);
             }
         }
         if (!paid) {

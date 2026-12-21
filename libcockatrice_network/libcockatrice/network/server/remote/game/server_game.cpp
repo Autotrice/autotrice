@@ -6327,6 +6327,10 @@ void Server_Game::pushResolveRecord(const ResolveRecord &record)
         rules->resolveHistory.last().turnHistoryEpoch = rules->turnHistoryEpoch;
     }
     while (rules->resolveHistory.size() > MAX_RESOLVE_HISTORY) {
+        // Keep the dropped record with the newest one, so undoing that resolve restores the history exactly.
+        std::shared_ptr<ResolveRecord> dropped = std::make_shared<ResolveRecord>(rules->resolveHistory.first());
+        dropped->evicted = rules->resolveHistory.last().evicted;
+        rules->resolveHistory.last().evicted = dropped;
         rules->resolveHistory.removeFirst();
     }
 }
@@ -6463,6 +6467,9 @@ void Server_Game::popResolveRecord()
         const ResolveRecord &last = rules->resolveHistory.last();
         if (last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
             rules->turnHistory = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
+        }
+        if (last.evicted) {
+            rules->resolveHistory.prepend(*last.evicted);
         }
         rules->resolveHistory.removeLast();
         --rules->resolveDepth;
