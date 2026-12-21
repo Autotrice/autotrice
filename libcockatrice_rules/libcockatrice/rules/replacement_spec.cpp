@@ -1645,7 +1645,11 @@ bool parseRememberedCounters(const CardFace &face, const ScriptAbility &r, Repla
     QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
     const int dot = subject.indexOf(QLatin1Char('.'));
     const QString suffix = dot < 0 ? QString() : subject.mid(dot + 1);
-    if (suffix == QLatin1String("IsRemembered")) {
+    if (subject == QLatin1String("Remembered")) {
+        // A bare `Remembered` is Forge's shorthand for `Card.IsRemembered` (Ainok Wayfarer and 21 others).
+        out.needsRemembered = true;
+        subject = QStringLiteral("Card");
+    } else if (suffix == QLatin1String("IsRemembered")) {
         out.needsRemembered = true;
         subject = subject.left(dot);
     } else if (suffix == QLatin1String("EffectSource")) {

@@ -413,10 +413,13 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
         // GraveyardRedirect / RememberedEntersWithCounters: `ValidCard$` (or `ValidLKI$`) judges the moving card
         // itself. Unlike ValidSource$ / ValidTarget$ above, the `.IsRemembered` suffix stays on the line:
         // ReplacementSpec::parse reads it to tell the kind apart (and matches the remembered set itself, at runtime,
-        // by card identity).
-        out.cardRemembered = onlyIsRemembered(out.line.param(QStringLiteral("ValidCard"))) ||
-                             onlyIsRemembered(out.line.param(QStringLiteral("ValidLKI"))) ||
-                             onlyIsRemembered(out.line.param(QStringLiteral("ValidLKICard")));
+        // by card identity). A bare `Remembered` is the same read spelled without the type word.
+        const auto readsRememberedCard = [](const QString &value) {
+            return onlyIsRemembered(value) || value.trimmed() == QLatin1String("Remembered");
+        };
+        out.cardRemembered = readsRememberedCard(out.line.param(QStringLiteral("ValidCard"))) ||
+                             readsRememberedCard(out.line.param(QStringLiteral("ValidLKI"))) ||
+                             readsRememberedCard(out.line.param(QStringLiteral("ValidLKICard")));
     }
     return out;
 }

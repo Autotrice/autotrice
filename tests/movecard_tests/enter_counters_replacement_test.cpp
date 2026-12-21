@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_move_card.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -117,13 +118,21 @@ const char *kScripts[][2] = {
               "ReplaceWith$ DBPutP1P1 | ReplacementResult$ Updated\n"
               "SVar:DBPutP1P1:DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
               "CounterNum$ 2\n"},
+    // A bare `Remembered` subject: the entering card is the one the Effect remembered (the stack spell).
+    {"recall", "Name:Test Recall\nManaCost:B\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Card | TgtZone$ Stack | "
+               "RememberObjects$ Targeted | ReplacementEffects$ ReMoved\n"
+               "SVar:ReMoved:Event$ Moved | ValidCard$ Remembered | Destination$ Battlefield | "
+               "ReplaceWith$ DBBareBoon | ReplacementResult$ Updated\n"
+               "SVar:DBBareBoon:DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
+               "CounterNum$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Revive", "Test Revive", "Test Takeback", "Test Scales", "Test Doubler",
-                             "Test Meddler", "Test Boost", "Test Dawn Bear", "Test Dawn Bear", "Test Once"}) {
+                             "Test Meddler", "Test Boost", "Test Dawn Bear", "Test Dawn Bear", "Test Once",
+                             "Test Recall"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -226,8 +235,8 @@ protected:
         return nullptr;
     }
 
-    /// Resolves players[0]'s @p spellName (at @p target in its graveyard, if set) as a client's command.
-    void resolveAt(const char *spellName, const Server_Card *target)
+    /// Resolves players[0]'s @p spellName (at @p target in @p targetZone, if set) as a client's command.
+    void resolveAt(const char *spellName, const Server_Card *target, const char *targetZone = ZoneNames::GRAVE)
     {
         spell = put(players[0], spellName, ZoneNames::STACK);
         ASSERT_NE(spell, nullptr);
@@ -237,7 +246,7 @@ protected:
             arrow.set_start_zone(ZoneNames::STACK);
             arrow.set_start_card_id(spell->getId());
             arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
-            arrow.set_target_zone(ZoneNames::GRAVE);
+            arrow.set_target_zone(targetZone);
             arrow.set_target_card_id(target->getId());
             ResponseContainer rc(0);
             GameEventStorage ges;
@@ -253,12 +262,19 @@ protected:
             ASSERT_EQ(code, Response::RespOk);
         }
         movers.clear();
+        refusals.clear();
         for (const auto *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();
             if (event.HasExtension(Event_MoveCard::ext) &&
                 item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) &&
                 event.GetExtension(Event_MoveCard::ext).target_zone() == ZoneNames::TABLE) {
                 movers.append(event.player_id());
+            }
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+                if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                    refusals.append(QString::fromStdString(notice.reason()));
+                }
             }
         }
     }
@@ -270,6 +286,27 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
+    /// Resolves the card @p card that is already on players[0]'s stack (a permanent spell).
+    void resolveCard(Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
+    /// Moves @p card from players[0]'s hand onto its stack, as casting it does.
+    void castFromHand(Server_Card *card)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, players[0]->getZones().value(ZoneNames::HAND), {&move},
+                                      players[0]->getZones().value(ZoneNames::STACK), 0, 0),
+                  Response::RespOk);
     }
 
     static int offers(Server_Player *player)
@@ -296,6 +333,7 @@ protected:
     bool refusalExpected = false; ///< the resolve may be refused: the spell is left to the player
     Server_Card *spell = nullptr;
     QList<int> movers; ///< the player each public move onto a battlefield was sent as (who the client's log names)
+    QStringList refusals; ///< the RESOLVE_REFUSED reasons the last resolve sent
 };
 
 } // namespace
@@ -362,6 +400,43 @@ TEST_F(EnterCountersTest, AnEffectHeldCounterLineOnYourCreaturesAppliesAndUndoes
     undo();
     EXPECT_TRUE(cards(players[0], ZoneNames::GRAVE).contains(bear));
     EXPECT_EQ(plusCounters(bear), 0);
+}
+
+TEST_F(EnterCountersTest, ABareRememberedLineCountersTheRememberedCreatureAndUndoClearsThem)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    castFromHand(bear);
+    resolveAt("Test Recall", bear, ZoneNames::STACK); // the Effect remembers the bear spell
+    resolveCard(bear);
+    ASSERT_EQ(cards(players[0], ZoneNames::TABLE), QList<Server_Card *>{bear});
+    EXPECT_EQ(plusCounters(bear), 2); // the bare `Remembered` line of the Effect
+    undo();
+    EXPECT_TRUE(cards(players[0], ZoneNames::STACK).contains(bear));
+    EXPECT_EQ(plusCounters(bear), 0);
+}
+
+TEST_F(EnterCountersTest, ABareRememberedLineWithNothingRememberedRefusesInsteadOfSkipping)
+{
+    startGame();
+    Server_Card *mark = put(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(mark, nullptr);
+    castFromHand(mark);
+    resolveAt("Test Recall", mark, ZoneNames::STACK); // the Effect remembers the bear spell
+    // The remembered card leaves its zone: the Effect's remembered set is now empty.
+    CardToMove move;
+    move.set_card_id(mark->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, players[0]->getZones().value(ZoneNames::STACK), {&move},
+                                  players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    resolveAt("Test Revive", bear);
+    // The move happens by hand, with only Test Revive's own counter: the remembered line is refused, not skipped.
+    ASSERT_TRUE(cards(players[1], ZoneNames::TABLE).contains(bear));
+    EXPECT_EQ(plusCounters(bear), 1);
+    EXPECT_TRUE(refusals.join(QLatin1Char(' ')).contains(QLatin1String("remembered"))) << refusals.join(QLatin1Char(' ')).toStdString();
 }
 
 TEST_F(EnterCountersTest, ACounterLineTheServerCannotApplyLeavesTheMoveToThePlayer)
