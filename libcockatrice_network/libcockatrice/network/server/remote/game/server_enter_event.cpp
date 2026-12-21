@@ -3375,6 +3375,26 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
         }
     }
 
+    // PAY-BEFORE: sacrifice <N> permanents or the card goes to the graveyard (Lotus Vale family). Asked after the
+    // other enters choices so a copy or a chosen form is already applied.
+    const QString payBeforeKey = QStringLiteral("paybefore:%1").arg(prof);
+    if (!plan.usedLines.contains(payBeforeKey)) {
+        bool settled = false;
+        bool refused = false;
+        if (std::optional<PendingResolve> q =
+                evaluateEtbPayBeforePrompt(game, library, controller, card, ges, settled, refused)) {
+            plan.pendingLineKey = payBeforeKey;
+            return q;
+        }
+        if (settled) {
+            plan.usedLines.insert(payBeforeKey);
+        }
+        if (refused) {
+            plan.manualFallback = true;
+            return std::nullopt;
+        }
+    }
+
     // CR 303.4f: an Aura entering the battlefield without being cast chooses what it enchants.
     const QString hostKey = QStringLiteral("attachHost:%1").arg(prof);
     if (!plan.usedLines.contains(hostKey)) {

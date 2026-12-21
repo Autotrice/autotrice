@@ -768,12 +768,13 @@ bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
         return true;
     }
     // `hasKeywordFlash` is the same test as `withFlash`.
-    static const QRegularExpression shape(QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z]+)?)$"));
+    static const QRegularExpression shape(QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z]+)*)$"));
     const QRegularExpressionMatch m = shape.match(prop);
-    // J5d: the name may have a second word (`withFirst Strike`, `withDouble Strike`). Player and card-set tests that
-    // share the `with` prefix (`withMostLife`, `withSharedCardType`) are not keywords. `withTypeCycling` is one after
-    // all: a type cycling ability is a keyword (`K:TypeCycling:Basic:2`), like `withCycling`.
-    static const QStringList notKeywords = {"Counter", "Total", "Lethal", "Most", "More", "Lowest", "Types", "Shared"};
+    // J5d: the name may have more words (`withFirst Strike`, `withStart your engines`). Player and card-set tests
+    // that share the `with` prefix (`withMostLife`, `withSharedCardType`) are not keywords. `withTypeCycling` is one
+    // after all: a type cycling ability is a keyword (`K:TypeCycling:Basic:2`), like `withCycling`.
+    static const QStringList notKeywords = {"Counter", "Total", "Lethal", "Most", "More",
+                                            "Lowest",  "Types", "Shared", "At"};
     if (!m.hasMatch() || std::any_of(notKeywords.cbegin(), notKeywords.cend(),
                                      [&m](const QString &prefix) { return m.captured(2).startsWith(prefix); })) {
         return false;
@@ -1955,6 +1956,9 @@ bool answersAttacking(const PlayerSpec &spec)
         case PlayerSpec::Kind::TriggeredPlayer:
         case PlayerSpec::Kind::TriggeredTarget:
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
+        // The source's enchanted player is the one a Curse is attached to (ENCHANTED-PLAYER), known wherever the
+        // facts were built with the source.
+        case PlayerSpec::Kind::EnchantedPlayer:
             return true;
         default:
             // H10a: ParentTarget is read as the chain's targeted player.
@@ -2165,6 +2169,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "StrictlyOther",
                                         "inZoneStack",
                                         "hasABasicLandType",
+                                        "hasANonBasicLandType",
                                         "Historic",
                                         "Outlaw",
                                         "nonOutlaw",
@@ -2256,14 +2261,32 @@ ValidSelector ValidSelector::parse(const QString &text,
         const bool barePlayerRef =
             !bareAttachment && (parseOwnedByProp(part, who, negated) || parseControlledByProp(part, who, negated) ||
                                 parseEnteredUnderProp(part, who, negated));
-        const int dot = (bareAttachment || barePlayerRef) ? -1 : part.indexOf(QLatin1Char('.'));
-        term.base = (bareAttachment || barePlayerRef) ? QStringLiteral("Card") : dot < 0 ? part : part.left(dot);
+        // A bare `named<card name>` names a card: its name may hold spaces (and dots), so it is one property of
+        // `Card`, never a base of its own (`namedBonder's Ornament`).
+        QString bareNamed;
+        const bool bareNamedProp = !bareAttachment && !barePlayerRef && parseNamedProp(part, bareNamed);
+        // A bare `attacking <player spec>` is one combat property of a card, but the spec has a dot of its own
+        // (`attacking Player.EnchantedBy`), so it is taken whole before the base split like the properties above.
+        QString attackingWho;
+        bool attackingNegated = false;
+        const bool bareCombatRefProp = allowCombatRefs && !bareAttachment && !barePlayerRef && !bareNamedProp &&
+                                       parseAttackingPlayerProp(part, attackingWho, attackingNegated);
+        QString bareKeyword;
+        bool bareKeywordNegated = false;
+        // A property with no base is a property of the card itself: `Valid$ withoutSuspend` is
+        // `Card.withoutSuspend`. Only keyword tests are read this way; a bare type or player word keeps its meaning.
+        const bool bareKeywordProp = !bareAttachment && !barePlayerRef && !bareNamedProp && !bareCombatRefProp &&
+                                     parseKeywordProp(part, bareKeyword, bareKeywordNegated);
+        const bool wholeProp = bareAttachment || barePlayerRef || bareNamedProp || bareCombatRefProp || bareKeywordProp;
+        const int dot = wholeProp ? -1 : part.indexOf(QLatin1Char('.'));
+        term.base = wholeProp ? QStringLiteral("Card") : dot < 0 ? part : part.left(dot);
         // STACK-OBJECTS: an ability token on a stack, for a ValidStack-style caller.
         term.stackAbility = !bareAttachment && !barePlayerRef && allowStackAbilityBase &&
                             (term.base == QLatin1String("Ability") || term.base == QLatin1String("Activated") ||
                              term.base == QLatin1String("Triggered"));
-        if (bareAttachment || barePlayerRef) {
-            // `OwnedBy <spec>` / `ControlledBy <spec>` / `EnteredUnder <spec>` with no base reads as `Card.<prop>`.
+        if (wholeProp) {
+            // `OwnedBy <spec>` / `ControlledBy <spec>` / `EnteredUnder <spec>` / `named<name>` / `attacking <spec>`
+            // or a bare keyword test with no base reads as `Card.<prop>`.
             term.props = {part};
         } else if (dot >= 0) {
             term.props = part.mid(dot + 1).split(QLatin1Char('+'));
@@ -2306,9 +2329,11 @@ ValidSelector ValidSelector::parse(const QString &text,
             selector.alternatives.append(term);
             continue;
         }
+        // T6-SEL-SPELL-BASE: `Spell` is read by every caller, not only a stack-aware one. A card on the stack is
+        // judged exactly (matchTerm reads onStackZone), and away from the stack Forge writes `Spell` for an
+        // instant or sorcery card (DigMultiple's `ChangeValid$ Land,Spell.!Aura`), so no caller loses a form.
         if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isAnyBase(term.base) &&
-            !term.stackAbility && !(allowSpellBase && isSpellBase(term.base)) && !memoryBase &&
-            !isTypeWord(term.base)) {
+            !term.stackAbility && !isSpellBase(term.base) && !memoryBase && !isTypeWord(term.base)) {
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
         // A property the server can answer on its own; @p xOk lets an `X` numeric test count.
@@ -2863,6 +2888,8 @@ Match attackingPlayerMatch(const QString &who, const CardFacts &card)
             return single(card.ownedBy.triggeredTarget);
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
             return single(card.ownedBy.triggeredDefender);
+        case PlayerSpec::Kind::EnchantedPlayer:
+            return single(card.sourceEnchantedPlayerId);
         default:
             // H10a: ParentTarget is read as the chain's targeted player.
             return spec.form == QLatin1String("ParentTarget") ? single(card.ownedBy.parentTarget) : Match::Unknown;
@@ -2879,7 +2906,20 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
     } else if (isTargetedBase(term.base)) {
         result = !card.targetedCardKnown ? Match::Unknown : card.isTargetedCard ? Match::Yes : Match::No;
     } else if (isSpellBase(term.base)) {
-        result = (!card.isEmblem && card.onStackZone && !card.abilityOnStack) ? Match::Yes : Match::No;
+        // T6-SEL-SPELL-BASE: a card spell on the stack. Away from the stack Forge also writes `Spell` for an instant
+        // or sorcery card (Explore the Vastlands reveals "a land card and/or an instant or sorcery card" with
+        // `ChangeValid$ Land,Spell.!Aura`), so that is what the base means there. An ability token is never a spell.
+        if (card.isEmblem || (card.onStackZone && card.abilityOnStack)) {
+            result = Match::No;
+        } else if (card.onStackZone) {
+            result = Match::Yes;
+        } else {
+            const Match instant = hasType(card, QStringLiteral("Instant"));
+            const Match sorcery = hasType(card, QStringLiteral("Sorcery"));
+            result = instant == Match::Yes || sorcery == Match::Yes ? Match::Yes
+                     : instant == Match::Unknown || sorcery == Match::Unknown ? Match::Unknown
+                                                                             : Match::No;
+        }
     } else if (isAnyBase(term.base)) {
         result = card.isEmblem ? Match::No : Match::Yes;
     } else if (term.stackAbility) {
@@ -3543,6 +3583,26 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             }
             if (t == Match::Unknown) {
                 m = Match::Unknown;
+            }
+        }
+    } else if (prop == QLatin1String("hasANonBasicLandType")) {
+        // Has at least one land type that is not a basic one (Gate, Desert, Urza's, ...), whatever its card types.
+        // A static may have added or removed land types (typesMutable), so the type line can't be trusted then - the
+        // same rule hasType follows for hasABasicLandType.
+        if (card.typesMutable) {
+            m = Match::Unknown;
+        } else {
+            m = Match::No;
+            for (const QString &type : card.types) {
+                if (subtypeOwner(type) == QLatin1String("Land") && type != QLatin1String("Plains") &&
+                    type != QLatin1String("Island") && type != QLatin1String("Swamp") &&
+                    type != QLatin1String("Mountain") && type != QLatin1String("Forest")) {
+                    m = Match::Yes;
+                    break;
+                }
+            }
+            if (m == Match::No && !card.typesKnown) {
+                m = Match::Unknown; // the type line is unreadable: a land type may be hidden
             }
         }
     } else if (QString stat, keyword; true) {

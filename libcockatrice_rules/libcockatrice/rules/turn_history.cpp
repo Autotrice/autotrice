@@ -66,7 +66,8 @@ std::optional<int> countMovesIn(const QList<TurnMove> &moves,
                                 const QString &to,
                                 const QString &from,
                                 const ValidSelector &selector,
-                                int viewerId)
+                                int viewerId,
+                                int targetedPlayerId)
 {
     int total = 0;
     bool unknown = false;
@@ -78,6 +79,7 @@ std::optional<int> countMovesIn(const QList<TurnMove> &moves,
         facts.youControl = move.controllerId == viewerId;
         facts.ownerKnown = move.ownerId >= 0;
         facts.youOwn = move.ownerId == viewerId;
+        facts.ownedBy.targeted = targetedPlayerId;
         overlayTriggeredObjects(facts, move.card, triggeredObjects);
         const Match m = selector.matches(facts);
         if (m == Match::Unknown) {
@@ -94,18 +96,23 @@ std::optional<int> countMovesIn(const QList<TurnMove> &moves,
 }
 } // namespace
 
-std::optional<int>
-TurnHistory::countMoves(const QString &to, const QString &from, const ValidSelector &selector, int viewerId) const
+std::optional<int> TurnHistory::countMoves(const QString &to,
+                                           const QString &from,
+                                           const ValidSelector &selector,
+                                           int viewerId,
+                                           int targetedPlayerId) const
 {
-    return countMovesIn(moves, movesTruncated, triggeredObjects, to, from, selector, viewerId);
+    return countMovesIn(moves, movesTruncated, triggeredObjects, to, from, selector, viewerId, targetedPlayerId);
 }
 
 std::optional<int> TurnHistory::countMovesLastTurn(const QString &to,
                                                    const QString &from,
                                                    const ValidSelector &selector,
-                                                   int viewerId) const
+                                                   int viewerId,
+                                                   int targetedPlayerId) const
 {
-    return countMovesIn(movesLastTurn, movesTruncatedLastTurn, triggeredObjects, to, from, selector, viewerId);
+    return countMovesIn(movesLastTurn, movesTruncatedLastTurn, triggeredObjects, to, from, selector, viewerId,
+                        targetedPlayerId);
 }
 
 void TurnHistory::addAttacker(const TurnAttacker &attacker)

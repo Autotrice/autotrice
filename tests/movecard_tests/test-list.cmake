@@ -655,6 +655,8 @@ set(MOVECARD_STANDARD_TESTS
   t5_zone_origin_destination_a_test
   t6_repl_count_events_test
   t6_etb_modifiers_a_test
+  t6u_param_other_a_test
+  t6u_static_granted_c_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -745,8 +747,14 @@ set(MOVECARD_STANDARD_TESTS
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
   t6_trig_modes_handler_events_test
+  train_t6_sel_numeric_var_a_test
   train_t6_defcard_memory_zone_forms_a_test
   train_t6_defcard_memory_zone_forms_b1_test
+  train_t6_repl_etb_prompts_test
+  t6_repl_dmg_body_b_test
+  train_t6_repl_dmg_redirect_test
+  t6_trig_modes_keyword_actions_test
+  t6_repl_draw_bodies_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

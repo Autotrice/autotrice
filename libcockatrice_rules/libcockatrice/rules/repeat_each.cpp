@@ -440,8 +440,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             plan.deferred = true;
             plan.directRemembered = defined == QLatin1String("DirectRemembered");
             plan.fromRemembered = defined != QLatin1String("Targeted");
+        } else if (defined == QLatin1String("ChosenCard")) {
+            // The cards an earlier ChooseCard of the same chain chose: planned by the time the resolver reaches this
+            // link, so it is spliced there like the remembered set (see fromChosen).
+            plan.deferred = true;
+            plan.fromChosen = true;
         } else if (defined != QLatin1String("Self")) {
-            // Remembered, ChosenCard and the like read state the planner holds only after the chain is expanded.
+            // RememberedLKI and the like read state the planner holds only after the chain is expanded.
             r << QStringLiteral("param:RepeatEach.DefinedCards:%1").arg(defined);
         }
     } else if (players == QLatin1String("Player")) {

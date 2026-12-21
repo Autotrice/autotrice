@@ -803,6 +803,9 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         "IsPresent", "PresentCompare", "PresentZone", "SubAbility",
                                         "TriggerDescription", "Origin", "Destination", "ValidCard", "RememberNumber",
                                         "ConditionCompare", "ConditionZone", "DelayedTriggerDefinedPlayer", "Static",
+                                        // A marker, not part of the trigger it makes: Secondary$ True says the
+                                        // text is printed as a secondary part of the card.
+                                        "Secondary",
                                         // Read by the trigger the delayed line creates (TriggerSpec): the spell or
                                         // ability shape, the original controller of a changed permanent, the
                                         // attackers, the damage, and the zones the trigger watches.
@@ -1602,6 +1605,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     spec.reasons.append(QStringLiteral("replacement:prevent:ValidTarget"));
                     continue;
                 }
+            } else if (parsed.kind == ReplacementSpec::ManaProduceLine && parsed.manaProduce.replacesMana()) {
+                // MANA-PRODUCE-REPLACE: the mana path gathers Effect-held ProduceMana lines and applies the body
+                // (server_mana.cpp manareplace::gather). A line that needs a colour choice stays manual below.
             } else if ((parsed.kind != ReplacementSpec::GraveyardRedirect &&
                         parsed.kind != ReplacementSpec::MoveBodyLine &&
                         parsed.kind != ReplacementSpec::RememberedEntersWithCounters &&

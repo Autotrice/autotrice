@@ -97,6 +97,8 @@ struct TriggerSpec
         Stationed,
         /// A creature was devoured (the devoured card is the subject; trigger_mode.cpp).
         Devoured,
+        /// A player gave a gift promised as a spell was cast (CR 702.174; trigger_mode.cpp).
+        GiveGift,
         Exerted,           ///< a permanent became exerted (attack exert or an exert cost; trigger_mode.cpp)
         Explores,          ///< a creature explored (trigger_mode.cpp; the revealed card is ValidExplored$)
         Proliferate,       ///< a player proliferated (trigger_mode.cpp)
@@ -403,6 +405,8 @@ struct TriggerSpec
     QStringList destinationZones;
     /// ChangesZone: `ExcludedDestinations$` as zone names; a card that moves to one of these does not trigger it.
     QStringList excludedDestinations;
+    /// ChangesZone: `ExcludedOrigins$` as zone names; a card that moves from one of these does not trigger it.
+    QStringList excludedOrigins;
     /// ChangesZone (Static$ True): `TriggerController$ TriggeredCardController` on a card the watcher does not
     /// control, so the stackless run belongs to that card's controller rather than the watcher's.
     bool triggerControllerIsCard = false;

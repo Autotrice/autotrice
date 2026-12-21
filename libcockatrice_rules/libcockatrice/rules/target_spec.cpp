@@ -1,6 +1,7 @@
 #include "target_spec.h"
 
 #include "count_expr.h"
+#include "player_spec.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -8,6 +9,58 @@
 
 namespace rules
 {
+
+namespace
+{
+
+/// T6-PLAYER-BASE: a player term handed to the target reader is read by the shared player reader (PlayerSpec), and
+/// only the restrictions TargetSpec can enforce when the target is picked are kept: the base (any player / the
+/// caster's opponents), whose turn it is (`Player.ActivePlayer`, `Opponent.ActivePlayer`) and more lands than you.
+/// A form with another property (`Player.OpponentOf TriggeredPlayer+...`, `Player.!CardOwner`) is left to the caller,
+/// which names the parameter that sent it.
+bool readPlayerTerm(const QString &part, TargetSpec &spec, bool &anyTurnPlayerTerm, bool &anyPlainPlayerTerm)
+{
+    using K = PlayerSpec::Kind;
+    const PlayerSpec who = PlayerSpec::parse(part);
+    switch (who.kind) {
+        case K::Each:
+            spec.players = TargetSpec::Any;
+            anyTurnPlayerTerm = anyPlainPlayerTerm = true;
+            return true;
+        case K::Opponents:
+            anyTurnPlayerTerm = anyPlainPlayerTerm = true;
+            if (spec.players == TargetSpec::None) {
+                spec.players = TargetSpec::OpponentsOnly;
+            }
+            return true;
+        case K::ActivePlayer:
+            spec.activeOnly = true;
+            anyPlainPlayerTerm = true;
+            if (who.base == K::Opponents) {
+                if (spec.players == TargetSpec::None) {
+                    spec.players = TargetSpec::OpponentsOnly;
+                }
+            } else {
+                spec.players = TargetSpec::Any;
+            }
+            return true;
+        case K::MoreLandsThanYou:
+            spec.moreLandsThanYou = true;
+            anyTurnPlayerTerm = true;
+            if (who.opponentsOnly) {
+                if (spec.players == TargetSpec::None) {
+                    spec.players = TargetSpec::OpponentsOnly;
+                }
+            } else {
+                spec.players = TargetSpec::Any;
+            }
+            return true;
+        default:
+            return false;
+    }
+}
+
+} // namespace
 
 TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatRefs)
 {
@@ -34,16 +87,6 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
             if (spec.players == None) {
                 spec.players = OpponentsOnly;
             }
-        } else if (part == QLatin1String("Player.withMoreLandsThanYou")) {
-            spec.moreLandsThanYou = true;
-            anyTurnPlayerTerm = true;
-            spec.players = Any;
-        } else if (part == QLatin1String("Opponent.withMoreLandsThanYou")) {
-            spec.moreLandsThanYou = true;
-            anyTurnPlayerTerm = true;
-            if (spec.players == None) {
-                spec.players = OpponentsOnly;
-            }
         } else if (part == QLatin1String("Any")) {
             anyTurnPlayerTerm = true;
             anyPlainPlayerTerm = true;
@@ -56,7 +99,7 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
             const QStringList props = part.mid(4).split(QLatin1Char('+'));
             const bool playersToo = std::all_of(props.cbegin(), props.cend(), ValidSelector::isPlayerNeutralProp);
             if (!playersToo) {
-                spec.unsupported.append(part);
+                spec.unsupported.append(QStringLiteral("ValidTgts.") + part);
                 continue;
             }
             anyTurnPlayerTerm = true;
@@ -65,8 +108,10 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
             for (const char *type : {"Creature", "Planeswalker", "Battle"}) {
                 cardParts << QString::fromLatin1(type) + QLatin1Char('.') + part.mid(4);
             }
-        } else if (part.startsWith(QLatin1String("Player.")) || part.startsWith(QLatin1String("Opponent."))) {
-            spec.unsupported.append(part);
+        } else if (part.startsWith(QLatin1String("Player")) || part.startsWith(QLatin1String("Opponent"))) {
+            if (!readPlayerTerm(part, spec, anyTurnPlayerTerm, anyPlainPlayerTerm)) {
+                spec.unsupported.append(QStringLiteral("ValidTgts.") + part);
+            }
         } else {
             spec.cardTerms.append(part);
             cardParts.append(part);
@@ -83,7 +128,13 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
         // bases here, where the API's own target list says the stack is what it targets.
         spec.cards =
             ValidSelector::parse(cardParts.join(QLatin1Char(',')), allowX, false, allowCombatRefs, false, true, true);
-        spec.unsupported.append(spec.cards.unsupported);
+        // T6-SEL-SPELL-BASE: name the parameter that sent the selector, like the player forms above, so a bare tag
+        // (`Unreadable`, `hasManaAbility`) groups with every other `ValidTgts$` row instead of hiding in `(bare)`.
+        for (const QString &reason : spec.cards.unsupported) {
+            spec.unsupported.append(reason.startsWith(QLatin1String("ValidTgts."))
+                                        ? reason
+                                        : QStringLiteral("ValidTgts.") + reason);
+        }
     }
     return spec;
 }
@@ -95,17 +146,22 @@ CounterKinds CounterKinds::parse(const QString &text)
         const QStringList pieces = raw.trimmed().split(QLatin1Char('.'));
         const QString word = pieces.first().trimmed();
         Term term;
+        QStringList cardWords;
         if (word == QLatin1String("Spell")) {
             term.kind = Kind::Spell;
         } else if (word == QLatin1String("Activated")) {
             term.kind = Kind::Activated;
         } else if (word == QLatin1String("Triggered")) {
             term.kind = Kind::Triggered;
+        } else if (ValidSelector::parse(word).isSupported()) {
+            // T6-SEL-SPELL-BASE: a card word names a spell of that kind, the way Forge writes it:
+            // `TargetType$ Instant,Sorcery,Triggered` takes an instant or sorcery spell (or a triggered ability).
+            term.kind = Kind::Spell;
+            cardWords.append(word);
         } else {
             kinds.unsupported.append(raw.trimmed());
             continue;
         }
-        QStringList cardWords;
         bool ok = true;
         for (int i = 1; i < pieces.size(); ++i) {
             const QString limit = pieces.at(i).trimmed();
