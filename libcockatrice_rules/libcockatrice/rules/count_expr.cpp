@@ -3401,21 +3401,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->devotionColors = QStringLiteral("WUBRG").mid(color, 1);
         return node;
     }
-    if (head == QLatin1String("TriggerObjectsAttackers$Amount")) {
-        node->kind = Node::TriggerAttackerCount;
-        return node;
-    }
-    if (head.startsWith(QLatin1String("TriggerObjectsAttackers$Valid "))) {
-        // P2b: `TriggerObjectsAttackers$Valid Creature.!token`: the declaration's attackers matching a selector.
-        node->kind = Node::ListProp;
-        node->listName = QStringLiteral("TriggerObjectsAttackers");
-        node->listProp = QStringLiteral("Valid");
-        QStringList sub;
-        if (!parseCountSelector(head.section(QLatin1Char(' '), 1).trimmed(), false, *node, sub)) {
-            reasons.append(sub);
-            return nullptr;
+    if (head.startsWith(QLatin1String("TriggerObjectsAttackers$"))) {
+        // The declaration's attackers: how many there were (`$Amount`) or one property of them, read like the
+        // other trigger objects (`$Valid Creature.!token` filters them; `$GreatestCardPower` is the biggest power).
+        const QString prop = head.section(QLatin1Char('$'), 1).trimmed();
+        if (prop == QLatin1String("Amount")) {
+            node->kind = Node::TriggerAttackerCount;
+            return node;
         }
-        return node;
+        if (parseTriggeredCardProp(prop, QStringLiteral("TriggerObjectsAttackers"), *node, reasons)) {
+            return node;
+        }
+        return nullptr;
     }
     if (head.startsWith(QLatin1String("TriggeredBlocker$")) || head.startsWith(QLatin1String("TriggeredSource$")) ||
         head.startsWith(QLatin1String("TriggerObjectsCards$")) || head.startsWith(QLatin1String("TriggeredCardLKI$")) ||
@@ -3593,7 +3590,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::YouActive;
         return node;
     }
-    if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisCombat")) {
+    if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisCombat") ||
+        head == QLatin1String("TriggeredPlayersAttackedTarget$Amount")) {
+        // The distinct players attacked in this combat: the AttackedTarget$ list's count for the declaration
+        // (Commander Liara Portyr) is the same number as the opponents-attacked property.
         node->kind = Node::TriggerOpponentsAttackedCount;
         return node;
     }
@@ -3745,7 +3745,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->kind = Node::HighestDiscarded;
             return node;
         }
-        reasons.append(QStringLiteral("count:PlayerCountPlayers$HighestValid"));
+        // Any other selector: the most matching permanents one player (you included) controls, read from the
+        // board the server fills for every player (Scholarship Sponsor's `Land.YouCtrl`).
+        const QString selText = head.mid(QStringLiteral("PlayerCountPlayers$HighestValid").size()).trimmed();
+        if (!selText.isEmpty() && parseCountSelector(selText, false, *node, reasons)) {
+            node->kind = Node::PlayerProp;
+            node->listName = QStringLiteral("Players");
+            node->playerMode = QStringLiteral("HighestValid");
+            return node;
+        }
+        if (reasons.isEmpty()) {
+            reasons.append(QStringLiteral("count:PlayerCountPlayers$HighestValid"));
+        }
         return nullptr;
     }
     {
@@ -5194,6 +5205,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("Targeted$")) || trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
         trimmed.startsWith(QLatin1String("TriggerRemembered$")) || trimmed.startsWith(QLatin1String("TriggerCount$")) ||
         trimmed.startsWith(QLatin1String("TriggerObjectsAttackers$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredPlayersAttackedTarget$")) ||
         trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
         trimmed.startsWith(QLatin1String("TriggeredSpellAbility$")) || trimmed.startsWith(QLatin1String("Number$")) ||
         trimmed.startsWith(QLatin1String("SVar$")) || trimmed.startsWith(QLatin1String("Remembered$")) ||
