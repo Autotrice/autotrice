@@ -2,6 +2,8 @@
 // Casts (or copies and casts) remembered card(s) without paying their mana costs by putting them (or token copies)
 // onto the controller's stack for normal resolution.
 
+#include "../cost.h"
+#include "../cost_payment.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
@@ -107,12 +109,33 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
 {
     // T5A-VALIDTGTS-CARRIED: a targeted Play draws one arrow for the card it casts, so its count is the link's
     // own ("target card in a graveyard" is TargetMin$ 1 / TargetMax$ 1 by default).
-    QSet<QString> allowed = {"WithoutManaCost", "Controller",         "CopyCard",         "Defined",
-                             "Valid",           "ValidZone",          "ValidSA",          "Amount",
-                             "SuspendCast",     "ForgetPlayed",       "ReplaceGraveyard", "ValidTgts",
-                             "TgtZone",         "RememberPlayed",     "Destination",      "PlayCost",
-                             "ShowCards",       "CopyFromChosenName", "Mandatory",        "ImprintPlayed",
-                             "ForgetRemembered"};
+    QSet<QString> allowed = {"WithoutManaCost",
+                             "Controller",
+                             "CopyCard",
+                             "Defined",
+                             "Valid",
+                             "ValidZone",
+                             "ValidSA",
+                             "Amount",
+                             "SuspendCast",
+                             "ForgetPlayed",
+                             "ReplaceGraveyard",
+                             "ValidTgts",
+                             "TgtZone",
+                             "RememberPlayed",
+                             "Destination",
+                             "PlayCost",
+                             "ShowCards",
+                             "CopyFromChosenName",
+                             "Mandatory",
+                             "ImprintPlayed",
+                             "ForgetRemembered",
+                             "AllowRepeats",
+                             "ManaConversion",
+                             "ShowCardToActivator",
+                             "PlayRaiseCost",
+                             "PlayReduceCost",
+                             "ReplaceGraveyardValid"};
     if (ability.has(QStringLiteral("ValidTgts"))) {
         allowed.insert(QStringLiteral("TargetMin"));
         allowed.insert(QStringLiteral("TargetMax"));
@@ -243,13 +266,62 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         }
     }
     // PLAY-REPLACE-GRAVEYARD: "if the spell would go to a graveyard, exile it instead". Only `Exile` on a cast of the
-    // card itself is automated; a copy (never reaches a graveyard as a card) and a per-type filter stay manual.
+    // card itself is automated; a copy (never reaches a graveyard as a card) stays manual.
     if (ability.has(QStringLiteral("ReplaceGraveyard")) &&
         (ability.param(QStringLiteral("ReplaceGraveyard")).trimmed() != QLatin1String("Exile") ||
-         ability.has(QStringLiteral("ReplaceGraveyardValid")) ||
          ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True") ||
          ability.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True"))) {
         reasons.append(QStringLiteral("param:Play.ReplaceGraveyard"));
+    }
+    // PLAY-REPLACE-GRAVEYARD-VALID: only the cast cards the selector matches are exiled instead of graveyarded. The
+    // resolve judges it against the cast card, so the selector must be one it can read.
+    if (ability.has(QStringLiteral("ReplaceGraveyardValid"))) {
+        const QString replaceValid = ability.param(QStringLiteral("ReplaceGraveyardValid")).trimmed();
+        if (ability.param(QStringLiteral("ReplaceGraveyard")).trimmed() != QLatin1String("Exile") ||
+            ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True") ||
+            ability.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True") ||
+            !ValidSelector::parse(replaceValid).isSupported()) {
+            reasons.append(QStringLiteral("param:Play.ReplaceGraveyardValid"));
+        }
+    }
+    // PLAY-REPEATS: the same card is cast several times. Each cast must be a copy (a real card can only be cast
+    // once), so AllowRepeats$ True only rides along with CopyCard$ True; the resolve repeats the picked cards.
+    if (ability.has(QStringLiteral("AllowRepeats"))) {
+        const QString repeats = ability.param(QStringLiteral("AllowRepeats")).trimmed();
+        if ((repeats != QLatin1String("True") && repeats != QLatin1String("False")) ||
+            (repeats == QLatin1String("True") &&
+             ability.param(QStringLiteral("CopyCard")).trimmed() != QLatin1String("True"))) {
+            reasons.append(QStringLiteral("param:Play.AllowRepeats"));
+        }
+    }
+    // PLAY-CONVERSION: what the caster may spend the cost as. The caster pays by hand, so a readable
+    // ManaConversion$ changes nothing the server does; an unreadable one stays manual.
+    if (ability.has(QStringLiteral("ManaConversion")) &&
+        !ManaConversion::parse(ability.param(QStringLiteral("ManaConversion")).trimmed())) {
+        reasons.append(QStringLiteral("param:Play.ManaConversion"));
+    }
+    // SHOW-CARD-TO-ACTIVATOR: display only, the card is shown to the player casting it (a cast card is public on
+    // the stack anyway), so the server has nothing to do.
+    if (ability.has(QStringLiteral("ShowCardToActivator"))) {
+        const QString show = ability.param(QStringLiteral("ShowCardToActivator")).trimmed();
+        if (show != QLatin1String("True") && show != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:Play.ShowCardToActivator"));
+        }
+    }
+    // PLAY-COST-MODIFIERS: an extra or reduced cost the caster pays by hand with the rest of the cost; a readable
+    // one changes nothing the server computes, an unreadable one stays manual.
+    if (ability.has(QStringLiteral("PlayRaiseCost"))) {
+        const Cost extra = Cost::parse(ability.param(QStringLiteral("PlayRaiseCost")).trimmed());
+        if (extra.empty || !extra.unknownTokens.isEmpty()) {
+            reasons.append(QStringLiteral("param:Play.PlayRaiseCost"));
+        }
+    }
+    if (ability.has(QStringLiteral("PlayReduceCost"))) {
+        bool ok = false;
+        const int reduce = ability.param(QStringLiteral("PlayReduceCost")).trimmed().toInt(&ok);
+        if (!ok || reduce < 0) {
+            reasons.append(QStringLiteral("param:Play.PlayReduceCost"));
+        }
     }
     if (ability.has(QStringLiteral("CopyCard"))) {
         const QString val = ability.param(QStringLiteral("CopyCard")).trimmed();

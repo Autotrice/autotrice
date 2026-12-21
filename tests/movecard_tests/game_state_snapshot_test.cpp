@@ -633,6 +633,33 @@ TEST_F(GameStateSnapshotTest, DestroyingATokenParksTheHeldCardStashedBehindIt)
     EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
 }
 
+// #2149: transforming into a token retires it through the snapshot registry: a held snapshot keeps it alive, and
+// restoring that snapshot brings it back instead of writing to a freed object.
+TEST_F(GameStateSnapshotTest, TransformingIntoAHeldTokenParksItAndRestoreBringsItBack)
+{
+    WITH_APP;
+    QPointer<Server_Card> token = makeToken(players[0]);
+    ASSERT_NE(token, nullptr);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+    ASSERT_TRUE(before.referencedCards().contains(token.data()));
+
+    QPointer<Server_Card> shapeshifter = transformInto(players[0], token);
+    ASSERT_NE(shapeshifter, nullptr);
+    flushDeletes();
+    ASSERT_FALSE(token.isNull()) << "the held snapshot names the token, so it is parked, not freed";
+    EXPECT_TRUE(game->snapshotRegistry().isParked(token));
+
+    ASSERT_TRUE(before.restore(game));
+    EXPECT_EQ(token->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+    EXPECT_FALSE(game->snapshotRegistry().isParked(token));
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+    flushDeletes();
+    EXPECT_TRUE(shapeshifter.isNull()) << "the transform token is not in the snapshot, so it is deleted";
+    game->snapshotRegistry().release(&before);
+    flushDeletes();
+}
+
 // #2143: release() deletes a parked token; the card once stashed behind it is back in play and must survive.
 TEST_F(GameStateSnapshotTest, ReleasingAParkedTokenKeepsTheCardOnceStashedBehindIt)
 {

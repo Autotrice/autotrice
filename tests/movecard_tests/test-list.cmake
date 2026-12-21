@@ -658,6 +658,7 @@ set(MOVECARD_STANDARD_TESTS
   t6_repeateach_remembered_values_a_test
   t6_repl_count_events_test
   t6_etb_modifiers_a_test
+  t6u_bookkeeping_storesvar_test
   t6u_choice_apis_a_test
   t6u_animate_pump_effect_a_test
   t6u_mech_mutate_test
@@ -768,9 +769,11 @@ set(MOVECARD_STANDARD_TESTS
   t6_trig_modes_keyword_actions_test
   t6_repl_draw_bodies_test
   t6_tgt_constraints_b_test
+  train_t6u_spell_mana_turn_b_test
   t6u_counters_test
   t6_zone_origin_destination_b_test
   t6u_changezone_test
+  t6u_choice_apis_b_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

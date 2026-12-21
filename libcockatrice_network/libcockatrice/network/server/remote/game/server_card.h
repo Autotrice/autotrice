@@ -1902,10 +1902,10 @@ public:
     /**
      * @brief Stashes @p card inside this card, taking ownership of it: it is deleted with this
      * card unless the caller takes it back with takeStashedCard().
-     * @note A token is never stashed, and neither is a card that already holds a stash: its own
-     * stashed card (if any) is kept in its place and @p card is handed back instead.
-     * @return The card given up, which the caller must retire with SnapshotRegistry::retire(game, card)
-     * (a held undo snapshot may name it, #2149); nullptr when @p card itself was stashed.
+     * @return The card the caller must retire through SnapshotRegistry, or nullptr when @p card was
+     * stashed. A token is never stashed: if @p card would be destroyed on zone change (or already
+     * holds a stash), its own stashed card (if any) is kept in its place and @p card is handed back
+     * instead of being deleted here, so a held snapshot that names it keeps it alive (#2149).
      */
     [[nodiscard]] Server_Card *setStashedCard(Server_Card *card)
     {
