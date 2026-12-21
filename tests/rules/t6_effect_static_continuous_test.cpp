@@ -1,7 +1,8 @@
 /** @file t6_effect_static_continuous_test.cpp
- *  @brief T6 Effect-hosted Continuous statics, second pass: the prevention-sentence keywords the damage path reads
- *         from a permanent's granted line, an informational keyword a zone grant carries, and a type-changing P/T
- *         static whose selector tests no type. Made-up SVars.
+ *  @brief T6 Effect-hosted Continuous statics, second pass: an informational keyword a zone grant carries, and a
+ *         type-changing P/T static whose selector tests no type. A prevention-sentence keyword stays manual: the
+ *         damage path reads it only from an end-of-turn buff, never from a Continuous static's live grant.
+ *         Made-up SVars.
  *  @ingroup Tests
  */
 
@@ -38,17 +39,19 @@ bool hasPrefix(const QStringList &reasons, const QString &prefix)
 }
 } // namespace
 
-TEST(T6EffectStaticContinuous, PreventionSentenceKeywordOnBattlefieldIsSupported)
+TEST(T6EffectStaticContinuous, PreventionSentenceKeywordOnBattlefieldStaysManual)
 {
-    // Hunter's Ambush / Undergrowth: `AddKeyword$ Prevent all ... damage ... CARDNAME.` on the affected permanents is
-    // read by the damage path from the permanent's granted keyword list (PUMP-PREVENT), like a printed one.
+    // Hunter's Ambush / Undergrowth: the damage path (effectPreventsDamage, PUMP-PREVENT) reads these sentences only
+    // from Pump / Debuff end-of-turn buffs. A Continuous static's live keyword grant never becomes one, so marking it
+    // supported would report the prevention automated while the damage is still dealt.
     for (const char *sentence : {"Prevent all combat damage that would be dealt by CARDNAME.",
                                  "Prevent all damage that would be dealt by CARDNAME."}) {
         const EffectStaticSpec spec =
             parseOne(QStringLiteral("Mode$ Continuous | AffectedZone$ Battlefield | Affected$ "
                                     "Creature.nonGreen | AddKeyword$ ") +
                      QString::fromLatin1(sentence));
-        EXPECT_TRUE(spec.supported()) << sentence << ' ' << joined(spec).toStdString();
+        EXPECT_FALSE(spec.supported()) << sentence << ' ' << joined(spec).toStdString();
+        EXPECT_TRUE(hasPrefix(spec.reasons, QStringLiteral("static:keyword"))) << joined(spec).toStdString();
     }
 }
 

@@ -97,20 +97,6 @@ bool isDelayedLine(const ScriptAbility &line)
     return line.isValid() && line.kind != QLatin1String("Mode") && line.api == QLatin1String("DelayedTrigger");
 }
 
-/// KW-PREVENT: the sentence "keywords" that are really damage-prevention text (`Prevent all [combat] damage that would
-/// be dealt [to|by|to and by] CARDNAME.`). They have no keyword parser of their own: the damage path reads them from a
-/// permanent's granted keyword list, so an Effect's static that grants one runs like a printed grant.
-bool isPreventionSentenceKeyword(const QString &keyword)
-{
-    static const QSet<QString> sentences = {"Prevent all damage that would be dealt to CARDNAME.",
-                                            "Prevent all damage that would be dealt by CARDNAME.",
-                                            "Prevent all damage that would be dealt to and dealt by CARDNAME.",
-                                            "Prevent all combat damage that would be dealt to CARDNAME.",
-                                            "Prevent all combat damage that would be dealt by CARDNAME.",
-                                            "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
-    return sentences.contains(keyword);
-}
-
 /// Keys of a DelayedTrigger ability that are not part of the trigger it creates.
 bool delayedOnlyKey(const QString &key)
 {
@@ -1994,19 +1980,6 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 grantReasons.removeAll(QStringLiteral("valid:Player"));
                 grantReasons.removeIf(
                     [](const QString &why) { return why.startsWith(QLatin1String("keyword:Protection:")); });
-            }
-            // KW-PREVENT: a prevention sentence is read by the damage path from a battlefield permanent's granted
-            // keyword list, so it is no reason while the static affects battlefield permanents only.
-            if (!grant.keywords.isEmpty() && AffectedZones::parse(ability).battlefieldOnly()) {
-                bool allPrevention = true;
-                for (const QString &keyword : grant.keywords) {
-                    allPrevention = allPrevention && isPreventionSentenceKeyword(keyword);
-                }
-                if (allPrevention) {
-                    for (const QString &keyword : grant.keywords) {
-                        grantReasons.removeAll(QStringLiteral("keyword:") + keyword);
-                    }
-                }
             }
             if (!grantReasons.isEmpty() || grant.keywords.isEmpty()) {
                 spec.reasons.append(QStringLiteral("static:keyword"));
