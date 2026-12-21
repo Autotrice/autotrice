@@ -1206,6 +1206,8 @@ checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChos
     return reasons;
 }
 
+QStringList staticEffectReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars);
+
 /// FLOW-R1: every card remembered earlier in the same resolve moves out of a graveyard or exile. Which cards were
 /// remembered is the resolver's to know; a link whose remembering comes from another resolve is refused there.
 QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
@@ -1230,8 +1232,13 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
                                           "AttachedTo",
                                           "AttachedToPlayer",
                                           "Shuffle",
+                                          "StaticEffect",
+                                          "StaticEffectCheckSVar",
+                                          "StaticEffectSVarCompare",
                                           "Hidden"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // CHANGEZONE-STATIC: the server's planCards applies it to the remembered cards returned from a graveyard.
+    reasons.append(staticEffectReasons(ability, svars));
     if (ability.has(QStringLiteral("RememberChanged")) &&
         ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
@@ -1362,12 +1369,16 @@ QStringList staticEffectReasons(const ScriptAbility &ability, const QMap<QString
     }
     // The server applies it only to a card moved from the battlefield or a graveyard (zone_handler.cpp), without
     // Attacking$ or Transformed$. The moved cards are named by a target, Defined$, or a pick; a shape that names
-    // none has nothing to animate.
+    // none has nothing to animate. A remembered, imprinted or chosen card (planCards) gets it only from a graveyard.
     const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+    const bool targeted = ability.has(QStringLiteral("ValidTgts"));
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    const bool namedCards = defined == QLatin1String("Remembered") || defined == QLatin1String("Imprinted") ||
+                            defined == QLatin1String("ChosenCard");
     if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
         (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard")) ||
         ability.has(QStringLiteral("Attacking")) || ability.has(QStringLiteral("Transformed")) ||
-        (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")))) {
+        (!targeted && defined.isEmpty()) || (!targeted && namedCards && origin != QLatin1String("Graveyard"))) {
         reasons.append(QStringLiteral("param:ChangeZone.StaticEffect"));
     }
     reasons.removeDuplicates();
