@@ -70,15 +70,17 @@ TEST(AbilityCastSpec, FormsTheEventCannotTellStayManual)
          {"ValidCard$ Artifact,Creature.inZoneBattlefield | ValidSA$ SpellAbility.!ManaAbility",
           "ValidCard$ Artifact,Creature.inZoneBattlefield | ValidSA$ Activated.Loyalty",
           "ValidCard$ Card.Self | ValidSA$ Activated.Outlast", "ValidSA$ Activated.Eternalize,Activated.Embalm",
-          "ValidSA$ Activated.Loyalty | TargetsValid$ Player",
           "ValidSA$ Activated.Loyalty | ValidActivatingPlayer$ Player.EnchantedBy"}) {
         EXPECT_FALSE(parse(QStringLiteral("Mode$ AbilityCast | ") + line).unsupported.isEmpty()) << line;
     }
     // The activation record (CS10, #1611) lets the event tell these forms apart.
-    for (const char *line : {"ValidCard$ Elemental.inZoneBattlefield", "ValidSA$ SpellAbility.!ManaAbility",
-                             "ValidCard$ Artifact | ValidSA$ SpellAbility.!ManaAbility",
-                             "ValidCard$ Artifact.inZoneBattlefield | ValidSA$ Activated.!hasTapCost",
-                             "ValidSA$ Activated.Loyalty+CountersRemovedToPayGE2"}) {
+    for (const char *line :
+         {"ValidCard$ Elemental.inZoneBattlefield", "ValidSA$ SpellAbility.!ManaAbility",
+          "ValidCard$ Artifact | ValidSA$ SpellAbility.!ManaAbility",
+          "ValidCard$ Artifact.inZoneBattlefield | ValidSA$ Activated.!hasTapCost",
+          "ValidSA$ Activated.Loyalty+CountersRemovedToPayGE2",
+          // TargetsValid$ is judged when a target of the ability is chosen, which the record carries.
+          "ValidSA$ Activated.Loyalty | TargetsValid$ Player"}) {
         EXPECT_TRUE(parse(QStringLiteral("Mode$ AbilityCast | ") + line).unsupported.isEmpty()) << line;
     }
 }
@@ -119,8 +121,8 @@ TEST(AbilityCastSpec, CopyingTheAbility)
         return rules::checkSupport(script.faces.first()).abilities.value(0).supported;
     };
     EXPECT_TRUE(supported("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True"));
-    // Who activated it is not kept for the chain yet.
-    EXPECT_FALSE(supported("DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 2"));
+    // t6-defplayer-triggered: the activator is kept for the chain, so the trigger's activator is read.
+    EXPECT_TRUE(supported("DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 2"));
 }
 
 TEST(CounterAddedSpec, ValidSource)

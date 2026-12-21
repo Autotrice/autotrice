@@ -47,6 +47,10 @@ TEST(CantPreventStaticTest, ReadsTheFourForms)
     const auto yours = parse(" | IsCombat$ True | ValidSource$ Creature.YouCtrl");
     EXPECT_TRUE(yours.supported() && yours.combatOnly);
     EXPECT_EQ(yours.source, CantPreventStatic::YourCreatures);
+    // S5a: a spell's own line (`Spell.Self` with `EffectZone$ Stack`) names the source Self too.
+    const auto spellSelf = parse(" | ValidSource$ Spell.Self | EffectZone$ Stack");
+    EXPECT_TRUE(spellSelf.supported() && !spellSelf.combatOnly);
+    EXPECT_EQ(spellSelf.source, CantPreventStatic::Self);
     EXPECT_FALSE(CantPreventStatic::parse(ScriptAbility::parse("Mode$ CantGainLife")).present);
 }
 
@@ -54,7 +58,7 @@ TEST(CantPreventStaticTest, AnythingElseIsManual)
 {
     for (const char *params :
          {" | IsCombat$ False", " | ValidSource$ Creature.YouCtrl", " | ValidSource$ Creature.OppCtrl | IsCombat$ True",
-          " | ValidSource$ Spell.Self | EffectZone$ Stack", " | Affected$ Creature.IsRemembered"}) {
+          " | ValidSource$ Spell.Self", " | Affected$ Creature.IsRemembered"}) {
         EXPECT_TRUE(parse(params).present) << params;
         EXPECT_FALSE(parse(params).supported()) << params;
     }
@@ -98,8 +102,10 @@ TEST(CantPreventStaticTest, PreventionStopper)
     face.abilities = {ScriptAbility::parse(
         "SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg | ConditionPresent$ Creature.YouCtrl+powerGE4")};
     EXPECT_EQ(rules::preventionStopper(face), &face.abilities.first());
+    // The link's condition is measured by the caller (linkgate::check) once the spell resolves, not here, so a
+    // named condition still returns the ability; an unknown one simply fails that caller-side check.
     face.abilities = {ScriptAbility::parse("SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg | Condition$ Odd")};
-    EXPECT_EQ(rules::preventionStopper(face), nullptr);
+    EXPECT_EQ(rules::preventionStopper(face), &face.abilities.first());
     face.abilities = {ScriptAbility::parse("SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg")};
     face.svars["ST"] = "Mode$ CantPreventDamage | IsCombat$ True";
     EXPECT_EQ(rules::preventionStopper(face), nullptr);

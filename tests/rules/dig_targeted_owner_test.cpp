@@ -39,7 +39,8 @@ TEST(DigTargetedOwnerTest, ParsesTheForm)
 
 TEST(DigTargetedOwnerTest, DigAfterATargetedLinkIsSupported)
 {
-    const FaceSupport s = supportOf("DB$ Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | Defined$ TargetedOwner");
+    const FaceSupport s =
+        supportOf("DB$ Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | Defined$ TargetedOwner");
     EXPECT_FALSE(mentions(s, QStringLiteral("defined:Dig.TargetedOwner")));
 }
 
@@ -50,8 +51,9 @@ TEST(DigTargetedOwnerTest, DigWithItsOwnPlayerTargetStaysRefused)
     EXPECT_TRUE(mentions(s, QStringLiteral("defined:Dig.TargetedOwner")));
 }
 
-TEST(DigTargetedOwnerTest, OtherPlayerApisStayRefused)
+// The shared target-player post-pass reads TargetedOwner for every family, Mill included.
+TEST(DigTargetedOwnerTest, OtherPlayerApisReadTheSameTargetedOwner)
 {
     const FaceSupport s = supportOf("DB$ Mill | NumCards$ 1 | Defined$ TargetedOwner");
-    EXPECT_TRUE(mentions(s, QStringLiteral("defined:Mill.TargetedOwner")));
+    EXPECT_FALSE(mentions(s, QStringLiteral("defined:Mill.TargetedOwner")));
 }

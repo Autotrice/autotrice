@@ -44,7 +44,8 @@ TEST(CopyRemembered, ParsesSupported)
 TEST(CopyRemembered, ControllerIsTheRememberedCardsControllerOrYou)
 {
     EXPECT_TRUE(parseLine("DB$ CopyPermanent | Defined$ Remembered | Controller$ You").isSupported());
-    EXPECT_TRUE(parseLine("DB$ CopyPermanent | Defined$ Remembered | Controller$ RememberedController").isSupported());
+    // One token per remembered card can copy a different controller's card, so Controller$ there is only `You`.
+    EXPECT_FALSE(parseLine("DB$ CopyPermanent | Defined$ Remembered | Controller$ RememberedController").isSupported());
     // A controller the handler can't resolve stays manual.
     EXPECT_FALSE(parseLine("DB$ CopyPermanent | Defined$ Remembered | Controller$ Remembered").isSupported());
 }

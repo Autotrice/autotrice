@@ -83,22 +83,21 @@ TEST(TriggeredPlayerDefined, ActivatedAbilityKeepsTheReason)
               QStringList{"defined:SkipPhase.TriggeredTarget"});
 }
 
-TEST(TriggeredPlayerDefined, OppNonTriggeredTargetStaysManual)
+// OppNonTriggeredTarget is each other opponent of a damage trigger (#973), so the damage trigger reads it.
+TEST(TriggeredPlayerDefined, OppNonTriggeredTargetIsReadOnADamageTrigger)
 {
     for (const char *api : {"Poison | Num$ 1", "RevealHand", "SkipPhase | Phase$ BeginCombat"}) {
         const QString link = QStringLiteral("DB$ %1 | Defined$ OppNonTriggeredTarget").arg(QLatin1String(api));
-        const AbilitySupport s = check(kDamage, link.toUtf8().constData());
-        EXPECT_FALSE(s.supported) << qPrintable(link);
-        EXPECT_FALSE(s.reasons.isEmpty()) << qPrintable(link);
+        EXPECT_TRUE(check(kDamage, link.toUtf8().constData()).supported) << qPrintable(link);
     }
 }
 
-TEST(TriggeredPlayerDefined, ValidTgtsLinkKeepsItsReason)
+TEST(TriggeredPlayerDefined, ValidTgtsLinkReadsTheTriggeredTargetToo)
 {
-    const AbilitySupport poison = check(kDamage, "DB$ Poison | ValidTgts$ Player | Defined$ TriggeredTarget | Num$ 1");
-    EXPECT_FALSE(poison.supported);
-    const AbilitySupport hand = check(kDamage, "DB$ RevealHand | ValidTgts$ Player | Defined$ TriggeredTarget");
-    EXPECT_FALSE(hand.supported);
+    // The damage trigger names the damaged player, so TriggeredTarget is a player whether or not the link also
+    // targets one of its own (#1902: a link's own ValidTgts$ supplies the target words too).
+    EXPECT_TRUE(check(kDamage, "DB$ Poison | ValidTgts$ Player | Defined$ TriggeredTarget | Num$ 1").supported);
+    EXPECT_TRUE(check(kDamage, "DB$ RevealHand | ValidTgts$ Player | Defined$ TriggeredTarget").supported);
 }
 
 /// The real sample scripts (read from FORGE_CARDSFOLDER; skipped when it is unset).

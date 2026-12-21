@@ -217,7 +217,8 @@ TEST(TriggerSpecPhase, OtherParametersAreNotReady)
     EXPECT_FALSE(presentSecond.phaseReady);
     EXPECT_TRUE(presentSecond.unsupported.contains("trigger-param:Phase.IsPresent3"));
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | PlayerTurn$ True").phaseReady);
-    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | OpponentTurn$ True").phaseReady);
+    // OpponentTurn$ is the named NotPlayerTurn condition, so it does not gate the phase.
+    EXPECT_TRUE(phaseSpec("Phase$ Upkeep | OpponentTurn$ True").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | TriggerZones$ Hand").phaseReady);
     EXPECT_TRUE(phaseSpec("Phase$ Upkeep | TriggerZones$ Graveyard").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | Bogus$ 1").phaseReady);
@@ -299,7 +300,7 @@ TEST(TriggerSpecBlocks, BlockModesParseTheirEventsAndFilters)
 TEST(TriggerModeTable, ListsEachModeAndEventOnce)
 {
     QSet<QString> names, apis;
-    QSet<int> events;
+    QSet<QString> events;
     for (const TriggerMode &mode : TriggerModeRegistry::instance().modes()) {
         EXPECT_TRUE(mode.parse != nullptr) << mode.name.toStdString();
         EXPECT_FALSE(names.contains(mode.name)) << "duplicate mode " << mode.name.toStdString();
@@ -310,8 +311,11 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
         }
         for (const TriggerEventRule &rule : mode.events) {
             EXPECT_TRUE(rule.matches != nullptr);
-            EXPECT_FALSE(events.contains(int(rule.event))) << "duplicate event rule in " << mode.name.toStdString();
-            events.insert(int(rule.event));
+            // A once variant deliberately shares its event with the plain mode (FlippedCoinOnce), so the
+            // key is the event plus its once scope, not the event alone.
+            const QString key = QStringLiteral("%1/%2").arg(int(rule.event)).arg(int(rule.once));
+            EXPECT_FALSE(events.contains(key)) << "duplicate event rule in " << mode.name.toStdString();
+            events.insert(key);
         }
     }
     EXPECT_EQ(names, (QSet<QString>{"AbilityCast",
@@ -320,14 +324,15 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                     "Attached",
                                     "AttackerBlocked",
                                     "AttackerBlockedByCreature",
-                                    "AttackerUnblocked",
                                     "AttackersDeclared",
                                     "AttackersDeclaredOneTarget",
+                                    "AttackerUnblocked",
                                     "Attacks",
                                     "BecomeMonarch",
                                     "BecomeMonstrous",
                                     "BecomeRenowned",
                                     "BecomesCrewed",
+                                    "BecomesSaddled",
                                     "BecomesTarget",
                                     "Blocks",
                                     "ChangesController",
@@ -335,8 +340,10 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                     "ChangesZoneAll",
                                     "Clashed",
                                     "CommitCrime",
+                                    "Connives",
                                     "CounterAdded",
                                     "CounterAddedOnce",
+                                    "Countered",
                                     "CounterPlayerAddedAll",
                                     "CounterRemoved",
                                     "CounterRemovedOnce",
@@ -344,33 +351,46 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                     "Cycled",
                                     "DamageDone",
                                     "DayTimeChanges",
+                                    "Devoured",
                                     "Discarded",
                                     "DiscardedAll",
+                                    "Discover",
                                     "Drawn",
                                     "DungeonCompleted",
                                     "Exerted",
+                                    "Exiled",
                                     "Exploited",
                                     "Explores",
                                     "FacesDilemma",
+                                    "Fight",
+                                    "FightOnce",
                                     "FinalChapter",
                                     "FlippedCoin",
+                                    "FlippedCoinOnce",
                                     "FullyUnlock",
+                                    "GiveGift",
+                                    "Investigated",
                                     "LandPlayed",
                                     "LifeGained",
                                     "LifeLost",
                                     "LosesGame",
                                     "ManaExpend",
                                     "Phase",
+                                    "PhaseIn",
+                                    "PhaseOut",
+                                    "PhaseOutAll",
                                     "Proliferate",
                                     "RingTemptsYou",
                                     "RolledDie",
                                     "RolledDieOnce",
                                     "Sacrificed",
+                                    "Saddled",
                                     "Scry",
                                     "Shuffled",
                                     "SpellAbilityCast",
                                     "SpellCast",
                                     "SpellCopy",
+                                    "Stationed",
                                     "Surveil",
                                     "Taps",
                                     "TapsForMana",
@@ -379,6 +399,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                     "Transformed",
                                     "TurnBegin",
                                     "TurnFaceUp",
+                                    "Unattached",
                                     "UnlockDoor",
                                     "Untaps"}));
     EXPECT_EQ(apis, (QSet<QString>{"AbilityCast",
@@ -389,26 +410,33 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                    "Attached",
                                    "AttackerBlocked",
                                    "AttackerBlockedByCreature",
-                                   "AttackerUnblocked",
+                                   "AttackerBlockedOnce",
                                    "AttackersDeclared",
                                    "AttackersDeclaredOneTarget",
+                                   "AttackerUnblocked",
                                    "Attacks",
                                    "BecomeMonarch",
                                    "BecomeMonstrous",
                                    "BecomeRenowned",
                                    "BecomesCrewed",
+                                   "BecomesSaddled",
                                    "BecomesTarget",
+                                   "BecomesTargetOnce",
                                    "Blocks",
                                    "ChangesController",
                                    "ChangesZone",
                                    "ChangesZoneAll",
                                    "Clashed",
                                    "CommitCrime",
+                                   "Connives",
                                    "CounterAdded",
+                                   "CounterAddedAll",
                                    "CounterAddedOnce",
+                                   "Countered",
                                    "CounterPlayerAddedAll",
                                    "CounterRemoved",
                                    "CounterRemovedOnce",
+                                   "CounterTypeAddedAll",
                                    "Crewed",
                                    "Cycled",
                                    "DamageAll",
@@ -416,34 +444,53 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                    "DamageDone",
                                    "DamageDoneOnce",
                                    "DayTimeChanges",
+                                   "Devoured",
                                    "Discarded",
                                    "DiscardedAll",
+                                   "Discover",
                                    "Drawn",
                                    "DungeonCompleted",
                                    "Exerted",
+                                   "Exiled",
                                    "Exploited",
                                    "Explores",
                                    "FacesDilemma",
+                                   "Fight",
+                                   "FightOnce",
                                    "FlippedCoin",
+                                   "FlippedCoinOnce",
                                    "FullyUnlock",
+                                   "GiveGift",
+                                   "Investigated",
                                    "LandPlayed",
                                    "LifeGained",
                                    "LifeLost",
+                                   "LifeLostAll",
                                    "LosesGame",
                                    "ManaExpend",
+                                   "Milled",
+                                   "MilledAll",
+                                   "MilledOnce",
                                    "Phase",
+                                   "PhaseIn",
+                                   "PhaseOut",
+                                   "PhaseOutAll",
                                    "Proliferate",
                                    "RingTemptsYou",
                                    "RolledDie",
                                    "RolledDieOnce",
                                    "Sacrificed",
+                                   "SacrificedOnce",
+                                   "Saddled",
                                    "Scry",
                                    "Shuffled",
                                    "SpellAbilityCast",
                                    "SpellCast",
                                    "SpellCastOrCopy",
                                    "SpellCopy",
+                                   "Stationed",
                                    "Surveil",
+                                   "TapAll",
                                    "Taps",
                                    "TapsForMana",
                                    "TokenCreated",
@@ -451,7 +498,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                    "Transformed",
                                    "TurnBegin",
                                    "TurnFaceUp",
+                                   "Unattached",
                                    "UnlockDoor",
+                                   "UntapAll",
                                    "Untaps"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Attached), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TokenCreated), nullptr);

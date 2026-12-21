@@ -153,11 +153,11 @@ TEST(ReducecostFormsSpecTest, SpellTargetsAreReadOnTheStack)
         EXPECT_TRUE(m.validTargetSpellOnly) << line;
         EXPECT_TRUE(m.validTarget.isSupported()) << line;
     }
-    // A mixed list is not half-applied: the Spell alternative stays unreadable.
-    EXPECT_FALSE(
-        reasons(
-            "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$Spell.Instant,Creature")
-            .isEmpty());
+    // A mixed list is read as it stands (the Spell base is a selector too), but the target is not spell-only.
+    const CostModifier mixed =
+        mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$Spell.Instant,Creature");
+    EXPECT_TRUE(mixed.validTarget.isSupported());
+    EXPECT_FALSE(mixed.validTargetSpellOnly);
     // A player target is not a spell.
     EXPECT_FALSE(
         mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$Player.EnchantedBy")

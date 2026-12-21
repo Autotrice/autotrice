@@ -141,7 +141,11 @@ TEST(AnimateSpec, UnsupportedShapes)
 {
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Duration$ Perpetual | Types$ Creature")
                     .unsupported.contains("duration:Perpetual"));
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Imprinted | Types$ Creature").unsupported.contains("defined:Imprinted"));
+    // MEMORY-DEFINED: Imprinted is read by the shared Defined reader (an attachment's host or a kept card), so an
+    // unknown form is the one refused.
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Imprinted | Types$ Creature").isSupported());
+    EXPECT_TRUE(
+        parse("AB$ Animate | Defined$ ExiledWith | Types$ Creature").unsupported.contains("defined:ExiledWith"));
     EXPECT_TRUE(
         parse("AB$ Animate | Defined$ Self | Types$ RememberedType").unsupported.contains("types:RememberedType"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColor").chosenColor);

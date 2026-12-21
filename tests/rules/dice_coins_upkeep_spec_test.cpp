@@ -64,10 +64,11 @@ TEST(DiceCoinsUpkeepSpecTest, UnsupportedDiceAndCoinParametersStayManual)
             .contains(QStringLiteral("param:RollDice.EvenOddResults")));
     EXPECT_TRUE(abilityReasons("A:SP$ RollDice | Sides$ 6 | ChosenSVar$ A | OtherSVar$ B\n")
                     .contains(QStringLiteral("param:RollDice.ChosenSVar")));
-    EXPECT_TRUE(abilityReasons("A:SP$ RollDice | Sides$ 6 | ChosenSVar$ A | OtherSVar$ B\n")
+    EXPECT_TRUE(abilityReasons("A:SP$ RollDice | Sides$ 6 | OtherSVar$ B\n")
                     .contains(QStringLiteral("param:RollDice.OtherSVar")));
 
-    EXPECT_TRUE(
+    // L6a: a coin's own target and its prompt are read by the win/lose branches, so they are not a reason.
+    EXPECT_FALSE(
         abilityReasons(
             "A:SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ DBW\nSVar:DBW:DB$ GainLife | LifeAmount$ 1\n")
             .contains(QStringLiteral("param:FlipCoin.ValidTgts")));
@@ -75,7 +76,7 @@ TEST(DiceCoinsUpkeepSpecTest, UnsupportedDiceAndCoinParametersStayManual)
         abilityReasons(
             "A:SP$ FlipCoin | TargetType$ Creature | WinSubAbility$ DBW\nSVar:DBW:DB$ GainLife | LifeAmount$ 1\n")
             .contains(QStringLiteral("param:FlipCoin.TargetType")));
-    EXPECT_TRUE(
+    EXPECT_FALSE(
         abilityReasons(
             "A:SP$ FlipCoin | TgtPrompt$ Pick a target | WinSubAbility$ DBW\nSVar:DBW:DB$ GainLife | LifeAmount$ 1\n")
             .contains(QStringLiteral("param:FlipCoin.TgtPrompt")));
@@ -111,7 +112,8 @@ TEST(DiceCoinsUpkeepSpecTest, CumulativeUpkeepAndUnsupportedTriggersAndReplaceme
             "Name:Test Life Wall\nManaCost:1 B\nTypes:Enchantment\nK:Cumulative upkeep:PayLife<1>:Pay 1 life.\n")
             .faces[0]);
     ASSERT_EQ(lifeUpkeep.abilities.size(), 1);
-    EXPECT_EQ(lifeUpkeep.abilities[0].reasons, QStringList{QStringLiteral("unless:per-counter")});
+    // S3a1: a life cost per counter is one PayLife part owed once per counter, which the payer plan reads.
+    EXPECT_TRUE(lifeUpkeep.abilities[0].supported) << lifeUpkeep.abilities[0].reasons.join(",").toStdString();
 
     const FaceSupport payTrig =
         checkSupport(CardScript::parse("Name:Test Upkeep Watcher\nManaCost:2 R\nTypes:Creature\nPT:2/2\n"

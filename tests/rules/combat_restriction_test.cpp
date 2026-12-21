@@ -75,8 +75,8 @@ TEST(CombatRestriction, CantAttackSimple)
 {
     const CombatRestriction r = parse("Mode$ CantAttack | ValidCard$ Creature.ControlledBy You | Description$ x");
     EXPECT_EQ(r.kind, CombatRestriction::CantAttack);
-    // `ControlledBy You` is not a selector the server knows, so it stays advisory-unsupported.
-    EXPECT_FALSE(r.isSupported());
+    // `ControlledBy` is a selector the server knows, so this form is supported.
+    EXPECT_TRUE(r.isSupported());
     const CombatRestriction self = parse("Mode$ CantAttack | ValidCard$ Creature.YouCtrl | Description$ x");
     EXPECT_TRUE(self.isSupported());
     EXPECT_EQ(self.attacker.matches(creature(true)), Match::Yes);
@@ -276,10 +276,13 @@ TEST(CombatRestriction, TargetYouAndPlaneswalkerAreSupported)
     jaceWalker.youControl = false;
     EXPECT_EQ(jace.defenderSelectors[0].matches(jaceWalker), Match::No);
 
-    const CombatRestriction bad =
+    const CombatRestriction remembered =
         parse("Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You,Player.IsRemembered | Cost$ 2");
-    EXPECT_FALSE(bad.isSupported());
-    EXPECT_TRUE(bad.reasons.contains("defender:Player.IsRemembered"));
+    // `Player.IsRemembered` is the player the Effect remembered (combat_restriction.h DefenderBit), so the
+    // defender filter is supported and keeps no reason.
+    EXPECT_TRUE(remembered.isSupported());
+    EXPECT_TRUE((remembered.defenderMask & CombatRestriction::RememberedPlayer) != 0);
+    EXPECT_FALSE(remembered.reasons.contains("defender:Player.IsRemembered"));
 }
 
 // ---- COMBAT-RESTRICT-2: combined modes ----

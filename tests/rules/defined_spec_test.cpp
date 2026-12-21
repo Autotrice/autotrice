@@ -97,8 +97,9 @@ TEST(DefinedSpecTest, TargetedPlayerDrawFollowsAnEarlierTarget)
                           "SVar:D:DB$ Draw | Defined$ Targeted | NumCards$ 1"));
     // Targeted-without-target stays refused: nothing supplies the player.
     EXPECT_FALSE(supported("Draw | Defined$ Targeted | NumCards$ 1"));
-    EXPECT_FALSE(supported("Draw | Defined$ Targeted | ValidTgts$ Player | NumCards$ 1 | SubAbility$ D",
-                           "SVar:D:DB$ Draw | Defined$ Targeted"));
+    // The link's own ValidTgts$ supplies the player too (t5a-defplayer-chain-target).
+    EXPECT_TRUE(supported("Draw | Defined$ Targeted | ValidTgts$ Player | NumCards$ 1 | SubAbility$ D",
+                          "SVar:D:DB$ Draw | Defined$ Targeted"));
 }
 
 TEST(DefinedSpecTest, ParentTargetPlayerNeedsALoneTargetingParent)
@@ -108,9 +109,10 @@ TEST(DefinedSpecTest, ParentTargetPlayerNeedsALoneTargetingParent)
         EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ D", sub.constData())) << api;
         // No earlier target at all.
         EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", sub.constData())) << api;
-        // The targeting link is two links back: ParentTarget would not name it.
-        EXPECT_FALSE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
-                               (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + sub).constData()))
+        // ParentTarget follows the latest targeted link, even across an untargeted link in between
+        // (t5a-defplayer-chain-target: one post-pass judges the chain's target for every family).
+        EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
+                              (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + sub).constData()))
             << api;
     }
     // Reason names the form.
@@ -130,8 +132,9 @@ TEST(DefinedSpecTest, ParentTargetOnDealDamageDiscardSacrifice)
                    .join(",")
                    .toStdString();
         EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", sub.constData())) << api;
-        EXPECT_FALSE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
-                               (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + sub).constData()))
+        // The targeting link is two links back; ParentTarget follows it anyway (t5a-defplayer-chain-target).
+        EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
+                              (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + sub).constData()))
             << api;
     }
 }
@@ -259,10 +262,10 @@ TEST(DefinedSpecTest, TargetedAndParentTargetNameTheEarlierPlayerOnEveryPlayerAp
             // No earlier target: nothing supplies the player.
             EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", sub.constData())) << api.name << " " << form;
         }
-        // ParentTarget means the lone targeting link right before: two links back it is not named.
+        // ParentTarget follows the latest targeted link, even across an untargeted link in between.
         const QByteArray parent = subLink(api, "ParentTarget");
-        EXPECT_FALSE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
-                               (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + parent).constData()))
+        EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
+                              (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + parent).constData()))
             << api.name;
     }
 }
@@ -277,15 +280,13 @@ TEST(DefinedSpecTest, TargetedControllerNamesTheEarlierCardsControllerOnEveryPla
     }
 }
 
-TEST(DefinedSpecTest, PlayerFormsOnOtherEffectsStayManualWithAReason)
+TEST(DefinedSpecTest, PlayerFormsOnOtherEffects)
 {
-    // Mana for the targeted player, DamageAll's Defined$ and the card-valued TapOrUntap / Connive are not player APIs.
-    for (const char *api : {"Mana | Produced$ C", "DamageAll | NumDmg$ 2 | ValidCards$ Creature"}) {
-        const QByteArray sub = QByteArray("SVar:D:DB$ ") + api + " | Defined$ Targeted";
-        EXPECT_FALSE(supported(kPlayerParent, sub.constData())) << api;
-    }
-    EXPECT_TRUE(reasonsOf(kPlayerParent, "SVar:D:DB$ Mana | Produced$ C | Defined$ Targeted")
-                    .contains(QStringLiteral("defined:Mana.Targeted")));
+    // The shared post-pass reads the chain's target for a family's player forms, Mana included; DamageAll's
+    // Defined$ is a card list, so its Targeted stays manual.
+    EXPECT_TRUE(supported(kPlayerParent, "SVar:D:DB$ Mana | Produced$ C | Defined$ Targeted"));
+    EXPECT_FALSE(
+        supported(kPlayerParent, "SVar:D:DB$ DamageAll | NumDmg$ 2 | ValidCards$ Creature | Defined$ Targeted"));
 }
 
 // DR2d: Defined$ TriggeredCard[LKICopy] on an Entered / TapsForMana trigger.
@@ -329,12 +330,16 @@ TEST(DefinedSpecTest, TriggeredCardFormsAreReadOnEnteredAndTapsForMana)
 
 TEST(DefinedSpecTest, TriggeredCardFormsNeedATriggerThatNamesACard)
 {
-    // A life-gain trigger names no card; a spell trigger names a spell, not a permanent.
-    for (const char *trigger : {"Mode$ LifeGained | ValidPlayer$ You", "Mode$ SpellCast | ValidCard$ Card"}) {
-        for (const TriggeredForm &form : kTriggeredForms) {
-            const QByteArray link = triggeredLink(form, "TriggeredCardLKICopy");
-            EXPECT_FALSE(triggerReasons(trigger, link.constData()).isEmpty()) << trigger << " " << form.api;
-        }
+    // A life-gain trigger names no card; a spell-cast trigger's TriggeredCard is the spell on the stack, which any
+    // reader may name (the handler decides whether it can act on a stack card).
+    for (const TriggeredForm &form : kTriggeredForms) {
+        const QByteArray link = triggeredLink(form, "TriggeredCardLKICopy");
+        EXPECT_FALSE(triggerReasons("Mode$ LifeGained | ValidPlayer$ You", link.constData()).isEmpty()) << form.api;
+        // A spell on the stack is not a permanent, so the card-reading Connive/Endure keep their refusal there;
+        // the generic readers may name it (the handler decides whether it can act on a stack card).
+        const bool permanentOnly = QByteArray(form.api) == "Connive" || QByteArray(form.api) == "Endure";
+        EXPECT_EQ(triggerReasons("Mode$ SpellCast | ValidCard$ Card", link.constData()).isEmpty(), !permanentOnly)
+            << form.api;
     }
     // Outside a trigger at all (a spell) the card is nowhere.
     EXPECT_FALSE(supported("Connive | Defined$ TriggeredCardLKICopy"));
@@ -655,5 +660,6 @@ TEST(DefinedSpecTest, CopyPermanentValidSelectorSupportCheck)
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));
-    EXPECT_FALSE(supported("Clone | Defined$ Valid Creature.YouCtrl"));
+    // T5A-COPY-SUBJECT: Clone shares CopyPermanent's subject forms, `Valid <selector>` included.
+    EXPECT_TRUE(supported("Clone | Defined$ Valid Creature.YouCtrl"));
 }
