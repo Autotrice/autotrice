@@ -304,6 +304,16 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
                                int count,
                                const Server_Player *sourceController);
 
+/// MILL-REPLACE: how many cards @p miller really mills when milling @p count, after every face-up battlefield
+/// line the layer reads (rules::ReplacementSpec::MillAmount: "mills twice that many", "plus four instead"). The
+/// milling player orders the lines, so the server uses the order that mills the fewest. When a line the server
+/// can't apply could apply, @p count is returned unchanged and @p unknownReplacer names the card.
+int replacedMillCount(const rules::CardScriptLibrary &library,
+                      const QList<Server_Player *> &players,
+                      const Server_Player *miller,
+                      int count,
+                      const Server_Card **unknownReplacer = nullptr);
+
 /// S2a1: the links a Moved replacement's body runs after it sends the card elsewhere (its `SubAbility$` chain).
 struct MoveFollowUp
 {

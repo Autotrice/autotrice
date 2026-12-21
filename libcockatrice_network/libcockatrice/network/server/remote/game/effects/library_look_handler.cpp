@@ -595,32 +595,40 @@ public:
         if (multiple) {
             for (const QString &kind : changeValid.split(QLatin1Char(','))) {
                 if (!kind.trimmed().isEmpty()) {
-                    kinds.append(rules::ValidSelector::parse(kind.trimmed(), true));
+                    kinds.append(rules::ValidSelector::parseWithSVars(kind.trimmed(), ctx.svars));
                 }
             }
             if (kinds.isEmpty()) {
-                kinds.append(rules::ValidSelector::parse(QStringLiteral("Card"), true));
+                kinds.append(rules::ValidSelector::parseWithSVars(QStringLiteral("Card"), ctx.svars));
             }
         } else {
-            kinds.append(
-                rules::ValidSelector::parse(changeValid.isEmpty() ? QStringLiteral("Card") : changeValid, true));
+            kinds.append(rules::ValidSelector::parseWithSVars(
+                changeValid.isEmpty() ? QStringLiteral("Card") : changeValid, ctx.svars));
         }
-        bool kindsUseX = false;
+        QStringList xVars;
         for (const rules::ValidSelector &kind : kinds) {
             if (!kind.isSupported()) {
                 return QStringLiteral("Dig can't check %1; resolve it by hand").arg(changeValid);
             }
-            kindsUseX = kindsUseX || kind.usesX();
+            if (kind.usesX()) {
+                xVars.append(kind.xVar);
+            }
         }
+        xVars.removeDuplicates();
         if (multiple) {
             change = int(kinds.size()); // at most one card for each kind
         }
-        // VALID-SELECTOR-EXT: cmcLEX style tests read X from the ability's SVar.
+        // VALID-SELECTOR-EXT: cmcLEX style tests read their SVar (X, Y or a named one); one value is bound for the
+        // whole selector, so every kind must name the same one.
         std::optional<int> selectorX;
-        if (kindsUseX) {
+        if (!xVars.isEmpty()) {
+            if (xVars.size() > 1) {
+                return QStringLiteral("Dig reads two different SVars for %1; resolve it by hand").arg(changeValid);
+            }
             int xv = 0;
-            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
-                return QStringLiteral("Dig can't work out X for %1; resolve it by hand").arg(changeValid);
+            if (!effectsupport::evalAmount(xVars.first(), ctx, &xv)) {
+                return QStringLiteral("Dig can't work out %1 for %2; resolve it by hand")
+                    .arg(xVars.first(), changeValid);
             }
             selectorX = xv;
         }

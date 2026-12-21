@@ -4,6 +4,7 @@
 // origins, several cards (`ChangeNum$` above 1) and untargeted moves stay manual. Exception (ZONE-S4): an untargeted
 // move out of the caster's own hand to the battlefield or the top or bottom of their library, one card picked by the
 // caster from the cards matching `ChangeType$`.
+// T6-LIBPOS-SHUFFLE: a search's `Shuffle$ False` / `NoShuffle$ True` is honoured (the handler does not shuffle).
 
 #include "../count_expr.h"
 #include "../defined_spec.h"
@@ -127,6 +128,21 @@ QStringList shuffleReasons(const ScriptAbility &ability, bool pick = false)
         return {QStringLiteral("param:ChangeZone.Shuffle")};
     }
     return {};
+}
+
+/// T6-LIBPOS-SHUFFLE: `Shuffle$ False` / `NoShuffle$ True` on a library search. The search handler reads both and does
+/// not shuffle (the script decides whether a later link shuffles), so the "the shuffle must come from a later link"
+/// refusal of the search shape is settled here, once for every ChangeZone shape, like the visibility block below.
+void settleDeferredShuffle(const ScriptAbility &ability, QStringList &reasons)
+{
+    const bool shuffleFalse = ability.has(QStringLiteral("Shuffle")) &&
+                              ability.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("False");
+    const bool noShuffleTrue = ability.has(QStringLiteral("NoShuffle")) &&
+                               ability.param(QStringLiteral("NoShuffle")).trimmed() == QLatin1String("True");
+    if (shuffleFalse || noShuffleTrue) {
+        reasons.removeAll(QStringLiteral("zone:ChangeZone.Shuffle"));
+        reasons.removeAll(QStringLiteral("zone:ChangeZone.NoShuffle"));
+    }
 }
 
 /// CHANGEZONE-V4: `Tapped$ True` is only for a move onto the battlefield.
@@ -360,12 +376,11 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
         return {};
     }
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-    static const QSet<QString> forms = {"You",           "Player",
-                                        "Opponent",      "Player.Opponent",
-                                        "Player.Other",  "TargetedController",
-                                        "Targeted",      "TargetedPlayer",
-                                        "TargetedOwner", "ParentTarget",
-                                        "ChosenPlayer"}; // J4c: ChosenPlayer needs a ChoosePlayer link
+    static const QSet<QString> forms = {
+        "You",           "Player",         "Opponent",      "Player.Opponent", "Player.Other", "TargetedController",
+        "Targeted",      "TargetedPlayer", "TargetedOwner", "ParentTarget",
+        "ChosenPlayer",    // J4c: ChosenPlayer needs a ChoosePlayer link
+        "ReplacedTarget"}; // t6b: the damaged player of a replacement body
     const bool others = who != QLatin1String("You");
     const PlayerSpec spec = PlayerSpec::parse(who);
     // CHANGEZONE-V6: a Triggered* form; checkChain keeps them to the chains that have one.
@@ -1010,9 +1025,10 @@ checkChangeZoneOwnTwoZonePick(const ScriptAbility &ability, bool playerChosen, c
 /// ZONE-EXILE-PICK: the caster picks from their own exile (or, B1, their command zone), untargeted ("you may put a land
 /// card from among the exiled cards onto the battlefield", "return a creature card you own from exile to your hand").
 /// B1: Forge reads a move with no `ValidTgts$` and no `Defined$` as a hidden pick even when `Hidden$` is left out, so
-/// only `Hidden$ False` (or a target or a Defined$ card) leaves this form. `ChangeType$` is required; it may or may not
-/// name the remembered cards. To the hand or the battlefield; `ForgetChanged$ True` drops the picked cards from the
-/// remembered set. Another chooser and any other entering state stay manual.
+/// only `Hidden$ False` (or a target or a Defined$ card) leaves this form. An exile pick needs a `ChangeType$` (it may
+/// or may not name the remembered cards); a command-zone pick may leave it out (every commander is a candidate). To the
+/// hand or the battlefield; `ForgetChanged$ True` drops the picked cards from the remembered set. Another chooser and
+/// any other entering state stay manual.
 bool exilePickForm(const ScriptAbility &ability)
 {
     const QString from = ability.param(QStringLiteral("Origin")).trimmed();
@@ -1022,8 +1038,10 @@ bool exilePickForm(const ScriptAbility &ability)
     }
     const QString hidden = ability.param(QStringLiteral("Hidden")).trimmed();
     // Q6b: `ChooseFromDefined$` names the cards to pick among (`ExiledWithSource`), so no `ChangeType$` is needed.
-    return (!ability.param(QStringLiteral("ChangeType")).trimmed().isEmpty() ||
-            ability.has(QStringLiteral("ChooseFromDefined"))) &&
+    // B1: a command-zone pick names no type either: every commander there is a candidate (the server's commandPick).
+    const bool namesCards = !ability.param(QStringLiteral("ChangeType")).trimmed().isEmpty() ||
+                            ability.has(QStringLiteral("ChooseFromDefined"));
+    return (namesCards || from == QLatin1String("Command")) &&
            (hidden == QLatin1String("True") || !ability.has(QStringLiteral("Hidden")));
 }
 
@@ -2229,6 +2247,8 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(reason);
         }
     }
+    // T6-LIBPOS-SHUFFLE: the shuffle parameters of a search are settled once here (see settleDeferredShuffle).
+    settleDeferredShuffle(ability, reasons);
     // Q6c: the two-destination forms (top or bottom of a library, hand or graveyard) ride a targeted move, a pick or
     // a search. The combination is checked once here; the single params are removed when it is one the server reads.
     if (ability.has(QStringLiteral("AlternativeDecider")) || ability.has(QStringLiteral("DestinationAlternative")) ||

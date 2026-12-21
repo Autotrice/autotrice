@@ -2091,6 +2091,69 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
     return applyCounterLines(lines, count, counterName);
 }
 
+int replacedMillCount(const rules::CardScriptLibrary &library,
+                      const QList<Server_Player *> &players,
+                      const Server_Player *miller,
+                      int count,
+                      const Server_Card **unknownReplacer)
+{
+    if (count <= 0 || !miller) {
+        return count;
+    }
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (!players.isEmpty() && players.first()->getGame()) {
+        evalScope.emplace(players.first()->getGame(), library);
+    }
+    int add = 0;
+    int multiplier = 1;
+    const Server_Card *unknown = nullptr;
+    for (Server_Player *holder : players) {
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->getPhasedOut()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (!(spec.events & rules::ReplacementSpec::MillEvent) || spec.isInert()) {
+                    continue;
+                }
+                if (spec.kind == rules::ReplacementSpec::MillAmountLine) {
+                    // A `You` line is about its holder's mill, an `Opponent` line about anyone else's, and a line
+                    // with no player filter about every mill.
+                    if ((spec.millAmount.you && holder != miller) || (spec.millAmount.opponent && holder == miller)) {
+                        continue;
+                    }
+                    multiplier *= spec.millAmount.multiplier;
+                    add += spec.millAmount.add;
+                } else {
+                    unknown = unknown ? unknown : permanent;
+                }
+            }
+        }
+    }
+    if (!players.isEmpty() && players.first()->getGame()) {
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+            for (const rules::ScriptAbility &r : source.lines) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+                if ((spec.events & rules::ReplacementSpec::MillEvent) && spec.kind != rules::ReplacementSpec::Inert) {
+                    unknown = unknown ? unknown : source.card; // an Effect's line is never applied
+                }
+            }
+        }
+    }
+    if (unknown) {
+        if (unknownReplacer) {
+            *unknownReplacer = unknown;
+        }
+        return count;
+    }
+    // The milling player orders the lines; multiplying first then adding mills the fewest cards.
+    return int(qMin<qint64>(qint64(count) * multiplier + add, 1000000));
+}
+
 bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller)
 {
     if (!card || !controller || !controller->getGame()) {
@@ -3402,6 +3465,12 @@ DamageRedirect damageRedirect(Server_Game *game,
             const rules::CardFace *face = faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                // t6-repl-dmg-redirect: "as long as CARDNAME is untapped": the gate is measured from the holder.
+                const rules::StaticCondition &gate = spec.damageRedirect.filter.condition;
+                if (gate.conditional && serverrules::gateConditionHolds(game, library, gate, *face, holderPlayer,
+                                                                        holder) != rules::Match::Yes) {
+                    continue;
+                }
                 if (spec.kind != rules::ReplacementSpec::DamageRedirectLine ||
                     !damageLineHits(library, spec.damageRedirect.filter, holder, holderPlayer->getPlayerId(), source,
                                     sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
@@ -3518,6 +3587,12 @@ DamageBodyHit damageBody(Server_Game *game,
             const rules::CardFace *face = faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                // t6-repl-dmg-redirect: a permanent's own line may be gated ("while equipped"): measure it here.
+                const rules::StaticCondition &gate = spec.damageBody.filter.condition;
+                if (gate.conditional && serverrules::gateConditionHolds(game, library, gate, *face, holderPlayer,
+                                                                        holder) != rules::Match::Yes) {
+                    continue;
+                }
                 if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
                     !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
                                     sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
@@ -4364,6 +4439,8 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         std::optional<rules::ReplacementSpec::DrawBody> drawBody; ///< C1-9: the body is itself a draw
         std::optional<rules::ReplacementSpec::RunChain> chain;    ///< C1-9: the body line's own conditions
         bool wholeCount = false; ///< C1-9: `Event$ DrawCards`: the body replaces the whole instruction
+        /// T6: the line's board gate (Archmage Ascension): 1 holds, 0 does not, -1 cannot be measured here.
+        int conditionHolds = 1;
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;
@@ -4420,9 +4497,22 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                                       permanent, da.prevent});
                     }
                 } else {
+                    int conditionHolds = 1;
+                    if (spec.runChain && spec.runChain->condition.conditional) {
+                        // T6: the line's board gate ("as long as CARDNAME has six or more quest counters") is measured
+                        // against the holder's board before the line applies. An unmeasurable gate refuses the draw.
+                        const QList<Server_Player *> live = serverrules::livePlayers(game);
+                        rules::BoardView board = serverrules::buildBoard(
+                            live, library, holder, permanent, serverrules::anyTypeChangingStatic(live, library));
+                        board.yourTurn = game->getActivePlayer() == holder->getPlayerId();
+                        const rules::Match m =
+                            spec.runChain->condition.evaluate(spec.runChain->condition.measure(board, face->svars));
+                        conditionHolds = m == rules::Match::Yes ? 1 : (m == rules::Match::No ? 0 : -1);
+                    }
                     const bool bodyOk = bodies == DrawBodies::Allow && spec.runChain &&
                                         (g_drawBodiesTrusted || spec.bodySupported(*face));
                     Candidate cand{permanent, holder, r, lineIndex, bodyOk, bodyOk && spec.runChain->optional};
+                    cand.conditionHolds = conditionHolds;
                     if (bodyOk) {
                         cand.chain = spec.runChain;
                         cand.wholeCount = r.api == QLatin1String("DrawCards");
@@ -4451,6 +4541,17 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     QList<Candidate> deferredEmptyLibrary;
     QList<Candidate> bodyLines; // C1-4: body lines that apply to every draw
     for (const Candidate &c : unsupported) {
+        if (c.chain && c.chain->condition.conditional) {
+            if (c.conditionHolds == 0) {
+                continue; // T6: the line's board gate does not hold, so it does not apply to this draw
+            }
+            if (c.conditionHolds < 0) {
+                out.refusedBy = c.card;
+                out.gapApi = c.line.api;
+                out.refusalReason = QStringLiteral("%1 may change this draw; draw by hand").arg(c.card->getName());
+                return out;
+            }
+        }
         bool deferred = false;
         if (drawLineMayApply(game, c.line, c.controller, drawer, count, !lines.isEmpty(), ctx, initialHandSize,
                              initialLibrarySize, deferred)) {

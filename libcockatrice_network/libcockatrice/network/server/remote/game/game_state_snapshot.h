@@ -11,6 +11,7 @@
 /// The game-level values (turn, phase, pending trigger events) and the game-wide rules state (stack order, prompts,
 /// effects, turn structure, turn history) ride in the same snapshot and delta, see game_state_rules.h.
 /// Not wired into command processing yet.
+/// Not wired into command processing yet; the game-level RulesState is a later slice.
 
 #include "server_abstract_player.h"
 #include "server_arrow.h"

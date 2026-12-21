@@ -1114,6 +1114,15 @@ void offerTriggers(Server_Game *game,
         context.phaseCount = phaseCounts[e].first;
         context.mainPhaseCount = phaseCounts[e].second;
         context.firstCombat = event.firstCombat;
+        // Attacks / AttackersDeclared: the phase events carry the flag, an attack event does not; the turn's combat
+        // count says whether this declaration is the first combat's.
+        if (!context.firstCombat &&
+            (event.kind == rules::TriggerSpec::Event::Attacks ||
+             event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
+             event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) &&
+            game->getTurnHistory()) {
+            context.firstCombat = game->getTurnHistory()->combatsBegun <= 1;
+        }
         context.dayTimeKnown = event.kind == rules::TriggerSpec::Event::DayTimeChanges;
         context.dayTime = context.dayTimeKnown ? event.eventAmount : 0;
         context.produced = event.produced;
@@ -2702,6 +2711,8 @@ bool offeredByAutomation(const TriggerEvent &event)
         // T5b keyword actions: a creature saddles or crews, a Mount becomes saddled, a creature stations a
         // Spacecraft and permanents are devoured, each noted by the handler that performs the action.
         Event::Saddled, Event::BecomesSaddled, Event::Stationed, Event::Devoured,
+        // GiveGift: the gift a spell promised at cast time is given during its resolve.
+        Event::GiveGift,
         // P5e trigger modes: a permanent changed controller during a resolve, a prompt answer chose a mode (a
         // dilemma), an enter made it day or night, and an effect shuffled a library (`DB$ Shuffle`, a search, a
         // fetchland), which cmdShuffle notes like a hand-made SHUFFLE.

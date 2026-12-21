@@ -711,10 +711,11 @@ Match gate(const QString &selector, const CardFacts &card)
 }
 } // namespace
 
-TEST(ValidSelectorJ5e, SpellBaseIsOnlyReadWhereTheCallerAsksForIt)
+TEST(ValidSelectorJ5e, SpellBaseIsReadByEveryCaller)
 {
-    // A cost modifier or static judges a card that may still be in hand, so it keeps refusing `Spell`.
-    EXPECT_FALSE(ValidSelector::parse("Spell.Blue").isSupported());
+    // T6-SEL-SPELL-BASE: a cost modifier or static may judge a card that is still in hand, but `Spell` is still
+    // meaningful there (Forge writes it for an instant or sorcery card away from the stack), so it parses everywhere.
+    EXPECT_TRUE(ValidSelector::parse("Spell.Blue").isSupported());
     EXPECT_TRUE(ValidSelector::parse("Spell.Blue", true, false, false, false, true).isSupported());
 }
 
@@ -796,7 +797,7 @@ TEST(ValidSelectorJ5e, AnyTargetsWithACardOnlyPropertyStayManual)
     // Players can't be asked "was dealt damage this turn", so keeping them would silently drop them.
     const TargetSpec spec = TargetSpec::parse("Any.wasDealtDamageThisTurn");
     EXPECT_FALSE(spec.isSupported());
-    EXPECT_EQ(spec.unsupported, QStringList{"Any.wasDealtDamageThisTurn"});
+    EXPECT_EQ(spec.unsupported, QStringList{"ValidTgts.Any.wasDealtDamageThisTurn"});
     EXPECT_FALSE(TargetSpec::parse("Any.bogus").isSupported());
 }
 

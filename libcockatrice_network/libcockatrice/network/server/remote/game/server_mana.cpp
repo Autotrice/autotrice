@@ -265,6 +265,26 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
                                            bool *restricts = nullptr)
 {
     rules::ManaConversion conversion;
+    auto applyLine = [&](const rules::ScriptAbility &line, const Server_Card *host, bool byController) {
+        const rules::ManaConvertStatic spec = rules::ManaConvertStatic::parse(line);
+        if (!spec.present || (spec.youOnly && !byController)) {
+            return;
+        }
+        rules::SpendPurpose seen = purpose; // from the host's side
+        seen.facts.youControl = byController;
+        seen.facts.isSource = subject == host;
+        const rules::Match answer = spec.covers(seen, byController);
+        if (answer == rules::Match::Yes) {
+            conversion.merge(spec.conversion);
+        } else if (answer == rules::Match::Unknown) {
+            if (unread) {
+                unread->append(host->getName());
+            }
+            if (restricts) {
+                *restricts = *restricts || spec.restricts;
+            }
+        }
+    };
     for (Server_Player *controller : serverrules::livePlayers(game)) {
         const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
         if (!table) {
@@ -278,23 +298,32 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
                 continue;
             }
             for (const rules::ScriptAbility &line : liveStaticsOf(host, *face)) {
-                const rules::ManaConvertStatic spec = rules::ManaConvertStatic::parse(line);
-                if (!spec.present || (spec.youOnly && !byController)) {
-                    continue;
+                applyLine(line, host, byController);
+            }
+        }
+    }
+    // EffectZone$ Command: a static hosted by a card in the command zone (a conspiracy's "you may spend mana
+    // as though it were mana of any color"). Only the lines that say they work from there.
+    for (Server_Player *controller : serverrules::livePlayers(game)) {
+        const Server_CardZone *command = controller->getZones().value(ZoneNames::COMMAND, nullptr);
+        if (!command) {
+            continue;
+        }
+        const bool byController = controller == payer;
+        for (const Server_Card *host : command->getCards()) {
+            const rules::CardFace *face =
+                host->getFaceDown() || !serverrules::exists(host) ? nullptr : serverrules::faceOf(library, host);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : liveStaticsOf(host, *face)) {
+                bool hostedHere = false;
+                for (const QString &zone :
+                     line.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).split(QLatin1Char(','))) {
+                    hostedHere = hostedHere || zone.trimmed() == QLatin1String("Command");
                 }
-                rules::SpendPurpose seen = purpose; // from the host's side
-                seen.facts.youControl = byController;
-                seen.facts.isSource = subject == host;
-                const rules::Match answer = spec.covers(seen, byController);
-                if (answer == rules::Match::Yes) {
-                    conversion.merge(spec.conversion);
-                } else if (answer == rules::Match::Unknown) {
-                    if (unread) {
-                        unread->append(host->getName());
-                    }
-                    if (restricts) {
-                        *restricts = *restricts || spec.restricts;
-                    }
+                if (hostedHere) {
+                    applyLine(line, host, byController);
                 }
             }
         }
@@ -509,8 +538,10 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             if ((card == self && !ability.reflectIs) || card->getFaceDown()) {
                 continue; // a face-down permanent is colourless and has no abilities
             }
-            const rules::Match match =
-                ability.reflectValid.matches(serverrules::factsOf(library, card, other == player, false));
+            rules::CardFacts facts = serverrules::factsOf(library, card, other == player, false);
+            // A `Valid$ Defined.Self` selector is read as `Card.Self`, which matches the source card only.
+            facts.isSource = card == self;
+            const rules::Match match = ability.reflectValid.matches(facts);
             if (match == rules::Match::Unknown) {
                 known = false;
                 continue;
@@ -520,7 +551,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             }
             if (ability.reflectIs) {
                 // MANA-QW `ReflectProperty$ Is`: the permanent's own colours.
-                addColors(serverrules::factsOf(library, card, other == player, false));
+                addColors(facts);
                 continue;
             }
             if (game->getAutomateCardEffects() && abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown) {
@@ -914,11 +945,11 @@ QList<MayApply> gather(Server_Game *game,
             if (!spec.manaProduce.present || !activeIn(spec, QStringLiteral("Command"))) {
                 continue;
             }
-            const Verdict verdict = lineVerdict(spec, library, effect.controller, nullptr, effect.card, source,
-                                                activator, amount);
+            const Verdict verdict =
+                lineVerdict(spec, library, effect.controller, nullptr, effect.card, source, activator, amount);
             if (verdict != Verdict::No) {
-                out.append({effect.card ? effect.card->getName() : QStringLiteral("an effect"), spec.manaProduce,
-                            verdict});
+                out.append(
+                    {effect.card ? effect.card->getName() : QStringLiteral("an effect"), spec.manaProduce, verdict});
             }
         }
     }
@@ -2130,9 +2161,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (ability.taps) {
         // MANA-PRODUCE-REPLACE: the `Event$ ProduceMana` lines the server read change the mana made (a type, an
         // amount); one it can't judge refuses the tap.
-        const manareplace::ManaReplacement replaced = manareplace::replaceProduced(
-            game, library, card, player, produced.left(produced.size() - bonus.size()), bonus,
-            ability.doublePool ? std::nullopt : std::optional<int>(amount));
+        const manareplace::ManaReplacement replaced =
+            manareplace::replaceProduced(game, library, card, player, produced.left(produced.size() - bonus.size()),
+                                         bonus, ability.doublePool ? std::nullopt : std::optional<int>(amount));
         if (!replaced.refuse.isEmpty()) {
             return refused(replaced.refuse, true);
         }
