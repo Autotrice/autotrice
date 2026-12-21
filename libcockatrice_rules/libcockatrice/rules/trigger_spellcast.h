@@ -112,6 +112,13 @@ private:
 /// judge is a reason in `unsupported`; with none, the trigger is offered when a matching spell is cast.
 void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec);
 
+/// One `ValidSA$` alternative of the activated-ability kind (`Activated[.<props>]` / `SpellAbility[.<props>]`): the
+/// activation kind, whether mana abilities count, the tap cost, the extra cost kinds and who controls the ability.
+/// AbilityCast and SpellAbilityCast read them the same way. @p controller is narrowed by `YouCtrl` / `OppCtrl`
+/// (1 you, -1 opponent, 0 unnamed). Returns false when a prop is one the server can't judge; @p spec then keeps what
+/// was read.
+bool parseActivatedAbilityTerm(const QString &term, TriggerSpec &spec, int &controller);
+
 /// `Mode$ SpellAbilityCast` as the Magus Lucea Kane effect writes it (`ValidSA$ Activated,Spell | HasXManaCost$ True`):
 /// a SpellCast trigger that also listens for activated abilities, with {X} in the spell's mana cost or the ability's
 /// cost. Any other shape is a reason in `unsupported`.
