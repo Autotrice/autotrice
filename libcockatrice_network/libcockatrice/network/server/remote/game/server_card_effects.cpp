@@ -9047,14 +9047,14 @@ QString runResolveSegment(SegmentContext &seg,
             ++supportedEffects;
         } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
                    api == QLatin1String("PutCounterAll")) {
-            const QString type = link.param(QStringLiteral("CounterType")).trimmed();
+            QString type = link.param(QStringLiteral("CounterType")).trimmed();
             int count = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), handlerContext, &count,
                                          QStringLiteral("1")) ||
                 count <= 0) {
                 return QStringLiteral("this effect has no counter amount the server can read");
             }
-            const int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
+            int signedCount = api == QLatin1String("RemoveCounter") ? -count : count;
             if (api != QLatin1String("RemoveCounter")) {
                 // COUNTER-REPLACE: a line the server can't read (a player's counters, another amount) keeps this by
                 // hand.
@@ -9092,44 +9092,71 @@ QString runResolveSegment(SegmentContext &seg,
             };
             QString reason;
             if (api == QLatin1String("PutCounterAll")) {
-                const QString valid = link.param(QStringLiteral("ValidCards"));
-                const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
-                if (targeted && (!target.player || target.card || allTargets.size() != 1)) {
-                    return QStringLiteral("this spell targets a card, not a player");
-                }
-                for (Server_Player *p : players) {
-                    if (targeted && p != target.player) {
-                        continue; // "each creature target player controls"
+                // One pass of a counter set: every permanent matching @p valid gets @p amount counters of @p kind.
+                const auto putAllOfKind = [&](const QString &valid, const QString &kind, int amount) -> QString {
+                    const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+                    if (targeted && (!target.player || target.card || allTargets.size() != 1)) {
+                        return QStringLiteral("this spell targets a card, not a player");
                     }
-                    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                        if (!serverrules::exists(permanent)) {
-                            continue; // PHASING
+                    type = kind;
+                    signedCount = amount;
+                    for (Server_Player *p : players) {
+                        if (targeted && p != target.player) {
+                            continue; // "each creature target player controls"
                         }
-                        rules::CardFacts facts =
-                            factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent);
-                        if (caster && caster->getGame()) {
-                            // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
-                            serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr,
-                                                             caster->getGame()->getCombat(), caster, &remembered.cards);
-                        }
-                        if (!remembered.pendingTokenGroups.isEmpty()) {
-                            // W16-REMEMBER-TOKENS: the remembered tokens aren't made yet, so nothing here is one of
-                            // them.
-                            facts.rememberedKnown = true;
-                            facts.isRemembered = remembered.cards.contains(permanent);
-                        }
-                        const rules::Match m = selector.matches(facts);
-                        if (m == rules::Match::Unknown) {
-                            return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                                .arg(nameOf(permanent), valid);
-                        }
-                        if (m == rules::Match::Yes) {
-                            reason = addCounters(permanent, p);
-                            if (!reason.isEmpty()) {
-                                return reason;
+                        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                        for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                            if (!serverrules::exists(permanent)) {
+                                continue; // PHASING
+                            }
+                            rules::CardFacts facts = factsOf(library, permanent, p == caster,
+                                                             sourcePermanent && permanent == sourcePermanent);
+                            if (caster && caster->getGame()) {
+                                // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
+                                serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr,
+                                                                 caster->getGame()->getCombat(), caster,
+                                                                 &remembered.cards);
+                            }
+                            if (!remembered.pendingTokenGroups.isEmpty()) {
+                                // W16-REMEMBER-TOKENS: the remembered tokens aren't made yet, so nothing here is one
+                                // of them.
+                                facts.rememberedKnown = true;
+                                facts.isRemembered = remembered.cards.contains(permanent);
+                            }
+                            const rules::Match m = selector.matches(facts);
+                            if (m == rules::Match::Unknown) {
+                                return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                    .arg(nameOf(permanent), valid);
+                            }
+                            if (m == rules::Match::Yes) {
+                                const QString why = addCounters(permanent, p);
+                                if (!why.isEmpty()) {
+                                    return why;
+                                }
                             }
                         }
+                    }
+                    return QString();
+                };
+                if (const QString why = putAllOfKind(link.param(QStringLiteral("ValidCards")), type, signedCount);
+                    !why.isEmpty()) {
+                    return why;
+                }
+                if (link.has(QStringLiteral("CounterType2"))) {
+                    int count2 = 0;
+                    if (!effectsupport::amountOf(link, QStringLiteral("CounterNum2"), handlerContext, &count2,
+                                                 QStringLiteral("1")) ||
+                        count2 <= 0) {
+                        return QStringLiteral("this effect has no counter amount the server can read");
+                    }
+                    // The second set: ValidCards2 defaults to the first selector.
+                    const QString valid2 = link.has(QStringLiteral("ValidCards2"))
+                                               ? link.param(QStringLiteral("ValidCards2"))
+                                               : link.param(QStringLiteral("ValidCards"));
+                    if (const QString why =
+                            putAllOfKind(valid2, link.param(QStringLiteral("CounterType2")).trimmed(), count2);
+                        !why.isEmpty()) {
+                        return why;
                     }
                 }
             } else if (targeted) {

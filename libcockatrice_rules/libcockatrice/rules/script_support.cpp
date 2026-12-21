@@ -126,7 +126,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "Subtract"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
-        {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards", "ValidTgts", "RememberAmount", "RememberPut"}},
+        // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
+        {"PutCounterAll",
+         {"CounterType", "CounterType2", "CounterNum", "CounterNum2", "ValidCards", "ValidCards2", "ValidTgts",
+          "RememberAmount", "RememberPut"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT",
@@ -220,9 +223,10 @@ const QSet<QString> &commonParams()
 /// Parameters whose value must be a plain integer until expressions (X, Count$...) exist.
 const QSet<QString> &numericParams()
 {
-    static const QSet<QString> params = {"NumCards", "LifeAmount",         "NumDmg",     "AddPower",    "AddToughness",
-                                         "CharmNum", "MinCharmNum",        "CounterNum", "NumAtt",      "NumDef",
-                                         "Amount",   "DividedAsYouChoose", "Bolster",    "RevealNumber"};
+    static const QSet<QString> params = {"NumCards",           "LifeAmount", "NumDmg",      "AddPower",
+                                         "AddToughness",       "CharmNum",   "MinCharmNum", "CounterNum",
+                                         "CounterNum2",        "NumAtt",     "NumDef",      "Amount",
+                                         "DividedAsYouChoose", "Bolster",    "RevealNumber"};
     return params;
 }
 
@@ -1228,9 +1232,9 @@ static bool guardedWhenReached(const CardFace &face,
 /// `Targeted$CardPower`), not only read as an integer.
 const QSet<QString> &computedAmountParams()
 {
-    static const QSet<QString> params = {
-        "NumCards",    "LifeAmount", "NumDmg",       "CounterNum",        "NumAtt", "NumDef", "CharmNum",
-        "MinCharmNum", "Bolster",    "RevealNumber", "DividedAsYouChoose"};
+    static const QSet<QString> params = {"NumCards",    "LifeAmount", "NumDmg",       "CounterNum",
+                                         "CounterNum2", "NumAtt",     "NumDef",       "CharmNum",
+                                         "MinCharmNum", "Bolster",    "RevealNumber", "DividedAsYouChoose"};
     return params;
 }
 
@@ -2412,8 +2416,8 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
-        if ((key == QLatin1String("ValidCards") || key == QLatin1String("DiscardValid") ||
-             key == QLatin1String("SacValid") ||
+        if ((key == QLatin1String("ValidCards") || key == QLatin1String("ValidCards2") ||
+             key == QLatin1String("DiscardValid") || key == QLatin1String("SacValid") ||
              (key == QLatin1String("ValidCard") && ability.api == QLatin1String("Sacrifice"))) &&
             allowed.contains(key)) {
             if (key == QLatin1String("ValidCard") && ability.has(QStringLiteral("SacValid"))) {
@@ -2913,6 +2917,17 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         if (api == QLatin1String("PutCounterAll")) {
             if (!ability.has(QStringLiteral("ValidCards"))) {
                 reasons.append(QStringLiteral("valid:PutCounterAll.nothing-valid"));
+            }
+            // The second set needs its own kind; without one, its selector and amount would be ignored.
+            if ((ability.has(QStringLiteral("ValidCards2")) || ability.has(QStringLiteral("CounterNum2"))) &&
+                !ability.has(QStringLiteral("CounterType2"))) {
+                reasons.append(QStringLiteral("param:PutCounterAll.CounterType2"));
+            }
+            if (ability.has(QStringLiteral("CounterType2"))) {
+                const QString second = ability.param(QStringLiteral("CounterType2")).trimmed();
+                if (second.isEmpty() || second == QLatin1String("Any") || second == QLatin1String("All")) {
+                    reasons.append(QStringLiteral("counter:PutCounterAll.type"));
+                }
             }
             return;
         }
