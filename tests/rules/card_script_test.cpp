@@ -3679,6 +3679,8 @@ TEST(ScriptSupport, DestroyedModeRidesTheDiesEvent)
     context.facts.types = {"Artifact"};
     context.facts.youControl = true;
     context.destinationZone = "grave";
+    EXPECT_FALSE(rule->matches(spec, context)) << "#2269: sacrificed, zero toughness or the legend rule";
+    context.destroyed = true; // a Destroy effect, lethal damage or deathtouch
     EXPECT_TRUE(rule->matches(spec, context));
     context.destinationZone = "hand"; // bounced, exiled or put into the command zone: not destroyed
     EXPECT_FALSE(rule->matches(spec, context));

@@ -818,6 +818,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 diesEv.providerId = card.card->getProviderId();
                 diesEv.faceDown = card.card->getFaceDown();
                 diesEv.token = card.card->getDestroyOnZoneChange();
+                diesEv.destroyed = game->isDestroying();
                 diesEv.controllerId = startzone->getPlayer()->getPlayerId();
                 diesEv.ownerId = targetzone->getPlayer()->getPlayerId();
                 if (lki && lki->hasDiesFacts) {

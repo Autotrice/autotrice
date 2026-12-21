@@ -268,6 +268,7 @@ private:
     bool shufflePlayers;
     bool commanderRules;
     bool automateCardEffects;
+    int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
     bool draftComplete = false;  ///< the draft is over; the game may start
@@ -736,6 +737,35 @@ public:
     /// effect or a mana ability's cost. Call before the move, while it is still what it was. Nothing when automation is
     /// off.
     void noteSacrificed(QObject *card, int controllerId);
+    /// #2269: while one is alive, a card moved from a battlefield is destroyed (a Destroy effect, or lethal damage or
+    /// deathtouch, CR 701.8 and 704.5g-h), so its Dies event is marked for Mode$ Destroyed. Sacrifice, zero toughness
+    /// and the legend rule move cards outside one.
+    class DestroyScope
+    {
+    public:
+        explicit DestroyScope(Server_Game *game, bool active = true) : game(active ? game : nullptr)
+        {
+            if (this->game) {
+                ++this->game->destroyDepth;
+            }
+        }
+        ~DestroyScope()
+        {
+            if (game) {
+                --game->destroyDepth;
+            }
+        }
+        DestroyScope(const DestroyScope &) = delete;
+        DestroyScope &operator=(const DestroyScope &) = delete;
+
+    private:
+        Server_Game *game;
+    };
+    /// Whether a DestroyScope is alive: the cards being moved now are destroyed.
+    bool isDestroying() const
+    {
+        return destroyDepth > 0;
+    }
     /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when
     /// automation is off.
     void noteTappedForMana(QObject *card, int playerId, const QString &produced);
