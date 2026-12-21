@@ -37,7 +37,8 @@ TEST(T6uReplacement, EffectHeldManaProduceChoiceStaysManual)
     // Hall of Gemstone: ReplaceColor$ Chosen - the server does not ask which colour.
     const EffectStaticSpec spec = effect("DB$ Effect | ReplacementEffects$ RepChosen");
     EXPECT_FALSE(spec.supported());
-    EXPECT_TRUE(spec.reasons.contains("replacement:ProduceMana.ProduceChosen")) << spec.reasons.join(", ").toStdString();
+    EXPECT_TRUE(spec.reasons.contains("replacement:ProduceMana.ProduceChosen"))
+        << spec.reasons.join(", ").toStdString();
 }
 
 TEST(T6uReplacement, EffectHeldManaProduceLineReachesCheckSupport)
