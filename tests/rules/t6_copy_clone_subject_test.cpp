@@ -145,10 +145,11 @@ TEST(CopyCloneSubjectT6, OtherFormsStayManual)
 // The Magic Bandit). The forms are read, but the copy handler's own checks still refuse the pairing.
 TEST(CopyCloneSubjectT6, TriggeredCardLKICopyShapes)
 {
-    const QString pools = QString::fromLatin1(kCreature) +
-                          "T:Mode$ SpellCast | ValidCard$ Permanent | ValidActivatingPlayer$ You | Execute$ TrigCopy\n"
-                          "SVar:TrigCopy:DB$ Clone | Defined$ TriggeredCardLKICopy | CloneTarget$ Targeted | "
-                          "ValidTgts$ Permanent.YouCtrl+Other | TargetMin$ 0 | TargetMax$ 1 | Duration$ UntilEndOfTurn\n";
+    const QString pools =
+        QString::fromLatin1(kCreature) +
+        "T:Mode$ SpellCast | ValidCard$ Permanent | ValidActivatingPlayer$ You | Execute$ TrigCopy\n"
+        "SVar:TrigCopy:DB$ Clone | Defined$ TriggeredCardLKICopy | CloneTarget$ Targeted | "
+        "ValidTgts$ Permanent.YouCtrl+Other | TargetMin$ 0 | TargetMax$ 1 | Duration$ UntilEndOfTurn\n";
     EXPECT_TRUE(faceReasons(pools).contains(QStringLiteral("defined:Clone.TriggeredCardLKICopy")))
         << faceReasons(pools).join(",").toStdString();
     const QString bandit =
