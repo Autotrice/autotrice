@@ -325,22 +325,21 @@ void Server::removeClient(Server_ProtocolHandler *client)
     // A session that never completed login (for example one that still owes a password change)
     // has no session id: it was never announced as joined, so it must not be announced as leaving.
     if (data && data->has_session_id()) {
-        Event_UserLeft event;
-        event.set_name(data->name());
-        SessionEvent *se = Server_ProtocolHandler::prepareSessionEvent(event);
-        for (auto &_client : clients) {
-            if (_client->getAcceptsUserListChanges()) {
-                _client->sendProtocolItem(*se);
-            }
-        }
-        sendIsl_SessionEvent(*se);
-        delete se;
-
-        // A newer session may already have taken this name (login elsewhere): only drop the
-        // mapping if it still belongs to this client.
+        // A newer session may already have taken this name (login elsewhere, #2006): the old session then leaves
+        // quietly, so the user stays online in every list here and on ISL peers, and keeps their name mapping.
         const QString userName = QString::fromStdString(data->name());
         if (users.value(userName) == client) {
             users.remove(userName);
+            Event_UserLeft event;
+            event.set_name(data->name());
+            SessionEvent *se = Server_ProtocolHandler::prepareSessionEvent(event);
+            for (auto &_client : clients) {
+                if (_client->getAcceptsUserListChanges()) {
+                    _client->sendProtocolItem(*se);
+                }
+            }
+            sendIsl_SessionEvent(*se);
+            delete se;
         }
         qDebug() << "Server::removeClient: name=" << userName;
 
@@ -376,6 +375,12 @@ void Server::externalUserJoined(const ServerInfo_User &userInfo)
     // This function is always called from the main thread via signal/slot.
     clientsLock.lockForWrite();
 
+    // A second login of a user an ISL peer already reported (#2006): the peer no longer sends a user-left for the old
+    // session, so the old remote user is retired here, without a user-left broadcast, before the new one replaces it.
+    Server_AbstractUserInterface *previous = externalUsers.take(QString::fromStdString(userInfo.name()));
+    if (previous) {
+        externalUsersBySessionId.remove(previous->getUserInfo()->session_id());
+    }
     Server_RemoteUserInterface *newUser = new Server_RemoteUserInterface(this, ServerInfo_User_Container(userInfo));
     externalUsers.insert(QString::fromStdString(userInfo.name()), newUser);
     externalUsersBySessionId.insert(userInfo.session_id(), newUser);
@@ -392,26 +397,18 @@ void Server::externalUserJoined(const ServerInfo_User &userInfo)
     delete se;
     clientsLock.unlock();
 
+    if (previous) {
+        disconnectExternalUserGames(previous);
+        delete previous;
+    }
+
     ResponseContainer rc(-1);
     newUser->joinPersistentGames(rc);
     newUser->sendResponseContainer(rc, Response::RespNothing);
 }
 
-void Server::externalUserLeft(const QString &userName)
+void Server::disconnectExternalUserGames(Server_AbstractUserInterface *user)
 {
-    // This function is always called from the main thread via signal/slot.
-
-    clientsLock.lockForWrite();
-    Server_AbstractUserInterface *user = externalUsers.take(userName);
-    if (!user) {
-        // A duplicate or unsolicited user-left event from an ISL peer.
-        clientsLock.unlock();
-        qDebug() << "externalUserLeft: user" << userName << "not found";
-        return;
-    }
-    externalUsersBySessionId.remove(user->getUserInfo()->session_id());
-    clientsLock.unlock();
-
     QMap<int, QPair<int, int>> userGames(user->getGames());
     QMapIterator<int, QPair<int, int>> userGamesIterator(userGames);
     roomsLock.lockForRead();
@@ -437,6 +434,24 @@ void Server::externalUserLeft(const QString &userName)
         participant->disconnectClient(user);
     }
     roomsLock.unlock();
+}
+
+void Server::externalUserLeft(const QString &userName)
+{
+    // This function is always called from the main thread via signal/slot.
+
+    clientsLock.lockForWrite();
+    Server_AbstractUserInterface *user = externalUsers.take(userName);
+    if (!user) {
+        // A duplicate or unsolicited user-left event from an ISL peer.
+        clientsLock.unlock();
+        qDebug() << "externalUserLeft: user" << userName << "not found";
+        return;
+    }
+    externalUsersBySessionId.remove(user->getUserInfo()->session_id());
+    clientsLock.unlock();
+
+    disconnectExternalUserGames(user);
 
     delete user;
 
