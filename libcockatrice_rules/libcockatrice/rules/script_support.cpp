@@ -2518,9 +2518,13 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("ReplaceDyingDefined") && allowed.contains(key)) {
             // DAMAGE-PARAMS: "if that creature would die this turn, exile it instead". The cards are the link's targets
             // (Targeted, ThisTargetedCard) or the creatures this link damaged (Remembered with RememberDamaged$ True).
+            // A `.Creature` suffix names the creatures among them; the server marks creatures only anyway.
             const QString who = value.trimmed();
-            const bool targets = (who == QLatin1String("Targeted") || who == QLatin1String("ThisTargetedCard")) &&
-                                 ability.has(QStringLiteral("ValidTgts"));
+            const QString cardSet = who.section(QLatin1Char('.'), 0, 0);
+            const QString only = who.section(QLatin1Char('.'), 1);
+            const bool suffixOk = only.isEmpty() || only == QLatin1String("Creature");
+            const bool targets = (cardSet == QLatin1String("Targeted") || cardSet == QLatin1String("ThisTargetedCard")) &&
+                                 suffixOk && ability.has(QStringLiteral("ValidTgts"));
             const bool damaged = (who == QLatin1String("Remembered") || who == QLatin1String("Remembered.Creature")) &&
                                  ability.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
             if (!targets && !damaged) {

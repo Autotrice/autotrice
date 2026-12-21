@@ -94,6 +94,9 @@ struct ZoneMoveSpec
         false; ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone, ChangeZoneAll): exiled until the
                                   ///< source leaves the battlefield.
+    /// `LeaveBattlefield$ Exile` (ChangeZone): "if it would leave the battlefield, exile it instead" on the cards
+    /// this move puts onto the battlefield.
+    bool leaveExile = false;
     /// `AtEOT$` (ChangeZoneAll): the end-step action left on each moved permanent (a rules::TokenEffect::EndStep the
     /// duty runner knows). None when absent or unread.
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;

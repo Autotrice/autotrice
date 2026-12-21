@@ -14,6 +14,7 @@
 #include "../repeat_each.h"
 #include "../static_condition.h"
 #include "../target_spec.h"
+#include "../token_effect.h"
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
 
@@ -1321,7 +1322,6 @@ QStringList staticEffectReasons(const ScriptAbility &ability, const QMap<QString
         return checked || compared ? QStringList{QStringLiteral("param:ChangeZone.StaticEffect")} : QStringList();
     }
     QStringList reasons;
-    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
     static const QMap<QString, QString> none;
     (void)ZoneMoveSpec::animateOfStaticEffect(ability.param(QStringLiteral("StaticEffect")).trimmed(),
                                               svars ? *svars : none, reasons);
@@ -1336,14 +1336,13 @@ QStringList staticEffectReasons(const ScriptAbility &ability, const QMap<QString
         reasons.append(QStringLiteral("param:ChangeZone.StaticEffectSVarCompare"));
     }
     // The server applies it only to a card moved from the battlefield or a graveyard (zone_handler.cpp), without
-    // Attacking$ or Transformed$.
+    // Attacking$ or Transformed$. The moved cards are named by a target, Defined$, or a pick; a shape that names
+    // none has nothing to animate.
     const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
     if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
         (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard")) ||
         ability.has(QStringLiteral("Attacking")) || ability.has(QStringLiteral("Transformed")) ||
-        (!ability.has(QStringLiteral("ValidTgts")) &&
-         (!ability.has(QStringLiteral("Defined")) || defined == QLatin1String("Imprinted") ||
-          defined == QLatin1String("ChosenCard") || defined == QLatin1String("Remembered")))) {
+        (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")))) {
         reasons.append(QStringLiteral("param:ChangeZone.StaticEffect"));
     }
     reasons.removeDuplicates();
@@ -2274,10 +2273,26 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("param:ChangeZone.ShuffleNonMandatory"));
         }
     }
+    // CHANGEZONE-ATEOT: `AtEOT$` leaves an end-step duty on each moved permanent. Only a move onto the battlefield
+    // leaves one, and only for an action the shared duty runner knows (the same names Token/Animate/Pump read).
+    if (ability.has(QStringLiteral("AtEOT"))) {
+        reasons.removeAll(QStringLiteral("param:ChangeZone.AtEOT"));
+        if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+            TokenEffect::endStepFromName(ability.param(QStringLiteral("AtEOT"))) == TokenEffect::EndStep::None) {
+            reasons.append(QStringLiteral("param:ChangeZone.AtEOT"));
+        }
+    }
+    // CHANGEZONE-LEAVE: "if it would leave the battlefield, exile it instead" rides the card this move puts there.
+    if (ability.has(QStringLiteral("LeaveBattlefield"))) {
+        reasons.removeAll(QStringLiteral("param:ChangeZone.LeaveBattlefield"));
+        if (ability.param(QStringLiteral("LeaveBattlefield")).trimmed() != QLatin1String("Exile") ||
+            ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("param:ChangeZone.LeaveBattlefield"));
+        }
+    }
     if (!ability.has(QStringLiteral("Duration"))) {
         return reasons;
-    }
-    // R1b: `Duration$ UntilHostLeavesPlay` rides on every shape the server links to the host (a targeted, Defined$ or
+    }    // R1b: `Duration$ UntilHostLeavesPlay` rides on every shape the server links to the host (a targeted, Defined$ or
     // picked battlefield card, or a card picked from a hand) when it is exiled; any other duration or move stays
     // manual.
     reasons.removeAll(QStringLiteral("param:ChangeZone.Duration"));

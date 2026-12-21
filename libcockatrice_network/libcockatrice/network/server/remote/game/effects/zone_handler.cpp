@@ -1215,9 +1215,13 @@ public:
                           const rules::CardScriptLibrary *_library,
                           QList<Server_Card *> _expectedCards,
                           QList<Server_Player *> _controllers,
-                          QList<EnterPlan> _plans)
+                          QList<EnterPlan> _plans,
+                          rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None,
+                          bool _leaveExile = false,
+                          QString _source = QString())
         : game(_game), library(_library), expectedCards(std::move(_expectedCards)),
-          controllers(std::move(_controllers)), plans(std::move(_plans))
+          controllers(std::move(_controllers)), plans(std::move(_plans)), atEot(_atEot), leaveExile(_leaveExile),
+          dutySource(std::move(_source))
     {
     }
 
@@ -1227,14 +1231,73 @@ public:
             return;
         }
         EnterBatch::commitPreMove(game, *library, expectedCards, controllers, plans, ges, undoSteps);
+        armEnteredPermanents(undoSteps);
     }
 
 private:
+    /// CHANGEZONE-ATEOT / CHANGEZONE-LEAVE: after the cards entered, the end-step duty of `AtEOT$` and the
+    /// "exile it if it leaves" state of `LeaveBattlefield$ Exile`. Undo takes both back (EotBuff and Animate undo).
+    void armEnteredPermanents(QList<ResolveUndoStep> &undoSteps)
+    {
+        QList<EndOfTurnBuff> buffs;
+        for (Server_Card *card : expectedCards) {
+            Server_CardZone *zone = card ? card->getZone() : nullptr;
+            auto *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                continue; // the move did not happen, or the card left again
+            }
+            if (atEot != rules::TokenEffect::EndStep::None) {
+                bool already = false;
+                for (const EndStepDuty &have : game->getEndStepDuties()) {
+                    already = already || (have.playerId == controller->getPlayerId() && have.cardId == card->getId());
+                }
+                if (!already) {
+                    EndStepDuty duty;
+                    duty.playerId = controller->getPlayerId();
+                    duty.cardId = card->getId();
+                    duty.card = card;
+                    duty.action = static_cast<int>(atEot);
+                    duty.source = dutySource;
+                    game->addEndStepDuty(duty);
+                    ResolveUndoStep undo;
+                    undo.kind = ResolveUndoStep::EotBuff;
+                    undo.playerId = controller->getPlayerId();
+                    undo.cardId = card->getId();
+                    undo.data.insert(QStringLiteral("endStepDuty"), true);
+                    undoSteps.append(undo);
+                }
+            }
+            if (leaveExile) {
+                EndOfTurnBuff buff;
+                buff.targetPlayerId = controller->getPlayerId();
+                buff.targetCardId = card->getId();
+                buff.exileIfLeaves = true;
+                buff.duration = serverrules::Duration::permanent();
+                buff.sourceName = dutySource;
+                buffs.append(buff);
+            }
+        }
+        if (buffs.isEmpty()) {
+            return;
+        }
+        game->addEotBuffs(buffs);
+        ResolveUndoStep undo;
+        undo.kind = ResolveUndoStep::Handler;
+        undo.handler = QStringLiteral("Animate");
+        undo.playerId = buffs.first().targetPlayerId;
+        undo.cardId = buffs.first().targetCardId;
+        undo.addedBuffs = buffs;
+        undoSteps.append(undo);
+    }
+
     Server_Game *game;
     const rules::CardScriptLibrary *library;
     QList<Server_Card *> expectedCards;
     QList<Server_Player *> controllers;
     QList<EnterPlan> plans;
+    rules::TokenEffect::EndStep atEot;
+    bool leaveExile;
+    QString dutySource;
 };
 
 /// B3 `AttachedTo$` on a hand pick: attaches the card that just entered to its host. The attachment is state of this
@@ -1346,7 +1409,9 @@ QString askOptionalShuffle(const EffectPlanContext &ctx, Server_Player *owner, b
 QString planPreMoveBatch(const EffectPlanContext &ctx,
                          const QList<PreMoveEnterItem> &enterItems,
                          EffectPlan &out,
-                         bool &pending)
+                         bool &pending,
+                         rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None,
+                         bool leaveExile = false)
 {
     pending = false;
     if (enterItems.isEmpty() || !ctx.game || !ctx.library || !ctx.ask) {
@@ -1379,7 +1444,9 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
         controllers.append(item.controller);
     }
     out.effects.append(std::make_shared<CommitZoneEnterEffect>(ctx.game, ctx.library, std::move(expectedCards),
-                                                               std::move(controllers), std::move(enterPlans)));
+                                                               std::move(controllers), std::move(enterPlans), atEot,
+                                                               leaveExile,
+                                                               ctx.spell ? ctx.spell->getName() : QString()));
     return {};
 }
 
@@ -2748,7 +2815,7 @@ public:
             }
         }
         bool enterPending = false;
-        if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending);
+        if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending, spec.atEot, spec.leaveExile);
             !reason.isEmpty() || enterPending) {
             return reason;
         }
@@ -3162,7 +3229,7 @@ private:
             bool enterPending = false;
             if (const QString reason = planPreMoveBatch(
                     ctx, {makePreMoveEnterItem(card, owner, QString(), false, spec.tapped, QString(), 0)}, out,
-                    enterPending);
+                    enterPending, spec.atEot, spec.leaveExile);
                 !reason.isEmpty() || enterPending) {
                 return reason;
             }
@@ -3962,7 +4029,7 @@ private:
             }
         }
         bool enterPending = false;
-        if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending);
+        if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending, spec.atEot, spec.leaveExile);
             !reason.isEmpty() || enterPending) {
             return reason;
         }
@@ -4422,7 +4489,7 @@ private:
             }
         }
         bool enterPending = false;
-        if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending);
+        if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending, spec.atEot, spec.leaveExile);
             !reason.isEmpty() || enterPending) {
             return reason;
         }

@@ -482,14 +482,11 @@ struct Parser
         } else if (key == QLatin1String("Populate")) {
             boolFlag(key, value, spec.populate);
         } else if (key == QLatin1String("AtEOT")) {
-            if (value == QLatin1String("Exile")) {
-                spec.atEot = TokenEffect::EndStep::Exile;
-            } else if (value == QLatin1String("Sacrifice") || value == QLatin1String("SacrificeCtrl")) {
-                spec.atEot = TokenEffect::EndStep::Sacrifice;
-            } else if (value == QLatin1String("Destroy")) {
-                spec.atEot = TokenEffect::EndStep::Destroy;
-            } else {
-                refuse(QStringLiteral("param:%1.AtEOT").arg(api)); // ExileCombat, Library, ...
+            // The same end-step duty names Token/Animate/Pump read (Exile, Sacrifice, Destroy, ExileCombat,
+            // SacrificeCombat, YourSacrifice, ...); the duty runner runs them all.
+            spec.atEot = TokenEffect::endStepFromName(value);
+            if (spec.atEot == TokenEffect::EndStep::None) {
+                refuse(QStringLiteral("param:%1.AtEOT").arg(api)); // Hand, Library, ...
             }
         } else if (key == QLatin1String("NonLegendary")) {
             boolFlag(key, value, spec.nonLegendary);

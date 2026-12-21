@@ -47,8 +47,10 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
     if (who.isEmpty()) {
         return {};
     }
-    const bool remembered = who == QLatin1String("Remembered") || who == QLatin1String("Remembered.Creature");
-    const bool targeted = who == QLatin1String("Targeted") || who == QLatin1String("ThisTargetedCard");
+    // A `.Creature` suffix names the creatures among the targets; this arm marks creatures only anyway.
+    const QString cardSet = who.section(QLatin1Char('.'), 0, 0);
+    const bool remembered = cardSet == QLatin1String("Remembered");
+    const bool targeted = cardSet == QLatin1String("Targeted") || cardSet == QLatin1String("ThisTargetedCard");
     if (!remembered && !targeted) {
         return QStringLiteral("ReplaceDyingDefined$ %1 is not read by the server; resolve it by hand").arg(who);
     }

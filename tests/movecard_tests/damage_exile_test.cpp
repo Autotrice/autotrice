@@ -341,6 +341,7 @@ protected:
 TEST_F(ExileTest, SupportCheckReadsTheParameter)
 {
     for (const char *line : {"DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 4 | ReplaceDyingDefined$ Targeted",
+                             "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | ReplaceDyingDefined$ ThisTargetedCard.Creature",
                              "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | RememberDamaged$ True | "
                              "ReplaceDyingDefined$ Remembered.Creature",
                              "SP$ DamageAll | ValidCards$ Creature | NumDmg$ 3 | RememberDamaged$ True | "
