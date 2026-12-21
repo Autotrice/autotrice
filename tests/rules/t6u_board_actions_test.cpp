@@ -89,6 +89,15 @@ TEST(T6uBoardActions, UntapAllControllerUntapsReadsAPlayerTarget)
                           "param:TapAll.ControllerUntaps"));
 }
 
+TEST(T6uBoardActions, GainControlGrantsKeywordsUntilEndOfTurn)
+{
+    EXPECT_EQ(check("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste"), QStringList{});
+    EXPECT_EQ(check("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste & Flying | LoseControl$ LeavesPlay"),
+              QStringList{});
+    // The mass take still applies keywords only with an end-of-turn control change.
+    EXPECT_TRUE(check("SP$ GainControl | AllValid$ Creature | AddKWs$ Haste").contains("param:GainControl.AddKWs"));
+}
+
 TEST(T6uBoardActions, RealCards)
 {
     const QString root = cardsFolder();
@@ -110,6 +119,11 @@ TEST(T6uBoardActions, RealCards)
         {"l/lord_xander_the_collector", "param:Sacrifice.Mode"},
         // UntapAll.ControllerUntaps
         {"e/early_harvest", "param:UntapAll.ControllerUntaps"},
+        // GainControl.AddKWs
+        {"e/evils_thrall", "param:GainControl.AddKWs"},
+        {"m/momos_heist", "param:GainControl.AddKWs"},
+        {"s/slave_of_bolas", "param:GainControl.AddKWs"},
+        {"s/spinal_embrace", "param:GainControl.AddKWs"},
     };
     for (const auto &[path, reason] : cards) {
         QFile file(QStringLiteral("%1/%2.txt").arg(root, QString::fromLatin1(path)));
