@@ -2,6 +2,7 @@
 
 #include "script_support.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -45,7 +46,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     static const QSet<QString> plain = {"Description",      "Secondary",    "EffectZone", "ValidCard",
                                         "ValidSA",          "Caster",       "Activator",  "NumLimitEachTurn",
                                         "Origin",           "AffectedZone", "Mode",       "Phases",
-                                        "OnlySorcerySpeed", "Twice",        "Additional", "cmcGT"};
+                                        "OnlySorcerySpeed", "Twice",        "Additional", "cmcGT",
+                                        "OnlySourceAbs"};
     static const QSet<QString> conditionKeys = {"Condition", "CheckSVar",      "SVarCompare",
                                                 "IsPresent", "PresentCompare", "PresentZone"};
     for (const auto &[key, value] : ability.params) {
@@ -76,6 +78,24 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             validCard.remove(QLatin1Char('+') + notFromHand);
             out.notFromCasterHand = true;
         }
+        // NumLoyaltyAct `Card.EffectSource` (Comet, Kaito): the card the hosting Effect came from. The plain
+        // selector is matched against it and the server compares the result with the line's source. `!EffectSource`
+        // is the negation, which nothing would enforce.
+        if (out.kind == NumLoyaltyAct) {
+            static const QRegularExpression effectSource(QStringLiteral("(^|[.+])(!?)EffectSource\\b"));
+            const QRegularExpressionMatch match = effectSource.match(validCard);
+            if (match.hasMatch() && match.captured(2).isEmpty()) {
+                out.effectSource = true;
+                validCard.remove(match.capturedStart(), match.capturedLength());
+                if (validCard.isEmpty()) {
+                    validCard = QStringLiteral("Card");
+                } else if (validCard.startsWith(QLatin1Char('.')) || validCard.startsWith(QLatin1Char('+'))) {
+                    validCard = QStringLiteral("Card") + validCard;
+                }
+            } else if (match.hasMatch()) {
+                out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidCard")));
+            }
+        }
         out.card = ValidSelector::parse(validCard);
         out.hasCard = true;
         for (const QString &why : out.card.unsupported) {
@@ -101,6 +121,13 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         }
         if (out.loyaltyTwice == (out.loyaltyAdditional > 0)) {
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Twice|Additional")));
+        }
+        if (ability.has(QStringLiteral("OnlySourceAbs"))) {
+            // The extra activations are the source's alone. Only the explicit True is read.
+            out.onlySourceAbs = ability.param(QStringLiteral("OnlySourceAbs")).trimmed() == QLatin1String("True");
+            if (!out.onlySourceAbs) {
+                out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:OnlySourceAbs")));
+            }
         }
         if (!out.hasCard) {
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidCard")));

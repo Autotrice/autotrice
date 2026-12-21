@@ -58,12 +58,26 @@ TEST(CastLoyaltyFlashSpecTest, MalformedLoyaltyStaysManual)
     EXPECT_FALSE(coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Planeswalker.YouCtrl | Additional$ 0").isEmpty());
     EXPECT_FALSE(coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Planeswalker.YouCtrl | Additional$ X").isEmpty());
     EXPECT_FALSE(coverageReasons("Mode$ NumLoyaltyAct | Twice$ True").isEmpty());
-    // `OnlySourceAbs$` lines live in an Effect, which is not read here.
-    EXPECT_FALSE(
-        coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Card.EffectSource | Additional$ 2 | OnlySourceAbs$ True")
-            .isEmpty());
     // Twice$/Additional$ mean nothing on the other modes.
     EXPECT_FALSE(coverageReasons("Mode$ CantBeCast | ValidCard$ Card | Twice$ True").isEmpty());
+}
+
+TEST(CastLoyaltyFlashSpecTest, EffectSourceAndOnlySourceAbsAreRead)
+{
+    // An Effect-hosted line naming its own source (Comet, Kaito): the selector is the plain card and the server
+    // compares it with the line's source.
+    const CastRestrictionStatic s = parse(
+        "Mode$ NumLoyaltyAct | ValidCard$ Card.EffectSource | Additional$ 2 | OnlySourceAbs$ True");
+    EXPECT_TRUE(s.isSupported()) << s.reasons.join(',').toStdString();
+    EXPECT_TRUE(s.effectSource);
+    EXPECT_TRUE(s.onlySourceAbs);
+    EXPECT_EQ(s.loyaltyAdditional, 2);
+    EXPECT_TRUE(
+        coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Card.EffectSource | Additional$ 2 | OnlySourceAbs$ True")
+            .isEmpty());
+    // A value other than True is not the source-only limit.
+    EXPECT_FALSE(coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Card.EffectSource | Additional$ 2 | OnlySourceAbs$ False")
+                     .isEmpty());
 }
 
 TEST(CastLoyaltyFlashSpecTest, CmcGreaterThanLandsIsRead)
