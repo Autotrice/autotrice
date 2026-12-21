@@ -1977,11 +1977,13 @@ void checkParams(const ScriptAbility &ability,
         // MANDATORY: `Mandatory$ True` is the default (no "may" question; only Optional$ asks one). It can't sit
         // beside Optional$, where Forge would drop the question the resolver still asks. False would ask and is
         // not read, except by a ChangeZone search of a library: its handler forces the pick only on True, so
-        // False is the ordinary "up to ChangeNum$" pick (#2287, library_search_handler.cpp mustTake).
+        // False is the ordinary "up to ChangeNum$" pick (#2287, library_search_handler.cpp mustTake). A move of
+        // remembered cards is not that search: it moves every remembered card and ignores Mandatory$.
         if (key == QLatin1String("Mandatory")) {
             const bool librarySearchMayFail =
                 ability.api == QLatin1String("ChangeZone") && value.trimmed() == QLatin1String("False") &&
-                ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library");
+                ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+                ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered");
             if ((value.trimmed() != QLatin1String("True") && !librarySearchMayFail) ||
                 ability.has(QStringLiteral("Optional"))) {
                 reasons.append(QStringLiteral("param:%1.Mandatory").arg(ability.api));
