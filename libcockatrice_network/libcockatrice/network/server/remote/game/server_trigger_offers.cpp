@@ -1051,20 +1051,37 @@ void offerTriggers(Server_Game *game,
         watched.sourceChosenColor = st.card->getChosenColor();
         return st.spec.validCard.matches(watched) == rules::Match::Yes;
     };
-    auto causeMatchesStatic = [](const Doubler &st, rules::CardFacts cause, int causeController,
-                                 const QObject *causeCard, bool attacking = false) {
-        if (st.spec.validCause.source.isEmpty()) {
-            return true; // no ValidCause$: every cause matches (Forge's matchesValidParam with no param)
+    // Judges one of the static's extra card filters (ValidCause$, ValidSource$, ValidTarget$, ValidTurned$) against a
+    // card of the event, with the static's controller and chosen state.
+    auto selectorMatchesStatic = [](const Doubler &st, const rules::ValidSelector &selector, rules::CardFacts facts,
+                                    int controller, const QObject *card, bool attacking = false) {
+        if (selector.source.isEmpty()) {
+            return true; // no filter: every cause matches (Forge's matchesValidParam with no param)
         }
-        cause.youControl = causeController == st.controller->getPlayerId();
-        cause.isSource = st.card && causeCard == st.card;
-        cause.sourceChosenKnown = true;
-        cause.sourceChosenType = st.card->getChosenType();
-        cause.sourceChosenColor = st.card->getChosenColor();
+        facts.youControl = controller == st.controller->getPlayerId();
+        facts.isSource = st.card && card == st.card;
+        facts.sourceChosenKnown = true;
+        facts.sourceChosenType = st.card->getChosenType();
+        facts.sourceChosenColor = st.card->getChosenColor();
         if (attacking) {
-            cause.attacking = true;
+            facts.attacking = true;
         }
-        return st.spec.validCause.matches(cause) == rules::Match::Yes;
+        return selector.matches(facts) == rules::Match::Yes;
+    };
+    auto causeMatchesStatic = [&](const Doubler &st, rules::CardFacts cause, int causeController,
+                                  const QObject *causeCard, bool attacking = false) {
+        return selectorMatchesStatic(st, st.spec.validCause, cause, causeController, causeCard, attacking);
+    };
+    // A player named by ValidTarget$ (`Player`, `You`, `Opponent`): not a card selector.
+    auto targetPlayerMatches = [&](const Doubler &st, const rules::ValidSelector &selector, int playerId) {
+        if (selector.source.isEmpty()) {
+            return true;
+        }
+        const auto word = rules::ValidSelector::parsePlayerWord(selector.source);
+        if (word == rules::ValidSelector::PlayerWord::None) {
+            return false;
+        }
+        return playerMatchesStatic(word, playerId == st.controller->getPlayerId());
     };
     auto playerMatchesStatic = [](rules::ValidSelector::PlayerWord word, bool isController) {
         switch (word) {
@@ -1692,6 +1709,10 @@ void offerTriggers(Server_Game *game,
                                  disabler.spec.originZones.contains(table) &&
                                  disabler.spec.destinationZones.contains(QLatin1String(ZoneNames::GRAVE)));
                             if (!isMove || !covers || !watcherFacts.typesKnown ||
+                                // A ValidTrigger$ disabler names trigger kinds (Ward), handled where Ward is offered.
+                                !disabler.spec.validTrigger.isEmpty() ||
+                                (!disabler.spec.validZones.isEmpty() &&
+                                 !disabler.spec.validZones.contains(watcher.zone)) ||
                                 (disabler.spec.watcherOnBattlefield && (!watcher.card || watcher.zone != table)) ||
                                 !watcherMatchesStatic(disabler, watcher, watcherFacts)) {
                                 continue;
@@ -1986,16 +2007,26 @@ void offerTriggers(Server_Game *game,
                         (watcher.card ? watcher.zone == table
                                       : (watcher.leaverEvent >= 0 &&
                                          events[watcher.leaverEvent].kind != rules::TriggerSpec::Event::Cycled));
-                    if (!doublers.isEmpty() && permanentWatcher) {
+                    if (!doublers.isEmpty() && watcher.effectId < 0 && (permanentWatcher || !watcher.zone.isEmpty())) {
                         const rules::CardFacts watcherFacts = watcherFactsOf(watcher);
                         if (watcherFacts.typesKnown) {
                             const bool isDeclared = event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
                                                     event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget;
+                            // Facts of the event's subject when the event carries only its pointer (BecomesTarget,
+                            // TurnFaceUp). Read on demand: a board read is not free.
+                            auto subjectOnDemand = [&]() {
+                                return subject ? serverrules::factsOf(*library, subject, true) : rules::CardFacts{};
+                            };
                             for (const Doubler &doubler : doublers) {
                                 using Cause = rules::PanharmoniconStatic::Cause;
                                 const rules::PanharmoniconStatic &st = doubler.spec;
                                 if (!st.modes.isEmpty() && !st.modes.contains(spec.mode)) {
                                     continue; // ValidMode$ does not cover this trigger
+                                }
+                                // ValidZone$: the watcher must sit in a zone the static covers. Without one only a
+                                // battlefield watcher (or one that just left it) is doubled.
+                                if (st.validZones.isEmpty() ? !permanentWatcher : !st.validZones.contains(watcher.zone)) {
+                                    continue;
                                 }
                                 if (st.cause == Cause::Moved &&
                                     !(zoneMatchesStatic(st.originZones, origin) &&
@@ -2008,6 +2039,7 @@ void offerTriggers(Server_Game *game,
                                         break;
                                     case Cause::Moved:
                                     case Cause::Subject:
+                                    case Cause::Target:
                                         if (rule->subjectIsBatch) {
                                             causeOk = st.validCause.source.isEmpty();
                                             for (int b : matchedBatch) {
@@ -2021,6 +2053,15 @@ void offerTriggers(Server_Game *game,
                                         } else {
                                             causeOk =
                                                 causeMatchesStatic(doubler, subjectFacts, subjectController, subject);
+                                        }
+                                        // BecomesTarget: ValidTarget$ judges what became the target.
+                                        if (causeOk && st.cause == Cause::Target && !st.validTarget.source.isEmpty()) {
+                                            causeOk = event.playerSubject
+                                                          ? targetPlayerMatches(doubler, st.validTarget,
+                                                                                event.controllerId)
+                                                          : selectorMatchesStatic(doubler, st.validTarget,
+                                                                                  subjectOnDemand(), subjectController,
+                                                                                  subject);
                                         }
                                         break;
                                     case Cause::Attacker:
@@ -2053,6 +2094,33 @@ void offerTriggers(Server_Game *game,
                                         causeOk = playerMatchesStatic(
                                             st.validPlayer, event.controllerId == doubler.controller->getPlayerId());
                                         break;
+                                    case Cause::Damage: {
+                                        // The damage's source is the event subject; ValidSource$ judges it and
+                                        // ValidTarget$ the damaged thing (or player).
+                                        causeOk = causeMatchesStatic(doubler, subjectFacts, subjectController, subject);
+                                        if (causeOk && st.combatDamageOnly && !event.combatDamage) {
+                                            causeOk = false;
+                                        }
+                                        if (causeOk && !st.validSource.source.isEmpty()) {
+                                            causeOk = selectorMatchesStatic(doubler, st.validSource, subjectFacts,
+                                                                            subjectController, subject);
+                                        }
+                                        if (causeOk && !st.validTarget.source.isEmpty()) {
+                                            causeOk =
+                                                event.damageToPlayer
+                                                    ? targetPlayerMatches(doubler, st.validTarget,
+                                                                          event.damagedPlayerId)
+                                                    : selectorMatchesStatic(doubler, st.validTarget,
+                                                                            event.damagedFacts, event.damagedPlayerId,
+                                                                            event.damagedCard.data());
+                                        }
+                                        break;
+                                    }
+                                }
+                                // ValidTurned$: the card a TurnFaceUp event turned face up.
+                                if (causeOk && !st.validTurned.source.isEmpty()) {
+                                    causeOk = selectorMatchesStatic(doubler, st.validTurned, subjectOnDemand(),
+                                                                    subjectController, subject);
                                 }
                                 if (causeOk && watcherMatchesStatic(doubler, watcher, watcherFacts)) {
                                     if (doubler.lossUnknown) {
@@ -2145,6 +2213,33 @@ void offerTriggers(Server_Game *game,
             }
             watchers.append({nullptr, e, event.name, event.providerId, event.activeFace, caster});
             candidates.append({e, int(watchers.size()) - 1, i, rankOf(caster->getPlayerId())});
+            // Panharmonicon covering the stack (ValidZone$ Stack): a triggered ability of the spell itself triggers
+            // once more. The watcher is the spell, judged on the facts it was cast with.
+            if (!doublers.isEmpty() && event.spell.card.typesKnown) {
+                const Watcher spellWatcher = watchers.last();
+                auto *spellCard = qobject_cast<Server_Card *>(event.subject.data());
+                for (const Doubler &doubler : doublers) {
+                    using Cause = rules::PanharmoniconStatic::Cause;
+                    const rules::PanharmoniconStatic &st = doubler.spec;
+                    if ((st.cause != Cause::Spell && st.cause != Cause::None) ||
+                        !st.validZones.contains(ZoneNames::STACK) ||
+                        (!st.modes.isEmpty() && !st.modes.contains(spec.mode)) ||
+                        !selectorMatchesStatic(doubler, st.validCause, event.spell.card, event.controllerId,
+                                               spellCard) ||
+                        !playerMatchesStatic(st.validActivator,
+                                             event.controllerId == doubler.controller->getPlayerId()) ||
+                        !watcherMatchesStatic(doubler, spellWatcher, event.spell.card)) {
+                        continue;
+                    }
+                    if (doubler.lossUnknown) {
+                        reportUnknownLoss({quintptr(doubler.card), -1}, doubler.card->getName(),
+                                          QStringLiteral("S:Panharmonicon"), {},
+                                          doubler.controller->getPlayerId());
+                    } else {
+                        candidates.append({e, int(watchers.size()) - 1, i, rankOf(caster->getPlayerId())});
+                    }
+                }
+            }
         }
     }
     // Ward (TARGET-KW): a permanent with a Ward keyword, printed or granted, that an opponent's spell now targets. It
@@ -2165,9 +2260,28 @@ void offerTriggers(Server_Game *game,
             continue;
         }
         int ordinal = 0;
+        const rules::CardFacts wardSubjectFacts = serverrules::factsOf(*library, subject, true);
+        // DisableTriggers | ValidTrigger$ Triggered.Ward: this permanent's Ward abilities don't trigger at all.
+        bool wardSilenced = false;
+        if (wardSubjectFacts.typesKnown) {
+            const Watcher wardWatcher{subject, -1, subject->getName(), subject->getProviderId(),
+                                      subject->getActiveFace(), owner};
+            for (const Doubler &disabler : disablers) {
+                if (!disabler.spec.validTrigger.contains(QStringLiteral("Triggered.Ward")) ||
+                    (!disabler.spec.validZones.isEmpty() &&
+                     !disabler.spec.validZones.contains(ZoneNames::TABLE))) {
+                    continue;
+                }
+                if (watcherMatchesStatic(disabler, wardWatcher, wardSubjectFacts)) {
+                    wardSilenced = true;
+                    break;
+                }
+            }
+        }
         for (const QString &keyword : combatKeywordsOf(*library, subject)) {
             QString cost;
-            if (!rules::wardCostOf(keyword, cost) || ordinal >= rules::kWardOfferLimit - rules::kWardOfferBase) {
+            if (wardSilenced || !rules::wardCostOf(keyword, cost) ||
+                ordinal >= rules::kWardOfferLimit - rules::kWardOfferBase) {
                 continue;
             }
             // A face-down Disguise permanent (combatKeywordsOf gives it only Ward {2}) is offered anonymously.
@@ -2179,11 +2293,12 @@ void offerTriggers(Server_Game *game,
             const int watcherIdx = int(watchers.size()) - 1;
             candidates.append({e, watcherIdx, -1, rankOf(owner->getPlayerId()), wardOrdinal});
             if (!doublers.isEmpty()) {
-                const rules::CardFacts subjectFacts = serverrules::factsOf(*library, subject, true);
-                if (subjectFacts.typesKnown) {
+                if (wardSubjectFacts.typesKnown) {
                     for (const Doubler &doubler : doublers) {
                         if (doubler.spec.modes.isEmpty() &&
-                            watcherMatchesStatic(doubler, watchers[watcherIdx], subjectFacts)) {
+                            (doubler.spec.validZones.isEmpty() ||
+                             doubler.spec.validZones.contains(ZoneNames::TABLE)) &&
+                            watcherMatchesStatic(doubler, watchers[watcherIdx], wardSubjectFacts)) {
                             if (doubler.lossUnknown) {
                                 reportUnknownLoss({quintptr(doubler.card), -1}, doubler.card->getName(),
                                                   QStringLiteral("S:Panharmonicon"), {},

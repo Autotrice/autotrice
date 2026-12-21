@@ -238,6 +238,8 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
         }
         return life ? std::optional<bool>(*life <= 5) : std::nullopt;
     }
+    // EnduringStory: a story designation the server does not track, so the gate stays Unknown (callers apply an
+    // Unknown gate, as they do for any other unmeasured condition).
     return std::nullopt;
 }
 
@@ -376,7 +378,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("Condition"))) {
         const QString name = ability.param(QStringLiteral("Condition")).trimmed();
         static const QStringList known = {"PlayerTurn", "NotPlayerTurn", "Threshold",   "Hellbent", "Metalcraft",
-                                          "Delirium",   "Monarch",       "FatefulHour", "Blessing", "MaxSpeed"};
+                                          "Delirium",   "Monarch",       "FatefulHour", "Blessing", "MaxSpeed",
+                                          "EnduringStory"};
         result.conditional = true;
         if (known.contains(name)) {
             result.named = name;
