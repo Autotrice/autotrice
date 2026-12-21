@@ -59,14 +59,26 @@ TEST(CantplaylandSpecTest, OtherFormsStayManual)
     for (const char *line :
          {"Mode$ CantPlayLand | ValidCard$ Card.setARN", "Mode$ CantPlayLand | ValidCard$ Card.NamedCard",
           "Mode$ CantPlayLand | Player$ You | Origin$ Hand",
-          "Mode$ CantPlayLand | IsPresent$ Land | PresentCompare$ GE10",
-          "Mode$ CantPlayLand | Player$ You | CheckSVar$ X", "Mode$ CantPlayLand | Player$ Player.IsRemembered"}) {
+          "Mode$ CantPlayLand | Player$ Player.IsRemembered"}) {
         const LandPlayStatic spec = parse(line);
         EXPECT_TRUE(spec.present) << line;
         EXPECT_FALSE(spec.isSupported()) << line;
         EXPECT_FALSE(spec.reasons.isEmpty()) << line;
     }
     EXPECT_FALSE(parse("Mode$ CantPlayLand | Player$ You | EffectZone$ Command").isSupported());
+}
+
+TEST(CantplaylandSpecTest, GateIsCarriedAndJudgedLater)
+{
+    // IsPresent$ / CheckSVar$ are the shared condition reader's: the parser records them, the server measures them.
+    const LandPlayStatic present = parse("Mode$ CantPlayLand | IsPresent$ Land | PresentCompare$ GE10");
+    EXPECT_TRUE(present.isSupported());
+    EXPECT_TRUE(present.condition.conditional);
+    EXPECT_TRUE(present.condition.hasPresence);
+    EXPECT_TRUE(parse("Mode$ CantPlayLand | Player$ You | CheckSVar$ X").isSupported());
+    EXPECT_FALSE(parse("Mode$ CantPlayLand | Player$ You").condition.conditional);
+    // A gate key the reader can't take still leaves it manual.
+    EXPECT_FALSE(parse("Mode$ CantPlayLand | IsPresent$ Land | PresentZone$ Stack").isSupported());
 }
 
 TEST(CantplaylandSpecTest, AdjustLandPlaysIsNotAForbid)

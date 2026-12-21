@@ -900,6 +900,21 @@ int maxLandPlays(Server_Game *game, int playerId)
         }
         return serverrules::controlsMoreLandsThanYou(*library, limited, controller);
     };
+    // A gated static applies only while its condition holds (the board is read only for a gated line).
+    auto conditionHolds = [&](const rules::LandPlayStatic &spec, const rules::CardFace &face,
+                              Server_Player *controller, const Server_Card *card) -> bool {
+        if (!spec.condition.conditional) {
+            return true;
+        }
+        if (!controller || !card) {
+            return false;
+        }
+        const QList<Server_Player *> players = livePlayers(game);
+        rules::BoardView board =
+            buildBoard(players, *library, controller, card, anyTypeChangingStatic(players, *library));
+        board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+        return spec.condition.evaluate(spec.condition.measure(board, face.svars)) == rules::Match::Yes;
+    };
     auto checkCard = [&](Server_Player *controller, const Server_Card *card) -> bool {
         const bool isController = controller && controller->getPlayerId() == playerId;
         const rules::CardFace *face = faceOf(*library, card);
@@ -908,7 +923,8 @@ int maxLandPlays(Server_Game *game, int playerId)
         }
         for (const rules::ScriptAbility &ability : liveStaticsOf(card, *face)) {
             const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(ability);
-            if (!spec.isSupported() || !spec.affects(isController, moreLandsFor(spec, controller))) {
+            if (!spec.isSupported() || !conditionHolds(spec, *face, controller, card) ||
+                !spec.affects(isController, moreLandsFor(spec, controller))) {
                 continue;
             }
             if (spec.forbids) {
@@ -968,7 +984,7 @@ int maxLandPlays(Server_Game *game, int playerId)
             const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(rules::grantedAbilityLine(source, name));
             Server_Player *hostController =
                 host->getZone() ? qobject_cast<Server_Player *>(host->getZone()->getPlayer()) : nullptr;
-            if (!spec.isSupported() ||
+            if (!spec.isSupported() || !conditionHolds(spec, source, hostController, host) ||
                 !spec.affects(buff.targetPlayerId == playerId, moreLandsFor(spec, hostController))) {
                 continue;
             }
@@ -987,7 +1003,7 @@ int maxLandPlays(Server_Game *game, int playerId)
     // The statics of an Effect lasting this turn ("you may play an additional land this turn").
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, *library)) {
         const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(effect.ability);
-        if (!spec.isSupported() || !effect.controller ||
+        if (!spec.isSupported() || !effect.controller || !conditionHolds(spec, *effect.face, effect.controller, effect.card) ||
             !spec.affects(effect.controller->getPlayerId() == playerId, moreLandsFor(spec, effect.controller))) {
             continue;
         }
