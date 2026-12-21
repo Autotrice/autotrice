@@ -121,10 +121,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (int i = 0; i < 22; ++i) {
+    for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         deck.addCard("Test Archon", "main");
         deck.addCard("Test Propaganda", "main");
     }
@@ -319,47 +319,74 @@ protected:
         EXPECT_EQ(game->getPendingResolve(), nullptr);
         return archon;
     }
+
+    int castRestricted() const
+    {
+        return uis[0]->castRestricted();
+    }
+    QString lastReason() const
+    {
+        return QString::fromStdString(uis[0]->notices.last().reason());
+    }
 };
 
 TEST_F(Fix2106ArchonValorCastTest, TheEnteredChoiceRefusesThatTypeForEveryPlayer)
 {
     startGame();
-    Server_Player *controller = players[game->getActivePlayer()];
-    Server_Player *other = players[(game->getActivePlayer() + 1) % 3];
     Server_Card *archon = enterArchonChoosing(QStringLiteral("Enchantment"));
     ASSERT_NE(archon, nullptr);
     ASSERT_EQ(archon->getChosenType(), QStringLiteral("Enchantment"));
 
     // A creature is not the chosen type: it is still castable and its cost can be paid (checked first, before any
     // refused spell sits on the stack).
-    Server_Card *bear = put(controller, "Test Bear", ZoneNames::HAND);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
     ASSERT_NE(bear, nullptr);
-    EXPECT_EQ(play(controller, ZoneNames::HAND, bear), Response::RespOk);
-    EXPECT_EQ(uis[0]->castRestricted(), 0);
-    EXPECT_NE(payCost(controller, bear), Response::RespContextError);
+    EXPECT_EQ(play(players[0], ZoneNames::HAND, bear), Response::RespOk);
+    EXPECT_EQ(castRestricted(), 0);
+    EXPECT_EQ(payCost(players[0], bear), Response::RespOk);
 
     // The controller itself: the reported case (Propaganda after choosing enchantment). The cast is never refused
     // outright (manual play works), but the automated cast step is: the notice names the Archon's static and the cost
     // can't be paid.
-    Server_Card *ownPropaganda = put(controller, "Test Propaganda", ZoneNames::HAND);
+    Server_Card *ownPropaganda = put(players[0], "Test Propaganda", ZoneNames::HAND);
     ASSERT_NE(ownPropaganda, nullptr);
-    EXPECT_EQ(play(controller, ZoneNames::HAND, ownPropaganda), Response::RespOk);
-    EXPECT_EQ(uis[0]->castRestricted(), 1);
-    EXPECT_TRUE(uis[0]->notices.last().reason().find("forbids casting") != std::string::npos)
-        << uis[0]->notices.last().reason();
-    EXPECT_EQ(payCost(controller, ownPropaganda), Response::RespContextError);
+    EXPECT_EQ(play(players[0], ZoneNames::HAND, ownPropaganda), Response::RespOk);
+    EXPECT_EQ(castRestricted(), 1);
+    EXPECT_TRUE(lastReason().contains(QLatin1String("forbids casting"))) << lastReason().toStdString();
+    EXPECT_EQ(payCost(players[0], ownPropaganda), Response::RespContextError);
 
     // Another player: "Players can't cast" is everyone.
-    Server_Card *otherPropaganda = put(other, "Test Propaganda", ZoneNames::HAND);
+    Server_Card *otherPropaganda = put(players[1], "Test Propaganda", ZoneNames::HAND);
     ASSERT_NE(otherPropaganda, nullptr);
-    EXPECT_EQ(play(other, ZoneNames::HAND, otherPropaganda), Response::RespOk);
-    EXPECT_EQ(uis[0]->castRestricted(), 2);
-    EXPECT_TRUE(uis[0]->notices.last().reason().find("forbids casting") != std::string::npos)
-        << uis[0]->notices.last().reason();
-    EXPECT_EQ(payCost(other, otherPropaganda), Response::RespContextError);
+    EXPECT_EQ(play(players[1], ZoneNames::HAND, otherPropaganda), Response::RespOk);
+    EXPECT_EQ(castRestricted(), 2);
+    EXPECT_TRUE(lastReason().contains(QLatin1String("forbids casting"))) << lastReason().toStdString();
+    EXPECT_EQ(payCost(players[1], otherPropaganda), Response::RespContextError);
 }
 
-TEST_F(Fix2106ArchonValorCastTest, ANewChoiceReplacesTheOldOne)
+TEST_F(Fix2106ArchonValorCastTest, NothingIsRefusedUntilAChoiceIsMade)
+{
+    startGame();
+    Server_Card *archon = put(players[0], "Test Archon", ZoneNames::HAND);
+    ASSERT_NE(archon, nullptr);
+    drag(archon, ZoneNames::TABLE);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the enter choice is asked";
+    ASSERT_TRUE(archon->getChosenType().isEmpty());
+
+    // With no type chosen yet `ChosenType` matches nothing: no spell is refused.
+    Server_Card *before = put(players[0], "Test Propaganda", ZoneNames::HAND);
+    ASSERT_NE(before, nullptr);
+    EXPECT_EQ(play(players[0], ZoneNames::HAND, before), Response::RespOk);
+    EXPECT_EQ(castRestricted(), 0);
+
+    answer(QStringLiteral("Enchantment"));
+    Server_Card *after = put(players[0], "Test Propaganda", ZoneNames::HAND);
+    ASSERT_NE(after, nullptr);
+    EXPECT_EQ(play(players[0], ZoneNames::HAND, after), Response::RespOk);
+    EXPECT_EQ(castRestricted(), 1);
+}
+
+TEST_F(Fix2106ArchonValorCastTest, ANewChoiceOnReentryReplacesTheOldOne)
 {
     startGame();
     Server_Card *archon = enterArchonChoosing(QStringLiteral("Enchantment"));
@@ -368,19 +395,25 @@ TEST_F(Fix2106ArchonValorCastTest, ANewChoiceReplacesTheOldOne)
     Server_Card *first = put(players[0], "Test Propaganda", ZoneNames::HAND);
     ASSERT_NE(first, nullptr);
     EXPECT_EQ(play(players[0], ZoneNames::HAND, first), Response::RespOk);
-    EXPECT_EQ(uis[0]->castRestricted(), 1);
+    EXPECT_EQ(castRestricted(), 1);
 
-    // Choose creature instead: the enchantment is now castable and the creature is not.
-    archon->setChosenType(QStringLiteral("Creature"));
+    // Blink it: leaving the battlefield clears the choice, and entering again asks for a new one.
+    drag(archon, ZoneNames::GRAVE);
+    EXPECT_TRUE(archon->getChosenType().isEmpty());
+    drag(archon, ZoneNames::TABLE);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(QStringLiteral("Artifact"));
+    ASSERT_EQ(archon->getChosenType(), QStringLiteral("Artifact"));
+
+    // The old type is castable again and the new one is refused.
     Server_Card *second = put(players[0], "Test Propaganda", ZoneNames::HAND);
     ASSERT_NE(second, nullptr);
     EXPECT_EQ(play(players[0], ZoneNames::HAND, second), Response::RespOk);
-    EXPECT_EQ(uis[0]->castRestricted(), 1);
-
-    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
-    ASSERT_NE(bear, nullptr);
-    EXPECT_EQ(play(players[0], ZoneNames::HAND, bear), Response::RespOk);
-    EXPECT_EQ(uis[0]->castRestricted(), 2);
+    EXPECT_EQ(castRestricted(), 1);
+    Server_Card *rock = put(players[0], "Test Rock", ZoneNames::HAND);
+    ASSERT_NE(rock, nullptr);
+    EXPECT_EQ(play(players[0], ZoneNames::HAND, rock), Response::RespOk);
+    EXPECT_EQ(castRestricted(), 2);
 }
 
 TEST_F(Fix2106ArchonValorCastTest, ACopysOwnChoiceDoesNotReplaceTheOriginals)
@@ -402,9 +435,9 @@ TEST_F(Fix2106ArchonValorCastTest, ACopysOwnChoiceDoesNotReplaceTheOriginals)
     for (const PromptOption &option : game->getPendingResolve()->spec.options) {
         cardChoice = cardChoice || option.label == QStringLiteral("Test Archon");
     }
-    if (cardChoice) {
-        answer(QStringLiteral("Test Archon"));
-    }
+    ASSERT_TRUE(cardChoice) << "the clone is asked what to copy";
+    answer(QStringLiteral("Test Archon"));
+    EXPECT_EQ(clone->getCopyOf(), QStringLiteral("Test Archon"));
     ASSERT_NE(game->getPendingResolve(), nullptr);
     answer(QStringLiteral("Artifact"));
     EXPECT_EQ(game->getPendingResolve(), nullptr);
@@ -415,11 +448,11 @@ TEST_F(Fix2106ArchonValorCastTest, ACopysOwnChoiceDoesNotReplaceTheOriginals)
     Server_Card *propaganda = put(players[0], "Test Propaganda", ZoneNames::HAND);
     ASSERT_NE(propaganda, nullptr);
     EXPECT_EQ(play(players[0], ZoneNames::HAND, propaganda), Response::RespOk);
-    EXPECT_EQ(uis[0]->castRestricted(), 1);
+    EXPECT_EQ(castRestricted(), 1);
     Server_Card *rock = put(players[0], "Test Rock", ZoneNames::HAND);
     ASSERT_NE(rock, nullptr);
     EXPECT_EQ(play(players[0], ZoneNames::HAND, rock), Response::RespOk);
-    EXPECT_EQ(uis[0]->castRestricted(), 2);
+    EXPECT_EQ(castRestricted(), 2);
 }
 
 } // namespace
