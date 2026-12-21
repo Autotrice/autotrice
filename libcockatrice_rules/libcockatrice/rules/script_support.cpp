@@ -2872,7 +2872,12 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         }
     } else {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-        if (moves && spec.players != TargetSpec::None) {
+        // A player target of ChangeZone is the player whose zone is searched or picked: zone.cpp judges the
+        // chooser / defined player and refuses the shapes the server can't resolve, so the blanket reason would
+        // hide its precise ones. Destroy and Pump have no player-target reader and keep the refusal.
+        const bool changeZoneReadsPlayer = api == QLatin1String("ChangeZone") && spec.players != TargetSpec::None &&
+                                           !spec.hasCards && spec.isSupported();
+        if (moves && spec.players != TargetSpec::None && !changeZoneReadsPlayer) {
             reasons.append(QStringLiteral("valid:Player"));
         }
         if (api == QLatin1String("BecomeMonarch") && spec.players == TargetSpec::None) {
