@@ -13,6 +13,7 @@
 
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -71,6 +72,30 @@ bool isRememberedCardForm(const QString &value)
     const QString v = value.trimmed();
     return v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard") ||
            v.startsWith(QLatin1String("Remembered."));
+}
+
+/// Every `Remembered` word in @p value with its `!` and the letters around it: `RememberedPlayerCtrl`,
+/// `!IsRemembered`, `Remembered` alone.
+QStringList rememberedWords(const QString &value)
+{
+    static const QRegularExpression word(QStringLiteral("!?[A-Za-z]*Remembered[A-Za-z]*"));
+    QStringList words;
+    for (auto it = word.globalMatch(value); it.hasNext();) {
+        words << it.next().captured(0);
+    }
+    return words;
+}
+
+/// The `Remembered` words a pass over players can judge: the pass frames its player as the remembered one, so
+/// `RememberedPlayerCtrl` / `RememberedPlayerOwn` name that player's cards and `IsRemembered` the chain's own set.
+bool playerPassWords(const QString &value)
+{
+    static const QSet<QString> words = {"Remembered",          "IsRemembered",         "!IsRemembered",
+                                        "RememberedPlayer",    "RememberedPlayerCtrl", "!RememberedPlayerCtrl",
+                                        "RememberedPlayerOwn", "!RememberedPlayerOwn"};
+    const QStringList found = rememberedWords(value);
+    return !found.isEmpty() &&
+           std::all_of(found.cbegin(), found.cend(), [](const QString &word) { return words.contains(word); });
 }
 
 /// Inner keys whose value is a player the iteration supplies: the iteration's player over players, or the iteration
@@ -325,14 +350,21 @@ bool rememberedChoices(QString &choices, const QMap<QString, QString> &svars, QS
         QStringList props;
         QStringList unmeasured;
         bool controlled = false;
+        bool chained = false; // reads only the chain's own remembered cards (`IsRemembered`)
         QString most;
         for (const QString &prop :
              alternative.trimmed().section(QLatin1Char('.'), 1).split(QLatin1Char('+'), Qt::SkipEmptyParts)) {
             if (prop != QLatin1String("cmcEQX")) {
                 unmeasured << prop;
             }
-            if (prop == QLatin1String("RememberedPlayerCtrl") || prop == QLatin1String("ControlledBy Remembered")) {
+            if (prop == QLatin1String("RememberedPlayerCtrl") || prop == QLatin1String("ControlledBy Remembered") ||
+                prop == QLatin1String("RememberedPlayerOwn") || prop == QLatin1String("!RememberedPlayerCtrl") ||
+                prop == QLatin1String("!ControlledBy Remembered") || prop == QLatin1String("!RememberedPlayerOwn")) {
                 controlled = true;
+                props << prop;
+            } else if (prop == QLatin1String("IsRemembered") || prop == QLatin1String("!IsRemembered")) {
+                chained = true;
+                props << prop;
             } else if (prop == QLatin1String("greatestPowerControlledByRemembered") &&
                        base == QLatin1String("Creature")) {
                 controlled = true;
@@ -354,7 +386,7 @@ bool rememberedChoices(QString &choices, const QMap<QString, QString> &svars, QS
                 props << prop;
             }
         }
-        if (!controlled || (index++ > 0 && most != greatest)) {
+        if (!(controlled || chained) || (index++ > 0 && most != greatest)) {
             return false;
         }
         greatest = most;
@@ -648,6 +680,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                      svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 }
+            } else if (key == QLatin1String("DefinedCards") && playerPassWords(value)) {
+                // A card set picked from the iteration player's cards (`ValidHand Card...RememberedPlayerCtrl`): the
+                // pass frames its player as the remembered one, and the discard reads it while the pass runs.
             } else if (value.contains(QLatin1String("Remembered"))) {
                 r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
             } else if (svars.contains(value.trimmed()) &&
