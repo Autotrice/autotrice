@@ -1,0 +1,106 @@
+// T6-COUNT-DEFINED-LIST-PROPS: the second pass over the Defined-style list heads and Valid<Zone>
+// counts. The list properties share one reader (T5A); this pass adds the type-sharing sum and a
+// library count for a named player, and pins the forms that still need records the count context
+// does not carry. Facts are made up; no card names from any set.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/count_expr.h>
+
+using rules::BoardView;
+using rules::CardFacts;
+using rules::CountExpr;
+
+namespace
+{
+
+CardFacts card(const char *name, int power, int cmc, QStringList types = {QStringLiteral("Creature")})
+{
+    CardFacts c;
+    c.nameKnown = true;
+    c.name = QString::fromLatin1(name);
+    c.typesKnown = true;
+    c.types = types;
+    c.powerKnown = true;
+    c.power = power;
+    c.toughness = power;
+    c.cmcKnown = true;
+    c.cmc = cmc;
+    return c;
+}
+
+std::optional<int> eval(const char *text, const BoardView &board)
+{
+    return CountExpr::parseAmount(QString::fromLatin1(text), {}).evaluate(board);
+}
+
+} // namespace
+
+TEST(T6CountDefinedListProps, SharesCardTypesCountsTheLargestTypeGroup)
+{
+    BoardView board;
+    board.remembered = QList<CardFacts>{card("A", 1, 1, {QStringLiteral("Creature"), QStringLiteral("Elf")}),
+                                        card("B", 2, 2, {QStringLiteral("Creature"), QStringLiteral("Goblin")})};
+    // Two cards sharing one card type: the number Rowdy Crew compares EQ2.
+    EXPECT_EQ(eval("Remembered$SharesCardTypes", board), 2);
+    board.remembered = QList<CardFacts>{card("Solo", 1, 1, {QStringLiteral("Artifact")})};
+    EXPECT_EQ(eval("Remembered$SharesCardTypes", board), 1);
+    // A chain of pairwise shares is not one shared type: A Creature, B Creature Artifact, C Artifact
+    // leaves the largest group at two, so All Good Things' `SharesCardTypes EQ Amount` is false.
+    board.remembered = QList<CardFacts>{card("A", 1, 1, {QStringLiteral("Creature")}),
+                                        card("B", 2, 2, {QStringLiteral("Creature"), QStringLiteral("Artifact")}),
+                                        card("C", 3, 3, {QStringLiteral("Artifact")})};
+    EXPECT_EQ(eval("Remembered$SharesCardTypes", board), 2);
+    // Every card sharing one type gives the whole list.
+    board.remembered = QList<CardFacts>{card("A", 1, 1, {QStringLiteral("Creature")}),
+                                        card("B", 2, 2, {QStringLiteral("Creature"), QStringLiteral("Elf")}),
+                                        card("C", 3, 3, {QStringLiteral("Creature")})};
+    EXPECT_EQ(eval("Remembered$SharesCardTypes", board), 3);
+    // A type line that can't be read makes the grouping a guess.
+    board.remembered->last().typesKnown = false;
+    EXPECT_EQ(eval("Remembered$SharesCardTypes", board), std::nullopt);
+}
+
+TEST(T6CountDefinedListProps, ValidLibraryCountsTheTargetedPlayersLibrary)
+{
+    BoardView board;
+    const CountExpr expr = CountExpr::parseAmount(QStringLiteral("Count$ValidLibrary Card.TargetedPlayerOwn"), {});
+    ASSERT_TRUE(expr.isSupported());
+    EXPECT_TRUE(expr.usesTarget());
+    EXPECT_EQ(expr.evaluate(board), std::nullopt); // the server did not read that player's library
+    board.targetPlayerLibrary = 7;
+    EXPECT_EQ(expr.evaluate(board), 7);
+}
+
+TEST(T6CountDefinedListProps, CasterLibrarySelectorsParse)
+{
+    // Avoided Stairwurm's `SVar:X:Count$ValidLibrary Creature.YouOwn`: only the caster's own cards.
+    EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Count$ValidLibrary Creature.YouOwn"), {}).isSupported());
+    EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Count$ValidLibrary Card.YouOwn"), {}).isSupported());
+}
+
+TEST(T6CountDefinedListProps, FormsNeedingRecordsTheCountContextLacksStayManual)
+{
+    // The reason names the form. Bare list heads reach the parser as SVar values, the way Forge
+    // scripts write them (`SVar:X:Tapped$CardPower`).
+    const QList<QPair<QString, QString>> forms = {
+        {QStringLiteral("Count$ValidAll Card.IsCommander+YouOwn$GreatestCardManaCost"),
+         QStringLiteral("count:ValidAll")},
+        {QStringLiteral("Count$ValidBattlefield,Command Card.IsCommander+YouOwn$GreatestCardManaCost"),
+         QStringLiteral("count:ValidBattlefield,Command")},
+        {QStringLiteral("Count$Devoured Card"), QStringLiteral("count:Devoured")},
+        {QStringLiteral("Tapped$CardPower"), QStringLiteral("count:Tapped")},
+        {QStringLiteral("Collected$Amount"), QStringLiteral("count:Collected")},
+        {QStringLiteral("TargetedObjects$Amount"), QStringLiteral("count:TargetedObjects")},
+        {QStringLiteral("TargetedByTarget$Valid Card.IsCommander+YouCtrl+inZoneBattlefield"),
+         QStringLiteral("count:TargetedByTarget")},
+        {QStringLiteral("Count$ValidLibrary Card.nonCreature+IsRemembered"), QStringLiteral("count:ValidLibrary")},
+    };
+    for (const auto &[text, reason] : forms) {
+        const bool headIsCount = text.startsWith(QLatin1String("Count$"));
+        const CountExpr expr = headIsCount ? CountExpr::parseAmount(text, {})
+                                           : CountExpr::parseAmount(QStringLiteral("X"), {{QStringLiteral("X"), text}});
+        EXPECT_FALSE(expr.isSupported()) << text.toStdString();
+        EXPECT_TRUE(expr.unsupported.contains(reason))
+            << text.toStdString() << " -> " << expr.unsupported.join(QLatin1Char(',')).toStdString();
+    }
+}
