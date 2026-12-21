@@ -38,4 +38,9 @@ message Command_CreateToken {
     // has it, its name, colour, P/T, annotation and types are used instead of the fields above. Ignored for a
     // face-down token, TRANSFORM_INTO, or a script the server does not know.
     optional string token_script = 15;
+
+    // How many tokens this command makes (the server clamps it to 1..100, default 1). Each token gets its own
+    // position, create events and enters triggers. Only for a plain creation: ATTACH_TO and TRANSFORM_INTO take
+    // exactly one token, so a count above 1 is refused there.
+    optional sint32 count = 16;
 }

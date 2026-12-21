@@ -1003,8 +1003,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     std::optional<undoentries::Scope> undoScope;
     if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA) {
         bool labelHidden = false;
-        const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden);
-        undoScope.emplace(g, getPlayerId(), label, undoentries::ScopeKind::Command, labelHidden);
+        undoentries::CardIdentity card;
+        const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden, &card);
+        undoScope.emplace(g, getPlayerId(), label, undoentries::ScopeKind::Command, labelHidden, card);
     }
     const MovedPermanentSpell movedSpell = movedPermanentSpell(g, getPlayerId(), command);
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);

@@ -54,11 +54,11 @@ TEST(AssimilateSpecTest, BattlefieldTargetStaysManual)
     EXPECT_FALSE(supported("Assimilate | ValidTgts$ Creature.nonArtifact+OppCtrl | RememberTargets$ True"));
 }
 
-TEST(AssimilateSpecTest, ForEachPlayerStaysManual)
+TEST(AssimilateSpecTest, ForEachPlayerIsRead)
 {
-    EXPECT_FALSE(supported("Assimilate | TgtZone$ Graveyard | ValidTgts$ Creature.OppOwn | TargetMin$ 0 | "
-                           "TargetMax$ OneEach | TargetsForEachPlayer$ True",
-                           "SVar:OneEach:PlayerCountOpponents$Amount"));
+    EXPECT_TRUE(supported("Assimilate | TgtZone$ Graveyard | ValidTgts$ Creature.OppOwn | TargetMin$ 0 | "
+                          "TargetMax$ OneEach | TargetsForEachPlayer$ True",
+                          "SVar:OneEach:PlayerCountOpponents$Amount"));
 }
 
 TEST(AssimilateSpecTest, OtherZonesStayManual)

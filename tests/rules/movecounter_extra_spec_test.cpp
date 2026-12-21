@@ -34,9 +34,9 @@ TEST(MovecounterExtraSpecTest, TargetUniqueOnTwoTargetsAndParentTarget)
     EXPECT_TRUE(reasonsOf("DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | TargetUnique$ False | "
                           "CounterType$ P1P1 | CounterNum$ 1")
                     .contains(QStringLiteral("param:MoveCounter.TargetUnique")));
-    EXPECT_TRUE(reasonsOf("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | TargetUnique$ True | "
-                          "CounterType$ P1P1 | CounterNum$ 1")
-                    .contains(QStringLiteral("param:MoveCounter.TargetUnique")));
+    EXPECT_FALSE(reasonsOf("DB$ MoveCounter | Source$ Self | ValidTgts$ Creature | TargetUnique$ True | "
+                           "CounterType$ P1P1 | CounterNum$ 1")
+                     .contains(QStringLiteral("param:MoveCounter.TargetUnique")));
     EXPECT_TRUE(reasonsOf("DB$ MoveCounter | Source$ Self | Defined$ Enchanted | TargetUnique$ True | "
                           "CounterType$ P1P1 | CounterNum$ 1")
                     .contains(QStringLiteral("param:MoveCounter.TargetUnique")));

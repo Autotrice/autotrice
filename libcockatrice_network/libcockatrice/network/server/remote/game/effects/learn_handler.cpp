@@ -75,6 +75,8 @@ public:
                 return; // the card is gone from the sideboard: nothing to fetch
             }
             const int fetchId = fetch->getId();
+            // CR 701.48a: the Lesson is revealed from outside the game before it goes into the hand (CR 701.20).
+            player->revealCards(sideboard, {fetch}, {fetchId}, false, -1, false, ges);
             CardToMove move;
             move.set_card_id(position); // a hidden zone addresses a card by position
             if (mutators::moveCard(player, ges, sideboard, {&move}, hand, 0, 0) == Response::RespOk) {

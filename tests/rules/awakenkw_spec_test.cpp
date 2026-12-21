@@ -1,6 +1,7 @@
 // Awaken keyword: `K:Awaken:<N>:<cost>` is an optional additional cost that puts N +1/+1 counters on a land you control
 // and animates it. Scripts are made-up cards.
 
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -40,7 +41,13 @@ TEST(AwakenkwSpecTest, ExpandsIntoKickerAndKickedLinks)
     const CardScript script =
         CardScript::parse("Name:Test\nManaCost:1 U\nTypes:Sorcery\nK:Awaken:3:5 U\nA:SP$ Draw | NumCards$ 2\n");
     const CardFace &face = script.faces[0];
-    EXPECT_TRUE(face.keywords.contains(QStringLiteral("Kicker:5 U")));
+    EXPECT_TRUE(face.keywords.contains(QStringLiteral("Awaken:3:5 U")));
+    const auto awakenCost = std::find_if(face.statics.begin(), face.statics.end(), [](const ScriptAbility &s) {
+        return s.api == QLatin1String("AlternativeCost");
+    });
+    ASSERT_NE(awakenCost, face.statics.end());
+    EXPECT_EQ(awakenCost->param("Cost"), QStringLiteral("5 U"));
+    EXPECT_EQ(awakenCost->param("Awaken"), QStringLiteral("True"));
     EXPECT_EQ(face.abilities[0].param("SubAbility"), QStringLiteral("AwakenCounters"));
     const ScriptAbility counters = ScriptAbility::parse(face.svars.value("AwakenCounters"));
     EXPECT_EQ(counters.api, QStringLiteral("PutCounter"));

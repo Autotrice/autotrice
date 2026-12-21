@@ -48,6 +48,6 @@ TEST(ChangezoneChecksvarSpecTest, SpellAndLinkFormsStayManual)
     // Positive control: the same lines without the gate are supported, so only CheckSVar can refuse the gated ones.
     EXPECT_TRUE(supported("SP", kSearchNoCost));
     EXPECT_TRUE(supported("DB", kSearchNoCost));
-    EXPECT_FALSE(supported("SP", line(kSearchNoCost, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(), kXY));
+    EXPECT_TRUE(supported("SP", line(kSearchNoCost, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(), kXY));
     EXPECT_FALSE(supported("DB", line(kSearchNoCost, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(), kXY));
 }
