@@ -27,7 +27,7 @@ enum class LifeLock
     Pay
 };
 
-bool locked(const Server_Player *player, LifeLock lock)
+bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payment = rules::LifePayment::Any)
 {
     Server_Game *game = player ? player->getGame() : nullptr;
     if (!game || !game->getAutomateCardEffects()) {
@@ -38,12 +38,15 @@ bool locked(const Server_Player *player, LifeLock lock)
         return false;
     }
     BoardEvalScope evalScope(game, *library);
-    const auto covers = [player, lock](const rules::ScriptAbility &ability, const Server_Player *controller) {
+    const auto covers = [player, lock, payment](const rules::ScriptAbility &ability, const Server_Player *controller) {
         const rules::LifeStatic spec = rules::LifeStatic::parse(ability);
         const bool stops = lock == LifeLock::Gain   ? spec.stopsGain
                            : lock == LifeLock::Loss ? spec.stopsLoss
                                                     : spec.stopsPay;
         if (!spec.supported() || !stops) {
+            return false;
+        }
+        if (lock == LifeLock::Pay && !spec.stopsPayment(payment)) {
             return false;
         }
         return spec.players == rules::LifeStatic::Everyone ||
@@ -98,9 +101,9 @@ bool canPayLife(const Server_Player *player)
     return !locked(player, LifeLock::Pay);
 }
 
-int payableLife(const Server_Player *player)
+int payableLife(const Server_Player *player, rules::LifePayment payment)
 {
-    return canLoseLife(player) && canPayLife(player) ? player->getLifeTotal() : 0;
+    return canLoseLife(player) && !locked(player, LifeLock::Pay, payment) ? player->getLifeTotal() : 0;
 }
 
 } // namespace serverrules

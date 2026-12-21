@@ -139,7 +139,8 @@ public:
                                       tap ? QStringLiteral("1") : QStringLiteral("0"));
         if (card->getTapped() == tap && !card->getFaceDown() && !card->isOfferedTrigger()) {
             controller->getGame()->noteCardEvent(
-                tap ? rules::TriggerSpec::Event::Taps : rules::TriggerSpec::Event::Untaps, card);
+                tap ? rules::TriggerSpec::Event::Taps : rules::TriggerSpec::Event::Untaps, card,
+                controller->getPlayerId()); // who tapped it (ValidPlayer$)
         }
         undoSteps.append(undoStep);
     }

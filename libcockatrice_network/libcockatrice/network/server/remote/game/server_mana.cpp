@@ -1776,11 +1776,12 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                     QStringLiteral("not automated yet (%1)").arg(manaPlan.reasons.join(QStringLiteral(", "))), true);
         }
         if (ability.lifeCost + manaPlan.payment.life > 0 &&
-            serverrules::payableLife(player) < ability.lifeCost + manaPlan.payment.life) {
+            serverrules::payableLife(player, rules::LifePayment::ManaAbility) <
+                ability.lifeCost + manaPlan.payment.life) {
             return refused(QStringLiteral("you do not have the life it costs"));
         }
     }
-    if (ability.lifeCost > 0 && serverrules::payableLife(player) < ability.lifeCost) {
+    if (ability.lifeCost > 0 && serverrules::payableLife(player, rules::LifePayment::ManaAbility) < ability.lifeCost) {
         return refused(QStringLiteral("you have %1 life and it costs %2 to tap")
                            .arg(player->getLifeTotal())
                            .arg(ability.lifeCost));
@@ -4302,6 +4303,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
 {
     CostPayResult result;
     result.cardName = spell->getFaceDown() ? QString() : spell->getName();
+    // What a life cost paid here is for: an offered ability (or a keyword ability such as cycling) is an activated
+    // ability, a special action (foretell, turning face up) is no spell or ability cost, and anything else is a spell.
+    rules::LifePayment lifeCause = rules::LifePayment::Spell;
+    if (spell->isOfferedAbility() || request.purposeKind == rules::SpendPurpose::Ability) {
+        lifeCause = rules::LifePayment::Activated;
+    } else if (spell->isOfferedTrigger()) {
+        lifeCause = rules::LifePayment::Any; // a trigger's cost: the cause is not one this reader judges
+    } else if (request.purposeKind != rules::SpendPurpose::Other) {
+        lifeCause = rules::LifePayment::NotACost; // foretell / turn face up are special actions (CR 116.2)
+    }
 
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (library) {
@@ -4973,7 +4984,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         int maxX = kMaxX / qMax(1, cost.mana.xCount());
         if (lifeXParts > 0) {
             // `PayLife<X>`: X is paid as life, so it is 0 up to the life the player can pay (CR 119.4).
-            maxX = qMin(maxX, serverrules::payableLife(player) / lifeXParts);
+            maxX = qMin(maxX, serverrules::payableLife(player, lifeCause) / lifeXParts);
         }
         if (request.x < 0 || request.x > maxX) {
             return refusedPayment(result, QStringLiteral("X must be between 0 and %1").arg(maxX));
@@ -5662,6 +5673,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
 
     if (result.spend.life > 0 && !serverrules::canLoseLife(player)) {
         return refusedPayment(result, QStringLiteral("your life total can't change, so you can't pay life"));
+    }
+    if (result.spend.life > 0 && serverrules::payableLife(player, lifeCause) < result.spend.life) {
+        return refusedPayment(result, QStringLiteral("a static ability stops you from paying life for this"));
     }
 
     // Everything checked: tap the sources, spend the mana and life, and record it as one undo step.

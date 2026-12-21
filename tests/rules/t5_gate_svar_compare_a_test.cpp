@@ -74,16 +74,13 @@ TEST(T5GateSvarCompareA, FamiliesOutsideTheOldHandListRunTheGate)
     }
 }
 
-TEST(T5GateSvarCompareA, ActivatedManaAndChangeZoneKeepTheGateManual)
+TEST(T5GateSvarCompareA, ActivatedManaKeepsTheGateManual)
 {
-    // A later slice widens the "only a link" test; an activated Mana or ChangeZone is still not gated by the resolver.
+    // An activated Mana ability is resolved by server_mana, which does not run the link gate. (An activated
+    // ChangeZone is resolved by the link resolver, so its gate is read: see t6_gate_svar_compare_a_test.)
     const QMap<QString, QString> svars = {{QStringLiteral("X"), QStringLiteral("Count$ResolvedThisTurn")}};
     EXPECT_FALSE(
         linkReasons(QStringLiteral("AB$ Mana | Cost$ T | Produced$ R | ConditionCheckSVar$ X"), svars).isEmpty());
-    EXPECT_TRUE(hasReason(linkReasons(QStringLiteral("AB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
-                                                     "ConditionCheckSVar$ X"),
-                                      svars),
-                          QStringLiteral("param:ChangeZone.ConditionCheckSVar")));
 }
 
 TEST(T5GateSvarCompareA, OrOtherCompareIsRead)

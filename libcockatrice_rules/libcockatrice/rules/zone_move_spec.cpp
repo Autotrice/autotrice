@@ -228,6 +228,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("RememberChanged")) {
             isTrue(key, value, spec.rememberChanged);
+        } else if (key == QLatin1String("RememberSearcher")) {
+            // T6: a search's RememberSearcher$ keeps the found cards for the later links, as RememberChanged$ does.
+            isTrue(key, value, spec.rememberChanged);
         } else if (key == QLatin1String("ForgetChanged")) {
             isTrue(key, value, spec.forgetChanged); // the moved cards are dropped from the remembered set
         } else if (key == QLatin1String("ChooseFromDefined") && !spec.all && !value.isEmpty()) {

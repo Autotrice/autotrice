@@ -126,7 +126,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose",
           "Subtract"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
-        {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards", "ValidTgts", "RememberAmount", "RememberPut"}},
+        // The second set (CounterType2, ValidCards2, CounterNum2) puts another kind on another (or the same) set.
+        {"PutCounterAll",
+         {"CounterType", "CounterType2", "CounterNum", "CounterNum2", "ValidCards", "ValidCards2", "ValidTgts",
+          "RememberAmount", "RememberPut"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT",
@@ -136,9 +139,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "RememberPumped"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
-        // The memory links a static chain runs: remember the trigger's own objects. NoteNumber$, RememberAll$, the
-        // forget forms (a moved card is already dropped from memory) and the noted-card resets stay manual.
-        {"Bookkeeping", {"Defined", "RememberObjects", "SubAbility"}},
+        // The memory links a static chain runs: remember the trigger's own objects, a selector over a zone
+        // (RememberAll$ with RememberZone$) or the cards an earlier link made (ImprintCards$). NoteNumber$, the
+        // noted-card family, and the forget forms (a moved card is already dropped from memory) stay manual.
+        {"Bookkeeping", {"Defined", "RememberObjects", "RememberAll", "RememberZone", "ImprintCards", "SubAbility"}},
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
         {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -157,8 +161,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secretly$ True hides the votes so far.
-        // Card and player votes stay manual.
-        {"Vote", {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly"}},
+        // VoteMessage$ is the prompt's text. EachVote$ True runs every choice that got a vote, not only the most-voted.
+        // VoteSubAbility$ is spliced in after the vote's branches. Card and player votes stay manual.
+        {"Vote",
+         {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
+          "VoteSubAbility"}},
         // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); Defined$
         // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
@@ -178,9 +185,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"Mode", "NumCards", "Defined", "DefinedCards", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid",
           "RememberDiscarded", "RememberDiscardingPlayers", "RevealNumber"}},
         // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
+        // T6u: ValidCard$ is Forge's other name for the sacrificed card set (read as SacValid$ when that is absent),
+        // ChangeNum$ is its generic amount (read as Amount$ when that is absent), and Mode$ TgtChoose is the default
+        // pick the arm already asks (the affected player chooses).
         {"Sacrifice",
-         {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed", "Exploit",
-          "Random"}},
+         {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
+          "RememberSacrificed", "Exploit", "Random"}},
         // LIFE-MANA-SMALL: the long-tail APIs. Balance settles the battlefield (Valid$) or a hand (Zone$) at the
         // smallest count among the players; BidLife bids life in turn order and runs the winner's BidSubAbility$;
         // ChangeX sets the X of the spell ability a trigger is about; ChooseEvenOdd is the caster's even/odd pick;
@@ -217,9 +227,10 @@ const QSet<QString> &commonParams()
 /// Parameters whose value must be a plain integer until expressions (X, Count$...) exist.
 const QSet<QString> &numericParams()
 {
-    static const QSet<QString> params = {"NumCards", "LifeAmount",         "NumDmg",     "AddPower",    "AddToughness",
-                                         "CharmNum", "MinCharmNum",        "CounterNum", "NumAtt",      "NumDef",
-                                         "Amount",   "DividedAsYouChoose", "Bolster",    "RevealNumber"};
+    static const QSet<QString> params = {"NumCards",           "LifeAmount", "NumDmg",      "AddPower",
+                                         "AddToughness",       "CharmNum",   "MinCharmNum", "CounterNum",
+                                         "CounterNum2",        "NumAtt",     "NumDef",      "Amount",
+                                         "DividedAsYouChoose", "Bolster",    "RevealNumber"};
     return params;
 }
 
@@ -314,7 +325,7 @@ bool definedAllowsValid(const QString &api)
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("Phases") ||
            api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("PutCounter") ||
-           api == QLatin1String("Airbend") || api == QLatin1String("ChangeZone");
+           api == QLatin1String("Airbend") || api == QLatin1String("ChangeZone") || api == QLatin1String("LookAt");
 }
 
 /// Players a non-targeted effect may name with Defined$.
@@ -972,6 +983,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
 {
     TriggerScope scope = triggerScopeForEvent(spec.event);
+    // UNTAP-ALL-AMOUNT: an UntapAll offer is a batch of untapped permanents, the number TriggerCount$Amount reads.
+    if (spec.event == TriggerSpec::Event::Untaps && spec.batchScope == TriggerSpec::BatchScope::Watcher) {
+        scope.hasTriggerAmount = true;
+    }
     scope.newCardInGraveyard = spec.event == TriggerSpec::Event::Dies || spec.event == TriggerSpec::Event::Discarded ||
                                spec.event == TriggerSpec::Event::Sacrificed ||
                                (spec.event == TriggerSpec::Event::ZoneChanged &&
@@ -1014,13 +1029,13 @@ static bool hasConditionGate(const ScriptAbility &ability)
 }
 
 /// REG-COND-SVAR: a link of a registered family that carries the resolver's generic ConditionCheckSVar$ gate. A Mana
-/// ability (`AB$ Mana`) is resolved by server_mana, and an activated ChangeZone is not shown to be gated by the link
-/// resolver, so only a link (`DB$`/`SP$`) counts for those two.
+/// ability (`AB$ Mana`) is resolved by server_mana, so only a link (`DB$`/`SP$`) counts for it. Every other family,
+/// including an activated ChangeZone, is resolved by the link resolver, which measures the gate before the link runs
+/// (server_card_effects).
 static bool hasRegisteredCondition(const ScriptAbility &ability)
 {
     return EffectRegistry::instance().find(ability.api) != nullptr && hasConditionGate(ability) &&
-           !((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
-             ability.kind == QLatin1String("AB"));
+           !(ability.api == QLatin1String("Mana") && ability.kind == QLatin1String("AB"));
 }
 
 /// The `Condition*` parameters of @p ability as one comparable text; empty when it has none.
@@ -1221,9 +1236,9 @@ static bool guardedWhenReached(const CardFace &face,
 /// `Targeted$CardPower`), not only read as an integer.
 const QSet<QString> &computedAmountParams()
 {
-    static const QSet<QString> params = {
-        "NumCards",    "LifeAmount", "NumDmg",       "CounterNum",        "NumAtt", "NumDef", "CharmNum",
-        "MinCharmNum", "Bolster",    "RevealNumber", "DividedAsYouChoose"};
+    static const QSet<QString> params = {"NumCards",    "LifeAmount", "NumDmg",       "CounterNum",
+                                         "CounterNum2", "NumAtt",     "NumDef",       "CharmNum",
+                                         "MinCharmNum", "Bolster",    "RevealNumber", "DividedAsYouChoose"};
     return params;
 }
 
@@ -1614,6 +1629,13 @@ bool checkLifeManaSmallParam(const ScriptAbility &ability,
         return true;
     }
     return false;
+}
+
+/// `RememberZone$` names a zone a Bookkeeping `RememberAll$` scans; the server maps the word to its zone.
+bool rememberZoneReadable(const QString &zone)
+{
+    static const QSet<QString> zones = {"Battlefield", "Graveyard", "Exile", "Hand", "Library"};
+    return zones.contains(zone);
 }
 
 void checkParams(const ScriptAbility &ability,
@@ -2186,9 +2208,19 @@ void checkParams(const ScriptAbility &ability,
                     reasons.append(QStringLiteral("param:TwoPiles.DefinedCards"));
                 }
             } else if (key == QLatin1String("Zone")) {
+                // TWOPILES-ZONES: the battlefield / graveyard cards an earlier targeted link chose, or where the
+                // remembered cards are (the split prompt shows each card where it is, so the usual zones are read).
                 const QString zoneWord = value.trimmed();
-                if ((zoneWord != QLatin1String("Battlefield") && zoneWord != QLatin1String("Graveyard")) ||
-                    ability.param(QStringLiteral("DefinedCards")).trimmed() != QLatin1String("Targeted")) {
+                const QString cards = ability.param(QStringLiteral("DefinedCards")).trimmed();
+                const bool rememberedZone =
+                    (cards.isEmpty() || cards == QLatin1String("Remembered")) &&
+                    (zoneWord == QLatin1String("Battlefield") || zoneWord == QLatin1String("Graveyard") ||
+                     zoneWord == QLatin1String("Hand") || zoneWord == QLatin1String("Library") ||
+                     zoneWord == QLatin1String("Exile"));
+                const bool targetedZone =
+                    cards == QLatin1String("Targeted") &&
+                    (zoneWord == QLatin1String("Battlefield") || zoneWord == QLatin1String("Graveyard"));
+                if (!rememberedZone && !targetedZone) {
                     reasons.append(QStringLiteral("param:TwoPiles.Zone"));
                 }
             } else if (key == QLatin1String("RememberChosen") && v != QLatin1String("True")) {
@@ -2217,6 +2249,22 @@ void checkParams(const ScriptAbility &ability,
                 reasons.append(QStringLiteral("param:Vote.StoreVoteNum"));
             }
             continue;
+        }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("VoteMessage")) {
+            if (value.trimmed().isEmpty()) {
+                reasons.append(QStringLiteral("param:Vote.VoteMessage"));
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("EachVote")) {
+            // EachVote$: every choice that got a vote runs, instead of only the most-voted one.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:Vote.EachVote"));
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("VoteSubAbility")) {
+            continue; // the sub-ability Svar is checked as a chain
         }
         if ((key == QLatin1String("Choices") || key == QLatin1String("VoteTiedAbility")) &&
             ability.api == QLatin1String("Vote")) {
@@ -2387,9 +2435,33 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
-        if ((key == QLatin1String("ValidCards") || key == QLatin1String("DiscardValid") ||
-             key == QLatin1String("SacValid")) &&
+        if (key == QLatin1String("ChangeNum") && ability.api == QLatin1String("Sacrifice")) {
+            // T6u: ChangeNum$ is Forge's generic amount modifier; discard_sacrifice_arm reads it as the
+            // amount when Amount$ is absent. Only a non-negative integer is read for now.
+            bool ok = false;
+            const int n = value.trimmed().toInt(&ok);
+            if (ability.has(QStringLiteral("Amount")) || !ok || n < 0) {
+                reasons.append(QStringLiteral("param:Sacrifice.ChangeNum"));
+            }
+            continue;
+        }
+        if (key == QLatin1String("Mode") && ability.api == QLatin1String("Sacrifice")) {
+            // T6u: TgtChoose is the pick the arm already asks (each affected player chooses). Other modes
+            // (SacEachValid aside) change who picks or how, so they stay manual.
+            if (value.trimmed() != QLatin1String("TgtChoose")) {
+                reasons.append(QStringLiteral("param:Sacrifice.Mode"));
+            }
+            continue;
+        }
+        if ((key == QLatin1String("ValidCards") || key == QLatin1String("ValidCards2") ||
+             key == QLatin1String("DiscardValid") || key == QLatin1String("SacValid") ||
+             (key == QLatin1String("ValidCard") && ability.api == QLatin1String("Sacrifice"))) &&
             allowed.contains(key)) {
+            if (key == QLatin1String("ValidCard") && ability.has(QStringLiteral("SacValid"))) {
+                // T6u: two sacrificed card sets: the arm reads SacValid$ and would ignore this one.
+                reasons.append(QStringLiteral("param:Sacrifice.ValidCard"));
+                continue;
+            }
             // VALID-TAIL: these group parameters may read SVar X for `cmcEQX` style tests, but only when the resolve
             // binds X: DestroyAll (server_card_effects), Discard and Sacrifice (discard_sacrifice_arm) do; the other
             // group handlers (PumpAll, TapAll, UntapAll, DamageAll, PutCounterAll, ProtectionAll, ...) parse the
@@ -2485,11 +2557,13 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("DefinedKW")) {
             // PUMP-PARAMS: `DefinedKW$` is Forge's name for the parameter inside `KW$` (`KW$ Hexproof:ChosenColor`
             // with `DefinedKW$ ChosenColor`). The server reads the parameterized keyword text itself, so a hint the
-            // text already spells changes nothing; one the text doesn't spell may mean another keyword was intended,
-            // which stays manual.
+            // text already spells changes nothing. A player-valued hint (`DefinedKW$ TargetedPlayer` beside
+            // `KW$ Protection:Player.PlayerUID_ChosenPlayerUID`) names who the parameter is, and the shared player
+            // reader resolves that from the trigger, a target or the chain; the text never spells it. Any other hint
+            // may mean another keyword was intended, which stays manual.
             const QString hint = value.trimmed();
             const QString keywordText = ability.param(QStringLiteral("KW")).trimmed();
-            if (hint.isEmpty() || keywordText.isEmpty() || !keywordText.contains(hint)) {
+            if (hint.isEmpty() || keywordText.isEmpty() || (!keywordText.contains(hint) && !playerSupported(hint))) {
                 reasons.append(QStringLiteral("param:%1.DefinedKW").arg(ability.api));
             }
             continue;
@@ -2649,6 +2723,26 @@ void checkParams(const ScriptAbility &ability,
         // EXCHANGE-LIFE-VARIANT: what of the source is exchanged with the life total.
         reasons.append(QStringLiteral("param:ExchangeLifeVariant.Mode"));
     }
+    if (ability.api == QLatin1String("Bookkeeping")) {
+        // MEMORY-BOOKKEEPING: the extra memory links read a named set. ImprintCards$ names what to keep as
+        // imprinted through the same Defined forms as RememberObjects$; RememberAll$ is a card selector over
+        // RememberZone$ (the battlefield when the zone is not given).
+        for (const QString &key : {QStringLiteral("ForgetObjects"), QStringLiteral("ImprintCards")}) {
+            if (ability.has(key)) {
+                reasons.append(DefinedSpec::parse(ability.param(key)).reasons(ability.api, false));
+            }
+        }
+        const QString rememberAll = ability.param(QStringLiteral("RememberAll")).trimmed();
+        if (!rememberAll.isEmpty()) {
+            for (const QString &part : ValidSelector::unsupportedWithSVars(rememberAll, svars)) {
+                reasons.append(QStringLiteral("valid:RememberAll.") + part);
+            }
+        }
+        const QString zone = ability.param(QStringLiteral("RememberZone")).trimmed();
+        if (!zone.isEmpty() && !rememberZoneReadable(zone)) {
+            reasons.append(QStringLiteral("param:Bookkeeping.RememberZone"));
+        }
+    }
 }
 
 /// The reasons a registered family raised with less context than the chain has: a family checks one link
@@ -2729,9 +2823,8 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
                     what == QLatin1String("CheckSVar") || what == QLatin1String("SVarCompare") ||
                     (what == QLatin1String("TargetsWithDefinedController") &&
                      ability.api != QLatin1String("ChangeZone")))) {
-            if ((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
-                ability.kind == QLatin1String("AB")) {
-                continue; // server_mana / activation read the gate, not the link resolver (hasRegisteredCondition)
+            if (ability.api == QLatin1String("Mana") && ability.kind == QLatin1String("AB")) {
+                continue; // server_mana reads the gate, not the link resolver (hasRegisteredCondition)
             }
             // A generic gate: judge the parameter alone, with the whole context checkParams reads it in.
             // ChangeZone keeps its family's own judgment (zone.cpp's targetsControllerReasons): checkParams
@@ -2759,7 +2852,11 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
                 }
             }
             QStringList gateReasons;
-            checkParams(gateOnly, allowed, gateReasons, playerChosen, svars, triggerScope, hasTarget);
+            // The link's own ValidTgts$ makes its target available to its own gate, exactly as the main
+            // checkParams call reads it: gateOnly carries no target parameters, so hasTarget alone would
+            // refuse a gate counting the target the link itself takes.
+            checkParams(gateOnly, allowed, gateReasons, playerChosen, svars, triggerScope,
+                        hasTarget || ability.has(QStringLiteral("ValidTgts")));
             settled = gateReasons.isEmpty();
         } else if (kind == QLatin1String("param") && actorParams().contains(what)) {
             // ACTOR-PARAMS: a family that reads its own parameter loop (dice, delayed triggers) leaves the acting
@@ -2877,6 +2974,17 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         if (api == QLatin1String("PutCounterAll")) {
             if (!ability.has(QStringLiteral("ValidCards"))) {
                 reasons.append(QStringLiteral("valid:PutCounterAll.nothing-valid"));
+            }
+            // The second set needs its own kind; without one, its selector and amount would be ignored.
+            if ((ability.has(QStringLiteral("ValidCards2")) || ability.has(QStringLiteral("CounterNum2"))) &&
+                !ability.has(QStringLiteral("CounterType2"))) {
+                reasons.append(QStringLiteral("param:PutCounterAll.CounterType2"));
+            }
+            if (ability.has(QStringLiteral("CounterType2"))) {
+                const QString second = ability.param(QStringLiteral("CounterType2")).trimmed();
+                if (second.isEmpty() || second == QLatin1String("Any") || second == QLatin1String("All")) {
+                    reasons.append(QStringLiteral("counter:PutCounterAll.type"));
+                }
             }
             return;
         }
@@ -3081,10 +3189,13 @@ struct ChainFlow
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
     QString
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
-    QString earlierNotToken;  ///< as `earlier`, passing over Token links (board counts see the planned tokens)
-    QString earlierNotMove;   ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
-    bool paused = false;      ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
-    bool plain = true;        ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
+    QString earlierNotToken; ///< as `earlier`, passing over Token links (board counts see the planned tokens)
+    QString earlierNotMove;  ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
+    bool paused = false;     ///< an earlier link already pauses the resolve (Scry/Surveil/pick)
+    bool plain = true;       ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
+    /// T6: the only earlier link is the choice (Charm mode, vote, generic choice) this chain is spliced from, which
+    /// changes nothing by itself. A draw at the head of such a branch is planned from the library as it stands.
+    bool branchRoot = false;
     linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
     bool targetMoved = false; ///< an earlier link does more than pump or add counters, so the target may have left
     /// H6/T5b: an earlier rememberer plans the cards themselves (the resolver's RememberedCards), so a later
@@ -3266,19 +3377,31 @@ static bool unpromptedPick(const ScriptAbility &ability)
     return mode == QLatin1String("Hand") || mode == QLatin1String("Random");
 }
 
+/// Whether @p body reads the cards a RememberDrawn draw planned: the count reader takes these forms from the
+/// remembered list itself (`Remembered$<property>`: the amount, a mana value, a power, a filtered count;
+/// `Count$RememberedSize`; a player count over remembered cards and their controllers). A form that mixes the list
+/// with another zone (`Count$ValidHand Card.OwnedBy Player.IsRemembered`) is not one of them and stays refused.
+static bool readsPlannedRemembered(const QString &body)
+{
+    const QString text = body.trimmed();
+    return text.startsWith(QLatin1String("Remembered$")) || text.startsWith(QLatin1String("Count$RememberedSize")) ||
+           text == QLatin1String("PlayerCountOpponents$HasPropertyIsRememberedOrController");
+}
+
 /// DRAW-REMEMBER: the drawn cards are still in the library while the rest of the chain is planned, and the later
-/// library predictions don't see this draw. So only links that read how many (or the mana values) may follow, or a
-/// hand ChangeZone gated on nothing being drawn (the hand is then as the planner saw it).
+/// library predictions don't see this draw. So only links that read the drawn cards through the remembered list may
+/// follow, or a hand ChangeZone gated on nothing being drawn (the hand is then as the planner saw it).
 static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility &draw)
 {
     const QString how = draw.param(QStringLiteral("RememberDrawn")).trimmed();
     if (how != QLatin1String("True") && how != QLatin1String("AllReplaced")) {
         return false;
     }
-    static const QSet<QString> followers = {"Cleanup",       "Nothing",  "PutCounter", "PutCounterAll",
-                                            "RemoveCounter", "GainLife", "LoseLife",   "DealDamage",
-                                            "Pump",          "Draw",     "Discard"};
-    static const QSet<QString> reads = {"Remembered$Amount", "Remembered$CardManaCost"};
+    // ImmediateTrigger runs after the chain and carries the remembered cards; RepeatEach walks the remembered
+    // cards themselves (its repeat subchain is vetted by its own check).
+    static const QSet<QString> followers = {
+        "Cleanup",    "Nothing", "PutCounter", "PutCounterAll", "RemoveCounter",    "GainLife",  "LoseLife",
+        "DealDamage", "Pump",    "Draw",       "Discard",       "ImmediateTrigger", "RepeatEach"};
     QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
         const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
@@ -3308,6 +3431,10 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
                 text == QLatin1String("Card.IsRemembered")) {
                 continue;
             }
+            if (link.api == QLatin1String("RepeatEach") && key == QLatin1String("RepeatCards") &&
+                text == QLatin1String("Card.IsRemembered")) {
+                continue;
+            }
             if (key == QLatin1String("ConditionDefined") && text == QLatin1String("Remembered") &&
                 link.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card")) {
                 continue;
@@ -3317,7 +3444,7 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
                 continue;
             }
             const QString body = face.svars.value(text, text).trimmed();
-            if (body.contains(QLatin1String("Remember")) && !reads.contains(body)) {
+            if (body.contains(QLatin1String("Remember")) && !readsPlannedRemembered(body)) {
                 return false;
             }
         }
@@ -3364,7 +3491,7 @@ void checkChain(const CardFace &face,
     reasons.append(checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
                                            flow.parentTargets && flow.parentLoneTarget));
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
-        (!flow.earlier.isEmpty() || !drawRememberChainSupported(face, ability))) {
+        ((!flow.earlier.isEmpty() && !flow.branchRoot) || !drawRememberChainSupported(face, ability))) {
         reasons.append(QStringLiteral("param:Draw.RememberDrawn"));
     }
     // DRAW-UPTO: `Upto$ True` lets each drawer pick 0..NumCards (the resolver asks them). Only the plain draw takes it:
@@ -3660,13 +3787,9 @@ void checkChain(const CardFace &face,
     if (ability.api == QLatin1String("Clash") || ability.api == QLatin1String("TwoPiles")) {
         // MINIGAMES-2: each sub-ability is checked on its own, like a Vote choice. Clash and TwoPiles expand while the
         // chain is planned, before any arrow could be drawn, so a targeted sub-ability stays manual.
+        // A TwoPiles without DefinedCards$ separates the cards an earlier link remembered (the handler's default), and
+        // one without Separator$ is separated by the activator (the handler's default).
         const bool clash = ability.api == QLatin1String("Clash");
-        if (!clash && !ability.has(QStringLiteral("DefinedCards"))) {
-            reasons.append(QStringLiteral("param:TwoPiles.DefinedCards"));
-        }
-        if (!clash && !ability.has(QStringLiteral("Separator"))) {
-            reasons.append(QStringLiteral("param:TwoPiles.Separator"));
-        }
         if (!clash && ability.has(QStringLiteral("ValidTgts"))) {
             reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
         }
@@ -3725,8 +3848,10 @@ void checkChain(const CardFace &face,
         if (ability.has(QStringLiteral("VoteTiedAbility"))) {
             choices.append(ability.param(QStringLiteral("VoteTiedAbility")));
         }
-        // A tie runs only VoteTiedAbility$ (voteexpand::splice), so with one the choices are alternatives.
-        const bool oneChoice = ability.has(QStringLiteral("VoteTiedAbility"));
+        // A tie runs only VoteTiedAbility$ (voteexpand::splice), so with one the choices are alternatives. EachVote$
+        // runs every choice that got a vote, so then several can follow one another.
+        const bool eachVote = ability.param(QStringLiteral("EachVote")).trimmed() == QLatin1String("True");
+        const bool oneChoice = ability.has(QStringLiteral("VoteTiedAbility")) && !eachVote;
         const ChainFlow before = flow;
         // StoreVoteNum$ True: a Choices$ branch reads its own vote count as `VoteNum`; the server inlines the number
         // into the branch's link, so here it is judged as a number. The tie ability has no count of its own.
@@ -3752,6 +3877,7 @@ void checkChain(const CardFace &face,
             bool choiceChosen = playerChosen;
             ChainFlow choiceFlow = flowAfterLink(oneChoice ? before : flow, ability);
             choiceFlow.plain = plainHere; // T6: the voted choice is spliced into the chain
+            choiceFlow.branchRoot = oneChoice && choiceFlow.earlier == QLatin1String("vote");
             checkChain(choiceIndex == tiedIndex ? face : votedFace, choiceLink, reasons, choiceTargeted, choiceChosen,
                        choiceFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
@@ -3761,6 +3887,27 @@ void checkChain(const CardFace &face,
                 flow.board = choiceFlow.board;
             }
             flow.writes.merge(choiceFlow.writes);
+        }
+        // VoteSubAbility$ runs after the vote's branches (voteexpand::splice), so it is checked as the next chain.
+        if (ability.has(QStringLiteral("VoteSubAbility"))) {
+            const QString name = ability.param(QStringLiteral("VoteSubAbility")).trimmed();
+            if (!face.svars.contains(name)) {
+                reasons.append(QStringLiteral("svar-missing:") + name);
+            } else {
+                int subTargeted = 0;
+                bool subChosen = playerChosen;
+                ChainFlow subFlow = flowAfterLink(flow, ability);
+                subFlow.plain = plainHere;
+                checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
+                           depth + 1, triggerScope);
+                if (flow.hand.isEmpty()) {
+                    flow.hand = subFlow.hand;
+                }
+                if (flow.board.isEmpty()) {
+                    flow.board = subFlow.board;
+                }
+                flow.writes.merge(subFlow.writes);
+            }
         }
     }
     if (ability.api == QLatin1String("Charm") || ability.api == QLatin1String("GenericChoice")) {
@@ -3804,6 +3951,7 @@ void checkChain(const CardFace &face,
             // mode's own chain is as pausable as the chain before the choice -- a later mode asks its pick after an
             // earlier mode's plain links, exactly the chain the server plans. Links after the choice stay unplain.
             modeFlow.plain = plainHere;
+            modeFlow.branchRoot = oneMode && modeFlow.earlier == ability.api.toLower();
             ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
             if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("TempRemember"))) {
                 modeLink = bindTempRememberedChooser(modeLink);
@@ -4218,6 +4366,7 @@ void checkChain(const CardFace &face,
     }
 
     const QString sub = ability.param(QStringLiteral("SubAbility"));
+    flow.branchRoot = false; // a following link has this one before it too
     if (ability.has(QStringLiteral("ValidTgts"))) {
         // The latest targeted link, which ParentTarget names even across links that don't target.
         flow.parentTargets = true;
@@ -4831,9 +4980,11 @@ bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope)
 bool isActivationRestrictionKey(const QString &key)
 {
     static const QSet<QString> keys = {
-        "PlayerTurn",       "OpponentTurn",          "ActivationZone",         "Activator",
-        "ActivationLimit",  "SorcerySpeed",          "GameActivationLimit",    "Activation",
-        "ActivationPhases", "ActivationFirstCombat", "ActivationAfterBlockers"};
+        "PlayerTurn", "OpponentTurn", "ActivationZone", "Activator", "ActivationLimit", "SorcerySpeed",
+        "GameActivationLimit", "Activation",
+        // `Activate$ False` marks a sub-ability that is not activated separately (Forge's AlterAttribute
+        // un-suspect/prepare lines); it restricts activation like the keys above.
+        "Activate", "ActivationPhases", "ActivationFirstCombat", "ActivationAfterBlockers"};
     return keys.contains(key);
 }
 
@@ -4850,10 +5001,52 @@ QString ownParamKey(const QString &reason, const ScriptAbility &ability)
     return parts[1].startsWith(prefix) ? parts[1].mid(prefix.size()) : QString();
 }
 
+/// Whether an activation-restriction key's value is one this engine can interpret: the activation command
+/// reads it (or skips that part of the gate), but it never changes what the effect does. A value we can't
+/// interpret stays a reason even on an activated ability. Keep the accepted values in step with
+/// ActivationRestriction::parse and StaticCondition::parseParams.
+bool activationKeyValueReadable(const ScriptAbility &ability, const QString &key)
+{
+    const QString value = ability.param(key).trimmed();
+    if (key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn")) {
+        // Two turn words name conditions one gate can't hold together (the server skips it), so neither is
+        // accepted beside the other.
+        const QString other =
+            key == QLatin1String("PlayerTurn") ? QStringLiteral("OpponentTurn") : QStringLiteral("PlayerTurn");
+        return !ability.has(other) && value.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    }
+    if (key == QLatin1String("Activation")) {
+        return value == QLatin1String("Blessing") || value == QLatin1String("Threshold") ||
+               value == QLatin1String("Delirium") || value == QLatin1String("Hellbent") ||
+               value == QLatin1String("Metalcraft");
+    }
+    if (key == QLatin1String("ActivationLimit")) {
+        bool ok = false;
+        return value.toInt(&ok) >= 1 && ok;
+    }
+    if (key == QLatin1String("SorcerySpeed")) {
+        return value.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0 ||
+               value.compare(QLatin1String("False"), Qt::CaseInsensitive) == 0;
+    }
+    if (key == QLatin1String("GameActivationLimit")) {
+        return value == QLatin1String("1");
+    }
+    if (key == QLatin1String("ActivationZone")) {
+        return !value.isEmpty();
+    }
+    if (key == QLatin1String("Activator")) {
+        return value == QLatin1String("Player") || value == QLatin1String("Player.Opponent") ||
+               value == QLatin1String("Opponent") || value == QLatin1String("You.!Active") ||
+               value == QLatin1String("You");
+    }
+    return false;
+}
+
 /// ACTIVATION-RESTRICTION: drops reasons naming an activation key of a link that is never activated or cast.
-/// A sub-ability is neither, so Forge ignores the key there; a spell is cast, so its own block keeps the
-/// turn-word gate manual (the cast gate does not read it yet) and lets readable ActivationPhases$ go (they
-/// are judged at the cast step). An activated ability is judged by checkSupport against the activation gate.
+/// A sub-ability is neither, so Forge ignores the key there; a spell is cast, so it keeps only the keys that
+/// shape an activation a cast does not have, while readable ActivationPhases$ go (they are judged at the
+/// cast step) and PlayerTurn$ / OpponentTurn$ go too (cast timing, never an effect). An activated ability is
+/// judged by checkSupport against the activation gate.
 void dropUnreadActivationReasons(const ScriptAbility &ability, QStringList &reasons)
 {
     if (ability.kind == QLatin1String("AB")) {
@@ -4866,11 +5059,13 @@ void dropUnreadActivationReasons(const ScriptAbility &ability, QStringList &reas
         if (key.isEmpty() || !isActivationRestrictionKey(key)) {
             continue;
         }
-        if (spell && (key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn") ||
-                      key == QLatin1String("Activation") || key == QLatin1String("GameActivationLimit") ||
+        // PlayerTurn$ / OpponentTurn$ on a spell only say when it may be cast; the cast step does not read
+        // them, and they never change what the effect does (t6-gate-activation-restrictions-b). The other
+        // keys stay manual on a spell: they shape an activation a cast does not have.
+        if (spell && (key == QLatin1String("Activation") || key == QLatin1String("GameActivationLimit") ||
                       key == QLatin1String("ActivationZone") || key == QLatin1String("Activator") ||
                       key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed"))) {
-            continue; // the cast gate does not read these: kept manual (no spell script uses the last four)
+            continue;
         }
         if (spell && (key == QLatin1String("ActivationPhases") || key == QLatin1String("ActivationFirstCombat"))) {
             if (!timing.phases.isEmpty() && (key == QLatin1String("ActivationPhases") ||
@@ -5249,11 +5444,6 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
             registeredReasons.append(QStringLiteral("param:PutCounter.EachFromSource"));
         }
-        // An activated ChangeZone's gate is not shown to be evaluated, so it stays manual.
-        if (ability.api == QLatin1String("ChangeZone") && ability.kind == QLatin1String("AB") &&
-            ability.has(QStringLiteral("ConditionCheckSVar"))) {
-            registeredReasons.append(QStringLiteral("param:ChangeZone.ConditionCheckSVar"));
-        }
         // ATTACKING-TRIGGERED-DEFENDER: `Attacking$ TriggeredDefender` (Kaalia of the Vast) reads the defending
         // player of the trigger's event, so it stands only in an attack trigger's chain.
         if (ability.api == QLatin1String("ChangeZone") &&
@@ -5280,7 +5470,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                     gateOnly.params.append(pair);
                 }
             }
-            checkParams(gateOnly, {}, registeredReasons, playerChosen, svars, triggerScope, hasTarget);
+            checkParams(gateOnly, {}, registeredReasons, playerChosen, svars, triggerScope,
+                        hasTarget || ability.has(QStringLiteral("ValidTgts")));
         }
         // T5a activation gates: IsPresent$ / PresentCompare$ / PresentZone$ / PresentDefined$ on an activated
         // ability are measured by the activation command (server_abilities reads StaticCondition::parseParams),
@@ -5321,6 +5512,38 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                     amountIsComputable(ability, key, ability.param(key), svars, triggerScope, hasTarget, true)) {
                     registeredReasons.removeAt(i);
                 }
+            }
+        }
+        // STORE-SVAR-EXPR: the store's Expression shape depends on Type$, so its family names the type
+        // (`expr:StoreSVar.Calculate`) instead of the parameter the generic pass above reads. Re-judge the shapes the
+        // resolve handler (game/effects/dice_handler.cpp, StoreSvarHandler) works out.
+        if (ability.api == QLatin1String("StoreSVar") && svars) {
+            const QString type = ability.param(QStringLiteral("Type")).trimmed();
+            const QString stored = ability.param(QStringLiteral("Expression")).trimmed();
+            const auto amount = [&](const QString &text) {
+                if (text.isEmpty()) {
+                    return false;
+                }
+                const CountExpr e = CountExpr::parseAmount(text, *svars);
+                return e.isSupported() && (!e.usesTarget() || hasTarget || ability.has(QStringLiteral("ValidTgts")));
+            };
+            static const QRegularExpression countSvarOp(
+                QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(.+)$"));
+            static const QRegularExpression calculateOp(QStringLiteral("^([^/]+)/(Plus|Minus|Times)\\.([^/]+)$"));
+            bool readable = false;
+            if (type == QLatin1String("CountSVar")) {
+                const QRegularExpressionMatch op = countSvarOp.match(stored);
+                readable = op.hasMatch() ? amount(op.captured(1)) && amount(op.captured(3)) : amount(stored);
+            } else if (type == QLatin1String("Calculate")) {
+                const QRegularExpressionMatch op = calculateOp.match(stored);
+                readable = op.hasMatch() ? amount(op.captured(1)) && amount(op.captured(3)) : amount(stored);
+            } else if (type == QLatin1String("Count")) {
+                // Forge's Type$ Count writes `Count$` in front of the expression (`Delirium.1.0`).
+                readable = amount(stored) || amount(QStringLiteral("Count$") + stored);
+            }
+            if (readable) {
+                registeredReasons.removeAll(
+                    QStringLiteral("expr:StoreSVar.%1").arg(type.isEmpty() ? QStringLiteral("Type") : type));
             }
         }
         reasons.append(registeredReasons);
@@ -5863,6 +6086,9 @@ bool isIgnoredParam(const QString &key)
         // ShowMessage$ turns Forge's own log line for the effect on or off; the server writes its own messages, so the
         // flag changes no rule.
         "ShowMessage",
+        // UnlessAI$ is Forge's AI hint for an UnlessCost ("Never", "WillAttack"): the server asks and pays the cost the
+        // same way, so the hint changes no rule.
+        "UnlessAI",
         // An Optional$ Dig's "may" is its pick, which can take none: asking it
         // before the look only changes when the question appears, not the answer.
         "PromptToSkipOptionalAbility",
@@ -6034,9 +6260,12 @@ bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QStr
     }
     if (family == QLatin1String("Morph") || family == QLatin1String("Megamorph") ||
         family == QLatin1String("Disguise")) {
-        // `CardManaCost` is the card's own cost, which a grant does not carry: it stays manual there.
-        return !rest.isEmpty() && !rest.contains(QLatin1String("CardManaCost")) &&
-               keywordCostReadable(Cost::parse(rest), svars);
+        // `CardManaCost` is the recipient's own mana cost, known when the keyword is applied: the shape is read
+        // like the printed line (checkKeywords substitutes the face cost), and turning the card face up stays with
+        // the players.
+        QString costText = rest;
+        costText.replace(QLatin1String("CardManaCost"), QStringLiteral("0"));
+        return !rest.isEmpty() && keywordCostReadable(Cost::parse(costText), svars);
     }
     return false;
 }
@@ -6657,6 +6886,32 @@ FaceSupport checkSupport(const CardFace &face)
                         entry.reasons.removeAt(i);
                     }
                 }
+                // ACTIVATION-RESTRICTION (t6): a registered family has already judged what the effect does, and
+                // an activation key never changes that. A value this engine interprets (the activation command
+                // reads it, or skips that part of the gate) stops being a reason even when the whole gate is one
+                // StaticCondition can't measure (a second named condition, a presence selector it can't read).
+                if (EffectRegistry::instance().find(a.api) || supportedApis().contains(a.api)) {
+                    QSet<QString> accepted;
+                    for (const auto &param : a.params) {
+                        if (isActivationRestrictionKey(param.first) && activationKeyValueReadable(a, param.first)) {
+                            accepted.insert(param.first);
+                        }
+                    }
+                    for (qsizetype i = entry.reasons.size(); i-- > 0;) {
+                        if (accepted.contains(ownParamKey(entry.reasons.at(i), a))) {
+                            entry.reasons.removeAt(i);
+                        }
+                    }
+                    for (qsizetype i = restrictionReasons.size(); i-- > 0;) {
+                        if (accepted.contains(ownParamKey(restrictionReasons.at(i), a))) {
+                            restrictionReasons.removeAt(i);
+                        }
+                    }
+                }
+            } else {
+                // A link that is never activated (a spell, or a chained sub-ability) is judged like a chain link:
+                // the activation keys the cast step does not enforce are dropped.
+                dropUnreadActivationReasons(a, restrictionReasons);
             }
             entry.reasons.append(restrictionReasons);
         }

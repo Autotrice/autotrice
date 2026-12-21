@@ -2669,7 +2669,11 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
             }
 
             targetCard->resetState();
-            card->setStashedCard(targetCard);
+            // A token (or a card already holding a stash) is not stashed: it is retired through the registry, so a
+            // held snapshot that names it parks it instead of writing to freed memory (#2149).
+            if (Server_Card *replaced = card->setStashedCard(targetCard)) {
+                SnapshotRegistry::retire(game, replaced);
+            }
             break;
         }
     }
