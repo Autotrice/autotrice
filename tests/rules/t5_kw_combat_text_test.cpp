@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/statics/static_checks.h>
 
@@ -145,6 +146,40 @@ TEST(KwCombatText, ContinuousGrantReadsXFromTheFaceSVars)
 TEST(KwCombatText, ContinuousGrantStillRefusesAnUnreadableSelector)
 {
     EXPECT_FALSE(grantReasons("MustBeBlockedBy Creature.").isEmpty());
+}
+
+// The static gate and the keyword walk that the server runs must agree: KeywordGrant::parse is what
+// grantedKeywordsOf uses, so a form the gate accepts has to be supported there too.
+TEST(KwCombatText, KeywordGrantCarriesTheSameFormsTheStaticDoes)
+{
+    const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$CardCounters.P1P1")}};
+    for (const char *kw : {"Bushido:1", "Bloodthirst:2", "Firebending:2", "Fabricate:1",
+                           "MustBeBlockedBy Creature.Eldrazi", "Landwalk:Land.nonBasic:Nonbasic land",
+                           "Annihilator:X"}) {
+        const QString line =
+            QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ ") + QString::fromLatin1(kw);
+        const KeywordGrant g = KeywordGrant::parse(ScriptAbility::parse(line), svars, true);
+        EXPECT_TRUE(g.supported()) << kw << ": " << g.unsupported.join(',').toStdString();
+    }
+    // Without the SVar, X is not an amount the game could read.
+    EXPECT_FALSE(KeywordGrant::parse(
+                     ScriptAbility::parse(QStringLiteral(
+                         "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Bushido:X")),
+                     {}, true)
+                     .supported());
+}
+
+// server_combat.cpp skips a whole RemoveKeyword$ line when KeywordRemoval is unsupported.
+TEST(KwCombatText, KeywordRemovalCarriesReadableParameterisedKeywords)
+{
+    const KeywordRemoval removal = KeywordRemoval::parse(ScriptAbility::parse(QStringLiteral(
+        "Mode$ Continuous | Affected$ Creature | RemoveKeyword$ Flying & Landwalk:Island")));
+    EXPECT_TRUE(removal.supported()) << removal.unsupported.join(',').toStdString();
+    EXPECT_EQ(removal.keywords, QStringList({"Flying", "Landwalk:Island"}));
+    EXPECT_FALSE(KeywordRemoval::parse(ScriptAbility::parse(
+                                          QStringLiteral("Mode$ Continuous | Affected$ Creature | "
+                                                         "RemoveKeyword$ Mobilize:X")))
+                     .supported());
 }
 
 TEST(KwCombatText, ContinuousRemovalTakesAReadableParameterisedKeyword)

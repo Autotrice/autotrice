@@ -2,6 +2,7 @@
 
 #include "alt_cast_spec.h"
 #include "cant_target.h"
+#include "combat_restriction.h"
 #include "cost_modifier.h"
 #include "count_expr.h"
 #include "lose_abilities.h"
@@ -135,23 +136,41 @@ bool isVariableWard(const QString &keyword, const QMap<QString, QString> &svars,
     return true;
 }
 
-bool isGrantableParamKeyword(const QString &keyword)
+bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString> &svars)
 {
     static const QRegularExpression payLife(QStringLiteral(R"(^Ward:PayLife<[1-9]\d*>$)"));
-    static const QRegularExpression landwalk(
-        QStringLiteral(R"(^Landwalk:(Plains|Island|Swamp|Mountain|Forest|Desert|Gate|Lair|Locus|Cave)$)"));
     static const QRegularExpression toxic(QStringLiteral(R"(^Toxic:[1-9]\d*$)"));
     // Shown on the card; no server reader acts on the number or restriction. Banding's damage stays manual
     // (server_combat.cpp hasBandingKeyword), the attack and combat-damage triggers stay with the players.
     static const QRegularExpression numbered(
-        QStringLiteral(R"(^(Annihilator|Afflict|Renown|Modular|Afterlife|Poisonous|Absorb):[1-9]\d*$)"));
+        QStringLiteral(R"(^(Annihilator|Afflict|Renown|Modular|Afterlife|Poisonous|Absorb|Bushido|Bloodthirst|)"
+                       R"(Firebending|Fabricate):[1-9]\d*$)"));
+    // `X` is the amount the script defines (Annihilator:X, Bushido:X); without the SVar it is unreadable.
+    static const QRegularExpression variable(QStringLiteral(R"(^(Annihilator|Bushido):X$)"));
     static const QRegularExpression bandsWith(QStringLiteral(R"(^Bands with other:[^:]+:[^:]+$)"));
     if (numbered.match(keyword).hasMatch() || bandsWith.match(keyword).hasMatch()) {
         return true;
     }
-    if (payLife.match(keyword).hasMatch() || landwalk.match(keyword).hasMatch() || isChosenTypeLandwalk(keyword) ||
-        isYourBasicLandwalk(keyword) || toxic.match(keyword).hasMatch()) {
+    if (variable.match(keyword).hasMatch() && svars.contains(QStringLiteral("X")) &&
+        CountExpr::parseAmount(QStringLiteral("X"), svars).isSupported()) {
         return true;
+    }
+    if (payLife.match(keyword).hasMatch() || isChosenTypeLandwalk(keyword) || isYourBasicLandwalk(keyword) ||
+        toxic.match(keyword).hasMatch()) {
+        return true;
+    }
+    // `Landwalk:<ValidLand>[:<text>]`: the same selector checkKeywords judges, read against the defender's lands.
+    const QString land = landwalkSelectorText(keyword);
+    if (!land.isEmpty() && ValidSelector::parse(land).isSupported()) {
+        return true;
+    }
+    // `MustBeBlockedBy <ValidCard>` (space or colon): a combat restriction the players apply.
+    if (keyword.startsWith(QLatin1String("MustBeBlockedBy"))) {
+        QString selector = keyword.mid(16).trimmed();
+        if (selector.startsWith(QLatin1Char(':'))) {
+            selector = selector.mid(1).trimmed();
+        }
+        return !selector.isEmpty() && ValidSelector::parse(selector).isSupported();
     }
     if (keyword.startsWith(QLatin1String("Hexproof:"))) {
         const QStringList parts = keyword.split(QLatin1Char(':'));
@@ -384,7 +403,8 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         }
         // Parameterised keywords (`Ward:2`, `Protection from black`, `MustBeBlockedBy Creature.X`) need more
         // than a name to enforce.
-        const bool readable = battlefieldStatic && (isGrantableParamKeyword(keyword) || isVariableWard(keyword, svars));
+        const bool readable = battlefieldStatic &&
+                              (isGrantableParamKeyword(keyword, svars) || isVariableWard(keyword, svars));
         if (!readable &&
             ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
              keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")))) {
@@ -455,8 +475,11 @@ KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
             if (keyword.isEmpty()) {
                 continue;
             }
-            if (keyword.contains(QLatin1Char(':')) || keyword.contains(QLatin1Char('.')) ||
-                keyword.startsWith(QLatin1String("Protection"))) {
+            // A parameterised keyword the keyword walk carries (Landwalk:Island, Protection from red) is removed
+            // like the printed one; one it cannot read is named here.
+            if (!isGrantableParamKeyword(keyword) &&
+                (keyword.contains(QLatin1Char(':')) || keyword.contains(QLatin1Char('.')) ||
+                 keyword.startsWith(QLatin1String("Protection")))) {
                 result.unsupported.append(QStringLiteral("keyword:") + keyword);
             }
             list->append(keyword);
