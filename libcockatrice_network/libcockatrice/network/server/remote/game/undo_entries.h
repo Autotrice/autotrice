@@ -66,6 +66,7 @@ struct State
     int chainResolves = 0;                                    ///< resolves recorded when the chain began
     int outerActor = -1;
     QString outerLabel;
+    bool outerHidden = false; ///< the outer label names a card from a hidden zone
     ScopeKind outerKind = ScopeKind::Command;
     bool commandFlushed = false; ///< the command's own work before the server's steps already has its entry
     bool stepEntry = false;      ///< an entry was pushed since the last step boundary: the step's hop joins it
@@ -79,7 +80,11 @@ struct State
 class Scope
 {
 public:
-    Scope(Server_Game *game, int actorId, const QString &label, ScopeKind kind = ScopeKind::Command);
+    Scope(Server_Game *game,
+          int actorId,
+          const QString &label,
+          ScopeKind kind = ScopeKind::Command,
+          bool labelHidden = false);
     ~Scope();
     Scope(const Scope &) = delete;
     Scope &operator=(const Scope &) = delete;
@@ -96,6 +101,7 @@ private:
     int actorId;
     QString label;
     ScopeKind kind;
+    bool labelHidden = false;
     std::shared_ptr<gamestate::GameStateSnapshot> before; ///< the outermost scope only
     bool child = false;                                   ///< inside another scope: it closes a segment of its own
     bool open = false;
@@ -122,7 +128,9 @@ void closeSegment(Server_Game *game);
 int newGroupId(Server_Game *game);
 
 /// "Play Forest", "Create token: Goblin", "Tap Sol Ring", ... read before the command runs.
-QString labelForCommand(Server_Game *game, int playerId, const GameCommand &command);
+/// @p hidden (when given) is set when the label names a card read from a hidden zone (hand, library): the entry is then
+/// pushed with a hidden name, shown only to its actor and a judge.
+QString labelForCommand(Server_Game *game, int playerId, const GameCommand &command, bool *hidden = nullptr);
 
 /// A rewind finished: the server's own step advance (the turn draw, the untap-upkeep-draw pacing) stays off until a
 /// player acts, so it cannot redo what was just undone.

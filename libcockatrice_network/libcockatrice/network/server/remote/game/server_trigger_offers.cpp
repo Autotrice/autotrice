@@ -20,6 +20,7 @@
 #include "undo_entries.h"
 
 #include <QHash>
+#include <QMap>
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
@@ -2740,6 +2741,7 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
     ResolveRecord first;
     ResolveRecord all; // what every resolve here recorded, for one undo unit
     QList<QPair<int, int>> madeOffers;
+    QMap<int, QList<QPair<int, int>>> madeOffersByPass; // the offers each pass's zone batches made
     bool any = false;
     int firstPlayerId = -1;
     QString firstName;
@@ -2810,6 +2812,7 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
         QList<QPair<int, int>> created;
         offerZoneBatches(ges, &created);
         madeOffers.append(created);
+        madeOffersByPass[pass].append(created);
         queue.clear();
         queue.swap(staticOfferQueue); // static offers this pass made run in the next one
     }
@@ -2829,7 +2832,14 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
     // of its own, with no spell to put back (noSpell), so each can be undone alone. Triggers one pass resolved
     // together share a group id, for a client that shows them as one line with a count.
     undoentries::closeSegment(this); // what the command did before the triggers keeps its own entry
-    made.last().second.offeredTokens.append(madeOffers);
+    // Each pass's offers ride on the last trigger of that pass: undo takes the newest first, so the tokens a pass's
+    // batch offered are withdrawn when its group is taken back, not only with the final trigger.
+    for (int i = 0; i < made.size(); ++i) {
+        const bool lastOfPass = i + 1 == made.size() || made.at(i + 1).first != made.at(i).first;
+        if (lastOfPass) {
+            made[i].second.offeredTokens.append(madeOffersByPass.value(made.at(i).first));
+        }
+    }
     for (int i = 0; i < made.size(); ++i) {
         int groupStart = i;
         int groupEnd = i;
