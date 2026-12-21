@@ -125,7 +125,7 @@ QStringList shuffleReasons(const ScriptAbility &ability, bool pick = false)
         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") ||
         (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard") &&
          origin != QLatin1String("Exile") && origin != QLatin1String("Stack") &&
-         !(pick && origin == QLatin1String("Hand"))) ||
+         !(pick && (origin == QLatin1String("Hand") || origin == QLatin1String("Sideboard")))) ||
         (pick && ability.has(QStringLiteral("Reorder")))) {
         return {QStringLiteral("param:ChangeZone.Shuffle")};
     }
@@ -670,9 +670,12 @@ bool originIs(const ScriptAbility &ability, QStringList zones)
 
 /// The untargeted hand-origin move: one card of a hand (the caster's, or DefinedPlayer$'s), picked by it or by
 /// Chooser$, to the battlefield, the library (top or bottom) or exile. `Optional$ You` and `Mandatory$` only decide
-/// whether the caster may decline.
-QStringList
-checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+/// whether the caster may decline. @p fromSideboard reads the same pick out of a sideboard ("outside the game"), which
+/// may also go to the hand.
+QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
+                                    bool playerChosen,
+                                    const QMap<QString, QString> *svars,
+                                    bool fromSideboard = false)
 {
     static const QSet<QString> allowed = {"ForgetOtherRemembered",
                                           "Origin",
@@ -719,7 +722,8 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
     const QString counterDestination = ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")
                                            ? QStringLiteral("Exile")
                                            : QStringLiteral("Battlefield");
-    reasons.append(counterShapeReasons(ability, {QStringLiteral("Hand")}, counterDestination, svars));
+    reasons.append(counterShapeReasons(ability, {fromSideboard ? QStringLiteral("Sideboard") : QStringLiteral("Hand")},
+                                       counterDestination, svars));
     // Q2d: "put a creature card from that player's hand onto the battlefield under your control" (Treacherous Urge).
     if (ability.has(QStringLiteral("GainControl"))) {
         const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
@@ -754,7 +758,7 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
     reasons.append(checkChangeType(ability, svars));
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library") &&
-        destination != QLatin1String("Exile")) {
+        destination != QLatin1String("Exile") && !(fromSideboard && destination == QLatin1String("Hand"))) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     // Q2c: a card exiled from the hand goes face down (known to its owner alone). Only exile reads it.
@@ -1275,11 +1279,13 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     // CHANGEZONE-V4: `Shuffle$ True` on the named cards going into a library: the move shuffles each owner's library
-    // after the cards are put there (zone_handler's planCards reads it for a hand, graveyard or exile origin). It has
+    // after the cards are put there (zone_handler's planCards reads it for a hand, graveyard or exile origin). A
+    // remembered permanent leaving the battlefield is not shuffled by the planner, so that stays manual. It has
     // nothing to shuffle for another destination, and `Shuffle$ False` changes nothing.
+    static const QSet<QString> shuffledOrigins = {"Hand", "Graveyard", "Exile", "All"};
     if (ability.has(QStringLiteral("Shuffle")) &&
         (ability.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True")
-             ? destination != QLatin1String("Library")
+             ? destination != QLatin1String("Library") || !shuffledOrigins.contains(origin)
              : ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Shuffle"));
     }
@@ -1950,6 +1956,10 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         }
         reasons.removeDuplicates();
         return reasons;
+    }
+    // A wish: an untargeted pick out of the caster's sideboard ("outside the game"), read like a hand pick.
+    if (picks && !ability.has(QStringLiteral("Defined")) && originIs(ability, {QStringLiteral("Sideboard")})) {
+        return checkChangeZoneFromHand(ability, playerChosen, svars, true);
     }
     if (picks && !ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand")) {

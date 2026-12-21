@@ -41,6 +41,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -94,10 +95,9 @@ public:
 };
 
 const char *const kScripts[][2] = {
-    {"replay",
-     "Name:Test Replay\nManaCost:U\nTypes:Sorcery\n"
-     "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Graveyard | ValidSA$ Spell | WithoutManaCost$ True | "
-     "ReplaceGraveyard$ Exile\n"},
+    {"replay", "Name:Test Replay\nManaCost:U\nTypes:Sorcery\n"
+               "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Graveyard | ValidSA$ Spell | WithoutManaCost$ True | "
+               "ReplaceGraveyard$ Exile\n"},
     {"two_drop", "Name:Test Two Drop\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -273,10 +273,16 @@ TEST(PlayReplaceGraveyardSupport, OnlyExileOnTheCastCardIsAutomated)
             rules::CardScript::parse(QStringLiteral("Name:T\nManaCost:U\nTypes:Sorcery\n") + QString::fromLatin1(line));
         return rules::checkSupport(script.faces.first()).abilities.first().reasons;
     };
-    const QString base = "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Graveyard | ValidSA$ Spell | WithoutManaCost$ True";
+    const QString base =
+        "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Graveyard | ValidSA$ Spell | WithoutManaCost$ True";
     EXPECT_TRUE(reasons((base + " | ReplaceGraveyard$ Exile\n").toLatin1()).isEmpty());
     EXPECT_FALSE(reasons((base + " | ReplaceGraveyard$ True\n").toLatin1()).isEmpty());
-    EXPECT_FALSE(reasons((base + " | ReplaceGraveyard$ Exile | ReplaceGraveyardValid$ Instant\n").toLatin1()).isEmpty());
+    // The narrowed form is read per cast card now; an unreadable selector still stays manual.
+    EXPECT_TRUE(reasons((base + " | ReplaceGraveyard$ Exile | ReplaceGraveyardValid$ Instant\n").toLatin1()).isEmpty());
+    EXPECT_FALSE(reasons((base + " | ReplaceGraveyardValid$ Instant\n").toLatin1()).isEmpty());
+    EXPECT_FALSE(
+        reasons((base + " | ReplaceGraveyard$ Exile | ReplaceGraveyardValid$ Card.NotedForArcaneSavant\n").toLatin1())
+            .isEmpty());
 }
 
 TEST_F(PlayReplaceGraveyardTest, CastSpellIsExiledOnResolveAndUndoRestores)
