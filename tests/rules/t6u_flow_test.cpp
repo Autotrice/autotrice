@@ -67,6 +67,16 @@ TEST(T6uFlow, AnUnscopedLaterLinkStillRefusesAfterThePass)
         << reasonsOf(plan).toStdString();
 }
 
+TEST(T6uFlow, ATokenForThePassPlayerSurvivesACountOfTheirPermanents)
+{
+    // Waiting in the Weeds: each player makes a Cat for each untapped Forest they control.
+    const QMap<QString, QString> svars{
+        {"DBToken", "DB$ Token | TokenOwner$ Remembered | TokenAmount$ X | TokenScript$ c_1_1_g_cat"},
+        {"X", "Count$Valid Forest.untapped+RememberedPlayerCtrl"}};
+    const auto plan = planFor("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBToken", svars);
+    EXPECT_TRUE(plan.isSupported()) << reasonsOf(plan).toStdString();
+}
+
 TEST(T6uFlow, AMillDoesNotDisturbACountOfTheHand)
 {
     // Folio of Fancies: each opponent mills cards equal to the cards in their hand.
