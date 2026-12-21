@@ -414,9 +414,12 @@ protected:
             rules::ReplacementSpec::RunChain{QStringLiteral("Body"), rules::ScriptAbility::parse(first), false};
     }
 
+    /// The request is filled by name: #2054 put lineIndex and more before enforceAllowList, so a positional bool
+    /// would set lineIndex and leave the allow list on.
     QString plan(QList<std::shared_ptr<PlannedEffect>> &out, bool enforce = false)
     {
-        effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[1], face, spec, enforce};
+        effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[1], face, spec};
+        request.enforceAllowList = enforce;
         return effecthandlers::planReplacementBody(request, out);
     }
 
@@ -585,7 +588,8 @@ TEST_F(DigBodyTest, ADigAfterAnotherLibraryChangeOrBeforeALaterOneIsRefused)
     setBody("DB$ Dig | DigNum$ 3 | ChangeNum$ All | ChangeValid$ Creature");
     const QList<int> before = libraryIds(players[0]);
     for (const bool changed : {true, false}) {
-        effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[0], face, spec, false};
+        effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[0], face, spec};
+        request.enforceAllowList = false;
         request.libraryChangedBefore = changed;
         request.libraryTouchedLater = !changed;
         QList<std::shared_ptr<PlannedEffect>> effects;
@@ -595,7 +599,8 @@ TEST_F(DigBodyTest, ADigAfterAnotherLibraryChangeOrBeforeALaterOneIsRefused)
     }
     // A body that is not a Dig does not care.
     setBody("DB$ BodyProbe");
-    effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[0], face, spec, false};
+    effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[0], face, spec};
+    request.enforceAllowList = false;
     request.libraryChangedBefore = true;
     request.libraryTouchedLater = true;
     QList<std::shared_ptr<PlannedEffect>> effects;
@@ -696,7 +701,8 @@ TEST_F(ChoiceBodyTest, ABranchThatIsNotAChoiceOfTheLineIsRefused)
 TEST_F(ChoiceBodyTest, ADigUntilBranchAfterAnotherLibraryChangeIsRefused)
 {
     answerWith(0);
-    effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[0], face, spec, true};
+    effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[0], face, spec};
+    request.enforceAllowList = true;
     request.libraryChangedBefore = true;
     QList<std::shared_ptr<PlannedEffect>> effects;
     EXPECT_NE(effecthandlers::planReplacementBody(request, effects), QString());
@@ -760,7 +766,8 @@ TEST_F(ReplacementBodyPlanTest, MovedFollowUpRunsASecondLinkAndItsUndoRemovesIt)
     ASSERT_NE(moved, nullptr);
 
     QList<std::shared_ptr<PlannedEffect>> effects;
-    effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[1], face, spec, false};
+    effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[1], face, spec};
+    request.enforceAllowList = false;
     request.seededRemembered = {moved};
     const QString reason = effecthandlers::planReplacementBody(request, effects);
     ASSERT_TRUE(reason.isEmpty()) << reason.toStdString();

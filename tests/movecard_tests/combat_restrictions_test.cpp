@@ -797,23 +797,24 @@ TEST_F(RestrictionTest, UntapOtherPlayerParsesAndRefusesGates)
                      .isSupported());
 }
 
-TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringOthersTurnOnly)
+TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringAnothersTurn)
 {
     startGame();
     Server_Card *muse = put(players[1], "Test Muse");
     Server_Card *mine = put(players[1], "Test Bear");
-    Server_Card *theirs = put(players[2], "Test Bear");
+    // Neither the Muse's controller nor the active player on player 2's turn, so only the Muse could untap it.
+    Server_Card *theirs = put(players[0], "Test Bear");
     Server_Card *rock = put(players[1], "Test Self Rock");
     Server_Card *gated = put(players[1], "Test Gated Muse");
+    ASSERT_EQ(game->getActivePlayer(), 0);
+
+    // #2013: the server now runs player 1's own untap step (CR 502.3), which untaps everything player 1 controls, so
+    // tap the cards once that turn has started. Player 1's own turn is no longer a case the Muse can be seen in.
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), 1);
     for (Server_Card *c : {muse, mine, theirs, rock, gated}) {
         c->setTapped(true);
     }
-    ASSERT_EQ(game->getActivePlayer(), 0);
-
-    game->nextTurn(); // player 1's own turn: its Muse does nothing for it
-    ASSERT_EQ(game->getActivePlayer(), 1);
-    EXPECT_TRUE(muse->getTapped());
-    EXPECT_TRUE(mine->getTapped());
 
     game->nextTurn(); // player 2's untap step: player 1's creatures and the self-untapper untap
     ASSERT_EQ(game->getActivePlayer(), 2);

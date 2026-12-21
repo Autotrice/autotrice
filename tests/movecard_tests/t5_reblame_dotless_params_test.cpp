@@ -61,8 +61,12 @@ TEST(ReblameDotlessParams, TokenParamsNameToken)
               QStringList{QStringLiteral("token-param:Token.AtEOT")});
     EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | TokenPower$ 3"),
               QStringList{QStringLiteral("token-param:Token.TokenToughness")});
-    EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | XMin$ 1 | XMax$ 3"),
-              (QStringList{QStringLiteral("token-param:Token.XMin"), QStringLiteral("token-param:Token.XMax")}));
+    // XMin$/XMax$ became generic link keys in #1865 (checkParams judges them for every API), so the Token reader no
+    // longer names them; two keys it still refuses show that each reason names the API.
+    EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | XMin$ 1 | XMax$ 3"), QStringList{});
+    EXPECT_EQ(tokenReasons("SP$ Token | TokenScript$ a | LockTokenScript$ Maybe | TokenAttacking$ Bogus"),
+              (QStringList{QStringLiteral("token-param:Token.LockTokenScript"),
+                           QStringLiteral("token-param:Token.TokenAttacking")}));
 }
 
 TEST(ReblameDotlessParams, StaticParamsNameTheirApi)

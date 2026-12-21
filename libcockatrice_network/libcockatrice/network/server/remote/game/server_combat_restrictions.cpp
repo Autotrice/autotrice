@@ -260,7 +260,10 @@ QString evasionReason(Server_Game *game,
     }
     const Server_Player *defender =
         blocker->getZone() ? qobject_cast<const Server_Player *>(blocker->getZone()->getPlayer()) : nullptr;
-    if (defender) {
+    // ILLEGAL-BLOCKS refuses only a certainly illegal block. A type-changing static the server doesn't model (Blood
+    // Moon) can take land types away from the attacker's lands (Landwalk:YourBasic) and from the defender's, so the
+    // printed types prove no landwalk then; grantedKeywordsFor() leaves Landwalk:YourBasic raw for the same reason.
+    if (defender && !serverrules::anyTypeChangingStatic(serverrules::livePlayers(defender->getGame()), library)) {
         for (const QString &keyword : attackerKeywords) {
             // LANDWALK-FORMS: `Landwalk:<ValidLand>` (basic type, snow, nonbasic, legendary, several types) or `Xwalk`;
             // `Landwalk:ChosenType` and `Landwalk:YourBasic` are resolved from the board first.

@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
@@ -487,6 +488,20 @@ TEST_F(DisguiseWardTest, RetargetingAfterAnUndoneWardResolveDoesNotOfferWardTwic
         ASSERT_EQ(send(players[1], undo), Response::RespOk);
     }
     ASSERT_EQ(offers(players[1]).size(), 1) << "the undo restores the Ward offer";
+    // The undo also restores the bolt's arrow at the Warden, and a second identical arrow is refused, so take the
+    // arrow away and point the bolt at the Warden again.
+    int arrowId = -1;
+    for (Server_Arrow *arrow : players[0]->getArrows()) {
+        if (arrow->getStartCard() == bolt && arrow->getTargetItem() == warden) {
+            arrowId = arrow->getId();
+        }
+    }
+    ASSERT_GE(arrowId, 0) << "the undo restores the bolt's target";
+    {
+        GameCommand del;
+        del.MutableExtension(Command_DeleteArrow::ext)->set_arrow_id(arrowId);
+        ASSERT_EQ(send(players[0], del), Response::RespOk);
+    }
     ASSERT_EQ(arrowCmd(players[0], bolt, players[1], warden), Response::RespOk);
     EXPECT_EQ(offers(players[1]).size(), 1) << "no second offer for the same spell, permanent and Ward";
     // A different spell at the same permanent still gets its own offer.
