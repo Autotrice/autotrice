@@ -998,8 +998,8 @@ public:
                     rest.append(c);
                 }
             }
-            // DIG-PARAMS: DestZone2Optional$ asks whether the rest goes to DestinationZone2$; declined, it stays in
-            // the library (at LibraryPosition2$).
+            // DIG-PARAMS: DestZone2Optional$ asks whether the rest goes to DestinationZone2$; declined, it stays
+            // where the look found it (the top, or the bottom with FromBottom$), in the order it was looked at.
             if (isDig && !rest.isEmpty() &&
                 link.param(QStringLiteral("DestZone2Optional")).trimmed() == QLatin1String("True")) {
                 PromptSpec confirm;
@@ -1014,7 +1014,7 @@ public:
                 }
                 if (answer.value(0) != QLatin1String("yes")) {
                     restZone = ZoneNames::DECK;
-                    restPos = -1;
+                    restPos = fromBottom ? -1 : 0; // leave the cards where they were looked at
                 }
             }
             QList<Server_Card *> ordered = rest;

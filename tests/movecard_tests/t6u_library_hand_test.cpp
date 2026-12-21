@@ -495,7 +495,8 @@ TEST_F(T6uLibraryHandTest, DigDestinationZone2OptionalDeclined)
     GameEventStorage done;
     ASSERT_EQ(answer(1, done), Response::RespOk); // no
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCard(forest->getId()), nullptr);
-    EXPECT_EQ(library(players[0]).size(), before.size());
+    EXPECT_EQ(library(players[0]), before); // declined: the revealed card stays on top
+    EXPECT_EQ(library(players[0]).first(), forest->getId());
 }
 
 // ExileWithCounters$ puts the named counter on each exiled card.
