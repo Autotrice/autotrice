@@ -74,6 +74,14 @@ bool isRememberedCardForm(const QString &value)
            v.startsWith(QLatin1String("Remembered."));
 }
 
+/// An `Imprinted` word naming the iteration card under `UseImprinted$ True`: Forge imprints the iteration card, so
+/// `AttachedTo$ Imprinted` / `Object$ Imprinted` find it while the pass runs, and `Remembered` keeps its real set.
+bool isImprintedCardForm(const QString &value)
+{
+    const QString v = value.trimmed();
+    return v == QLatin1String("Imprinted") || v.startsWith(QLatin1String("Imprinted."));
+}
+
 /// Every `Remembered` word in @p value with its `!` and the letters around it: `RememberedPlayerCtrl`,
 /// `!IsRemembered`, `Remembered` alone.
 QStringList rememberedWords(const QString &value)
@@ -673,8 +681,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 } else if (namesIterationPlayer(key) && isRememberedPlayerForm(trimmed)) {
                     // The iteration card's controller stands in for the remembered player (as Defined above).
                     value = QString::fromLatin1(kRememberedController);
-                } else if (namesIterationCard(key) && isRememberedCardForm(trimmed)) {
-                    // The iteration card is the remembered card; the resolver frames the pass with it.
+                } else if (namesIterationCard(key) &&
+                           (isRememberedCardForm(trimmed) ||
+                            (plan.useImprinted && isImprintedCardForm(trimmed)))) {
+                    // The iteration card is the remembered one (or, with UseImprinted$, the imprinted one); the
+                    // resolver frames the pass with it.
                 } else if (readsIterationCard(key) &&
                            (isRememberedCardForm(trimmed) ||
                             (key != QLatin1String("Defined") && key != QLatin1String("DefinedCards") &&

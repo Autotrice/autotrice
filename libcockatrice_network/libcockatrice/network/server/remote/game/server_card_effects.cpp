@@ -2396,9 +2396,11 @@ struct SegmentContext
     QStringList droppedTargets;
     QHash<int, BranchTag> branchTags;
     QHash<int, std::pair<int, int>> repeatPass;
-    /// RepeatEach group -> the cards its passes are on, in pass order. While a pass is planned, its card is the
-    /// remembered one (Forge's RepeatEachEffect adds the iteration subject before the pass and removes it after).
+    /// RepeatEach group -> the cards its passes are on, in pass order, recorded where each pass is built. While a pass
+    /// is planned, its card is the one the frame holds: the remembered one, or with `UseImprinted$` the imprinted one.
     QHash<int, QList<Server_Card *>> repeatPassCards;
+    /// RepeatEach groups whose subject goes into the imprinted set (`UseImprinted$ True`), not the remembered one.
+    QSet<int> repeatPassImprinted;
     /// RepeatEach group -> the players its passes are on, in pass order. While a pass is planned, its player is the
     /// remembered one, so a selector's `RememberedPlayerCtrl` / `IsRemembered` reads it.
     QHash<int, QList<Server_Player *>> repeatPassPlayers;
@@ -3162,6 +3164,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QHash<int, BranchTag> branchTags;           // chain index -> the Branch gate it belongs to
     QHash<int, std::pair<int, int>> repeatPass; // chain index -> its RepeatEach and the pass: all passes are one part
     QHash<int, QList<Server_Card *>> repeatPassCards;     // RepeatEach group -> its pass subjects, in pass order
+    QSet<int> repeatPassImprinted;                        // RepeatEach groups whose subject is the imprinted one
     QHash<int, QList<Server_Player *>> repeatPassPlayers; // RepeatEach group -> its pass players, in pass order
     int repeatGroups = 0;
     const auto tagPass = [&](int from, int to, int group, int pass) {
@@ -3486,6 +3489,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     tagPass(passFrom, int(chain.size()), repeatGroup, pass++);
                     repeatPassCards[repeatGroup].append(entry.first);
+                    if (plan.useImprinted) {
+                        repeatPassImprinted.insert(repeatGroup);
+                    }
                 }
             } else {
                 QList<Server_Player *> each;
@@ -6031,6 +6037,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                        std::move(branchTags),
                        std::move(repeatPass),
                        std::move(repeatPassCards),
+                       std::move(repeatPassImprinted),
                        std::move(repeatPassPlayers),
                        std::move(branchGates),
                        std::move(unlessPayments),
@@ -6998,14 +7005,18 @@ QString runResolveSegment(SegmentContext &seg,
     };
     // REPEAT-REMEMBERED-SUBJECT: during a RepeatEach pass its subject is the remembered one (Forge's
     // RepeatEachEffect adds the iteration's card or player before the pass and removes it after), so an inner link
-    // that reads `Remembered` (AttachedTo, Object, ...) or `RememberedPlayerCtrl` / `IsRemembered` finds it.
+    // that reads `Remembered` (AttachedTo, Object, ...) or `RememberedPlayerCtrl` / `IsRemembered` finds it. The
+    // pass holds its own subject alone: cards an earlier link remembered are put back after it, so a single-object
+    // key never sees them beside the subject. With `UseImprinted$` the subject joins the imprinted set instead and
+    // `Remembered` keeps meaning the real remembered set (Forge imprints the iteration card).
     struct PassSubjectFrame
     {
         RememberedCards &remembered;
         Server_Card *subject = nullptr;
+        bool subjectImprinted = false;
         QList<Server_Card *> savedCards;
         bool savedProduced = false;
-        bool added = false;
+        bool imprintedAdded = false;
         Server_Player *playerSubject = nullptr;
         QList<Server_Player *> savedPlayers;
         bool savedPlayersProduced = false;
@@ -7017,16 +7028,34 @@ QString runResolveSegment(SegmentContext &seg,
         void release()
         {
             if (subject) {
-                if (added) {
-                    remembered.cards.removeAll(subject);
+                if (subjectImprinted) {
+                    if (imprintedAdded) {
+                        remembered.imprinted.removeAll(subject);
+                    }
+                } else {
+                    // What the pass itself wrote stays for the links after it; what was remembered before the pass
+                    // is put back around it.
+                    QList<Server_Card *> written;
+                    for (Server_Card *card : std::as_const(remembered.cards)) {
+                        if (card != subject && !savedCards.contains(card)) {
+                            written.append(card);
+                        }
+                    }
+                    remembered.cards = savedCards;
+                    for (Server_Card *card : std::as_const(written)) {
+                        if (!remembered.cards.contains(card)) {
+                            remembered.cards.append(card);
+                        }
+                    }
+                    if (remembered.cards == savedCards) {
+                        remembered.produced = savedProduced; // the pass itself wrote nothing
+                    }
+                    savedCards.clear();
                 }
-                if (remembered.cards == savedCards) {
-                    remembered.produced = savedProduced; // the pass itself wrote nothing
-                }
-                savedCards.clear();
             }
             subject = nullptr;
-            added = false;
+            subjectImprinted = false;
+            imprintedAdded = false;
             if (playerSubject) {
                 if (playerAdded) {
                     remembered.players.removeAll(playerSubject);
@@ -7042,19 +7071,24 @@ QString runResolveSegment(SegmentContext &seg,
             playerSubject = nullptr;
             playerAdded = false;
         }
-        void bind(Server_Card *card)
+        void bind(Server_Card *card, bool imprinted)
         {
             if (!card) {
                 return;
             }
             subject = card;
-            savedCards = remembered.cards;
-            savedProduced = remembered.produced;
-            added = !remembered.cards.contains(card);
-            if (added) {
-                remembered.cards.append(card);
+            subjectImprinted = imprinted;
+            if (imprinted) {
+                imprintedAdded = !remembered.imprinted.contains(card);
+                if (imprintedAdded) {
+                    remembered.imprinted.append(card);
+                }
+            } else {
+                savedCards = remembered.cards;
+                savedProduced = remembered.produced;
+                remembered.cards = {card};
+                remembered.produced = true;
             }
-            remembered.produced = true;
         }
         void bindPlayer(Server_Player *player)
         {
@@ -7087,7 +7121,8 @@ QString runResolveSegment(SegmentContext &seg,
                 framedGroup = groupNow;
                 framedPass = passNowIndex;
                 if (groupNow >= 0) {
-                    passFrame.bind(seg.repeatPassCards.value(groupNow).value(passNowIndex, nullptr));
+                    passFrame.bind(seg.repeatPassCards.value(groupNow).value(passNowIndex, nullptr),
+                                   seg.repeatPassImprinted.contains(groupNow));
                     passFrame.bindPlayer(seg.repeatPassPlayers.value(groupNow).value(passNowIndex, nullptr));
                 }
             }
@@ -7171,8 +7206,13 @@ QString runResolveSegment(SegmentContext &seg,
                 return refuseRepeat(blocker, QStringLiteral("the cards this effect repeats for can't be worked out "
                                                             "before the earlier effects run; resolve it by hand"));
             }
+            int group = 0;
+            for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
+                group = qMax(group, it.value().first + 1);
+            }
             QList<rules::ScriptAbility> spliced;
-            QList<int> passOf; // for each spliced link, its pass
+            QList<int> passOf;             // for each spliced link, its pass
+            QList<Server_Card *> passCards; // each pass's own subject, recorded as the pass is built
             int pass = 0;
             for (Server_Card *each : subjects) {
                 for (const rules::ScriptAbility &eachLink :
@@ -7180,17 +7220,17 @@ QString runResolveSegment(SegmentContext &seg,
                     spliced.append(eachLink);
                     passOf.append(pass);
                 }
+                passCards.append(each);
                 ++pass;
             }
             if (spliced.size() > 64) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.too-many"),
                                     QStringLiteral("this repeats too many effects to plan; resolve it by hand"));
             }
-            int group = 0;
-            for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
-                group = qMax(group, it.value().first + 1);
+            seg.repeatPassCards[group] = passCards; // each pass's own subject, as the pass order
+            if (plan.useImprinted) {
+                seg.repeatPassImprinted.insert(group);
             }
-            seg.repeatPassCards[group] = subjects; // each pass's subject, as the pass order
             spliceAt(linkIndex, spliced, &passOf, group);
             --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed an empty marker)
             continue;
@@ -7239,6 +7279,44 @@ QString runResolveSegment(SegmentContext &seg,
         }
         const rules::ScriptAbility &link = supportedLinks.at(linkIndex);
         const QString api = link.api;
+        // #1933: AttachedTo, CloneTarget and Object name one card. A pass frames its subject beside the real
+        // remembered set (`UseImprinted$`) or the source's imprinted cards, so one of them may see several: refuse
+        // instead of acting on all of them.
+        if (repeatPass.contains(linkIndex)) {
+            const auto uniqueCount = [](const QList<Server_Card *> &cards) {
+                QSet<const Server_Card *> unique;
+                for (const Server_Card *each : cards) {
+                    unique.insert(each);
+                }
+                return int(unique.size());
+            };
+            for (const auto &[key, value] : link.params) {
+                if (key != QLatin1String("AttachedTo") && key != QLatin1String("CloneTarget") &&
+                    key != QLatin1String("Object")) {
+                    continue;
+                }
+                const rules::DefinedSpec spec = rules::DefinedSpec::parse(value);
+                int named = -1;
+                if (spec.kind == rules::DefinedSpec::Remembered) {
+                    named = uniqueCount(remembered.cards);
+                } else if (spec.kind == rules::DefinedSpec::Imprinted) {
+                    QList<Server_Card *> cards = remembered.imprinted;
+                    if (sourcePermanent) {
+                        for (Server_Card *each : sourcePermanent->getImprintedCards()) {
+                            if (!cards.contains(each)) {
+                                cards.append(each);
+                            }
+                        }
+                    }
+                    named = uniqueCount(cards);
+                }
+                if (named > 1) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, link.api,
+                                      QStringLiteral("%1:%2").arg(key, value), QStringLiteral("resolve"));
+                    return QStringLiteral("this names more than one card for %1; resolve it by hand").arg(key);
+                }
+            }
+        }
         const int stepsBeforeLink = int(steps.size());
         if (!steps.isEmpty()) {
             for (const Step &s : steps) {
@@ -10906,6 +10984,7 @@ QString resumeSegment(Server_Game *game,
                        QHash<int, BranchTag>{},
                        QHash<int, std::pair<int, int>>{},
                        QHash<int, QList<Server_Card *>>{},
+                       QSet<int>{},
                        QHash<int, QList<Server_Player *>>{},
                        QList<std::shared_ptr<guardedeffect::BranchGate>>{},
                        QList<std::pair<Server_Player *, rules::ManaPool>>{},
