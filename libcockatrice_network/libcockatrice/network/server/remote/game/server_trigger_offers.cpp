@@ -1234,10 +1234,19 @@ void offerTriggers(Server_Game *game,
                 return watcher.card && judged.attachedBy.contains(reinterpret_cast<quintptr>(watcher.card.data()));
             };
             if (event.kind == rules::TriggerSpec::Event::CounterAddedOnce ||
-                event.kind == rules::TriggerSpec::Event::CounterAdded) {
-                // ValidSource$ (Mode$ CounterPlayerAddedAll, CounterAdded): who put the counters on.
-                context.sourceKnown = event.counterPutter >= 0;
-                context.sourceIsController = event.counterPutter == watcher.controller->getPlayerId();
+                event.kind == rules::TriggerSpec::Event::CounterAdded ||
+                event.kind == rules::TriggerSpec::Event::CounterRemovedOnce ||
+                event.kind == rules::TriggerSpec::Event::CounterRemoved) {
+                // ValidSource$ / ValidPlayer$: who put the counters on or took them off. The counter actor when
+                // the turn history named one, else the player the counter change was made by.
+                const int actor = event.counterPutter >= 0 ? event.counterPutter : event.sourceControllerId;
+                context.sourceKnown = actor >= 0;
+                context.sourceIsController = actor == watcher.controller->getPlayerId();
+            }
+            if (event.kind == rules::TriggerSpec::Event::Taps || event.kind == rules::TriggerSpec::Event::Untaps) {
+                // ValidPlayer$: who tapped or untapped it, carried as the event's source controller.
+                context.sourceKnown = event.sourceControllerId >= 0;
+                context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
             }
             if (rule->subjectIsSpell) {
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
@@ -1256,6 +1265,7 @@ void offerTriggers(Server_Game *game,
                 context.spell.card.sourceChosenKnown = watcher.card != nullptr;
                 context.spell.card.sourceChosenType = watcher.card ? watcher.card->getChosenType() : QString();
                 context.spell.card.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
+                context.spell.card.sourceChosenName = watcher.card ? watcher.card->getChosenName() : QString();
                 // M1-4: `MayPlaySource` asks whether this watcher's own permission let the spell be cast.
                 // CS7: two permissions covering the cast leave the answer Unknown for each of them (CR 601.2: the
                 // player picks); `castSources` lists them, so a watcher not in it is a plain No.
@@ -1326,6 +1336,8 @@ void offerTriggers(Server_Game *game,
             } else if (rule->subjectIsPlayer) {
                 // A player drew or gained life: no card is named, only whose it happened to.
                 context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();
+                // `Player.Active` / `+Active` / `+!Active`: the player it happened to is (not) the turn player.
+                context.subjectIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
                 context.firstCardInDrawStep =
                     event.kind == rules::TriggerSpec::Event::Drawn ? event.firstCardInDrawStep : -1;
@@ -1342,6 +1354,10 @@ void offerTriggers(Server_Game *game,
             } else if (rule->subjectless) {
                 // No card moved: there is no subject to judge, only whose turn it is.
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
+                // FirstUpkeepThisGame$: the first upkeep the game ever offered is turn 1's first upkeep (an
+                // extra turn never comes before turn 1, and an extra upkeep is the second of its turn).
+                context.firstUpkeepThisGame = event.kind == rules::TriggerSpec::Event::Phase && event.phase == 1 &&
+                                              context.phaseCount == 1 && game->getTurnNumber() == 1;
                 context.turnPlayerIsMonarch =
                     event.turnPlayerId >= 0 &&
                     game->getDesignationHolder(Command_SetDesignation::MONARCH) == event.turnPlayerId;
@@ -2704,6 +2720,9 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::Drawn, // a Draw effect's cards
         Event::Taps, Event::Untaps, Event::BecomeMonstrous,
         Event::TurnFaceUp, // a SetState effect turned a face-down permanent up (the flip hook notes the same event)
+        // A Room's door an effect unlocked or locked (UnlockDoor), and the second door's FullyUnlock: the active face
+        // moves to the door the effect left showing, so the offer is that half's trigger.
+        Event::DoorUnlocked, Event::FullyUnlock,
         // counters an effect or an ability put on or took off (costs too)
         Event::CounterAddedOnce, Event::CounterAdded, Event::CounterRemovedOnce, Event::CounterRemoved,
         Event::Transformed, Event::Scry, Event::Surveil, Event::RingTempts, Event::RingTemptsPlayer,

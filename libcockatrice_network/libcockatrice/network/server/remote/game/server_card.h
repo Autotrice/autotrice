@@ -415,6 +415,10 @@ struct CardRulesState
     /// no (server-only, the roll is announced when the effect runs); U: nothing to undo (undo never rolls, and the
     /// spell has left the stack).
     QMap<int, int> rolledResults;
+    /// RANDOM-PICKS, server-only, on the resolving spell or ability: the options each `NumRandomChoices$` offer showed,
+    /// by offer number, so planning again after a prompt answer offers the same subset (the answer still fits). Z: any
+    /// zone change; R: no (server-only, the offer is shown when the effect runs); U: nothing to undo.
+    QList<QStringList> randomChoiceOffers;
     /// FIZZLE-SINGLE-TARGET: targets of this stack object that were legal when their arrows were drawn and then left
     /// their zone (the arrow is deleted with them). Server-side only; reset on any zone change.
     int vanishedTargets = 0;
@@ -1200,6 +1204,20 @@ public:
     {
         rules.rolledResults.insert(rollNumber, value);
     }
+    /// The options offer @p offerNumber already showed, or an empty list when it is planned for the first time.
+    QStringList getRandomChoiceOffer(int offerNumber) const
+    {
+        return offerNumber >= 0 && offerNumber < rules.randomChoiceOffers.size()
+                   ? rules.randomChoiceOffers.at(offerNumber)
+                   : QStringList();
+    }
+    void setRandomChoiceOffer(int offerNumber, const QStringList &keys)
+    {
+        while (rules.randomChoiceOffers.size() <= offerNumber) {
+            rules.randomChoiceOffers.append(QStringList());
+        }
+        rules.randomChoiceOffers[offerNumber] = keys;
+    }
     int getVanishedTargets() const
     {
         return rules.vanishedTargets;
@@ -1884,10 +1902,12 @@ public:
     /**
      * @brief Stashes @p card inside this card, taking ownership of it: it is deleted with this
      * card unless the caller takes it back with takeStashedCard().
-     * @note A token is never stashed — if @p card would be destroyed on zone change, its own
-     * stashed card (if any) is kept in its place and @p card is deleted during the call.
+     * @return The card the caller must retire through SnapshotRegistry, or nullptr when @p card was
+     * stashed. A token is never stashed: if @p card would be destroyed on zone change (or already
+     * holds a stash), its own stashed card (if any) is kept in its place and @p card is handed back
+     * instead of being deleted here, so a held snapshot that names it keeps it alive (#2149).
      */
-    void setStashedCard(Server_Card *card)
+    [[nodiscard]] Server_Card *setStashedCard(Server_Card *card)
     {
         // setStashedCard should only be called on creation of a new card, so
         // there should never be an already existing stashed card.
@@ -1897,10 +1917,10 @@ public:
         // be stashed.
         if (card->stashedCard || card->getDestroyOnZoneChange()) {
             stashedCard = card->takeStashedCard();
-            card->deleteLater();
-        } else {
-            stashedCard = card;
+            return card;
         }
+        stashedCard = card;
+        return nullptr;
     }
     Server_Card *takeStashedCard()
     {

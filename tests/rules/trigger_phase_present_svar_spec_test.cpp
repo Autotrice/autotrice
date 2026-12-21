@@ -199,7 +199,7 @@ TEST(PhasePresentSpec, GreatestPowerGateParsesAndEvaluates)
 
 TEST(PhasePresentSpec, FormsNeedingNewDataStayRefused)
 {
-    for (const char *gate : {"IsPresent$ Card.Self+!IsSolved", "IsPresent$ Card.Self+startedTheTurnUntapped"}) {
+    for (const char *gate : {"IsPresent$ Card.Self+startedTheTurnUntapped"}) {
         const TriggerSpec spec = parsePhase(QString::fromLatin1(gate));
         EXPECT_FALSE(spec.unsupported.isEmpty()) << gate;
     }

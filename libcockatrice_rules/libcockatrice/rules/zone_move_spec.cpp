@@ -228,6 +228,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("RememberChanged")) {
             isTrue(key, value, spec.rememberChanged);
+        } else if (key == QLatin1String("RememberSearcher")) {
+            // T6: a search's RememberSearcher$ keeps the found cards for the later links, as RememberChanged$ does.
+            isTrue(key, value, spec.rememberChanged);
         } else if (key == QLatin1String("ForgetChanged")) {
             isTrue(key, value, spec.forgetChanged); // the moved cards are dropped from the remembered set
         } else if (key == QLatin1String("ChooseFromDefined") && !spec.all && !value.isEmpty()) {
@@ -321,8 +324,14 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             spec.targetsController = value;
         } else if (key == QLatin1String("MaxTotalTargetCMC") && !spec.all && !value.trimmed().isEmpty()) {
             spec.maxTotalTargetCmc = value.trimmed();
+        } else if (key == QLatin1String("MaxTotalTargetPower") && !spec.all && !value.trimmed().isEmpty()) {
+            spec.maxTotalTargetPower = value.trimmed();
         } else if (key == QLatin1String("TargetsWithDifferentCMC") && !spec.all) {
             isTrue(key, value, spec.targetsWithDifferentCmc);
+        } else if (key == QLatin1String("TargetsWithSameCreatureType") && !spec.all) {
+            isTrue(key, value, spec.targetsWithSameCreatureType);
+        } else if (key == QLatin1String("TargetsWithDifferentNames") && !spec.all) {
+            isTrue(key, value, spec.targetsWithDifferentNames);
         } else if (key == QLatin1String("WithCountersType") && !spec.all) {
             spec.withCountersType = value.toUpper();
         } else if (key == QLatin1String("WithCountersAmount") && !spec.all) {

@@ -120,8 +120,9 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     spec.all = trigger.api == QLatin1String("DamageAll");
     const QString prefix = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.');
 
-    static const QSet<QString> known = {"Execute",      "OptionalDecider", "TriggerZones", "ValidSource", "ValidTarget",
-                                        "CombatDamage", "PlayerTurn",      "OpponentTurn", "DamageAmount"};
+    static const QSet<QString> known = {"Execute",      "OptionalDecider",   "TriggerZones", "ValidSource",
+                                        "ValidTarget",  "CombatDamage",      "PlayerTurn",   "OpponentTurn",
+                                        "DamageAmount", "TriggerController", "ActiveZones"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
@@ -138,6 +139,20 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     const QString target = trigger.param(QStringLiteral("ValidTarget")).trimmed();
     for (const QString &term : parseParty(target, spec.target)) {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidTarget.") + term);
+    }
+    // TriggerController$ TriggeredSourceController: the trigger belongs to the damage source's controller. When the
+    // source is the watcher itself that is the watcher's controller, so the ordinary offer already is that one; any
+    // other source could be another player's, which the offer can't route.
+    const QString controller = trigger.param(QStringLiteral("TriggerController")).trimmed();
+    if (!controller.isEmpty() && (controller != QLatin1String("TriggeredSourceController") || !spec.source.selfOnly)) {
+        spec.unsupported.append(prefix + QStringLiteral("TriggerController"));
+    }
+    // ActiveZones$ is where the trigger is active, the same idea as TriggerZones$; the battlefield is the default, so
+    // only that (alone) reads as nothing new. Another zone would change where the watcher sits.
+    const QString activeZones = trigger.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!activeZones.isEmpty() && (activeZones != QLatin1String("Battlefield") ||
+                                   !trigger.param(QStringLiteral("TriggerZones")).trimmed().isEmpty())) {
+        spec.unsupported.append(prefix + QStringLiteral("ActiveZones"));
     }
 
     if (trigger.has(QStringLiteral("DamageAmount"))) {

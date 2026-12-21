@@ -271,6 +271,20 @@ struct CardFacts
     /// did not see paid (manual play), which makes the property unanswerable.
     bool kickedKnown = false;
     bool kicked = false;
+    /// T6U-CAST-FLAGS: how many kickers were paid, for Forge's indexed `kicked <n>` (read with kickedKnown).
+    int timesKicked = 0;
+    /// T6U-CAST-FLAGS: the other how-it-was-cast flags a selector can name. Each Known flag is set only where the
+    /// server recorded that part of the cast; a manual cast leaves it unknown and the property unanswerable.
+    bool teamworkKnown = false; ///< `Teamwork`: the teamwork additional cost was paid (CR 702.194b)
+    bool teamwork = false;
+    bool bargainedKnown = false; ///< `bargained`: the bargain additional cost was paid (CR 702.166b)
+    bool bargained = false;
+    bool escapedKnown = false; ///< `escaped`: cast from a graveyard with an escape ability (CR 702.138b)
+    bool escaped = false;
+    bool surgedKnown = false; ///< `surged`: cast for its surge cost (CR 702.117a)
+    bool surged = false;
+    bool solvedKnown = false; ///< `IsSolved`: a Case's solved designation
+    bool solved = false;
     /// KW-EVOKE: `evoked`: the spell was cast for its evoke cost (CR 702.74). evokedKnown is false where the server's
     /// card state is not read; on the server a card it never saw evoked is not evoked.
     bool evokedKnown = false;
@@ -498,6 +512,12 @@ struct CardFacts
     /// `SaddledThisTurn`: the Mount/Vehicle was saddled this turn (the same kind of turn-epoch record as crew).
     bool saddledThisTurnKnown = false;
     bool saddledThisTurn = false;
+    /// `harnessed`: the Mount/Vehicle is harnessed (a designation the server keeps on the permanent).
+    bool harnessedKnown = false;
+    bool harnessed = false;
+    /// `FullyUnlocked`: a Room whose doors are all unlocked (CR 709.5), from the permanent's unlocked doors.
+    bool fullyUnlockedKnown = false;
+    bool fullyUnlocked = false;
     /// `IsSuspected`: the permanent is suspected (CR 701.58, a designation the server keeps on the card).
     bool suspectedKnown = false;
     bool isSuspected = false;

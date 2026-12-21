@@ -120,6 +120,12 @@ const char *kScripts[][2] = {
      "RememberChanged$ True | SubAbility$ DBExile\n"
      "SVar:DBExile:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Exile | "
      "RememberLKI$ True | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
+    // Imprint on an exile pick: the picked card stays on the source and feeds Count$ImprintedSize.
+    {"imprinter",
+     "Name:Test Imprinter\nManaCost:2 W\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Imprint$ True | ChangeType$ Creature | "
+     "Hidden$ True | Mandatory$ True | SubAbility$ DBGain\n"
+     "SVar:DBGain:DB$ GainLife | LifeAmount$ X\nSVar:X:Count$ImprintedSize\n"},
 };
 
 std::string makeDeck()
@@ -128,7 +134,8 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Whirl", "Test Argosy", "Test Muse", "Test Arch", "Test Returner"}) {
+    for (const char *name :
+         {"Test Whirl", "Test Argosy", "Test Muse", "Test Arch", "Test Returner", "Test Imprinter"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -354,6 +361,20 @@ TEST_F(TrainT5aRememberZoneMoveProducersATest, RememberLKIOnARememberedMoveIsRea
     ASSERT_EQ(resolve(caster, spell, ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(zone(caster, ZoneNames::EXILE)->getCards().size(), 2);
     EXPECT_EQ(caster->getCounters().value(0)->getCount(), life + 2);
+}
+
+TEST_F(TrainT5aRememberZoneMoveProducersATest, ImprintOnAnExilePickFeedsCountImprintedSize)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    put(caster, "Test Bear", ZoneNames::EXILE);
+    const int life = caster->getCounters().value(0)->getCount();
+    Server_Card *spell = put(caster, "Test Imprinter", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    // The exiled bear entered the battlefield and stayed imprinted on the source.
+    EXPECT_EQ(caster->getCounters().value(0)->getCount(), life + 1);
 }
 
 } // namespace

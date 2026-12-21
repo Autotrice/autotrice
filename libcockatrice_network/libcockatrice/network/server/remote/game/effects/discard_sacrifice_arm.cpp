@@ -100,9 +100,13 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     const bool discard = api == QLatin1String("Discard");
     const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
     // Sacrifice with no SacValid$ is Forge's default Self: the controller sacrifices the source. A written bare
-    // `Self` names the same card (the selector understands `Card.Self`).
-    const bool sacSelf = !discard && !link.has(validKey);
+    // `Self` names the same card (the selector understands `Card.Self`). T6u: ValidCard$ is Forge's other name for
+    // the sacrificed set, read when SacValid$ is absent.
+    const bool sacSelf = !discard && !link.has(validKey) && !link.has(QStringLiteral("ValidCard"));
     QString valid = sacSelf ? QStringLiteral("Card.Self") : link.param(validKey).trimmed();
+    if (!discard && valid.isEmpty()) {
+        valid = link.param(QStringLiteral("ValidCard")).trimmed();
+    }
     if (!discard && valid == QLatin1String("Self")) {
         valid = QStringLiteral("Card.Self");
     }
@@ -162,11 +166,14 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     }
     // AnyNumber$ True (Mode$ TgtChoose): the player picks none up to all of the matching cards; NumCards$ is not read.
     const bool anyNumber = discard && link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
+    // T6u: ChangeNum$ is Forge's generic amount modifier; for a Sacrifice it is the amount when Amount$ is absent.
+    const QString amountKey = discard                                 ? QStringLiteral("NumCards")
+                              : link.has(QStringLiteral("Amount"))    ? QStringLiteral("Amount")
+                              : link.has(QStringLiteral("ChangeNum")) ? QStringLiteral("ChangeNum")
+                                                                      : QStringLiteral("Amount");
     int amount = 0;
     if (!wholeHand && !anyNumber && !definedMode &&
-        (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"), handlerContext,
-                                  &amount, QStringLiteral("1")) ||
-         amount < 0)) {
+        (!effectsupport::amountOf(link, amountKey, handlerContext, &amount, QStringLiteral("1")) || amount < 0)) {
         return QStringLiteral("this spell has no amount the server can read");
     }
     // DISCARD-TARGETED-2: Defined$ Targeted / TargetedPlayer / TargetedOrController read this link's own target

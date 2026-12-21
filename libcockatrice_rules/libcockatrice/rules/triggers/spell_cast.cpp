@@ -77,6 +77,9 @@ bool eachCastCountMatches(const TriggerSpec &spec, const TriggerContext &context
 bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     using Filter = TriggerSpec::PlayerFilter;
+    if (!spec.saNamesSpell) {
+        return false; // SpellAbilityCast whose ValidSA$ named abilities only
+    }
     if ((spec.activator == Filter::You && !context.casterIsController) ||
         (spec.activator == Filter::Opponent && context.casterIsController)) {
         return false;

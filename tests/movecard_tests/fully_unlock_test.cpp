@@ -24,6 +24,7 @@
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
@@ -134,12 +135,18 @@ const char *kScripts[][2] = {
               "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"key", "Name:Test Key\nManaCost:0\nTypes:Artifact\n"
+            "A:AB$ UnlockDoor | Cost$ 0 | Mode$ Unlock | ValidTgts$ Room.YouCtrl | TargetMin$ 1 | TargetMax$ 1\n"},
+    {"skeleton_key", "Name:Test Skeleton Key\nManaCost:0\nTypes:Artifact\n"
+                     "A:AB$ UnlockDoor | Cost$ 0 | Mode$ Lock | ValidTgts$ Room.YouCtrl | TargetMin$ 1 | "
+                     "TargetMax$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lobby", "Test Watcher", "Test Graveyard", "Test Rival"}) {
+    for (const char *name :
+         {"Test Lobby", "Test Watcher", "Test Graveyard", "Test Rival", "Test Key", "Test Skeleton Key"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -391,6 +398,48 @@ protected:
         return response;
     }
 
+    /// Activates ability @p index of @p source, aims it at @p target and resolves it.
+    Response::ResponseCode useKey(Server_Card *source, int index, Server_Card *target)
+    {
+        Command_ActivateAbility activate;
+        activate.set_card_id(source->getId());
+        activate.set_ability_index(index);
+        GameEventStorage ges;
+        const Response::ResponseCode response = players[0]->cmdActivateAbility(activate, rc, ges);
+        ges.sendToGame(game);
+        if (response != Response::RespOk) {
+            return response;
+        }
+        Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().last();
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(players[0]->getPlayerId());
+        arrow.set_start_zone(ability->getZone()->getName().toStdString());
+        arrow.set_start_card_id(ability->getId());
+        arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        arrow.set_target_zone(target->getZone()->getName().toStdString());
+        arrow.set_target_card_id(target->getId());
+        GameEventStorage aimed;
+        if (players[0]->cmdCreateArrow(arrow, rc, aimed) != Response::RespOk) {
+            return Response::RespContextError;
+        }
+        GameCommand resolve;
+        resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(ability->getId());
+        GameEventStorage resolved;
+        const Response::ResponseCode resolveResponse = players[0]->processGameCommand(resolve, rc, resolved);
+        resolved.sendToGame(game);
+        return resolveResponse;
+    }
+
+    Response::ResponseCode resolveOffer(Server_Card *offer)
+    {
+        Command_ResolveCard resolve;
+        resolve.set_card_id(offer->getId());
+        GameEventStorage ges;
+        const Response::ResponseCode response = players[0]->cmdResolveCard(resolve, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
     static QStringList infoDoors(Server_Card *card)
     {
         ServerInfo_Card info;
@@ -506,6 +555,41 @@ TEST_F(RoomTest, AutomationOffOffersNothing)
     ASSERT_EQ(setFace(door, "Test Lobby"), Response::RespOk);
     ASSERT_EQ(setFace(door, "Test Cellar"), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(RoomTest, UnlockingADoorShowsThatHalfAndOffersItsTrigger)
+{
+    startGame();
+    Server_Card *room = castRoom("Test Lobby");
+    ASSERT_NE(room, nullptr);
+    const int lifeBefore = life(players[0]);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the door the Room entered through";
+    Server_Card *key = place(players[0], "Test Key", ZoneNames::TABLE);
+    ASSERT_NE(key, nullptr);
+    ASSERT_EQ(useKey(key, 0, room), Response::RespOk);
+    EXPECT_EQ(room->getUnlockedDoors(), (QStringList{"Test Lobby", "Test Cellar"}));
+    EXPECT_EQ(room->getActiveFace(), QString("Test Cellar")) << "the newly unlocked half is the one evaluated";
+    ASSERT_EQ(offers(players[0]).size(), 2) << "one door trigger per half";
+    ASSERT_EQ(resolveOffer(offers(players[0]).last()), Response::RespOk);
+    EXPECT_EQ(life(players[0]), lifeBefore + 2) << "the newly unlocked half's trigger, not the first half's again";
+}
+
+TEST_F(RoomTest, LockingADoorShowsTheHalfThatStaysUnlockedAndUndoes)
+{
+    startGame();
+    Server_Card *room = castRoom("Test Lobby");
+    ASSERT_NE(room, nullptr);
+    ASSERT_EQ(setFace(room, "Test Cellar"), Response::RespOk);
+    ASSERT_EQ(room->getUnlockedDoors(), (QStringList{"Test Lobby", "Test Cellar"}));
+    ASSERT_EQ(room->getActiveFace(), QString("Test Cellar"));
+    Server_Card *key = place(players[0], "Test Skeleton Key", ZoneNames::TABLE);
+    ASSERT_NE(key, nullptr);
+    ASSERT_EQ(useKey(key, 0, room), Response::RespOk);
+    EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
+    EXPECT_EQ(room->getActiveFace(), QString("Test Lobby")) << "the locked half is no longer evaluated";
+    ASSERT_EQ(undoCmd(), Response::RespOk);
+    EXPECT_EQ(room->getUnlockedDoors(), (QStringList{"Test Lobby", "Test Cellar"}));
+    EXPECT_EQ(room->getActiveFace(), QString("Test Cellar"));
 }
 
 } // namespace

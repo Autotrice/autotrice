@@ -316,7 +316,7 @@ TEST(TrigGatesNonPhase, PhaseNamedConditionsRideTheGate)
 
     // A second, unreadable part keeps the trigger manual, but Hellbent is judged and is not named as a blocker.
     const TriggerSpec mixed = specOf(QStringLiteral(
-        "Mode$ Phase | Phase$ End of Turn | Hellbent$ True | IsPresent$ Card.Self+!IsSolved | Execute$ X"));
+        "Mode$ Phase | Phase$ End of Turn | Hellbent$ True | IsPresent$ Card.Self+nonPurple | Execute$ X"));
     EXPECT_EQ(mixed.gate.named, QStringLiteral("Hellbent"));
     EXPECT_FALSE(hasModeReason(mixed, QStringLiteral("Hellbent")));
     EXPECT_TRUE(hasModeReason(mixed, QStringLiteral("IsPresent")));
