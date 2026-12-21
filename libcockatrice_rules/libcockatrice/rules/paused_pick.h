@@ -29,9 +29,10 @@ inline bool plainBeforePause(const QString &api)
 }
 
 /// F1-6 / F1-7: a chosen Discard or Sacrifice pick that may pause after an earlier link ran (CR 608.2c): optional /
-/// any-number / remembered-discard / self-sacrifice / non-TgtChoose discards stay manual behind earlier hand/board
-/// changes; single- and multi-player Mode$ TgtChoose Discard and non-Self Sacrifice (with literal integer or supported
-/// CountExpr amounts, including SubAbility$ and LinkGate/ConditionCheckSVar) pause cleanly.
+/// any-number / remembered-discard / self-sacrifice / other non-TgtChoose discards stay manual behind earlier
+/// hand/board changes; single- and multi-player Mode$ TgtChoose or Random Discard and non-Self Sacrifice (with literal
+/// integer or supported CountExpr amounts, including SubAbility$, LinkGate/ConditionCheckSVar and an UnlessCost$)
+/// pause cleanly.
 inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr)
 {
     const ScriptAbility clean = LinkGate::without(ability);
@@ -103,10 +104,10 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
             continue;
         }
         // P1b: the caster picks from the player's revealed hand (the resolver asks the caster, with the hand shown).
-        // A hand or random discard asks nobody: the resolver takes it when the step runs, against the live hand.
+        // A random discard asks nobody: the resolver takes it when the step runs, against the live hand.
         if (discard && pair.first == QLatin1String("Mode") &&
             (value == QLatin1String("TgtChoose") || value == QLatin1String("RevealYouChoose") ||
-             value == QLatin1String("Hand") || value == QLatin1String("Random"))) {
+             value == QLatin1String("Random"))) {
             continue;
         }
         return false;
