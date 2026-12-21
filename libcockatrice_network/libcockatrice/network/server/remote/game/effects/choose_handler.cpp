@@ -956,7 +956,11 @@ public:
                                 }
                             }
                         } else {
-                            pool = deck->getCards();
+                            for (Server_Card *card : deck->getCards()) {
+                                if (!pool.contains(card)) {
+                                    pool.append(card);
+                                }
+                            }
                         }
                         continue;
                     }
