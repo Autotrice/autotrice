@@ -68,10 +68,16 @@ QString firstRefusal(Server_Game *game,
     const bool isActivated = targeting->isOfferedAbility();
     const QList<Server_Player *> players = livePlayers(game);
     auto visitLine = [&](const rules::ScriptAbility &line, Server_Player *controller, const Server_Card *card,
-                         const rules::CardFace *face, const EffectStaticSource *effect) -> bool {
+                         const rules::CardFace *face, const EffectStaticSource *effect, bool onStack) -> bool {
         const rules::CantTargetStatic spec = rules::CantTargetStatic::parse(line);
         if (!spec.isSupported()) {
             return false;
+        }
+        if (spec.fromStack != onStack) {
+            return false; // a stack-only static does not apply from the battlefield, and the reverse
+        }
+        if (spec.sourceIsSpell && isAbility) {
+            return false; // `ValidSource$ Spell`: an ability's source is never the spell
         }
         if (isAbility ? (isActivated ? !spec.activated : !spec.triggered) : !spec.spell) {
             return false;
@@ -102,7 +108,7 @@ QString firstRefusal(Server_Game *game,
     };
     auto visitCard = [&](Server_Player *controller, const Server_Card *card, const rules::CardFace *face) -> bool {
         for (const rules::ScriptAbility &line : face->statics) {
-            if (visitLine(line, controller, card, face, nullptr)) {
+            if (visitLine(line, controller, card, face, nullptr, false)) {
                 return true;
             }
         }
@@ -130,8 +136,20 @@ QString firstRefusal(Server_Game *game,
     // remembered, so the same reader judges it (markRemembered reads the held set).
     for (const EffectStaticSource &entry : effectStaticSources(game, library)) {
         if (entry.controller && entry.card && entry.face &&
-            visitLine(entry.ability, entry.controller, entry.card, entry.face, &entry)) {
+            visitLine(entry.ability, entry.controller, entry.card, entry.face, &entry, false)) {
             return entry.card->getName();
+        }
+    }
+    // The targeting spell's own statics while it is on the stack (EffectZone$ Stack): Dream Leash can't choose an
+    // untapped permanent as its target as it is cast. The spell is its own source, so `Spell.Self` is the card itself.
+    if (!isAbility && targeting->getZone() && targeting->getZone()->getName() == ZoneNames::STACK) {
+        const rules::CardFace *face = faceOf(library, targeting);
+        // The controller is only read for identity and for a condition's board, which the cast already fixed.
+        Server_Player *controller = const_cast<Server_Player *>(caster);
+        for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+            if (visitLine(line, controller, targeting, face, nullptr, true)) {
+                return targeting->getName();
+            }
         }
     }
     return {};
