@@ -2358,19 +2358,21 @@ TEST(PanharmoniconStaticTest, ReadsTheSupportedForms)
           // Secondary$ True only marks a repeated rules-text line.
           "Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Secondary$ "
           "True",
-          "Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl+powerLE2"}) {
-        EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
-    }
-    // Modes with no event, mixed mode families, stray params and unreadable conditions stay manual.
-    for (const char *line :
-         {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn",
-          "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
-          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
+          "Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl+powerLE2",
+          // Condition$ EnduringStory is a named gate the server accepts (Unknown, so it applies).
           "Mode$ Panharmonicon | ValidCard$ Dwarf.YouCtrl | Condition$ EnduringStory",
           "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Land | "
           "Destination$ Battlefield | Condition$ EnduringStory",
-          "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
+          // ValidZone$ Command: a watcher in the command zone (a dungeon) is covered.
           "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Command"}) {
+        EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
+    }
+    // Modes with no event, mixed mode families, stray params and unreadable conditions stay manual.
+    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn",
+                             "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
+                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
+                             "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
+                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Hand"}) {
         EXPECT_FALSE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
     const CardScript panha = CardScript::parse(

@@ -1100,7 +1100,7 @@ QString moveBodyFollowUps(const CardFace &face, const ScriptAbility &change, QSt
 {
     // Only APIs with a registered handler can run inside a replacement body (planReplacementBody plans each link).
     static const QSet<QString> apis = {"DelayedTrigger", "ImmediateTrigger", "Token",   "PutCounter", "Pump",
-                                       "Effect",         "AlterAttribute",   "AddTurn", "ChangeZone"};
+                                       "Effect",         "AlterAttribute",   "AddTurn", "ChangeZone", "GainLife"};
     // The planner reads the face's SVars with these names rewritten to what a replacement body names.
     QMap<QString, QString> svars = face.svars;
     for (QString &value : svars) {
@@ -1149,9 +1149,16 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",       "ValidCard",         "ValidLKI",          "Origin",
-                                           "Destination", "ReplaceWith",       "ReplacementResult", "ActiveZones",
-                                           "Cycling",     "ExcludeDestination"};
+    static const QSet<QString> lineKeys = {"Event",
+                                           "ValidCard",
+                                           "ValidLKI",
+                                           "Origin",
+                                           "Destination",
+                                           "ReplaceWith",
+                                           "ReplacementResult",
+                                           "ActiveZones",
+                                           "Cycling",
+                                           "ExcludeDestination"};
     if (!onlyKeys(r, lineKeys)) {
         return false;
     }
@@ -1198,7 +1205,7 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
         out.rememberChanged = true;
     }
     const QString dest = change.param(QStringLiteral("Destination")).trimmed();
-    if (dest != QLatin1String("Exile") && dest != QLatin1String("Library")) {
+    if (dest != QLatin1String("Exile") && dest != QLatin1String("Library") && dest != QLatin1String("Hand")) {
         return false;
     }
     const bool shuffle = change.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
@@ -1207,7 +1214,7 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
         change.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False")) {
         return false;
     }
-    if (dest == QLatin1String("Exile")) {
+    if (dest != QLatin1String("Library")) {
         if (shuffle || noShuffle || change.has(QStringLiteral("LibraryPosition"))) {
             return false; // a position or shuffle only means something for a library
         }
@@ -1664,7 +1671,7 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
         }
         reasons.append(QStringLiteral("prevent:DamageAmount"));
     }
-    // "Chosen" reads the choice the holder made (`Card.ChosenColor`); an Effect has none to read.
+    // "Chosen" reads the choice the holder made (`Card.ChosenColor`); an Effect has none of its own to read.
     const auto holderRelative = [](const QString &text) {
         return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("EffectSource"));
     };
@@ -1672,7 +1679,12 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     // line has that holder (factsOf passes it); an Effect's line does not.
     const auto namedCardForm = [](const QString &text) { return text.contains(QLatin1String("NamedCard")); };
     QString source = r.param(QStringLiteral("ValidSource")).trimmed();
+    // The holder's own choice is passed to the damage check on its facts (CardFacts::sourceChosenColor / Type), so
+    // `ChosenColor`, `ChosenType` / `IsNotChosenType` are read against the card whose script holds the line - an
+    // Effect's line against its source card. A chosen card, player or controller is another mechanism.
     QString chosenCheck = source;
+    static const QRegularExpression holderChosen(QStringLiteral("\\b(ChosenColor|ChosenType|IsNotChosenType)\\b"));
+    chosenCheck.remove(holderChosen);
     if (chosenCheck.contains(QLatin1String("Chosen"))) {
         reasons.append(QStringLiteral("prevent:ValidSource"));
     }

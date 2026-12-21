@@ -189,10 +189,16 @@ public:
                    bool _replaceGraveyard = false,
                    bool _allowOpponentGraveyard = false,
                    bool _free = false,
-                   bool _allowOpponentHand = false)
+                   bool _allowOpponentHand = false,
+                   RememberedCards *_remembered = nullptr,
+                   bool _imprintPlayed = false,
+                   bool _forgetRemembered = false,
+                   Server_Card *_imprintOn = nullptr,
+                   QList<Server_Card *> _forgotten = {})
         : caster(_caster), card(_card), allowedZones(std::move(_allowedZones)), suspendCast(_suspendCast),
           replaceGraveyard(_replaceGraveyard), allowOpponentGraveyard(_allowOpponentGraveyard), free(_free),
-          allowOpponentHand(_allowOpponentHand)
+          allowOpponentHand(_allowOpponentHand), remembered(_remembered), imprintPlayed(_imprintPlayed),
+          forgetRemembered(_forgetRemembered), imprintOn(_imprintOn), forgottenSoFar(std::move(_forgotten))
     {
     }
 
@@ -243,9 +249,35 @@ public:
         // A library is addressed by position, not by card id.
         CardToMove move;
         move.set_card_id(origin == QLatin1String(ZoneNames::DECK) ? slot : fromId);
+        Response::ResponseCode moved = Response::RespContextError;
         {
             const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
-            mutators::moveCard(caster, ges, from, {&move}, stack, stack->getCards().size(), 0);
+            moved = mutators::moveCard(caster, ges, from, {&move}, stack, stack->getCards().size(), 0);
+        }
+        // CAST-OUTCOME: the cast can still be skipped here (an Aura with no legal target, a targeted spell with no
+        // target): the card never reaches the stack. ImprintPlayed$ only takes effect when it did; ForgetRemembered$
+        // cleared the list while the link was planned (later links planned against it), so a skipped cast puts the
+        // cards it dropped back.
+        const bool casted = moved == Response::RespOk && card && card->getZone() == stack;
+        if (!casted && remembered && forgetRemembered) {
+            for (Server_Card *dropped : forgottenSoFar) {
+                // A card another Play of this link did cast is on the stack: it stays forgotten.
+                if (dropped && dropped->getZone() && dropped->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
+                    continue;
+                }
+                if (!remembered->cards.contains(dropped)) {
+                    remembered->cards.append(dropped);
+                }
+            }
+        }
+        if (casted && remembered && imprintPlayed) {
+            if (!remembered->imprinted.contains(card)) {
+                remembered->imprinted.append(card);
+            }
+            if (imprintOn && imprintOn->getZone() &&
+                imprintOn->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                effecthandlers::makeImprintEffect(imprintOn, {card})->execute(ges, undoSteps);
+            }
         }
         if (suspendCast && card && card->getZone() == stack) {
             // KW-SUSPEND (CR 702.62e): a creature cast this way has haste while its caster controls it. Set after the
@@ -295,6 +327,11 @@ private:
     bool allowOpponentGraveyard = false;
     bool free = false;
     bool allowOpponentHand = false;
+    RememberedCards *remembered = nullptr; ///< this resolve's memory, for ForgetRemembered$ / ImprintPlayed$
+    bool imprintPlayed = false;
+    bool forgetRemembered = false;
+    Server_Card *imprintOn = nullptr;    ///< the source permanent ImprintPlayed$ keeps the cast card on
+    QList<Server_Card *> forgottenSoFar; ///< cards ForgetRemembered$ dropped while planning, put back on a skipped cast
 };
 
 class PlayHandler : public EffectHandler
@@ -787,7 +824,15 @@ public:
             zonePool && (namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("TargetedPlayerCtrl")) ||
                          namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("TargetedPlayerOwn")) ||
                          link.param(QStringLiteral("Valid")).contains(QLatin1String("ControlledBy ")));
-        QList<Server_Card *> playedForImprint;
+        const bool imprintPlayed = link.param(QStringLiteral("ImprintPlayed")).trimmed() == QLatin1String("True");
+        const bool forgetRemembered = link.param(QStringLiteral("ForgetRemembered")).trimmed() == QLatin1String("True");
+        // FORGET-REMEMBERED: the whole remembered list leaves before the later links are planned, as Forge clears it
+        // after the cast (not only the cast card). execute() puts it back when the cast turns out to be skipped.
+        QList<Server_Card *> forgottenSoFar;
+        if (ctx.remembered && forgetRemembered) {
+            forgottenSoFar = ctx.remembered->cards;
+            ctx.remembered->cards.clear();
+        }
         for (const Candidate &cand : chosen) {
             if (cand.isLand) {
                 return QStringLiteral("playing a land (%1) through Play is resolved by hand").arg(nameOf(cand.card));
@@ -806,9 +851,12 @@ public:
             if (copyCard) {
                 out.effects.append(std::make_shared<PlayCopyEffect>(player, cand.card, allowedZones));
             } else {
-                out.effects.append(std::make_shared<PlayCardEffect>(player, cand.card, allowedZones, suspendCast,
-                                                                    replaceGraveyard, targetedPlay, !payCost,
-                                                                    allowOpponentHand));
+                // PLAY-IMPRINTED / FORGET-REMEMBERED: both follow the cast, which execute() decides: a card whose cast
+                // is skipped leaves the memory alone (and is not imprinted).
+                out.effects.append(std::make_shared<PlayCardEffect>(
+                    player, cand.card, allowedZones, suspendCast, replaceGraveyard, targetedPlay, !payCost,
+                    allowOpponentHand, ctx.remembered, imprintPlayed, forgetRemembered, ctx.sourcePermanent,
+                    forgottenSoFar));
             }
             // PLAY-REMEMBER: a cast card (never a copy: the token does not exist yet) stays remembered.
             if (ctx.remembered && !copyCard &&
@@ -821,21 +869,6 @@ public:
             if (ctx.remembered && link.param(QStringLiteral("ForgetPlayed")).trimmed() == QLatin1String("True")) {
                 ctx.remembered->cards.removeAll(cand.card);
             }
-            // PLAY-IMPRINTED: the cast card is kept on the source for a later `Defined$ Imprinted` / condition gate.
-            if (ctx.remembered && link.param(QStringLiteral("ImprintPlayed")).trimmed() == QLatin1String("True")) {
-                if (!ctx.remembered->imprinted.contains(cand.card)) {
-                    ctx.remembered->imprinted.append(cand.card);
-                }
-                playedForImprint.append(cand.card);
-            }
-            // FORGET-REMEMBERED: the cast card leaves Remembered, like ForgetPlayed.
-            if (ctx.remembered && link.param(QStringLiteral("ForgetRemembered")).trimmed() == QLatin1String("True")) {
-                ctx.remembered->cards.removeAll(cand.card);
-            }
-        }
-        if (!playedForImprint.isEmpty() && ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
-            ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-            out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, playedForImprint));
         }
         return {};
     }
