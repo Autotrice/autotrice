@@ -3221,12 +3221,20 @@ void fillBoardPowerExtremes(rules::BoardView &board)
 {
     rules::PowerExtremes extremes;
     extremes.allKnown = true;
+    extremes.cmcAllKnown = true;
     std::optional<int> allMax;
     std::optional<int> allMin;
+    std::optional<int> allMaxToughness;
+    std::optional<int> allMinToughness;
+    std::optional<int> allMinCMC;
+    std::optional<int> greatestCreatureCMC;
     static const QStringList colorOrder = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
                                            QStringLiteral("Red"), QStringLiteral("Green")};
     QHash<QString, int> colorCounts;
     bool colorsKnown = true;
+    QHash<QString, int> creatureTypeCounts;
+    QStringList creatureTypeOrder;
+    bool creatureTypesKnown = true;
     for (qsizetype i = 0; i < board.battlefield.size(); ++i) {
         const rules::CardFacts &card = board.battlefield.at(i);
         const int controller = board.battlefieldControllers.value(i, -1);
@@ -3236,6 +3244,29 @@ void fillBoardPowerExtremes(rules::BoardView &board)
             for (const QString &color : card.colors) {
                 ++colorCounts[color];
             }
+        }
+        // MostProminentCreatureType: creature subtypes of the battlefield's creatures (CR 205.3m).
+        if (!card.typesKnown) {
+            creatureTypesKnown = false;
+        } else if (card.types.contains(QStringLiteral("Creature"))) {
+            for (const QString &word : card.types) {
+                if (!rules::isCreatureTypeWord(word)) {
+                    continue;
+                }
+                if (!creatureTypeCounts.contains(word)) {
+                    creatureTypeOrder.append(word);
+                }
+                ++creatureTypeCounts[word];
+            }
+        }
+        // lowestCMC / greatestCMC_Creature: mana values of every permanent, and of the creatures.
+        if (card.cmcKnown) {
+            allMinCMC = allMinCMC ? qMin(*allMinCMC, card.cmc) : card.cmc;
+            if (card.typesKnown && card.types.contains(QStringLiteral("Creature"))) {
+                greatestCreatureCMC = greatestCreatureCMC ? qMax(*greatestCreatureCMC, card.cmc) : card.cmc;
+            }
+        } else {
+            extremes.cmcAllKnown = false;
         }
         if (card.typesKnown && !card.types.contains(QStringLiteral("Creature"))) {
             continue; // Forge compares creatures only
@@ -3249,6 +3280,8 @@ void fillBoardPowerExtremes(rules::BoardView &board)
         }
         allMax = allMax ? qMax(*allMax, card.power) : card.power;
         allMin = allMin ? qMin(*allMin, card.power) : card.power;
+        allMaxToughness = allMaxToughness ? qMax(*allMaxToughness, card.toughness) : card.toughness;
+        allMinToughness = allMinToughness ? qMin(*allMinToughness, card.toughness) : card.toughness;
         if (controller < 0) {
             continue;
         }
@@ -3264,9 +3297,43 @@ void fillBoardPowerExtremes(rules::BoardView &board)
         } else {
             least.value() = qMin(least.value(), card.power);
         }
+        const auto mostTough = extremes.maxToughnessByController.find(controller);
+        if (mostTough == extremes.maxToughnessByController.end()) {
+            extremes.maxToughnessByController.insert(controller, card.toughness);
+        } else {
+            mostTough.value() = qMax(mostTough.value(), card.toughness);
+        }
+        const auto leastTough = extremes.minToughnessByController.find(controller);
+        if (leastTough == extremes.minToughnessByController.end()) {
+            extremes.minToughnessByController.insert(controller, card.toughness);
+        } else {
+            leastTough.value() = qMin(leastTough.value(), card.toughness);
+        }
     }
     extremes.allMax = allMax.value_or(0);
     extremes.allMin = allMin.value_or(std::numeric_limits<int>::max());
+    extremes.allMaxToughness = allMaxToughness.value_or(0);
+    extremes.allMinToughness = allMinToughness.value_or(std::numeric_limits<int>::max());
+    extremes.allMinCMC = allMinCMC.value_or(std::numeric_limits<int>::max());
+    extremes.greatestCreatureCMC = greatestCreatureCMC.value_or(0);
+    // yardGreatestPower: each graveyard group's greatest creature power.
+    const auto fillYardMax = [](const QList<rules::CardFacts> &cards, bool &known, int &max) {
+        known = true;
+        std::optional<int> greatest;
+        for (const rules::CardFacts &card : cards) {
+            if (card.typesKnown && !card.types.contains(QStringLiteral("Creature"))) {
+                continue;
+            }
+            if (!card.powerKnown) {
+                known = false;
+                continue;
+            }
+            greatest = greatest ? qMax(*greatest, card.power) : card.power;
+        }
+        max = greatest.value_or(0);
+    };
+    fillYardMax(board.yourGraveyard, extremes.yourYardKnown, extremes.yourYardMaxPower);
+    fillYardMax(board.oppGraveyards, extremes.oppYardKnown, extremes.oppYardMaxPower);
     board.powerExtremes = extremes;
     rules::BoardSummary summary;
     summary.known = colorsKnown;
@@ -3278,6 +3345,18 @@ void fillBoardPowerExtremes(rules::BoardView &board)
         for (const QString &color : colorOrder) {
             if (mostCommon > 0 && colorCounts.value(color) == mostCommon) {
                 summary.mostProminentColors.append(color); // ties are all prominent
+            }
+        }
+    }
+    summary.creatureTypesKnown = creatureTypesKnown;
+    int mostCommonCreatureType = 0;
+    for (const QString &type : std::as_const(creatureTypeOrder)) {
+        mostCommonCreatureType = qMax(mostCommonCreatureType, creatureTypeCounts.value(type));
+    }
+    if (creatureTypesKnown) {
+        for (const QString &type : std::as_const(creatureTypeOrder)) {
+            if (mostCommonCreatureType > 0 && creatureTypeCounts.value(type) == mostCommonCreatureType) {
+                summary.mostProminentCreatureTypes.append(type); // ties are all prominent
             }
         }
     }

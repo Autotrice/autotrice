@@ -60,9 +60,15 @@ class Server_Game;
 enum CardAttribute : int;
 template <typename T> class QList;
 
+namespace gamestate
+{
+struct Access;
+}
+
 class Server_AbstractPlayer : public Server_AbstractParticipant
 {
     Q_OBJECT
+    friend struct gamestate::Access; // game_state_snapshot.cpp: whole-state capture and restore
 protected:
     void getPlayerProperties(ServerInfo_PlayerProperties &result) override;
 

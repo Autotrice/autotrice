@@ -2590,6 +2590,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // not leak), so it has no script of its own: its keyword is read from the permanent, not from a face.
     // Even if the source leaves or turns face-up before resolution, the Ward branch handles it cleanly.
     const bool anonymousWardOffer = card->isOfferedTrigger() && rules::isWardOffer(card->getOfferedTrigger());
+    // #2092: the event record the offer carries (null for a spell), read by trigger-source cost payability.
+    const TriggerEventRecord *offerEvent = card->isOfferedTrigger() ? &card->getOfferedEvent() : nullptr;
+    // #2092: a trigger cost that sacrifices or returns the trigger's own source can't be paid once the source left,
+    // is a different object or changed hands; the payer has declined and the gap log says why.
+    const auto recordTriggeredSourceGap = [&](const rules::UnlessSpec &unless, const Server_Player *payer) {
+        for (const rules::CostPart &each : unless.allParts()) {
+            const QString why = unlessTriggeredSourceReason(each, payer, offerEvent);
+            if (!why.isEmpty()) {
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, why,
+                                  QStringLiteral("resolve"));
+            }
+        }
+    };
     const FaceChoice choice =
         syntheticInitiativeOffer || anonymousWardOffer ? FaceChoice{} : chooseFace(library, card, faceName);
     if (!syntheticInitiativeOffer && !anonymousWardOffer && !choice.script) {
@@ -3904,7 +3917,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         const rules::UnlessSpec unless = rules::UnlessSpec::parse(
                             rules::ScriptAbility::parse(face.svars.value(key)), &expandedSvars);
                         if (unless.isSupported() && unless.hasPart &&
-                            !unlessPartPayable(unless, library, chooser, caster, sourcePermanent)) {
+                            !unlessPartPayable(unless, library, chooser, caster, sourcePermanent, offerEvent)) {
                             continue;
                         }
                     }
@@ -4551,12 +4564,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         int capacity = unless.variable ? unlessPoolLeft[payer->getPlayerId()].total() : INT_MAX;
                         for (const rules::CostPart &each : unless.allParts()) {
                             if (isFreeX(each)) {
-                                capacity =
-                                    qMin(capacity, unlessPartCapacity(each, library, payer, caster, sourcePermanent));
+                                capacity = qMin(capacity, unlessPartCapacity(each, library, payer, caster,
+                                                                             sourcePermanent, offerEvent));
                             }
                         }
                         const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
-                        bool othersPayable = unlessPartPayable(unless, library, payer, caster, sourcePermanent);
+                        bool othersPayable =
+                            unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent);
                         if (unless.hasMana) {
                             othersPayable =
                                 othersPayable && unlessPayment(unless.cost, unlessPoolLeft[payer->getPlayerId()],
@@ -4638,7 +4652,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     } else if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty())) {
                         keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                         owedFree = true;
-                    } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent) ||
+                    } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent) ||
                                (unless.hasPart && unless.hasMana &&
                                 unlessPayment(owedCost,
                                               unlessPoolLeft.contains(payer->getPlayerId())
@@ -4646,6 +4660,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                                   : CostPayer::poolOf(payer),
                                               unlessConv(payer, library))
                                         .total() < owedCost.mana.manaValue())) {
+                        recordTriggeredSourceGap(unless, payer);
                         keys = QStringList{QStringLiteral("decline")}; // UNLESS-COSTS: they can't pay; nothing asked
                     } else if (unless.mandatory) {
                         keys = QStringList{QStringLiteral("pay")}; // G9b: `Mandatory <part>` that can be paid is paid
@@ -4765,7 +4780,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costWords)},
                             {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
             // The payer is the spell's controller: "you" in the cost is them, so their own cards are counted.
-            if (!wardSpec.manaOnly() && !unlessPartPayable(wardSpec, library, payer, payer, sourcePermanent)) {
+            if (!wardSpec.manaOnly() &&
+                !unlessPartPayable(wardSpec, library, payer, payer, sourcePermanent, offerEvent)) {
                 keys = QStringList{QStringLiteral("decline")}; // rule 118.3: they can't pay, so nothing is asked
             } else if (!ask(spec, keys)) {
                 return prompts.refusal;
@@ -5692,7 +5708,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty())) {
                 keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                 owedFree = true;
-            } else if (unless.hasPart && !unlessPartPayable(unless, library, payer, caster, sourcePermanent)) {
+            } else if (unless.hasPart &&
+                       !unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent)) {
+                recordTriggeredSourceGap(unless, payer);
                 keys = QStringList{QStringLiteral("decline")}; // L1c: they can't pay it (rule 118.3): nothing asked
             } else if (!ask(spec, keys)) {
                 return prompts.refusal; // empty when cursor->needed holds the question to ask

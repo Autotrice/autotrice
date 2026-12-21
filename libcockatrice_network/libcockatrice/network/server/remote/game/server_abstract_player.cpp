@@ -27,6 +27,7 @@
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "game_state_snapshot.h"
 #include "server_granted_abilities.h"
 #include "server_lost_abilities.h"
 #include "server_move_card_struct.h"
@@ -1040,10 +1041,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         if (Server_Card *stashedCard = card->takeStashedCard()) {
             stashedCard->setId(newCardId());
             ges.enqueueGameEvent(makeCreateTokenEvent(startzone, stashedCard, card->getX(), card->getY()), playerId);
-            card->deleteLater();
+            SnapshotRegistry::retire(game, card);
             card = stashedCard;
         } else {
-            card->deleteLater();
+            SnapshotRegistry::retire(game, card);
             card = nullptr;
         }
     }

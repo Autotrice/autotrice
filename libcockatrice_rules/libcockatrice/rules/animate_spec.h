@@ -52,6 +52,11 @@ struct AnimateSpec
     /// LKI-TRIGGERED: the `Triggered<...>LKICopy` spelling `defineTriggered` read (empty: `TriggeredCard`). The
     /// handler resolves this exact form, so an attacking or blocking creature is read from the offer's record.
     QString defineTriggeredForm;
+    /// MEMORY-DEFINED: `Defined$ Enchanted|Equipped|ChosenCard|Imprinted`: the card the shared Defined reader names
+    /// (the host of an attachment, or a card an earlier link kept). The handler resolves this exact form, so the
+    /// per-effect allow list does not have to know each one.
+    bool defineMemory = false;
+    QString defineMemoryForm;
     bool noteRemembered = false; ///< `RememberObjects$ RememberedLKI`: note those cards on the animated permanents
     TargetSpec targets;          ///< `ValidTgts$`
     bool hasTargets = false;
