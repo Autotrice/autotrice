@@ -441,8 +441,22 @@ void parseSpellCopy(const ScriptAbility &trigger, TriggerSpec &spec)
     for (const QString &reason : spec.spellFilter.unsupported) {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidCard.") + reason);
     }
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidActivatingPlayer")), spec.activator)) {
-        spec.unsupported.append(QStringLiteral("trigger-param:SpellCopy.ValidActivatingPlayer"));
+    const QString who = trigger.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
+    if (!eventparams::playerFilter(who, spec.activator)) {
+        // The caster words SpellCast also reads: `Player.EnchantedBy` (the watcher is an Aura), `Player.Active` and
+        // `Player.!Active` (the copier is, or is not, the turn player). Judged where the offer is made.
+        if (who == QLatin1String("Player.EnchantedBy")) {
+            spec.activator = TriggerSpec::PlayerFilter::Any;
+            spec.activatorEnchantedBy = true;
+        } else if (who == QLatin1String("Player.Active")) {
+            spec.activator = TriggerSpec::PlayerFilter::Any;
+            spec.activatorActive = true;
+        } else if (who == QLatin1String("Player.!Active")) {
+            spec.activator = TriggerSpec::PlayerFilter::Any;
+            spec.activatorNotActive = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellCopy.ValidActivatingPlayer"));
+        }
     }
 }
 
@@ -451,8 +465,18 @@ bool spellCopyMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.spellFilter.matches(context.spell) != Match::Yes) {
         return false;
     }
-    return spec.activator == TriggerSpec::PlayerFilter::Any ||
-           (spec.activator == TriggerSpec::PlayerFilter::You) == context.casterIsController;
+    if (spec.activator != TriggerSpec::PlayerFilter::Any &&
+        (spec.activator == TriggerSpec::PlayerFilter::You) != context.casterIsController) {
+        return false;
+    }
+    // The same caster words SpellCast judges: with no known turn player nothing is offered.
+    if (spec.activatorActive && (!context.turnPlayerKnown || !context.casterIsTurnPlayer)) {
+        return false;
+    }
+    if (spec.activatorNotActive && (!context.turnPlayerKnown || context.casterIsTurnPlayer)) {
+        return false;
+    }
+    return !spec.activatorEnchantedBy || context.casterIsEnchantedPlayer;
 }
 
 /// Mode$ BecomeMonarch: a player became the monarch. ValidPlayer$ names who. BeginTurn$ ("if you were the
