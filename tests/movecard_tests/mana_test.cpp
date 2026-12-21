@@ -186,7 +186,7 @@ const char *kScripts[][2] = {
               "SpellDescription$ Add one mana of the chosen color.\n"},
     {"banner", "Name:Test Banner\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ Combo W Chosen\n"},
     {"urn", "Name:Test Urn\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ "
-            "X\nSVar:X:Count$ChromaInGrave.Black\n"},
+            "X\nSVar:X:Count$BogusCount\n"},
 };
 
 std::string makeDeck()
