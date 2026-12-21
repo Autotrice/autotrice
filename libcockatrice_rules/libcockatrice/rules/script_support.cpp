@@ -335,8 +335,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         return true; // RepeatEachPlayer: the player a RepeatEach iteration is on (repeat_each.h)
     }
     // PLAYER-SUBJECTS S2: each Triggered* form is available only where the trigger mode fills its own record field.
-    if (who == QLatin1String("ReplacedPlayer")) {
-        return scope.replacementBody; // C1-5: only inside a replacement body
+    if (who == QLatin1String("ReplacedPlayer") || who == QLatin1String("ReplacedTarget")) {
+        return scope.replacementBody; // C1-5: only inside a replacement body; ReplacedTarget is the damaged player
     }
     switch (PlayerSpec::parse(who).kind) {
         case PlayerSpec::Kind::Promised:
@@ -1281,7 +1281,22 @@ bool amountIsComputable(const ScriptAbility &ability,
                         bool hasTarget,
                         bool keyIsAmount = false)
 {
-    if (!svars || (!keyIsAmount && !readsComputedAmount(ability, key))) {
+    if (!svars) {
+        return false;
+    }
+    // t6b: a DamageDone replacement body binds `ReplaceCount$DamageAmount` to the damage it replaces when the body is
+    // planned, so any amount that names it (directly or through SVars) is worked out there.
+    if (triggerScope.replacementBody) {
+        QString text = value.trimmed();
+        for (int depth = 0; depth < 4 && !text.startsWith(QLatin1String("ReplaceCount$")) && svars->contains(text);
+             ++depth) {
+            text = svars->value(text).trimmed();
+        }
+        if (text.startsWith(QLatin1String("ReplaceCount$DamageAmount"))) {
+            return true;
+        }
+    }
+    if (!keyIsAmount && !readsComputedAmount(ability, key)) {
         return false;
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);

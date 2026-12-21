@@ -1149,16 +1149,9 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",
-                                           "ValidCard",
-                                           "ValidLKI",
-                                           "Origin",
-                                           "Destination",
-                                           "ReplaceWith",
-                                           "ReplacementResult",
-                                           "ActiveZones",
-                                           "Cycling",
-                                           "ExcludeDestination"};
+    static const QSet<QString> lineKeys = {"Event",       "ValidCard",         "ValidLKI",          "Origin",
+                                           "Destination", "ReplaceWith",       "ReplacementResult", "ActiveZones",
+                                           "Cycling",     "ExcludeDestination"};
     if (!onlyKeys(r, lineKeys)) {
         return false;
     }
@@ -2635,13 +2628,16 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
     }
     if (link.api == QLatin1String("ChangeZone")) {
         // The move handler judges the parameters; only the card words a DamageDone body can name are allowed here.
-        static const QSet<QString> keys = {"Defined",    "Origin",           "Destination",      "Hidden",
-                                           "Reveal",     "Shuffle",          "NoShuffle",        "LibraryPosition",
-                                           "SubAbility", "SpellDescription", "StackDescription", "RememberChanged"};
+        // t6b: `DefinedPlayer$ ReplacedTarget` picks from the damaged player's zone (Immortal Coil), with Forge's
+        // `Mandatory$` making the pick take every card when the zone holds no more than the count.
+        static const QSet<QString> keys = {
+            "Defined",    "DefinedPlayer",    "Origin",           "Destination",    "Hidden",     "Reveal",
+            "Shuffle",    "NoShuffle",        "LibraryPosition",  "Mandatory",      "ChangeType", "ChangeNum",
+            "SubAbility", "SpellDescription", "StackDescription", "RememberChanged"};
         static const QStringList forms = {"Self", "EffectSource", "Equipped", "Enchanted", "Remembered"};
         TriggerScope scope;
         scope.replacementBody = true;
-        return onlyKeys(link, keys) && forms.contains(who) &&
+        return onlyKeys(link, keys) && (who.isEmpty() || forms.contains(who)) &&
                checkAbilityLink(link, false, &face.svars, scope).isEmpty();
     }
     if (link.api == QLatin1String("ImmediateTrigger")) {
