@@ -434,6 +434,12 @@ bool enterPermanentSpell(Server_Game *game,
                          GameEventStorage &ges,
                          QList<ResolveUndoStep> &undoSteps);
 
+/// The undo step for a permanent spell that @p moverId moved from their stack onto a battlefield with a plain move
+/// (the card is already there; @p stackIndex and @p globalIndex are its slots on the stack before the move).
+/// Undo takes it back to @p moverId's stack (effects/permanent_handler.cpp).
+ResolveUndoStep
+movedPermanentSpellStep(Server_Game *game, int moverId, const Server_Card *spell, int stackIndex, int globalIndex);
+
 /// W10-AURA-ATTACH: the `SP$ Attach | ValidTgts$ <Enchant>` link an Aura spell with only `K:Enchant:` resolves as
 /// (303.4a). False, leaving @p link alone, when @p face isn't an Aura, enchants a player, has several Enchant
 /// keywords, or the restriction isn't one the server reads (effects/permanent_handler.cpp).

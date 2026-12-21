@@ -136,6 +136,19 @@ const char *kScripts[][2] = {
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ PayLife<2> | UnlessPayer$ You\n"},
     {"leak", "Name:Test Leak\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3\n"},
+    // T5b: the parent link takes the target; the sub-link's payer is that target's controller.
+    {"parent", "Name:Test Parent\nManaCost:1 G\nTypes:Sorcery\n"
+               "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBDrain\n"
+               "SVar:DBDrain:DB$ GainLife | Defined$ You | LifeAmount$ 2 | UnlessCost$ 1 | UnlessPayer$ "
+               "TargetedController\n"},
+    {"parentswap", "Name:Test Parentswap\nManaCost:1 G\nTypes:Sorcery\n"
+                   "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBGift\n"
+                   "SVar:DBGift:DB$ GainLife | Defined$ You | LifeAmount$ 2 | UnlessCost$ 1 | UnlessPayer$ "
+                   "TargetedController | UnlessSwitched$ True\n"},
+    {"parentplayer", "Name:Test Parentplayer\nManaCost:1 G\nTypes:Sorcery\n"
+                     "A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ DBDrain\n"
+                     "SVar:DBDrain:DB$ GainLife | Defined$ You | LifeAmount$ 2 | UnlessCost$ 1 | UnlessPayer$ "
+                     "Targeted\n"},
     {"snub", "Name:Test Snub\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3 | UnlessPayer$ Targeted\n"},
     // L1c: the targeted spell's controller sacrifices from their own permanents instead of paying mana.
@@ -220,7 +233,7 @@ std::string makeDeck()
                              "Test Subsa",     "Test Subsb",      "Test Subsc",          "Test Subsd",
                              "Test Subsb",     "Test Subsd",      "Test Insight",        "Test Revunless",
                              "Test Tapunless", "Test Lairunless", "Test Addother",       "Test Discunless",
-                             "Test Snubdisc"}) {
+                             "Test Snubdisc",  "Test Parent",     "Test Parentswap",     "Test Parentplayer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -977,6 +990,66 @@ TEST_F(UnlessPaysTest, CounterUnlessTheSpellsControllerDeclines)
     EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 0);
     EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "declined: countered";
     EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Leak"), 1);
+}
+
+TEST_F(UnlessPaysTest, SubLinkUnlessPayerIsTheParentsTargetController)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Parent", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(spell, nullptr);
+    const int life = lifeOf(players[0]);
+    const int green = ManaTapper::counterIdFor(players[1], QLatin1Char('G'));
+    ASSERT_GE(green, 0);
+    EXPECT_TRUE(players[1]->getCounters().value(green)->setCount(1));
+
+    ASSERT_EQ(arrowCmd(players[0], spell, players[1], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId())
+        << "the parent's target controller answers";
+    EXPECT_TRUE(answer(players[1], 1)); // decline
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 2) << "declined: the effect happens";
+}
+
+TEST_F(UnlessPaysTest, SubLinkUnlessSwitchedSkipsTheLinkWhenDeclined)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Parentswap", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(spell, nullptr);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(arrowCmd(players[0], spell, players[1], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    EXPECT_TRUE(answer(players[1], 1)); // decline
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life) << "switched: declining skips the link";
+}
+
+TEST_F(UnlessPaysTest, SubLinkTargetedPayerIsTheTargetedPlayer)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Parentplayer", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int life = lifeOf(players[0]);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::STACK);
+    cmd->set_start_card_id(spell->getId());
+    cmd->set_target_player_id(players[1]->getPlayerId());
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    EXPECT_TRUE(answer(players[1], 1)); // decline
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 2) << "declined: the effect happens";
 }
 
 TEST(UnlessSpecTest, TargetedPayerNeedsTheLinksOwnTarget)

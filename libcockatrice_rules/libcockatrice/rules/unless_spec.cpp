@@ -43,6 +43,7 @@ bool isDefinedPayer(const QString &payer)
         case K::TriggeredAttackerController:
         case K::TriggeredBlockerController:
         case K::TriggeredTarget:
+        case K::TriggeredTargetController:
         case K::TriggeredSourceController:
         case K::EnchantedPlayer:
         case K::EnchantedController:
@@ -393,7 +394,9 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     // S3a1: Forge's other spellings of payers the server already reads. `ThisTargetedController` and
     // `TargetedOrController` are the link's own target's controller (or the targeted player); `DefendingPlayer` is the
     // attacked player of an attack trigger.
-    if (payer == QLatin1String("ThisTargetedController") || payer == QLatin1String("TargetedOrController")) {
+    if (payer == QLatin1String("ThisTargetedController") || payer == QLatin1String("TargetedOrController") ||
+        payer == QLatin1String("ParentTarget")) {
+        // ParentTarget is the chain's latest target: a targeted player, or a targeted card's controller.
         payer = QStringLiteral("TargetedController");
     } else if (payer == QLatin1String("DefendingPlayer")) {
         payer = QStringLiteral("TriggeredDefendingPlayer");
