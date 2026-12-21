@@ -55,7 +55,7 @@ TEST(ContinuousKeywordZonesSpecTest, AffinityOnAnUnreadableSelectorStaysManual)
 
 TEST(ContinuousKeywordZonesSpecTest, OtherStackKeywordsStayManual)
 {
-    for (const char *keyword : {"Flashback", "Ninjutsu:1 U", "Deathtouch"}) {
+    for (const char *keyword : {"Foretell", "Embalm:3 W"}) {
         const QStringList veto = vetoOf(stackLine(keyword));
         const QString name = QString::fromLatin1(keyword).section(QLatin1Char(':'), 0, 0);
         EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:") + name))
@@ -69,7 +69,7 @@ TEST(ContinuousKeywordZonesSpecTest, LifelinkOnTheStackIsRead)
     EXPECT_TRUE(g.supported()) << g.unsupported.join(',').toStdString();
     EXPECT_TRUE(vetoOf(stackLine("Lifelink")).isEmpty());
     EXPECT_TRUE(vetoOf(stackLine("Lifelink & Replicate:1")).isEmpty());
-    EXPECT_FALSE(vetoOf(stackLine("Lifelink & Flashback")).isEmpty());
+    EXPECT_FALSE(vetoOf(stackLine("Lifelink & Foretell")).isEmpty());
 }
 
 TEST(ContinuousKeywordZonesSpecTest, CascadeOnTheStackIsRead)
@@ -100,13 +100,13 @@ TEST(ContinuousKeywordZonesSpecTest, CascadeGrantorFaceCarriesTheTrigger)
 
 TEST(ContinuousKeywordZonesSpecTest, CascadeBesideAnUnreadKeywordStaysManual)
 {
-    const QStringList veto = vetoOf(stackLine("Cascade & Ninjutsu:1 U"));
-    EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:Ninjutsu"))) << veto.join(',').toStdString();
+    const QStringList veto = vetoOf(stackLine("Cascade & Foretell"));
+    EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:Foretell"))) << veto.join(',').toStdString();
 }
 
 TEST(ContinuousKeywordZonesSpecTest, AffinityMixedWithAnUnreadKeywordStaysManual)
 {
-    EXPECT_FALSE(vetoOf(stackLine("Affinity:Artifact & Ninjutsu:1")).isEmpty());
+    EXPECT_FALSE(vetoOf(stackLine("Affinity:Artifact & Foretell")).isEmpty());
 }
 
 TEST(ContinuousKeywordZonesSpecTest, GraveyardKeywordRefusalIsAttributedToTheKeyword)
@@ -115,10 +115,10 @@ TEST(ContinuousKeywordZonesSpecTest, GraveyardKeywordRefusalIsAttributedToTheKey
     QStringList reasons;
     statics::checkContinuous(face,
                              ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | "
-                                                                 "AffectedZone$ Graveyard | AddKeyword$ Flashback")),
+                                                                 "AffectedZone$ Graveyard | AddKeyword$ Embalm:3 W")),
                              reasons);
     // The graveyard keyword reader owns the zone: its unread keyword is the reason, not a second zone tag.
-    EXPECT_TRUE(reasons.contains(QStringLiteral("zone-keyword:Flashback"))) << reasons.join(',').toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("zone-keyword:Embalm"))) << reasons.join(',').toStdString();
     EXPECT_FALSE(reasons.contains(QStringLiteral("zone:Continuous.AffectedZone.Graveyard")))
         << reasons.join(',').toStdString();
 }
@@ -139,7 +139,8 @@ QString definedLine(const char *defined, const char *keyword, const char *extra 
 TEST(ContinuousKeywordZonesSpecTest, DefinedFormsGrantReadableKeywords)
 {
     for (const char *defined : {"Self", "Enchanted", "Equipped"}) {
-        for (const char *keyword : {"Flying", "First Strike & Menace", "Protection from red", "Landwalk:Swamp"}) {
+        for (const char *keyword : {"Flying", "First Strike & Menace", "Protection from red", "Landwalk:Swamp",
+                                    "Landwalk:Land.nonBasic:Nonbasic land", "MustBeBlockedBy Creature"}) {
             const QStringList veto = vetoOf(definedLine(defined, keyword));
             EXPECT_TRUE(veto.isEmpty()) << defined << " " << keyword << ": " << veto.join(',').toStdString();
         }
@@ -151,9 +152,8 @@ TEST(ContinuousKeywordZonesSpecTest, DefinedFormsGrantReadableKeywords)
 TEST(ContinuousKeywordZonesSpecTest, DefinedFormsRefuseUnreadableKeywordsByName)
 {
     for (const char *defined : {"Self", "Enchanted", "Equipped"}) {
-        for (const char *keyword :
-             {"Bushido:X", "Mobilize:X", "Cumulative upkeep:1", "Landwalk:Land.nonBasic:Nonbasic land",
-              "MustBeBlockedBy Creature", "Prevent all combat damage that would be dealt to CARDNAME."}) {
+        for (const char *keyword : {"Bushido:X", "Mobilize:X", "Cumulative upkeep:1",
+                                    "Prevent all combat damage that would be dealt to CARDNAME."}) {
             const QStringList veto = vetoOf(definedLine(defined, keyword));
             EXPECT_TRUE(veto.contains(QStringLiteral("keyword:") + QString::fromLatin1(keyword)))
                 << defined << " " << keyword << ": " << veto.join(',').toStdString();

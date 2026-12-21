@@ -3349,16 +3349,30 @@ void checkChain(const CardFace &face,
         const auto rememberedSize = [](const QString &text) {
             return text == QLatin1String("Remembered$Amount") || text == QLatin1String("Count$RememberedSize");
         };
+        // T5b: `Card.IsRemembered` needs the resolve's reference scope, which the guard does not carry, so that read
+        // stays manual whatever produced the list.
+        const auto readsResolveScope = [](const QString &text) { return text.contains(QLatin1String("IsRemembered")); };
         bool readsRemembered = readsRememberedText(count);
         bool rememberedOnlyBySize = !readsRememberedText(count) || rememberedSize(count);
         bool anyRememberedSize = rememberedSize(count);
+        bool scopeRemembered = readsResolveScope(count);
         for (const QString &operand : operands) {
             readsRemembered = readsRemembered || readsRememberedText(operand);
             rememberedOnlyBySize = rememberedOnlyBySize && (!readsRememberedText(operand) || rememberedSize(operand));
             anyRememberedSize = anyRememberedSize || rememberedSize(operand);
+            scopeRemembered = scopeRemembered || readsResolveScope(operand);
         }
-        if (readsRemembered &&
-            !(flow.remembers && rememberedOnlyBySize && !(flow.rememberedMayMissPlayers && anyRememberedSize))) {
+        // F1-3 / F1-7: the guard re-reads the condition; Level 3 pause evaluates Scry/Surveil/pausedPick live.
+        const bool reread = guardedWhenReached(face, ability);
+        // T5b: a planned remembered list is handed to the guard, so any property of its cards (their power, the cards
+        // matching a selector, how many different mana values they have) is read when the step runs, not guessed at
+        // planning. A pending set (Token's groups), a selector on the resolve's references, or a guard that is not
+        // re-read stays manual, as does a size after damage that may have hit players (the list holds permanents only).
+        const bool rememberedReadable =
+            flow.remembers &&
+            (rememberedOnlyBySize ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
+                                  : !scopeRemembered && flow.rememberedPlanned && !flow.rememberedPending && reread);
+        if (readsRemembered && !rememberedReadable) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
         // The "may" is asked before the guard reads the gate, except where the handler asks it after the gate: the
@@ -3408,8 +3422,6 @@ void checkChain(const CardFace &face,
                                       : ability.api == QLatin1String("Investigate") ? QStringLiteral("Num")
                                                                                     : QString();
             const QString amount = amountKey.isEmpty() ? QString() : ability.param(amountKey).trimmed();
-            // F1-3 / F1-7: the guard re-reads the condition; Level 3 pause evaluates Scry/Surveil/pausedPick live.
-            const bool reread = guardedWhenReached(face, ability);
             const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
             bool anyRememberedText = readsRememberedText(count);
             bool allStable = stable(count);
@@ -5701,6 +5713,105 @@ QString attributedParamReason(const QString &api, const QString &reason)
     return prefix + api + QLatin1Char('.') + detail;
 }
 
+/// KW-COMBAT-TEXT: the `K:` families whose line is combat text rather than a parameter the server resolves: the
+/// numbered families (`K:Bushido:<N|X>`, `K:Bloodthirst:<N>`, `K:Annihilator:<N|X>`, `K:Firebending:<N>`,
+/// `K:Soulshift:<N>`, `K:Toxic:<N>`), the `MustBeBlockedBy <ValidCard>` restriction and the sentence forms
+/// (`Living Weapon`, `Umbra armor`, `Prevent all ... damage ... CARDNAME.`). True when the line belongs to one of
+/// them; @p reason names a shape the parser cannot read. `X` is an amount only when the script defines it.
+static bool combatTextKeyword(const CardFace &face, const QString &line, QString &reason)
+{
+    const QString text = line.trimmed();
+    const QString family = text.section(QLatin1Char(':'), 0, 0).trimmed();
+    static const QSet<QString> numbered = {"Annihilator", "Bloodthirst", "Bushido",
+                                           "Firebending", "Soulshift",   "Toxic"};
+    if (numbered.contains(family)) {
+        const QStringList parts = text.split(QLatin1Char(':'));
+        const QString amount = parts.size() == 2 ? parts[1].trimmed() : QString();
+        bool isInt = false;
+        const int n = amount.toInt(&isInt);
+        const bool x = amount == QLatin1String("X") && face.svars.contains(QStringLiteral("X"));
+        if (parts.size() != 2 || (!x && (!isInt || n < 1))) {
+            reason = QStringLiteral("keyword:%1.amount").arg(family);
+        }
+        return true;
+    }
+    if (text.startsWith(QLatin1String("MustBeBlockedBy"))) {
+        QString selector = text.mid(16).trimmed();
+        if (selector.startsWith(QLatin1Char(':'))) {
+            selector = selector.mid(1).trimmed();
+        }
+        if (selector.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
+            reason = QStringLiteral("keyword:MustBeBlockedBy.selector");
+        }
+        return true;
+    }
+    static const QSet<QString> markers = {"Living Weapon", "Umbra armor"};
+    if (markers.contains(family)) {
+        if (text != family) {
+            reason = QStringLiteral("keyword:%1.shape").arg(family);
+        }
+        return true;
+    }
+    static const QSet<QString> sentences = {"Prevent all damage that would be dealt to CARDNAME.",
+                                            "Prevent all damage that would be dealt by CARDNAME.",
+                                            "Prevent all damage that would be dealt to and dealt by CARDNAME.",
+                                            "Prevent all combat damage that would be dealt to CARDNAME.",
+                                            "Prevent all combat damage that would be dealt by CARDNAME.",
+                                            "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
+    return sentences.contains(text);
+}
+
+/// KW-COST-FORMS: whether a keyword's cost is one the cost reader understands. The `K:` line is reported only
+/// (KCOV): the mechanic behind it (crewing for X, a non-mana ward, turning a morph up for a non-mana cost) is still
+/// the players' to apply. X is read when the face defines it as a supported count, or when the keyword itself says
+/// what it is (`XAlternative$ Number$ConvertedManaCost` reads the permanent's mana value).
+static bool keywordCostReadable(const Cost &cost, const CardFace &face, bool xIsManaValue = false)
+{
+    if (cost.empty || !cost.mana.valid || !cost.unknownTokens.isEmpty()) {
+        return false;
+    }
+    const bool xKnown = xIsManaValue || (face.svars.contains(QStringLiteral("X")) &&
+                                         CountExpr::parseAmount(QStringLiteral("X"), face.svars).isSupported());
+    if (!xKnown) {
+        for (const ManaShard &shard : cost.mana.shards) {
+            if (shard.kind == ManaShard::X) {
+                return false;
+            }
+        }
+        for (const CostPart &part : cost.parts) {
+            if (part.amountIsX) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// The amount of a `Key$ Value` extra on a keyword line (`ReduceCost$ Y`), read as a number or a supported count.
+static bool keywordExtraAmountReadable(const QString &extras, const QString &key, const QMap<QString, QString> &svars)
+{
+    for (const QString &pair : extras.split(QStringLiteral(" | "), Qt::SkipEmptyParts)) {
+        const qsizetype dollar = pair.indexOf(QLatin1Char('$'));
+        if (dollar < 0 || pair.left(dollar).trimmed() != key) {
+            continue;
+        }
+        const QString value = pair.mid(dollar + 1).trimmed();
+        bool isInt = false;
+        value.toInt(&isInt);
+        return isInt || (!value.isEmpty() && CountExpr::parseAmount(value, svars).isSupported());
+    }
+    return true;
+}
+
+/// KW-COST-FORMS: a keyword amount written `X`, read when the face defines X as a supported count (`Crew:X`,
+/// `Saddle:X`). The keyword is then understood; the mechanic may still be applied by hand.
+static bool keywordXAmountReadable(const QString &line, const CardFace &face)
+{
+    return line.section(QLatin1Char(':'), 1, 1).trimmed() == QLatin1String("X") &&
+           face.svars.contains(QStringLiteral("X")) &&
+           CountExpr::parseAmount(QStringLiteral("X"), face.svars).isSupported();
+}
+
 // Reports each `K:` line with the spec parser that covers it. Informational only (KCOV): nothing here
 // vetoes a face or changes `supported`.
 static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
@@ -5719,6 +5830,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         };
         AttachSpec::Enchant enchant;
         AttachSpec::Equip equip;
+        QString reason; // a shape the line's own family parser could not read
         const AltCastSpec alt = AltCastSpec::parse(line);
         const EtbCounter etb = EtbCounter::parse(line, face.svars);
         if (AttachSpec::parseEnchant(line, enchant)) {
@@ -5728,14 +5840,34 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (AttachSpec::parseEquip(line, equip)) {
             entry.recognised = true;
-            if (!equip.cost.isSupported()) {
+            // KW-COST-FORMS: any cost the cost reader knows (mana, PayLife, Sac, Discard, ...) is a shape; the
+            // equip itself is paid by hand for the non-mana parts. `X` is read when the line says what it is.
+            const bool xAlternative = equip.extras.contains(QLatin1String("XAlternative$")) &&
+                                      equip.extras.contains(QLatin1String("Number$ConvertedManaCost"));
+            if (!keywordCostReadable(equip.cost, face, xAlternative)) {
                 entry.reasons.append(QStringLiteral("keyword:Equip.cost"));
             }
             if (!equip.selector.isSupported()) {
                 entry.reasons.append(QStringLiteral("keyword:Equip.selector"));
             }
-            if (equip.hasReduceCost) {
+            if (equip.hasReduceCost &&
+                (!keywordExtraAmountReadable(equip.extras, QStringLiteral("ReduceCost"), face.svars) ||
+                 !keywordExtraAmountReadable(equip.extras, QStringLiteral("RaiseCost"), face.svars))) {
                 entry.reasons.append(QStringLiteral("keyword:Equip.reducecost"));
+            }
+        } else if (entry.family == QLatin1String("Equip")) {
+            entry.recognised = true;
+            entry.reasons.append(QStringLiteral("keyword:Equip.shape"));
+        } else if (entry.family == QLatin1String("Morph") || entry.family == QLatin1String("Megamorph") ||
+                   entry.family == QLatin1String("Disguise")) {
+            // KW-MORPH: the turn-face-up cost. A non-mana cost (Reveal, Discard, Sac, ...) is paid by hand; only its
+            // shape is read here. `CardManaCost` is the card's own mana cost, which the face knows.
+            entry.recognised = true;
+            QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
+            costText.replace(QLatin1String("CardManaCost"),
+                             face.manaCost.trimmed().isEmpty() ? QStringLiteral("0") : face.manaCost.trimmed());
+            if (!keywordCostReadable(Cost::parse(costText), face)) {
+                entry.reasons.append(QStringLiteral("keyword:%1.cost").arg(entry.family));
             }
         } else if (alt.kind != AltCastSpec::None) {
             entry.recognised = true;
@@ -5855,12 +5987,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true; // KW-DEVOID: colourless in all zones, applied where colours are read (factsOf)
         } else if (entry.family == QLatin1String("Mobilize")) {
             // KW-MOBILIZE: CardScript::parse expands `Mobilize:<N>` into an Attacks trigger running `DB$ Token`, which
-            // the `T:` and effect checks judge. A non-numeric N is left unexpanded and stays manual.
+            // the `T:` and effect checks judge. `Mobilize:X` is read when the face defines X; the tokens are made by
+            // hand (only a plain N is expanded).
             entry.recognised = true;
             const QStringList parts = line.trimmed().split(QLatin1Char(':'));
             bool ok = false;
             const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
-            if (!ok || amount < 1) {
+            if ((!ok || amount < 1) && !keywordXAmountReadable(line, face)) {
                 entry.reasons.append(QStringLiteral("keyword:Mobilize.amount"));
             }
         } else if (line.trimmed().startsWith(QLatin1String("Partner with:"))) {
@@ -5884,19 +6017,37 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // (Server_AbstractPlayer::moveCard); the speed rises in Server_Player::noteLifeLost.
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Crew")) {
-            // KW-CREW: `K:Crew:N` is the activated ability `AB$ Crew`; a non-numeric N stays manual.
+            // KW-CREW: `K:Crew:N` is the activated ability `AB$ Crew`. `Crew:X` is read when the face defines X;
+            // crewing for a variable power stays manual (the server needs an integer at activation).
             entry.recognised = true;
             int crewPower = 0;
             int crewLimit = 0;
-            if (!AttachSpec::parseCrew(line, crewPower, crewLimit)) {
+            if (!AttachSpec::parseCrew(line, crewPower, crewLimit) && !keywordXAmountReadable(line, face)) {
                 entry.reasons.append(QStringLiteral("keyword:Crew.power"));
             }
         } else if (entry.family == QLatin1String("Saddle")) {
-            // KW-SADDLE: `K:Saddle:N` is the activated ability `AB$ Saddle`; a non-numeric N stays manual.
+            // KW-SADDLE: `K:Saddle:N` is the activated ability `AB$ Saddle`. `Saddle:X` is read when the face
+            // defines X; saddling for a variable power stays manual.
             entry.recognised = true;
             int saddlePower = 0;
-            if (!AttachSpec::parseSaddle(line, saddlePower)) {
+            if (!AttachSpec::parseSaddle(line, saddlePower) && !keywordXAmountReadable(line, face)) {
                 entry.reasons.append(QStringLiteral("keyword:Saddle.power"));
+            }
+        } else if (entry.family == QLatin1String("Outlast")) {
+            // KW-OUTLAST: `Outlast:<cost>` is the sorcery-speed activated ability; the cost shape is read here, the
+            // activation itself is the printed ability's own.
+            entry.recognised = true;
+            const QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
+            if (!keywordCostReadable(Cost::parse(costText), face)) {
+                entry.reasons.append(QStringLiteral("keyword:Outlast.cost"));
+            }
+        } else if (entry.family == QLatin1String("Ward")) {
+            // KW-WARD: `Ward:<cost>`. A non-mana cost (PayLife, Discard, Sac, Waterbend, ...) is paid by hand; only its
+            // shape is read. `Ward:<SVar>` is the variable amount the face defines.
+            entry.recognised = true;
+            const QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
+            if (!isVariableWard(line, face.svars, nullptr) && !keywordCostReadable(Cost::parse(costText), face)) {
+                entry.reasons.append(QStringLiteral("keyword:Ward.cost"));
             }
         } else if (entry.family == QLatin1String("Station")) {
             // KW-STATION: the activated ability `AB$ Station`. Its `Station$ N` statics are judged as `S:` lines.
@@ -5967,6 +6118,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             const QString selector = landwalkSelectorText(line);
             if (selector.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
                 entry.reasons.append(QStringLiteral("keyword:Landwalk.selector"));
+            }
+        } else if (combatTextKeyword(face, line, reason)) {
+            // KW-COMBAT-TEXT: the numbered combat families, `MustBeBlockedBy` and the sentence keywords. The line is
+            // understood; what the keyword stands for (a trigger, a restriction, a shield) stays with the players.
+            entry.recognised = true;
+            if (!reason.isEmpty()) {
+                entry.reasons.append(reason);
             }
         } else if (line.trimmed() == QLatin1String("Ascend")) {
             // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
