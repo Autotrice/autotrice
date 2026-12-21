@@ -108,13 +108,16 @@ const char *kScripts[][2] = {
      "Name:Test Targeted Setter\nManaCost:0\nTypes:Artifact\n"
      "A:AB$ PutCounterAll | Cost$ 0 | ValidTgts$ Player | ValidCards$ Creature | CounterType$ P1P1 | "
      "ValidCards2$ Artifact | CounterType2$ CHARGE\n"},
+    // No CounterNum$: RemoveCounterAll takes one counter of the kind (Corrosion).
+    {"rust_wiper", "Name:Test Rust Wiper\nManaCost:0\nTypes:Artifact\n"
+                   "A:AB$ RemoveCounterAll | Cost$ 0 | ValidCards$ Artifact | CounterType$ RUST\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Two Setter", "Test Shared Setter", "Test SVar Setter", "Test Targeted Setter",
-                             "Test Bear", "Test Relic"}) {
+                             "Test Rust Wiper", "Test Bear", "Test Relic"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -368,6 +371,25 @@ TEST_F(T6uCountersTest, PlayerTargetLimitsBothSets)
     EXPECT_EQ(countersOf(mine, "P1P1"), 0);
     EXPECT_EQ(countersOf(theirs, "P1P1"), 1);
     EXPECT_EQ(countersOf(theirRelic, "CHARGE"), 1);
+}
+
+TEST_F(T6uCountersTest, RemoveCounterAllDefaultsToOneAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *wiper = put(players[0], QStringLiteral("Test Rust Wiper"));
+    Server_Card *relic = put(players[0], QStringLiteral("Test Relic"));
+    ASSERT_NE(wiper, nullptr);
+    ASSERT_NE(relic, nullptr);
+    ASSERT_TRUE(relic->setCounterByType(QStringLiteral("RUST"), 2));
+
+    GameEventStorage activated;
+    ASSERT_EQ(activate(wiper, activated), Response::RespOk);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(stackTop(), resolved), Response::RespOk) << refusalReason(resolved).toStdString();
+    EXPECT_EQ(countersOf(relic, "RUST"), 1); // no CounterNum$: one counter, not a refusal
+
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_EQ(countersOf(relic, "RUST"), 2);
 }
 
 } // namespace

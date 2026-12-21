@@ -569,11 +569,13 @@ public:
         const QString kind = allKinds ? QString() : link.param(QStringLiteral("CounterType")).trimmed();
         int number = -1;
         if (!allKinds && !allOfKind) {
-            bool ok = false;
+            bool ok = true;
             // CounterNum$ defaults to one, like Forge's RemoveCounterAll.
-            number = link.has(QStringLiteral("CounterNum"))
-                         ? link.param(QStringLiteral("CounterNum")).trimmed().toInt(&ok)
-                         : 1;
+            if (link.has(QStringLiteral("CounterNum"))) {
+                number = link.param(QStringLiteral("CounterNum")).trimmed().toInt(&ok);
+            } else {
+                number = 1;
+            }
             if (!ok || number < 1) {
                 return QStringLiteral("this effect has no counter amount the server can read");
             }
