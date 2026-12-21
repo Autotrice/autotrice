@@ -122,8 +122,11 @@ TEST(T5TgtZoneBTest, WrittenZonesAreWhatThePickerReads)
     EXPECT_EQ(targetZoneNames(ScriptAbility::parse(
                   QStringLiteral("DB$ GenericChoice | ValidTgts$ Card | TgtZone$ Stack,Battlefield"))),
               (QStringList{QStringLiteral("Stack"), QStringLiteral("Battlefield")}));
+    // Animate is routed to the stack too ("target spell or permanent becomes red").
+    EXPECT_EQ(targetZoneNames(ScriptAbility::parse(QStringLiteral("DB$ Animate | ValidTgts$ Card | TgtZone$ Stack"))),
+              QStringList{QStringLiteral("Stack")});
     // Not routed: the family keeps its own answer.
-    EXPECT_TRUE(targetZoneNames(ScriptAbility::parse(QStringLiteral("DB$ Animate | ValidTgts$ Card | TgtZone$ Stack")))
+    EXPECT_TRUE(targetZoneNames(ScriptAbility::parse(QStringLiteral("DB$ Animate | ValidTgts$ Card | TgtZone$ Exile")))
                     .isEmpty());
     // No ValidTgts: the parameter names no target.
     EXPECT_TRUE(targetZoneNames(ScriptAbility::parse(QStringLiteral("DB$ Effect | TgtZone$ Graveyard"))).isEmpty());
