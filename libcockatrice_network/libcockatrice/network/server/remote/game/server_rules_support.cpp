@@ -3833,6 +3833,11 @@ rules::Match gateConditionHolds(Server_Game *game,
         !source->getManaSpent().isEmpty()) {
         board.manaSpent = source->getManaSpent();
     }
+    // The X paid to cast the source (`CastSA>Count$xPaid`): PayCost records it on the card and it survives onto the
+    // battlefield. A cast the server never paid for leaves it unknown, so the gate stays unknown (and is offered).
+    if (source && source->getXPaid() >= 0) {
+        board.xPaid = source->getXPaid();
+    }
     // TriggeredPlayer$ in a Phase gate is the player whose phase began: the turn player.
     for (const Server_Player *turnPlayer : players) {
         if (turnPlayer->getPlayerId() != game->getActivePlayer()) {

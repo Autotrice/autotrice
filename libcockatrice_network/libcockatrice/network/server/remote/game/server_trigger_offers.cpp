@@ -98,6 +98,20 @@ struct Candidate
     TriggerEventRecord extraObjects;
 };
 
+/// The card a watcher's gate and offer read: the watcher's own card, or for a spell's own SpellCast trigger (a
+/// cardless watcher named for the spell) the spell that was cast, so `CastSA>` counts see what was paid for it.
+const Server_Card *watcherSubject(const Watcher &watcher, const QList<TriggerEvent> &events)
+{
+    if (watcher.card) {
+        return watcher.card.data();
+    }
+    if (watcher.leaverEvent >= 0 && watcher.leaverEvent < events.size() &&
+        events[watcher.leaverEvent].kind == rules::TriggerSpec::Event::SpellCast) {
+        return qobject_cast<Server_Card *>(events[watcher.leaverEvent].subject.data());
+    }
+    return nullptr;
+}
+
 /// The name CARDNAME and NICKNAME stand for in an offer's text: the face that is up (a transformed or modal card's
 /// back face), not the card's front name. The token itself keeps the card's name, which clients look it up by.
 QString textNameOf(const Watcher &watcher, const rules::CardFace *face)
@@ -1722,10 +1736,11 @@ void offerTriggers(Server_Game *game,
                             continue;
                         }
                     }
-                    const rules::Match gate = spec.gate.conditional
-                                                  ? serverrules::phaseGateHolds(game, *library, spec, *prep.face,
-                                                                                watcher.controller, watcher.card.data())
-                                                  : rules::Match::Yes;
+                    const rules::Match gate =
+                        spec.gate.conditional
+                            ? serverrules::phaseGateHolds(game, *library, spec, *prep.face, watcher.controller,
+                                                          watcherSubject(watcher, events))
+                            : rules::Match::Yes;
                     if (event.kind == rules::TriggerSpec::Event::State ? !stateTriggers(w, i, gate)
                                                                        : gate == rules::Match::No) {
                         continue;
@@ -2195,15 +2210,15 @@ void offerTriggers(Server_Game *game,
         const TriggerEvent &event = events[e];
         auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(event.kind);
-        if (event.kind != rules::TriggerSpec::Event::SpellCast || event.spellTargetEvent || event.spellPaidEvent ||
-            !rule || !caster || caster->getConceded() || !caster->getZones().value(ZoneNames::STACK) ||
-            event.faceDown) {
+        if (event.kind != rules::TriggerSpec::Event::SpellCast || event.spellTargetEvent || !rule || !caster ||
+            caster->getConceded() || !caster->getZones().value(ZoneNames::STACK) || event.faceDown) {
             continue;
         }
+        auto *spellCard = qobject_cast<Server_Card *>(event.subject.data());
         // STACK-CASCADE: an `AffectedZone$ Stack | AddKeyword$ Cascade` static gives the spell the cast trigger. One
         // granted watcher per grantor, offered in the grantor's name (its face holds the trigger and `DB$ Cascade`).
-        if (auto *spellCard = qobject_cast<Server_Card *>(event.subject.data());
-            spellCard && !event.faceDown && spellCard->getZone() &&
+        // The paid event raises no cast trigger again.
+        if (!event.spellPaidEvent && spellCard && spellCard->getZone() &&
             spellCard->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
             for (const Server_Card *grantor : grantedStackKeywordsOf(game, *library, spellCard).cascadeGrantors) {
                 const Prepared &granter = prepare(grantor->getName(), grantor->getActiveFace());
@@ -2241,6 +2256,7 @@ void offerTriggers(Server_Game *game,
         context.casterIsTurnPlayer = event.turnPlayerId >= 0 && caster->getPlayerId() == event.turnPlayerId;
         context.controllerIsTurnPlayer = caster->getPlayerId() == event.turnPlayerId;
         context.castHistory = event.castHistory;
+        context.spellPaidEvent = event.spellPaidEvent;
         for (rules::SpellFacts &past : context.castHistory) {
             past.card.youControl = true;
         }
@@ -2249,8 +2265,10 @@ void offerTriggers(Server_Game *game,
             if (!spec.selfOnly || !spec.matches(event.kind) || spec.hasTargetsValid || !rule->matches(spec, context)) {
                 continue;
             }
+            // The spell itself is the source of its own gate, so a count of what was paid for it (`CastSA>`) is
+            // measured from the card, not from an empty board.
             if (spec.gate.conditional &&
-                serverrules::phaseGateHolds(game, *library, spec, *prep.face, caster, nullptr) == rules::Match::No) {
+                serverrules::phaseGateHolds(game, *library, spec, *prep.face, caster, spellCard) == rules::Match::No) {
                 continue;
             }
             watchers.append({nullptr, e, event.name, event.providerId, event.activeFace, caster});
@@ -2406,6 +2424,7 @@ void offerTriggers(Server_Game *game,
         }
         const TriggerEvent &event = c.amount >= 0 ? dealtCopy : events[c.event];
         const Watcher &watcher = watchers[c.watcher];
+        const Server_Card *subjectCard = watcherSubject(watcher, events);
         Server_Player *controller = watcher.controller;
         const bool fromEffect = watcher.effectId >= 0 && c.ward < 0;
         const bool granted = watcher.granted && c.ward < 0;
@@ -2484,8 +2503,8 @@ void offerTriggers(Server_Game *game,
             OfferedMember member{recordFor(c, event), watcher.card.data(), -1};
             if ((event.kind == rules::TriggerSpec::Event::Entered ||
                  event.kind == rules::TriggerSpec::Event::SpellCast) &&
-                watcher.card && watcher.card.data() == event.subject.data() && watcher.card->getXPaid() >= 0) {
-                member.xPaid = watcher.card->getXPaid();
+                subjectCard && subjectCard == event.subject.data() && subjectCard->getXPaid() >= 0) {
+                member.xPaid = subjectCard->getXPaid();
             }
             if (limit > 0) {
                 watcher.card->addActivation(limitKey, turnEpoch);
@@ -2593,9 +2612,8 @@ void offerTriggers(Server_Game *game,
             offer->setOfferedTriggerSvar(grantSvar);
         }
         if ((event.kind == rules::TriggerSpec::Event::Entered || event.kind == rules::TriggerSpec::Event::SpellCast) &&
-            !fromEffect && watcher.card && watcher.card.data() == event.subject.data() &&
-            watcher.card->getXPaid() >= 0) {
-            offer->setXPaid(watcher.card->getXPaid());
+            !fromEffect && subjectCard && subjectCard == event.subject.data() && subjectCard->getXPaid() >= 0) {
+            offer->setXPaid(subjectCard->getXPaid());
         }
         offer->setOfferedEvent(recordFor(c, event));
         if (limit > 0) {

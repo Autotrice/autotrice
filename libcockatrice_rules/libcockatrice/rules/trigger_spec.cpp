@@ -59,6 +59,16 @@ bool modeListsUnknown(const TriggerSpec &spec, const QString &key)
     return spec.unsupported.contains(QStringLiteral("trigger-param:") + spec.mode + QLatin1Char('.') + key);
 }
 
+/// Whether a gate expression reads the cast spell's X (`CheckSVar$ CastSA>Count$xPaid`). X is chosen while the
+/// cost is paid, so a SpellCast trigger reading it is judged on the paid event, like the ValidSA$ cost facts.
+bool gateReadsXPaid(const StaticCondition &gate)
+{
+    const auto namesXPaid = [](const QString &text) { return text.contains(QLatin1String("xPaid")); };
+    return namesXPaid(gate.svarName) || namesXPaid(gate.svarCompare.operandSVar) || namesXPaid(gate.secondSvarName) ||
+           namesXPaid(gate.secondSvarCompare.operandSVar) || namesXPaid(gate.thirdSvarName) ||
+           namesXPaid(gate.thirdSvarCompare.operandSVar) || namesXPaid(gate.presentCompare.operandSVar);
+}
+
 /// The per-trigger limits and markers every mode shares: `ResolvingCheck$`, `Mandatory$`, `ForReveal$` and
 /// `Stackable$`. Read after the mode, which may already have judged its own spelling of one.
 void parseCentralLimits(const ScriptAbility &trigger, TriggerSpec &spec)
@@ -425,6 +435,14 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
             removeUnsupported(spec, {QStringLiteral("FirstTime")});
         }
         parseGate(trigger, spec);
+        // A SpellCast gate that reads the spell's X waits for the paid event: X is chosen while casting, after the
+        // cast event was noted. The paid event carries no target, so a TargetsValid$ trigger can never meet it.
+        if (spec.event == TriggerSpec::Event::SpellCast && gateReadsXPaid(spec.gate)) {
+            spec.needsCostFacts = true;
+            if (trigger.has(QStringLiteral("TargetsValid"))) {
+                spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.CheckSVar"));
+            }
+        }
         // ResolvingCheck$ named one expression: the resolver judges only that intervening "if" again. A name the
         // parsed gate no longer holds (it was rewritten, e.g. a zone size read as a count) stays manual.
         if (!spec.resolvingCheckKey.isEmpty() &&

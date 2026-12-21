@@ -5003,7 +5003,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
     constexpr int kMaxX = 1000000;
-    if (request.hasX && costProblems.isEmpty() && (cost.mana.xCount() > 0 || lifeXParts > 0)) {
+    // X in a cost part the pool does not charge (`Sac<X/Creature>`, `Discard<X/Card>`, ...): the payer announces it and
+    // the spell remembers it for `Count$xPaid`, even when that part itself is paid by hand.
+    int partXParts = 0;
+    for (const rules::CostPart &part : cost.parts) {
+        partXParts += part.amountIsX ? 1 : 0;
+    }
+    const bool costHasX = cost.mana.xCount() > 0 || lifeXParts > 0 || partXParts > 0;
+    if (request.hasX && costProblems.isEmpty() && costHasX) {
         int maxX = kMaxX / qMax(1, cost.mana.xCount());
         if (lifeXParts > 0) {
             // `PayLife<X>`: X is paid as life, so it is 0 up to the life the player can pay (CR 119.4).
@@ -5012,11 +5019,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (request.x < 0 || request.x > maxX) {
             return refusedPayment(result, QStringLiteral("X must be between 0 and %1").arg(maxX));
         }
-        // X-PAID: the payer chose X, so each X in the cost is generic mana of that amount.
+        // X-PAID: the payer chose X, so each X in the cost is generic mana of that amount (and the other X parts
+        // keep it as their amount).
         cost = cost.withX(request.x);
         result.xCharged = true;
         result.xValue = request.x;
-    } else if (costProblems.isEmpty() && (cost.mana.xCount() > 0 || lifeXParts > 0) && !request.hasPayment) {
+    } else if (costProblems.isEmpty() && costHasX && !request.hasPayment) {
         result.issues << QStringLiteral("the cost has X: send x to choose it, or pay by hand");
     }
     if ((request.hasKicks || request.buyback) && costProblems.isEmpty() && !request.hasCost) {

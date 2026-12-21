@@ -186,6 +186,7 @@ set(MOVECARD_STANDARD_TESTS
   fix_1933_repeateach_frame_test
   fix_1940_tgt_constraints_enforcement_test
   fix_2106_archon_valor_cast_test
+  fix_2307_castsa_xpaid_gate_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test

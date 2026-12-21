@@ -40,13 +40,12 @@ TEST(DescendSpentGate, YouDescendedOnAPhaseTriggerIsAGatedYouTrigger)
 
 TEST(DescendSpentGate, DescendedWithAGateOfItsOwnOrOtherFormsStaysRefused)
 {
-    for (const char *extra : {" | ValidPlayer$ You.descended | IsPresent$ Creature.YouCtrl",
-                              " | ValidPlayer$ You.descended | CheckSVar$ X | SVarCompare$ GE1",
-                              " | ValidPlayer$ You.descended | Condition$ Threshold",
-                              " | ValidPlayer$ You.descended | Delirium$ True",
-                              " | ValidPlayer$ You.descended | LifeTotal$ You | LifeAmount$ GE10",
-                              " | ValidPlayer$ Opponent.descended", " | ValidPlayer$ Player.descended",
-                              " | ValidPlayer$ You.descended+Foo"}) {
+    for (const char *extra :
+         {" | ValidPlayer$ You.descended | IsPresent$ Creature.YouCtrl",
+          " | ValidPlayer$ You.descended | CheckSVar$ X | SVarCompare$ GE1",
+          " | ValidPlayer$ You.descended | Condition$ Threshold", " | ValidPlayer$ You.descended | Delirium$ True",
+          " | ValidPlayer$ You.descended | LifeTotal$ You | LifeAmount$ GE10", " | ValidPlayer$ Opponent.descended",
+          " | ValidPlayer$ Player.descended", " | ValidPlayer$ You.descended+Foo"}) {
         const TriggerSpec spec = specOf(kEndStep + QString::fromLatin1(extra));
         EXPECT_FALSE(spec.phaseReady) << extra;
         EXPECT_FALSE(spec.unsupported.isEmpty()) << extra;
@@ -69,11 +68,12 @@ TEST(DescendSpentGate, CastSaIsOnlyAcceptedForAdamantAndBadFormsAreRefused)
 {
     for (const char *text :
          {"CastSA>Count$Adamant_2.White", "CastSA>Count$Adamant_0.White.2.0", "CastSA>Count$Adamant_x.White.2.0",
-          "CastSA>Count$Adamant_2.Purple.2.0", "CastSA>Count$Adamant_2.White.2.0.1", "CastSA>Count$xPaid"}) {
+          "CastSA>Count$Adamant_2.Purple.2.0", "CastSA>Count$Adamant_2.White.2.0.1"}) {
         EXPECT_FALSE(CountExpr::parse(QString::fromLatin1(text), {}).isSupported()) << text;
     }
-    // The dot/underscore spellings parse now; the plain xPaid count still does.
-    for (const char *text : {"Count$xPaid", "CastSA>Count$Adamant.White.2.0", "Count$Adamant_2.White.2.0"}) {
+    // The dot/underscore spellings parse now, and so does the plain xPaid count under CastSA>.
+    for (const char *text :
+         {"Count$xPaid", "CastSA>Count$xPaid", "CastSA>Count$Adamant.White.2.0", "Count$Adamant_2.White.2.0"}) {
         EXPECT_TRUE(CountExpr::parse(QString::fromLatin1(text), {}).isSupported()) << text;
     }
 }
@@ -92,10 +92,10 @@ TEST(DescendSpentGate, AdamantGateOnEnterAndCastTriggersIsSupported)
     EXPECT_TRUE(cast.gate.isSupported());
 }
 
-// #2307: Plumb the Forbidden's copy trigger (the real script's T: line). Its X is the creatures sacrificed
-// (`Sac<X/Creature>`), which the server never records, so the gate would read unknown and fail open, offering the
-// copy when no creature was sacrificed. The gate is refused and the trigger stays manual.
-TEST(DescendSpentGate, CastSaXPaidGateKeepsTheTriggerManual)
+// #2307: Plumb the Forbidden's copy trigger (the real script's T: line). X is the creatures sacrificed
+// (`Sac<X/Creature>`), so the trigger waits for the paid event, where the X the payer announced is recorded on the
+// spell and read by the gate; the cast event alone no longer fails open.
+TEST(DescendSpentGate, CastSaXPaidGateIsMeasuredOnThePaidEvent)
 {
     const CardFace face =
         CardScript::parse(
@@ -111,8 +111,10 @@ TEST(DescendSpentGate, CastSaXPaidGateKeepsTheTriggerManual)
             .faces[0];
     ASSERT_EQ(face.triggers.size(), 1);
     const TriggerSpec plumb = TriggerSpec::parse(face.triggers[0]);
-    EXPECT_TRUE(plumb.gate.unmeasurable(face.svars, false).contains(QStringLiteral("count:CastSA>xPaid")))
+    EXPECT_TRUE(plumb.gate.isSupported());
+    EXPECT_TRUE(plumb.gate.unmeasurable(face.svars, false).isEmpty())
         << plumb.gate.unmeasurable(face.svars, false).join(",").toStdString();
+    EXPECT_TRUE(plumb.needsCostFacts) << "X is chosen while the cost is paid";
     const FaceSupport support = checkSupport(face);
     const AbilitySupport *trigger = nullptr;
     for (const AbilitySupport &line : support.abilities) {
@@ -121,15 +123,17 @@ TEST(DescendSpentGate, CastSaXPaidGateKeepsTheTriggerManual)
         }
     }
     ASSERT_NE(trigger, nullptr);
-    EXPECT_FALSE(trigger->supported);
-    EXPECT_TRUE(trigger->reasons.contains(QStringLiteral("count:CastSA>xPaid")))
-        << trigger->reasons.join(",").toStdString();
-    // The same gate on an enter trigger, and through a named SVar, is refused too.
+    EXPECT_TRUE(trigger->supported) << trigger->reasons.join(",").toStdString();
+    // The same gate on an enter trigger is measured from the entering card, which already has its X, so it does not
+    // wait for a paid event.
     const TriggerSpec enters = specOf("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
                                       "CheckSVar$ CastSA>Count$xPaid | ValidCard$ Card.Self | Execute$ X");
-    EXPECT_TRUE(enters.gate.unmeasurable({}, false).contains(QStringLiteral("count:CastSA>xPaid")));
-    EXPECT_FALSE(CountExpr::parse(QStringLiteral("Y"), {{QStringLiteral("Y"), QStringLiteral("CastSA>Count$xPaid")}})
-                     .isSupported());
+    EXPECT_TRUE(enters.gate.isSupported());
+    EXPECT_FALSE(enters.needsCostFacts);
+    // Through a named SVar the count is the same.
+    EXPECT_TRUE(
+        CountExpr::parseAmount(QStringLiteral("Y"), {{QStringLiteral("Y"), QStringLiteral("CastSA>Count$xPaid")}})
+            .isSupported());
 }
 
 TEST(DescendSpentGate, DescendedCountParses)
