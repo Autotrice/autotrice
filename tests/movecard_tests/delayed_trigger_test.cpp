@@ -192,7 +192,7 @@ const char *kScripts[][2] = {
                    "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
                    "RememberObjects$ Valid Creature.Wall\n"
                    "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
-    // A compare with no set to judge: nothing is registered and the trigger would never happen.
+    // A bare compare with nothing carried reads the battlefield (#2267): "if there is a card on the battlefield".
     {"empty set", "Name:Test Empty Set\nManaCost:1 U\nTypes:Sorcery\n"
                   "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ Delay\n"
                   "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
@@ -236,6 +236,7 @@ std::string makeDeck()
                              "Test Wizard Delay",
                              "Test Imp Delay",
                              "Test Wall Delay",
+                             "Test Empty Set",
                              "Test Empty Set",
                              "Test Card Target Delay",
                              "Test Player Target Delay"}) {
@@ -912,15 +913,25 @@ TEST_F(DelayedTriggerTest, AFaceDownCreatureMatchesTheValidScanAsATwoByTwo)
     EXPECT_TRUE(game->getEffectStatics()[1].remembered.isEmpty()) << "its face stays hidden: it is no Wall";
 }
 
-// DELAYED-CONDITION: a compare with neither ConditionDefined$ nor RememberObjects$ is refused, not silently inert.
-TEST_F(DelayedTriggerTest, AConditionWithNoSetToCompareIsRefused)
+// DELAYED-CONDITION (#2267): a bare compare with nothing carried reads the battlefield, as Forge does.
+TEST_F(DelayedTriggerTest, ABareConditionWithNothingCarriedReadsTheBattlefield)
 {
     startGame();
+    for (auto *each : game->getPlayers()) {
+        ASSERT_TRUE(each->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
+    }
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], put(players[0], "Test Empty Set", ZoneNames::STACK), ges), Response::RespOk);
-    EXPECT_TRUE(game->getEffectStatics().isEmpty());
-    EXPECT_TRUE(partialOf(ges).contains("DelayedTrigger"))
-        << "the line is refused instead of registering an inert trigger: " << partialOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Empty Set", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString() << partialOf(ges).toStdString();
+    EXPECT_TRUE(partialOf(ges).isEmpty()) << partialOf(ges).toStdString();
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "no card on the battlefield: nothing is registered";
+
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Empty Set", ZoneNames::STACK), ges2), Response::RespOk)
+        << refusalOf(ges2).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1) << "any card on the battlefield meets the condition";
+    EXPECT_TRUE(game->getEffectStatics()[0].remembered.isEmpty()) << "the trigger carries nothing";
 }
 
 // DELAYED-CONDITION: ValidPlayer$ Remembered beside a Targeted part that targets only a card is refused.

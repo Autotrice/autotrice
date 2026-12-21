@@ -98,6 +98,17 @@ const char *kScripts[][2] = {
      "SVar:TrigMana:DB$ Mana | Produced$ C | Amount$ X\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
      "SVar:X:Count$RememberedNumber\n"},
+    // Mana Sculpt's shape (#2267): the bare ConditionPresent$ reads my battlefield, not the countered spell it carries.
+    {"sculpt",
+     "Name:Test Sculpt\nManaCost:1 U U\nTypes:Instant\n"
+     "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | RememberCountered$ True | RememberCounteredCMC$ True | "
+     "SubAbility$ DBDelay\n"
+     "SVar:DBDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ Main1 | ValidPlayer$ You | RememberNumber$ True | "
+     "ConditionPresent$ Wizard.YouCtrl | RememberObjects$ RememberedLKI | Execute$ TrigMana | SubAbility$ DBCleanup\n"
+     "SVar:TrigMana:DB$ Mana | Produced$ C | Amount$ X\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:Count$RememberedNumber\n"},
+    {"wizard", "Name:Test Wizard\nManaCost:1 U\nTypes:Creature Human Wizard\nPT:1/1\n"},
     {"big", "Name:Test Big\nManaCost:2 R R\nTypes:Sorcery\n"},
     {"small", "Name:Test Small\nManaCost:1\nTypes:Sorcery\n"},
 };
@@ -108,7 +119,7 @@ std::string makeDeck()
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Drain", "Test Drain", "Test Big", "Test Small"}) {
+    for (const char *name : {"Test Drain", "Test Drain", "Test Sculpt", "Test Wizard", "Test Big", "Test Small"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -283,6 +294,15 @@ protected:
         EXPECT_EQ(arrow(players[0], drain, target), Response::RespOk);
         return resolve(players[0], drain, ges);
     }
+
+    /// Players[0] counters players[1]'s Test Big with Test Sculpt; returns the countering resolve's result.
+    Response::ResponseCode sculpt(GameEventStorage &ges)
+    {
+        Server_Card *target = put(players[1], "Test Big", ZoneNames::STACK);
+        Server_Card *spell = put(players[0], "Test Sculpt", ZoneNames::STACK);
+        EXPECT_EQ(arrow(players[0], spell, target), Response::RespOk);
+        return resolve(players[0], spell, ges);
+    }
 };
 
 TEST_F(DelayedTriggerNumberTest, CounteredManaValueIsPaidAsColourlessAtTheNextMainPhase)
@@ -345,3 +365,35 @@ TEST_F(DelayedTriggerNumberTest, UndoResolveDropsTheRegistrationAndTheNumber)
 }
 
 } // namespace
+
+// #2267: a bare ConditionPresent$ is judged on the battlefield, not on the carried (countered) card. The countered
+// spell is no Wizard of mine, but I control a Wizard: the mana is added.
+TEST_F(DelayedTriggerNumberTest, ManaSculptReadsMyBattlefieldNotTheCounteredSpell)
+{
+    startGame();
+    put(players[0], "Test Wizard", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(sculpt(ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1) << "I control a Wizard when the delayed link resolves";
+    ASSERT_TRUE(game->getEffectStatics()[0].delayed);
+
+    game->setActivePhase(3);
+    Server_Card *offer = firstOffer(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], offer, ges2), Response::RespOk) << noticeText(ges2).toStdString();
+    EXPECT_EQ(pool(players[0]), 4);
+}
+
+// `YouCtrl` is the caster: an opponent's Wizard doesn't count, and with none of mine nothing is registered.
+TEST_F(DelayedTriggerNumberTest, ManaSculptWithoutMyWizardRegistersNothing)
+{
+    startGame();
+    put(players[1], "Test Wizard", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(sculpt(ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "only the opponent controls a Wizard";
+    game->setActivePhase(3);
+    EXPECT_EQ(firstOffer(players[0]), nullptr);
+    EXPECT_EQ(pool(players[0]), 0);
+}
