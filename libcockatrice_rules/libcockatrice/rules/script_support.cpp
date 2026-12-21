@@ -2267,15 +2267,15 @@ void checkParams(const ScriptAbility &ability,
             const bool chosenForm = playerChosen && ability.has(QStringLiteral("Choices")) &&
                                     (PlayerSpec::parse(who).kind == PlayerSpec::Kind::ChosenPlayer ||
                                      PlayerSpec::parse(who).kind == PlayerSpec::Kind::ChosenAndYou);
-            if (who != QLatin1String("Self") && !triggeredForm && !triggeredSourceForm && !resolverForm &&
-                !pickedForm && !chosenForm) {
+            if (DefinedSpec::parse(who).kind != DefinedSpec::Self && !triggeredForm && !triggeredSourceForm &&
+                !resolverForm && !pickedForm && !chosenForm) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
         }
         if (key == QLatin1String("Defined") && ability.api == QLatin1String("Sacrifice") &&
-            !ability.has(QStringLiteral("SacValid")) && value.trimmed() == QLatin1String("Self")) {
-            continue; // no SacValid$: the Defined card (Self) is what is sacrificed
+            DefinedSpec::parse(value.trimmed()).kind == DefinedSpec::Self) {
+            continue; // the source itself: with no SacValid$ it is what is sacrificed; with one it is the card picked
         }
         if (key == QLatin1String("Defined") && ability.api == QLatin1String("Draw") &&
             value.trimmed() == QLatin1String("OppNonRememberedOwner")) {
@@ -3188,12 +3188,26 @@ static bool unpromptedPick(const ScriptAbility &ability)
         }
         const QString value = pair.second.trimmed();
         if (ability.api == QLatin1String("Sacrifice")) {
+            // T6: a gate is read by the resolver when the step runs (LinkGate), and wording or display
+            // parameters ask nothing: only the sacrificed cards matter here.
+            if (pair.first.startsWith(QLatin1String("Condition")) ||
+                pair.first.endsWith(QLatin1String("Description")) ||
+                (pair.first == QLatin1String("ShowSacrificedCards") && value == QLatin1String("True"))) {
+                continue;
+            }
             if (pair.first == QLatin1String("SacValid") &&
                 (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) {
                 continue;
             }
+            if (pair.first == QLatin1String("Defined") &&
+                (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) {
+                continue; // the source itself, which a missing Defined$ also names
+            }
             if (pair.first == QLatin1String("Amount") && value == QLatin1String("1")) {
                 continue;
+            }
+            if (pair.first == QLatin1String("RememberSacrificed") && value == QLatin1String("True")) {
+                continue; // bookkeeping only: remembering what the pick took asks nothing
             }
             return false;
         }
@@ -3559,6 +3573,8 @@ void checkChain(const CardFace &face,
         ability.api != QLatin1String("ChangeZone")) {
         flow.earlierNotMove = ability.api.toLower();
     }
+    // T6: whether this link itself is reached on a straight-through chain, before the block below updates the flow.
+    const bool plainHere = flow.plain;
     {
         // The planner reads hands and battlefields before any link runs, so a pick that depends on an
         // earlier link's outcome (Draw then Discard) can't be asked and stays manual.
@@ -3641,6 +3657,8 @@ void checkChain(const CardFace &face,
             int subTargeted = clash ? targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0) : 0;
             bool subChosen = playerChosen;
             ChainFlow subFlow = flowAfterLink(flow, ability);
+            // T6: the pile's links are spliced into the chain, so they are reached as plainly as the chain before it.
+            subFlow.plain = plainHere;
             checkChain(face, subLink, reasons, subTargeted, subChosen, subFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
                 flow.hand = subFlow.hand;
@@ -3658,6 +3676,7 @@ void checkChain(const CardFace &face,
             int subTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool subChosen = playerChosen;
             ChainFlow subFlow = flowAfterLink(flow, ability);
+            subFlow.plain = plainHere; // T6: the bid's chain is spliced in, like a Clash's branch
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
                        depth + 1, triggerScope);
             flow.writes.merge(subFlow.writes);
@@ -3699,6 +3718,7 @@ void checkChain(const CardFace &face,
             int choiceTargeted = 0;
             bool choiceChosen = playerChosen;
             ChainFlow choiceFlow = flowAfterLink(oneChoice ? before : flow, ability);
+            choiceFlow.plain = plainHere; // T6: the voted choice is spliced into the chain
             checkChain(choiceIndex == tiedIndex ? face : votedFace, choiceLink, reasons, choiceTargeted, choiceChosen,
                        choiceFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
@@ -3747,6 +3767,10 @@ void checkChain(const CardFace &face,
             }
             bool modeChosen = playerChosen;
             ChainFlow modeFlow = flowAfterLink(oneMode ? before : flow, ability);
+            // T6: the choice is spliced into the chain, not a link of it (the resolver expands it while planning), so a
+            // mode's own chain is as pausable as the chain before the choice -- a later mode asks its pick after an
+            // earlier mode's plain links, exactly the chain the server plans. Links after the choice stay unplain.
+            modeFlow.plain = plainHere;
             ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
             if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("TempRemember"))) {
                 modeLink = bindTempRememberedChooser(modeLink);
@@ -3804,6 +3828,7 @@ void checkChain(const CardFace &face,
             int branchTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool branchChosen = playerChosen;
             ChainFlow branchFlow = flowAfterLink(before, ability);
+            branchFlow.plain = plainHere; // T6: only the rolled branch is spliced into the chain
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, branchTargeted, branchChosen,
                        branchFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
