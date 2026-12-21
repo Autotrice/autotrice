@@ -149,6 +149,15 @@ TEST(DefplayerSelectorFormsTest, LifeEqualsPlayerWord)
     EXPECT_TRUE(supported(triska)) << reasonsOf(triska).join(", ").toStdString();
 }
 
+// A mass control change hands every taken permanent to one player: the chosen player of an earlier ChoosePlayer is
+// one. Shape: Rohgahh of Kher Keep.
+TEST(DefplayerSelectorFormsTest, MassGainControlReadsOnePlayerForm)
+{
+    const QString rohgahh = spell("ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ DBGain",
+                                  "SVar:DBGain:DB$ GainControl | NewController$ Player.Chosen | AllValid$ Card.Self\n");
+    EXPECT_TRUE(supported(rohgahh)) << reasonsOf(rohgahh).join(", ").toStdString();
+}
+
 // A combat property inside the board scan: `controlsCreature.attacking <player>`. Curse of Vitality reads it with
 // the enchanted player as the attacked player, for both a GainLife and a TokenOwner.
 TEST(DefplayerSelectorFormsTest, AttackingPlayerInsideAControlsScan)
