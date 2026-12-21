@@ -29,6 +29,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -113,6 +114,11 @@ const char *kScripts[][2] = {
      "Name:Test Player Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ "
      "2 | ConditionPlayerDefined$ You | ConditionPlayerContains$ You | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    // #1911: a Self presence count over a zone list that includes the stack: the resolving spell is skipped.
+    {"Test Stack Self Gate",
+     "Name:Test Stack Self Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 2 "
+     "| IsPresent$ Card.Self | PresentZone$ Stack,Graveyard | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | "
+     "NumCards$ 1\n"},
     {"Test Relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
     {"Test Idol", "Name:Test Idol\nManaCost:1\nTypes:Enchantment\n"},
     {"Test Bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -122,7 +128,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Named Gate", "Test Phase Gate", "Test Turn Gate", "Test Count Gate",
-                             "Test Empty Gate", "Test Life Gate", "Test Player Gate"}) {
+                             "Test Empty Gate", "Test Life Gate", "Test Player Gate", "Test Stack Self Gate"}) {
         for (int copy = 0; copy < 4; ++copy) {
             deck.addCard(name, "main");
         }
@@ -336,4 +342,30 @@ TEST_F(LinkGateConditionResolveTest, LifeAndPlayerConditions)
     Server_Player *caster = players[0];
     EXPECT_EQ(resolveGate(caster, "Test Life Gate"), 2);   // 40 > 30
     EXPECT_EQ(resolveGate(caster, "Test Player Gate"), 2); // you are in the set you name
+}
+
+// #1911: the stack loop skips the resolving spell, so a Self count over a zone list that includes the stack can't
+// be measured: the link stays manual instead of silently skipping.
+TEST_F(LinkGateConditionResolveTest, SelfPresenceOverAZoneListContainingStackStaysManual)
+{
+    const auto found = server.library.find(QStringLiteral("Test Stack Self Gate"));
+    ASSERT_NE(found.script, nullptr);
+    QStringList reasons;
+    for (const rules::CardFace &face : found.script->faces) {
+        for (const auto &ability : rules::checkSupport(face).abilities) {
+            reasons += ability.reasons;
+        }
+    }
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(' ').toStdString();
+
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Card *card = put(caster, "Test Stack Self Gate", ZoneNames::STACK);
+    ASSERT_NE(card, nullptr);
+    const int hand = handSize(caster);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(caster, card, ges), Response::RespOk);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(caster->getLifeTotal(), 40);
+    EXPECT_EQ(handSize(caster), hand);
 }

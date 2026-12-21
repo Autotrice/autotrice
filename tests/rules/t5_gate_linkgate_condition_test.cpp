@@ -161,3 +161,44 @@ TEST(LinkGateConditionTest, WithoutStripsTheWholeFamily)
         EXPECT_FALSE(rest.has(key)) << key.toStdString();
     }
 }
+
+// #1911: one count can't stand for two gates. With both spellings the Condition* gate is measured but nothing
+// reads the Forge keys, so the link stays manual naming them instead of silently dropping the second condition.
+TEST(LinkGateConditionTest, BothPresenceSpellingsNameTheForgeKeyAndStayManual)
+{
+    const ScriptAbility link = ScriptAbility::parse(
+        QStringLiteral("DB$ Draw | NumCards$ 1 | ConditionPresent$ Card.YouCtrl | IsPresent$ Card.YouCtrl"));
+    const LinkGate g = LinkGate::parse(link);
+    EXPECT_TRUE(g.present);
+    EXPECT_FALSE(g.isSupported());
+    EXPECT_TRUE(g.reasons.contains(QStringLiteral("param:Draw.IsPresent"))) << g.reasons.join(' ').toStdString();
+    // The ConditionPresent$ gate is stripped; the Forge key stays on the link for its own parser.
+    const ScriptAbility rest = LinkGate::without(link);
+    EXPECT_FALSE(rest.has(QStringLiteral("ConditionPresent")));
+    EXPECT_TRUE(rest.has(QStringLiteral("IsPresent")));
+}
+
+TEST(LinkGateConditionTest, ForgeCompanionKeysBesideConditionPresentAreNamed)
+{
+    for (const char *key : {"PresentCompare$ GE1", "PresentZone$ Graveyard", "PresentDefined$ Self"}) {
+        const QString text = QStringLiteral("DB$ Draw | NumCards$ 1 | ConditionPresent$ Card.YouCtrl | %1")
+                                 .arg(QString::fromLatin1(key));
+        const LinkGate g = LinkGate::parse(ScriptAbility::parse(text));
+        const QString name = QString::fromLatin1(key).section(QLatin1Char('$'), 0, 0).trimmed();
+        EXPECT_FALSE(g.isSupported()) << key;
+        EXPECT_TRUE(g.reasons.contains(QStringLiteral("param:Draw.") + name)) << g.reasons.join(' ').toStdString();
+        EXPECT_TRUE(LinkGate::without(ScriptAbility::parse(text)).has(name)) << key;
+    }
+}
+
+TEST(LinkGateConditionTest, ForgePresenceAloneIsMeasuredAndStripped)
+{
+    const ScriptAbility link =
+        ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ 1 | IsPresent$ Card.YouCtrl | PresentCompare$ GE1"));
+    const LinkGate g = LinkGate::parse(link);
+    EXPECT_TRUE(g.present);
+    EXPECT_TRUE(g.isSupported()) << g.reasons.join(' ').toStdString();
+    const ScriptAbility rest = LinkGate::without(link);
+    EXPECT_FALSE(rest.has(QStringLiteral("IsPresent")));
+    EXPECT_FALSE(rest.has(QStringLiteral("PresentCompare")));
+}

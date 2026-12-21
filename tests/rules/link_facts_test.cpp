@@ -260,3 +260,14 @@ TEST(LinkFacts, SvarCountThatCannotBeReadStaysManual)
     EXPECT_TRUE(afterReason(svarGateReasons(kPut, QStringLiteral("Count$CardCounters.TIME"),
                                             QStringLiteral("DB$ Dig | DigNum$ 2 | ChangeNum$ 1 | Optional$ True"))));
 }
+
+// #1911: a link carrying both presence spellings keeps the Forge key for its own parser (one count can't stand
+// for two gates), so the support check stays manual and names it instead of dropping the second condition.
+TEST(LinkFacts, BothPresenceSpellingsStayManualWithTheForgeKeyNamed)
+{
+    const QStringList reasons = reasonsOf(
+        QStringLiteral("SP$ GainLife | LifeAmount$ 1 | SubAbility$ B"),
+        {{"B",
+          QStringLiteral("DB$ Draw | Optional$ True | ConditionPresent$ Card.YouCtrl | IsPresent$ Card.YouCtrl")}});
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Draw.IsPresent"))) << reasons.join(' ').toStdString();
+}
