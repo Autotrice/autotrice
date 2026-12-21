@@ -1145,7 +1145,7 @@ static void offerAttackTriggers(Server_Game *game,
         Server_Player *attacker = attack.enteredAttacking ? nullptr : findLivePlayer(game, attack.attackerPlayerId);
         Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
-        if (!card || card->getFaceDown()) {
+        if (!card || attack.enteredAttacking) {
             continue;
         }
         declared.append({card, attack.attackerPlayerId, attack.defenderPlayerId, attack.defenderCardId,
@@ -1158,14 +1158,17 @@ static void offerAttackTriggers(Server_Game *game,
         Server_Player *attacker = findLivePlayer(game, attack.attackerPlayerId);
         Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
-        if (!card || card->getFaceDown()) {
+        if (!card) {
             continue;
         }
+        // CR 508.3a: the trigger is judged on the declaration, not the face; a face-down card keeps its identity
+        // hidden (its facts say 2/2 creature).
+        const bool hidden = card->getFaceDown();
         TriggerEvent event;
         event.kind = rules::TriggerSpec::Event::Attacks;
         event.subject = card;
-        event.name = card->getName();
-        event.activeFace = card->getActiveFace();
+        event.name = hidden ? QString() : card->getName();
+        event.activeFace = hidden ? QString() : card->getActiveFace();
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
         event.defenderPlayerId = attack.defenderPlayerId;
@@ -1233,13 +1236,15 @@ static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary
         Server_Player *attacker = findLivePlayer(game, attack.attackerPlayerId);
         Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
-        if (!card || card->getFaceDown()) {
+        if (!card) {
             continue;
         }
+        // CR 509.3a: judged on the declaration, not the face; a face-down card keeps its identity hidden.
+        const bool hidden = card->getFaceDown();
         TriggerEvent event;
         event.subject = card;
-        event.name = card->getName();
-        event.activeFace = card->getActiveFace();
+        event.name = hidden ? QString() : card->getName();
+        event.activeFace = hidden ? QString() : card->getActiveFace();
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
         event.defenderPlayerId = attack.defenderPlayerId;
@@ -1266,21 +1271,20 @@ static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary
             event.kind = rules::TriggerSpec::Event::AttackerBlockedByCreature;
             events.append(event);
             // Mode$ Blocks: the blocker is the subject and the attacker it blocks is the other party.
-            if (!blocker->getFaceDown()) {
-                TriggerEvent blocks;
-                blocks.kind = rules::TriggerSpec::Event::Blocks;
-                blocks.subject = blocker;
-                blocks.name = blocker->getName();
-                blocks.activeFace = blocker->getActiveFace();
-                blocks.providerId = blocker->getProviderId();
-                blocks.controllerId = entry.first;
-                blocks.blockerCard = card;
-                blocks.blockerControllerId = attack.attackerPlayerId;
-                blocks.facts = serverrules::factsOf(library, blocker, true); // EVENT-CARD-AMOUNTS: the blocker
-                blocks.blockerFacts = serverrules::factsOf(library, card, true);
-                blocks.blockerFacts.attacking = true;
-                events.append(blocks);
-            }
+            TriggerEvent blocks;
+            blocks.kind = rules::TriggerSpec::Event::Blocks;
+            const bool blockerHidden = blocker->getFaceDown();
+            blocks.subject = blocker;
+            blocks.name = blockerHidden ? QString() : blocker->getName();
+            blocks.activeFace = blockerHidden ? QString() : blocker->getActiveFace();
+            blocks.providerId = blocker->getProviderId();
+            blocks.controllerId = entry.first;
+            blocks.blockerCard = card;
+            blocks.blockerControllerId = attack.attackerPlayerId;
+            blocks.facts = serverrules::factsOf(library, blocker, true); // EVENT-CARD-AMOUNTS: the blocker
+            blocks.blockerFacts = serverrules::factsOf(library, card, true);
+            blocks.blockerFacts.attacking = true;
+            events.append(blocks);
         }
     }
     QList<QPair<int, int>> created;
