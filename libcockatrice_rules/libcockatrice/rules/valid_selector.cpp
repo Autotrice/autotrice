@@ -768,12 +768,13 @@ bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
         return true;
     }
     // `hasKeywordFlash` is the same test as `withFlash`.
-    static const QRegularExpression shape(QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z]+)?)$"));
+    static const QRegularExpression shape(QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z]+)*)$"));
     const QRegularExpressionMatch m = shape.match(prop);
-    // J5d: the name may have a second word (`withFirst Strike`, `withDouble Strike`). Player and card-set tests that
-    // share the `with` prefix (`withMostLife`, `withSharedCardType`) are not keywords. `withTypeCycling` is one after
-    // all: a type cycling ability is a keyword (`K:TypeCycling:Basic:2`), like `withCycling`.
-    static const QStringList notKeywords = {"Counter", "Total", "Lethal", "Most", "More", "Lowest", "Types", "Shared"};
+    // J5d: the name may have more words (`withFirst Strike`, `withStart your engines`). Player and card-set tests
+    // that share the `with` prefix (`withMostLife`, `withSharedCardType`) are not keywords. `withTypeCycling` is one
+    // after all: a type cycling ability is a keyword (`K:TypeCycling:Basic:2`), like `withCycling`.
+    static const QStringList notKeywords = {"Counter", "Total", "Lethal", "Most", "More",
+                                            "Lowest",  "Types", "Shared", "At"};
     if (!m.hasMatch() || std::any_of(notKeywords.cbegin(), notKeywords.cend(),
                                      [&m](const QString &prefix) { return m.captured(2).startsWith(prefix); })) {
         return false;
@@ -2168,6 +2169,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "StrictlyOther",
                                         "inZoneStack",
                                         "hasABasicLandType",
+                                        "hasANonBasicLandType",
                                         "Historic",
                                         "Outlaw",
                                         "nonOutlaw",
@@ -2269,7 +2271,13 @@ ValidSelector ValidSelector::parse(const QString &text,
         bool attackingNegated = false;
         const bool bareCombatRefProp = allowCombatRefs && !bareAttachment && !barePlayerRef && !bareNamedProp &&
                                        parseAttackingPlayerProp(part, attackingWho, attackingNegated);
-        const bool wholeProp = bareAttachment || barePlayerRef || bareNamedProp || bareCombatRefProp;
+        QString bareKeyword;
+        bool bareKeywordNegated = false;
+        // A property with no base is a property of the card itself: `Valid$ withoutSuspend` is
+        // `Card.withoutSuspend`. Only keyword tests are read this way; a bare type or player word keeps its meaning.
+        const bool bareKeywordProp = !bareAttachment && !barePlayerRef && !bareNamedProp && !bareCombatRefProp &&
+                                     parseKeywordProp(part, bareKeyword, bareKeywordNegated);
+        const bool wholeProp = bareAttachment || barePlayerRef || bareNamedProp || bareCombatRefProp || bareKeywordProp;
         const int dot = wholeProp ? -1 : part.indexOf(QLatin1Char('.'));
         term.base = wholeProp ? QStringLiteral("Card") : dot < 0 ? part : part.left(dot);
         // STACK-OBJECTS: an ability token on a stack, for a ValidStack-style caller.
@@ -2278,7 +2286,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                              term.base == QLatin1String("Triggered"));
         if (wholeProp) {
             // `OwnedBy <spec>` / `ControlledBy <spec>` / `EnteredUnder <spec>` / `named<name>` / `attacking <spec>`
-            // with no base reads as `Card.<prop>`.
+            // or a bare keyword test with no base reads as `Card.<prop>`.
             term.props = {part};
         } else if (dot >= 0) {
             term.props = part.mid(dot + 1).split(QLatin1Char('+'));
@@ -3575,6 +3583,26 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             }
             if (t == Match::Unknown) {
                 m = Match::Unknown;
+            }
+        }
+    } else if (prop == QLatin1String("hasANonBasicLandType")) {
+        // Has at least one land type that is not a basic one (Gate, Desert, Urza's, ...), whatever its card types.
+        // A static may have added or removed land types (typesMutable), so the type line can't be trusted then - the
+        // same rule hasType follows for hasABasicLandType.
+        if (card.typesMutable) {
+            m = Match::Unknown;
+        } else {
+            m = Match::No;
+            for (const QString &type : card.types) {
+                if (subtypeOwner(type) == QLatin1String("Land") && type != QLatin1String("Plains") &&
+                    type != QLatin1String("Island") && type != QLatin1String("Swamp") &&
+                    type != QLatin1String("Mountain") && type != QLatin1String("Forest")) {
+                    m = Match::Yes;
+                    break;
+                }
+            }
+            if (m == Match::No && !card.typesKnown) {
+                m = Match::Unknown; // the type line is unreadable: a land type may be hidden
             }
         }
     } else if (QString stat, keyword; true) {
