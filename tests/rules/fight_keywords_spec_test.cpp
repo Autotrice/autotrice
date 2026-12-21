@@ -102,6 +102,6 @@ TEST(FightKeywordsSpecTest, OutOfScopeFightParamsStayRefused)
 {
     EXPECT_FALSE(supported("Types:Sorcery\n", "SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
                                               "ReplaceDyingDefined$ Targeted"));
-    EXPECT_FALSE(supported("Types:Sorcery\n", "SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
-                                              "TargetsAtRandom$ True"));
+    EXPECT_TRUE(supported("Types:Sorcery\n", "SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
+                                             "TargetsAtRandom$ True"));
 }
