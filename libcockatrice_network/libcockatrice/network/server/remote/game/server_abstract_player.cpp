@@ -1390,6 +1390,12 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
                 }
                 continue;
             }
+            // #2013: the server's untap step kept this tapped this turn; an old client's untap-all echo leaves it so.
+            if (attribute == AttrTapped && attrValue != QLatin1String("1") && game->getAutomateCardEffects() &&
+                each->getTapped() && game->keptTappedByServerUntap(getPlayerId(), each)) {
+                keptTapped.append(each);
+                continue;
+            }
             // PUMP-HIDDEN-KW: "doesn't untap during its controller's next untap step" uses up this untap-all: the
             // permanent stays as it is and the mark is gone.
             if (attribute == AttrTapped && attrValue != QLatin1String("1") && game->getAutomateCardEffects() &&
@@ -1406,6 +1412,9 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
             if (result.isNull()) {
                 return Response::RespInvalidCommand;
             }
+        }
+        if (attribute == AttrTapped && attrValue != QLatin1String("1")) {
+            game->forgetServerUntapKeep(getPlayerId()); // #2013: only the first untap-all is taken as the echo
         }
     } else {
         Server_Card *card = unzonedCard == nullptr ? zone->getCard(cardId) : unzonedCard;
