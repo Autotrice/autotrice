@@ -1814,6 +1814,29 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = total;
                 break;
             }
+            if (!node.listName.isEmpty()) {
+                // A hand the server names through a player form: only its size is known, so the whole hand is
+                // counted (a selector that filters it is never parsed into this node).
+                std::optional<int> id;
+                if (node.listName == QLatin1String("ChosenPlayer")) {
+                    id = board.chosenPlayerId;
+                } else if (node.listName == QLatin1String("EnchantedController")) {
+                    if (board.attachedHostCard && board.attachedHostCard->controllerId >= 0) {
+                        id = board.attachedHostCard->controllerId;
+                    }
+                } else if (node.listName == QLatin1String("TriggeredAttacker")) {
+                    if (board.triggeredAttacker && board.triggeredAttacker->controllerId >= 0) {
+                        id = board.triggeredAttacker->controllerId;
+                    }
+                }
+                if (!id) {
+                    break; // the server did not name that player: the amount stays manual
+                }
+                if (const PlayerStats *stat = statsOf(*id, board)) {
+                    value = stat->hand;
+                }
+                break;
+            }
             int size = board.yourHandSize;
             if (node.oppHands) {
                 size = 0;
@@ -4705,6 +4728,27 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (arg == QLatin1String("Card.OwnedBy Player.IsRemembered")) {
             node->kind = Node::Hand;
             node->listName = QStringLiteral("Remembered");
+            return node;
+        }
+        // A whole hand the server names by a player form: only its size is public, so no filter may look inside it.
+        if (arg == QLatin1String("Card.RememberedPlayerCtrl")) {
+            node->kind = Node::Hand;
+            node->listName = QStringLiteral("Remembered");
+            return node;
+        }
+        if (arg == QLatin1String("Card.ChosenCtrl")) {
+            node->kind = Node::Hand;
+            node->listName = QStringLiteral("ChosenPlayer");
+            return node;
+        }
+        if (arg == QLatin1String("Card.OwnedBy EnchantedController")) {
+            node->kind = Node::Hand;
+            node->listName = QStringLiteral("EnchantedController");
+            return node;
+        }
+        if (arg == QLatin1String("Card.OwnedBy TriggeredAttackingPlayer")) {
+            node->kind = Node::Hand;
+            node->listName = QStringLiteral("TriggeredAttacker");
             return node;
         }
         // CHANGEZONE-NUM: any other selector looks inside the caster's hand, which the server lists for the caster
