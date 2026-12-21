@@ -635,6 +635,7 @@ set(MOVECARD_STANDARD_TESTS
   t5_api_combat_small_test
   t5_cont_gains_abilities_of_test
   t5_api_look_zone_small_test
+  t5_cont_removals_types_test
   t5_defplayer_selector_forms_test
   t5_etb_modifiers_a_test
   t5_flow_condition_after_test
@@ -699,6 +700,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5b_api_turn_structure_test
   t5_effect_static_combat_test
   train_t5b_effect_static_prohibit_a_test
+  train_t5b_effect_static_prohibit_b_test
   train_t5b_grants_animate_test
   train_t5b_repl_dmg_redirect_test
   train_t5b_repl_untap_turn_test
