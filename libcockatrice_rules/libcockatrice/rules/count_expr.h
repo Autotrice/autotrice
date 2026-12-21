@@ -87,6 +87,9 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// U-MECH-MUTATE: the cards merged into the source permanent (`Count$TimesMutated`, CR 702.140); unset when the
+    /// source isn't a known permanent, so the amount stays manual.
+    std::optional<int> timesMutated;
     /// STATIC-OPTIONAL-COST: whether the spell being resolved had its optional additional cost paid
     /// (`Count$OptionalGenericCostPaid.A.B`); unset when nobody has said, so the amount stays manual.
     std::optional<bool> optionalCostPaid;

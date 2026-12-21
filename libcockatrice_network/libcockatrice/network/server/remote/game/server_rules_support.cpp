@@ -202,6 +202,12 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
         return choice;
     };
 
+    // U-MECH-MUTATE: a merged permanent's face is built from its components, never the host's own face. A named
+    // face (a modal choice) is not supported on a merged permanent: it shows the merged face only.
+    if (card->isMerged() && faceName.isEmpty()) {
+        return store(mergedFaceOf(library, card));
+    }
+
     // A token made from a script (cockatrice-commander#1199: "Treasure Token") is no cardsfolder card, so its own
     // script is its only source of abilities, as in printedFace(). RING-VENTURE: a dungeon room's trigger is named
     // after the dungeon, also a token script.
@@ -236,6 +242,185 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
         }
     }
     return store({lookup.script, lookup.face});
+}
+
+FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *host, QString *reason)
+{
+    if (!host || !host->isMerged()) {
+        return {};
+    }
+    QList<const rules::CardFace *> faces;
+    QString key;
+    for (int i = 0; i <= host->getMergedCards().size(); ++i) {
+        const Server_Card *component = host->mergedComponent(i);
+        if (!component) {
+            return {};
+        }
+        const auto lookup = library.find(component->getName());
+        if (!lookup) {
+            if (reason) {
+                *reason = QStringLiteral("%1 has no script").arg(component->getName());
+            }
+            return {};
+        }
+        faces.append(&lookup.script->faces[lookup.face]);
+        // The script's address tells two libraries (or a reloaded one) apart, so a stale hit is impossible.
+        key += QString::number(quintptr(lookup.script.get()), 16) + QLatin1Char(':') +
+               QString::number(lookup.face) + QLatin1Char('|');
+    }
+    const int top = qBound(0, host->getMergedTop(), int(faces.size()) - 1);
+    key += QString::number(top);
+
+    // Callers keep the returned pointer, so the cache never evicts; std::map nodes are stable.
+    static thread_local std::map<QString, std::shared_ptr<const rules::CardScript>> cache;
+    if (const auto it = cache.find(key); it != cache.end()) {
+        return {it->second, 0};
+    }
+
+    rules::CardFace merged = *faces[top];
+    merged.keywords.clear();
+    merged.abilities.clear();
+    merged.triggers.clear();
+    merged.statics.clear();
+    merged.replacements.clear();
+    merged.svars.clear();
+    merged.unknownKeys.clear();
+    for (const rules::CardFace *face : faces) {
+        for (const QString &keyword : face->keywords) {
+            if (!merged.keywords.contains(keyword)) {
+                merged.keywords.append(keyword);
+            }
+        }
+        // Repeated triggers and abilities stay: both components' lines happen.
+        merged.abilities.append(face->abilities);
+        merged.triggers.append(face->triggers);
+        merged.statics.append(face->statics);
+        merged.replacements.append(face->replacements);
+        for (auto it = face->svars.cbegin(); it != face->svars.cend(); ++it) {
+            const auto found = merged.svars.constFind(it.key());
+            if (found != merged.svars.constEnd() && *found != it.value()) {
+                if (reason) {
+                    *reason = QStringLiteral("both use SVar %1 for different values").arg(it.key());
+                }
+                return {};
+            }
+            merged.svars.insert(it.key(), it.value());
+        }
+        merged.unknownKeys.append(face->unknownKeys);
+    }
+    merged.specCache.parsed.reset();
+    merged.specCache.support.reset();
+
+    auto script = std::make_shared<rules::CardScript>();
+    script->faces.append(merged);
+    return {cache.insert_or_assign(key, std::move(script)).first->second, 0};
+}
+
+QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell)
+{
+    if (!host || !spell) {
+        return QStringLiteral("no card");
+    }
+    if (host == spell) {
+        return QStringLiteral("the same card");
+    }
+    for (const Server_Card *merged : host->getMergedCards()) {
+        if (merged == spell) {
+            return QStringLiteral("the same card");
+        }
+    }
+    if (host->getDestroyOnZoneChange()) {
+        return QStringLiteral("a token can't be mutated");
+    }
+    if (!host->getCopyOf().isEmpty()) {
+        return QStringLiteral("a copy can't be mutated");
+    }
+    if (host->getFaceDown()) {
+        return QStringLiteral("a face-down permanent can't be mutated");
+    }
+    if (!host->getActiveFace().isEmpty()) {
+        return QStringLiteral("a permanent showing another face can't be mutated");
+    }
+    if (!spell->getCopyOf().isEmpty()) {
+        return QStringLiteral("a copied spell can't mutate");
+    }
+    if (spell->isMerged() || spell->getDestroyOnZoneChange()) {
+        return QStringLiteral("a merged or token card can't be the mutating card");
+    }
+    if (!spell->getActiveFace().isEmpty()) {
+        return QStringLiteral("a card showing another face can't mutate");
+    }
+    const auto spellLookup = library.find(spell->getName());
+    if (!spellLookup) {
+        return QStringLiteral("%1 has no script").arg(spell->getName());
+    }
+    if (spellLookup.script->alternateMode == QLatin1String("DoubleFaced")) {
+        return QStringLiteral("a transforming card can't mutate");
+    }
+    // Two components with one name would share every count kept by line index.
+    for (int i = 0; i <= host->getMergedCards().size(); ++i) {
+        const Server_Card *component = host->mergedComponent(i);
+        if (component && component->getName() == spell->getName()) {
+            return QStringLiteral("two cards of the same name can't be merged");
+        }
+    }
+    const FaceChoice hostFace = chooseFace(library, host);
+    if (!hostFace) {
+        QString reason;
+        mergedFaceOf(library, host, &reason);
+        return reason.isEmpty() ? QStringLiteral("the host has no face") : reason;
+    }
+    const rules::CardFace &hostPrinted = hostFace.script->faces[hostFace.face];
+    const rules::CardFace &spellPrinted = spellLookup.script->faces[spellLookup.face];
+    for (auto it = spellPrinted.svars.cbegin(); it != spellPrinted.svars.cend(); ++it) {
+        const auto found = hostPrinted.svars.constFind(it.key());
+        if (found != hostPrinted.svars.constEnd() && *found != it.value()) {
+            return QStringLiteral("both use SVar %1 for different values").arg(it.key());
+        }
+    }
+    return {};
+}
+
+bool mergeCardInto(Server_Game *game,
+                   const rules::CardScriptLibrary &library,
+                   Server_Card *host,
+                   Server_Card *spell,
+                   bool over,
+                   QString *reason)
+{
+    const QString why = mergeBlock(library, host, spell);
+    if (!why.isEmpty()) {
+        if (reason) {
+            *reason = why;
+        }
+        return false;
+    }
+    if (Server_CardZone *zone = spell->getZone()) {
+        zone->removeCard(spell);
+    }
+    spell->resetState();
+    host->appendMergedCard(spell);
+    if (over) {
+        host->setMergedTop(host->getMergedCards().size());
+    }
+    QStringList names;
+    names.append(host->getName());
+    for (const Server_Card *component : host->getMergedCards()) {
+        names.append(component->getName());
+    }
+    const QString topName = names.value(host->getMergedTop());
+    QStringList under;
+    for (int i = 0; i < names.size(); ++i) {
+        if (i != host->getMergedTop()) {
+            under.append(names[i]);
+        }
+    }
+    host->setAnnotation(QStringLiteral("Mutated: %1 over %2").arg(topName, under.join(QStringLiteral(", "))));
+    if (game) {
+        game->noteCardEvent(rules::TriggerSpec::Event::Mutates, host);
+        invalidateActiveEvalCache(game);
+    }
+    return true;
 }
 
 namespace
