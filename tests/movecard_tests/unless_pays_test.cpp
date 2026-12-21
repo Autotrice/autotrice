@@ -580,8 +580,11 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ You").isSupported());
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ TriggeredPlayer").isSupported());
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<X> | UnlessPayer$ You").isSupported());
-    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You").isSupported())
-        << "mixed mana and life";
+    // t5b-cost-unless: one part plus mana is one whole cost too: the mana from the pool and the life through its link.
+    spec = parse("DB$ GainLife | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_TRUE(spec.hasMana);
+    EXPECT_EQ(spec.partText(), QStringLiteral("2 life"));
     // L1c: own-pick sacrifices are paid by a targeted payer or by every player in turn; `;` alternatives need each
     // kind.
     spec = parse("DB$ LoseLife | ValidTgts$ Opponent | UnlessCost$ Sac<1/Permanent.nonLand/nonland permanent> | "
