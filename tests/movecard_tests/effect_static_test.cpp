@@ -1439,17 +1439,16 @@ TEST(EffectStaticParamForms, EffectOwnerTargetedOwnerAndOpponent)
     EXPECT_EQ(opp.ownerWord, QString("Opponent"));
     // CE7: with no target of its own the word reads the parent link's target (the server refuses when it has none).
     EXPECT_TRUE(parse("DB$ Effect | EffectOwner$ TargetedOwner | StaticAbilities$ Pump").supported());
-    for (const char *text :
-         {"SP$ Effect | ValidTgts$ Player | EffectOwner$ TargetedOwner | StaticAbilities$ Pump",
-          "SP$ Effect | ValidTgts$ Creature | EffectOwner$ Opponent | StaticAbilities$ Pump"}) {
+    for (const char *text : {"SP$ Effect | ValidTgts$ Player | EffectOwner$ TargetedOwner | StaticAbilities$ Pump",
+                             "SP$ Effect | ValidTgts$ Creature | EffectOwner$ Opponent | StaticAbilities$ Pump"}) {
         EXPECT_TRUE(parse(text).reasons.contains("param:Effect.EffectOwner")) << text;
     }
     // Duration$ is judged by the Effect family, not the owner word.
     EXPECT_TRUE(parse("SP$ Effect | ValidTgts$ Creature | EffectOwner$ TargetedOwner | Duration$ UntilEndOfCombat | "
                       "StaticAbilities$ Pump")
                     .supported());
-    EXPECT_TRUE(parse("SP$ Effect | EffectOwner$ Opponent | Duration$ UntilEndOfCombat | StaticAbilities$ Pump")
-                    .supported());
+    EXPECT_TRUE(
+        parse("SP$ Effect | EffectOwner$ Opponent | Duration$ UntilEndOfCombat | StaticAbilities$ Pump").supported());
 }
 
 TEST_F(EffectStaticTest, TheOwnerOfTheTargetedCardControlsTheEffectAndUndoTakesItBack)
