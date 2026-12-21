@@ -972,6 +972,10 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
 {
     TriggerScope scope = triggerScopeForEvent(spec.event);
+    // UNTAP-ALL-AMOUNT: an UntapAll offer is a batch of untapped permanents, the number TriggerCount$Amount reads.
+    if (spec.event == TriggerSpec::Event::Untaps && spec.batchScope == TriggerSpec::BatchScope::Watcher) {
+        scope.hasTriggerAmount = true;
+    }
     scope.newCardInGraveyard = spec.event == TriggerSpec::Event::Dies || spec.event == TriggerSpec::Event::Discarded ||
                                spec.event == TriggerSpec::Event::Sacrificed ||
                                (spec.event == TriggerSpec::Event::ZoneChanged &&
