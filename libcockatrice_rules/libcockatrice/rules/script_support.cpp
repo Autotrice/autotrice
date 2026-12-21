@@ -147,9 +147,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "RandomCompareSVar", "RandomCompare"}},
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
         // RANDOM-PICKS: AtRandom$ True makes that pick with the server's RNG.
+        // T6u: TargetMin$ / TargetMax$ are the link's own arrow range (up to one target artifact), read by the shared
+        // target prompt (server_card_effects targetRange) like on every other link with ValidTgts$.
         {"GenericChoice",
          {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode", "ValidTgts", "TempRemember",
-          "FallbackAbility", "Secretly", "AtRandom"}},
+          "FallbackAbility", "Secretly", "AtRandom", "TargetMin", "TargetMax"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle", "Secretly", "Random"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
