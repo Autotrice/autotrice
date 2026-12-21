@@ -1,5 +1,5 @@
-// Mode$ Taps: a permanent became tapped. ValidCard$ is judged against the tapped permanent; a ValidPlayer$ (who
-// tapped it) is not known to the server and keeps the trigger manual.
+// Mode$ Taps: a permanent became tapped. ValidCard$ is judged against the tapped permanent; ValidPlayer$ (who
+// tapped it) is compared with the event's source controller.
 // Mode$ TapAll: one or more permanents became tapped in one command; ValidCards$ is judged against each and the
 // trigger is offered once (TriggerSpec::BatchScope::Watcher).
 
@@ -16,7 +16,11 @@ void parseTaps(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::Taps;
     eventparams::checkParams(trigger, spec, QStringLiteral("Taps"),
-                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+                             {"ValidCard", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
+    if (trigger.has(QStringLiteral("ValidPlayer")) &&
+        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Taps.ValidPlayer"));
+    }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard = eventparams::cardSelector(valid, spec, QStringLiteral("ValidCard"));
@@ -35,6 +39,12 @@ void parseTapAll(const ScriptAbility &trigger, TriggerSpec &spec)
 
 bool tappedMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
+    // ValidPlayer$: who tapped it, known from the event's source controller. An unknown actor never matches.
+    if (spec.player != TriggerSpec::PlayerFilter::Any &&
+        (!context.sourceKnown ||
+         !eventparams::playerAccepts(spec.player, 0, context.sourceIsController, false))) {
+        return false;
+    }
     return spec.validCard.matches(context.facts) == Match::Yes;
 }
 

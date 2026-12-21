@@ -23,7 +23,8 @@ void parseLifeLost(const ScriptAbility &trigger, TriggerSpec &spec, bool all)
         trigger, spec, mode,
         {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn", "OpponentTurn"});
     if (!trigger.has(QStringLiteral("ValidPlayer")) ||
-        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+        !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player,
+                                   &spec.playerActive)) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
     }
     eventparams::parseTurnFilter(trigger, spec, mode);
@@ -35,8 +36,8 @@ bool lifeLostMatches(const TriggerSpec &spec, const TriggerContext &context)
         (spec.turn == TriggerSpec::TurnFilter::OpponentTurn && context.controllerIsTurnPlayer)) {
         return false;
     }
-    return spec.player == TriggerSpec::PlayerFilter::Any ||
-           (spec.player == TriggerSpec::PlayerFilter::You) == context.subjectIsController;
+    return eventparams::playerAccepts(spec.player, spec.playerActive, context.subjectIsController,
+                                      context.subjectIsTurnPlayer);
 }
 
 } // namespace
