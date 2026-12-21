@@ -155,6 +155,8 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
              "608.3b: the Aura fizzles and is binned by the server; the rule is applied, nothing is left by hand")},
         {QStringLiteral("server_player.cpp|notice.set_reason(refusal.toStdString());"),
          QStringLiteral("chosen crew is illegal or too weak (#427); the question stays open, not a gap")},
+        {QStringLiteral("server_trigger_offers.cpp|notice.set_reason(warning.toStdString());"),
+         QStringLiteral("partial resolve warning already recorded by resolve wrapper codes")},
         {QStringLiteral("server_morph.cpp|event.set_reason(why.join(QStringLiteral(\"; \")).toStdString());"),
          QStringLiteral("the turn-face-up payment failed (short pool or an unpayable cost part): the plan's issues "
                         "are shown to the player, not an automation gap")},
