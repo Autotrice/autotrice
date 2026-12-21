@@ -163,6 +163,10 @@ struct Writes
             written.bits = Hand | Library;
         } else if (api == QLatin1String("Scry")) {
             written.bits = Library;
+        } else if (api == QLatin1String("Mill")) {
+            // Cards move from the top of a library into their owner's graveyard: the hand and the battlefield are
+            // left as they were, which a count of either can rely on.
+            written.bits = Library | Other;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
             written.bits = Life;
         } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {
