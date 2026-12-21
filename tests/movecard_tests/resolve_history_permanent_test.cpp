@@ -1,5 +1,6 @@
 /** @file resolve_history_permanent_test.cpp
- *  @brief A permanent spell with no enters effect (a vanilla creature, a plain artifact) is recorded in the undo history when it resolves; undo returns it to the stack. The history keeps the 50 most recent records.
+ *  @brief A permanent spell with no enters effect (a vanilla creature, a plain artifact) is recorded in the undo
+ * history when it resolves; undo returns it to the stack. The history keeps the 50 most recent records.
  */
 
 #include "game/game_config.h"
@@ -76,7 +77,6 @@ public:
         return &library;
     }
 };
-
 
 std::string makeDeck()
 {
