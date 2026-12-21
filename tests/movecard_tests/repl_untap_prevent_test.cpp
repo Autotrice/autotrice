@@ -657,6 +657,8 @@ TEST_F(CombatDamageTest, AnUntapLineWithIsPresentHoldsOnlyWhileItIsTrue)
     EXPECT_FALSE(bear->getDoesntUntap()); // the Snare's controller has no Ogre
     game->setActivePlayer(0);
     put(players[0], "Test Ogre");
+    // #2013: the server untapped the Bear in the last untap step; tap it again so the next step has something to hold.
+    bear->setTapped(true);
     game->setActivePlayer(1);
     EXPECT_TRUE(bear->getDoesntUntap());
 }

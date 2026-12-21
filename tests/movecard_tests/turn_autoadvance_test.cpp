@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_capabilities.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -17,12 +18,14 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -85,16 +88,19 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"keeper",
-     "Name:Test Keeper\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | "
-     "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"keeper", "Name:Test Keeper\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | "
+               "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"thrasher", "Name:Test Thrasher\nManaCost:2 U\nTypes:Creature Horror\nPT:1/1\n"
+                 "T:Mode$ Untaps | ValidCard$ Permanent.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Keeper", "main");
+    deck.addCard("Test Thrasher", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard(i % 2 ? "Test Bear" : "Forest", "main");
     }
@@ -224,6 +230,16 @@ protected:
         FAIL() << "no " << name.toStdString();
     }
 
+    Server_Card *onTable(Server_Player *player, const QString &name) const
+    {
+        for (Server_Card *c : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (c->getName() == name) {
+                return c;
+            }
+        }
+        return nullptr;
+    }
+
     const Server_Card *offeredTrigger(Server_Player *player) const
     {
         for (const Server_Card *c : player->getZones().value(ZoneNames::STACK)->getCards()) {
@@ -232,6 +248,18 @@ protected:
             }
         }
         return nullptr;
+    }
+
+    /// The untap-all an old client still sends right after Command_NextTurn.
+    Response::ResponseCode untapAll(Server_Player *player)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(-1);
+        cmd->set_attribute(AttrTapped);
+        cmd->set_attr_value("0");
+        return run(player, command);
     }
 
     Response::ResponseCode resolve(Server_Player *player, const Server_Card *card)
@@ -342,3 +370,96 @@ TEST_F(TurnAutoAdvance, SteppingBackIntoTheDrawStepDoesNotDrawAgain)
     EXPECT_EQ(handSize(players[1]), before + 1);
 }
 } // namespace
+
+// #2013: the server untaps the active player's permanents in the untap step, so the upkeep already sees them untapped.
+TEST_F(TurnAutoAdvance, TheUntapStepUntapsBeforeUpkeepTriggersAreOffered)
+{
+    startGame();
+    putOnTable(players[1], "Test Keeper");
+    putOnTable(players[1], "Forest");
+    putOnTable(players[1], "Test Bear");
+    Server_Card *forest = onTable(players[1], "Forest");
+    Server_Card *bear = onTable(players[1], "Test Bear");
+    ASSERT_NE(forest, nullptr);
+    ASSERT_NE(bear, nullptr);
+    forest->setTapped(true);
+    bear->setTapped(true);
+    bear->setDoesntUntap(true);
+    ASSERT_EQ(passTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(game->getActivePhase(), kUpkeep) << "the upkeep trigger holds the turn there";
+    EXPECT_FALSE(forest->getTapped());
+    EXPECT_TRUE(bear->getTapped()) << "a permanent that doesn't untap stays tapped";
+}
+
+TEST_F(TurnAutoAdvance, OnlyTheActivePlayerUntaps)
+{
+    startGame();
+    putOnTable(players[2], "Forest");
+    Server_Card *forest = onTable(players[2], "Forest");
+    ASSERT_NE(forest, nullptr);
+    forest->setTapped(true);
+    ASSERT_EQ(passTurn(players[0]), Response::RespOk);
+    EXPECT_TRUE(forest->getTapped());
+}
+
+TEST_F(TurnAutoAdvance, WithoutAutomationTheServerLeavesUntappingToThePlayer)
+{
+    startGame(3, false);
+    putOnTable(players[1], "Forest");
+    Server_Card *forest = onTable(players[1], "Forest");
+    ASSERT_NE(forest, nullptr);
+    forest->setTapped(true);
+    ASSERT_EQ(passTurn(players[0]), Response::RespOk);
+    EXPECT_TRUE(forest->getTapped());
+}
+
+TEST_F(TurnAutoAdvance, TheCapabilityTellsClientsTheServerRunsTheTurnStart)
+{
+    const quint64 bit = serverrules::capabilityBit(serverrules::CapTurnStartSteps);
+    EXPECT_TRUE(serverrules::rulesCapabilities(nullptr, true) & bit);
+    EXPECT_FALSE(serverrules::rulesCapabilities(nullptr, false) & bit);
+}
+
+// #2013: each permanent the untap step untaps "becomes untapped", as with a player's own untap-all.
+TEST_F(TurnAutoAdvance, TheUntapStepSetsOffBecomesUntappedTriggers)
+{
+    startGame();
+    putOnTable(players[1], "Test Thrasher");
+    putOnTable(players[1], "Forest");
+    Server_Card *forest = onTable(players[1], "Forest");
+    ASSERT_NE(forest, nullptr);
+    forest->setTapped(true);
+    ASSERT_EQ(passTurn(players[0]), Response::RespOk);
+    EXPECT_FALSE(forest->getTapped());
+    EXPECT_NE(offeredTrigger(players[1]), nullptr) << "the Forest becoming untapped sets off the trigger";
+}
+
+// #2013: an old client still sends its own untap-all after Command_NextTurn. That echo must not untap what the
+// server's untap step kept tapped (here a spent "doesn't untap next time" mark), but it still untaps the rest.
+TEST_F(TurnAutoAdvance, AnOldClientsUntapAllEchoKeepsWhatTheUntapStepKeptTapped)
+{
+    startGame();
+    putOnTable(players[1], "Forest");
+    Server_Card *marked = onTable(players[1], "Forest");
+    ASSERT_NE(marked, nullptr);
+    marked->setTapped(true);
+    marked->setDoesntUntap(true);
+    marked->setDoesntUntapOnce(true);
+    ASSERT_EQ(passTurn(players[0]), Response::RespOk);
+    ASSERT_TRUE(marked->getTapped()) << "the untap step spends the mark and leaves it tapped";
+    ASSERT_FALSE(marked->getDoesntUntapOnce());
+    putOnTable(players[1], "Forest");
+    Server_Card *tappedSince = nullptr;
+    for (Server_Card *c : players[1]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (c->getName() == QLatin1String("Forest") && c != marked) {
+            tappedSince = c;
+        }
+    }
+    ASSERT_NE(tappedSince, nullptr);
+    tappedSince->setTapped(true);
+    ASSERT_EQ(untapAll(players[1]), Response::RespOk);
+    EXPECT_TRUE(marked->getTapped()) << "the echo leaves the kept permanent tapped";
+    EXPECT_FALSE(tappedSince->getTapped()) << "a permanent tapped after the untap step still untaps";
+    ASSERT_EQ(untapAll(players[1]), Response::RespOk);
+    EXPECT_FALSE(marked->getTapped()) << "only the first untap-all is taken as the echo";
+}
