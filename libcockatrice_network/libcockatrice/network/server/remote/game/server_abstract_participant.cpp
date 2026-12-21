@@ -1139,6 +1139,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     if (response == Response::RespOk && journaled.gated && g->getGameStarted()) {
         g->getJournal().record(g, getPlayerId(), command, journaled); // L1: after this command's own offers and prompts
     }
+    g->flushRewindResync(ges); // UNDO-S5: after every event this command queued
     const qint64 totalNs = totalTimer.nsecsElapsed();
     const double totalMs = static_cast<double>(totalNs) / 1e6;
     if (totalMs >= static_cast<double>(slowCommandThresholdMs())) {
