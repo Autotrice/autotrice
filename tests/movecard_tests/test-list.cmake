@@ -182,6 +182,7 @@ set(MOVECARD_STANDARD_TESTS
   facedown_selector_test
   fight_keywords_test
   fix_1933_repeateach_frame_test
+  fix_1927_shuffle_walk_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test
@@ -659,6 +660,7 @@ set(MOVECARD_STANDARD_TESTS
   t6_repeateach_remembered_values_a_test
   t6_repl_count_events_test
   t6_etb_modifiers_a_test
+  t6u_bookkeeping_storesvar_test
   t6u_choice_apis_a_test
   t6u_animate_pump_effect_a_test
   t6u_mech_mutate_test
