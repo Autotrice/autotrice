@@ -20,6 +20,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
@@ -90,14 +91,19 @@ const char *kScripts[][2] = {
     // Cloak: Tapped$ taps the cloaked card that enters face down.
     {"cloaktap", "Name:Test Cloak Tapped\nManaCost:U\nTypes:Sorcery\nA:SP$ Cloak | Tapped$ True\n"},
     {"cloakplain", "Name:Test Cloak Plain\nManaCost:U\nTypes:Sorcery\nA:SP$ Cloak\n"},
+    // Incubate: Times$ repeats it, one Incubator token each time.
+    {"incubatetwice", "Name:Test Incubate Twice\nManaCost:G\nTypes:Sorcery\nA:SP$ Incubate | Amount$ 2 | Times$ 2\n"},
     {"cheap", "Name:Test Cheap\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Make Tapped", "Test Make Plain", "Test Cloak Tapped", "Test Cloak Plain"}) {
-        deck.addCard(name, "main");
+    for (int i = 0; i < 3; ++i) {
+        for (const char *name :
+             {"Test Make Tapped", "Test Make Plain", "Test Cloak Tapped", "Test Cloak Plain", "Test Incubate Twice"}) {
+            deck.addCard(name, "main");
+        }
     }
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Cheap", "main");
@@ -131,6 +137,21 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
+        server.library.addTokenScript("incubator_c_0_0_a_phyrexian", R"(Name:Incubator Token
+ManaCost:no cost
+Types:Artifact Incubator
+A:AB$ SetState | Cost$ 2 | Mode$ Transform | SpellDescription$ Transform this token.
+AlternateMode:DoubleFaced
+Oracle:
+
+ALTERNATE
+
+Name:Phyrexian Token
+ManaCost:no cost
+Types:Artifact Creature Phyrexian
+PT:0/0
+Oracle:
+)");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -244,6 +265,14 @@ protected:
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
     }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
 };
 
 } // namespace
@@ -275,15 +304,22 @@ TEST(T6uParamOtherASupport, CloakTappedIsReadAndManifestTappedStaysManual)
                     .contains(QStringLiteral("param:Cloak.Tapped")));
 }
 
-TEST(T6uParamOtherASupport, GainControlVariantReadsTheChosenDirectionForm)
+TEST(T6uParamOtherASupport, GainControlVariantKeepsPerPlayerChoicesManual)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
+    // The mass direction form (Aminatou): every matching permanent goes to the next player in the chosen direction.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "DB$ GainControlVariant | AllValid$ Creature | ChangeController$ "
-                                     "ChooseNextPlayerInChosenDirection"))
+                                     "NextPlayerInChosenDirection"))
                     .isEmpty());
-    // Each permanent to a random player is not read: the mass form still refuses AllValid.
+    // Order of Succession makes each player choose one creature; the mass form would move them all, so the
+    // differently spelled direction form stays manual.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
+                                      "DB$ GainControlVariant | AllValid$ Creature | ChangeController$ "
+                                      "ChooseNextPlayerInChosenDirection"))
+                     .isEmpty());
+    // Assigning each permanent to a random player is not read either.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "DB$ GainControlVariant | AllValid$ Permanent.nonLand | ChangeController$ Random"))
                     .contains(QStringLiteral("param:GainControlVariant.AllValid")));
@@ -313,6 +349,22 @@ TEST(T6uParamOtherASupport, DelayedTriggerSecondaryIsAMarker)
         all.append(ability.reasons);
     }
     EXPECT_FALSE(all.contains(QStringLiteral("param:DelayedTrigger.Secondary"))) << all.join(", ").toStdString();
+}
+
+TEST(T6uParamOtherASupport, IncubateTimesIsRead)
+{
+    EXPECT_TRUE(reasonsOf(QStringLiteral("Incubate | Amount$ 2 | Times$ 2")).isEmpty());
+    EXPECT_TRUE(reasonsOf(QStringLiteral("Incubate | Amount$ 2 | Times$ 0")).isEmpty());
+    EXPECT_TRUE(reasonsOf(QStringLiteral("Incubate | Amount$ 2 | Times$ -1"))
+                    .contains(QStringLiteral("param:Incubate.Times")));
+    // A computed repeat count is read when its SVar is.
+    const rules::CardScript script = rules::CardScript::parse(
+        QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nA:SP$ Incubate | Amount$ 2 | Times$ X\n"
+                       "SVar:X:Number$2\n"));
+    const rules::FaceSupport face = rules::checkSupport(script.faces[0]);
+    ASSERT_EQ(face.abilities.size(), 1);
+    EXPECT_FALSE(face.abilities[0].reasons.contains(QStringLiteral("param:Incubate.Times")))
+        << face.abilities[0].reasons.join(", ").toStdString();
 }
 
 // --- resolve ---------------------------------------------------------------------------------------------------
@@ -355,6 +407,29 @@ TEST_F(T6uParamOtherATest, MakeCardWithoutTappedEntersUntapped)
     }
     ASSERT_NE(made, nullptr);
     EXPECT_FALSE(made->getTapped());
+}
+
+TEST_F(T6uParamOtherATest, IncubateTimesMakesOneIncubatorPerRepeatAndUndoes)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = cast(p, "Test Incubate Twice");
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    QList<Server_Card *> made;
+    for (Server_Card *card : p->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (!card->getTokenScript().isEmpty()) {
+            made.append(card);
+        }
+    }
+    ASSERT_EQ(made.size(), 2);
+    for (Server_Card *token : made) {
+        EXPECT_EQ(token->getTokenScript(), QStringLiteral("incubator_c_0_0_a_phyrexian"));
+        EXPECT_EQ(token->getCounter(token->counterIdForType("+1/+1")), 2);
+    }
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_TRUE(p->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
 }
 
 TEST_F(T6uParamOtherATest, CloakTappedEntersTapped)

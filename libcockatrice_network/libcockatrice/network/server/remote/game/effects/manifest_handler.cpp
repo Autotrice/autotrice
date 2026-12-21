@@ -623,6 +623,11 @@ public:
         if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 0) {
             return QStringLiteral("Incubate with a computed amount is not resolved by the server yet");
         }
+        // INCUBATE-TIMES: `Times$ N` repeats the incubate, one Incubator token each time.
+        int times = 1;
+        if (!effectsupport::amountOf(link, QStringLiteral("Times"), ctx, &times, QStringLiteral("1")) || times < 0) {
+            return QStringLiteral("Incubate with a computed number of repeats is not resolved by the server yet");
+        }
         if (!ctx.library->findToken(kIncubatorScript)) {
             return QStringLiteral("no Incubator token script on this server; incubate by hand");
         }
@@ -636,27 +641,30 @@ public:
         }
         const rules::ScriptAbility token = rules::ScriptAbility::parse(
             QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ 1").arg(kIncubatorScript));
+        const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(kIncubatorScript)->faces[0]);
         effectsupport::TokenPlan tokenPlan;
         tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
-        if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
-            return reason;
-        }
-        int replaced = 1;
-        QString why;
-        if (!effectsupport::replacedTokenCount(
-                *ctx.library, ctx.players, ctx.caster,
-                effectsupport::plannedTokenFacts(*ctx.library, kIncubatorScript, true, false), 1, &replaced, &why)) {
-            return why;
-        }
-        if (replaced != 1) {
-            return QStringLiteral(
-                "a replacement effect changes how many Incubator tokens are created; incubate by hand");
+        for (int i = 0; i < times; ++i) {
+            if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
+                return reason;
+            }
+            int replaced = 1;
+            QString why;
+            if (!effectsupport::replacedTokenCount(
+                    *ctx.library, ctx.players, ctx.caster,
+                    effectsupport::plannedTokenFacts(*ctx.library, kIncubatorScript, true, false), 1, &replaced,
+                    &why)) {
+                return why;
+            }
+            if (replaced != 1) {
+                return QStringLiteral(
+                    "a replacement effect changes how many Incubator tokens are created; incubate by hand");
+            }
+            out.effects.append(std::make_shared<IncubateEffect>(ctx.caster, look, amount, ctx.library, ctx.players));
         }
         if (ctx.tokensPlanned) {
             *ctx.tokensPlanned = tokenPlan.total;
         }
-        const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(kIncubatorScript)->faces[0]);
-        out.effects.append(std::make_shared<IncubateEffect>(ctx.caster, look, amount, ctx.library, ctx.players));
         return {};
     }
 
