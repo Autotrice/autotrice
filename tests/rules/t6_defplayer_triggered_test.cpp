@@ -13,16 +13,14 @@ namespace
 {
 
 const char *kAbilityCast = "Mode$ AbilityCast | ValidActivatingPlayer$ Player | ValidSA$ SpellAbility.!ManaAbility | "
-                          "Execute$ Trig";
+                           "Execute$ Trig";
 const char *kExhaust = "Mode$ AbilityCast | ValidActivatingPlayer$ Player | ValidSA$ Activated.Exhaust | Execute$ Trig";
 const char *kCombatDamageToYou =
     "Mode$ DamageDoneOnce | CombatDamage$ True | ValidSource$ Creature.OppCtrl | ValidTarget$ You | Execute$ Trig";
 const char *kCombatDamageToSelf =
     "Mode$ DamageDoneOnce | CombatDamage$ True | ValidSource$ Creature | ValidTarget$ Card.Self | Execute$ Trig";
-const char *kBecomesTarget =
-    "Mode$ BecomesTarget | ValidTarget$ Card.Self | Execute$ Trig";
-const char *kDamageToPlayer =
-    "Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ TrigImm";
+const char *kBecomesTarget = "Mode$ BecomesTarget | ValidTarget$ Card.Self | Execute$ Trig";
+const char *kDamageToPlayer = "Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ TrigImm";
 
 AbilitySupport check(const char *trigger, const char *link)
 {
