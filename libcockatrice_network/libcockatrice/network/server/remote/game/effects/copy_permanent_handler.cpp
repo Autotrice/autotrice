@@ -489,8 +489,8 @@ private:
     QString hasteSource; ///< non-null: grant the new tokens Haste until end of turn
     const rules::CardScriptLibrary *library = nullptr; ///< armCounters: to work out the counters after replacements
     QList<Server_Player *> players;                    ///< armCounters: every player, as the replacement scan wants
-    QString countersType;                             ///< armCounters: `WithCountersType$`, normalized
-    int countersAmount = 0;                           ///< armCounters: `WithCountersAmount$` (1 when absent)
+    QString countersType;                              ///< armCounters: `WithCountersType$`, normalized
+    int countersAmount = 0;                            ///< armCounters: `WithCountersAmount$` (1 when absent)
 };
 
 class CloneEffect : public PlannedEffect

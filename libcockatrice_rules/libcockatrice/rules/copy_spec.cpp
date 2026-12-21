@@ -82,11 +82,11 @@ struct Parser
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
         static const QSet<QString> permanent = {
-            "NumCopies",      "TokenTapped",  "TokenAttacking", "PumpKeywords",     "AddTypes",        "SetPower",
-            "SetToughness",   "PumpDuration", "Populate",       "AddKeywords",      "NonLegendary",    "AtEOT",
-            "Controller",     "DefinedName",  "SetColor",       "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
-            "RememberTokens", "TgtZone",      "NewName",        "Choices",          "WithCountersType",
-            "WithCountersAmount"};
+            "NumCopies",        "TokenTapped",     "TokenAttacking",   "PumpKeywords",      "AddTypes",
+            "SetPower",         "SetToughness",    "PumpDuration",     "Populate",          "AddKeywords",
+            "NonLegendary",     "AtEOT",           "Controller",       "DefinedName",       "SetColor",
+            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",   "RememberTokens",    "TgtZone",
+            "NewName",          "Choices",         "WithCountersType", "WithCountersAmount"};
         static const QSet<QString> clone = {
             "Choices",        "CloneTarget",  "Duration", "AddTypes",         "SetPower",        "SetToughness",
             "AddKeywords",    "NonLegendary", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",

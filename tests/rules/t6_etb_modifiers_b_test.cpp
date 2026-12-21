@@ -32,7 +32,8 @@ CopySpec parseLine(const QString &abilityText, const QMap<QString, QString> &sva
 TEST(EtbModifiersB, CopyPermanentWithCountersIsSupported)
 {
     EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Creature.YouCtrl | WithCountersType$ P1P1"));
-    EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Creature.YouCtrl | WithCountersType$ P1P1 | WithCountersAmount$ 2"));
+    EXPECT_TRUE(
+        supported("CopyPermanent | ValidTgts$ Creature.YouCtrl | WithCountersType$ P1P1 | WithCountersAmount$ 2"));
     const CopySpec one = parseLine("DB$ CopyPermanent | ValidTgts$ Creature.YouCtrl | WithCountersType$ P1P1");
     EXPECT_TRUE(one.isSupported()) << one.unsupported.join(",").toStdString();
     EXPECT_EQ(one.withCountersType, QStringLiteral("P1P1"));
@@ -50,4 +51,3 @@ TEST(EtbModifiersB, CopyPermanentWithCountersRefusesWhatItCannotRead)
                            "SVar:Y:Count$Valid Creature.YouCtrl\n"));
     EXPECT_FALSE(supported("Clone | ValidTgts$ Creature.Other | WithCountersType$ P1P1"));
 }
-
