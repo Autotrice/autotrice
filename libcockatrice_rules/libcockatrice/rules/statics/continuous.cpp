@@ -29,7 +29,8 @@ namespace
 /// Keywords a static may grant while the server can still run the card: the ones combat reads, plus the
 /// plain ones that change nothing it checks. Hexproof, Shroud, a fixed Ward, Flash, Convoke and the plain trigger
 /// keywords are shown on the card but target legality does not read granted keywords yet (KW-S2c), so the server does
-/// not enforce them.
+/// not enforce them. KW-COST-FORMS: a cost-bearing keyword (Equip:0, Crew:2, ...) whose shape the cost readers
+/// understand is granted the same way, shown on the card with its mechanic left to the players.
 bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &svars)
 {
     static const QSet<QString> grantable = {
@@ -47,7 +48,7 @@ bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &sv
         // Banding keeps combat damage manual (server_combat.cpp); Phasing is read from combatKeywordsOf at untap.
         "Banding", "Phasing"};
     if (grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword, svars) ||
-        isVariableWard(keyword, svars)) {
+        isVariableWard(keyword, svars) || grantedCostKeywordReadable(keyword, svars)) {
         return true;
     }
     return false;

@@ -2310,6 +2310,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     // permanent's controller (the zone's player) with the player whose turn it is.
                     facts.saddledThisTurnKnown = true;
                     facts.saddledThisTurn = card->isSaddled(game->getTurnEpoch());
+                    // Harnessed and a Room's fully-unlocked state are designations the permanent carries.
+                    facts.harnessedKnown = true;
+                    facts.harnessed = card->isHarnessed();
+                    facts.fullyUnlockedKnown = true;
+                    facts.fullyUnlocked = card->getUnlockedDoors().size() >= 2;
                     facts.activePlayerKnown = true;
                     facts.controlledByActivePlayer = game->getActivePlayer() == zone->getPlayer()->getPlayerId();
                 }

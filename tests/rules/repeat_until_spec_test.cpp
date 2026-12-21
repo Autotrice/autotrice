@@ -36,12 +36,12 @@ TEST(RepeatUntilSpecTest, LiveCountNoPassWritesIsSupported)
                           "SVar:Z:Count$Valid Creature.YouCtrl\n"));
 }
 
-TEST(RepeatUntilSpecTest, LiveCountThePassWritesIsRefused)
+TEST(RepeatUntilSpecTest, LiveCountThePassWritesIsReadAfterThePass)
 {
-    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBDraw | RepeatCheckSVar$ Z | RepeatSVarCompare$ LT7",
-                                    "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"
-                                    "SVar:Z:Count$InYourHand\n");
-    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:after-pass"))) << r.join(',').toStdString();
+    // The marker measures the stop condition after the pass ran, so a count the pass changes is the loop itself.
+    EXPECT_TRUE(supported("Repeat | RepeatSubAbility$ DBDraw | RepeatCheckSVar$ Z | RepeatSVarCompare$ LT7",
+                          "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"
+                          "SVar:Z:Count$InYourHand\n"));
 }
 
 TEST(RepeatUntilSpecTest, UnreadableCheckIsRefused)
@@ -137,10 +137,9 @@ TEST(RepeatUntilSpecTest, MathSuffixOnALiveCountIsRead)
 
 TEST(RepeatUntilSpecTest, MathSuffixDoesNotHideWhatTheCountReads)
 {
-    const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBDraw | RepeatCheckSVar$ Z | RepeatSVarCompare$ LT7",
-                                    "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"
-                                    "SVar:Z:Count$InYourHand/HalfUp\n");
-    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:after-pass"))) << r.join(',').toStdString();
+    EXPECT_TRUE(supported("Repeat | RepeatSubAbility$ DBDraw | RepeatCheckSVar$ Z | RepeatSVarCompare$ LT7",
+                          "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"
+                          "SVar:Z:Count$InYourHand/HalfUp\n"));
 }
 
 TEST(RepeatUntilSpecTest, RememberedSetCheckWithAChangeZoneAllProducerIsSupported)

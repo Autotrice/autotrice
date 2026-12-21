@@ -512,6 +512,12 @@ struct CardFacts
     /// `SaddledThisTurn`: the Mount/Vehicle was saddled this turn (the same kind of turn-epoch record as crew).
     bool saddledThisTurnKnown = false;
     bool saddledThisTurn = false;
+    /// `harnessed`: the Mount/Vehicle is harnessed (a designation the server keeps on the permanent).
+    bool harnessedKnown = false;
+    bool harnessed = false;
+    /// `FullyUnlocked`: a Room whose doors are all unlocked (CR 709.5), from the permanent's unlocked doors.
+    bool fullyUnlockedKnown = false;
+    bool fullyUnlocked = false;
     /// `IsSuspected`: the permanent is suspected (CR 701.58, a designation the server keeps on the card).
     bool suspectedKnown = false;
     bool isSuspected = false;
