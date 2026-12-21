@@ -53,10 +53,10 @@ TEST(T5ContConditionsTest, AMeasurablePresenceGateIsNotTheBlockerOfAnUnreadKeywo
 TEST(T5ContConditionsTest, AMeasurableSVarGateIsNotTheBlockerOfAnUnreadStackKeyword)
 {
     const QStringList reasons =
-        reasonsOf("S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Improvise | "
+        reasonsOf("S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Foretell | "
                   "CheckSVar$ X | SVarCompare$ EQ0 | Condition$ PlayerTurn\n"
                   "SVar:X:Count$ThisTurnCast_Card.YouCtrl\n");
-    EXPECT_TRUE(names(reasons, "zone-keyword:Improvise")) << reasons.join(',').toStdString();
+    EXPECT_TRUE(names(reasons, "zone-keyword:Foretell")) << reasons.join(',').toStdString();
     EXPECT_FALSE(names(reasons, "static-param:Continuous.CheckSVar")) << reasons.join(',').toStdString();
     EXPECT_FALSE(names(reasons, "static-param:Continuous.SVarCompare")) << reasons.join(',').toStdString();
     EXPECT_FALSE(names(reasons, "static-param:Continuous.Condition")) << reasons.join(',').toStdString();
