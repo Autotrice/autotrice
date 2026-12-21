@@ -4086,33 +4086,33 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
     record.cardId = token->getId();
     record.cardName = token->getName();
     record.crewRecorded = true;
+    // Crew and Saddle share this payment, so the action is the source's: a Mount is saddled, anything else crewed
+    // (the same test crewCandidates makes). One kind of event per action, never both: a card may carry a Mode$ Crewed
+    // and a Mode$ Saddled line, and both must not fire from one payment.
+    const bool saddling = serverrules::factsOf(*library, vehicle, true, false).types.contains(QStringLiteral("Mount"));
     QStringList names;
     for (Server_Card *member : crew) {
         mutators::setCardTapped(this, ges, member, true, true);
         record.tappedIds.append(member->getId());
         record.tappedNames.append(member->getName());
         names << member->getName();
-        // P5d: each creature that crews sets off Crewed triggers (one event each). The Vehicle is the event's
-        // subject (so Defined$ TriggeredCard* names it); ValidCrew$ judges the crewing creature.
-        TriggerEvent crewed;
-        crewed.kind = rules::TriggerSpec::Event::Crewed;
-        crewed.subject = vehicle;
-        crewed.subjectZoneChanges = vehicle->getZoneChanges();
-        crewed.controllerId = playerId; // the Vehicle is on the activating player's battlefield
-        crewed.name = vehicle->getName();
-        crewed.activeFace = vehicle->getActiveFace();
-        crewed.providerId = vehicle->getProviderId();
-        crewed.crewCard = member;
-        crewed.crewControllerId = playerId; // only the activating player's creatures can crew
-        crewed.crewCount = int(crew.size());
-        crewed.crewFacts = serverrules::factsOf(*library, member, true, false);
-        game->noteTriggerEvent(crewed);
-        // T5b keyword actions: Mode$ Saddled watches the creature that saddles a Mount or crews a Vehicle (Forge
-        // raises it for both actions; the Mount or Vehicle is the subject, the creature is ValidCrew$).
-        TriggerEvent saddled = crewed;
-        saddled.kind = rules::TriggerSpec::Event::Saddled;
-        saddled.turnPlayerId = game->getActivePlayer();
-        game->noteTriggerEvent(saddled);
+        // P5d: each creature that crews sets off Crewed triggers (one event each), or Saddled triggers when it
+        // saddled a Mount instead. The Mount or Vehicle is the event's subject (so Defined$ TriggeredCard* names
+        // it); ValidCrew$ judges the creature.
+        TriggerEvent action;
+        action.kind = saddling ? rules::TriggerSpec::Event::Saddled : rules::TriggerSpec::Event::Crewed;
+        action.subject = vehicle;
+        action.subjectZoneChanges = vehicle->getZoneChanges();
+        action.controllerId = playerId; // the Vehicle is on the activating player's battlefield
+        action.name = vehicle->getName();
+        action.activeFace = vehicle->getActiveFace();
+        action.providerId = vehicle->getProviderId();
+        action.crewCard = member;
+        action.crewControllerId = playerId; // only the activating player's creatures can crew
+        action.crewCount = int(crew.size());
+        action.crewFacts = serverrules::factsOf(*library, member, true, false);
+        action.turnPlayerId = game->getActivePlayer();
+        game->noteTriggerEvent(action);
     }
     // The Vehicle remembers how many crewed it, for the BecomesCrewed trigger when the crew ability resolves.
     vehicle->setPendingCrewCount(int(crew.size()));

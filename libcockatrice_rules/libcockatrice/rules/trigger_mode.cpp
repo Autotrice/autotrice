@@ -280,9 +280,8 @@ bool becomesCrewedMatches(const TriggerSpec &spec, const TriggerContext &context
     return !spec.hasCrewAmount || spec.crewAmount.test(context.crewCount, spec.crewAmount.value);
 }
 
-/// Mode$ Saddled: a creature saddled a Mount or crewed a Vehicle (Forge raises it for both actions, CR 702.171). The
-/// Mount or Vehicle is the event's subject; ValidCrew$ judges the creature (TriggerContext::crew). Phase$ /
-/// PlayerTurn$ narrow when.
+/// Mode$ Saddled: a creature saddled a Mount (CR 702.171). The Mount is the event's subject; ValidCrew$ judges the
+/// creature (TriggerContext::crew). Phase$ / PlayerTurn$ narrow when. A crew action is Mode$ Crewed's, never this one.
 void parseSaddled(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::Saddled;
@@ -559,7 +558,7 @@ void registerKeywordActionTriggers(TriggerModeRegistry &registry)
         registry.add(mode);
     };
     add(QStringLiteral("Saddled"), TriggerSpec::Event::Saddled, saddledMatches, parseSaddled,
-        QStringLiteral("Whenever a creature saddles a Mount or crews a Vehicle."), true);
+        QStringLiteral("Whenever a creature saddles a Mount."), true);
     add(QStringLiteral("BecomesSaddled"), TriggerSpec::Event::BecomesSaddled, becomesSaddledMatches,
         parseBecomesSaddled, QStringLiteral("Whenever a Mount becomes saddled."), true);
     add(QStringLiteral("Stationed"), TriggerSpec::Event::Stationed, stationedMatches, parseStationed,

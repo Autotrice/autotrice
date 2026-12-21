@@ -1,6 +1,6 @@
 /**
  * @file train_t5b_trig_modes_keyword_actions_test.cpp
- * @brief The keyword-action trigger modes (T5b): a creature saddles or crews (Saddled), a Mount becomes saddled
+ * @brief The keyword-action trigger modes (T5b): a creature saddles a Mount (Saddled), a Mount becomes saddled
  *        (BecomesSaddled), a creature stations a Spacecraft (Stationed) and cards are devoured (Devoured). Made-up
  *        cards in Forge syntax.
  * @ingroup Tests
@@ -99,6 +99,10 @@ const char *kScripts[][2] = {
                       "TriggerZones$ Battlefield | Execute$ TrigLife\n"
                       "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"crew_rover", "Name:Test Crew Rover\nManaCost:2\nTypes:Artifact Vehicle\nPT:3/3\nK:Crew:1\n"},
+    // Crewed: the watcher is the creature that crews (ValidCrew$ Card.Self).
+    {"crewed_watcher", "Name:Test Crewed Watcher\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
+                       "T:Mode$ Crewed | ValidCrew$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                       "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     // Stationed: the Spacecraft watches, ValidCrew$ judges the stationing creature.
     {"station_watcher", "Name:Test Station Watcher\nManaCost:2\nTypes:Artifact Spacecraft\nK:Station\n"
                         "T:Mode$ Stationed | ValidCard$ Card.Self | ValidCrew$ Creature | TriggerZones$ Battlefield | "
@@ -119,7 +123,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Saddler Watcher", "Test Mount Watcher", "Test Crew Rover", "Test Station Watcher",
-                             "Test Station Human", "Test Devour Watcher", "Test Devourer"}) {
+                             "Test Station Human", "Test Devour Watcher", "Test Devourer", "Test Crewed Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -383,8 +387,41 @@ TEST_F(TrigModesKeywordActionsTest, SaddlingOffersSaddledThenBecomesSaddled)
         << "the Mount became saddled for the first time this turn";
 }
 
-// The same Saddled mode fires when a creature crews a Vehicle (Forge's Saddled covers both).
-TEST_F(TrigModesKeywordActionsTest, CrewingAlsoOffersSaddled)
+// The Saddled mode fires only for a saddle: a card with both a Mode$ Saddled and a Mode$ Crewed line must not get
+// both from one action (Reckless Velocitaur's +2/+0 would become +4/+0).
+TEST_F(TrigModesKeywordActionsTest, SaddlingOffersSaddledNotCrewed)
+{
+    startGame();
+    place(players[0], "Test Crewed Watcher", ZoneNames::TABLE);
+    Server_Card *mount = place(players[0], "Test Mount Watcher", ZoneNames::TABLE);
+    ASSERT_NE(mount, nullptr);
+    GameEventStorage act;
+    ASSERT_EQ(activate(players[0], mount, 0, act), Response::RespOk);
+    const Event_PromptRequest prompt = requestOf(act);
+    ASSERT_NE(prompt.prompt().prompt_id(), 0u);
+    act.sendToGame(game);
+    ASSERT_EQ(answer(players[0], prompt, {0}), Response::RespOk); // the watcher saddles
+    EXPECT_TRUE(triggerOffers(players[0]).isEmpty()) << "a saddle is not a crew";
+}
+
+// ... and crewing offers Crewed, not Saddled.
+TEST_F(TrigModesKeywordActionsTest, CrewingOffersCrewedNotSaddled)
+{
+    startGame();
+    place(players[0], "Test Crewed Watcher", ZoneNames::TABLE);
+    Server_Card *rover = place(players[0], "Test Crew Rover", ZoneNames::TABLE);
+    ASSERT_NE(rover, nullptr);
+    GameEventStorage act;
+    ASSERT_EQ(activate(players[0], rover, 0, act), Response::RespOk);
+    const Event_PromptRequest prompt = requestOf(act);
+    ASSERT_NE(prompt.prompt().prompt_id(), 0u);
+    act.sendToGame(game);
+    ASSERT_EQ(answer(players[0], prompt, {0}), Response::RespOk);
+    EXPECT_EQ(offerNames(players[0]), QStringList{"Test Crewed Watcher"});
+}
+
+// A Saddled watcher sees nothing when the creature crews instead of saddling.
+TEST_F(TrigModesKeywordActionsTest, CrewingDoesNotOfferSaddled)
 {
     startGame();
     place(players[0], "Test Saddler Watcher", ZoneNames::TABLE);
@@ -396,7 +433,7 @@ TEST_F(TrigModesKeywordActionsTest, CrewingAlsoOffersSaddled)
     ASSERT_NE(prompt.prompt().prompt_id(), 0u);
     act.sendToGame(game);
     ASSERT_EQ(answer(players[0], prompt, {0}), Response::RespOk);
-    EXPECT_EQ(offerNames(players[0]), QStringList{"Test Saddler Watcher"});
+    EXPECT_TRUE(triggerOffers(players[0]).isEmpty());
 }
 
 // Monoist Gravliner: the Spacecraft watches being stationed, and ValidCrew$ judges the creature that did it.
