@@ -959,7 +959,7 @@ public:
         QMap<QString, Candidate> byKey;
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
-        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.responderId = chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId();
         prompt.min = 1; // `Optional$ True` is the resolver's own yes/no question, asked before this pick
         prompt.max = 1;
         prompt.text = link.has(QStringLiteral("ChoiceTitle")) ? link.param(QStringLiteral("ChoiceTitle"))
