@@ -916,6 +916,13 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::AbilityActivated:
             scope.hasTriggeredSourceSA = true; // the activated ability on the stack
+            // The activator is the event's controller, and only a permanent's controller may activate
+            // its ability, so the source card's controller is that player too.
+            scope.hasTriggeredActivator = true;
+            scope.hasTriggeredCardController = true;
+            break;
+        case TriggerSpec::Event::ExhaustActivated:
+            scope.hasTriggeredActivator = true; // the player who activated the exhaust ability
             break;
         case TriggerSpec::Event::Proliferate:
         case TriggerSpec::Event::BecomeMonarch:
@@ -978,6 +985,12 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
         // TRIGGERED-TARGET-2: the card-valued form names the permanent hit; a player hit refuses it at resolve.
         if (!(target.any || target.cards) || spec.damageDone.dealtOnce) {
             scope.hasTriggeredTargetCard = false;
+        }
+        // Combat damage to a player comes from an attacking creature, so the source's controller is the attacking
+        // player. A card target could be hit by a blocker instead, so it keeps the form manual.
+        if (spec.damageDone.combat == DamageDoneSpec::Combat::Only && !target.cards &&
+            (target.anyPlayer || target.you || target.opponent)) {
+            scope.hasTriggeredAttackerController = true;
         }
     }
     return scope;
@@ -3859,8 +3872,9 @@ void checkChain(const CardFace &face,
                     flow.remembersPlayers || triggerScope.hasTriggeredPlayer || flow.parentTargets || playerChosen;
             }
             // TriggerAmount$ gives the reflexive trigger's event the number its Execute$ chain reads as
-            // `TriggerCount$Amount`.
-            TriggerScope refScope;
+            // `TriggerCount$Amount`. The reflex offer token carries the spawner's record, so `Spawner>`-prefixed
+            // (and bare) Triggered* names still read what the spawning trigger supplied.
+            TriggerScope refScope = triggerScope;
             refScope.hasTriggerAmount = ability.has(QStringLiteral("TriggerAmount"));
             checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, refTargeted, refChosen, refFlow,
                        depth + 1, refScope);
@@ -5032,9 +5046,11 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // from the offered trigger's record, so it is refused where this trigger's event doesn't fill that field.
         if (ability.api == QLatin1String("GainControl") || ability.api == QLatin1String("GainControlVariant")) {
             const QString who = ability.param(QStringLiteral("NewController")).trimmed();
+            // The resolver reads the recorded source controller (damageSourceController), which the event fills
+            // where hasTriggeredSourceController says: the source card itself is not needed.
             const bool filled =
                 who == QLatin1String("TriggeredSourceController")
-                    ? triggerScope.hasTriggeredSource
+                    ? triggerScope.hasTriggeredSourceController
                     : ((who == QLatin1String("TriggeredPlayer") || who == QLatin1String("TriggeredTarget")) &&
                        definedPlayerSupported(who, triggerScope));
             if (!filled && (who == QLatin1String("TriggeredPlayer") || who == QLatin1String("TriggeredTarget") ||
