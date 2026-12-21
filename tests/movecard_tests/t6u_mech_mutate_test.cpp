@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -250,6 +251,13 @@ protected:
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
     }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
 };
 
 TEST_F(T6uMechMutateTest, TheMergedFaceTakesTheTopNameTypesAndPtAndEveryComponentsRulesText)
@@ -328,6 +336,18 @@ TEST_F(T6uMechMutateTest, EveryComponentOffersItsOwnMutatesTrigger)
         game->offerTriggers(ges);
     }
     EXPECT_EQ(memberCount(players[0]), 2) << "both components' Mutates triggers are offered";
+
+    // One resolved trigger undoes as a unit.
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk);
+    }
+    EXPECT_GT(lifeOf(players[0]), life);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    }
+    EXPECT_EQ(lifeOf(players[0]), life) << "the undo takes the life gain back";
 
     int resolved = 0;
     while (!offers(players[0]).isEmpty()) {
