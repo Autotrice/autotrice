@@ -792,8 +792,13 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), ctx, &amount) || amount <= 0) {
             return QStringLiteral("this reflected damage has an amount the server can't work out; deal it by hand");
         }
-        out.append(std::make_shared<BodyEffect>(request.outer.game,
-                                                std::make_shared<RedirectDamageEffect>(named.first(), amount)));
+        // The reflected damage is dealt by the replacing permanent (the body's card), not by the replaced damage's
+        // source, and it is never combat damage.
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game,
+            std::make_shared<RedirectDamageEffect>(request.outer.game, request.outer.library, request.source,
+                                                   request.controller ? request.controller->getPlayerId() : -1,
+                                                   named.first(), amount, false)));
         return {};
     }
     if (link.api == QLatin1String("RemoveCounter")) {
