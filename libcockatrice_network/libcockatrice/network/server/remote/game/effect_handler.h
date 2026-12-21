@@ -442,6 +442,7 @@ bool auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link);
 /// Built-in families, one file each under effects/.
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
+std::shared_ptr<const EffectHandler> makeDayTimeHandler();
 std::shared_ptr<const EffectHandler> makePhasesHandler();
 std::shared_ptr<const EffectHandler> makeExtraTurnHandler();
 std::shared_ptr<const EffectHandler> makeProliferateHandler();

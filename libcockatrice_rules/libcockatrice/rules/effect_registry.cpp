@@ -230,6 +230,7 @@ EffectRegistry::EffectRegistry()
     registerRemoveFromCombatChecks(*this);
     registerAddPhaseChecks(*this); // API-ADD-PHASE
     registerStoreSvarChecks(*this);
+    registerDayTimeChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()

@@ -1,5 +1,5 @@
-// TapAll and UntapAll: the support side. The resolve side is game/effects/tap_untap_all_handler.cpp in the
-// network library.
+// TapAll, UntapAll and TapOrUntapAll: the support side. The resolve side is
+// game/effects/tap_untap_all_handler.cpp in the network library.
 
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -10,14 +10,23 @@ namespace rules
 namespace
 {
 
-/// Taps or untaps every permanent matching ValidCards$. A ValidTgts$ player limits it to that player's permanents. The
-/// selector is the only other parameter besides `RememberTapped$ True` (TapAll) / `RememberUntapped$ True` (UntapAll),
-/// which remember the permanents this link changed (not those already tapped or untapped); anything else the script says
-/// (Defined$...) keeps the link manual.
+/// Whether @p api taps, untaps, or asks the caster which.
+bool isTapOrUntapAll(const QString &api)
+{
+    return api == QLatin1String("TapOrUntapAll") || api == QLatin1String("TaporUntapAll");
+}
+
+/// Taps or untaps every permanent matching ValidCards$. A ValidTgts$ player limits it to that player's permanents.
+/// TapAll and UntapAll also read `RememberTapped$ True` / `RememberUntapped$ True`, which remember the permanents
+/// this link changed (not those already tapped or untapped). TapOrUntapAll asks the caster whether to tap or untap
+/// when it resolves, so it remembers nothing. ValidMessage$ is only the client's stack text and is ignored; anything
+/// else the script says (Defined$...) keeps the link manual.
 QStringList checkTapUntapAll(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidCards", "ValidTgts", "RememberTapped", "RememberUntapped"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    const bool tapOrUntapAll = isTapOrUntapAll(ability.api);
+    static const QSet<QString> tapAllowed = {"ValidCards", "ValidTgts", "RememberTapped", "RememberUntapped"};
+    static const QSet<QString> tapOrUntapAllowed = {"ValidCards", "ValidTgts", "ValidMessage"};
+    QStringList reasons = checkLinkParams(ability, tapOrUntapAll ? tapOrUntapAllowed : tapAllowed, playerChosen);
     for (const char *key : {"RememberTapped", "RememberUntapped"}) {
         const bool own = QLatin1String(key) == (ability.api == QLatin1String("TapAll") ? QLatin1String("RememberTapped")
                                                                                         : QLatin1String("RememberUntapped"));
@@ -45,8 +54,11 @@ void registerTapUntapAllChecks(EffectRegistry &registry)
 {
     EffectCheck check;
     check.check = checkTapUntapAll;
+    check.changesBoard = true;
     registry.add(QStringLiteral("TapAll"), check);
     registry.add(QStringLiteral("UntapAll"), check);
+    registry.add(QStringLiteral("TapOrUntapAll"), check);
+    registry.add(QStringLiteral("TaporUntapAll"), check); // the old spelling some scripts use
 }
 
 } // namespace rules
