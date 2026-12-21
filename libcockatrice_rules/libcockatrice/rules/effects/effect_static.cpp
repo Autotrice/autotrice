@@ -9,6 +9,7 @@
 #include "effect_static.h"
 
 #include "../ability_grant.h"
+#include "../cant_action_static.h"
 #include "../cant_prevent_static.h"
 #include "../cant_regenerate.h"
 #include "../cant_target.h"
@@ -1773,6 +1774,95 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             continue;
         }
+        bool usable = false;
+        bool anyReason = false;
+        // CANT-TARGET-EFFECT: a `Mode$ CantTarget` static hosted by an effect ("spells can't target that creature this
+        // turn"), read by serverrules::cantTarget on every targeting beside the board's. The condition is judged when
+        // a target is chosen, so only a gate reading the table can be.
+        if (ability.api == QLatin1String("CantTarget")) {
+            const CantTargetStatic cantTarget = CantTargetStatic::parse(ability);
+            if (cantTarget.isSupported() &&
+                (!cantTarget.condition.conditional || gateReadsTableOnly(ability, cantTarget.condition, svars))) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:mode.CantTarget"));
+                for (const QString &why : cantTarget.reasons) {
+                    spec.reasons.append(QStringLiteral("static:CantTarget:") + why);
+                }
+                if (cantTarget.isSupported()) {
+                    spec.reasons.append(QStringLiteral("static:CantTarget:condition"));
+                }
+                anyReason = true;
+            }
+            continue;
+        }
+        // CANT-ACTION-EFFECT: `CantSacrifice` / `CantPutCounter` / `IgnoreLegendRule` hosted by an effect. The readers
+        // that judge a printed static visit an Effect's lines too (serverrules::anyStatic), so a form they can read is
+        // carried; a gate is judged when the action happens, from the table only.
+        if (ability.api == QLatin1String("CantSacrifice") || ability.api == QLatin1String("CantPutCounter") ||
+            ability.api == QLatin1String("IgnoreLegendRule")) {
+            QStringList unread;
+            StaticCondition condition;
+            if (ability.api == QLatin1String("CantSacrifice")) {
+                const CantSacrificeStatic cant = CantSacrificeStatic::parse(ability);
+                unread = cant.reasons;
+                condition = cant.condition;
+            } else if (ability.api == QLatin1String("CantPutCounter")) {
+                const CantPutCounterStatic cant = CantPutCounterStatic::parse(ability);
+                unread = cant.reasons;
+                condition = cant.condition;
+            } else {
+                const IgnoreLegendRuleStatic legend = IgnoreLegendRuleStatic::parse(ability);
+                unread = legend.reasons;
+                condition = legend.condition;
+            }
+            if (unread.isEmpty() && (!condition.conditional || gateReadsTableOnly(ability, condition, svars))) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:mode.") + ability.api);
+                for (const QString &why : unread) {
+                    spec.reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + why);
+                }
+                if (unread.isEmpty()) {
+                    spec.reasons.append(QStringLiteral("static:") + ability.api + QStringLiteral(":condition"));
+                }
+                anyReason = true;
+            }
+            continue;
+        }
+        // UNSPENT-MANA-EFFECT: "you don't lose unspent mana as steps and phases end", read by
+        // Server_Game::unspentManaFor from an Effect's statics too. Only the known shape is carried: a player word the
+        // pool reader takes and a single colour (or none).
+        if (ability.api == QLatin1String("UnspentMana")) {
+            static const QSet<QString> colors = {QStringLiteral("White"), QStringLiteral("Blue"),
+                                                 QStringLiteral("Black"), QStringLiteral("Red"),
+                                                 QStringLiteral("Green"), QStringLiteral("Colorless")};
+            QStringList unread;
+            for (const auto &[key, value] : ability.params) {
+                if (key == QLatin1String("ValidPlayer")) {
+                    if (value != QLatin1String("You") && value != QLatin1String("Player")) {
+                        unread.append(QStringLiteral("ValidPlayer$ ") + value);
+                    }
+                } else if (key == QLatin1String("ManaType")) {
+                    if (!colors.contains(value)) {
+                        unread.append(QStringLiteral("ManaType$ ") + value);
+                    }
+                } else if (key != QLatin1String("Mode") && key != QLatin1String("Secondary") &&
+                           !key.startsWith(QLatin1String("AI")) && !key.endsWith(QLatin1String("Description"))) {
+                    unread.append(key);
+                }
+            }
+            if (unread.isEmpty()) {
+                usable = true;
+            } else {
+                spec.reasons.append(QStringLiteral("static:mode.UnspentMana"));
+                for (const QString &why : unread) {
+                    spec.reasons.append(QStringLiteral("static:UnspentMana:") + why);
+                }
+                anyReason = true;
+            }
+            continue;
+        }
         // CANT-REGENERATE: `Mode$ CantRegenerate` hosted by an effect ("that creature can't be regenerated this
         // turn"), read by serverrules beside the printed statics. The selector judges the card that would
         // regenerate; the Effect supplies the remembered set.
@@ -1785,8 +1875,6 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             continue;
         }
-        bool usable = false;
-        bool anyReason = false;
         // CANT-REGENERATE: `Mode$ CantRegenerate` hosted by an effect ("that creature can't be regenerated this
         // turn"), read by serverrules beside the printed statics. The selector judges the card that would
         // regenerate; the Effect supplies the remembered set.
