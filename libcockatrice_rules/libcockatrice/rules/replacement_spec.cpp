@@ -285,8 +285,32 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
     if (notFirst && line.param(QStringLiteral("NotFirstCardInDrawStep")).trimmed() != QLatin1String("True")) {
         return std::nullopt;
     }
+    // The empty-library check is all three keys with exactly the values the draw gate reads, or none of them.
+    const bool anyPresent = line.has(QStringLiteral("IsPresent")) || line.has(QStringLiteral("PresentZone")) ||
+                            line.has(QStringLiteral("PresentCompare"));
+    const bool emptyLibraryCheck = line.has(QStringLiteral("IsPresent")) && line.has(QStringLiteral("PresentZone")) &&
+                                   line.has(QStringLiteral("PresentCompare")) &&
+                                   line.param(QStringLiteral("PresentZone")).trimmed() == QLatin1String("Library") &&
+                                   line.param(QStringLiteral("PresentCompare")).trimmed() == QLatin1String("EQ0") &&
+                                   line.param(QStringLiteral("IsPresent")).trimmed() == QLatin1String("Card.YouOwn");
     int handMax = -1;
-    if (line.has(QStringLiteral("CheckSVar")) || line.has(QStringLiteral("SVarCompare"))) {
+    StaticCondition condition;
+    if (anyPresent && !emptyLibraryCheck) {
+        // T6: another board gate (Archmage Ascension: "as long as CARDNAME has six or more quest counters"). It is
+        // read as a static condition the draw gate measures; a zone/compare pair without IsPresent says nothing.
+        // A bare `Card.YouOwn` stays the empty-library idiom's business: without its zone and compare it is either a
+        // malformed empty-library check or a battlefield check, and the draw gate cannot tell them apart.
+        if (!line.has(QStringLiteral("IsPresent")) || line.has(QStringLiteral("PresentZone")) ||
+            line.has(QStringLiteral("PresentCompare")) || line.has(QStringLiteral("CheckSVar")) ||
+            line.has(QStringLiteral("SVarCompare")) ||
+            line.param(QStringLiteral("IsPresent")).trimmed() == QLatin1String("Card.YouOwn")) {
+            return std::nullopt;
+        }
+        condition = StaticCondition::parseParams(line);
+        if (!condition.conditional || !condition.isSupported() || !condition.unmeasurable(face.svars).isEmpty()) {
+            return std::nullopt;
+        }
+    } else if (line.has(QStringLiteral("CheckSVar")) || line.has(QStringLiteral("SVarCompare"))) {
         static const QRegularExpression compare(QStringLiteral("^LE(\\d{1,3})$"));
         const QRegularExpressionMatch m = compare.match(line.param(QStringLiteral("SVarCompare")).trimmed());
         if (!m.hasMatch() || face.svars.value(line.param(QStringLiteral("CheckSVar")).trimmed()).trimmed() !=
@@ -294,14 +318,6 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
             return std::nullopt;
         }
         handMax = m.captured(1).toInt();
-    }
-    // The empty-library check is all three keys with exactly the values the draw gate reads, or none of them.
-    const bool anyPresent = line.has(QStringLiteral("IsPresent")) || line.has(QStringLiteral("PresentZone")) ||
-                            line.has(QStringLiteral("PresentCompare"));
-    if (anyPresent && (line.param(QStringLiteral("PresentZone")).trimmed() != QLatin1String("Library") ||
-                       line.param(QStringLiteral("PresentCompare")).trimmed() != QLatin1String("EQ0") ||
-                       line.param(QStringLiteral("IsPresent")).trimmed() != QLatin1String("Card.YouOwn"))) {
-        return std::nullopt;
     }
     const QString svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
@@ -316,6 +332,7 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
     out.notFirstInDrawStep = notFirst;
     out.handMax = handMax;
     out.number = line.param(QStringLiteral("Number")).trimmed();
+    out.condition = condition;
     return out;
 }
 
@@ -2262,9 +2279,18 @@ static bool parseDamageRedirect(const CardFace &face, const ScriptAbility &r, Re
             filterLine.params.removeAt(i);
         }
     }
-    out.filter = parsePrevention(filterLine, true);
+    out.filter = parsePrevention(filterLine, true, /*allowGate=*/true);
     if (!out.filter.permanentSupported() || out.filter.anyTarget) {
         return false;
+    }
+    // t6-repl-dmg-redirect: "as long as CARDNAME is untapped" (Martyrs of Korlis, Veteran Bodyguard): the gate is
+    // measured from the holder when the damage is matched.
+    const StaticCondition gate = StaticCondition::parseParams(filterLine);
+    if (gate.conditional) {
+        if (!gate.isSupported() || !gate.unmeasurable(face.svars).isEmpty()) {
+            return false;
+        }
+        out.filter.condition = gate;
     }
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
     static const QSet<QString> bodyKeys = {"VarName", "VarValue", "VarType"};
@@ -2603,6 +2629,10 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
             out.redirectTo = ReplacementSpec::DamageBody::SourceController;
         } else if (redirect == QLatin1String("Remembered")) {
             out.redirectTo = ReplacementSpec::DamageBody::Remembered;
+        } else if (redirect == QLatin1String("Enchanted") || redirect == QLatin1String("Equipped")) {
+            // t6-repl-dmg-redirect: Pariah / Pariah's Shield send the damage to the permanent the aura or equipment
+            // is attached to.
+            out.redirectTo = ReplacementSpec::DamageBody::AttachedTo;
         } else {
             return false;
         }
@@ -2617,7 +2647,7 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
             filterLine.params.append({key, value});
         }
     }
-    out.filter = parsePrevention(filterLine, true);
+    out.filter = parsePrevention(filterLine, true, /*allowGate=*/true);
     const ReplacementSpec::Prevention &f = out.filter;
     // t5b-repl-dmg-redirect: an Effect's line (no ActiveZones, or ActiveZones$ Command) may send damage to what the
     // Effect remembers; the server plans that body for Effect hosts too (hasDamageRedirectBody). A chosen source's
@@ -2630,6 +2660,15 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
     // own: its filters are read when nothing but the holder-relative forms is left.
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
     const bool effectHost = zones.isEmpty() || zones == QLatin1String("Command");
+    // t6-repl-dmg-redirect: a permanent's own line may be gated ("as long as CARDNAME is untapped", Pariah's Shield's
+    // "while equipped"). The server measures the gate from the holder; an Effect's line has no board of its own.
+    const StaticCondition gate = StaticCondition::parseParams(filterLine);
+    if (gate.conditional) {
+        if (effectHost || !gate.isSupported() || !gate.unmeasurable(face.svars).isEmpty()) {
+            return false;
+        }
+        out.filter.condition = gate;
+    }
     const bool redirectToRemembered = redirect == QLatin1String("Remembered");
     const bool hasVictim = f.targetYou || f.targetPlayer || f.targetOpponent || f.hasTargetCard;
     // Only a redirect body reads a card victim: the Mill/GainLife/PutCounter bodies name a player.
