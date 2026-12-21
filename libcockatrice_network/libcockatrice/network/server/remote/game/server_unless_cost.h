@@ -171,8 +171,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         // t5b-cost-trigger: N graveyard cards of the type, put into the payer's library by the ChangeZone link.
         // t5b-cost-unless: the same from the payer's hand.
         const bool fromHand = part.kind == QLatin1String("PutCardToLibFromHand");
-        const Server_CardZone *zone =
-            payer->getZones().value(fromHand ? ZoneNames::HAND : ZoneNames::GRAVE, nullptr);
+        const Server_CardZone *zone = payer->getZones().value(fromHand ? ZoneNames::HAND : ZoneNames::GRAVE, nullptr);
         if (!zone) {
             return false;
         }

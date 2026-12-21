@@ -52,8 +52,8 @@ TEST(T5CostUnless, ManaAndOnePartIsOneWholeCost)
     EXPECT_EQ(life.param(QStringLiteral("LifeAmount")), QStringLiteral("1"));
     // The same with a coloured mana cost, and on a Counter link whose payer is its target's controller.
     EXPECT_TRUE(specOf(QStringLiteral("B PayLife<1>")).isSupported());
-    const UnlessSpec counter = specOf(QStringLiteral("1 PayLife<1>"), "",
-                                      QStringLiteral("DB$ Counter | TargetType$ Spell | ValidTgts$ Card"));
+    const UnlessSpec counter =
+        specOf(QStringLiteral("1 PayLife<1>"), "", QStringLiteral("DB$ Counter | TargetType$ Spell | ValidTgts$ Card"));
     EXPECT_TRUE(counter.isSupported()) << counter.unsupported.join(",").toStdString();
 }
 
@@ -89,8 +89,7 @@ TEST(T5CostUnless, DrawNamesThePlayerWhoDraws)
                                         QStringLiteral("DB$ Draw | UnlessPayer$ DefendingPlayer"));
     ASSERT_TRUE(defending.isSupported()) << defending.unsupported.join(",").toStdString();
     EXPECT_EQ(defending.payerText, QStringLiteral("TriggeredDefendingPlayer"));
-    EXPECT_EQ(defending.paymentLink().param(QStringLiteral("Defined")),
-              QStringLiteral("TriggeredDefendingPlayer"));
+    EXPECT_EQ(defending.paymentLink().param(QStringLiteral("Defined")), QStringLiteral("TriggeredDefendingPlayer"));
 
     const UnlessSpec triggered = specOf(QStringLiteral("Draw<1/Player.TriggeredPlayer>"), "",
                                         QStringLiteral("DB$ Draw | UnlessPayer$ TriggeredPlayer"));

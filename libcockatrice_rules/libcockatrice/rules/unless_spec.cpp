@@ -266,8 +266,7 @@ bool payerPaysOwnParts(const QList<CostPart> &parts)
             each.kind == QLatin1String("PayEnergy") || each.kind == QLatin1String("Draw") ||
             each.kind == QLatin1String("Reveal") || each.kind == QLatin1String("Discard") ||
             each.kind == QLatin1String("Mill") || each.kind == QLatin1String("ExileFromHand") ||
-            each.kind == QLatin1String("PutCardToLibFromGrave") ||
-            each.kind == QLatin1String("PutCardToLibFromHand")) {
+            each.kind == QLatin1String("PutCardToLibFromGrave") || each.kind == QLatin1String("PutCardToLibFromHand")) {
             return true;
         }
         if (UnlessSpec::isVariableAmount(each)) {
@@ -407,15 +406,13 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     // t5b-cost-unless: a Draw<N/Player.X> cost draws for X, and the server checks and pays it against the payer's
     // library, so X must be the payer (Player.Activator is the payer by definition).
     for (const CostPart &each : everyPart) {
-        if (each.kind != QLatin1String("Draw") || each.selector.isEmpty() ||
-            each.selector == QLatin1String("You")) {
+        if (each.kind != QLatin1String("Draw") || each.selector.isEmpty() || each.selector == QLatin1String("You")) {
             continue;
         }
-        const bool same = each.selector == QLatin1String("Player.Activator") ||
-                          (each.selector == QLatin1String("Player.TriggeredPlayer") &&
-                           payer == QLatin1String("TriggeredPlayer")) ||
-                          (each.selector == QLatin1String("Player.TriggeredTarget") &&
-                           payer == QLatin1String("TriggeredTarget"));
+        const bool same =
+            each.selector == QLatin1String("Player.Activator") ||
+            (each.selector == QLatin1String("Player.TriggeredPlayer") && payer == QLatin1String("TriggeredPlayer")) ||
+            (each.selector == QLatin1String("Player.TriggeredTarget") && payer == QLatin1String("TriggeredTarget"));
         if (!same) {
             spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
             break;
@@ -546,24 +543,26 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         text = QStringLiteral("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Hidden$ True | Mandatory$ True | "
                               "ChangeType$ %1 | ChangeNum$ %2 | DefinedPlayer$ %3")
                    .arg(valid, amount, who);
-    } else if (part.kind == QLatin1String("PutCardToLibFromGrave") || part.kind == QLatin1String("PutCardToLibFromHand")) {
+    } else if (part.kind == QLatin1String("PutCardToLibFromGrave") ||
+               part.kind == QLatin1String("PutCardToLibFromHand")) {
         // t5b-cost-trigger: put N cards of a type from the payer's graveyard at the given library position.
         // t5b-cost-unless: the same from their hand (`PutCardToLibFromHand<1/0/Card>`).
         const bool fromHand = part.kind == QLatin1String("PutCardToLibFromHand");
         QString type = part.description;
         type.replace(QLatin1Char(';'), QLatin1Char(','));
-        text = QStringLiteral("DB$ ChangeZone | Origin$ %1 | Destination$ Library | LibraryPosition$ %2 | "
-                              "ChangeType$ %3 | ChangeNum$ %4 | DefinedPlayer$ %5 | Hidden$ True | Mandatory$ True")
-                   .arg(fromHand ? QStringLiteral("Hand") : QStringLiteral("Graveyard"),
-                        part.selector, type, amount, who);
+        text =
+            QStringLiteral("DB$ ChangeZone | Origin$ %1 | Destination$ Library | LibraryPosition$ %2 | "
+                           "ChangeType$ %3 | ChangeNum$ %4 | DefinedPlayer$ %5 | Hidden$ True | Mandatory$ True")
+                .arg(fromHand ? QStringLiteral("Hand") : QStringLiteral("Graveyard"), part.selector, type, amount, who);
     } else if (part.kind == QLatin1String("RemoveAnyCounter")) {
         // t5b-cost-trigger: one counter of any type off the source.
         text = QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ Any | CounterNum$ 1");
     } else if (part.kind == QLatin1String("Draw")) {
         // t5b-cost-unless: the player the cost names draws; `Player.Activator` is the one paying.
-        const QString draws = part.selector == QLatin1String("Player.TriggeredPlayer") ? QStringLiteral("TriggeredPlayer")
-                              : part.selector == QLatin1String("Player.TriggeredTarget") ? QStringLiteral("TriggeredTarget")
-                                                                                          : who;
+        const QString draws =
+            part.selector == QLatin1String("Player.TriggeredPlayer")   ? QStringLiteral("TriggeredPlayer")
+            : part.selector == QLatin1String("Player.TriggeredTarget") ? QStringLiteral("TriggeredTarget")
+                                                                       : who;
         text = QStringLiteral("DB$ Draw | Defined$ %1 | NumCards$ %2").arg(draws, amount);
     } else if (part.kind == QLatin1String("Mill")) {
         text = QStringLiteral("DB$ Mill | Defined$ %1 | NumCards$ %2").arg(who, amount);
@@ -692,8 +691,7 @@ QString textOf(const CostPart &part)
     // A literal amount keeps its number, which the payer's plan may have changed (per-counter costs).
     bool numeric = false;
     part.amountText.toInt(&numeric);
-    const QString number =
-        numeric || part.amount >= 1 ? QString::number(part.amount) : part.amountText;
+    const QString number = numeric || part.amount >= 1 ? QString::number(part.amount) : part.amountText;
     if (part.kind == QLatin1String("PayLife")) {
         return QStringLiteral("%1 life").arg(number);
     }
@@ -739,7 +737,10 @@ QString textOf(const CostPart &part)
             return QStringLiteral("put %1 %2 counter(s) on this permanent").arg(number).arg(part.selector);
         }
         const QString words = part.description.section(QLatin1Char('/'), 1);
-        return QStringLiteral("put %1 %2 counter(s) on %3").arg(number).arg(part.selector).arg(words.isEmpty() ? where : words);
+        return QStringLiteral("put %1 %2 counter(s) on %3")
+            .arg(number)
+            .arg(part.selector)
+            .arg(words.isEmpty() ? where : words);
     }
     if (part.kind == QLatin1String("Return")) {
         return QStringLiteral("return %1 %2 you control to your hand").arg(number).arg(what);

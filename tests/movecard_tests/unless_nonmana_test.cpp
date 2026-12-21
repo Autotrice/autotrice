@@ -486,8 +486,8 @@ TEST(UnlessNonManaSupportTest, TheNewPartsAreReadForYouAndTheTriggeringPlayer)
 
 TEST(UnlessNonManaSupportTest, UnsupportedFormsKeepTheirCostReason)
 {
-    for (const char *cost : {"PayEnergy<X>", "Return<X/Land>", "SubCounter<1/LOYALTY>", "SubCounter<X/OIL>",
-                             "Return<0/Land>"}) {
+    for (const char *cost :
+         {"PayEnergy<X>", "Return<X/Land>", "SubCounter<1/LOYALTY>", "SubCounter<X/OIL>", "Return<0/Land>"}) {
         const UnlessSpec spec =
             parseUnless((std::string("DB$ Tap | UnlessCost$ ") + cost + " | UnlessPayer$ You").c_str());
         EXPECT_FALSE(spec.hasPart) << cost;
