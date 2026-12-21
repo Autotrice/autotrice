@@ -3349,16 +3349,30 @@ void checkChain(const CardFace &face,
         const auto rememberedSize = [](const QString &text) {
             return text == QLatin1String("Remembered$Amount") || text == QLatin1String("Count$RememberedSize");
         };
+        // T5b: `Card.IsRemembered` needs the resolve's reference scope, which the guard does not carry, so that read
+        // stays manual whatever produced the list.
+        const auto readsResolveScope = [](const QString &text) { return text.contains(QLatin1String("IsRemembered")); };
         bool readsRemembered = readsRememberedText(count);
         bool rememberedOnlyBySize = !readsRememberedText(count) || rememberedSize(count);
         bool anyRememberedSize = rememberedSize(count);
+        bool scopeRemembered = readsResolveScope(count);
         for (const QString &operand : operands) {
             readsRemembered = readsRemembered || readsRememberedText(operand);
             rememberedOnlyBySize = rememberedOnlyBySize && (!readsRememberedText(operand) || rememberedSize(operand));
             anyRememberedSize = anyRememberedSize || rememberedSize(operand);
+            scopeRemembered = scopeRemembered || readsResolveScope(operand);
         }
-        if (readsRemembered &&
-            !(flow.remembers && rememberedOnlyBySize && !(flow.rememberedMayMissPlayers && anyRememberedSize))) {
+        // F1-3 / F1-7: the guard re-reads the condition; Level 3 pause evaluates Scry/Surveil/pausedPick live.
+        const bool reread = guardedWhenReached(face, ability);
+        // T5b: a planned remembered list is handed to the guard, so any property of its cards (their power, the cards
+        // matching a selector, how many different mana values they have) is read when the step runs, not guessed at
+        // planning. A pending set (Token's groups), a selector on the resolve's references, or a guard that is not
+        // re-read stays manual, as does a size after damage that may have hit players (the list holds permanents only).
+        const bool rememberedReadable =
+            flow.remembers &&
+            (rememberedOnlyBySize ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
+                                  : !scopeRemembered && flow.rememberedPlanned && !flow.rememberedPending && reread);
+        if (readsRemembered && !rememberedReadable) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
         // The "may" is asked before the guard reads the gate, except where the handler asks it after the gate: the
@@ -3408,8 +3422,6 @@ void checkChain(const CardFace &face,
                                       : ability.api == QLatin1String("Investigate") ? QStringLiteral("Num")
                                                                                     : QString();
             const QString amount = amountKey.isEmpty() ? QString() : ability.param(amountKey).trimmed();
-            // F1-3 / F1-7: the guard re-reads the condition; Level 3 pause evaluates Scry/Surveil/pausedPick live.
-            const bool reread = guardedWhenReached(face, ability);
             const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
             bool anyRememberedText = readsRememberedText(count);
             bool allStable = stable(count);
