@@ -627,7 +627,8 @@ gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
         };
         if (gains.fromDefined == rules::GainedAbilities::FromDefined::Self) {
             // #2057: Self is the static's own source, read wherever the walk found it hosted (an EffectZone$ Graveyard
-            // static's source is in a graveyard), not only in GainsAbilitiesOfZones$.
+            // static's source is in a graveyard), not only in GainsAbilitiesOfZones$. An explicit
+            // GainsAbilitiesOfZones$ is ignored here: no Forge card pairs it with GainsAbilitiesOfDefined$ Self.
             const Server_CardZone *zone = line.source->getZone();
             const Server_Player *player = zone ? qobject_cast<const Server_Player *>(zone->getPlayer()) : nullptr;
             if (player) {

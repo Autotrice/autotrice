@@ -136,7 +136,9 @@ protected:
                            "GainsAbilitiesOfDefined$ Self | GainsValidAbilities$ Activated.Loyalty\n"
                            "A:AB$ GainLife | Cost$ AddCounter<2/LOYALTY> | Planeswalker$ True | LifeAmount$ 2\n"
                            "A:AB$ GainLife | Cost$ SubCounter<1/LOYALTY> | Planeswalker$ True | LifeAmount$ 3\n"
-                           "A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1\n");
+                           "A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1\n"
+                           "A:AB$ GainLife | Cost$ SubCounter<X/LOYALTY> | Planeswalker$ True | LifeAmount$ X\n"
+                           "SVar:X:Count$xPaid\n");
         server.library.addScript("graveHost",
                                  "Name:Grave Host\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
                                  "S:Mode$ Continuous | Affected$ Creature.YouCtrl | EffectZone$ Graveyard | "
@@ -264,7 +266,7 @@ TEST_F(GainsAbilitiesOfTest, GainsAbilitiesOfDefinedSelfReadsTheStaticsSource)
     // #2057: the other planeswalker gains the host's loyalty abilities (not its mana-cost one); the host, which
     // Planeswalker.Other leaves out, gains nothing from itself.
     const QList<GainedAbility> gained = gainedAbilitiesOf(game, server.library, walker);
-    ASSERT_EQ(gained.size(), 2);
+    ASSERT_EQ(gained.size(), 3);
     for (const GainedAbility &ability : gained) {
         EXPECT_EQ(ability.face->name, "Defined Host");
         EXPECT_EQ(ability.grantor, host);
@@ -294,11 +296,14 @@ int loyaltyOf(const Server_Card *card)
     return card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0);
 }
 
-/// The key of the gained `+2` loyalty ability (the host's first printed ability) on @p walker.
-std::string gainedPlusTwoKey(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *walker)
+/// The key of the gained loyalty ability printed as the host's @p svar (`#0`: the `+2`, `#3`: the `-X`) on @p walker.
+std::string gainedKey(Server_Game *game,
+                      const rules::CardScriptLibrary &library,
+                      const Server_Card *walker,
+                      const char *svar = "#0")
 {
     for (const GainedAbility &ability : gainedAbilitiesOf(game, library, walker)) {
-        if (ability.svar == QLatin1String("#0")) {
+        if (ability.svar == QLatin1String(svar)) {
             return ability.key.toStdString();
         }
     }
@@ -313,7 +318,7 @@ TEST_F(GainsAbilitiesOfTest, GainedLoyaltyAbilityIsOfferedAndPaysLoyalty)
     GameEventStorage enter;
     game->applyEnterReplacements(enter);
     ASSERT_EQ(loyaltyOf(walker), 3);
-    const std::string key = gainedPlusTwoKey(game, server.library, walker);
+    const std::string key = gainedKey(game, server.library, walker);
     ASSERT_FALSE(key.empty());
     bool offered = false;
     for (const GrantedActivatedAbility &granted : grantedAbilitiesOf(game, server.library, walker)) {
@@ -329,6 +334,31 @@ TEST_F(GainsAbilitiesOfTest, GainedLoyaltyAbilityIsOfferedAndPaysLoyalty)
     ASSERT_EQ(players[0]->cmdActivateAbility(cmd, response, ges), Response::RespOk);
     EXPECT_EQ(loyaltyOf(walker), 5);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+}
+
+TEST_F(GainsAbilitiesOfTest, GainedMinusXLoyaltyAbilityPaysTheChosenX)
+{
+    // Kasmina's -X: the X sent with the activation is the number of loyalty counters paid.
+    startGame();
+    Server_Card *walker = put(players[0], "Defined Walker");
+    put(players[0], "Defined Host");
+    GameEventStorage enter;
+    game->applyEnterReplacements(enter);
+    ASSERT_EQ(loyaltyOf(walker), 3);
+    const std::string key = gainedKey(game, server.library, walker, "#3");
+    ASSERT_FALSE(key.empty());
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(walker->getId());
+    cmd.set_ability_key(key);
+    cmd.set_pay_cost(true);
+    cmd.set_x(2);
+    ResponseContainer response(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, response, ges), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(walker), 1);
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1);
+    EXPECT_EQ(stack[0]->getXPaid(), 2);
 }
 
 TEST_F(GainsAbilitiesOfTest, GainedLoyaltyAbilityAfterAPrintedOneIsRefused)
@@ -348,7 +378,7 @@ TEST_F(GainsAbilitiesOfTest, GainedLoyaltyAbilityAfterAPrintedOneIsRefused)
     ASSERT_EQ(loyaltyOf(walker), 4);
     Command_ActivateAbility gained;
     gained.set_card_id(walker->getId());
-    gained.set_ability_key(gainedPlusTwoKey(game, server.library, walker));
+    gained.set_ability_key(gainedKey(game, server.library, walker));
     gained.set_pay_cost(true);
     GameEventStorage ges2;
     EXPECT_NE(players[0]->cmdActivateAbility(gained, response, ges2), Response::RespOk);
@@ -366,7 +396,7 @@ TEST_F(GainsAbilitiesOfTest, PrintedLoyaltyAbilityAfterAGainedOneIsRefused)
     ResponseContainer response(0);
     Command_ActivateAbility gained;
     gained.set_card_id(walker->getId());
-    gained.set_ability_key(gainedPlusTwoKey(game, server.library, walker));
+    gained.set_ability_key(gainedKey(game, server.library, walker));
     gained.set_pay_cost(true);
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdActivateAbility(gained, response, ges), Response::RespOk);
