@@ -73,7 +73,10 @@ LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)
     result.condition = StaticCondition::parseParams(ability);
     result.reasons.append(result.condition.reasons);
     const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
-    if (zone != QLatin1String("Battlefield")) {
+    if (zone == QLatin1String("Command")) {
+        // A conspiracy in the command zone: the server reads the command zone for this static too.
+        result.commandZone = true;
+    } else if (zone != QLatin1String("Battlefield")) {
         result.reasons.append(QStringLiteral("zone:Continuous.EffectZone.") + zone);
     }
     const QString affected = ability.param(QStringLiteral("Affected")).trimmed();

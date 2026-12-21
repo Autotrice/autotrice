@@ -19,8 +19,9 @@ namespace rules
  * `S:Mode$ CantPlayLand | Player$ You|Player|Opponent` (no Player$ means every player) forbids land plays instead and
  * wins over any extra plays. A `ValidCard$` (a set, a chosen name) or `Origin$` leaves it manual.
  * A condition (`IsPresent$`, `CheckSVar$`, ...) is carried: the server judges it from the board each time it counts
- * the plays. Lines with a dynamic amount (an SVar name), an `Affected$` that is not a bare player word, or other
- * continuous effects stay unsupported and keep a specific reason.
+ * the plays. `EffectZone$ Command` marks a line that applies from the command zone (a conspiracy), not the battlefield.
+ * Lines with a dynamic amount (an SVar name), an `Affected$` that is not a bare player word, or other continuous
+ * effects stay unsupported and keep a specific reason.
  */
 struct LandPlayStatic
 {
@@ -28,6 +29,8 @@ struct LandPlayStatic
     bool unlimited = false;
     bool forbids = false; ///< `Mode$ CantPlayLand | Player$ You|Player|Opponent`: the plays drop to none
     int extra = 0;        ///< additional plays; ignored when unlimited
+    /// `EffectZone$ Command`: the static applies from the command zone (a conspiracy), not from the battlefield.
+    bool commandZone = false;
     ValidSelector::PlayerTerm target;
     StaticCondition condition; ///< a gate (`IsPresent$`, `CheckSVar$`, ...): the static applies only while it holds
     QStringList reasons;
