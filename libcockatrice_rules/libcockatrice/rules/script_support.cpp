@@ -2237,6 +2237,7 @@ void checkParams(const ScriptAbility &ability,
                 defined.kind == DefinedSpec::Self || defined.kind == DefinedSpec::Enchanted ||
                 defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
                 defined.kind == DefinedSpec::ChosenCard || defined.usesParentTarget() ||
+                (defined.kind == DefinedSpec::ValidCards && defined.isSupported()) ||
                 (defined.kind == DefinedSpec::Triggered && triggerScope.readsTriggeredCard()) ||
                 (defined.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
                 (defined.kind == DefinedSpec::TriggeredAttacker &&
