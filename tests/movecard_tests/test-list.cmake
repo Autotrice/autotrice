@@ -657,6 +657,7 @@ set(MOVECARD_STANDARD_TESTS
   t5_zone_origin_destination_a_test
   t6_repl_count_events_test
   t6_etb_modifiers_a_test
+  t6u_animate_pump_effect_a_test
   t6u_mech_mutate_test
   t6u_param_other_a_test
   t6u_static_granted_c_test
