@@ -79,7 +79,9 @@ bool parseParty(const QString &text, DamageParty &out)
         out.cards = true;
         const QString joined = cardTerms.join(QLatin1Char(','));
         out.selfOnly = joined == QLatin1String("Card.Self");
-        out.card = ValidSelector::parse(joined);
+        // A damage source may be a spell on the stack (`Spell.Instant+YouCtrl`): the Spell base reads the stack flag
+        // the facts carry, and matches nothing off the stack.
+        out.card = ValidSelector::parse(joined, false, false, false, false, true);
         if (!out.card.isSupported()) {
             ok = false;
         }
