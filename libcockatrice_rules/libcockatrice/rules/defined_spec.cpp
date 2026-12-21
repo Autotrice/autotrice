@@ -34,6 +34,10 @@ DefinedSpec::Kind triggeredKind(const QString &value, bool &lkiCopy, bool &plura
 {
     static const QList<QPair<QString, DefinedSpec::Kind>> bases = {
         {QStringLiteral("TriggeredCard"), DefinedSpec::Triggered},
+        // Forge's generic event object and the object as it last was on the battlefield: the same record the
+        // TriggeredCard spelling reads (count_expr.cpp reads TriggeredObject$ as the event card too).
+        {QStringLiteral("TriggeredObject"), DefinedSpec::Triggered},
+        {QStringLiteral("TriggeredLastStateBattlefield"), DefinedSpec::Triggered},
         {QStringLiteral("TriggeredNewCard"), DefinedSpec::TriggeredNew},
         {QStringLiteral("TriggeredAttacker"), DefinedSpec::TriggeredAttacker},
         {QStringLiteral("TriggeredBlocker"), DefinedSpec::TriggeredBlocker},
