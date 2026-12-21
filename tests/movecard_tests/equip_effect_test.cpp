@@ -36,6 +36,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is defined by the grouped suite's main; this test only assigns it.
 
 namespace
 {
@@ -328,7 +329,12 @@ TEST_F(EquipEffectTest, ActivatedAttachAndDbAttachAreSupported)
     // Moving an Aura and untargeted shapes stay manual.
     EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | ValidTgts$ Creature | Move$ True"))
                      .isEmpty());
+    // ATTACH-SELF: a Self host whose object is also Self (absent here) would attach the permanent to itself; naming
+    // another card as the object still attaches it to the source.
     EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | Defined$ Self")).isEmpty());
+    EXPECT_TRUE(rules::checkAbilityLink(
+                    rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | Defined$ Self | Object$ Valid Creature.YouCtrl"))
+                    .isEmpty());
 }
 
 TEST_F(EquipEffectTest, EquipAttachesAndUndoDetaches)

@@ -32,6 +32,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is defined by the grouped suite's main; this test only assigns it.
 
 namespace
 {
@@ -269,6 +270,30 @@ TEST_F(AttachEffectTest, ManualCasesStayManualWithAReason)
         rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Attach | ValidTgts$ Creature.inZoneGraveyard"))
             .isEmpty());
     EXPECT_FALSE(rules::checkSupport(face("Test Curse")).abilities.first().supported);
+}
+
+TEST_F(AttachEffectTest, ASelfHostWithoutAnotherObjectStaysManual)
+{
+    // ATTACH-SELF (#2285): the host is Self and Object$ is absent (the handler defaults it to Self) or Self, so the
+    // same permanent would be attached to itself; the handler can only refuse that.
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | Defined$ Self")),
+              QStringList{QStringLiteral("defined:Attach.Self")});
+    EXPECT_FALSE(
+        rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | Defined$ Self | Object$ Self")).isEmpty());
+    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | Defined$ Self")).isEmpty());
+    // Object$ naming another card still attaches it to the Self host.
+    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | Defined$ Self | Object$ Valid Creature.YouCtrl"))
+                    .isEmpty());
+    EXPECT_TRUE(
+        rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | Defined$ Self | Object$ Valid Equipment"))
+            .isEmpty());
+    // A target as the object names the host's target, not the host itself, and Choices$ picks the host.
+    EXPECT_TRUE(rules::checkAbilityLink(
+                    rules::ScriptAbility::parse("DB$ Attach | ValidTgts$ Equipment | Object$ Targeted | Defined$ Self"))
+                    .isEmpty());
+    EXPECT_TRUE(
+        rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | Choices$ Equipment.YouCtrl | Defined$ Self"))
+            .isEmpty());
 }
 
 TEST_F(AttachEffectTest, ResolvingAnAuraAttachesIt)
