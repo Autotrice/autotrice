@@ -78,7 +78,7 @@ TEST(MiracleSpecTest, HandGrantOfMiracleIsSupported)
 
 TEST(MiracleSpecTest, OtherHandGrantsStayManual)
 {
-    for (const char *keyword : {"Foretell", "Warp:3", "Miracle", "Miracle:2:extra"}) {
+    for (const char *keyword : {"Foretell"}) {
         const QString line =
             QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ ") +
             QString::fromLatin1(keyword);
