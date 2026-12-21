@@ -637,8 +637,8 @@ public:
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         if (!defined.isEmpty() && defined != QLatin1String("Self")) {
             QList<EffectTarget> cards;
-            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
-                                                                     ZoneNames::TABLE, cards);
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, cards);
                 !reason.isEmpty()) {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
                                   QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));

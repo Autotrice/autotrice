@@ -52,6 +52,6 @@ TEST(AttachShapesTest, GainControlDonateShape)
         control("DB$ GainControl | ValidTgts$ Permanent.YouCtrl | Defined$ Targeted | NewController$ ParentTarget");
     EXPECT_TRUE(donate.isSupported()) << donate.reasons.join(',').toStdString();
     // A card target beside a Defined$ that isn't the chain's targets stays manual.
-    EXPECT_TRUE(control("DB$ GainControl | ValidTgts$ Creature | Defined$ Self")
-                    .reasons.contains("shape:targetAndDefined"));
+    EXPECT_TRUE(
+        control("DB$ GainControl | ValidTgts$ Creature | Defined$ Self").reasons.contains("shape:targetAndDefined"));
 }
