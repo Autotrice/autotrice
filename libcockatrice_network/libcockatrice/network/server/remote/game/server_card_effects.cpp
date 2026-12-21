@@ -5375,6 +5375,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (!plan.deferred) {
             continue;
         }
+        if (plan.fromChosen) {
+            continue; // spliced in the planning loop, where the earlier ChooseCard has planned its picks
+        }
         int producer = -1;
         for (const int index : targetedIdx) {
             if (index < marker) {
@@ -6878,23 +6881,33 @@ QString runResolveSegment(SegmentContext &seg,
             continue;
         }
         if (supportedLinks.at(linkIndex).api == QLatin1String("RepeatEach")) {
-            // REPEAT-REMEMBERED: a RepeatEach over `DefinedCards$ Remembered | DirectRemembered` was left as a marker
-            // (see the splice before planning). The cards the earlier links remembered are known now, while those
-            // links are planned but not yet run: the marker becomes one pass of its chain per card, and the loop
-            // carries on at the first spliced link. Every index-keyed table after the marker moves with it.
+            // REPEAT-REMEMBERED: a RepeatEach over `DefinedCards$ Remembered | DirectRemembered | ChosenCard` was
+            // left as a marker (see the splice before planning). The cards the earlier links remembered or chose are
+            // known now, while those links are planned but not yet run: the marker becomes one pass of its chain per
+            // card, and the loop carries on at the first spliced link. Every index-keyed table after the marker moves
+            // with it.
             const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(supportedLinks.at(linkIndex), face.svars);
             const auto refuseRepeat = [&](const QString &key, const QString &why) {
                 gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
                                   QStringLiteral("RepeatEach"), key, QStringLiteral("resolve"));
                 return why;
             };
-            if (!plan.deferred || !plan.fromRemembered) {
+            if (!plan.deferred || !(plan.fromRemembered || plan.fromChosen)) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.unspliced"),
                                     QStringLiteral("this repeated effect can't be planned; resolve it by hand"));
             }
-            QString blocker = remembered.pendingTokenGroups.isEmpty()
-                                  ? effectsupport::rememberedRepeatBlocker(supportedLinks, linkIndex, remembered.cards)
-                                  : QStringLiteral("repeat:RepeatEach.remembered-tokens");
+            // CHOSEN-STATE: a `DefinedCards$ ChosenCard` loop is on the cards an earlier ChooseCard of this resolve
+            // planned; the remembered set is not involved.
+            const QList<Server_Card *> subjects = plan.fromChosen ? remembered.chosen : remembered.cards;
+            QString blocker;
+            if (plan.fromChosen) {
+                blocker =
+                    remembered.chosenProduced ? QString() : QStringLiteral("repeat:RepeatEach.chosen-no-producer");
+            } else {
+                blocker = remembered.pendingTokenGroups.isEmpty()
+                              ? effectsupport::rememberedRepeatBlocker(supportedLinks, linkIndex, remembered.cards)
+                              : QStringLiteral("repeat:RepeatEach.remembered-tokens");
+            }
             if (!blocker.isEmpty()) {
                 return refuseRepeat(blocker, QStringLiteral("the cards this effect repeats for can't be worked out "
                                                             "before the earlier effects run; resolve it by hand"));
@@ -6902,7 +6915,7 @@ QString runResolveSegment(SegmentContext &seg,
             QList<rules::ScriptAbility> spliced;
             QList<int> passOf; // for each spliced link, its pass
             int pass = 0;
-            for (Server_Card *each : remembered.cards) {
+            for (Server_Card *each : subjects) {
                 for (const rules::ScriptAbility &eachLink :
                      plan.instantiateCard(each->getZone()->getPlayer()->getPlayerId())) {
                     spliced.append(eachLink);
@@ -6918,7 +6931,7 @@ QString runResolveSegment(SegmentContext &seg,
             for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {
                 group = qMax(group, it.value().first + 1);
             }
-            seg.repeatPassCards[group] = remembered.cards; // each pass's subject, as the pass order
+            seg.repeatPassCards[group] = subjects; // each pass's subject, as the pass order
             spliceAt(linkIndex, spliced, &passOf, group);
             --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed an empty marker)
             continue;
