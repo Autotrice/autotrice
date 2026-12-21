@@ -1070,6 +1070,11 @@ static bool builtInGuardable(const ScriptAbility &ability,
             pair.second.trimmed() == QLatin1String("Remembered")) {
             continue;
         }
+        // A SubAbility$ is the next link, judged on its own by guardedWhenReached: its text is no amount this link
+        // reads, so a Remembered card inside it does not make this one unguardable.
+        if (pair.first == QLatin1String("SubAbility")) {
+            continue;
+        }
         if (asking.contains(pair.first) || value.contains(QLatin1String("Remembered")) ||
             value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {
             return false;
@@ -3369,8 +3374,14 @@ void checkChain(const CardFace &face,
             // only a set that may still be pending (Token's groups) keeps the gate manual.
             const bool rememberedGate = remembered && gate.defined.kind == DefinedSpec::Remembered &&
                                         !gate.parentTarget && flow.rememberedPlanned && !flow.rememberedPending;
-            const bool targetMovedGate =
+            // A targeted gate reads the card where the earlier links left it. That is only wrong when it may have
+            // left the battlefield (CR 608.2h): a selector that reads what a card keeps in every zone (types,
+            // colours, name, mana value) gives the same answer after a move, so the guard may re-read it.
+            const bool targetMoveStable =
                 !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
+                linkfacts::selectorSurvivesMove(ability.param(QStringLiteral("ConditionPresent")));
+            const bool targetMovedGate =
+                !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted && !targetMoveStable &&
                 (flow.targetMoved || flow.writes.targetLinks > 1 || ability.has(QStringLiteral("ValidTgts")));
             const bool isPausingLink = pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                        ability.api == QLatin1String("Surveil");
@@ -3380,10 +3391,11 @@ void checkChain(const CardFace &face,
             // earlier links have run (the target is then as it was before it moved, CR 608.2h), and the saved link
             // carries no gate. Only the first pause of a chain does that (flow.plain); a later one stays manual. What
             // the earlier links write still refuses through `disturbed` above.
-            const bool guardOk = guardedWhenReached(face, ability,
-                                                    !flow.targetMoved && flow.writes.targetLinks <= 1 &&
-                                                        !ability.has(QStringLiteral("ValidTgts")),
-                                                    rememberedGate);
+            const bool guardOk =
+                guardedWhenReached(face, ability,
+                                   (!flow.targetMoved || targetMoveStable) && flow.writes.targetLinks <= 1 &&
+                                       !ability.has(QStringLiteral("ValidTgts")),
+                                   rememberedGate);
             if ((disturbed || xMayChange) &&
                 !((guardOk && (!remembered || rememberedGate) && !targetMovedGate) || pausesConditionHere)) {
                 reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
@@ -3557,8 +3569,9 @@ void checkChain(const CardFace &face,
     if (ability.api == QLatin1String("StoreSVar") && !ability.param(QStringLiteral("SVar")).trimmed().isEmpty()) {
         flow.producedSvars.insert(ability.param(QStringLiteral("SVar")).trimmed(), QStringLiteral("Number$0"));
     }
-    if (!linkfacts::Writes::isNeutral(ability.api) && ability.api != QLatin1String("Pump") &&
-        ability.api != QLatin1String("PutCounter")) {
+    // The chain's target is read as it was when it left (CR 608.2h) only if an earlier link may really take it off
+    // the battlefield: damage, counters, a pump, a tap or a move between other zones leave it where it is.
+    if (flow.writes.mayRemoveFromBattlefield()) {
         flow.targetMoved = true;
     }
     if (flow.earlierNotToken.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
