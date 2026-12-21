@@ -28,7 +28,7 @@ namespace
 
 QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Attributes"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Attributes", "RememberAltered"};
     const QString attributes = ability.param(QStringLiteral("Attributes")).trimmed();
     // PREPARED-1: only the designation can be taken away (`Activate$ False` = unprepare, CR 723.3b).
     const bool prepared = attributes == QLatin1String("Prepared");

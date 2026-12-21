@@ -657,6 +657,7 @@ set(MOVECARD_STANDARD_TESTS
   t5_zone_origin_destination_a_test
   t6_repl_count_events_test
   t6_etb_modifiers_a_test
+  t6u_animate_pump_effect_a_test
   t6u_mech_mutate_test
   t6u_param_other_a_test
   t6u_static_granted_c_test
@@ -749,6 +750,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
   train_t6_defcard_memory_zone_forms_b2_test
+  train_t6_remember_other_producers_b_test
   train_t6_sel_numeric_var_a_test
   train_t6_defcard_memory_zone_forms_a_test
   train_t6_defcard_memory_zone_forms_b1_test

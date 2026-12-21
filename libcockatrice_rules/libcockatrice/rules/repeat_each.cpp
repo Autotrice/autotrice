@@ -610,11 +610,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                         (sub.api == QLatin1String("ChangeZone") &&
                          (key == QLatin1String("DefinedPlayer") || key == QLatin1String("Chooser"))) ||
                         namesIterationPlayer(key)) &&
-                       isRememberedForm(value)) {
+                       isRememberedPlayerForm(value)) {
                 // J4c: a ChangeZone's `DefinedPlayer$ Remembered` / `Chooser$ Player.IsRemembered` is the iteration's
                 // player too: that player's zone, picked by them
                 // (a Token's TokenOwner$ is the iteration's player: the tokens are owned by that player)
                 // Q8a: and a body's `UnlessPayer$ Remembered` is the iteration's player: they pay or decline.
+                // T6u: `ChooseCard | Defined$ RememberedPlayer` is the iteration's player choosing (Noble Heritage).
                 value = QString::fromLatin1(kRememberedPlayer);
             } else if (sub.api == QLatin1String("Token") && key == QLatin1String("TokenAttacking") &&
                        (value.trimmed() == QLatin1String("Remembered") ||
