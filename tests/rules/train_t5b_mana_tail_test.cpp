@@ -33,10 +33,10 @@ ManaAbility manaOf(const char *ability, const char *extra = "")
 TEST(T5bManaTail, ZeroLoyaltyIsARealCost)
 {
     // Ugin, Eye of the Storms: `+0: Add {C}{C}{C}`. A zero change is still a loyalty cost the server pays.
-    EXPECT_TRUE(reasonsOf("AB$ Mana | Cost$ AddCounter<0/LOYALTY> | Planeswalker$ True | Produced$ C | Amount$ 3")
-                    .isEmpty());
-    EXPECT_TRUE(reasonsOf("AB$ Mana | Cost$ SubCounter<0/LOYALTY> | Planeswalker$ True | Produced$ B | Amount$ 3")
-                    .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("AB$ Mana | Cost$ AddCounter<0/LOYALTY> | Planeswalker$ True | Produced$ C | Amount$ 3").isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("AB$ Mana | Cost$ SubCounter<0/LOYALTY> | Planeswalker$ True | Produced$ B | Amount$ 3").isEmpty());
 }
 
 TEST(T5bManaTail, AZeroLoyaltyLineWithAnUnreadUnlessCostStaysManual)
@@ -102,13 +102,13 @@ TEST(T5bManaTail, ReflectedManaFromYourGraveyard)
 TEST(T5bManaTail, TapsForManaBonusAddsACombinationOfAnyColors)
 {
     // Dawn's Reflection / Market Festival: `DB$ Mana | Produced$ Combo Any | Amount$ 2`.
-    const CardFace face = CardScript::parse(QStringLiteral(
-                                                "Name:Test Aura\nTypes:Enchantment Aura\n"
-                                                "T:Mode$ TapsForMana | ValidCard$ Card.EnchantedBy | Execute$ TrigMana | "
-                                                "Static$ True\n"
-                                                "SVar:TrigMana:DB$ Mana | Produced$ Combo Any | Amount$ 2 | Defined$ "
-                                                "TriggeredCardController\n"))
-                              .faces[0];
+    const CardFace face =
+        CardScript::parse(QStringLiteral("Name:Test Aura\nTypes:Enchantment Aura\n"
+                                         "T:Mode$ TapsForMana | ValidCard$ Card.EnchantedBy | Execute$ TrigMana | "
+                                         "Static$ True\n"
+                                         "SVar:TrigMana:DB$ Mana | Produced$ Combo Any | Amount$ 2 | Defined$ "
+                                         "TriggeredCardController\n"))
+            .faces[0];
     const QList<ManaBonus> bonuses = manaBonuses(face);
     ASSERT_EQ(bonuses.size(), 1);
     EXPECT_TRUE(bonuses[0].unsupported.isEmpty()) << bonuses[0].unsupported.join(',').toStdString();
