@@ -3103,7 +3103,6 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 }
                 if (record.altCostRecorded) {
                     spell->setAltCostPaid(-1);
-                    spell->setAltCostKind({});
                 }
                 if (record.evokeRecorded) {
                     spell->setEvoked(false);
@@ -4607,14 +4606,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         cost = chosen->cost;
         result.altCharged = true;
-        result.altKind = chosen->prowl        ? QStringLiteral("Prowl")
-                         : chosen->mayhem    ? QStringLiteral("Mayhem")
-                         : chosen->sneak     ? QStringLiteral("Sneak")
-                         : chosen->harmonize ? QStringLiteral("Harmonize")
-                         : chosen->evoke     ? QStringLiteral("Evoke")
-                         : chosen->overload  ? QStringLiteral("Overload")
-                         : chosen->awaken    ? QStringLiteral("Awaken")
-                                             : QString();
         sneakChosen = chosen->sneak;
         result.evokeCharged = chosen->evoke;
         result.overloadCharged = chosen->overload;
@@ -5747,7 +5738,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spell->setSpentFrom(spentFrom);
         record.manaSpentRecorded = true;
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B
-        spell->setAltCostKind(result.altCharged ? result.altKind : QString());
         record.altCostRecorded = true;
         const int manaSpent = result.spend.spend.total() - convokeCount;
         if (!spell->isOfferedAbility() && !spell->isOfferedTrigger() && !request.hasCost && manaSpent > 0) {

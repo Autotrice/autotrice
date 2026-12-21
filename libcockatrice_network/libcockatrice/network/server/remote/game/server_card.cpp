@@ -184,7 +184,6 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         manaSpent.clear();
         spentFrom = {};
         altCostPaid = -1;
-        altCostKind.clear();
         timesKicked = -1;
         optionalCostPaid = -1;
         giftPromisedTo = -2;
@@ -210,7 +209,6 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         manaSpent.clear();
         spentFrom = {};
         altCostPaid = -1;
-        altCostKind.clear();
         timesKicked = -1;
         optionalCostPaid = -1;
         giftPromisedTo = -2;
