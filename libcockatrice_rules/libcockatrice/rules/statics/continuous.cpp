@@ -66,8 +66,8 @@ bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &sv
         }
         return !selector.isEmpty() && ValidSelector::parse(selector).isSupported();
     }
-    static const QSet<QString> numbered = {"Annihilator", "Bloodthirst", "Bushido", "Fabricate", "Firebending",
-                                           "Soulshift"};
+    static const QSet<QString> numbered = {"Annihilator", "Bloodthirst", "Bushido",
+                                           "Fabricate",   "Firebending", "Soulshift"};
     if (numbered.contains(family)) {
         const QStringList parts = keyword.split(QLatin1Char(':'));
         const QString amount = parts.size() == 2 ? parts[1].trimmed() : QString();
@@ -190,8 +190,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // combatKeywordsOf drops the keyword from the affected permanents. KW-COMBAT-TEXT: a parameterised keyword the
     // keyword walk carries (isGrantableKeyword: Landwalk:Island) is removed like the printed one.
     const KeywordRemoval removal = KeywordRemoval::parse(ability);
-    bool removalOk =
-        removal.present && (!removal.keywords.isEmpty() || !removal.cantHave.isEmpty());
+    bool removalOk = removal.present && (!removal.keywords.isEmpty() || !removal.cantHave.isEmpty());
     for (const QString &keyword : removal.keywords + removal.cantHave) {
         removalOk = isGrantableKeyword(keyword, face.svars) && removalOk;
     }

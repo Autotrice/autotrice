@@ -5740,13 +5740,12 @@ static bool combatTextKeyword(const CardFace &face, const QString &line, QString
         }
         return true;
     }
-    static const QSet<QString> sentences = {
-        "Prevent all damage that would be dealt to CARDNAME.",
-        "Prevent all damage that would be dealt by CARDNAME.",
-        "Prevent all damage that would be dealt to and dealt by CARDNAME.",
-        "Prevent all combat damage that would be dealt to CARDNAME.",
-        "Prevent all combat damage that would be dealt by CARDNAME.",
-        "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
+    static const QSet<QString> sentences = {"Prevent all damage that would be dealt to CARDNAME.",
+                                            "Prevent all damage that would be dealt by CARDNAME.",
+                                            "Prevent all damage that would be dealt to and dealt by CARDNAME.",
+                                            "Prevent all combat damage that would be dealt to CARDNAME.",
+                                            "Prevent all combat damage that would be dealt by CARDNAME.",
+                                            "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
     return sentences.contains(text);
 }
 

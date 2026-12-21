@@ -46,8 +46,8 @@ QStringList grantReasons(const char *keyword, const QMap<QString, QString> &svar
 // keyword's trigger afterwards.
 TEST(KwCombatText, NumberedFamiliesAreRecognised)
 {
-    for (const char *line : {"Annihilator:2", "Bloodthirst:2", "Bloodthirst:3", "Bushido:1", "Firebending:2",
-                             "Soulshift:3", "Toxic:9"}) {
+    for (const char *line :
+         {"Annihilator:2", "Bloodthirst:2", "Bloodthirst:3", "Bushido:1", "Firebending:2", "Soulshift:3", "Toxic:9"}) {
         EXPECT_TRUE(parsed(line)) << line;
     }
 }
@@ -92,8 +92,7 @@ TEST(KwCombatText, MustBeBlockedByReadsItsSelector)
 TEST(KwCombatText, PreventAllDamageSentenceFormsAreRecognised)
 {
     for (const char *line :
-         {"Prevent all damage that would be dealt to CARDNAME.",
-          "Prevent all damage that would be dealt by CARDNAME.",
+         {"Prevent all damage that would be dealt to CARDNAME.", "Prevent all damage that would be dealt by CARDNAME.",
           "Prevent all damage that would be dealt to and dealt by CARDNAME.",
           "Prevent all combat damage that would be dealt to CARDNAME.",
           "Prevent all combat damage that would be dealt by CARDNAME.",
@@ -155,7 +154,6 @@ TEST(KwCombatText, ContinuousRemovalTakesAReadableParameterisedKeyword)
         continuousReasons("Mode$ Continuous | Affected$ Creature | RemoveKeyword$ Flying & Landwalk:Island");
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
     // A keyword the keyword walk cannot carry still names itself.
-    const QStringList refused =
-        continuousReasons("Mode$ Continuous | Affected$ Creature | RemoveKeyword$ Mobilize:X");
+    const QStringList refused = continuousReasons("Mode$ Continuous | Affected$ Creature | RemoveKeyword$ Mobilize:X");
     EXPECT_FALSE(refused.isEmpty());
 }

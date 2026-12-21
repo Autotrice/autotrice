@@ -152,9 +152,8 @@ TEST(ContinuousKeywordZonesSpecTest, DefinedFormsGrantReadableKeywords)
 TEST(ContinuousKeywordZonesSpecTest, DefinedFormsRefuseUnreadableKeywordsByName)
 {
     for (const char *defined : {"Self", "Enchanted", "Equipped"}) {
-        for (const char *keyword :
-             {"Bushido:X", "Mobilize:X", "Cumulative upkeep:1",
-              "Prevent all combat damage that would be dealt to CARDNAME."}) {
+        for (const char *keyword : {"Bushido:X", "Mobilize:X", "Cumulative upkeep:1",
+                                    "Prevent all combat damage that would be dealt to CARDNAME."}) {
             const QStringList veto = vetoOf(definedLine(defined, keyword));
             EXPECT_TRUE(veto.contains(QStringLiteral("keyword:") + QString::fromLatin1(keyword)))
                 << defined << " " << keyword << ": " << veto.join(',').toStdString();
