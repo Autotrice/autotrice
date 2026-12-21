@@ -50,11 +50,6 @@ QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const 
     QSet<QString> allowed = {"Defined", "ValidTgts", "TargetMin", "TargetMax"};
     if (ability.api == QLatin1String("ExchangeLife")) {
         allowed.remove(QStringLiteral("Defined"));
-        // REG-COND-SVAR: the resolver's generic gate is run by every registered family; checkLinkParams judges
-        // its expression and its timing here.
-        allowed.insert(QStringLiteral("ConditionCheckSVar"));
-        allowed.insert(QStringLiteral("ConditionSVarCompare"));
-        allowed.insert(QStringLiteral("OrOtherConditionSVarCompare"));
         // REMEMBER-LIFE: the difference the exchange made, or how much the caster lost, for
         // `Count$RememberedNumber` in the next link. Both are flags the handler fills.
         allowed.insert(QStringLiteral("RememberDifference"));
