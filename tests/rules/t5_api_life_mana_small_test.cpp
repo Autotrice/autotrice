@@ -43,3 +43,31 @@ TEST(LifeManaSmall, ApisWithoutAHandlerStayManual)
             << c.ability << ": " << support.reasons.join(QLatin1String(", ")).toStdString();
     }
 }
+
+TEST(LifeManaSmall, ChainedOrTriggeredApisStayManualToo)
+{
+    // The API can sit behind an otherwise supported parent, or in a trigger's Execute$ chain: the whole card is
+    // manual there too, so the removal from the whitelist must hold for every link of a chain (#2286).
+    for (const char *api :
+         {"Balance", "BidLife", "ChangeX", "ChooseEvenOdd", "DrainMana", "ExchangeLifeVariant", "ExchangePower"}) {
+        const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\n"
+                                            "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBTest\n"
+                                            "SVar:DBTest:DB$ %1\n")
+                                 .arg(QString::fromLatin1(api));
+        const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+        ASSERT_FALSE(s.abilities.isEmpty()) << api;
+        EXPECT_FALSE(s.abilities[0].supported) << api;
+        EXPECT_TRUE(s.abilities[0].reasons.contains(QStringLiteral("api:") + QLatin1String(api)))
+            << api << ": " << s.abilities[0].reasons.join(QLatin1String(", ")).toStdString();
+    }
+    // ChangeX is the X of the spell ability a trigger is about, so its natural home is a trigger's Execute$ line.
+    const QString trigger =
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature\n"
+                       "T:Mode$ SpellCast | ValidCard$ Card | Execute$ TrigChangeX\n"
+                       "SVar:TrigChangeX:DB$ ChangeX | Defined$ TriggeredSpellAbility | Value$ 5\n");
+    const FaceSupport t = checkSupport(CardScript::parse(trigger).faces[0]);
+    ASSERT_FALSE(t.abilities.isEmpty());
+    EXPECT_FALSE(t.abilities[0].supported);
+    EXPECT_TRUE(t.abilities[0].reasons.contains(QStringLiteral("api:ChangeX")))
+        << t.abilities[0].reasons.join(QLatin1String(", ")).toStdString();
+}
