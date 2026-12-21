@@ -96,3 +96,43 @@ TEST(T6uFlow, AMillStillDisturbsACountOfTheGraveyard)
     EXPECT_TRUE(reasonsOf(plan).contains(QLatin1String("repeat:Mill.NumCards.after-iteration")))
         << reasonsOf(plan).toStdString();
 }
+
+TEST(T6uFlow, AScopedWriteBeforeTheCountStillRefusesAfterThePass)
+{
+    // #2249: the pass is counted before any of its links run, so a sacrifice ahead of the count's own link leaves
+    // that player's count stale (3 creatures: sacrifice one, then 3 Cats instead of 2).
+    const QMap<QString, QString> svars{
+        {"DBSac", "DB$ Sacrifice | Defined$ Remembered | SacValid$ Creature | Amount$ 1 | SubAbility$ DBToken"},
+        {"DBToken", "DB$ Token | TokenOwner$ Remembered | TokenAmount$ X | TokenScript$ c_1_1_g_cat"},
+        {"X", "Count$Valid Creature.RememberedPlayerCtrl"}};
+    const auto plan = planFor("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBSac", svars);
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(reasonsOf(plan).contains(QLatin1String("repeat:Token.TokenAmount.after-iteration")))
+        << reasonsOf(plan).toStdString();
+}
+
+TEST(T6uFlow, PoxsLaterCountIsStaleButItsFirstIsNot)
+{
+    // Pox's last two links, rounded with HalfUp (the server doesn't do ThirdUp): the creature count is read before
+    // its own sacrifice and only the land sacrifice follows it, but the land count is read before the creature
+    // sacrifice, which may take a land creature.
+    QMap<QString, QString> svars{
+        {"DBCreature", "DB$ Sacrifice | SacValid$ Creature | Amount$ E | Defined$ Player.IsRemembered | "
+                       "SubAbility$ DBLand"},
+        {"DBLand", "DB$ Sacrifice | SacValid$ Land | Amount$ G | Defined$ Player.IsRemembered"},
+        {"E", "PlayerCountRemembered$Valid Creature.RememberedPlayerCtrl/HalfUp"},
+        {"G", "PlayerCountRemembered$Valid Land.RememberedPlayerCtrl/HalfUp"}};
+    const QString repeat = "DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBCreature";
+    const auto both = planFor(repeat, svars);
+    EXPECT_FALSE(both.isSupported());
+    EXPECT_TRUE(reasonsOf(both).contains(QLatin1String("repeat:Sacrifice.Amount.after-iteration")))
+        << reasonsOf(both).toStdString();
+
+    // The same land count with nothing ahead of it is fine, and so is the creature count followed by a land sacrifice
+    // of a fixed size.
+    const auto landsAlone = planFor("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLand", svars);
+    EXPECT_TRUE(landsAlone.isSupported()) << reasonsOf(landsAlone).toStdString();
+    svars["DBLand"] = "DB$ Sacrifice | SacValid$ Land | Amount$ 1 | Defined$ Player.IsRemembered";
+    const auto creatureFirst = planFor(repeat, svars);
+    EXPECT_TRUE(creatureFirst.isSupported()) << reasonsOf(creatureFirst).toStdString();
+}

@@ -12482,18 +12482,24 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     undoslots::restore(game, tableSlots, ges);
 
     // KW-SUSPEND: an offer whose source sat outside the battlefield and was moved by this resolve (the suspend cast
-    // takes the card from exile) came back before its source did; point it at the card it is again.
-    if (spellBack && spellBack->isOfferedTrigger() && !spellBack->getOfferedTriggerSource() &&
-        !record.spellSnapshot.offeredTriggerSourceZone.isEmpty()) {
+    // takes the card from exile) came back before its source did; point it at the card it is again. The same holds
+    // for a source that left the battlefield as the ability resolved (Sensei's Divining Top puts itself on the
+    // library): an empty zone name means the battlefield.
+    if (spellBack && spellBack->isOfferedTrigger() && !spellBack->getOfferedTriggerSource()) {
         const ResolveSnapshotCard &snap = record.spellSnapshot;
+        const QString sourceZoneName = snap.offeredTriggerSourceZone.isEmpty() ? QString::fromLatin1(ZoneNames::TABLE)
+                                                                               : snap.offeredTriggerSourceZone;
         if (Server_Player *holder = findLivePlayer(game, snap.offeredTriggerSourcePlayerId)) {
-            if (Server_CardZone *sourceZone = holder->getZones().value(snap.offeredTriggerSourceZone)) {
-                const int sourceId =
-                    restoredIds.value(cardKey(snap.offeredTriggerSourcePlayerId, snap.offeredTriggerSourceZone,
-                                              snap.offeredTriggerSourceId),
-                                      snap.offeredTriggerSourceId);
+            if (Server_CardZone *sourceZone = holder->getZones().value(sourceZoneName)) {
+                const int sourceId = restoredIds.value(
+                    cardKey(snap.offeredTriggerSourcePlayerId, sourceZoneName, snap.offeredTriggerSourceId),
+                    snap.offeredTriggerSourceId);
                 if (Server_Card *source = sourceZone->getCard(sourceId)) {
-                    spellBack->setOfferedTrigger(snap.offeredTrigger, source);
+                    if (snap.offeredAbility >= 0) {
+                        spellBack->setOfferedAbility(snap.offeredAbility, source);
+                    } else {
+                        spellBack->setOfferedTrigger(snap.offeredTrigger, source);
+                    }
                 }
             }
         }

@@ -318,6 +318,15 @@ public:
                 destination = keys.value(0) == QLatin1String("grave") ? ExploreEffect::Grave : ExploreEffect::Top;
             }
             if (top && destination != ExploreEffect::Top) {
+                // The revealed card moves out of the library: a replacement that changes that move stays manual.
+                const QString to = destination == ExploreEffect::Hand ? QString(ZoneNames::HAND)
+                                                                       : QString(ZoneNames::GRAVE);
+                if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                        *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, top,
+                        QStringLiteral("Library"), effectsupport::forgeZone(to))) {
+                    return QStringLiteral("%1 changes where the revealed card goes; resolve it by hand")
+                        .arg(nameOf(replacer));
+                }
                 // Gone from the library: the next explorer of this library reads the card after it. A kept card is
                 // revealed again, so it does not move the index.
                 // (The card stays at index `skipped` in the real library until the effects run, hence the offset.)
