@@ -5719,6 +5719,57 @@ QString attributedParamReason(const QString &api, const QString &reason)
     return prefix + api + QLatin1Char('.') + detail;
 }
 
+/// KW-COST-FORMS: whether a keyword's cost is one the cost reader understands. The `K:` line is reported only
+/// (KCOV): the mechanic behind it (crewing for X, a non-mana ward, turning a morph up for a non-mana cost) is still
+/// the players' to apply. X is read when the face defines it as a supported count, or when the keyword itself says
+/// what it is (`XAlternative$ Number$ConvertedManaCost` reads the permanent's mana value).
+static bool keywordCostReadable(const Cost &cost, const CardFace &face, bool xIsManaValue = false)
+{
+    if (cost.empty || !cost.mana.valid || !cost.unknownTokens.isEmpty()) {
+        return false;
+    }
+    const bool xKnown = xIsManaValue || (face.svars.contains(QStringLiteral("X")) &&
+                                         CountExpr::parseAmount(QStringLiteral("X"), face.svars).isSupported());
+    if (!xKnown) {
+        for (const ManaShard &shard : cost.mana.shards) {
+            if (shard.kind == ManaShard::X) {
+                return false;
+            }
+        }
+        for (const CostPart &part : cost.parts) {
+            if (part.amountIsX) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// The amount of a `Key$ Value` extra on a keyword line (`ReduceCost$ Y`), read as a number or a supported count.
+static bool keywordExtraAmountReadable(const QString &extras, const QString &key, const QMap<QString, QString> &svars)
+{
+    for (const QString &pair : extras.split(QStringLiteral(" | "), Qt::SkipEmptyParts)) {
+        const qsizetype dollar = pair.indexOf(QLatin1Char('$'));
+        if (dollar < 0 || pair.left(dollar).trimmed() != key) {
+            continue;
+        }
+        const QString value = pair.mid(dollar + 1).trimmed();
+        bool isInt = false;
+        value.toInt(&isInt);
+        return isInt || (!value.isEmpty() && CountExpr::parseAmount(value, svars).isSupported());
+    }
+    return true;
+}
+
+/// KW-COST-FORMS: a keyword amount written `X`, read when the face defines X as a supported count (`Crew:X`,
+/// `Saddle:X`). The keyword is then understood; the mechanic may still be applied by hand.
+static bool keywordXAmountReadable(const QString &line, const CardFace &face)
+{
+    return line.section(QLatin1Char(':'), 1, 1).trimmed() == QLatin1String("X") &&
+           face.svars.contains(QStringLiteral("X")) &&
+           CountExpr::parseAmount(QStringLiteral("X"), face.svars).isSupported();
+}
+
 // Reports each `K:` line with the spec parser that covers it. Informational only (KCOV): nothing here
 // vetoes a face or changes `supported`.
 static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
@@ -5746,14 +5797,34 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (AttachSpec::parseEquip(line, equip)) {
             entry.recognised = true;
-            if (!equip.cost.isSupported()) {
+            // KW-COST-FORMS: any cost the cost reader knows (mana, PayLife, Sac, Discard, ...) is a shape; the
+            // equip itself is paid by hand for the non-mana parts. `X` is read when the line says what it is.
+            const bool xAlternative = equip.extras.contains(QLatin1String("XAlternative$")) &&
+                                      equip.extras.contains(QLatin1String("Number$ConvertedManaCost"));
+            if (!keywordCostReadable(equip.cost, face, xAlternative)) {
                 entry.reasons.append(QStringLiteral("keyword:Equip.cost"));
             }
             if (!equip.selector.isSupported()) {
                 entry.reasons.append(QStringLiteral("keyword:Equip.selector"));
             }
-            if (equip.hasReduceCost) {
+            if (equip.hasReduceCost &&
+                (!keywordExtraAmountReadable(equip.extras, QStringLiteral("ReduceCost"), face.svars) ||
+                 !keywordExtraAmountReadable(equip.extras, QStringLiteral("RaiseCost"), face.svars))) {
                 entry.reasons.append(QStringLiteral("keyword:Equip.reducecost"));
+            }
+        } else if (entry.family == QLatin1String("Equip")) {
+            entry.recognised = true;
+            entry.reasons.append(QStringLiteral("keyword:Equip.shape"));
+        } else if (entry.family == QLatin1String("Morph") || entry.family == QLatin1String("Megamorph") ||
+                   entry.family == QLatin1String("Disguise")) {
+            // KW-MORPH: the turn-face-up cost. A non-mana cost (Reveal, Discard, Sac, ...) is paid by hand; only its
+            // shape is read here. `CardManaCost` is the card's own mana cost, which the face knows.
+            entry.recognised = true;
+            QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
+            costText.replace(QLatin1String("CardManaCost"),
+                             face.manaCost.trimmed().isEmpty() ? QStringLiteral("0") : face.manaCost.trimmed());
+            if (!keywordCostReadable(Cost::parse(costText), face)) {
+                entry.reasons.append(QStringLiteral("keyword:%1.cost").arg(entry.family));
             }
         } else if (alt.kind != AltCastSpec::None) {
             entry.recognised = true;
@@ -5873,12 +5944,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true; // KW-DEVOID: colourless in all zones, applied where colours are read (factsOf)
         } else if (entry.family == QLatin1String("Mobilize")) {
             // KW-MOBILIZE: CardScript::parse expands `Mobilize:<N>` into an Attacks trigger running `DB$ Token`, which
-            // the `T:` and effect checks judge. A non-numeric N is left unexpanded and stays manual.
+            // the `T:` and effect checks judge. `Mobilize:X` is read when the face defines X; the tokens are made by
+            // hand (only a plain N is expanded).
             entry.recognised = true;
             const QStringList parts = line.trimmed().split(QLatin1Char(':'));
             bool ok = false;
             const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
-            if (!ok || amount < 1) {
+            if ((!ok || amount < 1) && !keywordXAmountReadable(line, face)) {
                 entry.reasons.append(QStringLiteral("keyword:Mobilize.amount"));
             }
         } else if (line.trimmed().startsWith(QLatin1String("Partner with:"))) {
@@ -5902,19 +5974,37 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // (Server_AbstractPlayer::moveCard); the speed rises in Server_Player::noteLifeLost.
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Crew")) {
-            // KW-CREW: `K:Crew:N` is the activated ability `AB$ Crew`; a non-numeric N stays manual.
+            // KW-CREW: `K:Crew:N` is the activated ability `AB$ Crew`. `Crew:X` is read when the face defines X;
+            // crewing for a variable power stays manual (the server needs an integer at activation).
             entry.recognised = true;
             int crewPower = 0;
             int crewLimit = 0;
-            if (!AttachSpec::parseCrew(line, crewPower, crewLimit)) {
+            if (!AttachSpec::parseCrew(line, crewPower, crewLimit) && !keywordXAmountReadable(line, face)) {
                 entry.reasons.append(QStringLiteral("keyword:Crew.power"));
             }
         } else if (entry.family == QLatin1String("Saddle")) {
-            // KW-SADDLE: `K:Saddle:N` is the activated ability `AB$ Saddle`; a non-numeric N stays manual.
+            // KW-SADDLE: `K:Saddle:N` is the activated ability `AB$ Saddle`. `Saddle:X` is read when the face
+            // defines X; saddling for a variable power stays manual.
             entry.recognised = true;
             int saddlePower = 0;
-            if (!AttachSpec::parseSaddle(line, saddlePower)) {
+            if (!AttachSpec::parseSaddle(line, saddlePower) && !keywordXAmountReadable(line, face)) {
                 entry.reasons.append(QStringLiteral("keyword:Saddle.power"));
+            }
+        } else if (entry.family == QLatin1String("Outlast")) {
+            // KW-OUTLAST: `Outlast:<cost>` is the sorcery-speed activated ability; the cost shape is read here, the
+            // activation itself is the printed ability's own.
+            entry.recognised = true;
+            const QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
+            if (!keywordCostReadable(Cost::parse(costText), face)) {
+                entry.reasons.append(QStringLiteral("keyword:Outlast.cost"));
+            }
+        } else if (entry.family == QLatin1String("Ward")) {
+            // KW-WARD: `Ward:<cost>`. A non-mana cost (PayLife, Discard, Sac, Waterbend, ...) is paid by hand; only its
+            // shape is read. `Ward:<SVar>` is the variable amount the face defines.
+            entry.recognised = true;
+            const QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
+            if (!isVariableWard(line, face.svars, nullptr) && !keywordCostReadable(Cost::parse(costText), face)) {
+                entry.reasons.append(QStringLiteral("keyword:Ward.cost"));
             }
         } else if (entry.family == QLatin1String("Station")) {
             // KW-STATION: the activated ability `AB$ Station`. Its `Station$ N` statics are judged as `S:` lines.
