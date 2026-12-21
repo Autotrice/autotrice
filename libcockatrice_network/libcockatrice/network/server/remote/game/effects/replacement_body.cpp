@@ -486,6 +486,18 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
             planFor(who);
             return {};
         }
+        case Body::AttachedTo: {
+            // t6-repl-dmg-redirect: Pariah / Pariah's Shield send the damage to what the aura or equipment enchants
+            // or equips.
+            Server_Card *host = request.source ? request.source->getParentCard() : nullptr;
+            if (!host || !host->getZone() || host->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                return refuse(
+                    request, {},
+                    QStringLiteral("the permanent this redirect is attached to can't be found; deal it by hand"));
+            }
+            planForCard(host);
+            return {};
+        }
         case Body::Remembered: {
             // S5b: an Effect's memory lives in its EffectStatic, not on the source card; the caller passes it in.
             const QList<Server_Card *> cards =
