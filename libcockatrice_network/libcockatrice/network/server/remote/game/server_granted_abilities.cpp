@@ -580,6 +580,61 @@ gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
                 result.append({line.source, face, svar, grantKey(line, name), ability});
             }
         };
+        // One card the abilities may come from: @p player's, on the battlefield when @p table (else in a graveyard or
+        // exile, which is its owner's zone).
+        const auto readFrom = [&](const Server_Player *player, bool table, const Server_Card *from) {
+            const rules::CardFace *face = (from == card || from->getFaceDown() || !serverrules::exists(from))
+                                              ? nullptr
+                                              : serverrules::faceOf(library, from);
+            if (!face) {
+                return;
+            }
+            rules::CardFacts facts = serverrules::factsOf(library, from, player == line.player, from == line.source,
+                                                          line.source->getParentCard() == from, line.source);
+            if (!table) {
+                facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
+                facts.youOwn = player == line.player;
+            }
+            if (gains.fromDefined == rules::GainedAbilities::FromDefined::ChosenCard) {
+                // factsOf is asked with the static's source, so the chosen cards are known here.
+                if (!facts.chosenCardKnown || !facts.isChosenCard) {
+                    return;
+                }
+            } else if (gains.fromDefined == rules::GainedAbilities::FromDefined::None &&
+                       gains.from.matches(facts) != rules::Match::Yes) {
+                return;
+            }
+            if (!table || !serverrules::losesIntrinsicAbilities(library, from)) {
+                for (int i = 0; i < face->abilities.size(); ++i) {
+                    const QString svar = QStringLiteral("#%1").arg(i);
+                    const rules::ScriptAbility ability = rules::grantedAbilityLine(*face, svar);
+                    if (ability.kind == QLatin1String("AB") && gains.filter.accepts(ability)) {
+                        add(face, svar, ability);
+                    }
+                }
+            }
+            if (facts.types.contains(QLatin1String("Land"))) {
+                for (const auto &[type, letter] : basics) {
+                    if (facts.types.contains(type)) {
+                        const rules::ScriptAbility mana =
+                            rules::ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ ") + letter);
+                        if (gains.filter.accepts(mana)) {
+                            add(face, QLatin1Char('#') + letter, mana);
+                        }
+                    }
+                }
+            }
+        };
+        if (gains.fromDefined == rules::GainedAbilities::FromDefined::Self) {
+            // #2057: Self is the static's own source, read wherever the walk found it hosted (an EffectZone$ Graveyard
+            // static's source is in a graveyard), not only in GainsAbilitiesOfZones$.
+            const Server_CardZone *zone = line.source->getZone();
+            const Server_Player *player = zone ? qobject_cast<const Server_Player *>(zone->getPlayer()) : nullptr;
+            if (player) {
+                readFrom(player, zone->getName() == ZoneNames::TABLE, line.source);
+            }
+            return;
+        }
         for (const Server_Player *player : serverrules::livePlayers(game)) {
             for (const QString &zoneWord : gains.zones) {
                 const bool table = zoneWord == QLatin1String("Battlefield");
@@ -590,51 +645,7 @@ gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
                     continue;
                 }
                 for (const Server_Card *from : zone->getCards()) {
-                    const rules::CardFace *face = (from == card || from->getFaceDown() || !serverrules::exists(from))
-                                                      ? nullptr
-                                                      : serverrules::faceOf(library, from);
-                    if (!face) {
-                        continue;
-                    }
-                    rules::CardFacts facts =
-                        serverrules::factsOf(library, from, player == line.player, from == line.source,
-                                             line.source->getParentCard() == from, line.source);
-                    if (!table) {
-                        facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
-                        facts.youOwn = player == line.player;
-                    }
-                    if (gains.fromDefined == rules::GainedAbilities::FromDefined::Self) {
-                        if (from != line.source) {
-                            continue;
-                        }
-                    } else if (gains.fromDefined == rules::GainedAbilities::FromDefined::ChosenCard) {
-                        // factsOf is asked with the static's source, so the chosen cards are known here.
-                        if (!facts.chosenCardKnown || !facts.isChosenCard) {
-                            continue;
-                        }
-                    } else if (gains.from.matches(facts) != rules::Match::Yes) {
-                        continue;
-                    }
-                    if (!table || !serverrules::losesIntrinsicAbilities(library, from)) {
-                        for (int i = 0; i < face->abilities.size(); ++i) {
-                            const QString svar = QStringLiteral("#%1").arg(i);
-                            const rules::ScriptAbility ability = rules::grantedAbilityLine(*face, svar);
-                            if (ability.kind == QLatin1String("AB") && gains.filter.accepts(ability)) {
-                                add(face, svar, ability);
-                            }
-                        }
-                    }
-                    if (facts.types.contains(QLatin1String("Land"))) {
-                        for (const auto &[type, letter] : basics) {
-                            if (facts.types.contains(type)) {
-                                const rules::ScriptAbility mana = rules::ScriptAbility::parse(
-                                    QStringLiteral("AB$ Mana | Cost$ T | Produced$ ") + letter);
-                                if (gains.filter.accepts(mana)) {
-                                    add(face, QLatin1Char('#') + letter, mana);
-                                }
-                            }
-                        }
-                    }
+                    readFrom(player, table, from);
                 }
             }
         }
@@ -680,7 +691,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
             const auto lookup = library.find(gained.face->name);
             const int index = lookup ? lookup.script->faceIndex(gained.face->name) : -1;
             if (index < 0 || &lookup.script->faces[index] != gained.face ||
-                !rules::grantedActivationRuns(*gained.face, gained.line) ||
+                !rules::grantedActivationRuns(*gained.face, gained.line, true) ||
                 !rules::checkAbilityChain(*gained.face, gained.line).isEmpty() ||
                 !activationGateHolds(walk, card, *gained.face, gained.line)) {
                 continue;

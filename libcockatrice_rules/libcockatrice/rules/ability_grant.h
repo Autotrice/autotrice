@@ -122,7 +122,9 @@ ScriptAbility grantedAbilityLine(const CardFace &grantor, const QString &svar);
 ///
 /// With @p allowLoyalty a `Planeswalker$ True` line whose whole cost is one loyalty part (`AddCounter<N/LOYALTY>`,
 /// `SubCounter<N/LOYALTY>`) is read too: a static's AddAbility$ gives it to a planeswalker, which pays it like a
-/// printed loyalty ability. Only the Continuous AddAbility$ path asks for this; gained abilities do not.
+/// printed loyalty ability. The Continuous AddAbility$ path and the GainsAbilitiesOf$ path (Kasmina, Nicol Bolas,
+/// Dragon-God) ask for this; the activation path keeps CR 606.3 (one loyalty ability per permanent per turn, printed
+/// and granted together).
 bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, bool allowLoyalty = false);
 
 /**
