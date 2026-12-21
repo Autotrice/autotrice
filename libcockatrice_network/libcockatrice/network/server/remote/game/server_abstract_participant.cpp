@@ -1135,6 +1135,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         // A refused command is kept when it changed something anyway (finish pushes nothing for an empty delta): a
         // half-done command's changes must stay undoable.
         undoScope->finish(!justPaused && !g->getPendingResolve() && getManaActionsRecorded() == manaBefore);
+        // finish() may have pushed this command's entry after the flush above: publish it now, not with the next
+        // command.
+        g->flushRulesState(ges);
     }
     if (response == Response::RespOk && journaled.gated && g->getGameStarted()) {
         g->getJournal().record(g, getPlayerId(), command, journaled); // L1: after this command's own offers and prompts

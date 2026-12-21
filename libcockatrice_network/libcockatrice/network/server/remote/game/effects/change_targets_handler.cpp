@@ -470,10 +470,11 @@ public:
                     prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode
                                   : anyCard            ? PromptSpec::PickCards
                                                        : PromptSpec::PickPlayer;
-                    prompt.min = 1; // "you may" (Optional$) was already asked by the resolver as a yes / no
+                    prompt.min = 0; // CR 115.7: any or all of the targets may stay unchanged
                     prompt.max = 1;
-                    prompt.text = QStringLiteral("Choose a new target for %1 (%2)")
-                                      .arg(nameOf(spell), labelOf(ctx.game, current));
+                    prompt.text =
+                        QStringLiteral("Choose a new target for %1 (%2), or none to leave it unchanged")
+                            .arg(nameOf(spell), labelOf(ctx.game, current));
                     for (const TargetRef &c : candidates) {
                         PromptOption o;
                         o.key = keyOf(c);
