@@ -19,6 +19,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_offers.h"
 #include "defined_choosers.h"
 #include "server_response_containers.h"
 
@@ -143,6 +144,15 @@ public:
         Server_CardZone *to = receiver->getZones().value(destination);
         if (!deck || !to) {
             return;
+        }
+        // Mode$ SearchedLibrary: this instruction searched the player's library, once, even when nothing was found
+        // (CR 701.23: failing to find is still a search). The player named is the library's owner and searcher.
+        if (game && game->getAutomateCardEffects()) {
+            TriggerEvent event;
+            event.kind = rules::TriggerSpec::Event::SearchedLibrary;
+            event.controllerId = player->getPlayerId();
+            event.turnPlayerId = game->getActivePlayer();
+            game->noteTriggerEvent(event);
         }
         auto shuffleLibrary = [&]() {
             undoSteps.append(shuffleUndoStep(player, deck)); // keeps the order this shuffle replaces

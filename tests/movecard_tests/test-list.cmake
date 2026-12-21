@@ -183,6 +183,7 @@ set(MOVECARD_STANDARD_TESTS
   fight_keywords_test
   fix_1927_shuffle_walk_test
   fix_1933_repeateach_frame_test
+  fix_1940_tgt_constraints_enforcement_test
   fix_2106_archon_valor_cast_test
   gain_control_newcontroller_test
   game_state_snapshot_test
@@ -755,6 +756,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5b_trig_combat_params_blocks_test
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
+  t6_trig_modes_handler_events_test
   train_t6_choices_pick_params_test
   t6_api_look_zone_small_test
   train_t6_defcard_memory_zone_forms_b2_test
@@ -772,8 +774,10 @@ set(MOVECARD_STANDARD_TESTS
   t6_trig_modes_keyword_actions_test
   t6_repl_draw_bodies_test
   t6_tgt_constraints_b_test
+  t6_tgt_validtgts_on_untargeted_apis_a_test
   train_t6u_spell_mana_turn_b_test
   t6u_counters_test
+  t6u_library_hand_test
   t6_zone_origin_destination_b_test
   t6u_changezone_test
   t6u_choice_apis_b_test

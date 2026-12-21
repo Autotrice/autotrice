@@ -1738,6 +1738,16 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                             rules::Match::No) {
                         continue;
                     }
+                    // The same for a Moved body: a selector that certainly rejects the card means the line can't
+                    // apply (moveVerdict reads it the same way).
+                    if (spec.kind == rules::ReplacementSpec::MoveBodyLine && !spec.moveBody.selfOnly && affected &&
+                        !affected->getFaceDown() &&
+                        spec.moveBody.validCard.matches(serverrules::factsOf(library, affected, true, false)) ==
+                            rules::Match::No &&
+                        spec.moveBody.validCard.matches(serverrules::factsOf(library, affected, false, false)) ==
+                            rules::Match::No) {
+                        continue;
+                    }
                     return permanent;
                 }
             }

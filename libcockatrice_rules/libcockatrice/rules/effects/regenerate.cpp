@@ -21,10 +21,17 @@ QStringList checkRegenerate(const ScriptAbility &ability, bool playerChosen)
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     if (ability.has(QStringLiteral("ValidTgts"))) {
-        if (ability.has(QStringLiteral("Defined"))) {
-            reasons.append(QStringLiteral("targets:Regenerate.defined"));
-        } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+        const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (target.players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
+        } else if (ability.has(QStringLiteral("Defined"))) {
+            // `Defined$ Targeted` restates the link's own arrow (the handler shields the ValidTgts targets); a
+            // filtered or parent form names another set, which the handler does not read beside ValidTgts.
+            const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+            if (defined.kind != DefinedSpec::Targeted || defined.usesParentTarget() ||
+                !defined.selector.source.isEmpty()) {
+                reasons.append(QStringLiteral("targets:Regenerate.defined"));
+            }
         }
     } else if (ability.has(QStringLiteral("Defined"))) {
         reasons.append(DefinedSpec::parse(ability.param(QStringLiteral("Defined")).trimmed())

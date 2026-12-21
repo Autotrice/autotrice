@@ -1116,8 +1116,17 @@ QString planMoveBodyFollowUp(Server_Game *game,
     outer.library = &library;
     outer.players = players;
     outer.ask = ask;
-    ReplacementBodyRequest request{
-        outer, const_cast<Server_Card *>(followUp.source), controller, replacedPlayer, face, spec, false};
+    ReplacementBodyRequest request{outer,
+                                   const_cast<Server_Card *>(followUp.source),
+                                   controller,
+                                   replacedPlayer,
+                                   face,
+                                   spec,
+                                   /*lineIndex=*/-1,
+                                   /*usedReplacements=*/nullptr,
+                                   /*chainUse=*/nullptr,
+                                   /*libraryTakenBefore=*/nullptr,
+                                   /*enforceAllowList=*/false};
     if (followUp.moved) {
         request.seededRemembered = {const_cast<Server_Card *>(followUp.moved)};
     }

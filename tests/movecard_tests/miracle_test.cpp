@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -260,6 +261,29 @@ protected:
         ges.sendToGame(game);
     }
 
+    /// The same draw, keeping the events so a test can read what the others were sent.
+    void drawEvents(int count, GameEventStorage &ges)
+    {
+        Command_DrawCards cmd;
+        cmd.set_number(count);
+        ResponseContainer rc(0);
+        EXPECT_EQ(players[0]->cmdDrawCards(cmd, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+
+    /// The prompt sent to everyone but the responder.
+    static Event_PromptRequest othersPrompt(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+                return event.GetExtension(Event_PromptRequest::ext);
+            }
+        }
+        return {};
+    }
+
     Response::ResponseCode answer(int option)
     {
         const PendingResolve *pending = game->getPendingResolve();
@@ -308,7 +332,26 @@ TEST_F(MiracleTest, TheFirstCardDrawnWithMiracleAsksItsOwner)
     EXPECT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
     EXPECT_EQ(pending->responderId, players[0]->getPlayerId());
     EXPECT_EQ(pending->cardId, card->getId());
-    EXPECT_TRUE(pending->spec.text.contains(QStringLiteral("(R)"))) << pending->spec.text.toStdString();
+    ASSERT_EQ(pending->spec.options.size(), 2);
+    EXPECT_EQ(pending->spec.options.first().label, QStringLiteral("Cast it for R"));
+}
+
+// A card in hand is hidden: the others get the prompt without the card's id, name or cost.
+TEST_F(MiracleTest, OtherPlayersAreNotToldWhichCardWasDrawn)
+{
+    startGame();
+    game->nextTurn();
+    onTop(QStringLiteral("Test Miracle"));
+    GameEventStorage ges;
+    drawEvents(1, ges);
+    const Event_PromptRequest others = othersPrompt(ges);
+    EXPECT_TRUE(others.has_prompt());
+    EXPECT_EQ(others.prompt().source_card_name(), std::string());
+    EXPECT_EQ(others.prompt().source_card_id(), -1); // the proto's unset default
+    EXPECT_EQ(others.prompt().text().find("Test Miracle"), std::string::npos);
+    EXPECT_EQ(others.prompt().text().find("(R)"), std::string::npos);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->cardName, QStringLiteral("Test Miracle"));
 }
 
 TEST_F(MiracleTest, PayingCastsItFromHandAtTheMiracleCost)

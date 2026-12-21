@@ -110,7 +110,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // graveyard is refused as an unknown param).
         // RememberMilled: the cards stay remembered for the later links of the same resolve (FLOW-R1).
         // Imprint: the milled cards are kept on the source permanent (CHOSEN-STATE).
-        {"Mill", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberMilled", "Imprint"}},
+        // UnlessAI$ is an AI hint for the unless cost: the server asks the human payer, so any value is read.
+        {"Mill",
+         {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberMilled", "Imprint", "UnlessAI"}},
         // Designations the server already tracks for Commander games (monarch, the initiative).
         {"BecomeMonarch", {"Defined", "ValidTgts"}},
         {"TakeInitiative", {"Defined", "ValidTgts", "TargetMin", "TargetMax"}},
@@ -241,12 +243,6 @@ bool isInteger(const QString &value)
     return ok;
 }
 
-/// T5-TARGET-KEYS: the target keys the shared target reader judges for every API, so no effect's own parameter
-/// list decides them: TargetingPlayer$ / TargetingPlayerControls$ (the picker), TargetsWithDefinedController$,
-/// TargetsWithSameController$ / TargetsWithDifferentControllers$ / TargetsForEachPlayer$ (read from the targets'
-/// controllers), TargetType$ (a stack pick of spells), TargetsAtRandom$ (the server picks) and TargetUnique$
-/// ("another target"). @p shared is false when @p key is not one of them, or when the API's own family judges it
-/// (ChangeZone checks its TargetsWithDefinedController in zone.cpp).
 bool sharedTargetKeySupported(const ScriptAbility &ability,
                               const QString &key,
                               const TriggerScope &triggerScope,
@@ -614,19 +610,19 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
 {
     shared = true;
     const bool trueFlag = ability.param(key).trimmed() == QLatin1String("True");
-    if (key == QLatin1String("TargetingPlayer") || key == QLatin1String("TargetingPlayerControls")) {
+    if (key == QLatin1String("TargetingPlayer")) {
         // S1a2: another player picks the target. The server asks that player through the pick prompt, whatever
         // the effect, so the chooser only has to be a player form the resolver reads.
-        const QString who = ability.param(QStringLiteral("TargetingPlayer")).trimmed();
-        bool ok =
-            ability.has(QStringLiteral("ValidTgts")) && !who.isEmpty() &&
-            (definedPlayerSupported(who, triggerScope) || chainTargetPlayerSupported(ability, who, hasTarget) ||
-             parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")), loneParentTarget));
-        if (key == QLatin1String("TargetingPlayerControls") &&
-            (!trueFlag || !ability.has(QStringLiteral("TargetingPlayer")))) {
-            ok = false;
-        }
-        return ok;
+        const QString who = ability.param(key).trimmed();
+        return ability.has(QStringLiteral("ValidTgts")) && !who.isEmpty() &&
+               (definedPlayerSupported(who, triggerScope) || chainTargetPlayerSupported(ability, who, hasTarget) ||
+                parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")),
+                                            loneParentTarget));
+    }
+    if (key == QLatin1String("TargetingPlayerControls")) {
+        // The picker's "only what you control": only a True flag on a link that names its picker is read. The
+        // picker's own form is attributed to TargetingPlayer, not here.
+        return trueFlag && ability.has(QStringLiteral("TargetingPlayer"));
     }
     if (key == QLatin1String("TargetsWithDefinedController")) {
         if (ability.api == QLatin1String("ChangeZone") || !ability.has(QStringLiteral("ValidTgts"))) {
@@ -2620,9 +2616,13 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("ReplaceDyingDefined") && allowed.contains(key)) {
             // DAMAGE-PARAMS: "if that creature would die this turn, exile it instead". The cards are the link's targets
             // (Targeted, ThisTargetedCard) or the creatures this link damaged (Remembered with RememberDamaged$ True).
+            // A `.Creature` suffix names the creatures among them; the server marks creatures only anyway.
             const QString who = value.trimmed();
-            const bool targets = (who == QLatin1String("Targeted") || who == QLatin1String("ThisTargetedCard")) &&
-                                 ability.has(QStringLiteral("ValidTgts"));
+            const QString cardSet = who.section(QLatin1Char('.'), 0, 0);
+            const QString only = who.section(QLatin1Char('.'), 1);
+            const bool suffixOk = only.isEmpty() || only == QLatin1String("Creature");
+            const bool targets = (cardSet == QLatin1String("Targeted") || cardSet == QLatin1String("ThisTargetedCard")) &&
+                                 suffixOk && ability.has(QStringLiteral("ValidTgts"));
             const bool damaged = (who == QLatin1String("Remembered") || who == QLatin1String("Remembered.Creature")) &&
                                  ability.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
             if (!targets && !damaged) {
@@ -5120,10 +5120,11 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     }
     if (withUnless.kind == QLatin1String("AB") && withUnless.has(QStringLiteral("ReduceCost"))) {
         // REDUCE-COST: the cost is priced where the ability is paid (checkSupport judges the count); not an effect
-        // param.
+        // param. ReduceAmount$ is part of the same modifier (`ReduceCost$ <mana> | ReduceAmount$ <count>`).
         ScriptAbility stripped = withUnless;
-        stripped.params.removeIf(
-            [](const QPair<QString, QString> &p) { return p.first == QLatin1String("ReduceCost"); });
+        stripped.params.removeIf([](const QPair<QString, QString> &p) {
+            return p.first == QLatin1String("ReduceCost") || p.first == QLatin1String("ReduceAmount");
+        });
         return checkAbilityLinkInChain(stripped, playerChosen, svars, triggerScope, hasTarget, loneParentTarget);
     }
     if (withUnless.kind != QLatin1String("AB")) {

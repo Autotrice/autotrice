@@ -34,17 +34,17 @@ bool names(const QStringList &reasons, const char *reason)
 TEST(T5ContConditionsTest, AMeasurableConditionIsNotTheBlockerOfAnUnreadKeyword)
 {
     const QStringList reasons =
-        reasonsOf("S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Firebending:2 | Condition$ PlayerTurn\n");
-    EXPECT_TRUE(names(reasons, "keyword:Firebending:2")) << reasons.join(',').toStdString();
+        reasonsOf("S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ BogusKeyword | Condition$ PlayerTurn\n");
+    EXPECT_TRUE(names(reasons, "keyword:BogusKeyword")) << reasons.join(',').toStdString();
     EXPECT_FALSE(names(reasons, "static-param:Continuous.Condition")) << reasons.join(',').toStdString();
 }
 
 // IsPresent$ with a zone the board lists is measurable, so neither it nor PresentZone$ is a blocker of the keyword.
 TEST(T5ContConditionsTest, AMeasurablePresenceGateIsNotTheBlockerOfAnUnreadKeyword)
 {
-    const QStringList reasons = reasonsOf("S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Firebending:2 | "
+    const QStringList reasons = reasonsOf("S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ BogusKeyword | "
                                           "IsPresent$ Lesson.YouOwn | PresentZone$ Graveyard\n");
-    EXPECT_TRUE(names(reasons, "keyword:Firebending:2")) << reasons.join(',').toStdString();
+    EXPECT_TRUE(names(reasons, "keyword:BogusKeyword")) << reasons.join(',').toStdString();
     EXPECT_FALSE(names(reasons, "static-param:Continuous.IsPresent")) << reasons.join(',').toStdString();
     EXPECT_FALSE(names(reasons, "static-param:Continuous.PresentZone")) << reasons.join(',').toStdString();
 }
@@ -82,10 +82,11 @@ TEST(T5ContConditionsTest, AGateTheConditionCannotMeasureKeepsItsReason)
 }
 
 // No reader on the line evaluates the gate, so it stays a blocker even though the condition itself is readable.
+// RaiseMaxHandSize$ is a hand-size reader that refuses conditions itself, rather than reading the gate.
 TEST(T5ContConditionsTest, AGateNoReaderEvaluatesStaysManual)
 {
     const QStringList reasons =
-        reasonsOf("S:Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | Condition$ PlayerTurn\n");
+        reasonsOf("S:Mode$ Continuous | Affected$ You | RaiseMaxHandSize$ 1 | Condition$ PlayerTurn\n");
     EXPECT_TRUE(names(reasons, "static-param:Continuous.Condition")) << reasons.join(',').toStdString();
 }
 
