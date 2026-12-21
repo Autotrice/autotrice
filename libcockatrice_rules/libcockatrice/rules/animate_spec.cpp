@@ -556,6 +556,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     static const QSet<QString> passive = {"Cost", "SubAbility", "TgtPrompt", "SpellDescription", "StackDescription"};
 
     bool hasDefined = false;
+    bool definedTargeted = false; ///< `Defined$ Targeted`: the same card ValidTgts$ names, not a second subject
     bool hasValidTgts = false;
     bool hasValidCards = false;
     for (const auto &[key, rawValue] : ability.params) {
@@ -598,6 +599,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             refuse(spec, QStringLiteral("grants:Replacements"));
         } else if (key == QLatin1String("Defined")) {
             hasDefined = true;
+            definedTargeted = value == QLatin1String("Targeted");
             if (value == QLatin1String("Self")) {
                 spec.defineSelf = true;
             } else if (value == QLatin1String("Targeted") || value == QLatin1String("ParentTarget")) {
@@ -919,7 +921,9 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         if (hasValidCards) {
             refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:ValidCards")));
         }
-        if (hasDefined && hasValidTgts) {
+        if (hasDefined && hasValidTgts && !definedTargeted) {
+            // Two subjects for one animation. `Defined$ Targeted` is the exception: it names the very card
+            // ValidTgts$ already chose (Asymmetry Sage's "target creature you control ... base power 3").
             refuse(spec, QStringLiteral("target:ambiguous"));
         } else if (!hasDefined && !hasValidTgts) {
             spec.defineSelf = true; // Forge defaults to the host card
