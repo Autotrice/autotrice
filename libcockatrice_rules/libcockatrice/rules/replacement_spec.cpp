@@ -298,9 +298,12 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
     if (anyPresent && !emptyLibraryCheck) {
         // T6: another board gate (Archmage Ascension: "as long as CARDNAME has six or more quest counters"). It is
         // read as a static condition the draw gate measures; a zone/compare pair without IsPresent says nothing.
+        // A bare `Card.YouOwn` stays the empty-library idiom's business: without its zone and compare it is either a
+        // malformed empty-library check or a battlefield check, and the draw gate cannot tell them apart.
         if (!line.has(QStringLiteral("IsPresent")) || line.has(QStringLiteral("PresentZone")) ||
             line.has(QStringLiteral("PresentCompare")) || line.has(QStringLiteral("CheckSVar")) ||
-            line.has(QStringLiteral("SVarCompare"))) {
+            line.has(QStringLiteral("SVarCompare")) ||
+            line.param(QStringLiteral("IsPresent")).trimmed() == QLatin1String("Card.YouOwn")) {
             return std::nullopt;
         }
         condition = StaticCondition::parseParams(line);

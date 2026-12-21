@@ -59,6 +59,16 @@ TEST(T6ReplDrawBodies, DrawLineWithAnUnmeasurableGateStaysManual)
     EXPECT_FALSE(unreadable.spec.bodySupported(unreadable.face));
 }
 
+// A bare `Card.YouOwn` is not a board gate: without its zone and compare it may be a malformed empty-library
+// check, so it stays manual (replacement_spec_test pins the same rule).
+TEST(T6ReplDrawBodies, BareOwnedCardPresenceStaysManual)
+{
+    const Line bare = line(kDrawLine + QStringLiteral("IsPresent$ Card.YouOwn | ReplaceWith$ AddLife"),
+                           {QStringLiteral("AddLife:DB$ GainLife | LifeAmount$ 3")});
+    EXPECT_FALSE(bare.spec.runChain.has_value());
+    EXPECT_FALSE(bare.spec.bodySupported(bare.face));
+}
+
 // The empty-library check keeps its own path (the draw gate defers it while the library may run out).
 TEST(T6ReplDrawBodies, EmptyLibraryGateStillReadsTheDrawGateForm)
 {
