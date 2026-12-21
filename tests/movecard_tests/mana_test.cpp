@@ -125,6 +125,19 @@ const char *kScripts[][2] = {
     {"furnace", "Name:Test Furnace\nManaCost:1 R R R\nTypes:Enchantment\n"
                 "R:Event$ DamageDone | ReplaceWith$ DmgTwice | Description$ Double damage.\n"
                 "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"},
+    // #1985: a damage floor (Worship): it applies to damage, not to life paid.
+    {"worship", "Name:Test Worship\nManaCost:2 W\nTypes:Enchantment\n"
+                "R:Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You.lifeGE1 | Result$ LT1 | "
+                "IsDamage$ True | ReplaceWith$ ReduceLoss | "
+                "Description$ Damage that would reduce your life total to less than 1 reduces it to 1 instead.\n"
+                "SVar:ReduceLoss:DB$ ReplaceEffect | VarName$ Amount | VarValue$ X\n"
+                "SVar:X:ReplaceCount$Amount/LimitMax.Difference\n"
+                "SVar:Difference:Count$YourLifeTotal/Minus.1\n"},
+    // #1985: a DamageDone watcher that sees any source damaging its controller.
+    {"watcher", "Name:Test Damage Watcher\nManaCost:2\nTypes:Artifact\n"
+                "T:Mode$ DamageDone | ValidSource$ Card | ValidTarget$ You | CombatDamage$ False | "
+                "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"fount", "Name:Test Fount\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ C | Amount$ 2\n"},
     {"dimirsignet", "Name:Test Dimir Signet\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ U B | "
                     "SpellDescription$ Add {U}{B}.\n"},
@@ -179,16 +192,18 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Tundra",       "Test Tower",     "Test Twins",  "Test Ring",       "Test Prism",
-          "Test Dual",         "Test Elf",       "Test Cabal",  "Test Vault",      "Test Pain",
-          "Test Drawland",     "Test Verge",     "Test Brass",  "Test Furnace",    "Test Altar",
-          "Test Gate",         "Test Leader",    "Test Moon",   "Test Urn",        "Test Fog",
-          "Test Reflector",    "Test Blood",     "Test Dune",   "Test Cradle",     "Test Crypt",
-          "Test Marsh",        "Test Scorch",    "Test Brand",  "Test Fount",      "Test Dimir Signet",
-          "Test Dimir Signet", "Test Bauble",    "Test Mill",   "Test Heart",      "Test Banner",
-          "Test Ashnod",       "Test PTower",    "Test PAltar", "Test Prospector", "Test Discardland",
-          "Test GraveExile",   "Test HandExile", "Test Charger"}) {
+    for (const char *name : {"Test Tundra",       "Test Tower",        "Test Twins",      "Test Ring",
+                             "Test Prism",        "Test Dual",         "Test Elf",        "Test Cabal",
+                             "Test Vault",        "Test Pain",         "Test Drawland",   "Test Verge",
+                             "Test Brass",        "Test Furnace",      "Test Altar",      "Test Gate",
+                             "Test Leader",       "Test Moon",         "Test Urn",        "Test Fog",
+                             "Test Reflector",    "Test Blood",        "Test Dune",       "Test Cradle",
+                             "Test Crypt",        "Test Marsh",        "Test Scorch",     "Test Brand",
+                             "Test Fount",        "Test Dimir Signet", "Test Worship",    "Test Damage Watcher",
+                             "Test Dimir Signet", "Test Bauble",       "Test Mill",       "Test Heart",
+                             "Test Banner",       "Test Ashnod",       "Test PTower",     "Test PAltar",
+                             "Test Prospector",   "Test Discardland",  "Test GraveExile", "Test HandExile",
+                             "Test Charger"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1142,7 +1157,8 @@ TEST_F(ManaTest, PainlandDealsDamageUndoesSkipsAutoPayAndRespectsDamageReplaceme
     EXPECT_EQ(pool(players[0], "w"), 0);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
 
-    // A damage-replacing permanent on the table blocks the painful ability while plain {C} still works.
+    // A damage-replacing permanent on the table blocks the painful ability while plain {C} still works
+    // (the damage path cannot apply its replacement, so the tap is still refused rather than dealt unreplaced).
     put(players[1], "Test Furnace");
     GameEventStorage blocked;
     EXPECT_EQ(tap(players[0], pain, blocked, 1, {"W"}).code, Response::RespFunctionNotAllowed);
@@ -1150,6 +1166,77 @@ TEST_F(ManaTest, PainlandDealsDamageUndoesSkipsAutoPayAndRespectsDamageReplaceme
     GameEventStorage ok;
     EXPECT_EQ(tap(players[0], pain, ok, 0).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "x"), 1);
+}
+
+// #1985: the painland's 1 is damage, so `IsDamage$ True` life-loss replacements (Worship) apply to it.
+TEST_F(ManaTest, PainlandSelfDamageIsDamageForLifeLossReplacements)
+{
+    startGame();
+    Server_Card *pain = put(players[0], "Test Pain");
+    put(players[0], "Test Worship");
+    GameEventStorage setup;
+    players[0]->changeLife(1 - players[0]->getLifeTotal(), setup); // 40 -> 1
+    ASSERT_EQ(players[0]->getLifeTotal(), 1);
+
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], pain, ges, 1, {"W"}).code, Response::RespOk);
+    EXPECT_TRUE(pain->getTapped());
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), 1) << "1 damage at 1 life is limited by the damage floor";
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(pain->getTapped());
+    EXPECT_EQ(pool(players[0], "w"), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), 1);
+}
+
+// #1985: a mana ability's own PayLife cost is not damage, so the damage floor leaves it alone.
+TEST_F(ManaTest, ManaLifeCostIsNotDamage)
+{
+    startGame();
+    Server_Card *brand = put(players[0], "Test Brand");
+    put(players[0], "Test Worship");
+    GameEventStorage setup;
+    players[0]->changeLife(2 - players[0]->getLifeTotal(), setup); // 40 -> 2
+    ASSERT_EQ(players[0]->getLifeTotal(), 2);
+
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], brand, ges, 0, {"R"}).code, Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 0) << "paying 2 life is not damage, so the floor does not hold it at 1";
+}
+
+// #1985: the self-damage is a DamageDone event from the land, offered to watchers and withdrawn on undo.
+TEST_F(ManaTest, PainlandSelfDamageIsOfferedToDamageWatchers)
+{
+    startGame();
+    Server_Card *pain = put(players[0], "Test Pain");
+    put(players[0], "Test Damage Watcher");
+    const int lifeBefore = players[0]->getLifeTotal();
+
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], pain, ges, 1, {"W"}).code, Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 1);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "the watcher is offered";
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().first()->getOfferedEvent().damagedPlayer,
+              players[0]->getPlayerId());
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty()) << "the offer goes with the tap";
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+
+    // Tapping again and resolving the offer: the watcher saw the damage and gains 1 life.
+    GameEventStorage again;
+    ASSERT_EQ(tap(players[0], pain, again, 1, {"W"}).code, Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    Server_Card *offer = zone(players[0], ZoneNames::STACK)->getCards().first();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(offer->getId());
+    ResponseContainer rc(0);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, resolveGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
 }
 
 /// DanFLewis/cockatrice-commander#1154 (Underground River): with a damage replacement on the battlefield the painful
