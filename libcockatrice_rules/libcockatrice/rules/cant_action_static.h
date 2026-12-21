@@ -49,6 +49,30 @@ struct CantDrawStatic
     static CantDrawStatic parse(const ScriptAbility &ability);
 };
 
+/// `Mode$ DrawFromBottom | ValidPlayer$ ...`: the named players draw from the bottom of their library instead of the
+/// top. Pure parse; the server reads the board each time a card is drawn, so nothing is stored and the rule ends when
+/// the static's source leaves.
+struct DrawFromBottomStatic
+{
+    bool present = false;
+    ValidSelector::PlayerWord who =
+        ValidSelector::PlayerWord::Player; ///< ValidPlayer$, relative to the static's controller
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    /// Whether the static names @p playerIsController's player.
+    [[nodiscard]] bool affects(bool playerIsController) const
+    {
+        using W = ValidSelector::PlayerWord;
+        return who == W::Player || (who == W::You && playerIsController) || (who == W::Opponent && !playerIsController);
+    }
+    static DrawFromBottomStatic parse(const ScriptAbility &ability);
+};
+
 /// `Mode$ CantSacrifice | ValidCard$ ... | ValidCause$ ... | ForCost$ True|False`: the matching permanents can't be
 /// sacrificed.
 struct CantSacrificeStatic
