@@ -61,6 +61,7 @@
 #include "game/server_cant_target.h"
 #include <libcockatrice/rules/cant_target.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -125,6 +126,8 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"veil", "Name:Test Veil\nManaCost:2\nTypes:Enchantment\n"
              "S:Mode$ CantTarget | ValidTarget$ Player.You | ValidSA$ Spell | Activator$ Opponent | Description$ You cant be the target of spells your opponents control.\n"},
+    {"leash", "Name:Test Leash\nManaCost:3\nTypes:Enchantment Aura\nK:Enchant:Permanent\n"
+              "S:Mode$ CantTarget | ValidTarget$ Permanent.untapped | EffectZone$ Stack | ValidSource$ Spell.Self | Description$ You cant choose an untapped permanent as this spells target.\n"},
 };
 
 /// The Forge cardsfolder: FORGE_CARDSFOLDER is the folder itself, or the Forge checkout root.
@@ -140,7 +143,7 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Karplusan Strider", "Dense Foliage", "Shock", "Shock", "Unsummon", "Unsummon", "Test Veil", "Test Bear"}) {
+    for (const char *name : {"Karplusan Strider", "Dense Foliage", "Shock", "Shock", "Unsummon", "Unsummon", "Test Veil", "Test Leash", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -442,6 +445,19 @@ TEST_F(CantTargetTest, PlayerTargetAndActivatorRestriction)
     ASSERT_EQ(moveCmd(players[1], {veil}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_EQ(resolveCmd(players[0], shock), Response::RespOk);
     EXPECT_EQ(players[1]->getCounters().value(0)->getCount(), life - 2);
+}
+
+TEST_F(CantTargetTest, StackStaticRestrictsItsOwnSpell)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *leash = place(players[0], "Test Leash", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(leash, nullptr);
+    // Dream Leash: EffectZone$ Stack + ValidSource$ Spell.Self, read from the spell's own line as it is cast.
+    EXPECT_FALSE(serverrules::cantTargetCardRefusal(game, server.library, players[0], leash, bear).isEmpty());
+    ASSERT_EQ(tapCmd(players[1], bear, true), Response::RespOk);
+    EXPECT_TRUE(serverrules::cantTargetCardRefusal(game, server.library, players[0], leash, bear).isEmpty());
 }
 
 TEST_F(CantTargetTest, AutomationOffRefusesNothing)

@@ -4237,6 +4237,24 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         return;
     }
+    if (ability.api == QLatin1String("CantBeBeamedUp")) {
+        // BEAM-UP: nothing in the engine beams a permanent up (Forge's BeamUp action has no counterpart here), so the
+        // prohibition already holds. Only the known shape is vouched for: a card selector in ValidCard$ and a
+        // selector in ValidSA$; anything else stays manual.
+        for (const auto &[key, value] : ability.params) {
+            if (key == QLatin1String("ValidCard") || key == QLatin1String("ValidSA")) {
+                const QString family =
+                    key == QLatin1String("ValidCard") ? QStringLiteral("valid:") : QStringLiteral("valid_sa:");
+                for (const QString &why : ValidSelector::parse(value).unsupported) {
+                    reasons.append(QStringLiteral("static:CantBeBeamedUp:") + family + why);
+                }
+            } else if (!isIgnoredParam(key) && key != QLatin1String("Mode") && key != QLatin1String("Secondary") &&
+                       key != QLatin1String("ValidPlayer")) {
+                reasons.append(QStringLiteral("static:CantBeBeamedUp:param:") + key);
+            }
+        }
+        return;
+    }
     if (ability.api != QLatin1String("Continuous")) {
         reasons.append(QStringLiteral("static:") + ability.api);
         return;

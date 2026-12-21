@@ -8,8 +8,8 @@
 namespace rules
 {
 
-/// `Mode$ CantChangeLife / CantGainLife / CantLoseLife` (CR 119.7, 119.8): which players' life totals a static locks,
-/// relative to the static's controller.
+/// `Mode$ CantChangeLife / CantGainLife / CantLoseLife / CantPayLife` (CR 119.4, 119.7, 119.8): which players' life
+/// totals a static locks, relative to the static's controller.
 struct LifeStatic
 {
     enum Players
@@ -22,6 +22,7 @@ struct LifeStatic
     bool present = false;
     bool stopsGain = false;
     bool stopsLoss = false;
+    bool stopsPay = false; ///< CantPayLife: no life may be paid (the server refuses the cost payments it prices)
     Players players = You;
     QStringList reasons; ///< why the static stays manual
 
