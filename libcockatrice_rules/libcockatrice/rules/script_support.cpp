@@ -241,12 +241,6 @@ bool isInteger(const QString &value)
     return ok;
 }
 
-/// T5-TARGET-KEYS: the target keys the shared target reader judges for every API, so no effect's own parameter
-/// list decides them: TargetingPlayer$ / TargetingPlayerControls$ (the picker), TargetsWithDefinedController$,
-/// TargetsWithSameController$ / TargetsWithDifferentControllers$ / TargetsForEachPlayer$ (read from the targets'
-/// controllers), TargetType$ (a stack pick of spells), TargetsAtRandom$ (the server picks) and TargetUnique$
-/// ("another target"). @p shared is false when @p key is not one of them, or when the API's own family judges it
-/// (ChangeZone checks its TargetsWithDefinedController in zone.cpp).
 bool sharedTargetKeySupported(const ScriptAbility &ability,
                               const QString &key,
                               const TriggerScope &triggerScope,
@@ -614,19 +608,19 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
 {
     shared = true;
     const bool trueFlag = ability.param(key).trimmed() == QLatin1String("True");
-    if (key == QLatin1String("TargetingPlayer") || key == QLatin1String("TargetingPlayerControls")) {
+    if (key == QLatin1String("TargetingPlayer")) {
         // S1a2: another player picks the target. The server asks that player through the pick prompt, whatever
         // the effect, so the chooser only has to be a player form the resolver reads.
-        const QString who = ability.param(QStringLiteral("TargetingPlayer")).trimmed();
-        bool ok =
-            ability.has(QStringLiteral("ValidTgts")) && !who.isEmpty() &&
-            (definedPlayerSupported(who, triggerScope) || chainTargetPlayerSupported(ability, who, hasTarget) ||
-             parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")), loneParentTarget));
-        if (key == QLatin1String("TargetingPlayerControls") &&
-            (!trueFlag || !ability.has(QStringLiteral("TargetingPlayer")))) {
-            ok = false;
-        }
-        return ok;
+        const QString who = ability.param(key).trimmed();
+        return ability.has(QStringLiteral("ValidTgts")) && !who.isEmpty() &&
+               (definedPlayerSupported(who, triggerScope) || chainTargetPlayerSupported(ability, who, hasTarget) ||
+                parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")),
+                                            loneParentTarget));
+    }
+    if (key == QLatin1String("TargetingPlayerControls")) {
+        // The picker's "only what you control": only a True flag on a link that names its picker is read. The
+        // picker's own form is attributed to TargetingPlayer, not here.
+        return trueFlag && ability.has(QStringLiteral("TargetingPlayer"));
     }
     if (key == QLatin1String("TargetsWithDefinedController")) {
         if (ability.api == QLatin1String("ChangeZone") || !ability.has(QStringLiteral("ValidTgts"))) {
