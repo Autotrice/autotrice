@@ -499,6 +499,18 @@ struct CardRulesState
     /// the battlefield; a change of control keeps it. Z: any reset and any move off the battlefield; R: no (server-only
     /// until ServerInfo_Card has a field for it); U: yes (restore() with the snapshot; the AlterAttribute step's undo).
     bool prepared = false;
+    /// t5b-attribute-flags: a Case's solved designation. It lasts while the permanent stays on the battlefield; a
+    /// change of control keeps it. Z: any reset and any move off the battlefield; R: no (server-only until
+    /// ServerInfo_Card has a field for it); U: yes (restore() with the snapshot; the AlterAttribute step's undo).
+    bool solved = false;
+    /// t5b-attribute-flags: the plotted designation of a card in exile. It ends when the card leaves exile (a plot
+    /// cast included). Z: any move; R: no (server-only); U: yes (restore() with the snapshot; the AlterAttribute
+    /// step's undo).
+    bool plotted = false;
+    /// t5b-attribute-flags: the harnessed designation of a permanent. It lasts while the permanent stays on the
+    /// battlefield. Z: any reset and any move off the battlefield; R: no (server-only); U: yes (restore() with the
+    /// snapshot; the AlterAttribute step's undo).
+    bool harnessed = false;
     /// TRIGGER-MODES-4: the face names of a Room's unlocked doors (a Room has two; the others are locked). A cast Room
     /// enters with the half it was cast as unlocked; switching it to a locked half on the battlefield unlocks that one.
     /// Z: any move off the battlefield; R: unlocked_doors; U: yes (restore() with the snapshot; a resolve's undo moves
@@ -812,6 +824,31 @@ public:
     void setPrepared(bool value)
     {
         rules.prepared = value;
+    }
+    /// t5b-attribute-flags: the Case is solved, the exiled card is plotted, the permanent is harnessed.
+    bool isSolved() const
+    {
+        return rules.solved;
+    }
+    void setSolved(bool value)
+    {
+        rules.solved = value;
+    }
+    bool isPlotted() const
+    {
+        return rules.plotted;
+    }
+    void setPlotted(bool value)
+    {
+        rules.plotted = value;
+    }
+    bool isHarnessed() const
+    {
+        return rules.harnessed;
+    }
+    void setHarnessed(bool value)
+    {
+        rules.harnessed = value;
     }
     void setSuspected(bool value)
     {
