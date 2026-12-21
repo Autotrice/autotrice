@@ -313,6 +313,20 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ ValidExile Card.YouOwn").isEmpty());
+    // #2305: the shared subject reader knows more forms than this handler copies (Enchanted, Equipped, ChosenCard,
+    // ExiledWith, Imprinted, Sacrificed, zone-scoped Valid). They stay manual with a defined:CopyPermanent reason.
+    for (const char *line :
+         {"SP$ CopyPermanent | Defined$ Enchanted", "SP$ CopyPermanent | Defined$ Equipped",
+          "SP$ CopyPermanent | Defined$ ChosenCard", "SP$ CopyPermanent | Defined$ ExiledWith",
+          "SP$ CopyPermanent | Defined$ Imprinted", "SP$ CopyPermanent | Defined$ Sacrificed",
+          "SP$ CopyPermanent | Defined$ ValidExile Card.YouOwn",
+          "SP$ CopyPermanent | Defined$ ValidGraveyard Creature"}) {
+        const QStringList why = reasons(line);
+        EXPECT_FALSE(why.isEmpty()) << line;
+        EXPECT_TRUE(why.join(',').contains(QStringLiteral("defined:CopyPermanent."))) << line;
+    }
+    // The subjects the handler does plan stay supported.
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ Remembered").isEmpty());
     // A Clone's exceptions are applied as copy mods.
     EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion | AddKeywords$ Haste | SetPower$ 4 | "
                         "SetToughness$ 4")
@@ -322,6 +336,29 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn")
                     .isEmpty()); // W22-12: reverts at cleanup
     EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilHostLeavesPlay").isEmpty());
+}
+
+// #2305: a subject the CopyPermanent handler cannot copy ends in a refusal reason, never in a silent no-op.
+TEST_F(CopyTest, UncopyableSubjectIsRefusedWithAReason)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("CopyPermanent");
+    ASSERT_NE(handler, nullptr);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1]};
+    for (const char *defined : {"Enchanted", "Equipped", "ChosenCard", "ExiledWith", "Imprinted", "Sacrificed",
+                                "ValidExile Card.YouOwn", "ValidGraveyard Creature"}) {
+        EffectPlan plan;
+        const QString line = QStringLiteral("SP$ CopyPermanent | Defined$ %1").arg(QString::fromLatin1(defined));
+        const QString reason = handler->plan(rules::ScriptAbility::parse(line), ctx, plan);
+        EXPECT_EQ(reason, QStringLiteral("this CopyPermanent copies %1; do it by hand").arg(defined)) << defined;
+        EXPECT_TRUE(plan.effects.isEmpty()) << defined;
+    }
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
 // P4b: `Defined$ Valid <selector>` copies every matching battlefield permanent, once each, and undo removes them.
@@ -674,7 +711,8 @@ TEST_F(CopyTest, CloneTargetFormsSupportCheck)
     EXPECT_FALSE(reasons("DB$ Clone | Defined$ Targeted | CloneTarget$ Valid Creature.YouCtrl | ValidTgts$ Creature | "
                          "Optional$ True")
                      .isEmpty());
-    EXPECT_FALSE(
+    // "Up to one" is accepted: the handler copies each target actually chosen (none chosen copies nothing).
+    EXPECT_TRUE(
         reasons("DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1").isEmpty());
     EXPECT_TRUE(
         reasons("DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | Duration$ UntilYourNextTurn").isEmpty());
@@ -683,7 +721,9 @@ TEST_F(CopyTest, CloneTargetFormsSupportCheck)
     EXPECT_FALSE(reasons("DB$ Clone | Defined$ Targeted | CloneTarget$ Valid Land.Bogus+YouCtrl | ValidTgts$ Creature")
                      .isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Defined$ ReplacedCard | CloneTarget$ ReplacedCard").isEmpty());
-    EXPECT_FALSE(reasons("DB$ Clone | CloneTarget$ Enchanted | Defined$ ParentTarget").isEmpty());
+    // Enchanted is a shared subject form since T5A/T6; the handler still refuses at resolve when it can't name the
+    // card (this shape has no target to become the copy).
+    EXPECT_TRUE(reasons("DB$ Clone | CloneTarget$ Enchanted | Defined$ ParentTarget").isEmpty());
     // Q5a: a Defined card with no target is the plain form; with a target the Defined$ is not what is copied.
     EXPECT_TRUE(reasons("DB$ Clone | CloneTarget$ Self | Defined$ Remembered").isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | CloneTarget$ Self | Defined$ Remembered | ValidTgts$ Creature").isEmpty());
