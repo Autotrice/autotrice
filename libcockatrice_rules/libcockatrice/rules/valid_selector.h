@@ -262,6 +262,13 @@ struct CardFacts
         bool isTriggeredAttacker = false;
         bool attackedYouThisTurnKnown = false;
         bool attackedYouThisTurn = false;
+        /// T6-SEL-COMBAT-REFS: the card blocks an attacker controlled by the resolving player
+        /// (`blockingCreatureYouCtrl`), or an attacker the source is attached to (`blockingEnchanted` /
+        /// `blockingEquipped`; the facts carry one attachment relation, the call site's source).
+        bool blockingYouCtrlKnown = false;
+        bool blockingYouCtrl = false;
+        bool blockingAttachedSourceKnown = false;
+        bool blockingAttachedSource = false;
     };
     CombatRefs combat;
     bool tokenKnown = false; ///< isToken is meaningful
