@@ -35,7 +35,7 @@ struct PowerExtremes
     QHash<int, int> maxToughnessByController;
     QHash<int, int> minToughnessByController;
     /// lowestCMC / greatestCMC_Creature: the battlefield's mana values. cmcAllKnown is false when one
-    /// permanents's mana value could not be read; allMinCMC is the least among every permanent and
+    /// permanent's mana value could not be read; allMinCMC is the least among every permanent and
     /// greatestCreatureCMC the greatest among creatures.
     bool cmcAllKnown = false;
     int allMinCMC = std::numeric_limits<int>::max();
