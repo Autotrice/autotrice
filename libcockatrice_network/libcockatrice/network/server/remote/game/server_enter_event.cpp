@@ -3024,7 +3024,8 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
         QList<TapOrderLine> declineLines = baseLines;
         declineLines.append({0, TapOrderLine::Kind::SelfUnlessLife, selfUnlessLifeKey, tapUnlessLife, false});
         const auto declineRes = runTapOrder(start, declineLines);
-        const int availableLife = serverrules::payableLife(controller) - lifeSpentByPlayer.value(playerId);
+        const int availableLife =
+            serverrules::payableLife(controller, rules::LifePayment::NotACost) - lifeSpentByPlayer.value(playerId);
         const bool canPay = controller->hasLifeCounter() && availableLife >= tapUnlessLife;
         QList<TapOrderLine> payLines = baseLines;
         payLines.append({0, TapOrderLine::Kind::SelfUnlessLife, selfUnlessLifeKey, tapUnlessLife, true});
@@ -3688,7 +3689,8 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
         QList<TapOrderLine> declineLines = baseLines;
         declineLines.append({0, TapOrderLine::Kind::SelfUnlessLife, selfUnlessLifeKey, tapUnlessLife, false});
         const auto declineRes = runTapOrder(start, declineLines);
-        const bool canPay = controller->hasLifeCounter() && serverrules::payableLife(controller) >= tapUnlessLife;
+        const bool canPay = controller->hasLifeCounter() &&
+                            serverrules::payableLife(controller, rules::LifePayment::NotACost) >= tapUnlessLife;
         if (canPay) {
             QList<TapOrderLine> payLines = baseLines;
             payLines.append({0, TapOrderLine::Kind::SelfUnlessLife, selfUnlessLifeKey, tapUnlessLife, true});
