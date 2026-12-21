@@ -100,10 +100,11 @@ TEST(T5StaticCombatModes, CantBlockByUnreadCountStaysManual)
                  QStringLiteral("SVar:X:Count$YouScryThisTurn\n"));
 }
 
-// Hooded Horror: `PlayerCountPlayers$HighestValid <selector>` is not a count the rules read.
-TEST(T5StaticCombatModes, CantBlockByMostCreaturesStaysManual)
+// Hooded Horror: the defender's creature count against the most creatures any one player controls, both
+// counts the rules read.
+TEST(T5StaticCombatModes, CantBlockByMostCreaturesIsAutomated)
 {
-    expectManual(
+    expectSupported(
         QStringLiteral("Mode$ CantBlockBy | ValidAttacker$ Card.Self+attacking | CheckSVar$ X | SVarCompare$ EQY"),
         QStringLiteral("SVar:X:Count$Valid Creature.DefenderCtrl\nSVar:Y:PlayerCountPlayers$HighestValid "
                        "Creature.YouCtrl\n"));
