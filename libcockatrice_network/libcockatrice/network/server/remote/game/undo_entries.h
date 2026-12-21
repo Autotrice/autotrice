@@ -42,7 +42,7 @@ struct State
 class Scope
 {
 public:
-    Scope(Server_Game *game, int actorId, const QString &label);
+    Scope(Server_Game *game, int actorId, const QString &label, bool labelHidden = false);
     ~Scope();
     Scope(const Scope &) = delete;
     Scope &operator=(const Scope &) = delete;
@@ -58,12 +58,15 @@ private:
     Server_Game *game;
     int actorId;
     QString label;
+    bool labelHidden = false;
     std::shared_ptr<gamestate::GameStateSnapshot> before;
     int resolvesBefore = 0;
 };
 
 /// "Play Forest", "Create token: Goblin", "Tap Sol Ring", ... read before the command runs.
-QString labelForCommand(Server_Game *game, int playerId, const GameCommand &command);
+/// @p hidden (when given) is set when the label names a card read from a hidden zone (hand, library): the entry is then
+/// pushed with a hidden name, shown only to its actor and a judge.
+QString labelForCommand(Server_Game *game, int playerId, const GameCommand &command, bool *hidden = nullptr);
 
 /// A keyframe of the game as it is now (game start, turn start).
 void captureKeyframe(Server_Game *game);

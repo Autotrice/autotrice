@@ -561,7 +561,8 @@ public:
     /// Evicts the oldest entries beyond MAX_UNDO_ENTRIES and releases what they pinned.
     void pushSnapshotEntry(int actorId,
                            const QString &label,
-                           std::shared_ptr<const gamestate::GameStateDelta> delta);
+                           std::shared_ptr<const gamestate::GameStateDelta> delta,
+                           bool nameHidden = false);
     /// The newest entry of any kind (what Command_UndoResolve takes back), if there is one.
     bool hasUndoEntries() const;
     const ResolveRecord &lastUndoEntry() const;
