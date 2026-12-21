@@ -349,7 +349,7 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.duration, b.duration) && rsame(a.remembered, b.remembered) &&
            rsame(a.exileOnMoved, b.exileOnMoved) && rsame(a.forgetOnMoved, b.forgetOnMoved) &&
            rsame(a.exileOnMovedSource, b.exileOnMovedSource) &&
-           rsame(a.exileOnMovedSourceZone, b.exileOnMovedSourceZone) &&
+           rsame(a.exileOnMovedSourceZones, b.exileOnMovedSourceZones) &&
            rsame(a.watchedSourceZoneChanges, b.watchedSourceZoneChanges) && rsame(a.boon, b.boon) &&
            rsame(a.exileOnImprintedMoved, b.exileOnImprintedMoved) && rsame(a.forgetOnCast, b.forgetOnCast) &&
            rsame(a.castBound, b.castBound) && rsame(a.boundSpell, b.boundSpell) &&

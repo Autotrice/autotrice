@@ -18,8 +18,6 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 #include "server_game.h"
-#include "game_state_snapshot.h"
-#include "server_game_rules_state.h"
 
 #include "../server.h"
 #include "../server_database_interface.h"
@@ -73,6 +71,7 @@
 #include "server_draft_event.h"
 #include "server_enter_copy.h"
 #include "server_etb_counters.h"
+#include "server_game_rules_state.h"
 #include "server_gap_recorder.h"
 #include "server_life_statics.h"
 #include "server_mutators.h"
@@ -930,7 +929,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     combat::discard(this);
     nextTurn();
     undoentries::captureKeyframe(this); // the first keyframe: the table as the game starts
-    rules->turnStartPending = false; // the game's first turn is not passed to: mulligans come before it runs
+    rules->turnStartPending = false;    // the game's first turn is not passed to: mulligans come before it runs
     room->getServer()->observeGameStartDurationMs(startupTimer.nsecsElapsed() / 1000000);
 
     locker.unlock();
@@ -2319,7 +2318,7 @@ void Server_Game::pruneEffectStatics()
         if (entry.exileOnMovedSource) {
             const Server_Card *watched = serverrules::effectSourceCard(this, entry);
             const Server_CardZone *zone = watched ? watched->getZone() : nullptr;
-            if (!zone || zone->getName() != entry.exileOnMovedSourceZone ||
+            if (!zone || !entry.exileOnMovedSourceZones.contains(zone->getName()) ||
                 (entry.watchedSourceZoneChanges >= 0 && watched->getZoneChanges() != entry.watchedSourceZoneChanges)) {
                 rules->effectStatics.removeAt(i);
                 continue;
