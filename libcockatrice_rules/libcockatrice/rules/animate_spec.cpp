@@ -740,7 +740,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 grant.api = QStringLiteral("Continuous");
                 grant.params = {{QStringLiteral("Affected"), QStringLiteral("Card.Self")},
                                 {QStringLiteral("AddKeyword"), plain.join(QLatin1Char('&'))}};
-                const KeywordGrant parsed = KeywordGrant::parse(grant);
+                // T6-KW-COMBAT-TEXT: the animation puts the keywords on a battlefield permanent, so the
+                // parameterised keywords the keyword walk reads from the board (Bushido:1, Toxic:9, ...) are as
+                // readable as on a permanent's own static line.
+                const KeywordGrant parsed = KeywordGrant::parse(grant, {}, true);
                 for (const QString &keyword : parsed.keywords) {
                     if (!spec.keywords.contains(keyword)) {
                         spec.keywords.append(keyword);
@@ -884,8 +887,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     // first and the grant after it (grantedSurvives reads the buff as the same line), so both ride the buff. Triggers
     // and static abilities granted by the same line would have to outlast the removal through another reader, and a
     // leaving replacement would contradict it: those stay manual.
-    if (spec.removeAllAbilities &&
-        (!spec.triggers.isEmpty() || !spec.statics.isEmpty() || spec.exileIfLeaves)) {
+    if (spec.removeAllAbilities && (!spec.triggers.isEmpty() || !spec.statics.isEmpty() || spec.exileIfLeaves)) {
         refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:RemoveAllAbilities+grants")));
     }
 
