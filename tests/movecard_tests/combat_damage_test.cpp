@@ -291,6 +291,27 @@ protected:
         return nullptr;
     }
 
+    /// Creates a scriptless token creature on @p player's battlefield, as a player would.
+    static Server_Card *token(Server_Player *player, const QString &name, const QString &pt)
+    {
+        const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+        Command_CreateToken create;
+        create.set_zone(ZoneNames::TABLE);
+        create.set_card_name(name.toStdString());
+        create.set_types("Creature");
+        create.set_pt(pt.toStdString());
+        create.set_destroy_on_zone_change(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdCreateToken(create, rc, ges), Response::RespOk);
+        for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            if (!before.contains(card)) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     static Response::ResponseCode declare(Server_Player *player,
                                           const Server_Card *card,
                                           int defenderPlayer,
@@ -822,6 +843,62 @@ TEST_F(CombatDamageTest, TrampleAssignsLethalToBlockersAndTheRestToThePlayer)
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(trampler->getDamage(), 2);
+}
+
+// CR 702.19b: the trample remainder may go to the defender only after every blocker has lethal damage.
+TEST_F(CombatDamageTest, TrampleRemainderNeedsLethalOnEveryBlocker)
+{
+    startGame();
+    Server_Card *trampler = put(players[0], "Test Trampler"); // 4/4 trample
+    Server_Card *bear = put(players[1], "Test Bear");         // 2/2: lethal 2
+    Server_Card *spider = put(players[1], "Test Spider");     // 1/3: lethal 3
+    attackAndAdvance({trampler});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], bear, 0, trampler->getId(), b), Response::RespOk);
+    ASSERT_EQ(block(players[1], spider, 0, trampler->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+
+    GameEventStorage asked;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], asked, rc), Response::RespContextError);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    QStringList labels;
+    for (const auto &option : game->getPendingResolve()->spec.options) {
+        labels.append(option.label);
+        // 4 power can't give both blockers lethal, so no remainder may be offered to the defender.
+        EXPECT_FALSE(option.label.contains(QStringLiteral("to the defender"))) << option.label.toStdString();
+    }
+    EXPECT_EQ(labels, (QStringList{QStringLiteral("2 to Test Bear, 2 to Test Spider"),
+                                   QStringLiteral("3 to Test Bear, 1 to Test Spider"),
+                                   QStringLiteral("4 to Test Bear, 0 to Test Spider")}));
+}
+
+// The enumeration is pruned by the order/lethal constraint: 10 blockers and 40 power would otherwise visit
+// billions of compositions before the 25-result cap could stop it.
+TEST_F(CombatDamageTest, ManyBlockersWithRareDivisionsDoNotFreezeTheEnumeration)
+{
+    startGame();
+    Server_Card *attacker = token(players[0], "Big Attacker", "40/40");
+    ASSERT_NE(attacker, nullptr);
+    QList<Server_Card *> blockers;
+    for (int i = 0; i < 10; ++i) {
+        Server_Card *blocker = token(players[1], "Big Blocker", "10/10");
+        ASSERT_NE(blocker, nullptr);
+        blockers.append(blocker);
+    }
+    attackAndAdvance({attacker});
+    GameEventStorage b;
+    for (Server_Card *blocker : blockers) {
+        ASSERT_EQ(block(players[1], blocker, 0, attacker->getId(), b), Response::RespOk);
+    }
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+
+    // 10 blockers needing 10 each are never all lethal with 40 power, so the legal divisions are rare: the walk
+    // must prune instead of trying every composition. More than 24 exist, so the default division stands.
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    EXPECT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 TEST_F(CombatDamageTest, DeathtouchKillsAndIndestructibleIsOnlyFlagged)

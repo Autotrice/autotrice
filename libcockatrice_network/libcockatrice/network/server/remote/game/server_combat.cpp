@@ -2276,17 +2276,23 @@ QString planRemovals(Server_Game *game,
     return cursor.wouldAsk() ? QString() : QStringLiteral("an earlier answer no longer fits the board");
 }
 
-/// Whether @p amounts assign damage in order: no damage to a later blocker before an earlier one has lethal.
-bool divisionLegal(const QList<int> &amounts, const QList<int> &lethal)
+/// Whether @p amounts assign @p power in order: no damage to a later blocker before an earlier one has lethal
+/// (rule 510.1c), and with trample the remainder may go to the defender only when every blocker has lethal damage
+/// (rule 702.19b).
+bool divisionLegal(const QList<int> &amounts, const QList<int> &lethal, int power, bool trample)
 {
     if (amounts.size() != lethal.size()) {
         return false;
     }
+    int total = 0;
+    bool allLethal = true;
     for (int i = 0; i < amounts.size(); ++i) {
         if (amounts[i] < 0) {
             return false;
         }
+        total += amounts[i];
         if (amounts[i] < lethal[i]) {
+            allLethal = false;
             for (int j = i + 1; j < amounts.size(); ++j) {
                 if (amounts[j] > 0) {
                     return false;
@@ -2294,7 +2300,10 @@ bool divisionLegal(const QList<int> &amounts, const QList<int> &lethal)
             }
         }
     }
-    return true;
+    if (total > power) {
+        return false;
+    }
+    return total == power || (trample && allLethal);
 }
 
 /// The legal divisions of @p power among blockers with @p lethal (rule 510.1c), at most 25; with @p trample the
@@ -2303,20 +2312,38 @@ QList<QList<int>> legalDivisions(int power, const QList<int> &lethal, bool tramp
 {
     QList<QList<int>> out;
     QList<int> current;
+    const int blockers = lethal.size();
+    // Only assign in order and stop as soon as a blocker gets less than lethal: nothing may go to a later one,
+    // and the trample remainder needs every blocker at lethal, so no power may be left over either. Pruning
+    // here keeps the walk proportional to what it emits instead of trying every composition of power.
     std::function<void(int, int)> go = [&](int index, int left) {
         if (out.size() > 24) {
             return;
         }
-        if (index == lethal.size()) {
-            if ((left == 0 || trample) && divisionLegal(current, lethal)) {
+        if (index == blockers) {
+            // Every blocker got lethal damage on the way here, so the rest may go to the defender.
+            if (left == 0 || trample) {
                 out.append(current);
             }
             return;
         }
         for (int amount = 0; amount <= left; ++amount) {
             current.append(amount);
-            go(index + 1, left - amount);
+            if (amount < lethal[index]) {
+                if (amount == left) {
+                    QList<int> completed = current;
+                    for (int j = index + 1; j < blockers; ++j) {
+                        completed.append(0);
+                    }
+                    out.append(completed);
+                }
+            } else {
+                go(index + 1, left - amount);
+            }
             current.removeLast();
+            if (out.size() > 24) {
+                return;
+            }
         }
     };
     go(0, power);
@@ -2465,7 +2492,7 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
                 amounts.append(text.toInt());
             }
         }
-        if (!divisionLegal(amounts, lethal)) {
+        if (!divisionLegal(amounts, lethal, power, trample)) {
             return QStringLiteral("that division is not one of the choices");
         }
         divisionChosen.insert({pid, card->getId()}, amounts);
