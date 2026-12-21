@@ -12,6 +12,7 @@
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../link_facts.h"
+#include "../planned_set_zones.h"
 #include "../static_condition.h"
 
 namespace rules
@@ -139,118 +140,6 @@ QString countedZone(const QString &validSuffix)
         return QStringLiteral("Battlefield");
     }
     return zones.contains(validSuffix) ? validSuffix : QString();
-}
-
-/// The single zone a move link sends cards to (DestinationZone$ / Destination$), or empty when it names none or a
-/// list of different zones.
-QString moveDestination(const ScriptAbility &link)
-{
-    for (const char *key : {"DestinationZone", "Destination"}) {
-        const QStringList zones = link.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts);
-        QString one;
-        for (const QString &zone : zones) {
-            const QString trimmed = zone.trimmed();
-            if (trimmed.isEmpty()) {
-                continue;
-            }
-            if (!one.isEmpty() && one != trimmed) {
-                return QString();
-            }
-            one = trimmed;
-        }
-        if (!one.isEmpty()) {
-            return one;
-        }
-    }
-    return QString();
-}
-
-/// Where a planned set goes after @p zone: a disagreement is "?" (it can match no count zone).
-QString mergeZone(const QString &known, const QString &zone)
-{
-    if (zone.isEmpty()) {
-        return known;
-    }
-    if (known.isEmpty()) {
-        return zone;
-    }
-    return known == zone ? known : QStringLiteral("?");
-}
-
-/// What one planned pass does to the Remembered and Imprinted sets, as far as its links say.
-struct PlannedSetWalk
-{
-    QString remembered;
-    QString imprinted;
-    bool clearedRemembered = false;
-    bool clearedImprinted = false;
-};
-
-void walkPlannedSetZones(const QList<ScriptAbility> &links,
-                         const QMap<QString, QString> &svars,
-                         PlannedSetWalk &walk,
-                         int depth)
-{
-    static const QStringList rememberKeys = {
-        QStringLiteral("RememberChanged"),    QStringLiteral("RememberMilled"),    QStringLiteral("RememberFound"),
-        QStringLiteral("RememberTargets"),    QStringLiteral("RememberLKI"),       QStringLiteral("Remember"),
-        QStringLiteral("RememberSacrificed"), QStringLiteral("RememberDiscarded"), QStringLiteral("RememberDestroyed")};
-    static constexpr int kMaxNestedLinks = 16;
-    for (const ScriptAbility &link : links) {
-        if (link.api == QLatin1String("Cleanup")) {
-            for (const auto &[key, zone] : {std::pair{QStringLiteral("ClearRemembered"), &walk.remembered},
-                                            std::pair{QStringLiteral("ClearImprinted"), &walk.imprinted}}) {
-                if (link.param(key).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
-                    zone->clear();
-                    (zone == &walk.remembered ? walk.clearedRemembered : walk.clearedImprinted) = true;
-                }
-            }
-            continue;
-        }
-        if (link.api == QLatin1String("RepeatEach") && depth < 3) {
-            // A per-player pass runs its own chain once for each player: follow it to see where it puts the sets.
-            QList<ScriptAbility> each;
-            for (QString key = link.param(QStringLiteral("RepeatSubAbility")).trimmed();
-                 !key.isEmpty() && each.size() < kMaxNestedLinks;) {
-                const ScriptAbility one = ScriptAbility::parse(svars.value(key));
-                if (!one.isValid()) {
-                    break;
-                }
-                each.append(one);
-                key = one.param(QStringLiteral("SubAbility")).trimmed();
-            }
-            walkPlannedSetZones(each, svars, walk, depth + 1);
-            continue;
-        }
-        const QString to = moveDestination(link);
-        if (link.has(QStringLiteral("ImprintCards"))) {
-            // imprints the cards earlier links remembered, where those were put
-            walk.imprinted = mergeZone(walk.imprinted, walk.remembered);
-        }
-        bool remembers = false;
-        for (const QString &key : rememberKeys) {
-            remembers = remembers || link.has(key);
-        }
-        if (remembers) {
-            walk.remembered = mergeZone(walk.remembered, to);
-        }
-        if (link.has(QStringLiteral("Imprint")) || link.has(QStringLiteral("ImprintFound"))) {
-            walk.imprinted = mergeZone(walk.imprinted, to);
-        }
-    }
-}
-
-/// Where the pass leaves its planned Remembered and Imprinted sets, as far as its links (and the chains nested in
-/// them) say: the destination of the links that move them (kept through links that only add to them), starting over
-/// after a Cleanup clears them. Empty when no link says where they go, "?" when the links disagree. The resolver keeps
-/// the same model (repeat_expand.cpp).
-QPair<QString, QString> plannedSetZones(const QList<ScriptAbility> &pass, const QMap<QString, QString> &svars)
-{
-    PlannedSetWalk walk;
-    walkPlannedSetZones(pass, svars, walk, 0);
-    // only a set the pass cleared is the pass's own: the cards already there before it are not modelled
-    return {walk.clearedRemembered ? walk.remembered : QStringLiteral("?"),
-            walk.clearedImprinted ? walk.imprinted : QStringLiteral("?")};
 }
 
 /// What a check body is read against: the face's SVars, what the pass writes, and where it puts the planned sets.
