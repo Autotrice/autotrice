@@ -335,6 +335,8 @@ private:
                 g.epoch = game->getTurnHistoryEpoch();
                 if (g.duration == serverrules::PlayDuration::UntilYourNextEndStep) {
                     g.lapseEpoch = serverrules::endStepEpochFor(game, g.playerId);
+                } else if (g.duration == serverrules::PlayDuration::UntilEndOfCombatOfYourNextTurn) {
+                    g.lapseEpoch = serverrules::endOfCombatEpochFor(game, g.playerId);
                 }
                 g.limitGroup = groups[i];
                 g.ignoreColor = m.spec.ignoreColor;
@@ -640,7 +642,8 @@ public:
             if (!xReason.isEmpty()) {
                 return xReason;
             }
-            grant.duration = spec.untilEndOfNextTurn ? serverrules::PlayDuration::UntilEndOfYourNextTurn
+            grant.duration = spec.untilEndOfCombatNextTurn ? serverrules::PlayDuration::UntilEndOfCombatOfYourNextTurn
+                             : spec.untilEndOfNextTurn     ? serverrules::PlayDuration::UntilEndOfYourNextTurn
                              : link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextEndStep")
                                  ? serverrules::PlayDuration::UntilYourNextEndStep
                              : spec.untilNextTurn || spec.untilNextUpkeep ? serverrules::PlayDuration::UntilYourNextTurn

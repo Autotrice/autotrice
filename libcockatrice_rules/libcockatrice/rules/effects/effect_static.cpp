@@ -1626,6 +1626,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // Only a play permission can end this late: the guards below keep the reason for anything else.
     } else if (duration == QLatin1String("UntilEndOfCombat")) {
         spec.untilEndOfCombat = true; // dropped as the game leaves the combat phase, or at end of turn without one
+    } else if (duration == QLatin1String("UntilEndOfCombatYourNextTurn")) {
+        spec.untilEndOfCombatNextTurn = true; // only a play permission can end at that combat: checked below
     } else if (duration == QLatin1String("UntilHostLeavesPlayOrEOT")) {
         spec.untilHostLeaves = true; // an end-of-turn effect that also ends with its source: see EffectStatic
     } else if (duration == QLatin1String("AsLongAsControl")) {
@@ -1655,6 +1657,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         if (duration == QLatin1String("UntilYourNextEndStep")) {
             spec.reasons.append(QStringLiteral("duration:UntilYourNextEndStep")); // no trigger or replacement lasts so
+        }
+        if (spec.untilEndOfCombatNextTurn) {
+            spec.reasons.append(QStringLiteral("duration:UntilEndOfCombatYourNextTurn")); // nor to that combat
         }
         spec.reasons.removeDuplicates();
         return spec;
@@ -2058,6 +2063,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if (duration == QLatin1String("UntilYourNextEndStep") &&
         (spec.mayPlay.size() != spec.statics.size() || !spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {
         spec.reasons.append(QStringLiteral("duration:UntilYourNextEndStep")); // only permissions last to the end step
+    }
+    if (spec.untilEndOfCombatNextTurn &&
+        (spec.mayPlay.size() != spec.statics.size() || !spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {
+        spec.reasons.append(
+            QStringLiteral("duration:UntilEndOfCombatYourNextTurn")); // only permissions last to that combat
     }
     if (spec.whileControlled && !spec.mayPlay.isEmpty() &&
         (spec.mayPlay.size() != spec.statics.size() || !spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {

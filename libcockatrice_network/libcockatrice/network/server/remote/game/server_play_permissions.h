@@ -45,6 +45,9 @@ enum class PlayDuration
     WhileSource = 3,            ///< lasts while the source card stays where it was
     UntilEndOfYourNextTurn = 4, ///< ends when the permitted player's next turn ends (IMPULSE)
     UntilYourNextEndStep = 5,   ///< ends as the permitted player's next end step begins (PlayPermission::lapseEpoch)
+    /// ends at the end of combat in the permitted player's next turn (Brazen Cannonade); the turn is
+    /// PlayPermission::lapseEpoch, corrected by pruneExpired like UntilYourNextEndStep.
+    UntilEndOfCombatOfYourNextTurn = 6,
 };
 
 /// What a stored grant's static asks of the table each time the permissions are listed ("if you control a Wizard"). The
@@ -249,6 +252,11 @@ QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScri
 /// given now. The current turn when it is theirs and its end step has not begun; else the turn of their next
 /// turn as the seat order, queued extra turns and skipped turns predict it (pruneExpired corrects a wrong guess).
 int endStepEpochFor(Server_Game *game, int playerId);
+
+/// UntilEndOfCombatYourNextTurn: the turn (Server_Game::getTurnHistoryEpoch) whose end of combat step ends a permission
+/// @p playerId is given now. The current turn when it is theirs and combat has not ended; else the turn of their next
+/// turn as the seat order, queued extra turns and skipped turns predict it (pruneExpired corrects a wrong guess).
+int endOfCombatEpochFor(Server_Game *game, int playerId);
 
 /// MAYPLAY-FREE: true when @p spell, now on the stack after being cast from its @ref Server_Card::getCastFromZone,
 /// was playable by @p casterId through a permanent static with `MayPlayWithoutManaCost$ True` (the card is read as
