@@ -29,8 +29,10 @@
 //
 // T5A-COPY-SUBJECT: a copy subject (`Defined$` on both APIs, `CloneTarget$` on Clone) written as `Enchanted`,
 // `Exiled` / `ExiledWith`, `Valid <selector>` or `Triggered*LKICopy` is read by CopySpec::isSubjectForm, the shared
-// DefinedSpec vocabulary. The check accepts that subject here; the handler still decides per resolve whether it can
-// name the cards (a token, a copy or a card that already left stays manual there).
+// DefinedSpec vocabulary. Clone accepts every such subject; CopyPermanent accepts only the ones its handler plans
+// (copyPermanentHandlesSubject), so the rest stay manual with a defined:CopyPermanent.<form> reason (#2305). The
+// handler still decides per resolve whether it can name the cards (a token, a copy or a card that already left stays
+// manual there).
 
 #include "../copy_spec.h"
 #include "../defined_spec.h"
@@ -55,6 +57,19 @@ bool countIsComputable(const CopySpec &spec)
            !n.usesTriggerAmount() && !n.usesTriggerStormCount() && !n.usesTriggerAttackerCount() &&
            !n.usesTriggerOpponentsAttackedCount() && !n.usesTriggeredCard() && !n.usesTriggeredAttacker() &&
            !n.usesTriggeredSpell() && !n.usesTriggeredDefendingPlayer() && !n.usesTriggeredPlayer();
+}
+
+/// The `Defined$` subjects the CopyPermanent handler actually plans (copy_permanent_handler.cpp's plan): the
+/// ability's own permanent (`Self`), the trigger's card or batch (`TriggeredCard*`), the cards an earlier link
+/// remembered (`Remembered`), or a battlefield `Valid <selector>`. The shared reader (CopySpec::isSubjectForm)
+/// also knows Enchanted, Equipped, ChosenCard, ExiledWith, Imprinted, Sacrificed and the zone-scoped Valid forms;
+/// CopyPermanent can't copy those yet, so they stay manual with a defined:CopyPermanent.<form> reason instead of
+/// being reported as supported (#2305). Keep in step with the handler.
+bool copyPermanentHandlesSubject(const QString &value)
+{
+    return value == QLatin1String("Self") || value == QLatin1String("Remembered") ||
+           value.startsWith(QLatin1String("TriggeredCard")) ||
+           DefinedSpec::parse(value).kind == DefinedSpec::ValidCards;
 }
 
 /// True when every alternative of `ValidTgts$` asks for a token (`Permanent.token+YouCtrl`).
@@ -109,9 +124,7 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (spec.populate && (targeted || !spec.defined.isEmpty())) {
             reasons.append(QStringLiteral("param:CopyPermanent.Populate"));
         } else if ((!targeted || spec.targetsController()) && spec.defined != QLatin1String("Self") && !spec.populate &&
-                   spec.definedName.isEmpty() && !spec.defined.startsWith(QLatin1String("TriggeredCard")) &&
-                   spec.defined != QLatin1String("Remembered") && spec.choices.isEmpty() &&
-                   !CopySpec::isSubjectForm(spec.defined)) {
+                   spec.definedName.isEmpty() && spec.choices.isEmpty() && !copyPermanentHandlesSubject(spec.defined)) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }
         // Choices$: the caster picks one matching battlefield permanent to copy. The selector must be read, and the

@@ -130,7 +130,8 @@ bool chainShuffles(const QString &next, const QMap<QString, QString> &svars, int
                     [](const auto &pair) { return pair.first.startsWith(QLatin1String("Condition")); })) {
         return chainShuffles(link.param(QStringLiteral("SubAbility")), svars, depth + 1, searched);
     }
-    if (link.api == QLatin1String("Shuffle") && shuffledLibrary(link) == searched) {
+    if (link.api == QLatin1String("Shuffle") && !link.has(QStringLiteral("ValidTgts")) &&
+        shuffledLibrary(link) == searched) {
         return true;
     }
     if (link.api == QLatin1String("Branch")) {
@@ -455,8 +456,19 @@ void registerShuffleChecks(EffectRegistry &registry)
 {
     EffectCheck check;
     check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        static const QSet<QString> allowed = {"Defined"};
-        QStringList reasons = checkLinkParams(ability, allowed, playerChosen); // Defined$ must name the caster
+        // T6-VALIDTGTS: `ValidTgts$ Player` names the player who shuffles (the handler shuffles that target's
+        // library); one player only, and `Defined$` may not name someone else.
+        QSet<QString> allowed = {"Defined"};
+        if (ability.has(QStringLiteral("ValidTgts"))) {
+            allowed.unite({QStringLiteral("ValidTgts"), QStringLiteral("TargetMin"), QStringLiteral("TargetMax"),
+                           QStringLiteral("TgtPrompt")});
+        }
+        QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+        reasons.append(playerOnlyTargetReasons(ability));
+        if (ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
+            ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+            reasons.append(QStringLiteral("param:Shuffle.Defined"));
+        }
         return reasons;
     };
     registry.add(QStringLiteral("Shuffle"), check);

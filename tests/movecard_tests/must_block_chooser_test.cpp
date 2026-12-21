@@ -123,6 +123,10 @@ const char *kScripts[][2] = {
              "SVar:TrigBlock:DB$ MustBlock | Choices$ Creature.untapped+DefenderCtrl | "
              "Chooser$ TriggeredDefendingPlayer\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"longboar", "Name:Test Long Boar\nManaCost:G\nTypes:Creature Boar\nPT:3/3\n"
+                 "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigBlock\n"
+                 "SVar:TrigBlock:DB$ MustBlock | Choices$ Creature.untapped+DefenderCtrl | "
+                 "Chooser$ TriggeredDefendingPlayer | Duration$ UntilEndOfCombat\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -130,6 +134,7 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Boar", "main");
+    deck.addCard("Test Long Boar", "main");
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -417,4 +422,24 @@ TEST_F(MustBlockChooserTest, NoUntappedCreatureMeansNothingToChoose)
     ASSERT_NE(offer, nullptr);
     EXPECT_EQ(resolve(offer).prompt().options_size(), 0);
     EXPECT_EQ(mustBlockBuffs(), 0);
+}
+
+// CR 511.2: "until end of combat" lapses with the combat phase, so the buff carries that duration.
+TEST_F(MustBlockChooserTest, UntilEndOfCombatIsKeptAsAnEndOfCombatBuff)
+{
+    startGame();
+    Server_Card *boar = place(players[0], "Test Long Boar");
+    place(players[1], "Test Bear");
+    ASSERT_TRUE(boar);
+    Server_Card *offer = attack(boar, 1);
+    ASSERT_NE(offer, nullptr);
+    (void)resolve(offer); // one candidate: taken without asking
+    ASSERT_EQ(mustBlockBuffs(), 1);
+    bool endOfCombat = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.mustBlockAttackerCardId >= 0) {
+            endOfCombat = buff.duration.kind == serverrules::Duration::Kind::EndOfCombat;
+        }
+    }
+    EXPECT_TRUE(endOfCombat) << "not an end-of-turn buff";
 }

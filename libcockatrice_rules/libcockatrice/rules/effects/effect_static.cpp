@@ -726,7 +726,9 @@ const QSet<QString> &delayedTriggerAbilityKeys()
 
 QString delayedAbilityLineText(const ScriptAbility &link)
 {
-    if ((link.kind != QLatin1String("AB") && link.kind != QLatin1String("SP")) ||
+    // AB$ / SP$: an activated or spell line; DB$: a link of a SubAbility chain (the DelayedTrigger may be written in
+    // an SVar, with no A: line of its own).
+    if ((link.kind != QLatin1String("AB") && link.kind != QLatin1String("SP") && link.kind != QLatin1String("DB")) ||
         link.api != QLatin1String("DelayedTrigger")) {
         return {};
     }

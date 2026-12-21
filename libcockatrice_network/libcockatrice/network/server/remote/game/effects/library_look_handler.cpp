@@ -510,7 +510,10 @@ QString digChooser(const rules::ScriptAbility &link,
     pending = false;
     const QString who = link.param(QStringLiteral("Choser")).trimmed();
     if (who.isEmpty()) {
-        out = ctx.targeted ? ctx.caster : owner;
+        // T6-VALIDTGTS: a Scry's target player orders their own top cards; a targeted Dig's caster picks unless
+        // Choser$ Targeted asks the target.
+        const bool scries = link.api == QLatin1String("Scry") || link.api == QLatin1String("Surveil");
+        out = ctx.targeted ? (scries ? owner : ctx.caster) : owner;
         return {};
     }
     if ((who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer")) && !ctx.targeted) {

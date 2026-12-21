@@ -1115,13 +1115,31 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
-    // DELAYED-ABILITY-LINE: an `AB$` / `SP$ DelayedTrigger` line registers its trigger when the ability resolves. The
-    // trigger offer path reads the trigger line back as an SVar of the face, so the trigger part of the line (without
-    // its cost, targets and SubAbility chain) is stored under a synthetic name. Equal lines share one SVar.
+    // DELAYED-ABILITY-LINE: an `AB$` / `SP$` / `DB$ DelayedTrigger` line registers its trigger when the ability
+    // resolves. The trigger offer path reads the trigger line back as an SVar of the face, so the trigger part of the
+    // line (without its cost, targets and SubAbility chain) is stored under a synthetic name. Equal lines share one
+    // SVar. The line may itself live in an SVar (a SubAbility chain link), so the face's SVars are scanned too.
     for (CardFace &face : script.faces) {
         QStringList texts;
         for (const ScriptAbility &ability : std::as_const(face.abilities)) {
             const QString text = delayedAbilityLineText(ability);
+            if (!text.isEmpty() && !texts.contains(text)) {
+                texts << text;
+            }
+        }
+        for (const QString &svarValue : std::as_const(face.svars)) {
+            if (!svarValue.contains(QLatin1String("DelayedTrigger"))) {
+                continue; // cheap pre-filter: most SVars hold no delayed trigger
+            }
+            ScriptAbility line = ScriptAbility::parse(svarValue);
+            // `Condition$ Kicked` (and kin) gate whether the link makes the trigger at all; the support check
+            // drops them before judging the link, so the trigger line stored here must not carry them.
+            for (int i = line.params.size() - 1; i >= 0; --i) {
+                if (line.params[i].first == QLatin1String("Condition")) {
+                    line.params.removeAt(i);
+                }
+            }
+            const QString text = delayedAbilityLineText(line);
             if (!text.isEmpty() && !texts.contains(text)) {
                 texts << text;
             }
