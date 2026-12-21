@@ -1202,7 +1202,7 @@ TEST_F(PhaseTriggersTest, P5cSliceScriptsAreSupported)
     }
 }
 
-TEST_F(PhaseTriggersTest, SolvedCaseSelectorStaysManual)
+TEST_F(PhaseTriggersTest, SolvedCaseSelectorIsRead)
 {
     const auto found = server.library.find("Test Solved Gate");
     ASSERT_TRUE(found);
@@ -1213,7 +1213,7 @@ TEST_F(PhaseTriggersTest, SolvedCaseSelectorStaysManual)
             refused = !a.supported && !a.reasons.isEmpty();
         }
     }
-    EXPECT_TRUE(refused) << "the server tracks no solved state";
+    EXPECT_FALSE(refused) << "the solved designation is tracked on the Case permanent";
 }
 
 } // namespace
