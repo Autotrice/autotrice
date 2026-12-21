@@ -1646,6 +1646,12 @@ void checkParams(const ScriptAbility &ability,
     }
     const bool targetAvailable = hasTarget || ability.has(QStringLiteral("ValidTgts"));
     auto playerSupported = [&](const QString &who) {
+        // The chosen player an earlier ChoosePlayer link picked: the shared resolver names it (and the chosen
+        // player with the caster, `.Chosen,You`), so every effect that reads its Defined$ as a player reads these.
+        const PlayerSpec::Kind whoKind = PlayerSpec::parse(who).kind;
+        if (playerChosen && (whoKind == PlayerSpec::Kind::ChosenPlayer || whoKind == PlayerSpec::Kind::ChosenAndYou)) {
+            return true;
+        }
         return definedPlayerSupported(who, triggerScope) || chainTargetPlayerSupported(ability, who, hasTarget) ||
                parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")),
                                            loneParentTarget) ||
@@ -2203,8 +2209,13 @@ void checkParams(const ScriptAbility &ability,
             // CHOICES-PICK: ChosenCard is the set a Choices$ pick chose, not a separate subject.
             const bool pickedForm = ability.api == QLatin1String("PutCounter") && who == QLatin1String("ChosenCard") &&
                                     ability.has(QStringLiteral("Choices"));
+            // COUNTERS-CHOICES: with Choices$ the link's subject is the picked permanent, so Defined$ only names who
+            // chooses; the chosen player an earlier ChoosePlayer link picked is read by the shared resolver.
+            const bool chosenForm = playerChosen && ability.has(QStringLiteral("Choices")) &&
+                                    (PlayerSpec::parse(who).kind == PlayerSpec::Kind::ChosenPlayer ||
+                                     PlayerSpec::parse(who).kind == PlayerSpec::Kind::ChosenAndYou);
             if (who != QLatin1String("Self") && !triggeredForm && !triggeredSourceForm && !resolverForm &&
-                !pickedForm) {
+                !pickedForm && !chosenForm) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
