@@ -2795,7 +2795,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         bool onlySnapshots = true;
         for (int i = index; i < game->resolveRecordCount(); ++i) {
             const ResolveRecord &queued = game->resolveRecordAt(i);
-            if (queued.casterPlayerId != playerId && !isJudge()) {
+            if (undoentries::needsApprovalFrom(queued, playerId) && !isJudge()) {
                 fail(queued.displayName(false), QStringLiteral("only the caster or a judge can undo this resolve"));
                 return Response::RespFunctionNotAllowed;
             }
@@ -2839,7 +2839,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         // A copy: popping the record below must not leave this dangling.
         const ResolveRecord record = pausedState ? pausedState->record : game->lastUndoEntry();
         const bool maySeeName = record.casterPlayerId == playerId || isJudge();
-        if (!maySeeName) {
+        if (undoentries::needsApprovalFrom(record, playerId) && !isJudge()) {
             fail(record.displayName(false), QStringLiteral("only the caster or a judge can undo the last resolve"));
             return Response::RespFunctionNotAllowed;
         }
@@ -2879,6 +2879,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
                                            : Event_GameLogNotice::RESOLVE_UNDONE);
         enqueueNotice(event, record, maySeeName);
     }
+    undoentries::noteRewind(game);
     return Response::RespOk;
 }
 

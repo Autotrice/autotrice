@@ -416,6 +416,14 @@ struct ResolveRecord
     std::shared_ptr<const CombatState> combatBefore;
     /// CombatDamage: what the automatic step changes after the deal did (COMBAT-UNDO); null until one happened.
     std::shared_ptr<CombatAdvance> advance;
+    /// Triggers one event fired together share a group id (0: not grouped) and the group's size, so a client can show
+    /// one history line with a count. Each trigger is still its own entry and can be undone alone.
+    int groupId = 0;
+    int groupSize = 1;
+    /// A server step entry (system actor, casterPlayerId -1): a rewind point at the start of a step. Not counted toward
+    /// the history cap; kept for the current and the previous turn.
+    bool step = false;
+    int activePlayerId = -1; ///< whose turn it was when the entry was made
     int casterPlayerId = -1;
     int id = -1;    ///< stable id from the game's counter, set when pushed (Server_Game::pushResolveRecord)
     int turn = 0;   ///< turn number when it resolved

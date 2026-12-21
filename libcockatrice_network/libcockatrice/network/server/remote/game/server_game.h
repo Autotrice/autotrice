@@ -559,9 +559,13 @@ public:
     const ResolveRecord &lastResolveRecord() const;
     /// UNDO-S3: pushes a Snapshot entry holding the reverse @p delta of one command (or server action) by @p actorId.
     /// Evicts the oldest entries beyond MAX_UNDO_ENTRIES and releases what they pinned.
+    /// @p step marks a server step entry (a rewind point at the start of a step): it does not count toward the cap.
     void pushSnapshotEntry(int actorId,
                            const QString &label,
-                           std::shared_ptr<const gamestate::GameStateDelta> delta);
+                           std::shared_ptr<const gamestate::GameStateDelta> delta,
+                           bool step = false);
+    /// Replaces the newest Snapshot entry's delta (a later segment of the same chain joined it).
+    void replaceLastSnapshotDelta(std::shared_ptr<const gamestate::GameStateDelta> delta);
     /// The newest entry of any kind (what Command_UndoResolve takes back), if there is one.
     bool hasUndoEntries() const;
     const ResolveRecord &lastUndoEntry() const;

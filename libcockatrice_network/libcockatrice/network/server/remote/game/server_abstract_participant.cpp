@@ -1091,6 +1091,10 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         const bool drawHopPending = !handDraw && active && active->pendingDrawHopEpoch == g->getTurnHistoryEpoch() &&
                                     g->getActivePhase() == drawPhase;
         const bool turnStart = g->takeTurnStart() && type == GameCommand::NEXT_TURN;
+        // A rewind holds the server's step advance until a player acts; an undo itself is not that action.
+        if (type != GameCommand::UNDO_RESOLVE && type != GameCommand::UNDO_MANA) {
+            undoentries::releaseAutoAdvanceHold(g);
+        }
         if (turnStart || type == GameCommand::SET_ACTIVE_PHASE || handDraw || combatConfirmed ||
             type == GameCommand::DEAL_COMBAT_DAMAGE || type == GameCommand::RESOLVE_CARD ||
             type == GameCommand::PROMPT_RESPONSE || (drawHopPending && type == GameCommand::MOVE_CARD) ||

@@ -26,7 +26,9 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -96,6 +98,10 @@ const char *kScripts[][2] = {
     {"rush", "Name:Test Rush\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +2\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"watcher", "Name:Test Watcher\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Land | "
+                "TriggerZones$ Battlefield | Static$ True | Execute$ TrigLife | TriggerDescription$ Landfall.\n"
+                "SVar:TrigLife:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"elf", "Name:Test Elf\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\n"
             "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
             "Execute$ TrigLife | TriggerDescription$ When CARDNAME enters, gain 1 life.\n"
@@ -105,7 +111,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gain1", "Test Bear", "Test Elf", "Test Rush"}) {
+    for (const char *name : {"Test Gain1", "Test Bear", "Test Elf", "Test Rush", "Test Watcher"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -372,14 +378,15 @@ TEST_F(UndoSnapshotEntriesTest, TheUntapStepAndTheTurnDrawEachRecordAnEntryAndEa
     const QStringList beforeDraw = dump();
 
     GameEventStorage ges;
+    const int handBeforeDraw = next->getZones().value(ZoneNames::HAND)->getCards().size();
     game->autoPassSteps(ges, false, false, true); // the draw step draws the turn's card
-    ASSERT_EQ(entries(), entriesBefore + 2);
+    ASSERT_GE(entries(), entriesBefore + 2);      // the untap, the server's step entries, the draw
     EXPECT_EQ(newest().spellName, QStringLiteral("Turn draw"));
     EXPECT_FALSE(dump() == beforeDraw);
 
     ASSERT_EQ(undo(next), Response::RespOk);
-    expectSame(beforeDraw);
-    ASSERT_EQ(undo(next), Response::RespOk);
+    EXPECT_EQ(next->getZones().value(ZoneNames::HAND)->getCards().size(), handBeforeDraw);
+    ASSERT_EQ(undo(next, game->resolveRecordAt(entriesBefore).id), Response::RespOk);
     EXPECT_TRUE(land->getTapped());
     EXPECT_EQ(entries(), entriesBefore);
 }
@@ -556,3 +563,186 @@ TEST_F(UndoSnapshotEntriesTest, CostOfOneCommandOnALargeBoard)
 }
 
 } // namespace
+
+// ---- server step entries, turn draw and untap rewinds, auto-advance hold, trigger groups ------------------------
+
+namespace
+{
+GameCommand setPhaseCommand(int phase)
+{
+    GameCommand command;
+    command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
+    return command;
+}
+} // namespace
+
+TEST_F(UndoSnapshotEntriesTest, UndoingTheTurnDrawRestoresTheCardAndTheDrawStepAndNothingRedraws)
+{
+    Server_Player *next = players[1 - game->getActivePlayer()];
+    Server_CardZone *hand = next->getZones().value(ZoneNames::HAND);
+    Server_CardZone *deck = next->getZones().value(ZoneNames::DECK);
+    game->nextTurn();
+    const int handBefore = hand->getCards().size();
+    const int deckBefore = deck->getCards().size();
+    Server_Card *top = deck->getCards().first();
+    GameEventStorage ges;
+    game->autoPassSteps(ges, false, false, true);
+    ASSERT_EQ(game->getActivePhase(), 3);
+    ASSERT_EQ(hand->getCards().size(), handBefore + 1);
+    EXPECT_EQ(newest().spellName, QStringLiteral("Turn draw"));
+    EXPECT_TRUE(newest().casterPlayerId == undoentries::SYSTEM_ACTOR);
+
+    ASSERT_EQ(undo(next), Response::RespOk);
+    EXPECT_EQ(game->getActivePhase(), 2); // the step the draw began in, not the one the server advanced to
+    EXPECT_EQ(hand->getCards().size(), handBefore);
+    EXPECT_EQ(deck->getCards().size(), deckBefore);
+    EXPECT_EQ(deck->getCards().first(), top);
+
+    GameEventStorage later;
+    game->autoPassSteps(later, false, false, false); // nothing redraws and nothing advances after a rewind
+    EXPECT_EQ(hand->getCards().size(), handBefore);
+    EXPECT_EQ(game->getActivePhase(), 2);
+}
+
+TEST_F(UndoSnapshotEntriesTest, UndoingTheUntapStepRestoresTheTappedStateAndThePhase)
+{
+    Server_Player *next = players[1 - game->getActivePlayer()];
+    Server_Card *land = put(next, "Test Meadow", ZoneNames::TABLE);
+    GameEventStorage tapEvents;
+    ASSERT_EQ(next->setCardAttrHelper(tapEvents, next->getPlayerId(), ZoneNames::TABLE, land->getId(), AttrTapped,
+                                      QStringLiteral("1")),
+              Response::RespOk);
+    game->nextTurn();
+    ASSERT_FALSE(land->getTapped());
+    int untapId = -1;
+    for (int i = 0; i < entries(); ++i) {
+        if (game->resolveRecordAt(i).spellName == QStringLiteral("Untap step")) {
+            untapId = game->resolveRecordAt(i).id;
+        }
+    }
+    ASSERT_GE(untapId, 0);
+    GameEventStorage ges;
+    game->autoPassSteps(ges, false, false, true);
+    while (game->resolveRecordCount() > 0 && game->resolveRecordAt(0).id >= untapId) { // one by one, newest first
+        ASSERT_EQ(undo(next), Response::RespOk);
+    }
+    EXPECT_TRUE(land->getTapped());
+}
+
+TEST_F(UndoSnapshotEntriesTest, AfterARewindAutoAdvanceResumesOnlyWhenTheActivePlayerActs)
+{
+    Server_Player *next = players[1 - game->getActivePlayer()];
+    Server_CardZone *hand = next->getZones().value(ZoneNames::HAND);
+    game->nextTurn();
+    GameEventStorage ges;
+    game->autoPassSteps(ges, false, false, true);
+    const int handBefore = hand->getCards().size() - 1;
+    // Rewind to the start of the opponent's upkeep (a step entry of the server).
+    int upkeepId = -1;
+    for (int i = 0; i < entries(); ++i) {
+        const ResolveRecord &entry = game->resolveRecordAt(i);
+        if (entry.step && entry.spellName.contains(QStringLiteral("Upkeep"))) {
+            upkeepId = entry.id;
+        }
+    }
+    ASSERT_GE(upkeepId, 0);
+    Server_Player *other = players[game->getActivePlayer() == 0 ? 1 : 0];
+    ASSERT_EQ(undo(other, upkeepId), Response::RespOk); // the server's steps need nobody's approval
+    EXPECT_EQ(game->getActivePhase(), 1);
+    EXPECT_EQ(hand->getCards().size(), handBefore);
+
+    GameEventStorage idle;
+    game->autoPassSteps(idle, false, false, false);
+    EXPECT_EQ(game->getActivePhase(), 1);
+    EXPECT_EQ(hand->getCards().size(), handBefore);
+
+    ASSERT_EQ(run(next, setPhaseCommand(2)), Response::RespOk); // the player passes: the server draws and carries on
+    EXPECT_EQ(hand->getCards().size(), handBefore + 1);
+    EXPECT_EQ(game->getActivePhase(), 3);
+}
+
+TEST_F(UndoSnapshotEntriesTest, AutoPassingStepsWithNoActionsMakesOnlyStepEntriesAndTheyAreNotCounted)
+{
+    game->setActivePhase(0); // turn 1 of two players: no draw, nothing to untap
+    const int before = entries();
+    GameEventStorage ges;
+    game->autoPassSteps(ges, false, false, true);
+    ASSERT_EQ(game->getActivePhase(), 3);
+    ASSERT_EQ(entries(), before + 3); // untap, upkeep and draw
+    for (int i = before; i < entries(); ++i) {
+        const ResolveRecord &entry = game->resolveRecordAt(i);
+        EXPECT_TRUE(entry.step);
+        EXPECT_EQ(entry.casterPlayerId, undoentries::SYSTEM_ACTOR);
+        EXPECT_EQ(entry.activePlayerId, game->getActivePlayer());
+        EXPECT_TRUE(entry.spellName.startsWith(QStringLiteral("T%1 ").arg(game->getTurnNumber())));
+    }
+    // Fifty actions fit beside the step entries; the 51st pushes out step entries first.
+    Server_Player *p = active();
+    for (int i = 0; i < 25; ++i) {
+        ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+        Server_Card *token = p->getZones().value(ZoneNames::TABLE)->getCards().last();
+        ASSERT_EQ(run(p, moveCommand(p, ZoneNames::TABLE, ZoneNames::GRAVE, token)), Response::RespOk);
+    }
+    EXPECT_EQ(entries(), before + 3 + 50);
+    ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
+    EXPECT_EQ(entries(), 50);
+}
+
+TEST_F(UndoSnapshotEntriesTest, NextTurnGivesTheTurnTheStepsAndTheDrawEntriesOfTheirOwn)
+{
+    const int before = entries();
+    ASSERT_EQ(run(active(),
+                  [] {
+                      GameCommand command;
+                      command.MutableExtension(Command_NextTurn::ext);
+                      return command;
+                  }()),
+              Response::RespOk);
+    QStringList labels;
+    for (int i = before; i < entries(); ++i) {
+        labels << game->resolveRecordAt(i).spellName;
+    }
+    const QString all = labels.join(QStringLiteral("|"));
+    EXPECT_TRUE(all.contains(QStringLiteral("Next turn"))) << all.toStdString();
+    EXPECT_TRUE(all.contains(QStringLiteral("Upkeep"))) << all.toStdString();
+    EXPECT_TRUE(all.contains(QStringLiteral("Turn draw"))) << all.toStdString();
+    EXPECT_GE(entries() - before, 3);
+}
+
+TEST_F(UndoSnapshotEntriesTest, TriggersOneEventFiredEachGetAnEntryAndShareAGroup)
+{
+    Server_Player *p = active();
+    Server_Card *watchers[3];
+    for (auto &watcher : watchers) {
+        watcher = put(p, "Test Watcher", ZoneNames::TABLE);
+    }
+    Server_Card *land = put(p, "Test Meadow", ZoneNames::HAND);
+    const auto counters = [&watchers] {
+        int total = 0;
+        for (const Server_Card *watcher : watchers) {
+            for (int n : watcher->getCounters()) {
+                total += n;
+            }
+        }
+        return total;
+    };
+    const int before = entries();
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk);
+    int grouped = 0;
+    int groupId = 0;
+    for (int i = before; i < entries(); ++i) {
+        const ResolveRecord &entry = game->resolveRecordAt(i);
+        if (entry.groupSize == 3) {
+            ++grouped;
+            EXPECT_GT(entry.groupId, 0);
+            groupId = groupId ? groupId : entry.groupId;
+            EXPECT_EQ(entry.groupId, groupId);
+        }
+    }
+    EXPECT_EQ(grouped, 3);
+    EXPECT_EQ(counters(), 3);
+    for (int i = 0; i < 3; ++i) { // each trigger is undone on its own
+        ASSERT_EQ(undo(p), Response::RespOk);
+        EXPECT_EQ(counters(), 2 - i);
+    }
+}

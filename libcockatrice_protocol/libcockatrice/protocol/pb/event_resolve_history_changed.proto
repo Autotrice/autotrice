@@ -8,6 +8,8 @@ message ServerInfo_ResolveHistoryEntry {
         SPELL = 0; // a spell or ability resolved
         COMBAT_DAMAGE = 1;
         STATE_BASED = 2; // a state-based action the server did (no spell involved)
+        ACTION = 3;      // a player's command or a server action with no record of its own (Snapshot entry)
+        STEP = 4;        // the server passed a step: a rewind point at the start of it (system actor)
     }
     optional sint32 id = 1 [default = -1];
     optional string label = 2; // spell name, or "Combat damage"
@@ -15,6 +17,10 @@ message ServerInfo_ResolveHistoryEntry {
     optional sint32 controller_player_id = 4 [default = -1]; // the caster (or the first creature's controller)
     optional sint32 turn = 5;                                // turn number the resolve happened in
     optional sint32 phase = 6 [default = -1];                // phase the resolve happened in
+    optional sint32 active_player_id = 7 [default = -1];     // whose turn it was (the turn number is `turn`)
+    optional sint32 group_id = 8 [default = 0];              // triggers one event fired together share it (0: none)
+    optional sint32 group_size = 9 [default = 1];            // how many entries are in that group
+    optional bool is_step = 10 [default = false];            // a server step entry (controller_player_id is -1)
 }
 
 // The resolve history changed. Carries the complete list, oldest first, so applying it is idempotent;
