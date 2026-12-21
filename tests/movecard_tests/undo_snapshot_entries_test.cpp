@@ -329,14 +329,15 @@ TEST_F(UndoSnapshotEntriesTest, UndoingAMoveFromTheHandNamesNoCardToTheOpponent)
 {
     Server_Player *p = active();
     Server_Card *land = put(p, "Test Meadow", ZoneNames::HAND);
-    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::GRAVE, land)), Response::RespOk);
+    ResponseContainer moveRc(0);
+    GameEventStorage flushGes; // the command publishes its own entry
+    ASSERT_EQ(p->processGameCommand(moveCommand(p, ZoneNames::HAND, ZoneNames::GRAVE, land), moveRc, flushGes),
+              Response::RespOk);
     ASSERT_TRUE(newest().spellNameHidden);
     EXPECT_EQ(newest().displayName(false), QStringLiteral("a face-down spell"));
     EXPECT_EQ(newest().displayName(true), QStringLiteral("Move Test Meadow to the graveyard"));
 
     // The published history: each viewer's own copy; only the actor's label has the name.
-    GameEventStorage flushGes;
-    game->flushRulesState(flushGes);
     int checkedLabels = 0;
     for (const auto *item : flushGes.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
