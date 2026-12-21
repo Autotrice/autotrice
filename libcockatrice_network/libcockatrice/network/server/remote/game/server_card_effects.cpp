@@ -2389,6 +2389,9 @@ struct SegmentContext
     /// RepeatEach group -> the cards its passes are on, in pass order. While a pass is planned, its card is the
     /// remembered one (Forge's RepeatEachEffect adds the iteration subject before the pass and removes it after).
     QHash<int, QList<Server_Card *>> repeatPassCards;
+    /// RepeatEach group -> the players its passes are on, in pass order. While a pass is planned, its player is the
+    /// remembered one, so a selector's `RememberedPlayerCtrl` / `IsRemembered` reads it.
+    QHash<int, QList<Server_Player *>> repeatPassPlayers;
     QList<std::shared_ptr<guardedeffect::BranchGate>> branchGates;
     QList<std::pair<Server_Player *, rules::ManaPool>> unlessPayments;
     QStringList skippedWarnings;
@@ -3148,7 +3151,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // first of its steps is reached. Each chain link of an arm is tagged with its gate and arm.
     QHash<int, BranchTag> branchTags;           // chain index -> the Branch gate it belongs to
     QHash<int, std::pair<int, int>> repeatPass; // chain index -> its RepeatEach and the pass: all passes are one part
-    QHash<int, QList<Server_Card *>> repeatPassCards; // RepeatEach group -> its pass subjects, in pass order
+    QHash<int, QList<Server_Card *>> repeatPassCards;     // RepeatEach group -> its pass subjects, in pass order
+    QHash<int, QList<Server_Player *>> repeatPassPlayers; // RepeatEach group -> its pass players, in pass order
     int repeatGroups = 0;
     const auto tagPass = [&](int from, int to, int group, int pass) {
         for (int i = from; i < to; ++i) {
@@ -3538,6 +3542,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                     }
                     tagPass(passFrom, int(chain.size()), repeatGroup, pass++);
+                    repeatPassPlayers[repeatGroup].append(p);
                 }
             }
         } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
@@ -6016,6 +6021,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                        std::move(branchTags),
                        std::move(repeatPass),
                        std::move(repeatPassCards),
+                       std::move(repeatPassPlayers),
                        std::move(branchGates),
                        std::move(unlessPayments),
                        std::move(skippedWarnings)};
@@ -6980,9 +6986,9 @@ QString runResolveSegment(SegmentContext &seg,
             seg.skippedTargetedBefore.insert(marker + i, skippedBefore);
         }
     };
-    // REPEAT-REMEMBERED-SUBJECT: during a RepeatEach pass its subject is the remembered card (Forge's
-    // RepeatEachEffect adds the iteration's card before the pass and removes it after), so an inner link that reads
-    // `Remembered` (AttachedTo, Object, ...) finds the card the iteration is on.
+    // REPEAT-REMEMBERED-SUBJECT: during a RepeatEach pass its subject is the remembered one (Forge's
+    // RepeatEachEffect adds the iteration's card or player before the pass and removes it after), so an inner link
+    // that reads `Remembered` (AttachedTo, Object, ...) or `RememberedPlayerCtrl` / `IsRemembered` finds it.
     struct PassSubjectFrame
     {
         RememberedCards &remembered;
@@ -6990,6 +6996,10 @@ QString runResolveSegment(SegmentContext &seg,
         QList<Server_Card *> savedCards;
         bool savedProduced = false;
         bool added = false;
+        Server_Player *playerSubject = nullptr;
+        QList<Server_Player *> savedPlayers;
+        bool savedPlayersProduced = false;
+        bool playerAdded = false;
         ~PassSubjectFrame()
         {
             release();
@@ -7007,6 +7017,20 @@ QString runResolveSegment(SegmentContext &seg,
             }
             subject = nullptr;
             added = false;
+            if (playerSubject) {
+                if (playerAdded) {
+                    remembered.players.removeAll(playerSubject);
+                }
+                if (remembered.players == savedPlayers) {
+                    remembered.playersProduced = savedPlayersProduced;
+                }
+                if (remembered.cards == savedCards) {
+                    remembered.produced = savedProduced; // the pass itself wrote nothing
+                }
+                savedPlayers.clear();
+            }
+            playerSubject = nullptr;
+            playerAdded = false;
         }
         void bind(Server_Card *card)
         {
@@ -7020,6 +7044,24 @@ QString runResolveSegment(SegmentContext &seg,
             if (added) {
                 remembered.cards.append(card);
             }
+            remembered.produced = true;
+        }
+        void bindPlayer(Server_Player *player)
+        {
+            if (!player) {
+                return;
+            }
+            playerSubject = player;
+            savedCards = remembered.cards;
+            savedProduced = remembered.produced;
+            savedPlayers = remembered.players;
+            savedPlayersProduced = remembered.playersProduced;
+            playerAdded = !remembered.players.contains(player);
+            if (playerAdded) {
+                remembered.players.append(player);
+            }
+            remembered.playersProduced = true;
+            // The pass starts from what the chain kept so far: `IsRemembered` reads that known set.
             remembered.produced = true;
         }
     } passFrame{remembered};
@@ -7036,6 +7078,7 @@ QString runResolveSegment(SegmentContext &seg,
                 framedPass = passNowIndex;
                 if (groupNow >= 0) {
                     passFrame.bind(seg.repeatPassCards.value(groupNow).value(passNowIndex, nullptr));
+                    passFrame.bindPlayer(seg.repeatPassPlayers.value(groupNow).value(passNowIndex, nullptr));
                 }
             }
         }
@@ -10826,6 +10869,7 @@ QString resumeSegment(Server_Game *game,
                        QHash<int, BranchTag>{},
                        QHash<int, std::pair<int, int>>{},
                        QHash<int, QList<Server_Card *>>{},
+                       QHash<int, QList<Server_Player *>>{},
                        QList<std::shared_ptr<guardedeffect::BranchGate>>{},
                        QList<std::pair<Server_Player *, rules::ManaPool>>{},
                        QStringList{}};

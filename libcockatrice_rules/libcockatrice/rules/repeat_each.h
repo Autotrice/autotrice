@@ -70,6 +70,9 @@ struct RepeatEachPlan
         /// REPEAT-COUNTS: stat is a whole count expression (rules::CountExpr) in which the iteration's player stands in
         /// for the targeted player; the resolver evaluates it with that player as the target.
         bool count = false;
+        /// The amount is a `ConditionCheckSVar$` gate: instantiate() writes the number it read, as `Number$N`, so
+        /// the link's own check runs on the per-iteration value.
+        bool condition = false;
     };
 
     /// What the RepeatEach iterates (REPEAT-CARDS): players, the cards `RepeatCards$` matches, or `DefinedCards$ Self`.
