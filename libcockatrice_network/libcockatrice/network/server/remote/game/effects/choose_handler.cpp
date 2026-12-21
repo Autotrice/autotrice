@@ -457,6 +457,13 @@ public:
             }
             const int value = int(rng->rand(spec.min, spec.max)); // kMaxFree is the top of an unbounded range
             ctx.remembered->chosenNumber = value;
+            // RememberChosen$ / RememberHighest$: the chosen number is also a remembered number
+            // (`Count$RememberedNumber`); with one chooser the highest is the chosen one.
+            if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
+                link.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True")) {
+                ctx.remembered->amount = value;
+                ctx.remembered->produced = true;
+            }
             out.counts = false;
             return {};
         }
@@ -509,6 +516,13 @@ public:
             }
         }
         ctx.remembered->chosenNumber = value;
+        // RememberChosen$ / RememberHighest$: the chosen number is also a remembered number
+        // (`Count$RememberedNumber`); with one chooser the highest is the chosen one.
+        if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
+            link.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True")) {
+            ctx.remembered->amount = value;
+            ctx.remembered->produced = true;
+        }
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
@@ -1317,6 +1331,15 @@ public:
         }
         ctx.remembered->chosen = chosen;
         ctx.remembered->chosenProduced = true;
+        // RememberChosen$: the chosen source is also the resolve's remembered card for the later links.
+        if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True")) {
+            for (Server_Card *card : chosen) {
+                if (!ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+            }
+            ctx.remembered->produced = true;
+        }
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
