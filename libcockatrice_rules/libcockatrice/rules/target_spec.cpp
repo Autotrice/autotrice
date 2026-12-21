@@ -128,7 +128,13 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
         // bases here, where the API's own target list says the stack is what it targets.
         spec.cards =
             ValidSelector::parse(cardParts.join(QLatin1Char(',')), allowX, false, allowCombatRefs, false, true, true);
-        spec.unsupported.append(spec.cards.unsupported);
+        // T6-SEL-SPELL-BASE: name the parameter that sent the selector, like the player forms above, so a bare tag
+        // (`Unreadable`, `hasManaAbility`) groups with every other `ValidTgts$` row instead of hiding in `(bare)`.
+        for (const QString &reason : spec.cards.unsupported) {
+            spec.unsupported.append(reason.startsWith(QLatin1String("ValidTgts."))
+                                        ? reason
+                                        : QStringLiteral("ValidTgts.") + reason);
+        }
     }
     return spec;
 }
@@ -140,17 +146,22 @@ CounterKinds CounterKinds::parse(const QString &text)
         const QStringList pieces = raw.trimmed().split(QLatin1Char('.'));
         const QString word = pieces.first().trimmed();
         Term term;
+        QStringList cardWords;
         if (word == QLatin1String("Spell")) {
             term.kind = Kind::Spell;
         } else if (word == QLatin1String("Activated")) {
             term.kind = Kind::Activated;
         } else if (word == QLatin1String("Triggered")) {
             term.kind = Kind::Triggered;
+        } else if (ValidSelector::parse(word).isSupported()) {
+            // T6-SEL-SPELL-BASE: a card word names a spell of that kind, the way Forge writes it:
+            // `TargetType$ Instant,Sorcery,Triggered` takes an instant or sorcery spell (or a triggered ability).
+            term.kind = Kind::Spell;
+            cardWords.append(word);
         } else {
             kinds.unsupported.append(raw.trimmed());
             continue;
         }
-        QStringList cardWords;
         bool ok = true;
         for (int i = 1; i < pieces.size(); ++i) {
             const QString limit = pieces.at(i).trimmed();
