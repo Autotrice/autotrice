@@ -206,6 +206,8 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
+    // T6: RememberSearcher$ remembers the found cards, like RememberChanged$ (the handler reads the spec flag).
+    allowed.insert(QStringLiteral("RememberSearcher"));
     if (ability.has(QStringLiteral("ValidTgts"))) {
         allowed.unite({QStringLiteral("ValidTgts"), QStringLiteral("TargetMin"), QStringLiteral("TargetMax")});
     }
@@ -264,9 +266,11 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         }
     }
     // Q6b: only the caster's own search imprints the found cards on the source (distant_memories); a search of
-    // another player's library by their choice keeps its pick on their side.
-    if (ability.has(QStringLiteral("Imprint")) &&
-        (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("DefinedPlayer")))) {
+    // another player's library by their choice keeps its pick on their side. T6: `Chooser$ You` means the caster
+    // picks even when `DefinedPlayer$` names the library's owner (Jace, Architect of Thought), so it imprints.
+    const bool casterChooses = ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("You");
+    if (ability.has(QStringLiteral("Imprint")) && (ability.has(QStringLiteral("ValidTgts")) ||
+                                                   (ability.has(QStringLiteral("DefinedPlayer")) && !casterChooses))) {
         reasons.append(QStringLiteral("param:ChangeZone.Imprint"));
     }
     if (ability.has(QStringLiteral("ForgetOtherRemembered")) &&

@@ -93,11 +93,13 @@ TEST(CopyCloneSubject, TriggeredLKICopyIsASubject)
 // Forms outside this slice keep their own reasons.
 TEST(CopyCloneSubject, OtherSubjectFormsStayManual)
 {
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ RememberedLKI"));
+    // T6-COPY-SUBJECT widened the subject list: RememberedLKI, the triggering spell's targets, zone forms and a
+    // ChosenCard CloneTarget are read now.
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ RememberedLKI"));
     EXPECT_FALSE(supported("Clone | Defined$ TopOfLibrary"));
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ TriggeredSpellAbilityTargets"));
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidExile Card"));
-    EXPECT_FALSE(supported("Clone | ValidTgts$ Creature | CloneTarget$ ChosenCard"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ TriggeredSpellAbilityTargets"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card"));
+    EXPECT_TRUE(supported("Clone | ValidTgts$ Creature | CloneTarget$ ChosenCard"));
     // Triggered* without LKICopy is another slice's form.
     EXPECT_FALSE(supported("CopyPermanent | Defined$ TriggeredTarget"));
 }

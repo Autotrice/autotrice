@@ -72,16 +72,16 @@ TEST(RememberZoneMoveProducersTest, RememberLKIOnARememberedMove)
 
 // --- ChangeZone RememberChanged / Imprint / ForgetOtherRemembered ---------------------------------------------------
 
-TEST(RememberZoneMoveProducersTest, RememberChangedOnAStackSelfExileStaysManual)
+TEST(RememberZoneMoveProducersTest, RememberChangedOnAStackSelfExile)
 {
-    // All Hallow's Eve / Esper Origins: the spell exiles itself from the stack; a later link reading it as Remembered
-    // is planned before the exile runs, so this stays manual until the resolver can carry it.
-    EXPECT_TRUE(reasonsOf("Name:Test Eve\nManaCost:2 B\nTypes:Sorcery\n"
-                          "A:SP$ ChangeZone | Origin$ Stack | Destination$ Exile | RememberChanged$ True | "
-                          "SubAbility$ DBPutCounter\n"
-                          "SVar:DBPutCounter:DB$ PutCounter | Defined$ Remembered | CounterType$ SCREAM | "
-                          "CounterNum$ 2\n")
-                    .contains(QStringLiteral("param:ChangeZone.RememberChanged")));
+    // All Hallow's Eve / Esper Origins: the spell exiles itself from the stack and the later link reads it as
+    // Remembered (the resolver keeps it in the resolve's memory).
+    EXPECT_TRUE(noReason("Name:Test Eve\nManaCost:2 B\nTypes:Sorcery\n"
+                         "A:SP$ ChangeZone | Origin$ Stack | Destination$ Exile | RememberChanged$ True | "
+                         "SubAbility$ DBPutCounter\n"
+                         "SVar:DBPutCounter:DB$ PutCounter | Defined$ Remembered | CounterType$ SCREAM | "
+                         "CounterNum$ 2\n",
+                         "param:ChangeZone.RememberChanged"));
 }
 
 TEST(RememberZoneMoveProducersTest, RememberChangedOnARememberedLibraryMove)
@@ -108,15 +108,15 @@ TEST(RememberZoneMoveProducersTest, ImprintCountsAsRememberingForForgetOtherReme
                          "param:ChangeZone.ForgetOtherRemembered"));
 }
 
-TEST(RememberZoneMoveProducersTest, ImprintOnAnExilePickStaysManual)
+TEST(RememberZoneMoveProducersTest, ImprintOnAnExilePick)
 {
-    // Anzrag's Rampage: the exile pick's Imprint is not read by the server's pick path yet.
-    EXPECT_TRUE(reasonsOf("Name:Test Rampage\nManaCost:3 R\nTypes:Instant\n"
-                          "A:SP$ Dig | DigNum$ 3 | ChangeNum$ All | ChangeValid$ Card | "
-                          "DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBPick\n"
-                          "SVar:DBPick:DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Imprint$ True | "
-                          "ChangeType$ Creature.IsRemembered | Hidden$ True | Optional$ True | ChangeNum$ 1\n")
-                    .contains(QStringLiteral("param:ChangeZone.Imprint")));
+    // Anzrag's Rampage: the exile pick imprints the chosen card on the source for the later Animate.
+    EXPECT_TRUE(noReason("Name:Test Rampage\nManaCost:3 R\nTypes:Instant\n"
+                         "A:SP$ Dig | DigNum$ 3 | ChangeNum$ All | ChangeValid$ Card | "
+                         "DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBPick\n"
+                         "SVar:DBPick:DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Imprint$ True | "
+                         "ChangeType$ Creature.IsRemembered | Hidden$ True | Optional$ True | ChangeNum$ 1\n",
+                         "param:ChangeZone.Imprint"));
 }
 
 // --- Play memory reads ----------------------------------------------------------------------------------------------
