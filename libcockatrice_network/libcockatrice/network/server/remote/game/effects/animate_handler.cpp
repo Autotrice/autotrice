@@ -602,7 +602,8 @@ private:
     Server_Card *spell;
 };
 
-/// `SP$ PermanentCreature`: Resolve puts the creature spell onto the battlefield (its costs were paid on casting).
+/// `SP$ PermanentCreature` / `SP$ PermanentNoncreature`: Resolve puts the permanent spell onto the battlefield (its
+/// costs were paid on casting).
 class PermanentCreatureHandler : public EffectHandler
 {
 public:
@@ -613,7 +614,7 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("PermanentCreature")};
+        return {QStringLiteral("PermanentCreature"), QStringLiteral("PermanentNoncreature")};
     }
 
     QString plan(const rules::ScriptAbility &, const EffectPlanContext &ctx, EffectPlan &out) const override
