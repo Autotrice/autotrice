@@ -743,6 +743,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
   train_t6_defcard_memory_zone_forms_b1_test
+  t6_trig_modes_keyword_actions_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

@@ -536,6 +536,18 @@ void registerBecomesCrewedTrigger(TriggerModeRegistry &registry)
     registry.add(mode);
 }
 
+/// Mode$ GiveGift: a player gave a gift promised as a spell was cast (CR 702.174). ValidPlayer$ names who; the
+/// gift itself is given by the spell's GiftAbility chain, so the event belongs to the player, not a card.
+void parseGiveGift(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::GiveGift;
+    eventparams::checkParams(trigger, spec, QStringLiteral("GiveGift"),
+                             {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:GiveGift.ValidPlayer"));
+    }
+}
+
 /// Saddled, BecomesSaddled, Stationed and Devoured: keyword actions a handler performs on a card it already names.
 /// The permanent the action happened to is the event's subject; the creature that did it travels in the crew slot.
 void registerKeywordActionTriggers(TriggerModeRegistry &registry)
@@ -543,7 +555,7 @@ void registerKeywordActionTriggers(TriggerModeRegistry &registry)
     auto add = [&registry](const QString &name, TriggerSpec::Event event,
                            bool (*matches)(const TriggerSpec &, const TriggerContext &),
                            void (*parse)(const ScriptAbility &, TriggerSpec &), const QString &text,
-                           bool subjectIsLive) {
+                           bool subjectIsLive, bool subjectIsPlayer = false) {
         TriggerMode mode;
         mode.name = name;
         mode.apis = {name};
@@ -553,6 +565,7 @@ void registerKeywordActionTriggers(TriggerModeRegistry &registry)
         rule.event = event;
         rule.matches = matches;
         rule.subjectIsLive = subjectIsLive;
+        rule.subjectIsPlayer = subjectIsPlayer;
         rule.defaultText = text;
         mode.events.append(rule);
         registry.add(mode);
@@ -565,6 +578,8 @@ void registerKeywordActionTriggers(TriggerModeRegistry &registry)
         QStringLiteral("Whenever a creature stations a Spacecraft."), true);
     add(QStringLiteral("Devoured"), TriggerSpec::Event::Devoured, devouredMatches, parseDevoured,
         QStringLiteral("Whenever a creature is devoured."), false);
+    add(QStringLiteral("GiveGift"), TriggerSpec::Event::GiveGift, playerSubjectMatches, parseGiveGift,
+        QStringLiteral("Whenever a player gives a gift."), false, true);
 }
 
 void registerExertedTrigger(TriggerModeRegistry &registry)
