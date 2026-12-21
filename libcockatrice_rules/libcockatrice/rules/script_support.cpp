@@ -1976,8 +1976,8 @@ void checkParams(const ScriptAbility &ability,
         }
         // MANDATORY: `Mandatory$ True` is the default (no "may" question; only Optional$ asks one). It can't sit
         // beside Optional$, where Forge would drop the question the resolver still asks. False would ask and is
-        // not read, except by a ChangeZone search of a library: failing to find is always allowed there, so False
-        // is the handler's default pick (library_search_handler.cpp, prompt.min 0) (#2287).
+        // not read, except by a ChangeZone search of a library: its handler forces the pick only on True, so
+        // False is the ordinary "up to ChangeNum$" pick (#2287, library_search_handler.cpp mustTake).
         if (key == QLatin1String("Mandatory")) {
             const bool librarySearchMayFail =
                 ability.api == QLatin1String("ChangeZone") && value.trimmed() == QLatin1String("False") &&
