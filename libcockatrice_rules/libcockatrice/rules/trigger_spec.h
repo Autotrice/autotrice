@@ -97,6 +97,8 @@ struct TriggerSpec
         Stationed,
         /// A creature was devoured (the devoured card is the subject; trigger_mode.cpp).
         Devoured,
+        /// A player gave a gift promised as a spell was cast (CR 702.174; trigger_mode.cpp).
+        GiveGift,
         Exerted,           ///< a permanent became exerted (attack exert or an exert cost; trigger_mode.cpp)
         Explores,          ///< a creature explored (trigger_mode.cpp; the revealed card is ValidExplored$)
         Proliferate,       ///< a player proliferated (trigger_mode.cpp)

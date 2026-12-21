@@ -796,7 +796,7 @@ TEST(ValidSelectorJ5e, AnyTargetsWithACardOnlyPropertyStayManual)
     // Players can't be asked "was dealt damage this turn", so keeping them would silently drop them.
     const TargetSpec spec = TargetSpec::parse("Any.wasDealtDamageThisTurn");
     EXPECT_FALSE(spec.isSupported());
-    EXPECT_EQ(spec.unsupported, QStringList{"Any.wasDealtDamageThisTurn"});
+    EXPECT_EQ(spec.unsupported, QStringList{"ValidTgts.Any.wasDealtDamageThisTurn"});
     EXPECT_FALSE(TargetSpec::parse("Any.bogus").isSupported());
 }
 
