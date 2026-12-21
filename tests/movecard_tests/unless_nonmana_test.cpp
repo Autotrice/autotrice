@@ -188,6 +188,11 @@ const char *kScripts[][2] = {
              "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Sac<1/Creature.YouCtrl/creature you "
              "control> | UnlessPayer$ Player\n"},
+    // #2338: a graveyard payment whose filter names "you": the payer's own creature cards, not the caster's.
+    {"gown", "Name:Test Gown\nManaCost:3 W\nTypes:Enchantment\n"
+             "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ ExileFromGrave<1/Creature.YouOwn/creature card "
+             "you own> | UnlessPayer$ Player\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -195,8 +200,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Dra", "Test Rem",
-                             "Test Rec", "Test Nvar", "Test Nman", "Test Pany", "Test Dany", "Test Pown"}) {
+    for (const char *name :
+         {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Dra", "Test Rem", "Test Rec", "Test Nvar",
+          "Test Nman", "Test Pany", "Test Dany", "Test Pown", "Test Gown"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -935,6 +941,170 @@ TEST_F(UnlessNonManaTest, AnyPlayerWithAYouCtrlCreatureIsAskedToPay)
     ASSERT_EQ(answer({1}), Response::RespOk); // declines
     EXPECT_EQ(lifeOf(players[0]), life + 3);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+// #2338: an opponent who pays `Sac<1/Creature.YouCtrl>` sacrifices their own creature; "you" is the payer, not the
+// caster, so the payment is not counted as made with nothing sacrificed.
+TEST_F(UnlessNonManaTest, AnOpponentPayingAYouCtrlSacrificeSacrificesTheirOwnCreatureAndUndoRestoresIt)
+{
+    startGame();
+    place(players[0], "Test Pown", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE); // the caster's own creature: never the opponent's payment
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId()) << "the active player first";
+    ASSERT_EQ(answer({1}), Response::RespOk); // the caster declines
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    ASSERT_EQ(answer({0}), Response::RespOk); // the opponent pays: their one creature goes, nothing to pick
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0) << "the payer sacrificed their own creature";
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1) << "the caster keeps theirs";
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+// #2338: an opponent with two creatures picks between their own two; the caster's creature is never offered.
+TEST_F(UnlessNonManaTest, AnOpponentPayingAYouCtrlSacrificePicksOnlyAmongTheirOwnCreatures)
+{
+    startGame();
+    place(players[0], "Test Pown", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE);
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({1}), Response::RespOk); // the caster declines
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    ASSERT_EQ(answer({0}), Response::RespOk); // pays
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "two of their own creatures: they pick one";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 2) << "only the payer's own creatures";
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+// #2338: a player with no creature of their own can't pay, even while the caster controls one.
+TEST_F(UnlessNonManaTest, APayerWithNoCreatureOfTheirOwnCannotPayAYouCtrlSacrifice)
+{
+    startGame();
+    place(players[0], "Test Pown", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE); // the caster's creature is not the opponents' to pay with
+    place(players[2], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    ASSERT_EQ(answer({1}), Response::RespOk); // the caster declines
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[2]->getPlayerId()) << "the player with none is skipped";
+    ASSERT_EQ(answer({1}), Response::RespOk); // declines
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 3) << "nobody paid: the effect happens";
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+// #2338: the caster paying their own `Sac<1/Creature.YouCtrl>` still sacrifices their own creature.
+TEST_F(UnlessNonManaTest, TheCasterPayingAYouCtrlSacrificeSacrificesTheirOwnCreature)
+{
+    startGame();
+    place(players[0], "Test Pown", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE);
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    ASSERT_EQ(answer({0}), Response::RespOk); // the caster pays
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1) << "nobody else's creature goes";
+}
+
+// #2338: a graveyard payment by a non-caster exiles a card of their own graveyard that their filter's "you" names.
+TEST_F(UnlessNonManaTest, AnOpponentPayingAYouOwnGraveyardCostExilesTheirOwnCard)
+{
+    startGame();
+    place(players[0], "Test Gown", ZoneNames::TABLE);
+    place(players[0], "Forest", ZoneNames::GRAVE); // the caster has no creature card there: they can't pay
+    place(players[1], "Test Bear", ZoneNames::GRAVE);
+    place(players[1], "Forest", ZoneNames::GRAVE);
+    place(players[2], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "the caster can't pay";
+    ASSERT_EQ(answer({0}), Response::RespOk); // pays: their one creature card goes, nothing to pick
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Forest"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Bear"), 1) << "another player's card is not theirs to pay with";
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+// #2338: a payment link names the payer as "you" (CR 118.3), and the checker accepts the marker.
+TEST(UnlessNonManaSupportTest, SacrificeAndDiscardPaymentLinksJudgeYouAgainstThePayer)
+{
+    const rules::UnlessSpec spec = rules::UnlessSpec::parse(rules::ScriptAbility::parse(
+        QStringLiteral("DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Sac<1/Creature.YouCtrl> | UnlessPayer$ Player")));
+    const QList<rules::ScriptAbility> links = spec.paymentLinks(2);
+    ASSERT_EQ(links.size(), 1);
+    EXPECT_EQ(links.first().api, QStringLiteral("Sacrifice"));
+    EXPECT_EQ(links.first().param(QStringLiteral("PayerIsYou")), QStringLiteral("True"));
+    EXPECT_TRUE(rules::checkAbilityLink(links.first(), false, nullptr, rules::TriggerScope(), false).isEmpty())
+        << rules::checkAbilityLink(links.first(), false, nullptr, rules::TriggerScope(), false).join(',').toStdString();
+    const rules::UnlessSpec discard = rules::UnlessSpec::parse(rules::ScriptAbility::parse(
+        QStringLiteral("DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Discard<1/Creature> | UnlessPayer$ Player")));
+    const QList<rules::ScriptAbility> discardLinks = discard.paymentLinks(2);
+    ASSERT_EQ(discardLinks.size(), 1);
+    EXPECT_EQ(discardLinks.first().param(QStringLiteral("PayerIsYou")), QStringLiteral("True"));
+    EXPECT_TRUE(rules::checkAbilityLink(discardLinks.first(), false, nullptr, rules::TriggerScope(), false).isEmpty());
+    const rules::UnlessSpec reveal = rules::UnlessSpec::parse(rules::ScriptAbility::parse(
+        QStringLiteral("DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Reveal<1/Card.YouOwn> | UnlessPayer$ Player")));
+    const QList<rules::ScriptAbility> revealLinks = reveal.paymentLinks(2);
+    ASSERT_EQ(revealLinks.size(), 1);
+    EXPECT_EQ(revealLinks.first().param(QStringLiteral("PayerIsYou")), QStringLiteral("True"));
+    EXPECT_TRUE(rules::checkAbilityLink(revealLinks.first(), false, nullptr, rules::TriggerScope(), false).isEmpty());
+    // Graveyard and return payments name the payer's own zone (DefinedPlayer$) and are a Mandatory$ pick, so a
+    // multi-type `EACH` cost there is refused for every payer alike, caster or not, rather than misjudged.
+    const rules::UnlessSpec grave = rules::UnlessSpec::parse(rules::ScriptAbility::parse(QStringLiteral(
+        "DB$ GainLife | LifeAmount$ 3 | UnlessCost$ ExileFromGrave<1/Creature.YouOwn> | UnlessPayer$ Player")));
+    const QList<rules::ScriptAbility> graveLinks = grave.paymentLinks(2);
+    ASSERT_EQ(graveLinks.size(), 1);
+    EXPECT_EQ(graveLinks.first().param(QStringLiteral("DefinedPlayer")), QStringLiteral("RepeatEachPlayer:2"));
+    EXPECT_EQ(graveLinks.first().param(QStringLiteral("Mandatory")), QStringLiteral("True"));
 }
 
 TEST_F(UnlessNonManaTest, AnyPlayerWithNothingToSacrificeIsNotAskedAndTheEffectHappens)

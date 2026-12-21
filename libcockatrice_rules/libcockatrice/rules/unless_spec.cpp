@@ -591,7 +591,8 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         // The payer shows N cards of the type from their hand; nothing moves, so there is nothing to undo.
         QString valid = part.selector;
         valid.replace(QLatin1Char(';'), QLatin1Char(','));
-        text = QStringLiteral("DB$ Reveal | Defined$ %1 | RevealValid$ %2 | NumCards$ %3").arg(who, valid, amount);
+        text = QStringLiteral("DB$ Reveal | Defined$ %1 | RevealValid$ %2 | NumCards$ %3 | PayerIsYou$ True")
+                   .arg(who, valid, amount);
     } else if (part.kind == QLatin1String("tapXType")) {
         // N untapped permanents of the type, picked by the caster (the payer when it is You). Each alternative is
         // narrowed to the payer's own permanents.
@@ -614,7 +615,10 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
     } else if (part.kind == QLatin1String("Sac")) {
         QString valid = part.selector;
         valid.replace(QLatin1Char(';'), QLatin1Char(','));
-        text = QStringLiteral("DB$ Sacrifice | Defined$ %1 | Amount$ %2 | SacValid$ %3").arg(who, amount, valid);
+        // CR 118.3: "you" in a cost is the payer, so `Sac<1/Creature.YouCtrl>` names the payer's own creature even when
+        // the payer is not the link's controller (PayerIsYou$).
+        text = QStringLiteral("DB$ Sacrifice | Defined$ %1 | Amount$ %2 | SacValid$ %3 | PayerIsYou$ True")
+                   .arg(who, amount, valid);
     } else if (part.kind == QLatin1String("SubCounter")) {
         text = QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ %1 | CounterNum$ %2")
                    .arg(part.selector, amount);
@@ -661,7 +665,8 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
     } else {
         QString valid = part.selector;
         valid.replace(QLatin1Char(';'), QLatin1Char(','));
-        text = QStringLiteral("DB$ Discard | Defined$ %1 | NumCards$ %2 | Mode$ TgtChoose | DiscardValid$ %3")
+        text = QStringLiteral(
+                   "DB$ Discard | Defined$ %1 | NumCards$ %2 | Mode$ TgtChoose | DiscardValid$ %3 | PayerIsYou$ True")
                    .arg(who, amount, valid);
     }
     return ScriptAbility::parse(text);
