@@ -148,6 +148,13 @@ const char *kScripts[][2] = {
                 "A:SP$ PutCounter | ValidTgts$ Creature.greatestPowerControlledByYou | CounterType$ P1P1 | "
                 "CounterNum$ 1 | SpellDescription$ Put a counter on target creature you control with the greatest "
                 "power.\n"},
+    {"weaktopple", "Name:Test Weak Topple\nManaCost:no cost\nTypes:Sorcery\n"
+                   "A:SP$ ChangeZone | ValidTgts$ Creature.leastPower | Origin$ Battlefield | Destination$ Exile | "
+                   "SpellDescription$ Exile target creature with the least power.\n"},
+    {"bluebear", "Name:Test Blue Bear\nManaCost:1 U\nTypes:Creature Bear\nPT:2/2\n"},
+    {"bluehunt", "Name:Test Blue Hunt\nManaCost:no cost\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZone | ValidTgts$ Creature.MostProminentColor blue | Origin$ Battlefield | "
+                 "Destination$ Exile | SpellDescription$ Exile target creature.\n"},
 };
 
 std::string makeDeck()
@@ -186,7 +193,13 @@ std::string makeDeck()
                              "Test Topple",
                              "Test Topple",
                              "Test Triumph",
-                             "Test Triumph"}) {
+                             "Test Triumph",
+                             "Test Weak Topple",
+                             "Test Weak Topple",
+                             "Test Blue Bear",
+                             "Test Blue Bear",
+                             "Test Blue Hunt",
+                             "Test Blue Hunt"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -662,6 +675,66 @@ TEST_F(ValidSelectorSharesServerTest, GreatestPowerControlledByYouIgnoresOpponen
     GameEventStorage res;
     ASSERT_EQ(resolve(players[0], hit, res), Response::RespOk);
     EXPECT_EQ(beast->getCounter(beast->counterIdForType(QStringLiteral("+1/+1"))), 1);
+}
+
+TEST_F(ValidSelectorSharesServerTest, LeastPowerTargetsOnlyTheSmallestCreature)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *beast = put(players[1], QStringLiteral("Test Beast"));
+    ASSERT_TRUE(bear && beast);
+    // The 4/4 is not the least: its target is never legal, so the resolve refuses and nothing moves.
+    Server_Card *miss = put(players[0], QStringLiteral("Test Weak Topple"), ZoneNames::STACK);
+    ASSERT_NE(miss, nullptr);
+    ASSERT_EQ(aimAtCard(players[0], miss, beast), Response::RespOk);
+    GameEventStorage refused;
+    EXPECT_NE(resolve(players[0], miss, refused), Response::RespOk);
+    EXPECT_NE(zone(players[1], ZoneNames::TABLE)->getCard(beast->getId()), nullptr);
+    // The 2/2 is (a tie for the least matches too).
+    Server_Card *hit = put(players[0], QStringLiteral("Test Weak Topple"), ZoneNames::STACK);
+    ASSERT_NE(hit, nullptr);
+    ASSERT_EQ(aimAtCard(players[0], hit, bear), Response::RespOk);
+    GameEventStorage res;
+    ASSERT_EQ(resolve(players[0], hit, res), Response::RespOk);
+    EXPECT_NE(zone(players[0], ZoneNames::EXILE)->getCard(bear->getId()), nullptr);
+}
+
+TEST_F(ValidSelectorSharesServerTest, MostProminentColorReadsTheBoard)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(bear);
+    // No coloured permanent: blue is not a most prominent colour, so the target is never legal.
+    Server_Card *miss = put(players[0], QStringLiteral("Test Blue Hunt"), ZoneNames::STACK);
+    ASSERT_NE(miss, nullptr);
+    ASSERT_EQ(aimAtCard(players[0], miss, bear), Response::RespOk);
+    GameEventStorage refused;
+    EXPECT_NE(resolve(players[0], miss, refused), Response::RespOk);
+    // One blue permanent makes blue the most prominent colour.
+    Server_Card *blue = put(players[0], QStringLiteral("Test Blue Bear"));
+    ASSERT_TRUE(blue);
+    Server_Card *hit = put(players[0], QStringLiteral("Test Blue Hunt"), ZoneNames::STACK);
+    ASSERT_NE(hit, nullptr);
+    ASSERT_EQ(aimAtCard(players[0], hit, blue), Response::RespOk);
+    GameEventStorage res;
+    ASSERT_EQ(resolve(players[0], hit, res), Response::RespOk);
+    EXPECT_NE(zone(players[0], ZoneNames::EXILE)->getCard(blue->getId()), nullptr);
+}
+
+TEST_F(ValidSelectorSharesServerTest, SharesCMCWithImprintedReadsTheSource)
+{
+    startGame();
+    Server_Card *source = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *imprint = put(players[0], QStringLiteral("Test Bear")); // mana value 0
+    Server_Card *costed = put(players[0], QStringLiteral("Test Blue Bear")); // mana value 2
+    ASSERT_TRUE(source && imprint && costed);
+    source->setImprintedCards({imprint});
+    const rules::ValidSelector selector = rules::ValidSelector::parse(QStringLiteral("Card.SharesCMCWith Imprinted"));
+    ASSERT_TRUE(selector.isSupported());
+    EXPECT_EQ(selector.matches(serverrules::factsOf(server.library, imprint, true, false, false, source)),
+              rules::Match::Yes);
+    EXPECT_EQ(selector.matches(serverrules::factsOf(server.library, costed, true, false, false, source)),
+              rules::Match::No);
 }
 
 TEST_F(ValidSelectorSharesServerTest, IsSuspectedReadsTheDesignationAndHidesAFaceDownOpponentsCard)
