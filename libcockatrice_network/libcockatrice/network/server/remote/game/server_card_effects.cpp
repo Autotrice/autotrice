@@ -4465,11 +4465,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                            int pass = 0;
                            for (const voteexpand::VotePass &vote : passes) {
                                const rules::RepeatEachPlan plan =
-                                   rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(
-                                                                    QStringLiteral("DB$ RepeatEach | RepeatPlayers$ "
-                                                                                   "Player | RepeatSubAbility$ %1")
-                                                                        .arg(vote.key)),
-                                                                vote.votes >= 0 ? votedSvars : face.svars);
+                                   voteexpand::eachVotePlan(vote.key, vote.votes >= 0 ? votedSvars : face.svars);
                                if (!plan.isSupported() || plan.over != rules::RepeatEachPlan::Over::Players ||
                                    plan.deferred) {
                                    halted = true;

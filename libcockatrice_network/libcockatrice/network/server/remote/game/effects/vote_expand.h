@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/repeat_each.h>
 
 namespace voteexpand
 {
@@ -77,6 +78,16 @@ inline rules::ScriptAbility withVoteNum(rules::ScriptAbility link, int count)
         }
     }
     return link;
+}
+
+/// The RepeatEach a choice of an EachVote$ vote is planned as, once per vote: over the voter, who is the remembered
+/// player. @p svars carries `VoteNum` (as `Number$0`) when the vote stores its counts.
+inline rules::RepeatEachPlan eachVotePlan(const QString &key, const QMap<QString, QString> &svars)
+{
+    return rules::RepeatEachPlan::parse(
+        rules::ScriptAbility::parse(
+            QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ %1").arg(key)),
+        svars);
 }
 
 /// One vote of an EachVote$ vote: @p voter cast it for the Choices$ SVar @p key. @p votes is that choice's vote count
@@ -140,6 +151,24 @@ bool splice(const rules::ScriptAbility &link,
     const bool storeVotes = link.param(QStringLiteral("StoreVoteNum")).trimmed() == QLatin1String("True");
     const bool eachVote = link.param(QStringLiteral("EachVote")).trimmed() == QLatin1String("True");
     const QString message = link.param(QStringLiteral("VoteMessage")).trimmed();
+    if (eachVote) {
+        // Every choice must plan as a pass over its voter before anyone votes, so a choice the server can't run for
+        // each vote is refused up front rather than after all the votes were cast.
+        QMap<QString, QString> svars = face.svars;
+        if (storeVotes && !svars.contains(QStringLiteral("VoteNum"))) {
+            svars.insert(QStringLiteral("VoteNum"), QStringLiteral("Number$0"));
+        }
+        for (const PromptOption &option : std::as_const(options)) {
+            const rules::RepeatEachPlan plan = eachVotePlan(option.key, svars);
+            if (!plan.isSupported() || plan.over != rules::RepeatEachPlan::Over::Players || plan.deferred) {
+                halted = true;
+                refusal = QStringLiteral("this vote's choice can't be run for each vote; resolve it by hand");
+                gaplog::recordGap(caster->getGame(), QStringLiteral("refused:resolve"), face.name, {}, link.api,
+                                  plan.reasons.value(0, refusal), QStringLiteral("resolve"));
+                return true;
+            }
+        }
+    }
     QList<int> votes(options.size(), 0);
     QList<QList<Server_Player *>> votersOf(options.size()); // each choice's voters, in voting order
     QStringList cast; // "<player>: <choice>", in voting order, shown to the later voters (open voting)
