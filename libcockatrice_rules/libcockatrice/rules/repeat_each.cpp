@@ -877,7 +877,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         linkfacts::Writes beforeAmount;
         // REPEAT-SCOPED: a count of the iteration player's own board survives the pass's own writes when every
         // writing link acts on that same player (each pass is planned before it runs, and another pass touches only
-        // the other players' cards).
+        // the other players' cards). Only links at or after the count's own link qualify: the count is read before
+        // the pass runs, so a link ahead of it that writes that player's board leaves it stale.
         bool scopedWrites = iterationScopedCount(amount);
         for (int i = 0; i < plan.chain.size(); ++i) {
             const ScriptAbility &sub = plan.chain.at(i);
@@ -887,7 +888,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 if (scopedWrites) {
                     linkfacts::Writes one;
                     one.add(sub);
-                    if (linkfacts::conflicts(countReads(amount), one) && !actsOnIterationPlayer(sub)) {
+                    if (linkfacts::conflicts(countReads(amount), one) &&
+                        (i < amount.link || !actsOnIterationPlayer(sub))) {
                         scopedWrites = false;
                     }
                 }
