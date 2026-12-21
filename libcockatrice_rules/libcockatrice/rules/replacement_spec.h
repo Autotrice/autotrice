@@ -507,8 +507,8 @@ struct ReplacementSpec
             Minus,          ///< `ReplaceCount$DamageAmount/Minus.N` as a new amount (not prevention); never below 0
             HalfUp,         ///< `ReplaceDamage` prevention of half, rounded up (the damage left is rounded down)
             PreventAllButN, ///< `ReplaceDamage` prevention of `Minus.N` of it: all but `amount` is prevented
-            HalfDown,       ///< `ReplaceCount$DamageAmount/HalfDown`: half, rounded down, is dealt (half rounded up
-                            ///< is prevented)
+            HalfDown,       ///< `ReplaceCount$DamageAmount/HalfDown`: prevention of half, rounded down (the damage
+                            ///< left is rounded up)
             SetTo,          ///< `VarValue$ <n>`: the damage becomes n
         };
         Mode mode = Double;
