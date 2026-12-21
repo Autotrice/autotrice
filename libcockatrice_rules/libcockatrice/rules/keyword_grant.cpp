@@ -491,6 +491,10 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
     result.graveyard = ability.param(QStringLiteral("AffectedZone")).trimmed() == QLatin1String("Graveyard");
     static const QSet<QString> allowed = {"Affected", "AddKeyword", "AffectedZone", "EffectZone"};
     for (const auto &param : ability.params) {
+        // Secondary$ True only hides this line's text on a two-line card: it is not a rule.
+        if (param.first == QLatin1String("Secondary") && param.second.trimmed() == QLatin1String("True")) {
+            continue;
+        }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !(result.stack && StaticCondition::isGateKey(param.first))) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));

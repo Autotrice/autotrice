@@ -197,6 +197,8 @@ private:
                     sacFacts.types.clear();
                 }
                 game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
+                // Mode$ Sacrificed / SacrificedOnce: the trigger event, noted before the move while it is what it was.
+                game->noteSacrificed(permanent, battlefield->getPlayerId());
             }
             snaps.append(effectsupport::snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(),
                                                      destination, destX));
@@ -338,6 +340,8 @@ QString zoneNamed(rules::ZoneMoveSpec::Zone zone)
             return ZoneNames::TABLE;
         case Zone::Library:
             return ZoneNames::DECK;
+        case Zone::Command:
+            return ZoneNames::COMMAND;
         default:
             return {};
     }

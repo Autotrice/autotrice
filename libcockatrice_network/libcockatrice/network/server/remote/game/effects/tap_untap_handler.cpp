@@ -137,8 +137,9 @@ public:
         undoStep.tappedBefore = card->getTapped();
         controller->setCardAttrHelper(ges, undoStep.playerId, ZoneNames::TABLE, undoStep.cardId, AttrTapped,
                                       tap ? QStringLiteral("1") : QStringLiteral("0"));
-        if (!tap && !card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
-            controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+        if (card->getTapped() == tap && !card->getFaceDown() && !card->isOfferedTrigger()) {
+            controller->getGame()->noteCardEvent(
+                tap ? rules::TriggerSpec::Event::Taps : rules::TriggerSpec::Event::Untaps, card);
         }
         undoSteps.append(undoStep);
     }

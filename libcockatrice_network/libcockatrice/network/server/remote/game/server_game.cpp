@@ -3682,6 +3682,22 @@ void Server_Game::setActivePlayer(int _activePlayer)
     // attackedYouTheirLastTurn: the outgoing player's attacks are now their last turn's; every other player keeps
     // what their own last turn left.
     rules->turnHistory->attackedPlayersLastTurn = rules->lastTurnHistory->attackedPlayersLastTurn;
+    // attackedLastTurn: the outgoing player's attackers are now their last turn's; every other player keeps what their
+    // own last turn left.
+    rules->turnHistory->attackersLastTurnByController = rules->lastTurnHistory->attackersLastTurnByController;
+    rules->turnHistory->attackersLastTurnTruncated = rules->lastTurnHistory->attackersLastTurnTruncated;
+    if (rules->turnChange.outgoingPlayer >= 0) {
+        QSet<QPair<quintptr, int>> attackedWith;
+        for (const rules::TurnAttacker &attacker : rules->lastTurnHistory->attackers) {
+            if (attacker.controllerId == rules->turnChange.outgoingPlayer) {
+                attackedWith.insert(attacker.card);
+            }
+        }
+        rules->turnHistory->attackersLastTurnByController[rules->turnChange.outgoingPlayer] = attackedWith;
+        if (rules->lastTurnHistory->attackersTruncated) {
+            rules->turnHistory->attackersLastTurnTruncated = true;
+        }
+    }
     if (rules->turnChange.outgoingPlayer >= 0) {
         QSet<int> defenders;
         const auto &byDefender =
@@ -3739,6 +3755,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     }
     setActivePhase(skipUntap ? UPKEEP_PHASE : 0);
     if (!skipUntap) {
+        untapActivePlayer();
         untapForOtherPlayerStatics();
     }
     rules->turnStartPending = true;
@@ -3762,6 +3779,64 @@ void Server_Game::phaseInActivePlayer()
     GameEventStorage ges;
     phasing::phaseInForPlayer(this, player, ges);
     ges.sendToGame(this);
+}
+
+void Server_Game::untapActivePlayer()
+{
+    // #2013: with automation on, the server untaps the active player's permanents in the untap step (CR 502.3), after
+    // phasing in and the untap holds and while the holds still stand (they are released when the step ends), so upkeep
+    // triggers and their intervening-if checks see the untapped board. It is
+    // the same untap-all a player sends: held and "doesn't untap" permanents stay tapped, and a one-shot mark is spent.
+    // CapTurnStartSteps tells clients not to send their own untap-all after Command_NextTurn.
+    if (!automateCardEffects || !gameStarted) {
+        return;
+    }
+    auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+    if (!player || player->getConceded() || !player->getZones().value(ZoneNames::TABLE)) {
+        return;
+    }
+    // Each permanent this untaps "becomes untapped" (Mode$ Untaps), as with a player's own untap-all.
+    QList<Server_Card *> candidates;
+    for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
+            candidates.append(card);
+        }
+    }
+    GameEventStorage ges;
+    serverUntapTurn = -1; // the helper below must not see last turn's kept set
+    serverUntapKeptTapped.clear();
+    if (player->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, -1, AttrTapped, QStringLiteral("0")) ==
+        Response::RespOk) {
+        for (Server_Card *card : candidates) {
+            if (!card->getTapped()) {
+                noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
+            }
+        }
+    }
+    // What stayed tapped stays tapped against an old client's untap-all echo (keptTappedByServerUntap).
+    for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getTapped()) {
+            serverUntapKeptTapped.insert(card->getId());
+        }
+    }
+    serverUntapTurn = turnNumber;
+    // Offered now: Command_NextTurn's own tail does not offer, and clears what is still pending.
+    offerTriggers(ges);
+    flushRulesState(ges);
+    ges.sendToGame(this);
+}
+
+bool Server_Game::keptTappedByServerUntap(int playerId, const Server_Card *card) const
+{
+    return serverUntapTurn == turnNumber && playerId == activePlayer && activePhase <= UPKEEP_PHASE + 2 &&
+           serverUntapKeptTapped.contains(card->getId());
+}
+
+void Server_Game::forgetServerUntapKeep(int playerId)
+{
+    if (playerId == activePlayer) {
+        serverUntapKeptTapped.clear();
+    }
 }
 
 void Server_Game::holdUntapRestricted()
@@ -4043,6 +4118,8 @@ void Server_Game::untapForOtherPlayerStatics()
                                  QStringLiteral("0"));
         noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
     }
+    offerTriggers(ges); // #2013: as untapActivePlayer; the turn's command would clear them unoffered
+    flushRulesState(ges);
     ges.sendToGame(this);
 }
 

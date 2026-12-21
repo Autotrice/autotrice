@@ -14,6 +14,7 @@
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../repeat_each.h"
+#include "../replacement_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -652,6 +653,22 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
             return out;
         }
         out = one;
+    }
+    // T5B: an `R:Event$ Moved ... Layer$ Copy | ReplaceWith$ <GenericChoice of self-Clone forms>` line.
+    for (const ScriptAbility &r : face.replacements) {
+        const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+        if (spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Choice) {
+            continue;
+        }
+        if (out.present) {
+            out.unsupported.append(QStringLiteral("etbchoose:several"));
+            return out;
+        }
+        out.present = true;
+        out.svar = spec.enterPrompt.svar;
+        out.link = ScriptAbility::parse(face.svars.value(out.svar));
+        out.branchSvars = spec.enterPrompt.choices;
+        out.unsupported.append(spec.enterPrompt.reasons);
     }
     return out;
 }

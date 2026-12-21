@@ -103,6 +103,14 @@ void enterTapped(Server_Player *controller, Server_Card *card, GameEventStorage 
 
 /// CR 616.1c/616.1e prompt builders shared with EnterBatch (settled is set when the ability is resolved/exhausted;
 /// refused is set when the server refused to automate the replacement and left it manual).
+/// Value of the CountExpr the copy line's CheckSVar$ names (nullopt when the server can't evaluate it); only call for a
+/// readable spec with a checkSvar.
+std::optional<int> evaluateEtbCopyGate(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       Server_Player *controller,
+                                       Server_Card *card,
+                                       const rules::CardFace &face,
+                                       const rules::EtbCopySpec &spec);
 std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
                                                     const rules::CardScriptLibrary &library,
                                                     Server_Player *controller,

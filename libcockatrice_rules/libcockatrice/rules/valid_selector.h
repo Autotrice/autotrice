@@ -53,6 +53,24 @@ struct CardFacts
         int triggeredDefender = -1; ///< the player an attacker is attacking
     };
     OwnedByIds ownedBy;
+    /// CONTROLLER-REFS: the players a `ControlledBy <player spec>` / `OwnedBy <player spec>` /
+    /// `EnteredUnder <player spec>` property names beyond OwnedByIds. Empty / -1 means the caller did not resolve
+    /// that player, which answers Unknown, never No.
+    QList<int> rememberedPlayerIds; ///< the players an Effect remembered (`RememberedPlayerCtrl` / `...Own`)
+    /// ENCHANTED-PLAYER: sourceKnown says the facts were built with a source, so an Aura attached to nothing is a
+    /// firm No. sourceEnchantedPlayerId is the player the source is attached to; sourceHostControllerId is the
+    /// controller of the permanent it is attached to (Forge's EnchantedController reads only a permanent host).
+    bool sourceKnown = false;
+    int sourceEnchantedPlayerId = -1;
+    int sourceHostControllerId = -1;
+    /// ENTERED-UNDER: the player who controlled the card when it entered its current zone (Forge's turnInController:
+    /// for a permanent, the player whose battlefield it entered). -1 where the server did not read it.
+    int enteredUnderId = -1;
+    /// TRIGGERED-CONTROLLER: the controller of the trigger's card, of the thing its effect was aimed at, and of the
+    /// triggering spell or ability; -1 outside a trigger that supplies them.
+    int triggeredCardControllerId = -1;
+    int triggeredTargetControllerId = -1;
+    int triggeredSourceControllerId = -1;
     bool isSource = false; ///< the card whose effect is resolving
     /// The card is counted from a zone that is not the battlefield (graveyard, hand): `Permanent` then means a card
     /// with a permanent type, not any card (an instant in a graveyard is not a permanent card).
@@ -224,6 +242,25 @@ struct CardFacts
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
     bool castFromKnown = false;
     QString castFromZone;
+    /// CAST-RECORD: `madness`: the spell was cast for its madness cost (the card's madness record). madnessKnown is
+    /// false where the server did not see the cast.
+    bool madnessKnown = false;
+    bool madness = false;
+    /// `PromisedGift`: the spell's gift was promised. promisedGiftKnown is false for a manual cast, whose promise the
+    /// server did not record.
+    bool promisedGiftKnown = false;
+    bool promisedGift = false;
+    /// `IsUnearthed`: the permanent came back with Unearth. unearthedKnown is false for facts not read from a card.
+    bool unearthedKnown = false;
+    bool unearthed = false;
+    /// `ThisTurnCast`: the card was cast this turn (the turn history's cast record). castThisTurnKnown is false where
+    /// the history is not kept or was truncated.
+    bool castThisTurnKnown = false;
+    bool castThisTurn = false;
+    /// `activated`: the permanent had an activated ability activated this turn. Read for planeswalkers, whose
+    /// activations are their loyalty abilities (recorded per turn epoch); activatedKnown is false elsewhere.
+    bool activatedKnown = false;
+    bool activatedThisTurn = false;
     /// CS3: the mana spent to cast the card, per type in `WUBRGC` order (a ChangesZone `ManaSpent$ <colour>` reads it
     /// on the entering permanent); empty when the server did not record a payment, which leaves the question
     /// unanswered.
@@ -346,6 +383,10 @@ struct CardFacts
     /// TurnHistory::attackedPlayersBySource). attackedKnown is false where the history is not read.
     bool attackedKnown = false;
     bool attackedThisTurn = false;
+    /// ATTACKED-LAST-TURN: `attackedLastTurn`: the card attacked during its controller's own last turn (read from
+    /// TurnHistory::attackersLastTurnByController). attackedLastTurnKnown is false where the history is not read.
+    bool attackedLastTurnKnown = false;
+    bool attackedLastTurn = false;
     /// FACEDOWN-SELECTOR: `faceDown`: the card is face down (Server_Card::getFaceDown). faceDownKnown is false where
     /// the server doesn't read it.
     bool faceDownKnown = false;

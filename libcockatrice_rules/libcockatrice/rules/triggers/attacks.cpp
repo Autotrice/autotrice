@@ -20,25 +20,6 @@ void parseAttacks(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::readDesignation(trigger, spec);
 }
 
-/// What the attacked thing is, as AttackTargets names it.
-AttackTargets::Facts attackedFacts(const TriggerContext &context)
-{
-    AttackTargets::Facts facts;
-    // A battle is the only target the server leaves unknown.
-    facts.kind = !context.attackedKnown           ? AttackTargets::Kind::Battle
-                 : context.attackedIsPlaneswalker ? AttackTargets::Kind::Planeswalker
-                                                  : AttackTargets::Kind::Player;
-    facts.controlledByYou = context.attackedYours;
-    facts.isMonarch = context.attackedIsMonarch;
-    facts.hasMostLife = context.attackedHasMostLife;
-    facts.hasMoreLifeThanYou = context.attackedHasMoreLifeThanYou;
-    facts.enchantedByYou = context.attackedEnchantedByYou;
-    facts.isEffectSource = context.attackedIsEffectSource;
-    facts.isPoisoned = context.attackedIsPoisoned;
-    facts.hasInitiative = context.attackedHasInitiative;
-    return facts;
-}
-
 /// The attacker passes ValidCard$ (a clear yes only), `Alone$ True`, `Attacked$` and the declaration facts
 /// (`FirstAttack$`, `AttackDifferentPlayers$`, `DefendingPlayerPoisoned$`). A battle is accepted only when the
 /// trigger names no target or lists `Battle`.
@@ -57,7 +38,7 @@ bool attackMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (attacks.defendingPlayerPoisoned && !context.defendingPlayerPoisoned) {
         return false;
     }
-    if (!attacks.attacked.any && !attacks.attacked.accepts(attackedFacts(context))) {
+    if (!attacks.attacked.any && !attacks.attacked.accepts(attackedFactsOf(context))) {
         return false;
     }
     return spec.validCard.matches(context.facts) == Match::Yes && attacks.selfState.matches(context.facts);

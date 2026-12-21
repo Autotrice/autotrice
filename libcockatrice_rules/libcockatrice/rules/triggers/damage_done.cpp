@@ -21,19 +21,27 @@ bool DamageParty::acceptsPlayer(bool controlledByYou) const
     return anyPlayer || (you && controlledByYou) || (opponent && !controlledByYou);
 }
 
-bool DamageDoneSpec::amountMatches(int amount) const
+bool DamageDoneSpec::amountMatches(int amount, const CardFacts *damagedTarget) const
 {
     const QString &op = amountCompare;
     if (op.isEmpty()) {
         return true;
     }
+    int operand = amountOperand;
+    if (amountTargetToughness) {
+        // EQTargetToughness: an unreadable toughness (`*/*`, a player) is never a clear yes.
+        if (!damagedTarget || !damagedTarget->powerKnown) {
+            return false;
+        }
+        operand = damagedTarget->toughness;
+    }
     if (op == QLatin1String("EQ") || op == QLatin1String("NE")) {
-        return (amount == amountOperand) == (op == QLatin1String("EQ"));
+        return (amount == operand) == (op == QLatin1String("EQ"));
     }
     if (op == QLatin1String("GE") || op == QLatin1String("LT")) {
-        return (amount >= amountOperand) == (op == QLatin1String("GE"));
+        return (amount >= operand) == (op == QLatin1String("GE"));
     }
-    return (amount > amountOperand) == (op == QLatin1String("GT"));
+    return (amount > operand) == (op == QLatin1String("GT"));
 }
 
 namespace
@@ -111,11 +119,18 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
 
     if (trigger.has(QStringLiteral("DamageAmount"))) {
         static const QRegularExpression compare(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)(\\d+)$"));
-        const auto match = compare.match(trigger.param(QStringLiteral("DamageAmount")).trimmed());
-        // The Once and All forms judge a batch's total, which is not known when each hit is matched: they stay manual.
-        if (match.hasMatch() && !spec.once && !spec.dealtOnce && !spec.all) {
+        static const QRegularExpression targetToughness(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)TargetToughness$"));
+        const QString amount = trigger.param(QStringLiteral("DamageAmount")).trimmed();
+        const auto match = compare.match(amount);
+        const auto toughness = targetToughness.match(amount);
+        // DamageDoneOnce judges the batch's total, which the offer knows once it is complete. DamageDealtOnce and
+        // DamageAll judge totals of their own and stay manual; TargetToughness is one card's, so not a batch's.
+        if (match.hasMatch() && !spec.dealtOnce && !spec.all) {
             spec.amountCompare = match.captured(1);
             spec.amountOperand = match.captured(2).toInt();
+        } else if (toughness.hasMatch() && !spec.once && !spec.dealtOnce && !spec.all) {
+            spec.amountCompare = toughness.captured(1);
+            spec.amountTargetToughness = true;
         } else {
             spec.unsupported.append(prefix + QStringLiteral("DamageAmount"));
         }
@@ -172,7 +187,8 @@ bool damageMatches(const TriggerSpec &spec, const TriggerContext &context)
         (d.combat == DamageDoneSpec::Combat::NonCombat && context.damageCombat)) {
         return false;
     }
-    if (!d.amountMatches(context.damageAmount)) {
+    // DamageDoneOnce's DamageAmount is the batch's total: the server checks it when the offer is complete.
+    if (!d.amountJudgedOnTotal() && !d.amountMatches(context.damageAmount, &context.damageTarget)) {
         return false;
     }
     if (!d.source.any && (!d.source.cards || d.source.card.matches(context.facts) != Match::Yes)) {

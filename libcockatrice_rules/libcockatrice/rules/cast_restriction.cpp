@@ -145,8 +145,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                     out.who = ValidSelector::PlayerWord::Opponent;
                 } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("You")) {
                     out.who = ValidSelector::PlayerWord::You;
-                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Player &&
-                           word == QLatin1String("IsRemembered")) {
+                } else if (i == 1 && (out.kind == CantBeCast || out.kind == CantBeActivated) &&
+                           out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("IsRemembered")) {
                     // Only an Effect that remembered players can read this; a printed static has none, so the reason
                     // stays until the Effect reader (effectOnlyReasons) takes it off.
                     out.rememberedCaster = true;

@@ -186,11 +186,14 @@ struct CopySpec
  */
 struct EtbCopySpec
 {
-    bool present = false;  ///< the face has a `K:ETBReplacement:Copy` keyword
+    bool present = false;  ///< the face has a `K:ETBReplacement:Copy` keyword or an R: Moved Clone line
     bool optional = false; ///< "you may"
-    QString svar;          ///< the SVar the keyword names
+    QString svar;          ///< the SVar the keyword or line names
     CopySpec clone;        ///< the parsed Clone; valid when `unsupported` is empty. Its addTypes, addKeywords and
                            ///< setPower/setToughness are the copy exceptions (CR 707.9) the server applies
+    /// R: Moved `CheckSVar$`: the CountExpr gate the line names (empty when none). The copy is offered only while it
+    /// is at least 1 (Protean Raider's raid).
+    QString checkSvar;
     QStringList unsupported;
 
     [[nodiscard]] bool isReadable() const

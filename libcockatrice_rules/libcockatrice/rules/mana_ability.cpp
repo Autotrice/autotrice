@@ -1043,9 +1043,11 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
     // All but Station: other readers (KeywordGrant, PtStatic). SetColor$ is ColorStatic's, RemoveAllAbilities$
     // LoseAbilities', AddAllCreatureTypes$ read here.
     static const QSet<QString> allowed = {
-        "Secondary",  "Affected",   "AffectedDefined", "AddType",  "AffectedZone",        "EffectZone",
-        "AddKeyword", "AddPower",   "AddToughness",    "SetPower", "SetToughness",        "Station",
-        "AddAbility", "AddTrigger", "AddSVar",         "SetColor", "AddAllCreatureTypes", "RemoveAllAbilities"};
+        "Secondary", "Affected", "AffectedDefined", "AddType", "AffectedZone", "EffectZone", "AddKeyword", "AddPower",
+        "AddToughness", "SetPower", "SetToughness", "Station", "AddAbility", "AddTrigger", "AddSVar", "SetColor",
+        "AddAllCreatureTypes", "RemoveAllAbilities",
+        // CDA-TYPE: the flag is a marker (AffectedZones reads a CDA as every zone); the type grant is the same.
+        "CharacteristicDefining"};
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =

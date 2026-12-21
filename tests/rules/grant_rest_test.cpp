@@ -34,7 +34,10 @@ TEST(GainedAbilitiesParse, RunsOnReadableZonesAndSelectors)
           "GainsAbilitiesOf$ Card.counters_GE1_BRAIN | GainsAbilitiesOfZones$ Exile",
           "GainsAbilitiesOf$ Land | GainsAbilitiesOfZones$ Battlefield,Graveyard",
           "GainsAbilitiesOf$ Creature | IsPresent$ Swamp.YouCtrl",
-          "GainsAbilitiesOf$ Creature.YouCtrl+!sharesNameWith Self"}) {
+          "GainsAbilitiesOf$ Creature.YouCtrl+!sharesNameWith Self",
+          "GainsAbilitiesOf$ Creature.YouCtrl+!sharesNameWith Targeted",
+          "GainsAbilitiesOf$ Planeswalker.Other | GainsValidAbilities$ Activated.Loyalty",
+          "GainsAbilitiesOfDefined$ Self", "GainsAbilitiesOfDefined$ ChosenCard"}) {
         EXPECT_EQ(reasonsOf(kGains + rest), "") << rest;
     }
     EXPECT_EQ(reasonsOf("S:Mode$ Continuous | Affected$ Creature.YouCtrl | GainsAbilitiesOf$ Land"), "");
@@ -44,21 +47,20 @@ TEST(GainedAbilitiesParse, RunsOnReadableZonesAndSelectors)
 
 TEST(GainedAbilitiesParse, EveryOtherFormStaysManual)
 {
-    for (const char *rest :
-         {"GainsAbilitiesOf$ Creature.ExiledWithSource | GainsAbilitiesOfZones$ Exile",
-          "GainsAbilitiesOf$ Card.IsImprinted+ExiledWithSource | GainsAbilitiesOfZones$ Exile",
-          "GainsAbilitiesOf$ Card.ChosenCard | GainsAbilitiesOfZones$ Exile",
-          "GainsAbilitiesOf$ Creature.TopLibrary+YouCtrl | GainsAbilitiesOfZones$ Library",
-          "GainsAbilitiesOf$ Creature | GainsAbilitiesOfZones$ Graveyard,Hand",
-          "GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1",
-          "GainsAbilitiesOf$ Planeswalker.Other | GainsValidAbilities$ Activated.Loyalty",
-          "GainsAbilitiesOf$ Creature | ManaConversion$ AnyType->AnyColor",
-          "GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature", "GainsAbilitiesOf$ Creature | AddPower$ 1",
-          "GainsAbilitiesOf$ Creature.YouCtrl+!sharesNameWith Targeted", "GainsAbilitiesOfDefined$ ChosenCard"}) {
+    for (const char *rest : {"GainsAbilitiesOf$ Creature.ExiledWithSource | GainsAbilitiesOfZones$ Exile",
+                             "GainsAbilitiesOf$ Card.IsImprinted+ExiledWithSource | GainsAbilitiesOfZones$ Exile",
+                             "GainsAbilitiesOf$ Card.ChosenCard | GainsAbilitiesOfZones$ Exile",
+                             "GainsAbilitiesOf$ Creature.TopLibrary+YouCtrl | GainsAbilitiesOfZones$ Library",
+                             "GainsAbilitiesOf$ Creature | GainsAbilitiesOfZones$ Graveyard,Hand",
+                             "GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1",
+                             "GainsAbilitiesOf$ Creature | ManaConversion$ AnyType->AnyColor",
+                             "GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature",
+                             "GainsAbilitiesOf$ Creature | AddPower$ 1", "GainsAbilitiesOfDefined$ RememberedLKI"}) {
         EXPECT_NE(reasonsOf(kGains + rest).find("static-param:Continuous.Gains"), std::string::npos)
             << rest << " -> " << reasonsOf(kGains + rest);
     }
-    EXPECT_NE(reasonsOf("S:Mode$ Continuous | AffectedDefined$ Self | EffectZone$ Graveyard | GainsAbilitiesOf$ Land"),
+    // A static hosted in a graveyard is walked like one on the battlefield.
+    EXPECT_EQ(reasonsOf("S:Mode$ Continuous | AffectedDefined$ Self | EffectZone$ Graveyard | GainsAbilitiesOf$ Land"),
               "");
 }
 
@@ -87,7 +89,7 @@ TEST(GrantRestParse, ActivationGatesAndLimitsOfAGrantedLine)
                                          "SVar:Gain:AB$ GainLife | Cost$ T | LifeAmount$ 1 | ");
     EXPECT_EQ(reasonsOf(grant + "IsPresent$ Elf.YouCtrl"), "");
     EXPECT_NE(reasonsOf(grant + "IsPresent$ Elf.noSuchProperty"), "");
-    EXPECT_NE(reasonsOf(grant + "ActivationLimit$ 1"), "");
+    EXPECT_EQ(reasonsOf(grant + "ActivationLimit$ 1"), "") << "D2 counts a granted line's activation limit";
     EXPECT_NE(reasonsOf(grant + "Activator$ Player"), "");
 }
 
