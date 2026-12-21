@@ -1759,6 +1759,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.evoked = card->isEvoked();
         facts.castFromKnown = !card->getCastFromZone().isEmpty();
         facts.castFromZone = card->getCastFromZone();
+        // ALT-COST-KIND: which alternative cost the cast paid (`prowled`, `sneaked`, `CastSa Spell.Mayhem`). A cast
+        // the server did not price (altCostPaid -1) leaves the kind unanswerable.
+        facts.altCostKindKnown = card->getAltCostPaid() >= 0;
+        facts.altCostKind = card->getAltCostKind();
         // CAST-RECORD: flags the card keeps from the cast. madness is 2 only while the spell on the stack was cast
         // that way; the gift is -2 until a cast records the promise (a manual cast never does); Unearth is a card
         // designation.
@@ -1769,6 +1773,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.unearthedKnown = true;
         facts.unearthed = card->isUnearthed();
         facts.manaSpent = card->getManaSpent();
+        // CS8: where that mana came from, as the low/high range per fact the selector reads (Treasure, Artifact,
+        // Creature). A payment the server did not record leaves it unknown.
+        const rules::SpentProvenance &spentFrom = card->getSpentFrom();
+        facts.spentFromKnown = spentFrom.known;
+        for (int fact = 0; fact < 3; ++fact) {
+            facts.spentFromLow[fact] = spentFrom.low[fact];
+            facts.spentFromHigh[fact] = spentFrom.high[fact];
+        }
         facts.commanderKnown = true;
         facts.isCommander = card->isCommander();
         // VALID-SELECTOR-EXT: `wasDealtDamageThisTurn` reads the marked damage; `equipped` / `Attached` read the
@@ -1833,6 +1845,26 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                         facts.castThisTurn = true;
                         break;
                     }
+                }
+                // `SecondSpellCastThisTurn`: which spell of its caster's this was. The history is in cast order, so
+                // count the caster's casts up to this card's entry.
+                int index = -1;
+                for (int i = 0; i < history->casts.size(); ++i) {
+                    if (history->casts[i].card == reinterpret_cast<quintptr>(card)) {
+                        index = i;
+                        break;
+                    }
+                }
+                if (index >= 0) {
+                    const int caster = history->casts[index].casterId;
+                    int number = 0;
+                    for (int i = 0; i <= index; ++i) {
+                        if (history->casts[i].casterId == caster) {
+                            ++number;
+                        }
+                    }
+                    facts.castNumberThisTurnKnown = true;
+                    facts.castNumberThisTurn = number;
                 }
             }
             // CAST-RECORD `activated`: a planeswalker's activated abilities are its loyalty abilities, recorded per

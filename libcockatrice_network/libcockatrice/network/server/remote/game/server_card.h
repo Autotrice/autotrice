@@ -401,6 +401,9 @@ struct CardRulesState
     /// manual cast), 0 the printed cost was paid, 1 an alternative cost was. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     int altCostPaid = -1;
+    /// ALT-COST-KIND, server-only: the alternative cost that was paid, as the keyword that made it (`Prowl`, `Sneak`,
+    /// `Mayhem`, `Evoke`, ...); empty when the printed cost was paid or no cast was recorded. Z, R, U as altCostPaid.
+    QString altCostKind;
     /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
     /// as xPaid.
     int timesKicked = -1;
@@ -986,6 +989,14 @@ public:
     void setAltCostPaid(int value)
     {
         rules.altCostPaid = value;
+    }
+    const QString &getAltCostKind() const
+    {
+        return rules.altCostKind;
+    }
+    void setAltCostKind(const QString &kind)
+    {
+        rules.altCostKind = kind;
     }
     int getLoyaltyPaidEpoch() const
     {

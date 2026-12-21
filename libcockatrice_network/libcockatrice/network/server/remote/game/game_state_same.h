@@ -218,6 +218,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.manaSpent, b.manaSpent) &&
            same(a.spentFrom, b.spentFrom) &&
            same(a.altCostPaid, b.altCostPaid) &&
+           same(a.altCostKind, b.altCostKind) &&
            same(a.timesKicked, b.timesKicked) &&
            same(a.optionalCostPaid, b.optionalCostPaid) &&
            same(a.giftPromisedTo, b.giftPromisedTo) &&
