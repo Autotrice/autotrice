@@ -488,10 +488,9 @@ TEST_F(LibrarySearchTest, SupportCheck)
                   "SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ True")),
               QStringList{});
     // MANDATORY (#1913): a search is always declinable, so `Mandatory$ False` (ask) is not read.
-    EXPECT_TRUE(
-        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ "
-                                              "Hand | ChangeType$ Creature | ChangeNum$ 2 | Mandatory$ False"))
-            .contains(QStringLiteral("param:ChangeZone.Mandatory")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ "
+                                                      "Hand | ChangeType$ Creature | ChangeNum$ 2 | Mandatory$ False"))
+                    .contains(QStringLiteral("param:ChangeZone.Mandatory")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Graveyard | ChangeType$ Creature")),
               QStringList{});
@@ -1146,12 +1145,11 @@ TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
              QStringLiteral(
                  "DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | NoShuffle$ True")},
         };
-        EXPECT_EQ(
-            checkAbilityLink(
-                ScriptAbility::parse(
-                    "SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True | SubAbility$ Next"),
-                false, &chainNoShuffle),
-            QStringList{});
+        EXPECT_EQ(checkAbilityLink(
+                      ScriptAbility::parse(
+                          "SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True | SubAbility$ Next"),
+                      false, &chainNoShuffle),
+                  QStringList{});
         const QMap<QString, QString> chainShuffle = {
             {QStringLiteral("Next"), QStringLiteral("DB$ Shuffle")},
         };
