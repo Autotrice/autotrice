@@ -803,6 +803,9 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         "IsPresent", "PresentCompare", "PresentZone", "SubAbility",
                                         "TriggerDescription", "Origin", "Destination", "ValidCard", "RememberNumber",
                                         "ConditionCompare", "ConditionZone", "DelayedTriggerDefinedPlayer", "Static",
+                                        // A marker, not part of the trigger it makes: Secondary$ True says the
+                                        // text is printed as a secondary part of the card.
+                                        "Secondary",
                                         // Read by the trigger the delayed line creates (TriggerSpec): the spell or
                                         // ability shape, the original controller of a changed permanent, the
                                         // attackers, the damage, and the zones the trigger watches.
@@ -1323,10 +1326,16 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             scratch.svars.insert(QString::fromLatin1(kEndsEffectNoopSvar),
                                  QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
             bool linkHasMayPlay = false;
+            QList<PlayPermissionStatic> linkPermissions;
+            QStringList linkPermissionLines;
             for (const QString &staticName : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
-                linkHasMayPlay =
-                    linkHasMayPlay ||
-                    PlayPermissionStatic::parse(effectStaticLine(svars.value(staticName.trimmed()))).present;
+                const QString rawLine = svars.value(staticName.trimmed());
+                const PlayPermissionStatic permission = PlayPermissionStatic::parse(effectStaticLine(rawLine));
+                if (permission.present) {
+                    linkHasMayPlay = true;
+                    linkPermissions.append(permission);
+                    linkPermissionLines.append(rawLine);
+                }
             }
             ++depth;
             for (const QString &raw : names) {
@@ -1379,8 +1388,21 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     }
                 }
                 if (endsEffect && linkHasMayPlay) {
-                    spec.reasons.append(
-                        QStringLiteral("trigger:endsEffect.mayPlay")); // the stored grants would outlive it
+                    // STATIC-ENDS: a permission for cards in a zone the trigger's play takes them out of cannot
+                    // outlive the Effect. When the link imprints exactly one card (Self) and every permission grants
+                    // only imprinted cards from exile, a cast trigger on it is read as an ordinary ending trigger:
+                    // the cast removes the card from exile, and with it the grant.
+                    bool grantsLeaveWithTrigger =
+                        spec.imprintObjects == QLatin1String("Self") && trigger.api == QLatin1String("SpellCast") &&
+                        trigger.param(QStringLiteral("ValidCard")).contains(QLatin1String("IsImprinted"));
+                    for (int i = 0; grantsLeaveWithTrigger && i < linkPermissions.size(); ++i) {
+                        grantsLeaveWithTrigger = linkPermissions[i].coversZone(QStringLiteral("Exile")) &&
+                                                 linkPermissionLines[i].contains(QLatin1String("IsImprinted"));
+                    }
+                    if (!grantsLeaveWithTrigger) {
+                        spec.reasons.append(
+                            QStringLiteral("trigger:endsEffect.mayPlay")); // the stored grants would outlive it
+                    }
                 }
                 if (effectTriggerOneOff(svars.value(triggerName))) {
                     // The effect is spent after its trigger's one offer, so it carries exactly one trigger.

@@ -2702,6 +2702,8 @@ bool offeredByAutomation(const TriggerEvent &event)
         // T5b keyword actions: a creature saddles or crews, a Mount becomes saddled, a creature stations a
         // Spacecraft and permanents are devoured, each noted by the handler that performs the action.
         Event::Saddled, Event::BecomesSaddled, Event::Stationed, Event::Devoured,
+        // GiveGift: the gift a spell promised at cast time is given during its resolve.
+        Event::GiveGift,
         // P5e trigger modes: a permanent changed controller during a resolve, a prompt answer chose a mode (a
         // dilemma), an enter made it day or night, and an effect shuffled a library (`DB$ Shuffle`, a search, a
         // fetchland), which cmdShuffle notes like a hand-made SHUFFLE.

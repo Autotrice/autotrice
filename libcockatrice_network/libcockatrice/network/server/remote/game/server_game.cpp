@@ -18,6 +18,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 #include "server_game.h"
+#include "game_state_snapshot.h"
 
 #include "../server.h"
 #include "../server_database_interface.h"
@@ -757,9 +758,13 @@ QList<Server_AbstractParticipant *> Server_Game::getParticipantsInSeatOrder() co
     return ordered;
 }
 
-/// QOL-UNDO-TO-POINT: the undoable resolves, oldest first, the 50 most recent.
+/// QOL-UNDO-TO-POINT: the undoable resolves, oldest first, the 50 most recent, labelled as viewer @p viewerId sees
+/// them. #2088: a face-down spell is named only for its controller and a judge (CR 708.6);
+/// @p viewerSeesEverything is true for a judge, the replay and an omniscient spectator.
 static void fillResolveHistoryEntries(const QList<ResolveRecord> &history,
-                                      google::protobuf::RepeatedPtrField<ServerInfo_ResolveHistoryEntry> *out)
+                                      google::protobuf::RepeatedPtrField<ServerInfo_ResolveHistoryEntry> *out,
+                                      int viewerId,
+                                      bool viewerSeesEverything)
 {
     constexpr int MAX_PUBLISHED = 50;
     for (int i = qMax(0, int(history.size()) - MAX_PUBLISHED); i < history.size(); ++i) {
@@ -772,8 +777,10 @@ static void fillResolveHistoryEntries(const QList<ResolveRecord> &history,
         } else {
             entry->set_kind(record.noSpell ? ServerInfo_ResolveHistoryEntry::STATE_BASED
                                            : ServerInfo_ResolveHistoryEntry::SPELL);
-            entry->set_label(record.spellName.isEmpty() && record.noSpell ? "State-based action"
-                                                                          : record.spellName.toStdString());
+            const bool maySeeHiddenName = viewerSeesEverything || viewerId == record.casterPlayerId;
+            entry->set_label(record.spellName.isEmpty() && record.noSpell
+                                 ? "State-based action"
+                                 : record.displayName(maySeeHiddenName).toStdString());
         }
         entry->set_controller_player_id(record.casterPlayerId);
         entry->set_turn(record.turn);
@@ -806,12 +813,15 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
         entry->set_player_id(ref.playerId);
         entry->set_card_id(ref.cardId);
     }
+    const int viewerId = recipient ? recipient->getPlayerId() : -1;
+    const bool viewerSeesEverything = omniscient || (recipient && recipient->isJudge());
     if (hasResolveHistory()) {
         const ResolveRecord &last = lastResolveRecord();
-        event.set_last_resolve_card_name(last.spellName.toStdString());
+        event.set_last_resolve_card_name(
+            last.displayName(viewerSeesEverything || viewerId == last.casterPlayerId).toStdString());
         event.set_last_resolve_player_id(last.casterPlayerId);
     }
-    fillResolveHistoryEntries(rules->resolveHistory, event.mutable_resolve_history());
+    fillResolveHistoryEntries(rules->resolveHistory, event.mutable_resolve_history(), viewerId, viewerSeesEverything);
     if (rules->pendingResolve) {
         fillPrompt(event.mutable_pending_prompt(), *rules->pendingResolve,
                    omniscient || (recipient && recipient->getPlayerId() == rules->pendingResolve->responderId));
@@ -5599,9 +5609,37 @@ void Server_Game::flushRulesState(GameEventStorage &ges)
         for (const ResolveRecord &record : rules->resolveHistory) {
             rules->publishedResolveIds.append(record.id);
         }
-        Event_ResolveHistoryChanged event;
-        fillResolveHistoryEntries(rules->resolveHistory, event.mutable_entries());
-        ges.enqueueGameEvent(event, -1);
+        // #2088: a face-down spell is named only for its controller and a judge (CR 708.6), so each viewer gets an
+        // event with their own label. Without a hidden record one event serves everyone.
+        const bool anyHidden = std::any_of(rules->resolveHistory.cbegin(), rules->resolveHistory.cend(),
+                                           [](const ResolveRecord &record) { return record.spellNameHidden; });
+        if (!anyHidden) {
+            Event_ResolveHistoryChanged event;
+            fillResolveHistoryEntries(rules->resolveHistory, event.mutable_entries(), -1, true);
+            ges.enqueueGameEvent(event, -1);
+        } else {
+            QList<int> omniscientIds;
+            for (Server_AbstractParticipant *participant : participants) {
+                if (!participant) {
+                    continue;
+                }
+                if (participant->isJudge() || (participant->isSpectator() && spectatorsSeeEverything)) {
+                    omniscientIds.append(participant->getPlayerId()); // the full event below, after everyone else's
+                    continue;
+                }
+                Event_ResolveHistoryChanged event;
+                fillResolveHistoryEntries(rules->resolveHistory, event.mutable_entries(), participant->getPlayerId(),
+                                          false);
+                ges.enqueueGameEvent(event, participant->getPlayerId(), GameEventStorageItem::SendToPrivate,
+                                     participant->getPlayerId());
+            }
+            // One full-view event per omniscient participant, addressed to each of them in turn.
+            Event_ResolveHistoryChanged fullView;
+            fillResolveHistoryEntries(rules->resolveHistory, fullView.mutable_entries(), -1, true);
+            for (int omniscientId : omniscientIds) {
+                ges.enqueueGameEvent(fullView, omniscientId, GameEventStorageItem::SendToPrivate, omniscientId);
+            }
+        }
     }
     if (rules->stackDirty) {
         rules->stackDirty = false;
@@ -5967,7 +6005,7 @@ void removeCardFromGameZone(Server_Game *game,
         event.set_ability_token(true);
     }
     ges.enqueueGameEvent(event, holder->getPlayerId());
-    card->deleteLater();
+    SnapshotRegistry::retire(game, card);
     if (zone->hasCoords()) {
         zone->fixFreeSpaces(ges);
     }

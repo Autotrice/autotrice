@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -27,9 +28,12 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
@@ -207,6 +211,15 @@ const char *kScripts[][2] = {
                  "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ AddCounter<1/OIL/Bear/a bear you control> | "
                  "UnlessPayer$ You | UnlessSwitched$ True\n"},
+    // #2092: a trigger cost that sacrifices or returns the trigger's own source (Card.TriggeredSource).
+    {"sacker", "Name:Test Sacker\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+               "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ TrigUnless\n"
+               "SVar:TrigUnless:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Sac<1/Card.TriggeredSource> | "
+               "UnlessPayer$ You\n"},
+    {"returner", "Name:Test Returner\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                 "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ TrigUnless\n"
+                 "SVar:TrigUnless:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Card.TriggeredSource> | "
+                 "UnlessPayer$ You\n"},
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -233,7 +246,8 @@ std::string makeDeck()
                              "Test Subsa",     "Test Subsb",      "Test Subsc",          "Test Subsd",
                              "Test Subsb",     "Test Subsd",      "Test Insight",        "Test Revunless",
                              "Test Tapunless", "Test Lairunless", "Test Addother",       "Test Discunless",
-                             "Test Snubdisc",  "Test Parent",     "Test Parentswap",     "Test Parentplayer"}) {
+                             "Test Snubdisc",  "Test Parent",     "Test Parentswap",     "Test Parentplayer",
+                             "Test Sacker",    "Test Returner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -580,8 +594,11 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ You").isSupported());
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ TriggeredPlayer").isSupported());
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<X> | UnlessPayer$ You").isSupported());
-    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You").isSupported())
-        << "mixed mana and life";
+    // t5b-cost-unless: one part plus mana is one whole cost too: the mana from the pool and the life through its link.
+    spec = parse("DB$ GainLife | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_TRUE(spec.hasMana);
+    EXPECT_EQ(spec.partText(), QStringLiteral("2 life"));
     // L1c: own-pick sacrifices are paid by a targeted payer or by every player in turn; `;` alternatives need each
     // kind.
     spec = parse("DB$ LoseLife | ValidTgts$ Opponent | UnlessCost$ Sac<1/Permanent.nonLand/nonland permanent> | "
@@ -1753,4 +1770,137 @@ TEST_F(UnlessPaysTest, AddCounterOnAnotherPermanentCountsItAndUndoRemovesIt)
     EXPECT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_EQ(bear->getCounter(oil) + bear2->getCounter(oil), 0);
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+// ---- #2092: trigger costs that sacrifice or return the trigger's own source -----------------------------------
+
+class TriggerSourceUnlessTest : public UnlessPaysTest
+{
+protected:
+    static constexpr int kDeclareAttackers = 5;
+    static constexpr int kDeclareBlockers = 6;
+
+    /// Puts @p name on @p who's battlefield and declares it against player @p defender.
+    Server_Card *attack(Server_Player *who, const QString &name, int defender)
+    {
+        Server_Card *card = place(who, name, ZoneNames::TABLE);
+        card->setPT(QStringLiteral("2/2"));
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_defender_player_id(players[defender]->getPlayerId());
+        cmd.set_defender_card_id(-1);
+        GameEventStorage ges;
+        EXPECT_EQ(who->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+        return card;
+    }
+
+    /// Confirms the attackers, then the blockers of player 1.
+    void toDamage()
+    {
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+        game->setActivePhase(kDeclareBlockers);
+        Command_ConfirmCombat blocks;
+        blocks.set_step(Command_ConfirmCombat::BLOCKERS);
+        GameEventStorage g3;
+        ASSERT_EQ(players[1]->cmdConfirmCombat(blocks, rc, g3), Response::RespOk);
+    }
+
+    Response::ResponseCode deal()
+    {
+        Command_DealCombatDamage cmd;
+        GameEventStorage ges;
+        const Response::ResponseCode response = players[0]->cmdDealCombatDamage(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    /// Moves @p card from @p from's battlefield to @p to's: a control change, not a zone change.
+    void giveControl(Server_Player *from, Server_Player *to, Server_Card *card)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(from->moveCard(ges, zone(from, ZoneNames::TABLE), {&move}, zone(to, ZoneNames::TABLE), 0, 0),
+                  Response::RespOk);
+    }
+
+    struct DamageOffer
+    {
+        Server_Card *attacker = nullptr;
+        Server_Card *offer = nullptr;
+    };
+
+    /// Attacks with @p name for player 0, deals the combat damage and returns the attacker and its one trigger offer.
+    DamageOffer damageTrigger(const QString &name)
+    {
+        startGame();
+        game->setActivePhase(kDeclareAttackers);
+        DamageOffer result;
+        result.attacker = attack(players[0], name, 1);
+        toDamage();
+        EXPECT_EQ(deal(), Response::RespOk);
+        const QList<Server_Card *> offered = offers(players[0]);
+        EXPECT_EQ(offered.size(), 1);
+        result.offer = offered.isEmpty() ? nullptr : offered.first();
+        return result;
+    }
+};
+
+TEST_F(TriggerSourceUnlessTest, SacrificingTheTriggerSourcePaysAndSkipsTheEffect)
+{
+    const DamageOffer trigger = damageTrigger("Test Sacker");
+    ASSERT_NE(trigger.offer, nullptr);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], trigger.offer), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the source is there: the cost is offered";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    answer(0); // pay: sacrifice the source
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(trigger.attacker->getZone()->getName(), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+}
+
+TEST_F(TriggerSourceUnlessTest, ATriggerSourceThatDiedIsNotOfferedAndTheEffectHappens)
+{
+    const DamageOffer trigger = damageTrigger("Test Sacker");
+    ASSERT_NE(trigger.offer, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {trigger.attacker}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    place(players[0], "Test Bear", ZoneNames::TABLE); // another permanent the old count would have accepted
+    const int life = lifeOf(players[0]);
+    const int gaps = game->gapRecorder().total();
+    ASSERT_EQ(resolveCmd(players[0], trigger.offer), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nothing to sacrifice: not asked";
+    EXPECT_EQ(lifeOf(players[0]), life + 3) << "declined: the effect happens";
+    EXPECT_GT(game->gapRecorder().total(), gaps) << "why it was not offered is on record";
+}
+
+TEST_F(TriggerSourceUnlessTest, ATriggerSourceControlledByAnotherPlayerIsNotOfferedAndTheEffectHappens)
+{
+    const DamageOffer trigger = damageTrigger("Test Sacker");
+    ASSERT_NE(trigger.offer, nullptr);
+    giveControl(players[0], players[2], trigger.attacker);
+    place(players[0], "Test Bear", ZoneNames::TABLE); // another permanent the old count would have accepted
+    const int life = lifeOf(players[0]);
+    const int gaps = game->gapRecorder().total();
+    ASSERT_EQ(resolveCmd(players[0], trigger.offer), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "not their permanent: not asked";
+    EXPECT_EQ(lifeOf(players[0]), life + 3) << "declined: the effect happens";
+    EXPECT_EQ(countIn(players[2], ZoneNames::TABLE, "Test Sacker"), 1) << "the other controller keeps it";
+    EXPECT_GT(game->gapRecorder().total(), gaps);
+}
+
+TEST_F(TriggerSourceUnlessTest, ReturningTheTriggerSourcePaysAndSkipsTheEffect)
+{
+    const DamageOffer trigger = damageTrigger("Test Returner");
+    ASSERT_NE(trigger.offer, nullptr);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], trigger.offer), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(0); // pay: return the source to its owner's hand
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countIn(players[0], ZoneNames::HAND, "Test Returner"), 1);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
 }

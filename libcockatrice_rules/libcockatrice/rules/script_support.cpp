@@ -335,8 +335,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         return true; // RepeatEachPlayer: the player a RepeatEach iteration is on (repeat_each.h)
     }
     // PLAYER-SUBJECTS S2: each Triggered* form is available only where the trigger mode fills its own record field.
-    if (who == QLatin1String("ReplacedPlayer")) {
-        return scope.replacementBody; // C1-5: only inside a replacement body
+    if (who == QLatin1String("ReplacedPlayer") || who == QLatin1String("ReplacedTarget")) {
+        return scope.replacementBody; // C1-5: only inside a replacement body; ReplacedTarget is the damaged player
     }
     switch (PlayerSpec::parse(who).kind) {
         case PlayerSpec::Kind::Promised:
@@ -424,6 +424,14 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::NotAtMaxSpeed:
         case PlayerSpec::Kind::ControlsCreature:
         case PlayerSpec::Kind::ControlsPermanent:
+        // The most of a type, or of a hand size: the same board scan, counting instead of matching.
+        case PlayerSpec::Kind::MostOfType:
+        case PlayerSpec::Kind::MostCardsInHand:
+        // A counted hand (`HasCardsInHand_Card_EQ0`): the hand is scanned like the board.
+        case PlayerSpec::Kind::HandCount:
+            return true;
+        // A life total is on the player itself.
+        case PlayerSpec::Kind::LifeEquals:
             return true;
         default:
             return false;
@@ -454,6 +462,9 @@ bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::NotAtMaxSpeed:
         case PlayerSpec::Kind::ControlsCreature:
         case PlayerSpec::Kind::ControlsPermanent:
+        case PlayerSpec::Kind::MostOfType:
+        case PlayerSpec::Kind::MostCardsInHand:
+        case PlayerSpec::Kind::LifeEquals:
         case PlayerSpec::Kind::LostLifeThisTurn:
             return true;
         case PlayerSpec::Kind::OpponentOf:
@@ -905,6 +916,13 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::AbilityActivated:
             scope.hasTriggeredSourceSA = true; // the activated ability on the stack
+            // The activator is the event's controller, and only a permanent's controller may activate
+            // its ability, so the source card's controller is that player too.
+            scope.hasTriggeredActivator = true;
+            scope.hasTriggeredCardController = true;
+            break;
+        case TriggerSpec::Event::ExhaustActivated:
+            scope.hasTriggeredActivator = true; // the player who activated the exhaust ability
             break;
         case TriggerSpec::Event::Proliferate:
         case TriggerSpec::Event::BecomeMonarch:
@@ -967,6 +985,12 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
         // TRIGGERED-TARGET-2: the card-valued form names the permanent hit; a player hit refuses it at resolve.
         if (!(target.any || target.cards) || spec.damageDone.dealtOnce) {
             scope.hasTriggeredTargetCard = false;
+        }
+        // Combat damage to a player comes from an attacking creature, so the source's controller is the attacking
+        // player. A card target could be hit by a blocker instead, so it keeps the form manual.
+        if (spec.damageDone.combat == DamageDoneSpec::Combat::Only && !target.cards &&
+            (target.anyPlayer || target.you || target.opponent)) {
+            scope.hasTriggeredAttackerController = true;
         }
     }
     return scope;
@@ -1281,7 +1305,22 @@ bool amountIsComputable(const ScriptAbility &ability,
                         bool hasTarget,
                         bool keyIsAmount = false)
 {
-    if (!svars || (!keyIsAmount && !readsComputedAmount(ability, key))) {
+    if (!svars) {
+        return false;
+    }
+    // t6b: a DamageDone replacement body binds `ReplaceCount$DamageAmount` to the damage it replaces when the body is
+    // planned, so any amount that names it (directly or through SVars) is worked out there.
+    if (triggerScope.replacementBody) {
+        QString text = value.trimmed();
+        for (int depth = 0; depth < 4 && !text.startsWith(QLatin1String("ReplaceCount$")) && svars->contains(text);
+             ++depth) {
+            text = svars->value(text).trimmed();
+        }
+        if (text.startsWith(QLatin1String("ReplaceCount$DamageAmount"))) {
+            return true;
+        }
+    }
+    if (!keyIsAmount && !readsComputedAmount(ability, key)) {
         return false;
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
@@ -1646,6 +1685,12 @@ void checkParams(const ScriptAbility &ability,
     }
     const bool targetAvailable = hasTarget || ability.has(QStringLiteral("ValidTgts"));
     auto playerSupported = [&](const QString &who) {
+        // The chosen player an earlier ChoosePlayer link picked: the shared resolver names it (and the chosen
+        // player with the caster, `.Chosen,You`), so every effect that reads its Defined$ as a player reads these.
+        const PlayerSpec::Kind whoKind = PlayerSpec::parse(who).kind;
+        if (playerChosen && (whoKind == PlayerSpec::Kind::ChosenPlayer || whoKind == PlayerSpec::Kind::ChosenAndYou)) {
+            return true;
+        }
         return definedPlayerSupported(who, triggerScope) || chainTargetPlayerSupported(ability, who, hasTarget) ||
                parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")),
                                            loneParentTarget) ||
@@ -1682,22 +1727,33 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         const bool svarGateKey = key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare");
+        const bool presenceGateKey = key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
+                                     key == QLatin1String("PresentZone") || key == QLatin1String("PresentDefined");
         // KW-CLASS: an activation condition the server measures and enforces when the ability is activated.
-        const bool activationGate = ability.kind == QLatin1String("AB") &&
-                                    (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
-                                     key == QLatin1String("PresentZone") || key == QLatin1String("PresentDefined") ||
-                                     key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn") ||
-                                     key == QLatin1String("Condition") || (svars && svarGateKey));
-        // CAST-SVAR: a spell's CheckSVar$ / SVarCompare$ is a cast condition the server measures when the spell is
-        // cast (castTimingRefusal), like an activated ability's activation gate.
-        const bool castGate = ability.kind == QLatin1String("SP") && svars && svarGateKey;
+        const bool activationGate =
+            ability.kind == QLatin1String("AB") &&
+            (presenceGateKey || key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn") ||
+             key == QLatin1String("Condition") || (svars && svarGateKey));
+        // CAST-SVAR: a spell's cast condition (CheckSVar$ / SVarCompare$, IsPresent$ / PresentCompare$ ...) is
+        // measured when the spell is cast (castTimingRefusal), like an activated ability's activation gate.
+        const bool castGate = ability.kind == QLatin1String("SP") && ((svars && svarGateKey) || presenceGateKey);
         if (activationGate || castGate) {
             ScriptAbility gateOnly = ability;
             if (castGate) {
-                // Only the SVar pair is the cast gate; the line's other condition keys are judged elsewhere.
+                // Only the cast gate's keys; the line's resolve-time condition keys (ConditionPresent$, Condition$,
+                // ...) are judged by the resolver.
                 gateOnly.params.clear();
+                static const QSet<QString> castGateKeys = {
+                    QStringLiteral("CheckSVar"),       QStringLiteral("SVarCompare"),
+                    QStringLiteral("CheckSecondSVar"), QStringLiteral("SecondSVarCompare"),
+                    QStringLiteral("CheckThirdSVar"),  QStringLiteral("ThirdSVarCompare"),
+                    QStringLiteral("IsPresent"),       QStringLiteral("PresentCompare"),
+                    QStringLiteral("PresentZone"),     QStringLiteral("PresentPlayer"),
+                    QStringLiteral("PresentDefined"),  QStringLiteral("IsPresent2"),
+                    QStringLiteral("PresentCompare2"), QStringLiteral("PresentZone2"),
+                    QStringLiteral("PresentPlayer2")};
                 for (const auto &pair : ability.params) {
-                    if (pair.first == QLatin1String("CheckSVar") || pair.first == QLatin1String("SVarCompare")) {
+                    if (castGateKeys.contains(pair.first)) {
                         gateOnly.params.append(pair);
                     }
                 }
@@ -2203,8 +2259,13 @@ void checkParams(const ScriptAbility &ability,
             // CHOICES-PICK: ChosenCard is the set a Choices$ pick chose, not a separate subject.
             const bool pickedForm = ability.api == QLatin1String("PutCounter") && who == QLatin1String("ChosenCard") &&
                                     ability.has(QStringLiteral("Choices"));
+            // COUNTERS-CHOICES: with Choices$ the link's subject is the picked permanent, so Defined$ only names who
+            // chooses; the chosen player an earlier ChoosePlayer link picked is read by the shared resolver.
+            const bool chosenForm = playerChosen && ability.has(QStringLiteral("Choices")) &&
+                                    (PlayerSpec::parse(who).kind == PlayerSpec::Kind::ChosenPlayer ||
+                                     PlayerSpec::parse(who).kind == PlayerSpec::Kind::ChosenAndYou);
             if (who != QLatin1String("Self") && !triggeredForm && !triggeredSourceForm && !resolverForm &&
-                !pickedForm) {
+                !pickedForm && !chosenForm) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
@@ -2226,6 +2287,7 @@ void checkParams(const ScriptAbility &ability,
                 defined.kind == DefinedSpec::Self || defined.kind == DefinedSpec::Enchanted ||
                 defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
                 defined.kind == DefinedSpec::ChosenCard || defined.usesParentTarget() ||
+                (defined.kind == DefinedSpec::ValidCards && defined.isSupported()) ||
                 (defined.kind == DefinedSpec::Triggered && triggerScope.readsTriggeredCard()) ||
                 (defined.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
                 (defined.kind == DefinedSpec::TriggeredAttacker &&
@@ -2823,7 +2885,12 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         }
     } else {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-        if (moves && spec.players != TargetSpec::None) {
+        // A player target of ChangeZone is the player whose zone is searched or picked: zone.cpp judges the
+        // chooser / defined player and refuses the shapes the server can't resolve, so the blanket reason would
+        // hide its precise ones. Destroy and Pump have no player-target reader and keep the refusal.
+        const bool changeZoneReadsPlayer = api == QLatin1String("ChangeZone") && spec.players != TargetSpec::None &&
+                                           !spec.hasCards && spec.isSupported();
+        if (moves && spec.players != TargetSpec::None && !changeZoneReadsPlayer) {
             reasons.append(QStringLiteral("valid:Player"));
         }
         if (api == QLatin1String("BecomeMonarch") && spec.players == TargetSpec::None) {
@@ -3825,8 +3892,9 @@ void checkChain(const CardFace &face,
                     flow.remembersPlayers || triggerScope.hasTriggeredPlayer || flow.parentTargets || playerChosen;
             }
             // TriggerAmount$ gives the reflexive trigger's event the number its Execute$ chain reads as
-            // `TriggerCount$Amount`.
-            TriggerScope refScope;
+            // `TriggerCount$Amount`. The reflex offer token carries the spawner's record, so `Spawner>`-prefixed
+            // (and bare) Triggered* names still read what the spawning trigger supplied.
+            TriggerScope refScope = triggerScope;
             refScope.hasTriggerAmount = ability.has(QStringLiteral("TriggerAmount"));
             checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, refTargeted, refChosen, refFlow,
                        depth + 1, refScope);
@@ -4344,8 +4412,9 @@ bool staticChainAsksNothing(const CardFace &face,
                             bool remembers = false,
                             bool effectHosted = false)
 {
-    static const QSet<QString> apis = {"Effect", "Animate",    "Pump",      "Draw",   "Intensify", "PutCounter",
-                                       "Token",  "ChangeZone", "Sacrifice", "Phases", "Cleanup",   "Bookkeeping"};
+    static const QSet<QString> apis = {"Effect",     "Animate",     "Pump",       "Draw",      "Intensify",
+                                       "PutCounter", "Token",       "ChangeZone", "Sacrifice", "Phases",
+                                       "Cleanup",    "Bookkeeping", "StoreSVar"};
     static const QSet<QString> asks = {"OptionalDecider",
                                        "Optional",
                                        "UnlessCost",
@@ -4998,9 +5067,11 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // from the offered trigger's record, so it is refused where this trigger's event doesn't fill that field.
         if (ability.api == QLatin1String("GainControl") || ability.api == QLatin1String("GainControlVariant")) {
             const QString who = ability.param(QStringLiteral("NewController")).trimmed();
+            // The resolver reads the recorded source controller (damageSourceController), which the event fills
+            // where hasTriggeredSourceController says: the source card itself is not needed.
             const bool filled =
                 who == QLatin1String("TriggeredSourceController")
-                    ? triggerScope.hasTriggeredSource
+                    ? triggerScope.hasTriggeredSourceController
                     : ((who == QLatin1String("TriggeredPlayer") || who == QLatin1String("TriggeredTarget")) &&
                        definedPlayerSupported(who, triggerScope));
             if (!filled && (who == QLatin1String("TriggeredPlayer") || who == QLatin1String("TriggeredTarget") ||

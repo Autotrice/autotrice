@@ -2016,9 +2016,9 @@ public:
         const bool attachedSearch =
             !ctx.targeted && spec.defined.isEmpty() &&
             (origin == QLatin1String(ZoneNames::DECK) || origin == QLatin1String(ZoneNames::HAND)) &&
-            destination == QLatin1String(ZoneNames::TABLE) && spec.chooser.isEmpty() && !spec.rememberChanged &&
-            !spec.transformed && !spec.faceDown && !spec.attacking && !spec.gainControl && !spec.imprint &&
-            !spec.shuffle && spec.staticEffect.isEmpty() && (!spec.tapped || origin == QLatin1String(ZoneNames::HAND));
+            destination == QLatin1String(ZoneNames::TABLE) && spec.chooser.isEmpty() && !spec.transformed &&
+            !spec.faceDown && !spec.attacking && !spec.gainControl && !spec.imprint && !spec.shuffle &&
+            spec.staticEffect.isEmpty() && (!spec.tapped || origin == QLatin1String(ZoneNames::HAND));
         const bool attachedSelfReturn =
             !ctx.targeted && spec.defined == QLatin1String("Self") && origin == QLatin1String(ZoneNames::GRAVE) &&
             destination == QLatin1String(ZoneNames::TABLE) && !spec.transformed && !spec.faceDown && !spec.attacking &&
@@ -2032,8 +2032,17 @@ public:
             !ctx.targeted && spec.defined == QLatin1String("Remembered") && spec.transformed &&
             origin == QLatin1String(ZoneNames::EXILE) && destination == QLatin1String(ZoneNames::TABLE) &&
             !spec.faceDown && !spec.attacking && !spec.imprint && !spec.shuffle && spec.staticEffect.isEmpty();
+        // T6: a card named by the trigger returns transformed from a graveyard attached to the parent link's target or
+        // the triggering permanent (Vengeful Strangler): planCards finds the host and the Aura back face.
+        const bool attachedTriggeredTransform =
+            !ctx.targeted &&
+            (rules::DefinedSpec::parse(spec.defined).kind == rules::DefinedSpec::Triggered ||
+             rules::DefinedSpec::parse(spec.defined).kind == rules::DefinedSpec::TriggeredNew) &&
+            spec.transformed && origin == QLatin1String(ZoneNames::GRAVE) &&
+            destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown && !spec.attacking && !spec.imprint &&
+            !spec.shuffle && spec.staticEffect.isEmpty();
         if (!attachedSearch && !attachedSelfReturn && !attachedTargetedReturn && !attachedRememberedTransform &&
-            (!spec.attachedTo.isEmpty() || !spec.attachedToPlayer.isEmpty())) {
+            !attachedTriggeredTransform && (!spec.attachedTo.isEmpty() || !spec.attachedToPlayer.isEmpty())) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // Q6b: a pool bounded by the cards a Defined$ value names (or the source's exiled-with cards) can be picked at
@@ -2154,6 +2163,12 @@ public:
             (destination == QLatin1String(ZoneNames::TABLE) || destination == QLatin1String(ZoneNames::EXILE)) &&
             (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE)) &&
             (spec.origins.size() == 1 || ownTwoZone);
+        // T6: a card returned from a graveyard that an earlier link named (`Defined$ Targeted`, Vigor Mortis) or
+        // every matching graveyard card (`Defined$ ValidGraveyard`, Pyrrhic Revival) enters with counters too.
+        const bool definedGraveCounters =
+            !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
+            destination == QLatin1String(ZoneNames::TABLE) &&
+            (definedKind == rules::DefinedSpec::Targeted || definedKind == rules::DefinedSpec::ValidGraveyard);
         const bool hasCounters = spec.withCountersAmount > 0 || !spec.withCountersAmountExpr.isEmpty();
         int counterAmount = 0;
         if (hasCounters && !counterAmountOf(spec, ctx, counterAmount)) {
@@ -2163,8 +2178,8 @@ public:
         const bool targetedExileCounters =
             ctx.targeted && destination == QLatin1String(ZoneNames::EXILE) &&
             (origin == QLatin1String(ZoneNames::TABLE) || origin == QLatin1String(ZoneNames::STACK));
-        if (hasCounters && (!(handSelf || graveCounters || definedCounters || triggeredGraveCounters ||
-                              selfGraveCounters || pickCounters || targetedExileCounters) ||
+        if (hasCounters && (!(handSelf || graveCounters || definedCounters || definedGraveCounters ||
+                              triggeredGraveCounters || selfGraveCounters || pickCounters || targetedExileCounters) ||
                             spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
@@ -2206,8 +2221,11 @@ public:
                spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard"))))) {
             return QStringLiteral("this ChangeZone's StaticEffect$ is applied by hand");
         }
-        if (spec.rememberTargets && !ctx.remembered) {
+        if (spec.rememberTargets && (!ctx.targeted || !ctx.remembered)) {
             return QStringLiteral("this remembers targets the server can't follow; resolve it by hand");
+        }
+        if (spec.rememberLki && !ctx.remembered) {
+            return QStringLiteral("this remembers the moved cards the server can't follow; resolve it by hand");
         }
         if (spec.gainControl &&
             (destination != QLatin1String(ZoneNames::TABLE) || !ctx.caster ||
@@ -2618,7 +2636,7 @@ public:
             if (!each.card) {
                 return QStringLiteral("this spell targets a card, not a player");
             }
-            if ((spec.rememberChanged || spec.rememberTargets) && ctx.remembered &&
+            if ((spec.rememberChanged || spec.rememberTargets || spec.rememberLki) && ctx.remembered &&
                 !ctx.remembered->cards.contains(each.card)) {
                 ctx.remembered->cards.append(
                     each.card); // remembered once the move is planned (it may still be refused)
@@ -3898,9 +3916,6 @@ private:
         QList<PreMoveEnterItem> enterItems;
         for (Server_Card *card : chosen) {
             --depth;
-            if ((spec.rememberChanged || spec.rememberTargets) && ctx.remembered) {
-                ctx.remembered->cards.append(card);
-            }
             if (moved) {
                 moved->append(card);
             }
@@ -3920,6 +3935,11 @@ private:
                 out.effects.append(std::make_shared<LeaveRememberedEffect>(
                     ctx.game, card, holderOf(card), originOf(card), destination, x, spec.tapped, QString(), false,
                     spec.gainControl ? ctx.caster : nullptr, pickCounterType, pickCounterAmount));
+            }
+            // Remembered once its move is planned: a card the plan does not move has no LKI to keep.
+            if ((spec.rememberChanged || spec.rememberTargets || spec.rememberLki) && ctx.remembered &&
+                !ctx.remembered->cards.contains(card)) {
+                ctx.remembered->cards.append(card);
             }
             if (destination == QLatin1String(ZoneNames::TABLE)) {
                 enterItems.append(makePreMoveEnterItem(card, enterer, QString(), false, spec.tapped, pickCounterType,
@@ -4112,14 +4132,6 @@ private:
             }
         }
         forgetOthers(spec, ctx);
-        if ((spec.rememberChanged || spec.rememberTargets) && ctx.remembered) {
-            for (Server_Card *card : chosen) {
-                if (!ctx.remembered->cards.contains(card)) {
-                    ctx.remembered->cards.append(card);
-                }
-            }
-            ctx.remembered->produced = true;
-        }
         for (Server_Card *card : chosen) {
             Server_Player *controller =
                 card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
@@ -4130,6 +4142,15 @@ private:
                 !reason.isEmpty()) {
                 return reason;
             }
+        }
+        // Remembered only once the move really is planned: a card the plan leaves where it is has no LKI to keep.
+        if ((spec.rememberChanged || spec.rememberTargets || spec.rememberLki) && ctx.remembered) {
+            for (Server_Card *card : chosen) {
+                if (!ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                }
+            }
+            ctx.remembered->produced = true;
         }
         if (spec.untilHostLeaves) {
             linkToHost(ctx, chosen, out); // R1b: the picked permanents return when the host leaves
@@ -4210,7 +4231,11 @@ private:
                                   "resolve it by hand");
         }
         forgetOthers(spec, ctx);
-        if ((spec.rememberChanged || spec.rememberTargets) &&
+        const QString reason = planCards(spec, ctx, cards, origin, destination, x, out);
+        if (!reason.isEmpty()) {
+            return reason;
+        }
+        if ((spec.rememberChanged || spec.rememberTargets || spec.rememberLki) &&
             ctx.remembered) { // the moved cards are (again) the remembered ones
             for (Server_Card *card : cards) {
                 if (!ctx.remembered->cards.contains(card)) {
@@ -4218,10 +4243,6 @@ private:
                 }
             }
             ctx.remembered->produced = true;
-        }
-        const QString reason = planCards(spec, ctx, cards, origin, destination, x, out);
-        if (!reason.isEmpty()) {
-            return reason;
         }
         // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set ("return that card to your hand.
         // Forget it"), and `Imprint$ True` keeps them on the source permanent for `Defined$ Imprinted` later.

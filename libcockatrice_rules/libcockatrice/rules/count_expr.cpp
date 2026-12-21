@@ -14,7 +14,9 @@ namespace rules
 
 namespace
 {
-constexpr int kMaxSvarDepth = 4;
+// Deep SVar chains are common in Forge scripts (one letter per colour, then a count); the limit only has to stop a
+// cycle, so it is well above the longest real chain.
+constexpr int kMaxSvarDepth = 8;
 
 enum class OpKind
 {
@@ -168,6 +170,10 @@ struct CountExpr::Node
         DungeonsCompleted,            ///< DungeonsCompleted$Amount / $DifferentCardNames / $Valid Card.named<Name>
         EnchantedControllerCreatures, ///< Count$EnchantedControllerCreatures
         SecondMostProminentColor,     ///< Count$SecondMostProminentColor <selector>
+        Presence,     ///< Count$Presence_<Type>.A.B: a <Type> permanent you control, or the optional cost was paid
+        MostCardName, ///< Count$MostCardName <selector>: the largest number of matching permanents sharing one name
+        MostProminentCreatureType, ///< Count$MostProminentCreatureType <selector>: the largest shared creature type
+        ChromaInGrave, ///< Count$ChromaInGrave.<Color>: coloured symbols in the mana costs of your graveyard
     };
     struct Op
     {
@@ -233,12 +239,13 @@ struct CountExpr::Node
     int multicolorFalse = 0;
     /// Cards: `$LeastCardPower`: the smallest power instead of a sum.
     QString least;
-    QString toZone;                     ///< HistoryEntered: zone name entered
-    QString fromZone;                   ///< HistoryEntered: zone name left, empty for any
-    bool lastTurn = false;              ///< HistoryEntered: read the previous turn's moves (LastTurnEntered)
-    SpellFilter spellFilter;            ///< HistoryCast
-    bool castByTriggeredPlayer = false; ///< HistoryCast: only the triggered player's spells
-    bool needsSource = false;           ///< HistoryCounters: the selector says Self or Other
+    QString toZone;                        ///< HistoryEntered: zone name entered
+    QString fromZone;                      ///< HistoryEntered: zone name left, empty for any
+    bool lastTurn = false;                 ///< HistoryEntered: read the previous turn's moves (LastTurnEntered)
+    SpellFilter spellFilter;               ///< HistoryCast
+    bool castByTriggeredPlayer = false;    ///< HistoryCast: only the triggered player's spells
+    bool castByTriggeredActivator = false; ///< HistoryCast: only the triggered activator's spells
+    bool needsSource = false;              ///< HistoryCounters: the selector says Self or Other
     /// Cards: `greatestPower` / `greatestCMC_<Type>`: only cards whose `CardPower` / `CardManaCost` is the largest
     /// among the permanents matching `extremePool`.
     QString extremeProp;
@@ -838,6 +845,67 @@ std::optional<int> secondMostProminentColor(const Node &node, const BoardView &b
         }
     }
     return second;
+}
+
+/// `Count$MostCardName <selector>`: the largest number of matching permanents that share one name. Unknown when a
+/// matching permanent's name can't be read.
+std::optional<int> mostCardName(const Node &node, const BoardView &board)
+{
+    QHash<QString, int> byName;
+    for (const CardFacts &card : board.battlefield) {
+        const Match m = node.selector.matches(card);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        if (m != Match::Yes) {
+            continue;
+        }
+        if (!card.nameKnown) {
+            return std::nullopt; // a face-down card or one without a script: its name can't be told
+        }
+        ++byName[card.name];
+    }
+    int best = 0;
+    for (int n : byName) {
+        best = qMax(best, n);
+    }
+    return best;
+}
+
+/// `Count$MostProminentCreatureType <selector>`: the largest number of matching creatures that share one creature
+/// subtype. Unknown when a matching permanent's type line can't be trusted (a changeling has every type).
+std::optional<int> mostProminentCreatureType(const Node &node, const BoardView &board)
+{
+    QHash<QString, int> byType;
+    for (const CardFacts &card : board.battlefield) {
+        const Match m = node.selector.matches(card);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        if (m != Match::Yes) {
+            continue;
+        }
+        if (!card.typesKnown || card.typesMutable) {
+            return std::nullopt; // it might be a creature of any type
+        }
+        if (card.changeling) {
+            return std::nullopt; // every type at once, which the tally can't list
+        }
+        if (!card.types.contains(QLatin1String("Creature"))) {
+            continue;
+        }
+        for (const QString &word : card.types) {
+            // Card types, supertypes and other types' subtypes (Dryad Arbor's Forest, an Equipment) don't count.
+            if (!isCardTypeWord(word) && subtypeOwner(word) == QLatin1String("Creature")) {
+                ++byType[word];
+            }
+        }
+    }
+    int best = 0;
+    for (int n : byType) {
+        best = qMax(best, n);
+    }
+    return best;
 }
 
 /// The highest or lowest of one public number among the players the node names; unknown when no player has it.
@@ -1855,6 +1923,55 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::SecondMostProminentColor:
             value = secondMostProminentColor(node, board);
             break;
+        case Node::MostCardName:
+            value = mostCardName(node, board);
+            break;
+        case Node::MostProminentCreatureType:
+            value = mostProminentCreatureType(node, board);
+            break;
+        case Node::ChromaInGrave: {
+            // The coloured symbols in the mana costs of your graveyard's cards (CR 700.5a counts each symbol once).
+            int total = 0;
+            bool known = true;
+            for (const CardFacts &card : board.yourGraveyard) {
+                if (!card.manaCostKnown) {
+                    known = false;
+                    break;
+                }
+                const int symbols = devotionSymbols(card.manaCost, node.devotionColors);
+                if (symbols < 0) {
+                    known = false;
+                    break;
+                }
+                total += symbols;
+            }
+            if (known) {
+                value = total;
+            }
+            break;
+        }
+        case Node::Presence: {
+            // A permanent of the type on the battlefield, or the optional cost was paid (a Reveal cost of the type).
+            bool present = false;
+            bool known = true;
+            for (const CardFacts &card : board.battlefield) {
+                if (!card.youControl) {
+                    continue;
+                }
+                const Match m = node.selector.matches(card);
+                if (m == Match::Unknown) {
+                    known = false;
+                } else if (m == Match::Yes) {
+                    present = true;
+                }
+            }
+            if (present) {
+                value = branch(node, true, board);
+            } else if (known && board.optionalCostPaid) {
+                value = branch(node, *board.optionalCostPaid, board);
+            }
+            break;
+        }
         case Node::HighestNonTriggered:
             // You and your opponents, less the triggered player; viewerId says who "you" are.
             if (board.triggeredPlayerId && board.viewerId >= 0) {
@@ -2302,21 +2419,31 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::HistoryEntered:
             if (board.turnHistory) {
-                value = node.lastTurn
-                            ? board.turnHistory->countMovesLastTurn(node.toZone, node.fromZone, node.selector,
-                                                                    board.viewerId)
-                            : board.turnHistory->countMoves(node.toZone, node.fromZone, node.selector, board.viewerId);
+                const int targeted = board.targetPlayerId.value_or(-1);
+                value = node.lastTurn ? board.turnHistory->countMovesLastTurn(node.toZone, node.fromZone, node.selector,
+                                                                              board.viewerId, targeted)
+                                      : board.turnHistory->countMoves(node.toZone, node.fromZone, node.selector,
+                                                                      board.viewerId, targeted);
             }
             break;
         case Node::HistoryCast:
             if (board.turnHistory) {
-                if (!node.castByTriggeredPlayer) {
+                std::optional<int> casterId;
+                if (node.castByTriggeredPlayer) {
+                    casterId = board.triggeredPlayerId;
+                } else if (node.castByTriggeredActivator) {
+                    if (board.triggeredActivator) {
+                        casterId = board.triggeredActivator->id;
+                    }
+                } else {
                     value = board.turnHistory->countCasts(node.spellFilter, board.viewerId, board.sourceIdentity);
-                } else if (board.triggeredPlayerId) {
+                    break;
+                }
+                if (casterId) {
                     TurnHistory theirs;
                     theirs.castsTruncated = board.turnHistory->castsTruncated;
                     for (const TurnCast &cast : board.turnHistory->casts) {
-                        if (cast.casterId == *board.triggeredPlayerId) {
+                        if (cast.casterId == *casterId) {
                             theirs.casts.append(cast);
                         }
                     }
@@ -3663,10 +3790,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::Ref;
         return node;
     }
-    // `CastSA>Count$Adamant_N...`: the count read off the spell that was cast. Only the Adamant count means it here
-    // (`CastSA>Count$xPaid` and the like stay manual).
-    const bool castSaPrefixed = head.startsWith(QLatin1String("CastSA>Count$Adamant_"));
-    if (head.startsWith(QLatin1String("CastSA>")) && !castSaPrefixed) {
+    // `CastSA>Count$...`: the count read off the spell that was cast (`CastSA>Count$xPaid`, `...$Adamant_...`,
+    // `...$OptionalGenericCostPaid.0.1`). The operand is the same count, evaluated with the cast spell's facts.
+    if (head.startsWith(QLatin1String("CastSA>"))) {
+        const QString inner = head.mid(7).trimmed();
+        if (inner.startsWith(QLatin1String("Count$"))) {
+            return parseHead(inner, svars, depth, reasons);
+        }
+        // A CastSA property that is not a count (`CastSA>Collected$Amount`) stays manual.
         reasons.append(QStringLiteral("count:CastSA"));
         return nullptr;
     }
@@ -3682,11 +3813,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return nullptr;
         }
     }
-    if (!castSaPrefixed && !head.startsWith(QLatin1String("Count$"))) {
+    if (!head.startsWith(QLatin1String("Count$"))) {
         reasons.append(QStringLiteral("count:") + head.section(QLatin1Char('.'), 0, 0).section(QLatin1Char('$'), 0, 0));
         return nullptr;
     }
-    const QString body = head.mid(castSaPrefixed ? 13 : 6);
+    const QString body = head.mid(6);
     const int space = body.indexOf(QLatin1Char(' '));
     const QString keyword = (space < 0 ? body : body.left(space)).trimmed();
     const QString arg = space < 0 ? QString() : body.mid(space + 1).trimmed();
@@ -3712,6 +3843,41 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return nullptr;
         }
         node->kind = Node::SecondMostProminentColor;
+        return node;
+    }
+    // The largest group of matching permanents that share a name, and the largest shared creature type.
+    if ((keyword == QLatin1String("MostCardName") || keyword == QLatin1String("MostProminentCreatureType"))) {
+        if (!parseCountSelector(arg, false, *node, reasons)) {
+            return nullptr;
+        }
+        node->kind = keyword == QLatin1String("MostCardName") ? Node::MostCardName : Node::MostProminentCreatureType;
+        return node;
+    }
+    // `Count$ChromaInGrave.<Color>`: the coloured symbols in the mana costs of your graveyard's cards.
+    if (keyword.startsWith(QLatin1String("ChromaInGrave.")) && arg.isEmpty()) {
+        static const QMap<QString, QChar> letters = {
+            {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
+        const QString color = keyword.section(QLatin1Char('.'), 1);
+        if (!letters.contains(color)) {
+            reasons.append(QStringLiteral("count:ChromaInGrave"));
+            return nullptr;
+        }
+        node->kind = Node::ChromaInGrave;
+        node->devotionColors = QString(letters.value(color));
+        return node;
+    }
+    // `Count$Presence_<Type>.A.B`: A when a matching permanent is on the battlefield or the optional cost was paid.
+    if (keyword.startsWith(QLatin1String("Presence_")) && arg.isEmpty()) {
+        const QStringList parts = keyword.split(QLatin1Char('.'));
+        if (parts.size() != 3 || parts[0].size() <= 9) {
+            reasons.append(QStringLiteral("count:Presence"));
+            return nullptr;
+        }
+        if (!parseResults({parts[1], parts[2]}, "Presence", svars, depth, reasons, *node)) {
+            return nullptr;
+        }
+        node->kind = Node::Presence;
+        node->selector = ValidSelector::parse(parts[0].mid(9));
         return node;
     }
     if ((keyword.startsWith(QLatin1String("Devotion")) || keyword.startsWith(QLatin1String("Chroma."))) &&
@@ -4228,9 +4394,17 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->selector = ValidSelector::parse(QStringLiteral("Creature"));
         return node;
     }
-    if ((keyword.startsWith(QLatin1String("ThisTurnEntered_")) ||
-         keyword.startsWith(QLatin1String("LastTurnEntered_"))) &&
-        arg.isEmpty()) {
+    if (keyword == QLatin1String("LeftBattlefieldThisTurn") && !arg.isEmpty()) {
+        // Any move out of the battlefield, whatever the destination, matching the selector.
+        node->kind = Node::HistoryEntered;
+        node->fromZone = QStringLiteral("table");
+        if (!parseCountSelector(arg, false, *node, reasons)) {
+            return nullptr;
+        }
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("ThisTurnEntered_")) ||
+        keyword.startsWith(QLatin1String("LastTurnEntered_"))) {
         // Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>, and the same for the previous turn with LastTurnEntered_.
         const bool lastTurn = keyword.startsWith(QLatin1String("LastTurnEntered_"));
         static const QHash<QString, QString> zones = {
@@ -4239,6 +4413,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         const QStringList parts = keyword.mid(16).split(QLatin1Char('_'));
         const bool hasFrom = parts.size() >= 4 && parts[1] == QLatin1String("from");
         QString validText = parts.mid(hasFrom ? 3 : 1).join(QLatin1Char('_'));
+        // The valid text is the rest of the parameter, spaces included (`Card.OwnedBy Targeted`).
+        if (!arg.isEmpty()) {
+            validText += QLatin1Char(' ') + arg;
+        }
         if (parts[0] == QLatin1String("Battlefield") && !hasFrom) {
             // A token reaches the battlefield by being created, so `tokenCreated` is `token` among these entries.
             static const QRegularExpression created{QStringLiteral("(?<=[.+])tokenCreated\\b")};
@@ -4259,13 +4437,25 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         return node;
     }
-    // `ThisTurnCast_<Valid>.ControlledBy TriggeredPlayer`: the caster is judged here, the rest by the spell filter.
-    const bool theirCasts = keyword.startsWith(QLatin1String("ThisTurnCast_")) &&
-                            keyword.endsWith(QLatin1String(".ControlledBy")) && arg == QLatin1String("TriggeredPlayer");
-    if (keyword.startsWith(QLatin1String("ThisTurnCast_")) && (arg.isEmpty() || theirCasts)) {
+    // `ThisTurnCast_<Valid>` (the filter is the rest of the text, spaces included: `namedPeer Through Depths`) and its
+    // `.ControlledBy TriggeredPlayer|TriggeredActivator` form: the caster is judged here, the rest by the spell filter.
+    if (keyword.startsWith(QLatin1String("ThisTurnCast_"))) {
+        QString filterText = keyword.mid(13);
+        bool theirCasts = false;
+        bool activatorCasts = false;
+        if ((filterText.endsWith(QLatin1String(".ControlledBy")) ||
+             filterText.endsWith(QLatin1String("+ControlledBy"))) &&
+            (arg == QLatin1String("TriggeredPlayer") || arg == QLatin1String("TriggeredActivator"))) {
+            filterText.chop(13);
+            theirCasts = arg == QLatin1String("TriggeredPlayer");
+            activatorCasts = arg == QLatin1String("TriggeredActivator");
+        } else if (!arg.isEmpty()) {
+            filterText += QLatin1Char(' ') + arg;
+        }
         node->kind = Node::HistoryCast;
         node->castByTriggeredPlayer = theirCasts;
-        node->spellFilter = SpellFilter::parse(keyword.mid(13).chopped(theirCasts ? 13 : 0));
+        node->castByTriggeredActivator = activatorCasts;
+        node->spellFilter = SpellFilter::parse(filterText);
         if (!node->spellFilter.isSupported()) {
             for (const QString &part : node->spellFilter.unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
@@ -4442,7 +4632,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (zone.isEmpty() || zone == QLatin1String("Battlefield") ||
             zone == QLatin1String("LastStateBattlefieldWithFallback")) {
             battlefieldZone = true;
-        } else if (zone == QLatin1String("Graveyard")) {
+        } else if (zone == QLatin1String("Graveyard") || zone == QLatin1String("LastStateGraveyardWithFallback")) {
             graveyardZone = true;
         } else if (zone == QLatin1String("Exile")) {
             exileZone = true;
@@ -4615,7 +4805,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             QStringList words = selectorText.mid(dot + 1).split(QLatin1Char('+'));
             for (int i = 0; i < words.size(); ++i) {
                 if (words[i].startsWith(QLatin1String("named"))) {
-                    const QString name = words[i].mid(5).trimmed();
+                    // Forge writes a space in a card name as `_` inside parameters (`namedAether_Burst`).
+                    const QString name = QString(words[i].mid(5)).replace(QLatin1Char('_'), QLatin1Char(' ')).trimmed();
                     if (!name.isEmpty()) {
                         node->namedCard = name;
                         words.removeAt(i);
@@ -5100,7 +5291,9 @@ QStringList CountExpr::usesTriggeredObjects() const
     }
     anyNode(*root, [&objects](const Node &node) {
         QString object;
-        if (node.kind == Node::TriggeredPlayerProp || node.kind == Node::TriggeredPlayerView) {
+        if (node.kind == Node::HistoryCast && node.castByTriggeredActivator) {
+            object = QStringLiteral("TriggeredActivator");
+        } else if (node.kind == Node::TriggeredPlayerProp || node.kind == Node::TriggeredPlayerView) {
             object = node.listName;
         } else if (node.kind == Node::ListProp) {
             object = node.listName;

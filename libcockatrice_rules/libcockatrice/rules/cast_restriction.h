@@ -80,6 +80,12 @@ struct CastRestrictionStatic
     /// `Additional$ N` adds N more activations. Both are 0 for any other kind.
     bool loyaltyTwice = false;
     int loyaltyAdditional = 0;
+    /// NumLoyaltyAct `ValidCard$ Card.EffectSource`: the card the hosting Effect came from (Comet, Kaito). The rest
+    /// of the selector is matched against it, and the server only counts the line for that card.
+    bool effectSource = false;
+    /// NumLoyaltyAct `OnlySourceAbs$ True`: the extra activations belong to the source card alone, never to another
+    /// planeswalker a broader ValidCard$ would match.
+    bool onlySourceAbs = false;
     /// W23-1: `cmcGT$ Land` (CantBeCast): the spell's mana value may not exceed the caster's land count; `cmcGT$ N`
     /// a fixed number. `Turns` (turns begun) is not read.
     enum class CmcGreater

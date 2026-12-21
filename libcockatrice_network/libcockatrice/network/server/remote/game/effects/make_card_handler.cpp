@@ -10,6 +10,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../game_state_snapshot.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 
@@ -46,9 +47,15 @@ Server_Card *findById(Server_CardZone *zone, int id)
 class MakeCardEffect : public PlannedEffect
 {
 public:
-    MakeCardEffect(Server_Player *_player, QString _name, QString _zone, int _amount, int _gridRow, bool _onTop)
+    MakeCardEffect(Server_Player *_player,
+                   QString _name,
+                   QString _zone,
+                   int _amount,
+                   int _gridRow,
+                   bool _onTop,
+                   bool _tapped)
         : player(_player), name(std::move(_name)), zoneName(std::move(_zone)), amount(_amount), gridRow(_gridRow),
-          onTop(_onTop)
+          onTop(_onTop), tapped(_tapped)
     {
     }
 
@@ -70,6 +77,12 @@ public:
                                   : (library ? (onTop ? 0 : int(rng->rand(0, size))) : size);
             Server_Card *card = player->createTokenCard(zone, {name, QString()}, x, onTable ? gridRow : 0, QString(),
                                                         false, ges, hidden);
+            if (onTable && tapped) {
+                // TAPPED: a conjured permanent that enters tapped. The undo step deletes it, so the tap needs no
+                // undo of its own.
+                player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
+                                          QStringLiteral("1"));
+            }
             if (library) {
                 card->setFaceDown(false); // nobody sees a library card, so there is no flip to announce
             } else if (hidden) {
@@ -102,6 +115,7 @@ private:
     int amount;
     int gridRow; ///< Battlefield grid row (0 creatures, 1 other nonland, 2 lands); unused off the table.
     bool onTop;  ///< Library only: `LibraryPosition$ 0` puts the cards on top instead of at random places.
+    bool tapped; ///< Battlefield only: the conjured permanents enter tapped.
 };
 
 class MakeCardHandler : public EffectHandler
@@ -166,7 +180,9 @@ public:
         const int gridRow = found.script->faces.isEmpty()
                                 ? 0
                                 : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
-        out.effects.append(std::make_shared<MakeCardEffect>(ctx.caster, name, zoneName, amount, gridRow, onTop));
+        out.effects.append(
+            std::make_shared<MakeCardEffect>(ctx.caster, name, zoneName, amount, gridRow, onTop,
+                                             link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True")));
         return {};
     }
 
@@ -200,7 +216,7 @@ public:
             event.set_zone_name(zone->getName().toStdString());
             event.set_card_id(static_cast<google::protobuf::uint32>(card->getId()));
             ges.enqueueGameEvent(event, p->getPlayerId());
-            card->deleteLater();
+            SnapshotRegistry::retire(game, card);
         }
     }
 };

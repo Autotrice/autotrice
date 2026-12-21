@@ -265,6 +265,26 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
                                            bool *restricts = nullptr)
 {
     rules::ManaConversion conversion;
+    auto applyLine = [&](const rules::ScriptAbility &line, const Server_Card *host, bool byController) {
+        const rules::ManaConvertStatic spec = rules::ManaConvertStatic::parse(line);
+        if (!spec.present || (spec.youOnly && !byController)) {
+            return;
+        }
+        rules::SpendPurpose seen = purpose; // from the host's side
+        seen.facts.youControl = byController;
+        seen.facts.isSource = subject == host;
+        const rules::Match answer = spec.covers(seen, byController);
+        if (answer == rules::Match::Yes) {
+            conversion.merge(spec.conversion);
+        } else if (answer == rules::Match::Unknown) {
+            if (unread) {
+                unread->append(host->getName());
+            }
+            if (restricts) {
+                *restricts = *restricts || spec.restricts;
+            }
+        }
+    };
     for (Server_Player *controller : serverrules::livePlayers(game)) {
         const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
         if (!table) {
@@ -278,23 +298,32 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
                 continue;
             }
             for (const rules::ScriptAbility &line : liveStaticsOf(host, *face)) {
-                const rules::ManaConvertStatic spec = rules::ManaConvertStatic::parse(line);
-                if (!spec.present || (spec.youOnly && !byController)) {
-                    continue;
+                applyLine(line, host, byController);
+            }
+        }
+    }
+    // EffectZone$ Command: a static hosted by a card in the command zone (a conspiracy's "you may spend mana
+    // as though it were mana of any color"). Only the lines that say they work from there.
+    for (Server_Player *controller : serverrules::livePlayers(game)) {
+        const Server_CardZone *command = controller->getZones().value(ZoneNames::COMMAND, nullptr);
+        if (!command) {
+            continue;
+        }
+        const bool byController = controller == payer;
+        for (const Server_Card *host : command->getCards()) {
+            const rules::CardFace *face =
+                host->getFaceDown() || !serverrules::exists(host) ? nullptr : serverrules::faceOf(library, host);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : liveStaticsOf(host, *face)) {
+                bool hostedHere = false;
+                for (const QString &zone :
+                     line.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).split(QLatin1Char(','))) {
+                    hostedHere = hostedHere || zone.trimmed() == QLatin1String("Command");
                 }
-                rules::SpendPurpose seen = purpose; // from the host's side
-                seen.facts.youControl = byController;
-                seen.facts.isSource = subject == host;
-                const rules::Match answer = spec.covers(seen, byController);
-                if (answer == rules::Match::Yes) {
-                    conversion.merge(spec.conversion);
-                } else if (answer == rules::Match::Unknown) {
-                    if (unread) {
-                        unread->append(host->getName());
-                    }
-                    if (restricts) {
-                        *restricts = *restricts || spec.restricts;
-                    }
+                if (hostedHere) {
+                    applyLine(line, host, byController);
                 }
             }
         }
@@ -509,8 +538,10 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             if ((card == self && !ability.reflectIs) || card->getFaceDown()) {
                 continue; // a face-down permanent is colourless and has no abilities
             }
-            const rules::Match match =
-                ability.reflectValid.matches(serverrules::factsOf(library, card, other == player, false));
+            rules::CardFacts facts = serverrules::factsOf(library, card, other == player, false);
+            // A `Valid$ Defined.Self` selector is read as `Card.Self`, which matches the source card only.
+            facts.isSource = card == self;
+            const rules::Match match = ability.reflectValid.matches(facts);
             if (match == rules::Match::Unknown) {
                 known = false;
                 continue;
@@ -520,7 +551,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             }
             if (ability.reflectIs) {
                 // MANA-QW `ReflectProperty$ Is`: the permanent's own colours.
-                addColors(serverrules::factsOf(library, card, other == player, false));
+                addColors(facts);
                 continue;
             }
             if (game->getAutomateCardEffects() && abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown) {
@@ -914,11 +945,11 @@ QList<MayApply> gather(Server_Game *game,
             if (!spec.manaProduce.present || !activeIn(spec, QStringLiteral("Command"))) {
                 continue;
             }
-            const Verdict verdict = lineVerdict(spec, library, effect.controller, nullptr, effect.card, source,
-                                                activator, amount);
+            const Verdict verdict =
+                lineVerdict(spec, library, effect.controller, nullptr, effect.card, source, activator, amount);
             if (verdict != Verdict::No) {
-                out.append({effect.card ? effect.card->getName() : QStringLiteral("an effect"), spec.manaProduce,
-                            verdict});
+                out.append(
+                    {effect.card ? effect.card->getName() : QStringLiteral("an effect"), spec.manaProduce, verdict});
             }
         }
     }
@@ -1295,12 +1326,14 @@ void ManaTapper::applyKeepingLifeLost(ManaTapResult &checked, GameEventStorage &
 {
     const int lifeBefore = player->getLifeTotal();
     apply(checked, ges);
-    if (checked.record.lifePaid > 0) {
+    if (checked.record.lifePaid > 0 || checked.record.selfDamage > 0) {
+        // #1976/#1985: what the payment and the damage really cost (a replacement may change either), so undo gives
+        // back exactly that.
         checked.record.lifePaid = qMax(0, lifeBefore - player->getLifeTotal());
     }
 }
 
-void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) const
+void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
 {
     player->syncRestrictedMana(); // before the counters rise: lots a hook-less change left behind must not be revived
     // Everything checked: tap and add the mana in one batch.
@@ -1394,6 +1427,20 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
     }
     if (checked.record.lifePaid > 0) {
         mutators::changeLife(player, ges, -checked.record.lifePaid);
+    }
+    if (checked.record.selfDamage > 0) {
+        // #1985: the painland rider is damage the permanent deals to its controller, not more life paid: `IsDamage$
+        // True` life-loss replacements (Worship, Archon of Coronation) apply, and DamageDone watchers hear it.
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        Server_Card *source = table ? table->getCard(checked.record.cardId) : nullptr;
+        mutators::changeLife(player, ges, -checked.record.selfDamage, nullptr, true);
+        if (source) {
+            checked.record.offeredTokens += effectsupport::offerDamage(
+                game,
+                {effectsupport::damageEvent(library, source, player->getPlayerId(), player, nullptr, false, false,
+                                            checked.record.selfDamage)},
+                ges);
+        }
     }
     // CS10: a mana ability is an activated ability too (CR 605.1a). Watchers that name no ValidSA$, or only hasTapCost
     // / !hasTapCost (Artifact Possession, Haunting Wind, Powerleech: "without {T} in its activation cost"), hear it;
@@ -2114,9 +2161,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (ability.taps) {
         // MANA-PRODUCE-REPLACE: the `Event$ ProduceMana` lines the server read change the mana made (a type, an
         // amount); one it can't judge refuses the tap.
-        const manareplace::ManaReplacement replaced = manareplace::replaceProduced(
-            game, library, card, player, produced.left(produced.size() - bonus.size()), bonus,
-            ability.doublePool ? std::nullopt : std::optional<int>(amount));
+        const manareplace::ManaReplacement replaced =
+            manareplace::replaceProduced(game, library, card, player, produced.left(produced.size() - bonus.size()),
+                                         bonus, ability.doublePool ? std::nullopt : std::optional<int>(amount));
         if (!replaced.refuse.isEmpty()) {
             return refused(replaced.refuse, true);
         }
@@ -2161,8 +2208,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     record.cardId = card->getId();
     record.cardName = card->getName();
     // a player who can't lose life pays none (refused above) and takes the damage without losing any
-    record.lifePaid =
-        serverrules::canLoseLife(player) ? ability.lifeCost + ability.selfDamage + manaPlan.payment.life : 0;
+    record.lifePaid = serverrules::canLoseLife(player) ? ability.lifeCost + manaPlan.payment.life : 0;
+    // #1985: the painland rider is damage, applied by apply() on its own, not folded into the life paid.
+    record.selfDamage = ability.selfDamage;
     record.notTapped = !ability.taps;
     record.untappedSource = ability.untaps;
     record.sacrificed = ability.sacrificesSelf || runsOut || sacrificedId >= 0;
@@ -5625,11 +5673,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     record.cardName = result.cardName;
     record.lifePaid = result.spend.life;
     const int lifeBefore = player->getLifeTotal();
-    for (const ManaTapResult &tap : taps) {
+    int selfDamageApplied = 0;
+    for (ManaTapResult &tap : taps) {
         ManaTapper(game, player, *library).apply(tap, *ges);
         record.tappedIds << tap.record.cardId;
         record.tappedNames << tap.record.cardName;
         record.lifePaid += tap.record.lifePaid;
+        selfDamageApplied += tap.record.selfDamage;
+        record.offeredTokens += tap.record.offeredTokens;
         for (auto it = tap.record.counterDeltas.cbegin(); it != tap.record.counterDeltas.cend(); ++it) {
             record.counterDeltas[it.key()] += it.value();
         }
@@ -5665,8 +5716,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.spend.life > 0) {
         mutators::changeLife(player, *ges, -result.spend.life);
     }
-    if (record.lifePaid > 0) {
-        // #1976: what the payments really cost (a replacement such as Bloodletter's doubling may change it), so undo
+    if (record.lifePaid > 0 || selfDamageApplied > 0) {
+        // #1976/#1985: what the payments and the self-damage really cost (a replacement may change either), so undo
         // gives back exactly that.
         record.lifePaid = qMax(0, lifeBefore - player->getLifeTotal());
     }

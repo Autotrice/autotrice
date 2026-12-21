@@ -57,6 +57,11 @@ bool isCardRef(const QString &v)
         QStringLiteral("TriggeredCardLKICopy"),
         QStringLiteral("TriggeredTarget"),
         QStringLiteral("TriggeredTargetLKICopy"),
+        // Both are read by the shared Defined reader: the card kept by a ChooseCard link and the effect's own
+        // source with the controller corrected to the effect's.
+        QStringLiteral("ChosenCard"),
+        QStringLiteral("CorrectedSelf"),
+        QStringLiteral("Imprinted"),
     };
     return refs.contains(v);
 }
@@ -278,8 +283,10 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
         (s.allValid.contains(QStringLiteral("Targeted")) && !s.targetsPlayer)) {
         addReason(s, QStringLiteral("valid:") + s.allValid); // names a player no one has chosen here
     }
+    // The handler hands every taken permanent to one player, read by the shared player resolver: You, the chosen
+    // player of an earlier ChoosePlayer, or another single-player form (a tie refuses at resolve).
     s.newController = line.param(QStringLiteral("NewController"), QStringLiteral("You")).trimmed();
-    if (s.newController != QLatin1String("You")) {
+    if (!isSinglePlayerRef(s.newController)) {
         addReason(s, QStringLiteral("newController:") + s.newController);
     }
     const QString lose = line.param(QStringLiteral("LoseControl")).trimmed();
@@ -482,6 +489,11 @@ bool isSinglePlayerRef(const QString &value)
         case PlayerSpec::Kind::EnchantedOwner:
         case PlayerSpec::Kind::EquippedController:
         case PlayerSpec::Kind::EquippedOwner:
+        // The most of a type, or of a hand size, and an exact life total: one player unless tied, and the handler
+        // refuses a tie.
+        case PlayerSpec::Kind::MostOfType:
+        case PlayerSpec::Kind::MostCardsInHand:
+        case PlayerSpec::Kind::LifeEquals:
             return true;
         default:
             return false;
