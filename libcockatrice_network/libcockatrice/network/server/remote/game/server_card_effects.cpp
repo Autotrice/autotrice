@@ -5499,6 +5499,48 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         return readTarget(library, caster, card, sourcePermanent, link, arrow, probe, otherZones,
                                           reason, allowX, targetX) == Legality::Legal;
                     };
+                    // TGT-ORDER: match as many arrows to links that can legally take them as possible (an
+                    // augmenting-path matching, a link's capacity being its TargetMax$). A greedy per-link split
+                    // spends an arrow drawn for a later link on an earlier link that can't take it, so both are
+                    // then dropped: the earlier link reports the later link's arrow and the later link has none
+                    // (#2121: Will of the Mardu, one mode targeting a player and one a creature).
+                    QList<int> capacity;
+                    for (const LinkRange &range : ranges) {
+                        capacity.append(qMax(0, qMin(range.max, int(arrows.size()))));
+                    }
+                    QList<QList<int>> matchedTo(ranges.size()); // link -> arrow indexes, in drawn order
+                    QList<bool> arrowMatched(arrows.size(), false);
+                    {
+                        QList<bool> seen;
+                        std::function<bool(int)> augment = [&](int arrowIndex) {
+                            for (int r = 0; r < ranges.size(); ++r) {
+                                if (seen.at(r) || !arrowFits(supportedLinks.at(ranges.at(r).index),
+                                                             arrows.at(arrowIndex), ranges.at(r).otherZones)) {
+                                    continue;
+                                }
+                                seen[r] = true;
+                                if (matchedTo.at(r).size() < capacity.at(r)) {
+                                    matchedTo[r].append(arrowIndex);
+                                    arrowMatched[arrowIndex] = true;
+                                    return true;
+                                }
+                                for (int k = 0; k < matchedTo.at(r).size(); ++k) {
+                                    const int existing = matchedTo.at(r).at(k);
+                                    if (augment(existing)) {
+                                        matchedTo[r].removeAt(k);
+                                        matchedTo[r].append(arrowIndex);
+                                        arrowMatched[arrowIndex] = true;
+                                        return true;
+                                    }
+                                }
+                            }
+                            return false;
+                        };
+                        for (int a = 0; a < arrows.size(); ++a) {
+                            seen = QList<bool>(ranges.size(), false);
+                            augment(a);
+                        }
+                    }
                     for (int i = 0; i < ranges.size(); ++i) {
                         const LinkRange &range = ranges.at(i);
                         minAfter -= range.min;
@@ -5510,12 +5552,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         const int lo = qMax(range.min, int(rest.size()) - maxAfter);
                         const int hi = qMin(range.max, int(rest.size()) - minAfter);
                         if (allFixed || (lo == hi && lo == int(rest.size()))) {
-                            // Unambiguous count: the link takes `hi` arrows, the first ones that fit it, keeping
-                            // the drawn order; arrows that fit no other link fill any slots left.
+                            // Unambiguous count: the link takes `hi` arrows, the ones the matching gave it
+                            // first, keeping the drawn order; arrows that fit no link fill any slots left.
                             QList<Server_Arrow *> fits;
+                            for (int a = 0; a < arrows.size() && fits.size() < hi; ++a) {
+                                if (matchedTo.at(i).contains(a) && rest.contains(arrows.at(a))) {
+                                    fits.append(arrows.at(a));
+                                }
+                            }
                             for (Server_Arrow *arrow : std::as_const(rest)) {
-                                if (fits.size() < hi &&
-                                    arrowFits(supportedLinks.at(range.index), arrow, range.otherZones)) {
+                                if (fits.size() >= hi) {
+                                    break;
+                                }
+                                const int a = arrows.indexOf(arrow);
+                                if (!fits.contains(arrow) && (a < 0 || !arrowMatched.at(a))) {
                                     fits.append(arrow);
                                 }
                             }
@@ -5524,7 +5574,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                     break;
                                 }
                                 if (!fits.contains(arrow)) {
-                                    fits.append(arrow);
+                                    fits.append(arrow); // nothing fits anywhere: drawn order decides
                                 }
                             }
                             QList<Server_Arrow *> took;
