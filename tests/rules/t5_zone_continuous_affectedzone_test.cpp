@@ -50,9 +50,9 @@ TEST(T5ZoneContinuousAffectedZoneTest, TheStackKeywordReaderKeepsItsZone)
 
 TEST(T5ZoneContinuousAffectedZoneTest, AnUnreadStackKeywordKeepsOnlyItsKeywordReason)
 {
-    const QString line = stackLine(QStringLiteral("AddKeyword$ Rebound"));
+    const QString line = stackLine(QStringLiteral("AddKeyword$ Foretell"));
     const QStringList veto = vetoOf(line);
-    EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:Rebound"))) << veto.join(',').toStdString();
+    EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:Foretell"))) << veto.join(',').toStdString();
     EXPECT_FALSE(veto.contains(zoneReason("Stack"))) << veto.join(',').toStdString();
 }
 
@@ -66,9 +66,9 @@ TEST(T5ZoneContinuousAffectedZoneTest, AnUnreadHandKeywordKeepsOnlyItsKeywordRea
 
 TEST(T5ZoneContinuousAffectedZoneTest, AnUnreadGraveyardKeywordKeepsOnlyItsKeywordReason)
 {
-    const QString line = graveyardLine(QStringLiteral("AddKeyword$ Dredge:2"));
+    const QString line = graveyardLine(QStringLiteral("AddKeyword$ Embalm:3 W"));
     const QStringList veto = vetoOf(line);
-    EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:Dredge"))) << veto.join(',').toStdString();
+    EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:Embalm"))) << veto.join(',').toStdString();
     EXPECT_FALSE(veto.contains(zoneReason("Graveyard"))) << veto.join(',').toStdString();
 }
 

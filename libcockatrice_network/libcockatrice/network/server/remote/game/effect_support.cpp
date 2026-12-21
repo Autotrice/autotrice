@@ -2784,14 +2784,21 @@ bool effectPreventsDamage(Server_Game *game,
             const QString any = QStringLiteral("Prevent all damage that would be dealt ") + QLatin1String(suffix);
             const QString combatOnly =
                 QStringLiteral("Prevent all combat damage that would be dealt ") + QLatin1String(suffix);
+            bool granted = false;
             for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-                if (buff.targetPlayerId == owner->getPlayerId() && buff.targetCardId == card->getId() &&
-                    (!buff.duration.tiedToSource() || game->buffSourceHolds(buff)) &&
-                    (buff.addKeywords.contains(any) || (combat && buff.addKeywords.contains(combatOnly)))) {
-                    return true;
+                if (buff.targetPlayerId != owner->getPlayerId() || buff.targetCardId != card->getId() ||
+                    (buff.duration.tiedToSource() && !game->buffSourceHolds(buff))) {
+                    continue;
+                }
+                // A Debuff's loss wins over every grant, as it does in combatKeywordsOf.
+                if (buff.removeKeywords.contains(any) || (combat && buff.removeKeywords.contains(combatOnly))) {
+                    return false;
+                }
+                if (buff.addKeywords.contains(any) || (combat && buff.addKeywords.contains(combatOnly))) {
+                    granted = true;
                 }
             }
-            return false;
+            return granted;
         };
         if (holds(victimCard, "to CARDNAME.") || holds(victimCard, "to and dealt by CARDNAME.") ||
             holds(source, "by CARDNAME.") || holds(source, "to and dealt by CARDNAME.")) {
