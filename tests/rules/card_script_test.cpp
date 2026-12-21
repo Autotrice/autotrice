@@ -3640,11 +3640,19 @@ TEST(ScriptSupport, DestroyedModeRidesTheDiesEvent)
     EXPECT_TRUE(spec.matches(TriggerSpec::Event::Dies));
     const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies);
     ASSERT_NE(rule, nullptr);
+    // A destroyed permanent goes to the graveyard: the mode narrows the Dies event to that destination.
+    EXPECT_EQ(spec.destinationZones, QStringList{"grave"});
     TriggerContext context;
     context.facts.typesKnown = true;
     context.facts.types = {"Artifact"};
     context.facts.youControl = true;
+    context.destinationZone = "grave";
     EXPECT_TRUE(rule->matches(spec, context));
+    context.destinationZone = "hand"; // bounced, exiled or put into the command zone: not destroyed
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.destinationZone = "rfg";
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.destinationZone = "grave";
     context.facts.youControl = false;
     EXPECT_FALSE(rule->matches(spec, context));
     // ValidCauser$ is not on the event: it keeps its reason.

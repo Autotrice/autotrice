@@ -940,11 +940,13 @@ void registerExiledTrigger(TriggerModeRegistry &registry)
 }
 
 /// Mode$ Destroyed: a permanent was destroyed. The server notes every card leaving the battlefield as a Dies event,
-/// so the mode rides it instead of raising one of its own (a sacrifice reads the same; the event carries no causer,
-/// so ValidCauser$ stays manual).
+/// so the mode rides it instead of raising one of its own; the destination is narrowed to the graveyard, which is
+/// where a destroyed permanent goes (a bounce, exile or command-zone move is not one). A sacrifice reads the same
+/// (the event carries no causer), and ValidCauser$ stays manual.
 void parseDestroyed(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::Dies;
+    spec.destinationZones = {QStringLiteral("grave")};
     eventparams::checkParams(trigger, spec, QStringLiteral("Destroyed"),
                              {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();

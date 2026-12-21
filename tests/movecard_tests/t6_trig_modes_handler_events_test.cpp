@@ -239,6 +239,21 @@ protected:
         return send(player, command);
     }
 
+    /// A client's Command_MoveCard of @p card from @p from to @p to.
+    Response::ResponseCode moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(from);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(to);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        return send(player, command);
+    }
+
     /// Activates ability @p index of @p card, draws its arrow at @p target (if given) and resolves it.
     void activateAndResolve(Server_Player *player, Server_Card *card, int index, Server_Card *target = nullptr)
     {
@@ -300,6 +315,20 @@ TEST_F(TrigModesHandlerEventsTest, DestroyedOffersWhenACreatureIsDestroyed)
     activateAndResolve(players[0], ruin, 0, bear);
     EXPECT_EQ(bear->getZone()->getName(), ZoneNames::GRAVE);
     EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(TrigModesHandlerEventsTest, DestroyedDoesNotOfferForABounceOrAnExile)
+{
+    startGame();
+    place(players[0], "Test Leaver", ZoneNames::TABLE);
+    Server_Card *bounced = place(players[0], "Test Host", ZoneNames::TABLE);
+    ASSERT_NE(bounced, nullptr);
+    ASSERT_EQ(moveCmd(players[0], bounced, ZoneNames::TABLE, ZoneNames::HAND), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a creature returned to hand was not destroyed";
+    Server_Card *exiled = place(players[0], "Test Host", ZoneNames::TABLE);
+    ASSERT_NE(exiled, nullptr);
+    ASSERT_EQ(moveCmd(players[0], exiled, ZoneNames::TABLE, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a creature exiled from the battlefield was not destroyed";
 }
 
 TEST_F(TrigModesHandlerEventsTest, ManifestDreadOffersForTheManifestingPlayer)
