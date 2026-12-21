@@ -613,6 +613,11 @@ private:
     /// U: no, the Attach handler's own undo step puts it back (as for parentCard, which Command_AttachCard restores).
     int enchantedPlayerId = -1;
     Server_Card *stashedCard;
+    // Merged permanents (mutate, CR 702.140 / 730): the cards merged into this one, oldest first, owned by it and in
+    // no zone (like stashedCard). mergedTop says which component is on top: 0 = this card, n = mergedCards[n - 1].
+    // Object state, not CardRulesState: a snapshot must not copy the owning pointers.
+    QList<Server_Card *> mergedCards;
+    int mergedTop = 0;
     // Automated card effects, server-only (not in ServerInfo_Card): a token on a stack that stands for one of
     // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
     int offeredTrigger = -1;
@@ -1866,6 +1871,36 @@ public:
         stashedCard = nullptr;
         return oldStashedCard;
     }
+
+    /// Whether cards are merged into this permanent (mutate, CR 702.140).
+    [[nodiscard]] bool isMerged() const
+    {
+        return !mergedCards.isEmpty();
+    }
+    /// The merged cards, oldest first (not counting this card).
+    [[nodiscard]] const QList<Server_Card *> &getMergedCards() const
+    {
+        return mergedCards;
+    }
+    /// Which component is on top: 0 = this card, n = mergedCards[n - 1].
+    [[nodiscard]] int getMergedTop() const
+    {
+        return mergedTop;
+    }
+    void setMergedTop(int top);
+    /// The component at @p index in merge order: 0 is this card, n is mergedCards[n - 1].
+    [[nodiscard]] Server_Card *mergedComponent(int index) const;
+    /// The card on top of the merged permanent (this one when mergedTop is 0).
+    [[nodiscard]] Server_Card *mergedTopCard() const;
+    /// Takes ownership of @p card as the next component. The caller has already taken it out of its zone.
+    void appendMergedCard(Server_Card *card)
+    {
+        mergedCards.append(card);
+    }
+    /// Undo: takes the last component back (the caller puts it back where it came from).
+    Server_Card *takeLastMergedCard();
+    /// Leaving: takes every component out, oldest first.
+    QList<Server_Card *> takeMergedCards();
 
     /// The one place a card's per-card state is cleared when it moves from @p fromZone to @p toZone (names from
     /// ZoneNames). @p resetsCard is true when the move wipes the board attributes too (resetState(); any target zone

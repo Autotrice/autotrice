@@ -68,6 +68,52 @@ Server_Card::~Server_Card()
         stashedCard->deleteLater();
         stashedCard = nullptr;
     }
+
+    // Merged components are owned like a stashed card: they are in no zone, so nothing else frees them.
+    for (Server_Card *merged : mergedCards) {
+        if (merged) {
+            merged->deleteLater();
+        }
+    }
+    mergedCards.clear();
+    mergedTop = 0;
+}
+
+void Server_Card::setMergedTop(int top)
+{
+    mergedTop = qBound(0, top, int(mergedCards.size()));
+}
+
+Server_Card *Server_Card::mergedComponent(int index) const
+{
+    if (index <= 0) {
+        return const_cast<Server_Card *>(this);
+    }
+    return index <= mergedCards.size() ? mergedCards.at(index - 1) : nullptr;
+}
+
+Server_Card *Server_Card::mergedTopCard() const
+{
+    return mergedComponent(mergedTop);
+}
+
+Server_Card *Server_Card::takeLastMergedCard()
+{
+    if (mergedCards.isEmpty()) {
+        return nullptr;
+    }
+    Server_Card *card = mergedCards.takeLast();
+    // The top can only be a component that still exists.
+    mergedTop = qMin(mergedTop, int(mergedCards.size()));
+    return card;
+}
+
+QList<Server_Card *> Server_Card::takeMergedCards()
+{
+    QList<Server_Card *> cards = mergedCards;
+    mergedCards.clear();
+    mergedTop = 0;
+    return cards;
 }
 
 void Server_Card::resetState(bool keepAnnotations)

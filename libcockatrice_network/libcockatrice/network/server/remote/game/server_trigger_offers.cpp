@@ -642,6 +642,17 @@ void offerTriggers(Server_Game *game,
                 w.printedLost = (loss.kind == AbilityLossKind::Lost);
                 w.lossUnknown = (loss.kind == AbilityLossKind::Unknown);
                 watchers.append(w);
+                // U-MECH-MUTATE: every card merged into a permanent keeps its own trigger lines. One watcher per
+                // component, named after it, so its offers carry that component's name and its own line index and
+                // resolve against its own script. Ability loss is the host's, for all of them.
+                if (card->isMerged() && card->getCopyOf().isEmpty()) {
+                    for (const Server_Card *component : card->getMergedCards()) {
+                        Watcher merged{card, -1, component->getName(), component->getProviderId(), QString(), player};
+                        merged.printedLost = w.printedLost;
+                        merged.lossUnknown = w.lossUnknown;
+                        watchers.append(merged);
+                    }
+                }
             }
         }
     }
