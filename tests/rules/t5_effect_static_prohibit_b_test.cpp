@@ -41,8 +41,9 @@ bool hasPrefix(const QStringList &reasons, const QString &prefix)
 TEST(T5EffectStaticProhibitB, CantTargetOnARememberedCardIsSupported)
 {
     // server_cant_target.cpp reads an Effect's CantTarget line beside the board's.
-    const EffectStaticSpec spec = parseOne(QStringLiteral("Mode$ CantTarget | ValidTarget$ Card.IsRemembered | ValidSA$ Spell"),
-                                           QStringLiteral("RememberObjects$ Targeted"));
+    const EffectStaticSpec spec =
+        parseOne(QStringLiteral("Mode$ CantTarget | ValidTarget$ Card.IsRemembered | ValidSA$ Spell"),
+                 QStringLiteral("RememberObjects$ Targeted"));
     EXPECT_TRUE(spec.supported()) << joined(spec).toStdString();
     // A param the printed reader can't take keeps its own reason, not the generic mode one.
     const EffectStaticSpec odd =
@@ -55,16 +56,15 @@ TEST(T5EffectStaticProhibitB, CantTargetOnARememberedCardIsSupported)
         parseOne(QStringLiteral("Mode$ CantTarget | ValidTarget$ Card.IsRemembered | IsPresent$ Creature.Self"),
                  QStringLiteral("RememberObjects$ Targeted"));
     EXPECT_FALSE(gated.supported());
-    EXPECT_TRUE(gated.reasons.contains(QStringLiteral("static:CantTarget:condition")))
-        << joined(gated).toStdString();
+    EXPECT_TRUE(gated.reasons.contains(QStringLiteral("static:CantTarget:condition"))) << joined(gated).toStdString();
 }
 
 TEST(T5EffectStaticProhibitB, CantSacrificeIsSupported)
 {
     // server_cant_actions.cpp anyStatic visits an Effect's CantSacrifice line beside the board's.
-    const EffectStaticSpec plain = parseOne(
-        QStringLiteral("Mode$ CantSacrifice | ValidCard$ Card.IsRemembered | ForCost$ True"),
-        QStringLiteral("RememberObjects$ Targeted"));
+    const EffectStaticSpec plain =
+        parseOne(QStringLiteral("Mode$ CantSacrifice | ValidCard$ Card.IsRemembered | ForCost$ True"),
+                 QStringLiteral("RememberObjects$ Targeted"));
     EXPECT_TRUE(plain.supported()) << joined(plain).toStdString();
     const EffectStaticSpec odd =
         parseOne(QStringLiteral("Mode$ CantSacrifice | ValidCard$ Card.IsRemembered | Bogus$ 1"),
@@ -84,13 +84,12 @@ TEST(T5EffectStaticProhibitB, CantSacrificeIsSupported)
 TEST(T5EffectStaticProhibitB, CantPutCounterAndIgnoreLegendRuleAreSupported)
 {
     // Both are read from an Effect's lines by server_cant_actions.cpp anyStatic.
-    const EffectStaticSpec counter = parseOne(
-        QStringLiteral("Mode$ CantPutCounter | ValidCard$ Card.IsRemembered | CounterType$ P1P1"),
-        QStringLiteral("RememberObjects$ Targeted"));
-    EXPECT_TRUE(counter.supported()) << joined(counter).toStdString();
-    const EffectStaticSpec legend =
-        parseOne(QStringLiteral("Mode$ IgnoreLegendRule | ValidCard$ Card.IsRemembered"),
+    const EffectStaticSpec counter =
+        parseOne(QStringLiteral("Mode$ CantPutCounter | ValidCard$ Card.IsRemembered | CounterType$ P1P1"),
                  QStringLiteral("RememberObjects$ Targeted"));
+    EXPECT_TRUE(counter.supported()) << joined(counter).toStdString();
+    const EffectStaticSpec legend = parseOne(QStringLiteral("Mode$ IgnoreLegendRule | ValidCard$ Card.IsRemembered"),
+                                             QStringLiteral("RememberObjects$ Targeted"));
     EXPECT_TRUE(legend.supported()) << joined(legend).toStdString();
     // A remembered set the link never made stays manual.
     const EffectStaticSpec unheld = parseOne(QStringLiteral("Mode$ IgnoreLegendRule | ValidCard$ Card.IsRemembered"));
@@ -132,8 +131,7 @@ TEST(T5EffectStaticProhibitB, ModesWithoutAServerReaderStayManual)
         {QStringLiteral("CantTransform"), QStringLiteral("Mode$ CantTransform")},
         {QStringLiteral("CanAdapt"), QStringLiteral("Mode$ CanAdapt")},
         {QStringLiteral("CantBecomeMonarch"), QStringLiteral("Mode$ CantBecomeMonarch")},
-        {QStringLiteral("UntapOtherPlayer"),
-         QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl")},
+        {QStringLiteral("UntapOtherPlayer"), QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl")},
         {QStringLiteral("Panharmonicon"),
          QStringLiteral("Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Creature.YouCtrl")},
         {QStringLiteral("AlternativeCost"),
