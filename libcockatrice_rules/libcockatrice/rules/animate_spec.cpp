@@ -2,6 +2,7 @@
 
 #include "ability_grant.h"
 #include "attach_spec.h"
+#include "cost_modifier.h"
 #include "effect_registry.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
@@ -303,6 +304,26 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             if (!lands.isSupported() || lands.forbids) {
                 refuse(spec, QStringLiteral("grants:staticAbilities.AdjustLandPlays"));
                 for (const QString &reason : lands.reasons) {
+                    refuse(spec, QStringLiteral("granted:") + reason);
+                }
+                continue;
+            }
+            if (!spec.statics.contains(name)) {
+                spec.statics.append(name);
+            }
+            continue;
+        }
+        // AG4: a cost static (`Mode$ ReduceCost` / `RaiseCost`, ValidCard self) is priced for the animated
+        // permanent like a Continuous `AddStaticAbility$` one: the cost readers read the buff's statics and
+        // "Self" in the line is the receiver. A gated line or one affecting other permanents stays manual.
+        if (line.isValid() && CostModifier::isCostModifier(line) &&
+            line.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self")) {
+            CardFace scratch; // the checks read only the SVars of the face the line came from
+            scratch.svars = svars;
+            const QStringList why = checkStaticLine(scratch, line);
+            if (!why.isEmpty()) {
+                refuse(spec, QStringLiteral("grants:staticAbilities.ReduceCost"));
+                for (const QString &reason : why) {
                     refuse(spec, QStringLiteral("granted:") + reason);
                 }
                 continue;
