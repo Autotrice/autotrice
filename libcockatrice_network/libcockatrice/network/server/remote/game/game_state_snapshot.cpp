@@ -1,5 +1,6 @@
 #include "game_state_snapshot.h"
 
+#include "game_state_rules.h"
 #include "game_state_same.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
@@ -406,6 +407,8 @@ GameStateSnapshot GameStateSnapshot::capture(const Server_Game *game)
         }
         snapshot.players.insert(it.key(), Access::capturePlayer(*player));
     }
+    snapshot.game = captureGameScalars(game);
+    snapshot.rules = captureRules(game);
     return snapshot;
 }
 
@@ -420,7 +423,8 @@ QSet<const Server_Card *> GameStateSnapshot::referencedCards() const
 
 bool GameStateSnapshot::sameAs(const GameStateSnapshot &other) const
 {
-    if (cards.size() != other.cards.size() || zones != other.zones || players.size() != other.players.size()) {
+    if (cards.size() != other.cards.size() || zones != other.zones || players.size() != other.players.size() ||
+        !(game == other.game) || bool(rules) != bool(other.rules) || (rules && !sameRules(*rules, *other.rules))) {
         return false;
     }
     for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
@@ -457,7 +461,14 @@ bool GameStateSnapshot::restore(Server_Game *game) const
     for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
         deltas.insert(it.key(), wholePlayer(it.value()));
     }
-    return writeBack(game, cards, zones, deltas, toRetire);
+    if (!writeBack(game, cards, zones, deltas, toRetire)) {
+        return false;
+    }
+    restoreGameScalars(game, this->game);
+    if (rules) {
+        restoreRules(game, *rules);
+    }
+    return true;
 }
 
 // ---- diff and apply -------------------------------------------------------------------------------------------------
@@ -510,12 +521,18 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
             delta.players.insert(it.key(), pd);
         }
     }
+    if (!(before.game == after.game)) {
+        delta.game = before.game;
+    }
+    if (before.rules && after.rules) {
+        delta.rules = diffRules(*before.rules, *after.rules);
+    }
     return delta;
 }
 
 bool GameStateDelta::isEmpty() const
 {
-    return cards.isEmpty() && added.isEmpty() && zones.isEmpty() && players.isEmpty();
+    return cards.isEmpty() && added.isEmpty() && zones.isEmpty() && players.isEmpty() && !game && !rules;
 }
 
 QSet<const Server_Card *> GameStateDelta::referencedCards() const
@@ -535,7 +552,16 @@ bool GameStateDelta::apply(Server_Game *game) const
             return false;
         }
     }
-    return writeBack(game, cards, zones, players, added);
+    if (!writeBack(game, cards, zones, players, added)) {
+        return false;
+    }
+    if (this->game) {
+        restoreGameScalars(game, *this->game);
+    }
+    if (rules) {
+        restoreRules(game, *rules);
+    }
+    return true;
 }
 
 } // namespace gamestate

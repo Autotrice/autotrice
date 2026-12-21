@@ -186,10 +186,15 @@ struct ControlEffect
 };
 
 class SnapshotRegistry;
+namespace gamestate
+{
+struct RulesAccess;
+}
 
 class Server_Game : public QObject
 {
     Q_OBJECT
+    friend struct gamestate::RulesAccess; // game_state_rules.cpp: whole game and rules state capture and restore
     friend struct SimGameAccess; // tests/sim/sim_runner reads the reconnect snapshot
 public:
     /// S2a2: the game's day/night state (CR 730). Only a `DayTime$ Neither` enter line changes it so far; it is kept
