@@ -330,7 +330,7 @@ private:
     RememberedCards *remembered = nullptr; ///< this resolve's memory, for ForgetRemembered$ / ImprintPlayed$
     bool imprintPlayed = false;
     bool forgetRemembered = false;
-    Server_Card *imprintOn = nullptr; ///< the source permanent ImprintPlayed$ keeps the cast card on
+    Server_Card *imprintOn = nullptr;    ///< the source permanent ImprintPlayed$ keeps the cast card on
     QList<Server_Card *> forgottenSoFar; ///< cards ForgetRemembered$ dropped while planning, put back on a skipped cast
 };
 
@@ -825,8 +825,7 @@ public:
                          namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("TargetedPlayerOwn")) ||
                          link.param(QStringLiteral("Valid")).contains(QLatin1String("ControlledBy ")));
         const bool imprintPlayed = link.param(QStringLiteral("ImprintPlayed")).trimmed() == QLatin1String("True");
-        const bool forgetRemembered =
-            link.param(QStringLiteral("ForgetRemembered")).trimmed() == QLatin1String("True");
+        const bool forgetRemembered = link.param(QStringLiteral("ForgetRemembered")).trimmed() == QLatin1String("True");
         // FORGET-REMEMBERED: the whole remembered list leaves before the later links are planned, as Forge clears it
         // after the cast (not only the cast card). execute() puts it back when the cast turns out to be skipped.
         QList<Server_Card *> forgottenSoFar;

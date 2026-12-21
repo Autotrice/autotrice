@@ -978,9 +978,8 @@ public:
             changeAll && link.param(QStringLiteral("RememberLKI")).trimmed() == QLatin1String("True");
         // IMPRINT-SOURCE: the Imprint path below refuses when the source permanent is not on the battlefield. It is
         // checked before any memory write, so a refused resolve leaves the remembered set as it was.
-        const bool imprintOnTable =
-            ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
-            ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        const bool imprintOnTable = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+                                    ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
         if (ctx.remembered && changeAll && link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True") &&
             ctx.sourcePermanent && !imprintOnTable && !moves.isEmpty()) {
             return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");

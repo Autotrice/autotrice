@@ -1,6 +1,6 @@
 /** @file sac_discard_mode_test.cpp
- *  @brief LKI-PAID: RememberSacrificed$ / RememberDiscarded$ keep the cards and their last-known values for later links.
- *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
+ *  @brief LKI-PAID: RememberSacrificed$ / RememberDiscarded$ keep the cards and their last-known values for later
+ * links. Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -17,51 +18,51 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
+#include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-
 
 namespace
 {
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -159,8 +160,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Monument", "Test Shift", "Test Slide", "Test Wind", "Test Reanimate", "Test Colossus",
-                             "Test Forget", "Test Mirror", "Test Imprint"}) {
+    for (const char *name : {"Test Monument", "Test Shift", "Test Slide", "Test Wind", "Test Reanimate",
+                             "Test Colossus", "Test Forget", "Test Mirror", "Test Imprint"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -301,8 +302,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -391,18 +392,37 @@ TEST(LkiPaidSupportTest, RememberParamsAreSupported)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | SacValid$ Creature | RememberSacrificed$ True")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | SacValid$ Creature | RememberSacrificed$ False")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ Hand | Defined$ You | RememberDiscarded$ True")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | SacValid$ Creature | RememberSacrificed$ True")),
+              QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | SacValid$ Creature | RememberSacrificed$ False"))
+            .isEmpty());
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ Hand | Defined$ You | RememberDiscarded$ True")),
+        QStringList{});
 }
 
 TEST(LkiPaidSupportTest, RememberLKIOnTargetedChangeZoneIsSupported)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    const QString base = "DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | ValidTgts$ Creature | RememberLKI$ ";
+    const QString base = "DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | "
+                         "ValidTgts$ Creature | RememberLKI$ ";
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(base + "True")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(base + "False")).isEmpty());
+}
+
+TEST(LkiPaidSupportTest, RememberLkiIsNotRememberTargets)
+{
+    // #1946.6: RememberLKI$ is its own flag, so the RememberTargets$ gate (targeted moves only) doesn't hide it.
+    const rules::ZoneMoveSpec lki = rules::ZoneMoveSpec::parse(
+        rules::ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | RememberLKI$ True"));
+    EXPECT_TRUE(lki.rememberLki);
+    EXPECT_FALSE(lki.rememberTargets);
+    const rules::ZoneMoveSpec targets = rules::ZoneMoveSpec::parse(
+        rules::ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | RememberTargets$ True"));
+    EXPECT_TRUE(targets.rememberTargets);
+    EXPECT_FALSE(targets.rememberLki);
 }
 
 TEST_F(LkiPaidTest, ReanimatedCreatureLosesLifeEqualToItsManaValue)
