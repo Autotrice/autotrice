@@ -77,8 +77,8 @@ TEST(TrigGatesNonPhase6, PhaseMostCardsInHandCondition)
 
 TEST(TrigGatesNonPhase6, PhaseRevoltNoneIsTheInverseCount)
 {
-    const TriggerSpec spec = specOf(
-        QStringLiteral("Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player | Revolt$ None | Execute$ X"));
+    const TriggerSpec spec =
+        specOf(QStringLiteral("Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player | Revolt$ None | Execute$ X"));
     EXPECT_TRUE(spec.gate.hasSVarCheck);
     EXPECT_EQ(spec.gate.svarName, QStringLiteral("Count$Revolt.0.1"));
     EXPECT_EQ(spec.gate.svarCompare.op, ConditionCompare::EQ);
@@ -100,8 +100,8 @@ TEST(TrigGatesNonPhase6, PhaseRevoltNoneIsTheInverseCount)
     EXPECT_EQ(spec.gate.evaluate(spec.gate.measure(board, {})), Match::No);
 
     // Another gate expression already fills the gate: the revolt part is not read and stays a reason.
-    const TriggerSpec mixed = specOf(
-        QStringLiteral("Mode$ Phase | Phase$ Upkeep | Revolt$ None | IsPresent$ Creature.YouCtrl | Execute$ X"));
+    const TriggerSpec mixed =
+        specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | Revolt$ None | IsPresent$ Creature.YouCtrl | Execute$ X"));
     EXPECT_TRUE(hasModeReason(mixed, QStringLiteral("Revolt")));
     EXPECT_TRUE(mixed.gate.hasPresence);
 }
@@ -109,9 +109,9 @@ TEST(TrigGatesNonPhase6, PhaseRevoltNoneIsTheInverseCount)
 TEST(TrigGatesNonPhase6, PresentDefinedRememberedCountsRememberedCards)
 {
     // Planetarium of Wan Shi Tong: `PresentDefined$ Remembered | IsPresent$ Card.ThisTurnCast | PresentCompare$ EQ0`.
-    const TriggerSpec spec = specOf(QStringLiteral(
-        "Mode$ Scry | ValidPlayer$ You | PresentDefined$ Remembered | IsPresent$ Card.ThisTurnCast | "
-        "PresentCompare$ EQ0 | Execute$ X"));
+    const TriggerSpec spec = specOf(
+        QStringLiteral("Mode$ Scry | ValidPlayer$ You | PresentDefined$ Remembered | IsPresent$ Card.ThisTurnCast | "
+                       "PresentCompare$ EQ0 | Execute$ X"));
     EXPECT_EQ(spec.gate.presentDefined, QStringLiteral("Remembered"));
     EXPECT_FALSE(hasModeReason(spec, QStringLiteral("IsPresent")));
     EXPECT_FALSE(hasModeReason(spec, QStringLiteral("PresentCompare")));
