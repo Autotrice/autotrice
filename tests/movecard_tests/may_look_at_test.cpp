@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_play_permissions.h"
 #include "game/server_player.h"
@@ -136,8 +137,8 @@ rules::LookTopStatic lookLineOf(const char *rel)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Oracle of Mul Daya", "Traveling Chocobo", "Realmwalker", "Test Command Seer",
-                             "Test Gated Seer", "Test Opponent Seer"}) {
+    for (const char *name : {"Oracle of Mul Daya", "Traveling Chocobo", "Realmwalker", "Bane Alley Broker",
+                             "Test Command Seer", "Test Gated Seer", "Test Opponent Seer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -164,8 +165,8 @@ protected:
         if (cardsFolder().isEmpty()) {
             GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
         }
-        for (const char *rel :
-             {"o/oracle_of_mul_daya.txt", "t/traveling_chocobo.txt", "r/realmwalker.txt", "f/forest.txt"}) {
+        for (const char *rel : {"o/oracle_of_mul_daya.txt", "t/traveling_chocobo.txt", "r/realmwalker.txt",
+                                "b/bane_alley_broker.txt", "f/forest.txt"}) {
             const QString text = readScript(rel);
             ASSERT_FALSE(text.isEmpty()) << rel;
             server.library.addScript(QString::fromLatin1(rel), text);
@@ -570,6 +571,49 @@ TEST_F(MayLookAtTest, AHostConditionGatesTheTopCardReveal)
     // The host itself is a creature you control: this condition holds.
     ASSERT_NE(cast(me, QStringLiteral("Test Gated Seer")), nullptr);
     EXPECT_TRUE(deck->getAlwaysRevealTopCard());
+}
+
+TEST_F(MayLookAtTest, AnExileLookShowsOnlyTheCardsExiledWithItsHost)
+{
+    startGame();
+    Server_Player *me = players[0];
+    Server_Player *them = players[1];
+    Server_Card *broker = cast(me, QStringLiteral("Bane Alley Broker"));
+    ASSERT_NE(broker, nullptr);
+    // Two hidden exiled cards: one the broker exiled, one an opponent's (a foretold or hideaway card).
+    const auto moveToExile = [this](Server_Player *player) -> Server_Card * {
+        for (const char *name : {ZoneNames::HAND, ZoneNames::DECK}) {
+            Server_CardZone *z = zone(player, name);
+            if (!z || z->getCards().isEmpty()) {
+                continue;
+            }
+            Server_Card *card = z->getCards().first();
+            z->removeCard(card);
+            zone(player, ZoneNames::EXILE)->insertCard(card, -1, 0);
+            card->setFaceDown(true);
+            return card;
+        }
+        return nullptr;
+    };
+    Server_Card *mine = moveToExile(me);
+    Server_Card *theirs = moveToExile(them);
+    ASSERT_NE(mine, nullptr);
+    ASSERT_NE(theirs, nullptr);
+    // The exiled-with record the broker's ability leaves.
+    EffectStatic record;
+    record.controllerId = me->getPlayerId();
+    record.sourcePlayerId = me->getPlayerId();
+    record.sourceCard = broker;
+    record.sourceCardId = broker->getId();
+    record.sourceZoneChanges = broker->getZoneChanges();
+    record.exiledWith = true;
+    record.remembered.append(recordObject(mine));
+    game->addEffectStatic(record);
+
+    GameEventStorage ges;
+    serverrules::applyTopCardStatics(game, ges);
+    EXPECT_TRUE(mine->mayLookFaceDown(me->getPlayerId()));
+    EXPECT_FALSE(theirs->mayLookFaceDown(me->getPlayerId())); // not exiled with the broker
 }
 
 TEST_F(MayLookAtTest, AutomationOffShowsNothing)
