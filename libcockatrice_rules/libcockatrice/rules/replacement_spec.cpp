@@ -1610,12 +1610,15 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
         perm.append(QStringLiteral("prevent:RedirectTo"));
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
-    if (!zones.isEmpty() && zones != QLatin1String("Command")) {
-        reasons.append(QStringLiteral("prevent:ActiveZones"));
+    // t5b-repl-prevent-filters: an Effect's line names the source permanent's zone (`Battlefield`) as often as its own
+    // (`Command`), and a permanent's own line may sit on an emblem-like `Command` holder. Any other zone is not read.
+    bool zonesRead = true;
+    for (const QString &raw : zones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = raw.trimmed();
+        zonesRead = zonesRead && (zone == QLatin1String("Battlefield") || zone == QLatin1String("Command"));
     }
-    // A Command-zone holder is an Effect, an emblem, a vanguard or a plane: not a battlefield permanent, but still a
-    // real holder of the line.
-    if (!zones.isEmpty() && zones != QLatin1String("Battlefield") && zones != QLatin1String("Command")) {
+    if (!zones.isEmpty() && !zonesRead) {
+        reasons.append(QStringLiteral("prevent:ActiveZones"));
         perm.append(QStringLiteral("prevent:ActiveZones"));
     }
     const QString isCombat = r.param(QStringLiteral("IsCombat")).trimmed();
@@ -1663,9 +1666,11 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     }
     // "Chosen" reads the choice the holder made (`Card.ChosenColor`); an Effect has none to read.
     const auto holderRelative = [](const QString &text) {
-        return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("EffectSource")) ||
-               text.contains(QLatin1String("Named"));
+        return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("EffectSource"));
     };
+    // t5b-repl-prevent-filters: `NamedCard` reads the chosen name of the card that holds the line. A permanent's own
+    // line has that holder (factsOf passes it); an Effect's line does not.
+    const auto namedCardForm = [](const QString &text) { return text.contains(QLatin1String("NamedCard")); };
     QString source = r.param(QStringLiteral("ValidSource")).trimmed();
     QString chosenCheck = source;
     if (chosenCheck.contains(QLatin1String("Chosen"))) {
@@ -1728,6 +1733,8 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
         if (!out.source.isSupported() || holderRelative(source)) {
             reasons.append(QStringLiteral("prevent:ValidSource"));
             perm.append(QStringLiteral("prevent:ValidSource"));
+        } else if (namedCardForm(source)) {
+            reasons.append(QStringLiteral("prevent:ValidSource")); // no holder on an Effect's line to read the name
         } else if (source.contains(QLatin1String("Player")) ||
                    // `YouCtrl` / `YouDontCtrl` read against an Effect's controller as well as a permanent's.
                    QString(source)
@@ -1762,6 +1769,9 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
                        holderRelative(alt)) {
                 reasons.append(QStringLiteral("prevent:ValidTarget"));
                 perm.append(QStringLiteral("prevent:ValidTarget"));
+            } else if (namedCardForm(alt)) {
+                reasons.append(QStringLiteral("prevent:ValidTarget")); // no holder on an Effect's line
+                cards.append(alt);
             } else {
                 if (alt.contains(QLatin1String("EnchantedBy")) || alt.contains(QLatin1String("EquippedBy")) ||
                     alt.contains(QLatin1String("AttachedBy")) || alt.contains(QLatin1String("Other"))) {
@@ -2311,6 +2321,10 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         }
         if (amountText == QLatin1String("ReplaceCount$DamageAmount/HalfUp")) {
             out.mode = ReplacementSpec::DamageAmount::HalfUp;
+            return true;
+        }
+        if (amountText == QLatin1String("ReplaceCount$DamageAmount/HalfDown")) {
+            out.mode = ReplacementSpec::DamageAmount::HalfDown;
             return true;
         }
         static const QRegularExpression allBut(QStringLiteral("^ReplaceCount\\$DamageAmount/Minus\\.([1-9]\\d*)$"));
