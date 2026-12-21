@@ -401,6 +401,8 @@ struct TriggerSpec
     QStringList destinationZones;
     /// ChangesZone: `ExcludedDestinations$` as zone names; a card that moves to one of these does not trigger it.
     QStringList excludedDestinations;
+    /// ChangesZone: `ExcludedOrigins$` as zone names; a card that moves from one of these does not trigger it.
+    QStringList excludedOrigins;
     /// ChangesZone (Static$ True): `TriggerController$ TriggeredCardController` on a card the watcher does not
     /// control, so the stackless run belongs to that card's controller rather than the watcher's.
     bool triggerControllerIsCard = false;
