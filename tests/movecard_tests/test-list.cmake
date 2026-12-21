@@ -655,6 +655,7 @@ set(MOVECARD_STANDARD_TESTS
   t5_zone_origin_destination_a_test
   t6_repl_count_events_test
   t6_etb_modifiers_a_test
+  t6u_param_other_a_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
