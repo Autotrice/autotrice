@@ -2232,6 +2232,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "Other",
                                         "otherAbility",
                                         "Self",
+                                        "EffectSource",
                                         "tapped",
                                         "untapped",
                                         "EquippedBy",
@@ -2303,10 +2304,16 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "inZoneHand",
                                         "inZoneGraveyard",
                                         "inZoneExile",
+                                        "inZoneLibrary",
                                         "IsImprinted",
                                         "!IsImprinted",
                                         "ExiledWithSource",
                                         "!ExiledWithSource",
+                                        // T6U-VALID-B: the LKI and effect-source spellings name the same exile record.
+                                        "ExiledWithSourceLKI",
+                                        "!ExiledWithSourceLKI",
+                                        "ExiledWithEffectSource",
+                                        "!ExiledWithEffectSource",
                                         "StrictlyOther",
                                         "inZoneStack",
                                         "hasABasicLandType",
@@ -2334,6 +2341,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn",
         "IsSuspected", "harnessed", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard",
         "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield",
+        "inRealZoneGraveyard",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved"};
     ValidSelector selector;
@@ -3197,7 +3205,9 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = card.isSource ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("inZoneStack")) {
             m = card.onStackZone ? Match::Yes : Match::No; // I-009
-        } else if (prop == QLatin1String("Self") || prop == QLatin1String("StrictlySelf")) {
+        } else if (prop == QLatin1String("Self") || prop == QLatin1String("StrictlySelf") ||
+                   prop == QLatin1String("EffectSource")) {
+            // EffectSource is Forge's name for the card whose effect is resolving, the same card Self reads.
             m = card.isSource ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("EquippedBy") || prop == QLatin1String("EnchantedBy") ||
                    prop == QLatin1String("AttachedBy")) {
@@ -3609,11 +3619,12 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                                                          : Match::No;
         m = both(atBottom, hasType(card, bottomType));
     } else if (prop == QLatin1String("inZoneHand") || prop == QLatin1String("inZoneGraveyard") ||
-               prop == QLatin1String("inZoneExile")) {
-        // Q1c: the zone the caller read for the card (`hand`, `grave`, `rfg`); unknown where it was not read.
+               prop == QLatin1String("inZoneExile") || prop == QLatin1String("inZoneLibrary")) {
+        // Q1c: the zone the caller read for the card (`hand`, `grave`, `rfg`, `deck`); unknown where it was not read.
         const QString want = prop == QLatin1String("inZoneHand")        ? QStringLiteral("hand")
                              : prop == QLatin1String("inZoneGraveyard") ? QStringLiteral("grave")
-                                                                        : QStringLiteral("rfg");
+                             : prop == QLatin1String("inZoneLibrary")   ? QStringLiteral("deck")
+                                                                       : QStringLiteral("rfg");
         m = card.zoneName.isEmpty() ? Match::Unknown : card.zoneName == want ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("inZoneBattlefield")) {
         // On the battlefield: neither on the stack nor counted from a graveyard / hand (see `Permanent`).
@@ -3635,9 +3646,12 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.imprintedKnown ? Match::Unknown : card.isImprinted ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("!IsImprinted")) {
         m = !card.imprintedKnown ? Match::Unknown : card.isImprinted ? Match::No : Match::Yes;
-    } else if (prop == QLatin1String("ExiledWithSource")) {
+    } else if (prop == QLatin1String("ExiledWithSource") || prop == QLatin1String("ExiledWithSourceLKI") ||
+               prop == QLatin1String("ExiledWithEffectSource")) {
+        // T6U-VALID-B: the LKI and effect-source spellings read the same record as the plain form.
         m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::Yes : Match::No;
-    } else if (prop == QLatin1String("!ExiledWithSource")) {
+    } else if (prop == QLatin1String("!ExiledWithSource") || prop == QLatin1String("!ExiledWithSourceLKI") ||
+               prop == QLatin1String("!ExiledWithEffectSource")) {
         m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::No : Match::Yes;
     } else if (prop == QLatin1String("DoubleFaced")) {
         m = !card.doubleFacedKnown ? Match::Unknown : card.doubleFaced ? Match::Yes : Match::No;
@@ -3658,6 +3672,11 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.zoneName.isEmpty() ? (card.zoneName == QLatin1String("table") ? Match::Yes : Match::No)
             : (!card.onStackZone && !card.offBattlefield) ? Match::Yes
                                                           : Match::No;
+    } else if (prop == QLatin1String("inRealZoneGraveyard")) {
+        // The card is really in a graveyard now (not a last-known copy counted from another zone).
+        m = card.zoneName.isEmpty() ? Match::Unknown
+            : card.zoneName == QLatin1String("grave") ? Match::Yes
+                                                       : Match::No;
     } else if (prop == QLatin1String("nonToken") || prop == QLatin1String("!token")) {
         m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
     } else if (prop == QLatin1String("kicked")) {
