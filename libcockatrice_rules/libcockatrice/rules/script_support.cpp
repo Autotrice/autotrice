@@ -5785,6 +5785,9 @@ bool isIgnoredParam(const QString &key)
         // so the value changes no rule and never blocks an effect.
         "ChoiceTitle", "ChoiceTitleAppend", "AnnounceTitle", "PrimaryPrompt", "ShowCurrentCard", "OptionQuestion",
         "OptionPrompt", "OrString", "RevealTitle", "SelectPrompt", "RepeatOptionalMessage", "OptionalAbilityPrompt",
+        // ShowMessage$ turns Forge's own log line for the effect on or off; the server writes its own messages, so the
+        // flag changes no rule.
+        "ShowMessage",
         // An Optional$ Dig's "may" is its pick, which can take none: asking it
         // before the look only changes when the question appears, not the answer.
         "PromptToSkipOptionalAbility",

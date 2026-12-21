@@ -94,14 +94,27 @@ public:
                       Server_Card *_to,
                       QMap<QString, int> _kinds,
                       QMap<QString, int> _landing = {},
-                      bool _takeAll = false)
+                      bool _takeAll = false,
+                      bool _takeEveryKind = false)
         : fromController(_fromController), from(_from), toController(_toController), to(_to), kinds(std::move(_kinds)),
-          landing(std::move(_landing)), takeAll(_takeAll)
+          landing(std::move(_landing)), takeAll(_takeAll), takeEveryKind(_takeEveryKind)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (takeEveryKind) {
+            // Every kind there is when the step runs, not only those read while planning (an earlier link may
+            // have added a kind).
+            const QMap<int, QString> types = from->getCounterTypes();
+            for (auto it = types.cbegin(); it != types.cend(); ++it) {
+                const int now = from->getCounter(it.key());
+                if (now > 0) {
+                    changeCounter(fromController, from, it.value(), -now, ges, undoSteps);
+                }
+            }
+            return;
+        }
         for (auto it = kinds.cbegin(); it != kinds.cend(); ++it) {
             if (takeAll) {
                 // P1c: "remove all" counts what is there when the step runs (an earlier link may have added some)
@@ -129,6 +142,7 @@ private:
     QMap<QString, int> kinds;
     QMap<QString, int> landing; ///< kind to the number put on the receiver (default: the number taken off)
     bool takeAll;               ///< take every counter of each kind that is there when the step runs
+    bool takeEveryKind;         ///< take every kind there is when the step runs (CounterType$ All)
 };
 
 struct Permanent
@@ -162,8 +176,12 @@ public:
         for (int i = 0; i < players.size(); ++i) {
             Server_Player *p = players.at(i);
             if (name.isEmpty()) {
-                // CounterType$ All: every counter, each kind as its own undo step.
+                // CounterType$ All: every counter, each kind as its own undo step. Life, the mana pool, speed,
+                // commander tax/damage and the storm tally share the same map but are not counters (CR 119.1, 122.1).
                 for (const int id : p->getCounters().keys()) {
+                    if (!p->isGameCounter(id)) {
+                        continue;
+                    }
                     const Server_Counter *counter = p->getCounters().value(id, nullptr);
                     if (counter && counter->getCount() > 0) {
                         take(p, id, -counter->getCount(), ges, undoSteps);
@@ -517,6 +535,14 @@ public:
         QMap<QString, int> available = namedCounters(from.card);
         const QString wanted = link.param(QStringLiteral("CounterType")).trimmed();
         QMap<QString, int> kinds; // what to take, kind to count
+        if (!move && allNum && !upTo && link.api == QLatin1String("RemoveCounter") &&
+            wanted == QLatin1String("All")) {
+            // P1c: every kind, all of each: counted when the step runs, so an earlier link's counters are in it.
+            out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, nullptr, nullptr,
+                                                                   QMap<QString, int>{}, QMap<QString, int>{}, false,
+                                                                   true));
+            return {};
+        }
         if (!move && allNum && !upTo && link.api == QLatin1String("RemoveCounter") && !rememberPut &&
             !wanted.isEmpty() && wanted != QLatin1String("Any") && wanted != QLatin1String("All")) {
             // P1c: all counters of one named kind: counted when the step runs, so an earlier link's counters are in it.
@@ -630,7 +656,8 @@ public:
                 return {};
             }
         }
-        if (anyNum || allNum || upTo) {
+        const bool eachNotOnAll = move && wanted == QLatin1String("EachNotOn") && allNum;
+        if ((anyNum || allNum || upTo) && !eachNotOnAll) {
             QMap<QString, int> candidates;
             if (wanted == QLatin1String("Any") || wanted == QLatin1String("All")) {
                 candidates = available;
@@ -698,7 +725,7 @@ public:
             const QMap<QString, int> destExisting = namedCounters(to.card);
             for (auto it = available.cbegin(); it != available.cend(); ++it) {
                 if (!destExisting.contains(it.key())) {
-                    kinds[it.key()] = qMin(it.value(), count);
+                    kinds[it.key()] = allNum ? it.value() : qMin(it.value(), count);
                 }
             }
         } else if (wanted == QLatin1String("Any")) {
