@@ -62,6 +62,7 @@ struct CountExpr::Node
         XPaid,
         ChosenNumber,
         TimesKicked,
+        TimesMutated, ///< Count$TimesMutated: cards merged into the source permanent
         ManaSpentColors,
         ManaSpentTotal,
         ManaSpentFrom, ///< CS9: Count$CastTotalManaSpent <Snow|Treasure|...>: `number` is the ManaOrigin fact index
@@ -2529,6 +2530,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TimesKicked:
             value = board.timesKicked;
             break;
+        case Node::TimesMutated:
+            value = board.timesMutated;
+            break;
         case Node::ManaSpentColors:
         case Node::ManaSpentTotal:
             if (board.manaSpent) {
@@ -4006,6 +4010,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("TimesKicked") && arg.isEmpty()) {
         node->kind = Node::TimesKicked;
+        return node;
+    }
+    if (keyword == QLatin1String("TimesMutated") && arg.isEmpty()) {
+        node->kind = Node::TimesMutated;
         return node;
     }
     if (keyword.startsWith(QLatin1String("AltCost.")) && arg.isEmpty()) {

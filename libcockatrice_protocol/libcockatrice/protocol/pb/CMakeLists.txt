@@ -85,6 +85,7 @@ set(PROTO_FILES
     command_query_valid_targets.proto
     command_activate_ability.proto
     command_tap_for_mana.proto
+    command_rewind_vote.proto
     command_undo_mana.proto
     command_set_phase_stops.proto
     command_stop_shortcut.proto
@@ -149,6 +150,7 @@ set(PROTO_FILES
     event_prompt_closed.proto
     event_prompt_request.proto
     event_resolve_history_changed.proto
+    event_rewind_vote.proto
     event_stack_changed.proto
     event_prerelease.proto
     event_draft.proto

@@ -280,6 +280,10 @@ struct CardFacts
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
     bool castFromKnown = false;
     QString castFromZone;
+    /// Which alternative cost the cast paid, as the keyword that made it (`Prowl`, `Sneak`, `Mayhem`, ...); empty
+    /// when the printed cost was paid. altCostKindKnown is false for a card whose cast the server did not price.
+    bool altCostKindKnown = false;
+    QString altCostKind;
     /// CAST-RECORD: `madness`: the spell was cast for its madness cost (the card's madness record). madnessKnown is
     /// false where the server did not see the cast.
     bool madnessKnown = false;
@@ -295,6 +299,10 @@ struct CardFacts
     /// the history is not kept or was truncated.
     bool castThisTurnKnown = false;
     bool castThisTurn = false;
+    /// `SecondSpellCastThisTurn`: which spell of its caster's this was this turn (1 for the first), from the turn
+    /// history's cast record. castNumberThisTurnKnown is false where the history is not kept or was truncated.
+    bool castNumberThisTurnKnown = false;
+    int castNumberThisTurn = 0;
     /// `activated`: the permanent had an activated ability activated this turn. Read for planeswalkers, whose
     /// activations are their loyalty abilities (recorded per turn epoch); activatedKnown is false elsewhere.
     bool activatedKnown = false;
@@ -303,6 +311,12 @@ struct CardFacts
     /// on the entering permanent); empty when the server did not record a payment, which leaves the question
     /// unanswered.
     QList<int> manaSpent;
+    /// CS8: where the mana spent to cast the card came from, as low/high counts for the facts a selector reads
+    /// (`ManaFromTreasure`, `ManaFromArtifact`, `ManaFromCreature`, in that order). spentFromKnown is false when the
+    /// server recorded no payment, which leaves the question unanswered.
+    bool spentFromKnown = false;
+    int spentFromLow[3] = {0, 0, 0};
+    int spentFromHigh[3] = {0, 0, 0};
     bool commanderKnown = false; ///< isCommander is meaningful (the server knows the card's commander flag)
     bool isCommander = false;
     bool ringbearerKnown = false; ///< isRingbearer is meaningful (the server tracks the Ring-bearer designation)

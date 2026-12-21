@@ -30,8 +30,14 @@ class Server_Player;
  * - A card that leaves before its answer is not asked about; its Entered event is offered as it was. One taken back by
  *   an undo is forgotten, as it never entered.
  */
+namespace gamestate
+{
+struct RulesAccess;
+}
+
 class EnterPromptQueue
 {
+    friend struct gamestate::RulesAccess; // game_state_rules.cpp: undo snapshots copy and compare the queue
 public:
     /// Takes the Entered event of @p card out of the running command and waits to ask about it, carrying its
     /// EnterPlan (CR 616.1f). Does nothing for a card that did not enter in this command.
