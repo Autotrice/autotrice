@@ -18,6 +18,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
 #include "resolve_pause.h"
+#include "rewind_vote.h"
 #include "server_abilities.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
@@ -2777,6 +2778,24 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         fail({}, QStringLiteral("there is no resolved spell to undo"));
         return Response::RespContextError;
     }
+    // UNDO-S4: a rewind that ran after every asked player approved it skips the caster checks below.
+    const bool approved = rewindvote::approvedRunActive(game);
+    // True when the rewind from history index @p firstIndex holds other players' entries: it is not run, a request
+    // asks them instead (@p gateResponse is the answer). An own-only rewind runs, and cancels a pending request.
+    Response::ResponseCode gateResponse = Response::RespOk;
+    const auto askOthers = [&](int firstIndex, int targetId) {
+        if (approved || paused) {
+            return false;
+        }
+        const QMap<int, int> owners =
+            isJudge() ? QMap<int, int>() : rewindvote::otherOwners(game, playerId, firstIndex);
+        if (owners.isEmpty()) {
+            rewindvote::cancelOnAction(game, playerId, ges);
+            return false;
+        }
+        gateResponse = rewindvote::open(game, playerId, targetId, firstIndex, owners, ges);
+        return true;
+    };
 
     // QOL-UNDO-TO-POINT: how many records, newest first, this command takes back.
     int count = 1;
@@ -2791,11 +2810,14 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
             return Response::RespContextError;
         }
         count = game->resolveRecordCount() - index;
+        if (askOthers(index, cmd.to_record_id())) {
+            return gateResponse;
+        }
         // All or nothing: everyone in the range must be allowed before anything changes.
         bool onlySnapshots = true;
         for (int i = index; i < game->resolveRecordCount(); ++i) {
             const ResolveRecord &queued = game->resolveRecordAt(i);
-            if (undoentries::needsApprovalFrom(queued, playerId) && !isJudge()) {
+            if (undoentries::needsApprovalFrom(queued, playerId) && !isJudge() && !approved) {
                 fail(queued.displayName(false), QStringLiteral("only the caster or a judge can undo this resolve"));
                 return Response::RespFunctionNotAllowed;
             }
@@ -2813,6 +2835,8 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
             ges.enqueueGameEvent(event, playerId);
             return Response::RespOk;
         }
+    } else if (askOthers(game->resolveRecordCount() - 1, -1)) {
+        return gateResponse;
     }
 
     const auto takeBackPersistentMana = [this](const ResolveRecord &undone) {
@@ -2839,7 +2863,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         // A copy: popping the record below must not leave this dangling.
         const ResolveRecord record = pausedState ? pausedState->record : game->lastUndoEntry();
         const bool maySeeName = record.casterPlayerId == playerId || isJudge();
-        if (undoentries::needsApprovalFrom(record, playerId) && !isJudge()) {
+        if (undoentries::needsApprovalFrom(record, playerId) && !isJudge() && !approved) {
             fail(record.displayName(false), QStringLiteral("only the caster or a judge can undo the last resolve"));
             return Response::RespFunctionNotAllowed;
         }

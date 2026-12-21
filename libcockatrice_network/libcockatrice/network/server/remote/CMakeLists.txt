@@ -14,6 +14,7 @@ set(HEADERS
     game/server_game_rules_state.h
     game/game_state_snapshot.h
     game/undo_entries.h
+    game/rewind_vote.h
     game/server_card_effects.h
     game/server_effect_statics.h
     game/server_combat.h
@@ -82,6 +83,7 @@ add_library(
   game/effect_support.cpp
   game/game_state_snapshot.cpp
   game/undo_entries.cpp
+  game/rewind_vote.cpp
   game/game_state_rules.cpp
   game/effects/animate_handler.cpp
   game/effects/copy_permanent_handler.cpp

@@ -59,6 +59,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_replay_match.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_user.pb.h"
 #include "libcockatrice/protocol/pb/session_event.pb.h"
+#include "rewind_vote.h"
 #include "server_abilities.h"
 #include "server_abstract_player.h"
 #include "server_abstractuserinterface.h"
@@ -320,6 +321,7 @@ void Server_Game::pingClockTimeout()
 
     GameEventStorage ges;
     ges.setGameEventContext(Context_PingChanged());
+    rewindvote::tick(this, ges); // UNDO-S4: a rewind request nobody answered in time is cancelled
 
     if (rules->pendingResolve && secondsElapsed >= rules->pendingResolve->deadline) {
         closePrompt(Event_PromptClosed::TIMEOUT, QStringLiteral("nobody answered in time"), ges);
@@ -2892,6 +2894,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     GameEventStorage ges;
     cancelPromptFor(participant->getPlayerId(), ges);
     if (!spectator) {
+        rewindvote::playerLeft(this, participant->getPlayerId(), ges); // UNDO-S4
         auto *player = static_cast<Server_AbstractPlayer *>(participant);
         if (automateCardEffects) {
             returnCardsFromPlayer(ges, player);

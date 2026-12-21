@@ -12,8 +12,11 @@
 #include "game_state_snapshot.h"
 
 #include <QList>
+#include <QMap>
+#include <QSet>
 #include <QString>
 #include <memory>
+#include <optional>
 
 class Server_Game;
 class GameCommand;
@@ -38,6 +41,18 @@ enum class ScopeKind
     Pacing   ///< the server's own turn structure: an entry only when something moved, changed or was created
 };
 
+/// UNDO-S4: the one rewind request of a game that waits for the other players it would undo (rewind_vote.h).
+struct PendingRewind
+{
+    int id = 0;
+    int requesterId = -1;
+    int targetRecordId = -1; ///< Command_UndoResolve.to_record_id; -1: undo the latest entry
+    QString label;
+    QMap<int, int> actionCounts; ///< asked player -> how many of their entries the rewind would undo
+    QSet<int> approved;
+    int secondsLeft = 0; ///< counted down once a second by the game's ping clock
+};
+
 struct State
 {
     int scopeDepth = 0; ///< a Scope inside another one is a child: it splits the outer one's work into entries
@@ -54,6 +69,9 @@ struct State
     ScopeKind outerKind = ScopeKind::Command;
     bool commandFlushed = false; ///< the command's own work before the server's steps already has its entry
     bool stepEntry = false;      ///< an entry was pushed since the last step boundary: the step's hop joins it
+    std::optional<PendingRewind> rewind; ///< UNDO-S4: at most one per game
+    int nextRewindId = 1;
+    bool rewindApproved = false; ///< true only while an approved rewind runs: it skips the caster and vote checks
 };
 
 /// Captures on construction and pushes the entry on finish(), when nothing was recorded meanwhile and the state
