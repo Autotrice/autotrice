@@ -3327,8 +3327,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head.startsWith(QLatin1String("TriggeredCard$"))) {
         // TRIG-CTX-b: one value read from the permanent that set the trigger off (`TriggeredCard$CardPower`).
+        // CardSumPT is the total power and toughness (Wild Pair's `totalPT_EQX`).
         const QString prop = head.mid(14).trimmed();
-        static const QStringList known = {"CardPower", "CardToughness", "CardManaCost", "CardNumColors"};
+        static const QStringList known = {"CardPower", "CardToughness", "CardManaCost", "CardNumColors", "CardSumPT"};
         if (prop.startsWith(QLatin1String("CardCounters.")) && prop.size() > 13) {
             node->kind = Node::ListProp;
             node->listName = QStringLiteral("TriggeredCard");
