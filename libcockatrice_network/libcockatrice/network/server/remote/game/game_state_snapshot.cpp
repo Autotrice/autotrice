@@ -1,0 +1,608 @@
+#include "game_state_snapshot.h"
+
+#include "game_state_same.h"
+#include "server_cardzone.h"
+#include "server_counter.h"
+#include "server_game.h"
+
+#include <QDebug>
+
+// ---- Server_Card: whole-card capture and restore ---------------------------------------------------------------
+
+Server_CardState Server_Card::captureAll() const
+{
+    Server_CardState state;
+#define SERVER_CARD_STATE_CAPTURE(type, name) state.name = name;
+    SERVER_CARD_STATE_FIELDS(SERVER_CARD_STATE_CAPTURE)
+#undef SERVER_CARD_STATE_CAPTURE
+    return state;
+}
+
+void Server_Card::restoreAll(const Server_CardState &state){
+#define SERVER_CARD_STATE_RESTORE(type, name) name = state.name;
+    SERVER_CARD_STATE_FIELDS(SERVER_CARD_STATE_RESTORE)
+#undef SERVER_CARD_STATE_RESTORE
+}
+
+// ---- Server_Game ------------------------------------------------------------------------------------------------
+
+SnapshotRegistry &Server_Game::snapshotRegistry()
+{
+    if (!snapshotRegistryPtr) {
+        snapshotRegistryPtr = new SnapshotRegistry(this);
+    }
+    return *snapshotRegistryPtr;
+}
+
+namespace gamestate
+{
+
+// ---- comparisons -------------------------------------------------------------------------------------------------
+
+inline bool same(const color &a, const color &b)
+{
+    return a.SerializeAsString() == b.SerializeAsString();
+}
+
+inline bool same(const AbilityTokenMark &a, const AbilityTokenMark &b)
+{
+    return a.source == b.source && a.abilityIndex == b.abilityIndex && a.triggerIndex == b.triggerIndex &&
+           a.originalHost == b.originalHost;
+}
+
+bool sameCard(const Server_CardState &a, const Server_CardState &b)
+{
+    return true
+#define SERVER_CARD_STATE_SAME(type, name) &&same(a.name, b.name)
+        SERVER_CARD_STATE_FIELDS(SERVER_CARD_STATE_SAME)
+#undef SERVER_CARD_STATE_SAME
+            ;
+}
+
+bool CardZoneState::operator==(const CardZoneState &other) const
+{
+    return same(cards, other.cards) && same(coordinateMap, other.coordinateMap) &&
+           same(freePilesMap, other.freePilesMap) && same(freeSpaceMap, other.freeSpaceMap) &&
+           cardsBeingLookedAt == other.cardsBeingLookedAt &&
+           playersWithWritePermission == other.playersWithWritePermission &&
+           alwaysRevealTopCard == other.alwaysRevealTopCard && alwaysLookAtTopCard == other.alwaysLookAtTopCard &&
+           staticRevealTopCard == other.staticRevealTopCard && staticLookAtTopCard == other.staticLookAtTopCard;
+}
+
+bool ArrowValue::operator==(const ArrowValue &other) const
+{
+    return id == other.id && startCard == other.startCard && targetItem == other.targetItem &&
+           same(arrowColor, other.arrowColor) && phaseCreated == other.phaseCreated &&
+           phaseDeleted == other.phaseDeleted && legality == other.legality;
+}
+
+bool CounterValue::operator==(const CounterValue &other) const
+{
+    return id == other.id && name == other.name && same(counterColor, other.counterColor) && radius == other.radius &&
+           count == other.count;
+}
+
+bool AbstractPlayerScalars::operator==(const AbstractPlayerScalars &other) const
+{
+    return nextCardId == other.nextCardId && same(nextTokenMark, other.nextTokenMark) &&
+           nextTokenId == other.nextTokenId && releasedOfferIds == other.releasedOfferIds &&
+           freeformBattlefield == other.freeformBattlefield && crossOwnerMoves == other.crossOwnerMoves &&
+           restoringSpell == other.restoringSpell && same(borrowedCasts, other.borrowedCasts);
+}
+
+bool PlayerScalars::operator==(const PlayerScalars &other) const
+{
+    return lastDrawList == other.lastDrawList && same(commanders, other.commanders) &&
+           same(commanderTaxCounters, other.commanderTaxCounters) &&
+           same(commanderDamageCounters, other.commanderDamageCounters) &&
+           same(detachedCommanderDamage, other.detachedCommanderDamage) && poisonCounterId == other.poisonCounterId &&
+           completedDungeons == other.completedDungeons && speedCounterId == other.speedCounterId &&
+           speedRaisedTurn == other.speedRaisedTurn && speedRaisedTo == other.speedRaisedTo &&
+           commanderMoveIsNotACast == other.commanderMoveIsNotACast && madnessQueue == other.madnessQueue &&
+           madnessHold == other.madnessHold && same(miracleCasts, other.miracleCasts);
+}
+
+bool ManaState::operator==(const ManaState &other) const
+{
+    return actionsRecorded == other.actionsRecorded && history.size() == other.history.size() &&
+           same(restricted, other.restricted) && persistent == other.persistent;
+}
+
+// ---- Access: reading and writing private state --------------------------------------------------------------------
+
+CardZoneState Access::captureZone(const Server_CardZone &zone)
+{
+    CardZoneState state;
+    state.cards = zone.cards;
+    state.coordinateMap = zone.coordinateMap;
+    state.freePilesMap = zone.freePilesMap;
+    state.freeSpaceMap = zone.freeSpaceMap;
+    state.cardsBeingLookedAt = zone.cardsBeingLookedAt;
+    state.playersWithWritePermission = zone.playersWithWritePermission;
+    state.alwaysRevealTopCard = zone.alwaysRevealTopCard;
+    state.alwaysLookAtTopCard = zone.alwaysLookAtTopCard;
+    state.staticRevealTopCard = zone.staticRevealTopCard;
+    state.staticLookAtTopCard = zone.staticLookAtTopCard;
+    return state;
+}
+
+void Access::restoreZone(Server_CardZone &zone, const CardZoneState &state)
+{
+    zone.cards = state.cards;
+    zone.coordinateMap = state.coordinateMap;
+    zone.freePilesMap = state.freePilesMap;
+    zone.freeSpaceMap = state.freeSpaceMap;
+    zone.cardsBeingLookedAt = state.cardsBeingLookedAt;
+    zone.playersWithWritePermission = state.playersWithWritePermission;
+    zone.alwaysRevealTopCard = state.alwaysRevealTopCard;
+    zone.alwaysLookAtTopCard = state.alwaysLookAtTopCard;
+    zone.staticRevealTopCard = state.staticRevealTopCard;
+    zone.staticLookAtTopCard = state.staticLookAtTopCard;
+}
+
+PlayerState Access::capturePlayer(const Server_AbstractPlayer &player)
+{
+    PlayerState state;
+    state.ap.nextCardId = player.nextCardId;
+    state.ap.nextTokenMark = player.nextTokenMark;
+    state.ap.nextTokenId = player.nextTokenId;
+    state.ap.releasedOfferIds = player.releasedOfferIds;
+    state.ap.freeformBattlefield = player.freeformBattlefield;
+    state.ap.crossOwnerMoves = player.crossOwnerMoves;
+    state.ap.restoringSpell = player.restoringSpell;
+    state.ap.borrowedCasts = player.borrowedCasts;
+    for (const Server_Arrow *arrow : player.arrows) {
+        ArrowValue value;
+        value.id = arrow->getId();
+        value.startCard = arrow->getStartCard();
+        value.targetItem = arrow->getTargetItem();
+        value.arrowColor = arrow->getColor();
+        value.phaseCreated = arrow->getPhaseCreated();
+        value.phaseDeleted = arrow->getPhaseDeleted();
+        value.legality = arrow->getDrawnLegality();
+        state.arrows.append(value);
+    }
+    if (const auto *p = qobject_cast<const Server_Player *>(&player)) {
+        state.isPlayer = true;
+        state.ps.lastDrawList = p->lastDrawList;
+        state.ps.commanders = p->commanders;
+        state.ps.commanderTaxCounters = p->commanderTaxCounters;
+        state.ps.commanderDamageCounters = p->commanderDamageCounters;
+        state.ps.detachedCommanderDamage = p->detachedCommanderDamage;
+        state.ps.poisonCounterId = p->poisonCounterId;
+        state.ps.completedDungeons = p->completedDungeons;
+        state.ps.speedCounterId = p->speedCounterId;
+        state.ps.speedRaisedTurn = p->speedRaisedTurn;
+        state.ps.speedRaisedTo = p->speedRaisedTo;
+        state.ps.commanderMoveIsNotACast = p->commanderMoveIsNotACast;
+        state.ps.madnessQueue = p->madnessQueue;
+        state.ps.madnessHold = p->madnessHold;
+        state.ps.miracleCasts = p->miracleCasts;
+        for (const Server_Counter *counter : p->counters) {
+            state.counters.append(
+                {counter->getId(), counter->getName(), counter->getColor(), counter->getRadius(), counter->getCount()});
+        }
+        state.mana.history = p->manaHistory;
+        state.mana.actionsRecorded = p->manaActionsRecorded;
+        state.mana.restricted = p->restrictedLots;
+        state.mana.persistent = p->persistentMana;
+    }
+    return state;
+}
+
+void Access::restoreScalars(Server_AbstractPlayer &player, const AbstractPlayerScalars &state)
+{
+    player.nextCardId = state.nextCardId;
+    player.nextTokenMark = state.nextTokenMark;
+    player.nextTokenId = state.nextTokenId;
+    player.releasedOfferIds = state.releasedOfferIds;
+    player.freeformBattlefield = state.freeformBattlefield;
+    player.crossOwnerMoves = state.crossOwnerMoves;
+    player.restoringSpell = state.restoringSpell;
+    player.borrowedCasts = state.borrowedCasts;
+}
+
+void Access::restoreArrows(Server_AbstractPlayer &player, const QList<ArrowValue> &arrows)
+{
+    qDeleteAll(player.arrows);
+    player.arrows.clear();
+    for (const ArrowValue &value : arrows) {
+        auto *arrow = new Server_Arrow(value.id, value.startCard, value.targetItem, value.arrowColor,
+                                       value.phaseCreated, value.phaseDeleted);
+        arrow->setDrawnLegality(value.legality);
+        player.arrows.insert(value.id, arrow);
+    }
+}
+
+void Access::restoreScalars(Server_Player &p, const PlayerScalars &state)
+{
+    p.lastDrawList = state.lastDrawList;
+    p.commanders = state.commanders;
+    p.commanderTaxCounters = state.commanderTaxCounters;
+    p.commanderDamageCounters = state.commanderDamageCounters;
+    p.detachedCommanderDamage = state.detachedCommanderDamage;
+    p.poisonCounterId = state.poisonCounterId;
+    p.completedDungeons = state.completedDungeons;
+    p.speedCounterId = state.speedCounterId;
+    p.speedRaisedTurn = state.speedRaisedTurn;
+    p.speedRaisedTo = state.speedRaisedTo;
+    p.commanderMoveIsNotACast = state.commanderMoveIsNotACast;
+    p.madnessQueue = state.madnessQueue;
+    p.madnessHold = state.madnessHold;
+    p.miracleCasts = state.miracleCasts;
+}
+
+void Access::restoreCounters(Server_Player &p, const QList<CounterValue> &counters)
+{
+    QSet<int> kept;
+    for (const CounterValue &value : counters) {
+        kept.insert(value.id);
+        if (Server_Counter *existing = p.counters.value(value.id, nullptr)) {
+            (void)existing->setCount(value.count);
+        } else {
+            p.counters.insert(value.id,
+                              new Server_Counter(value.id, value.name, value.counterColor, value.radius, value.count));
+        }
+    }
+    for (auto it = p.counters.begin(); it != p.counters.end();) {
+        if (kept.contains(it.key())) {
+            ++it;
+        } else {
+            delete it.value();
+            it = p.counters.erase(it);
+        }
+    }
+}
+
+void Access::restoreMana(Server_Player &p, const ManaState &state)
+{
+    p.manaHistory = state.history;
+    p.manaActionsRecorded = state.actionsRecorded;
+    p.restrictedLots = state.restricted;
+    p.persistentMana = state.persistent;
+}
+
+Server_Card *Access::stashOf(const Server_Card *card)
+{
+    return card->stashedCard;
+}
+
+void Access::unlink(Server_Card *card, bool neighboursLive)
+{
+    if (neighboursLive) {
+        for (Server_Card *attached : card->attachedCards) {
+            attached->parentCard = nullptr;
+        }
+        if (card->parentCard) {
+            card->parentCard->attachedCards.removeAll(card);
+        }
+    }
+    card->attachedCards.clear();
+    card->parentCard = nullptr;
+    card->zone = nullptr;
+}
+
+// ---- capture ------------------------------------------------------------------------------------------------------
+
+namespace
+{
+
+void addCard(GameStateSnapshot &snapshot, Server_Card *card)
+{
+    if (!card || snapshot.cards.contains(card)) {
+        return;
+    }
+    const Server_CardState state = card->captureAll();
+    snapshot.cards.insert(card, state);
+    addCard(snapshot, state.stashedCard);
+}
+
+/// The cards that exist in the game's zones now, with the cards stashed behind them.
+QSet<Server_Card *> liveCards(const Server_Game *game)
+{
+    QSet<Server_Card *> live;
+    for (const Server_AbstractPlayer *player : game->getPlayers()) {
+        for (const Server_CardZone *zone : player->getZones()) {
+            for (Server_Card *card : zone->getCards()) {
+                for (Server_Card *c = card; c && !live.contains(c); c = Access::stashOf(c)) {
+                    live.insert(c);
+                }
+            }
+        }
+    }
+    return live;
+}
+
+PlayerDelta wholePlayer(const PlayerState &state)
+{
+    PlayerDelta delta;
+    delta.ap = state.ap;
+    delta.arrows = state.arrows;
+    if (state.isPlayer) {
+        delta.ps = state.ps;
+        delta.counters = state.counters;
+        delta.mana = state.mana;
+    }
+    return delta;
+}
+
+/// Writes the given before-values back in place. Validates first: nothing changes unless every card, zone and player
+/// is there to write to.
+bool writeBack(Server_Game *game,
+               const QHash<Server_Card *, Server_CardState> &cards,
+               const QMap<ZoneKey, CardZoneState> &zones,
+               const QMap<int, PlayerDelta> &players,
+               const QList<Server_Card *> &toRetire)
+{
+    SnapshotRegistry &registry = game->snapshotRegistry();
+    const QSet<Server_Card *> live = liveCards(game);
+    const QMap<int, Server_AbstractPlayer *> all = game->getPlayers();
+    for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
+        if (!live.contains(it.key()) && !registry.isParked(it.key())) {
+            qWarning() << "writeBack: card" << it.value().id << "is neither in play nor parked";
+            return false;
+        }
+    }
+    for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
+        if (!all.contains(it.key().first) || !all.value(it.key().first)->getZones().contains(it.key().second)) {
+            return false;
+        }
+    }
+    for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
+        const Server_AbstractPlayer *player = all.value(it.key(), nullptr);
+        if (!player || ((it.value().ps || it.value().counters || it.value().mana) &&
+                        !qobject_cast<const Server_Player *>(player))) {
+            return false;
+        }
+    }
+
+    for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
+        registry.unpark(it.key());
+        it.key()->restoreAll(it.value());
+    }
+    for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
+        Access::restoreZone(*all.value(it.key().first)->getZones().value(it.key().second), it.value());
+    }
+    for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
+        Server_AbstractPlayer *player = all.value(it.key());
+        const PlayerDelta &delta = it.value();
+        if (delta.ap) {
+            Access::restoreScalars(*player, *delta.ap);
+        }
+        if (delta.arrows) {
+            Access::restoreArrows(*player, *delta.arrows);
+        }
+        if (auto *p = qobject_cast<Server_Player *>(player)) {
+            if (delta.ps) {
+                Access::restoreScalars(*p, *delta.ps);
+            }
+            if (delta.counters) {
+                Access::restoreCounters(*p, *delta.counters);
+            }
+            if (delta.mana) {
+                Access::restoreMana(*p, *delta.mana);
+            }
+        }
+    }
+    for (Server_Card *card : toRetire) {
+        registry.retire(card, false);
+    }
+    return true;
+}
+
+} // namespace
+
+GameStateSnapshot GameStateSnapshot::capture(const Server_Game *game)
+{
+    GameStateSnapshot snapshot;
+    const QMap<int, Server_AbstractPlayer *> all = game->getPlayers();
+    for (auto it = all.constBegin(); it != all.constEnd(); ++it) {
+        const Server_AbstractPlayer *player = it.value();
+        for (const Server_CardZone *zone : player->getZones()) {
+            snapshot.zones.insert({it.key(), zone->getName()}, Access::captureZone(*zone));
+            for (Server_Card *card : zone->getCards()) {
+                addCard(snapshot, card);
+            }
+        }
+        snapshot.players.insert(it.key(), Access::capturePlayer(*player));
+    }
+    return snapshot;
+}
+
+QSet<const Server_Card *> GameStateSnapshot::referencedCards() const
+{
+    QSet<const Server_Card *> out;
+    for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
+        out.insert(it.key());
+    }
+    return out;
+}
+
+bool GameStateSnapshot::sameAs(const GameStateSnapshot &other) const
+{
+    if (cards.size() != other.cards.size() || zones != other.zones || players.size() != other.players.size()) {
+        return false;
+    }
+    for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
+        const auto o = other.cards.constFind(it.key());
+        if (o == other.cards.constEnd() || !sameCard(it.value(), o.value())) {
+            return false;
+        }
+    }
+    for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
+        const auto o = other.players.constFind(it.key());
+        if (o == other.players.constEnd()) {
+            return false;
+        }
+        const PlayerState &a = it.value();
+        const PlayerState &b = o.value();
+        if (a.isPlayer != b.isPlayer || !(a.ap == b.ap) || !same(a.arrows, b.arrows) || !(a.ps == b.ps) ||
+            !same(a.counters, b.counters) || !(a.mana == b.mana)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool GameStateSnapshot::restore(Server_Game *game) const
+{
+    const QSet<Server_Card *> live = liveCards(game);
+    QList<Server_Card *> toRetire;
+    for (Server_Card *card : live) {
+        if (!cards.contains(card)) {
+            toRetire.append(card);
+        }
+    }
+    QMap<int, PlayerDelta> deltas;
+    for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
+        deltas.insert(it.key(), wholePlayer(it.value()));
+    }
+    return writeBack(game, cards, zones, deltas, toRetire);
+}
+
+// ---- diff and apply -------------------------------------------------------------------------------------------------
+
+GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameStateSnapshot &after)
+{
+    GameStateDelta delta;
+    for (auto it = before.cards.constBegin(); it != before.cards.constEnd(); ++it) {
+        const auto other = after.cards.constFind(it.key());
+        if (other == after.cards.constEnd() || !sameCard(it.value(), other.value())) {
+            delta.cards.insert(it.key(), it.value());
+        }
+    }
+    for (auto it = after.cards.constBegin(); it != after.cards.constEnd(); ++it) {
+        if (!before.cards.contains(it.key())) {
+            delta.added.append(it.key());
+        }
+    }
+    for (auto it = before.zones.constBegin(); it != before.zones.constEnd(); ++it) {
+        const auto other = after.zones.constFind(it.key());
+        if (other == after.zones.constEnd() || !(it.value() == other.value())) {
+            delta.zones.insert(it.key(), it.value());
+        }
+    }
+    for (auto it = before.players.constBegin(); it != before.players.constEnd(); ++it) {
+        const auto other = after.players.constFind(it.key());
+        if (other == after.players.constEnd()) {
+            delta.players.insert(it.key(), wholePlayer(it.value()));
+            continue;
+        }
+        const PlayerState &a = it.value();
+        const PlayerState &b = other.value();
+        PlayerDelta pd;
+        if (!(a.ap == b.ap)) {
+            pd.ap = a.ap;
+        }
+        if (!same(a.arrows, b.arrows)) {
+            pd.arrows = a.arrows;
+        }
+        if (a.isPlayer && (!b.isPlayer || !(a.ps == b.ps))) {
+            pd.ps = a.ps;
+        }
+        if (a.isPlayer && (!b.isPlayer || !same(a.counters, b.counters))) {
+            pd.counters = a.counters;
+        }
+        if (a.isPlayer && (!b.isPlayer || !(a.mana == b.mana))) {
+            pd.mana = a.mana;
+        }
+        if (!pd.isEmpty()) {
+            delta.players.insert(it.key(), pd);
+        }
+    }
+    return delta;
+}
+
+bool GameStateDelta::isEmpty() const
+{
+    return cards.isEmpty() && added.isEmpty() && zones.isEmpty() && players.isEmpty();
+}
+
+QSet<const Server_Card *> GameStateDelta::referencedCards() const
+{
+    QSet<const Server_Card *> out;
+    for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
+        out.insert(it.key());
+    }
+    return out;
+}
+
+bool GameStateDelta::apply(Server_Game *game) const
+{
+    const QSet<Server_Card *> live = liveCards(game);
+    for (Server_Card *card : added) {
+        if (!live.contains(card)) {
+            return false;
+        }
+    }
+    return writeBack(game, cards, zones, players, added);
+}
+
+} // namespace gamestate
+
+// ---- SnapshotRegistry
+// -------------------------------------------------------------------------------------------------
+
+SnapshotRegistry::SnapshotRegistry(QObject *parent) : QObject(parent)
+{
+}
+
+SnapshotRegistry::~SnapshotRegistry()
+{
+    qDeleteAll(parkedCards);
+}
+
+void SnapshotRegistry::hold(const void *owner, const QSet<const Server_Card *> &cards)
+{
+    holds.insert(owner, cards);
+}
+
+void SnapshotRegistry::release(const void *owner)
+{
+    holds.remove(owner);
+    for (auto it = parkedCards.begin(); it != parkedCards.end();) {
+        if (isReferenced(*it)) {
+            ++it;
+        } else {
+            delete *it;
+            it = parkedCards.erase(it);
+        }
+    }
+}
+
+bool SnapshotRegistry::isReferenced(const Server_Card *card) const
+{
+    for (auto it = holds.constBegin(); it != holds.constEnd(); ++it) {
+        if (it.value().contains(card)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void SnapshotRegistry::retire(Server_Card *card, bool neighboursLive)
+{
+    if (isReferenced(card)) {
+        gamestate::Access::unlink(card, neighboursLive);
+        parkedCards.insert(card);
+        return;
+    }
+    if (!neighboursLive) {
+        gamestate::Access::unlink(card, false);
+    }
+    card->deleteLater();
+}
+
+void SnapshotRegistry::retire(Server_Game *game, Server_Card *card)
+{
+    if (SnapshotRegistry *registry = game ? game->findSnapshotRegistry() : nullptr) {
+        registry->retire(card, true);
+    } else {
+        card->deleteLater();
+    }
+}
+
+void SnapshotRegistry::unpark(Server_Card *card)
+{
+    parkedCards.remove(card);
+}

@@ -1,0 +1,405 @@
+/** @file game_state_snapshot_test.cpp
+ *  @brief UNDO-S1: GameStateSnapshot captures a whole game, restore() puts it back in place, and a diff of two
+ *  snapshots applied to the later state gives the earlier one. Prints sizes of a card, a snapshot and a delta.
+ */
+
+#include "game/game_config.h"
+#include "game/game_state_snapshot.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "game_state_dump.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+#ifdef _WIN32
+#include <windows.h>
+// psapi
+#include <psapi.h>
+#else
+#include <malloc.h>
+#endif
+
+RNG_Abstract *rng = nullptr;
+
+using namespace gamestate;
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+/// Bytes the process holds privately; a change over many allocations measures their heap cost.
+size_t heapBytes()
+{
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters),
+                            sizeof(counters));
+    return counters.PrivateUsage;
+#else
+    const struct mallinfo2 info = mallinfo2();
+    return info.uordblks + info.hblkhd;
+#endif
+}
+
+class GameStateSnapshotTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    FakeServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        DeckList deck;
+        for (int i = 0; i < 20; ++i) {
+            deck.addCard("Forest", "main");
+        }
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(deck.writeToString_Native().toStdString());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    Server_Card *put(Server_Player *player, const char *to)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        CardToMove move;
+        move.set_card_id(0); // the library addresses cards by position
+        GameEventStorage ges;
+        Server_CardZone *zone = player->getZones().value(to);
+        EXPECT_EQ(player->moveCard(ges, deck, {&move}, zone, 0, 0), Response::RespOk);
+        return zone->getCards().last();
+    }
+
+    void moveTo(Server_Player *player, Server_Card *card, const char *to)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, card->getZone(), {&move}, player->getZones().value(to), 0, 0),
+                  Response::RespOk);
+    }
+
+    void tap(Server_Player *player, Server_Card *card)
+    {
+        GameEventStorage ges;
+        player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
+                                  QStringLiteral("1"));
+    }
+
+    void counter(Server_Player *player, Server_Card *card, int value)
+    {
+        Command_SetCardCounter cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_counter_id(0);
+        cmd.set_counter_value(value);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdSetCardCounter(cmd, rc, ges), Response::RespOk);
+    }
+
+    void attach(Server_Player *player, Server_Card *card, Server_Card *to)
+    {
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_target_player_id(player->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(to->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdAttachCard(cmd, rc, ges), Response::RespOk);
+    }
+
+    Server_Card *makeToken(Server_Player *player)
+    {
+        Command_CreateToken cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_name("Soldier");
+        cmd.set_pt("1/1");
+        cmd.set_destroy_on_zone_change(true);
+        cmd.set_x(2);
+        cmd.set_y(1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdCreateToken(cmd, rc, ges), Response::RespOk);
+        for (Server_Card *c : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (c->getName() == "Soldier") {
+                return c;
+            }
+        }
+        return nullptr;
+    }
+
+    void setLife(Server_Player *player, int value)
+    {
+        Command_SetCounter cmd;
+        cmd.set_counter_id(0);
+        cmd.set_value(value);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdSetCounter(cmd, rc, ges), Response::RespOk);
+    }
+
+    /// A held snapshot: the registry keeps the cards it names alive for the test.
+    GameStateSnapshot &hold(GameStateSnapshot &snapshot)
+    {
+        game->snapshotRegistry().hold(&snapshot, snapshot.referencedCards());
+        return snapshot;
+    }
+
+    /// A play with the main kinds of change; leaves the token destroyed and returns it.
+    Server_Card *mutate(Server_Card *&token)
+    {
+        Server_Card *land = put(players[0], ZoneNames::TABLE);
+        Server_Card *aura = put(players[0], ZoneNames::TABLE);
+        tap(players[0], land);
+        counter(players[0], land, 3);
+        attach(players[0], aura, land);
+        setLife(players[1], 33);
+        moveTo(players[1], put(players[1], ZoneNames::HAND), ZoneNames::GRAVE);
+        token = makeToken(players[0]);
+        return land;
+    }
+};
+
+} // namespace
+
+TEST_F(GameStateSnapshotTest, RestoreEqualsCaptureAfterManyKindsOfChange)
+{
+    Server_Card *land = put(players[0], ZoneNames::TABLE);
+    Server_Card *token = makeToken(players[0]);
+    ASSERT_NE(token, nullptr);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+    const QStringList dumpBefore = gamedump::dumpState(game);
+
+    Server_Card *extra = put(players[0], ZoneNames::TABLE);
+    tap(players[0], land);
+    counter(players[0], land, 3);
+    attach(players[0], extra, land);
+    setLife(players[1], 33);
+    moveTo(players[0], token, ZoneNames::GRAVE); // destroy_on_zone_change: the token is destroyed
+    put(players[1], ZoneNames::HAND);
+    ASSERT_NE(gamedump::dumpState(game), dumpBefore);
+    EXPECT_FALSE(before.sameAs(GameStateSnapshot::capture(game)));
+
+    ASSERT_TRUE(before.restore(game));
+    EXPECT_EQ(gamedump::firstDifference(dumpBefore, gamedump::dumpState(game)).toStdString(), "");
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(token->getId()), token);
+    EXPECT_FALSE(land->getTapped());
+    EXPECT_EQ(extra->getZone(), players[0]->getZones().value(ZoneNames::DECK));
+}
+
+TEST_F(GameStateSnapshotTest, DiffThenApplyEqualsCapture)
+{
+    Server_Card *token = nullptr;
+    Server_Card *land = put(players[0], ZoneNames::TABLE);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+    const QStringList dumpBefore = gamedump::dumpState(game);
+
+    Server_Card *extra = put(players[0], ZoneNames::TABLE);
+    tap(players[0], land);
+    counter(players[0], land, 2);
+    attach(players[0], extra, land);
+    setLife(players[0], 12);
+    token = makeToken(players[0]);
+    GameStateSnapshot after = GameStateSnapshot::capture(game);
+    hold(after);
+
+    GameStateDelta delta = GameStateDelta::diff(before, after);
+    EXPECT_FALSE(delta.isEmpty());
+    EXPECT_TRUE(delta.added.contains(token));
+    game->snapshotRegistry().hold(&delta, delta.referencedCards());
+    ASSERT_TRUE(delta.apply(game));
+    EXPECT_EQ(gamedump::firstDifference(dumpBefore, gamedump::dumpState(game)).toStdString(), "");
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+
+    // A diff of equal snapshots is empty.
+    EXPECT_TRUE(GameStateDelta::diff(before, GameStateSnapshot::capture(game)).isEmpty());
+}
+
+TEST_F(GameStateSnapshotTest, TokenDestroyedAfterSnapshotComesBackAndIsParkedNotDeleted)
+{
+    Server_Card *token = makeToken(players[0]);
+    ASSERT_NE(token, nullptr);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+    moveTo(players[0], token, ZoneNames::GRAVE);
+    EXPECT_TRUE(game->snapshotRegistry().isParked(token));
+    GameStateSnapshot after = GameStateSnapshot::capture(game);
+    GameStateDelta delta = GameStateDelta::diff(before, after);
+    EXPECT_TRUE(delta.cards.contains(token));
+    ASSERT_TRUE(delta.apply(game));
+    EXPECT_EQ(token->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+    EXPECT_FALSE(game->snapshotRegistry().isParked(token));
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+}
+
+TEST_F(GameStateSnapshotTest, RestoreAllPutsBackEveryCardField)
+{
+    Server_Card *land = put(players[0], ZoneNames::TABLE);
+    const Server_CardState saved = land->captureAll();
+    tap(players[0], land);
+    land->setCounter(0, 5);
+    Server_CardState changed = land->captureAll();
+    changed.rules.summoningSick = !saved.rules.summoningSick;
+    changed.rules.damage = saved.rules.damage + 4;
+    changed.rules.activeFace = saved.rules.activeFace + QStringLiteral("x");
+    land->restoreAll(changed);
+    EXPECT_EQ(land->captureAll().rules.damage, saved.rules.damage + 4);
+    land->restoreAll(saved);
+    EXPECT_TRUE(gamestate::sameCard(land->captureAll(), saved));
+}
+
+TEST_F(GameStateSnapshotTest, MeasuresSizes)
+{
+    Server_Card *token = nullptr;
+    mutate(token);
+    constexpr int kCopies = 200;
+    std::vector<std::unique_ptr<GameStateSnapshot>> copies;
+    copies.reserve(kCopies);
+    const size_t before = heapBytes();
+    for (int i = 0; i < kCopies; ++i) {
+        copies.push_back(std::make_unique<GameStateSnapshot>(GameStateSnapshot::capture(game)));
+    }
+    const size_t perSnapshot = (heapBytes() - before) / kCopies;
+
+    GameStateSnapshot a = GameStateSnapshot::capture(game);
+    tap(players[0], players[0]->getZones().value(ZoneNames::TABLE)->getCards().first());
+    counter(players[0], players[0]->getZones().value(ZoneNames::TABLE)->getCards().first(), 4);
+    GameStateSnapshot b = GameStateSnapshot::capture(game);
+    std::vector<std::unique_ptr<GameStateDelta>> deltas;
+    const size_t beforeDeltas = heapBytes();
+    for (int i = 0; i < kCopies; ++i) {
+        deltas.push_back(std::make_unique<GameStateDelta>(GameStateDelta::diff(a, b)));
+    }
+    const size_t perDelta = (heapBytes() - beforeDeltas) / kCopies;
+    int cardCount = 0;
+    for (const auto &z : a.zones) {
+        cardCount += z.cards.size();
+    }
+    std::cout << "[sizes] sizeof(Server_Card)=" << sizeof(Server_Card)
+              << " sizeof(Server_CardState)=" << sizeof(Server_CardState) << " cards_in_game=" << cardCount
+              << " bytes_per_snapshot=" << perSnapshot
+              << " delta_est_bytes(tap+counter)=" << deltas[0]->cards.size() * sizeof(Server_CardState)
+              << " delta_heap_measured(noisy)=" << perDelta << " delta_cards=" << deltas[0]->cards.size() << std::endl;
+    std::cout << "[delta] zones=" << deltas[0]->zones.size() << " added=" << deltas[0]->added.size();
+    for (auto it = deltas[0]->players.constBegin(); it != deltas[0]->players.constEnd(); ++it) {
+        std::cout << " p" << it.key() << "{ap=" << bool(it.value().ap) << " arrows=" << bool(it.value().arrows)
+                  << " ps=" << bool(it.value().ps) << " counters=" << bool(it.value().counters)
+                  << " mana=" << bool(it.value().mana) << "}";
+    }
+    std::cout << std::endl;
+    EXPECT_EQ(deltas[0]->cards.size(), 1);
+    EXPECT_GT(perSnapshot, 0u);
+}
