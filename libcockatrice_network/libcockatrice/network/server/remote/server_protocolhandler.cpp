@@ -400,6 +400,17 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
         return Response::RespNotInRoom;
     }
 
+    // #2325: seating test players needs the session's current admin rights too, not only those copied at join,
+    // and before a command can be forwarded to another server.
+    const bool sessionIsAdmin = userInfo && (userInfo->user_level() & ServerInfo_User::IsAdmin);
+    for (int i = 0; i < cont.game_command_size(); ++i) {
+        const auto type = static_cast<GameCommand::GameCommandType>(getPbExtension(cont.game_command(i)));
+        if ((type == GameCommand::ADD_TEST_PLAYER || type == GameCommand::REMOVE_TEST_PLAYER) &&
+            (!server->getAllowTestPlayers() || !sessionIsAdmin)) {
+            return Response::RespFunctionNotAllowed;
+        }
+    }
+
     QReadLocker roomsLocker(&server->roomsLock);
     Server_Room *room = server->getRooms().value(roomId);
     if (!room) {
@@ -410,6 +421,9 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
     Server_Game *game = room->getGames().value(cont.game_id());
     if (!game) {
         if (room->getExternalGames().contains(cont.game_id())) {
+            if (cont.has_acting_player_id() && cont.acting_player_id() != playerId) {
+                return Response::RespFunctionNotAllowed; // #2325: test players are never routed across servers
+            }
             server->sendIsl_GameCommand(cont, room->getExternalGames().value(cont.game_id()).server_id(),
                                         userInfo->session_id(), roomId, playerId);
             return Response::RespNothing;
@@ -421,6 +435,32 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
     auto *participant = game->getParticipants().value(playerId);
     if (!participant) {
         return Response::RespNotInRoom;
+    }
+
+    // #2325: an admin acts for a test player they control. Checked on every container: the server must allow test
+    // players, the session must be an admin's right now, and the seat must be a test player this session's seat
+    // controls. Commands that change who sits in the game always come from the admin's own seat.
+    if (cont.has_acting_player_id() && cont.acting_player_id() != playerId) {
+        if (!server->getAllowTestPlayers() || !sessionIsAdmin) {
+            return Response::RespFunctionNotAllowed;
+        }
+        Server_AbstractParticipant *testPlayer = game->controlledTestPlayer(participant, cont.acting_player_id());
+        if (!testPlayer) {
+            return Response::RespFunctionNotAllowed;
+        }
+        for (int i = 0; i < cont.game_command_size(); ++i) {
+            switch (static_cast<GameCommand::GameCommandType>(getPbExtension(cont.game_command(i)))) {
+                case GameCommand::LEAVE_GAME:
+                case GameCommand::KICK_FROM_GAME:
+                case GameCommand::JUDGE:
+                case GameCommand::ADD_TEST_PLAYER:
+                case GameCommand::REMOVE_TEST_PLAYER:
+                    return Response::RespFunctionNotAllowed;
+                default:
+                    break;
+            }
+        }
+        participant = testPlayer;
     }
 
     resetIdleTimer();

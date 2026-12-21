@@ -36,4 +36,7 @@ message Event_ServerIdentification {
     // Where this server's art packs are ([artpacks] url): the absolute URL of the folder holding index.json. Absent or
     // empty: the server announces none and the client looks for art-packs/ next to itself.
     optional string art_packs_url = 12;
+    // True when admins may add test players to games ([game] allow_test_players, #2325): Command_AddTestPlayer,
+    // Command_RemoveTestPlayer and CommandContainer.acting_player_id. Clients show the UI only to admins.
+    optional bool supports_test_players = 13;
 }

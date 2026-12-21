@@ -1,0 +1,32 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Admin-only test players (#2325). Only accepted when the server runs with [game] allow_test_players=true, which it
+// advertises in Event_ServerIdentification.supports_test_players, and only from a seated admin (never from a
+// spectator, a test player or a judge-forced command). Other servers refuse both with RespFunctionNotAllowed.
+//
+// A test player is a normal seat with no session of its own. The admin who added it controls it: they act for it by
+// sending game commands with CommandContainer.acting_player_id set to its player id, and they receive its private
+// events (hand, prompts, hidden zones). Its ServerInfo_PlayerProperties carries test_player and
+// test_player_controller_id. Test players are left out of game history and replay access.
+
+// Seat a test player in the caller's game before it starts. Answered with Response_AddTestPlayer.
+message Command_AddTestPlayer {
+    extend GameCommand {
+        optional Command_AddTestPlayer ext = 1370;
+    }
+    // Required: one of the caller's own saved decks (Command_DeckList ids). Refused with RespNameNotFound otherwise.
+    optional sint32 deck_id = 1 [default = -1];
+    // Display name. Empty: "Test player N". Trimmed, at most 40 characters, unique in the game (RespUsernameInvalid).
+    optional string name = 2;
+    // Mark the test player ready once its deck is loaded (the game starts when every seat is full and ready).
+    optional bool ready = 3 [default = true];
+}
+
+// Remove a test player the caller controls, before the game starts. After the start, concede as it or kick it.
+message Command_RemoveTestPlayer {
+    extend GameCommand {
+        optional Command_RemoveTestPlayer ext = 1371;
+    }
+    optional sint32 player_id = 1 [default = -1];
+}

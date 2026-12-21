@@ -260,6 +260,12 @@ public:
 
     Response::ResponseCode
     cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    /// The game's deck rules for @p newDeck (not taken over). RespOk, or the refusal with its reason in @p rc.
+    Response::ResponseCode validateDeck(DeckList *newDeck, ResponseContainer &rc);
+    /// Takes over a validated @p newDeck as this player's deck and tells the game (cmdDeckSelect's events).
+    void installDeck(DeckList *newDeck, GameEventStorage &ges);
+    /// The user whose saved decks Command_DeckSelect.deck_id names: the controlling admin's for a test player (#2325).
+    int deckOwnerUserId() const;
     Response::ResponseCode
     cmdSetSideboardPlan(const Command_SetSideboardPlan &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode

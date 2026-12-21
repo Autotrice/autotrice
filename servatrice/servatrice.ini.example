@@ -392,6 +392,11 @@ max_game_inactivity_time=120
 ; the database.  Default value is true.
 store_replays=true
 
+; Admin-only test players (#2325): admins may seat sessionless "test players" with their own saved decks and act for
+; them, to try multiplayer situations alone. For development deployments only; leave it off in production, where the
+; server then refuses the commands whatever a client sends. Default false.
+;allow_test_players=false
+
 ; Folder of Forge card scripts (forge-gui/res/cardsfolder in a Forge checkout) used by games created with
 ; "Automate card effects". Forge is GPL-3, so the scripts are not shipped with Servatrice; see
 ; docs/forge-rules.md for how to get them. Leave empty to refuse such games.

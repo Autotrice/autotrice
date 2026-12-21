@@ -259,6 +259,8 @@ bool AbstractServerSocketInterface::initSession()
         identEvent.set_art_packs_url(artPacks.toStdString());
     }
     identEvent.set_supports_server_icon(true);
+    // #2325: admin-only test players; clients show the UI to admins only, and the server checks again on every command.
+    identEvent.set_supports_test_players(servatrice->getAllowTestPlayers());
     const Servatrice::ServerIconSnapshot icon = servatrice->getServerIcon();
     if (!icon.hash.isEmpty()) {
         identEvent.set_server_icon_hash(icon.hash.toStdString());

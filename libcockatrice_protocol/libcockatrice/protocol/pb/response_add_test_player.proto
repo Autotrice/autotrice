@@ -1,0 +1,10 @@
+syntax = "proto2";
+import "response.proto";
+
+// Answer to Command_AddTestPlayer: the new seat's player id (use it as CommandContainer.acting_player_id).
+message Response_AddTestPlayer {
+    extend Response {
+        optional Response_AddTestPlayer ext = 1317;
+    }
+    optional sint32 player_id = 1 [default = -1];
+}
