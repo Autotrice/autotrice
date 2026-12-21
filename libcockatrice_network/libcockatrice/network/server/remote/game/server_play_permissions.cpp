@@ -929,9 +929,10 @@ int maxLandPlays(Server_Game *game, int playerId)
         }
         for (const rules::ScriptAbility &ability : liveStaticsOf(card, *face)) {
             const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(ability);
+            const bool rememberedPlayer = spec.rememberedPlayer && permanentMemoryOf(card).players.contains(playerId);
             if (!spec.isSupported() || spec.commandZone != commandZone ||
                 !conditionHolds(spec, *face, controller, card) ||
-                !spec.affects(isController, moreLandsFor(spec, controller))) {
+                !spec.affects(isController, moreLandsFor(spec, controller), rememberedPlayer)) {
                 continue;
             }
             if (spec.forbids) {
@@ -1022,10 +1023,13 @@ int maxLandPlays(Server_Game *game, int playerId)
     }
     // The statics of an Effect lasting this turn ("you may play an additional land this turn").
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, *library)) {
-        const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(effect.ability);
+        const rules::LandPlayStatic spec = rules::LandPlayStatic::forEffect(effect.ability);
+        const bool rememberedPlayer =
+            spec.rememberedPlayer && effect.remembersPlayer && effect.rememberedPlayers.contains(playerId);
         if (!spec.isSupported() || !effect.controller ||
             !conditionHolds(spec, *effect.face, effect.controller, effect.card) ||
-            !spec.affects(effect.controller->getPlayerId() == playerId, moreLandsFor(spec, effect.controller))) {
+            !spec.affects(effect.controller->getPlayerId() == playerId, moreLandsFor(spec, effect.controller),
+                          rememberedPlayer)) {
             continue;
         }
         if (spec.forbids) {
