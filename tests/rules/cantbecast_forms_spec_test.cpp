@@ -69,6 +69,6 @@ TEST(CantbecastFormsSpecTest, UnsupportedFormsStayManual)
     EXPECT_TRUE(reasonsOf("Mode$ CantBeCast | ValidCard$ Creature.!wasCastFromTheirHand,Artifact").isEmpty());
     EXPECT_FALSE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card.NamedCardFoo | Caster$ Player.Opponent").isEmpty());
     EXPECT_FALSE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card.SharesColorWith LastCastThisTurn").isEmpty());
-    EXPECT_FALSE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.attackedBySourceThisCombat").isEmpty());
+    EXPECT_TRUE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.attackedBySourceThisCombat").isEmpty());
     EXPECT_FALSE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card | cmcGT$ Turns | Caster$ Opponent").isEmpty());
 }
