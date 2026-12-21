@@ -4,6 +4,7 @@
 #include "../card_script.h"
 #include "../control_static.h"
 #include "../goad_static.h"
+#include "../hand_size_static.h"
 #include "../keyword_grant.h"
 #include "../lose_abilities.h"
 #include "../mana_ability.h"
@@ -124,6 +125,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // PLAYER-UNTAP-ADJUST: `Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>` is read by
     // the server's untap step.
     const PlayerUntapAdjust untapAdjust = PlayerUntapAdjust::parse(ability);
+    // HAND-SIZE: `Affected$ You|Player|Opponent | SetMaxHandSize$ ...` is applied during cleanup. checkHandSize
+    // claims a line it can read; on this path it refused it, so its own reasons below say what is wrong.
+    const HandSizeStatic handSize = HandSizeStatic::parse(ability);
+    const bool hasHandSize = handSize.kind != HandSizeStatic::None;
     const bool untapKeyword = untapAdjust.supported() && !ability.has(QStringLiteral("AddPower")) &&
                               !ability.has(QStringLiteral("AddToughness"));
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
@@ -293,6 +298,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key)) {
             continue;
+        }
+        if (hasHandSize && (key == QLatin1String("Affected") || key == QLatin1String("EffectZone") ||
+                            key == QLatin1String("SetMaxHandSize") || key == QLatin1String("RaiseMaxHandSize"))) {
+            continue; // HandSizeStatic has judged these
         }
         if (untapKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
                              key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key))) {
@@ -550,9 +559,26 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (hold.isSupported() &&
                    (key == QLatin1String("AddHiddenKeyword") || key == QLatin1String("DontUntap"))) {
             continue; // UNTAP-HOLD: UntapHoldStatic has read it
+        } else if (key == QLatin1String("EffectZone") &&
+                   reasons.contains(QStringLiteral("param:Continuous.EffectZone"))) {
+            continue; // a reader already named the zone it cannot be hosted from
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key
                                        : QStringLiteral("static-param:Continuous.") + key);
+        }
+    }
+    // A refused hand-size line names its own reason (the amount, the player) once; a `param:` reason belongs to
+    // the key's reader in the loop above, so the key itself is named when that is all it has.
+    if (hasHandSize) {
+        bool named = false;
+        for (const QString &why : handSize.reasons) {
+            if (!why.startsWith(QLatin1String("param:"))) {
+                reasons.append(why);
+                named = true;
+            }
+        }
+        if (!named) {
+            reasons.append(QStringLiteral("static-param:Continuous.SetMaxHandSize"));
         }
     }
     reasons.append(pt.reasons);
