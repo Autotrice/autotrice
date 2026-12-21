@@ -18,7 +18,8 @@ Server_CardState Server_Card::captureAll() const
     return state;
 }
 
-void Server_Card::restoreAll(const Server_CardState &state){
+void Server_Card::restoreAll(const Server_CardState &state)
+{
 #define SERVER_CARD_STATE_RESTORE(type, name) name = state.name;
     SERVER_CARD_STATE_FIELDS(SERVER_CARD_STATE_RESTORE)
 #undef SERVER_CARD_STATE_RESTORE
@@ -348,6 +349,12 @@ bool writeBack(Server_Game *game,
             qWarning() << "writeBack: card" << it.value().id << "is neither in play nor parked";
             return false;
         }
+        // restoreAll puts the stash pointer back, so the stashed card must still exist too.
+        Server_Card *stash = it.value().stashedCard;
+        if (stash && !cards.contains(stash) && !live.contains(stash) && !registry.isParked(stash)) {
+            qWarning() << "writeBack: the card stashed behind card" << it.value().id << "is gone";
+            return false;
+        }
     }
     for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
         if (!all.contains(it.key().first) || !all.value(it.key().first)->getZones().contains(it.key().second)) {
@@ -364,6 +371,10 @@ bool writeBack(Server_Game *game,
 
     for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
         registry.unpark(it.key());
+        // A parked stash goes back behind its card: the card owns it again, so the registry must let go of it.
+        if (it.value().stashedCard) {
+            registry.unpark(it.value().stashedCard);
+        }
         it.key()->restoreAll(it.value());
     }
     for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
@@ -389,6 +400,12 @@ bool writeBack(Server_Game *game,
                 Access::restoreMana(*p, *delta.mana);
             }
         }
+    }
+    // A card being retired may still hold a card stashed behind it. That stash is either back in play now (it is
+    // in the state just written) or itself in toRetire (liveCards follows the stash chain), so it is never the
+    // retired card's to delete: let go of it first, or ~Server_Card would free it (#2143).
+    for (Server_Card *card : toRetire) {
+        card->takeStashedCard();
     }
     for (Server_Card *card : toRetire) {
         registry.retire(card, false);
@@ -529,6 +546,11 @@ QSet<const Server_Card *> GameStateDelta::referencedCards() const
     QSet<const Server_Card *> out;
     for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
         out.insert(it.key());
+        // apply() points the card back at its stash, so the stash must be kept alive too, even when it is unchanged
+        // and so not a key here (#2143).
+        if (it.value().stashedCard) {
+            out.insert(it.value().stashedCard);
+        }
     }
     return out;
 }
@@ -588,6 +610,12 @@ bool SnapshotRegistry::isReferenced(const Server_Card *card) const
 
 void SnapshotRegistry::retire(Server_Card *card, bool neighboursLive)
 {
+    // ~Server_Card deletes the card stashed behind it, bypassing the holds. Take the stash out and retire it on its
+    // own, so a stash a held snapshot names is parked rather than freed, and a parked card never owns a stash that
+    // release() would free with it (#2143). Restoring the parked card puts the stash pointer back (restoreAll).
+    if (Server_Card *stash = card->takeStashedCard()) {
+        retire(stash, false);
+    }
     if (isReferenced(card)) {
         gamestate::Access::unlink(card, neighboursLive);
         parkedCards.insert(card);

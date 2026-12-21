@@ -215,6 +215,10 @@ bool cardMatches(const rules::CardScriptLibrary &library,
     if (!p.spec.hasCard) {
         return true;
     }
+    // `ValidCard$ Card.EffectSource`: the card the hosting Effect came from is the line's own source.
+    if (p.spec.effectSource && card != p.card) {
+        return false;
+    }
     rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(), card == p.card,
                                      p.card->getParentCard() == card, p.card);
     if (p.effect) {
@@ -358,6 +362,10 @@ int loyaltyActivationLimit(Server_Game *game, const rules::CardScriptLibrary &li
     eachProvider(game, library, rules::CastRestrictionStatic::NumLoyaltyAct, nullptr, [&](const Provider &p) {
         if (cardMatches(library, p, source, source->getZone()->getPlayer()->getPlayerId()) &&
             conditionHolds(game, library, p)) {
+            // OnlySourceAbs$: the extra activations are the source card's alone.
+            if (p.spec.onlySourceAbs && p.card != source) {
+                return false;
+            }
             twice |= p.spec.loyaltyTwice;
             additional += p.spec.loyaltyAdditional;
         }
