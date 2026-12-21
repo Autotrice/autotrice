@@ -12,6 +12,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
@@ -42,6 +43,8 @@ const QString kManualPower = QStringLiteral("manualPowerDelta");
 const QString kManualToughness = QStringLiteral("manualToughnessDelta");
 // Undo data of a Meld's exiled-with record: the EffectStatic id to drop.
 const QString kExileLinkId = QStringLiteral("exileLinkId");
+// Undo data of an UnlockDoor step: the door lists before and after.
+const QString kUnlockDoors = QStringLiteral("unlockDoors");
 
 /// Shows the other face of the permanent. The face is worked out when this runs, so two links that name the same
 /// permanent turn it twice. Undo restores the face that was up, and is refused once the face has changed again.
@@ -255,6 +258,51 @@ private:
     QString meldFace;
 };
 
+/// Unlocks or locks one door of a Room (CR 709.5): the door list on the permanent changes and the game notes the
+/// DoorUnlocked (and FullyUnlock) events. Undo puts the list back.
+class UnlockDoorEffect : public PlannedEffect
+{
+public:
+    UnlockDoorEffect(Server_AbstractPlayer *_controller, Server_Card *_card, QStringList _before, QStringList _after)
+        : controller(_controller), card(_card), before(std::move(_before)), after(std::move(_after))
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(card->getId()) != card || card->getUnlockedDoors() != before) {
+            return;
+        }
+        card->setUnlockedDoors(after);
+        serverrules::invalidateActiveEvalCache(controller->getGame());
+        Server_Game *game = controller->getGame();
+        for (const QString &door : after) {
+            if (!before.contains(door)) {
+                game->noteCardEvent(rules::TriggerSpec::Event::DoorUnlocked, card);
+            }
+        }
+        if (before.size() < 2 && after.size() >= 2) {
+            game->noteCardEvent(rules::TriggerSpec::Event::FullyUnlock, card); // CR 709.5i
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = controller->getPlayerId();
+        step.cardId = card->getId();
+        step.data.insert(kUnlockDoors, true);
+        step.data.insert(QStringLiteral("before"), before);
+        step.data.insert(QStringLiteral("after"), after);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_AbstractPlayer *controller;
+    Server_Card *card;
+    QStringList before;
+    QStringList after;
+};
+
 class SetStateHandler : public EffectHandler
 {
 public:
@@ -265,11 +313,14 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("SetState"), QStringLiteral("Meld")};
+        return {QStringLiteral("SetState"), QStringLiteral("Meld"), QStringLiteral("UnlockDoor")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("UnlockDoor")) {
+            return planUnlockDoor(link, ctx, out);
+        }
         rules::SetStateSpec spec;
         const bool parsed = rules::SetStateSpec::parseAbility(nullptr, link, spec);
         // The resolver has already measured a ConditionCheckSVar$ gate; a link that reaches here passed it.
@@ -366,6 +417,18 @@ public:
         if (step.data.contains(kExileLinkId)) {
             return {}; // the exiled-with record of a meld already taken back leaves nothing to check
         }
+        if (step.data.contains(kUnlockDoors)) {
+            Server_Player *p = findLivePlayer(game, step.playerId);
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
+            if (!permanent) {
+                return QStringLiteral("the Room is no longer on the battlefield");
+            }
+            if (permanent->getUnlockedDoors() != step.data.value(QStringLiteral("after")).toStringList()) {
+                return QStringLiteral("%1's doors have changed since the resolve").arg(nameOf(permanent));
+            }
+            return {};
+        }
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
         const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
@@ -400,6 +463,13 @@ public:
             return;
         }
         Server_Player *p = findLivePlayer(game, step.playerId);
+        if (step.data.contains(kUnlockDoors)) {
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
+                permanent->setUnlockedDoors(step.data.value(QStringLiteral("before")).toStringList());
+            }
+            return;
+        }
         if (step.data.contains(kTurnedUp)) {
             undoTurnFaceUp(p, step, ges);
             return;
@@ -413,6 +483,79 @@ public:
     }
 
 private:
+    /// UnlockDoor: unlocks or locks one door of a target Room (CR 709.5). A Room on the battlefield has one
+    /// unlocked door; unlocking opens the other half, locking closes the second one again.
+    static QString planUnlockDoor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        if (!ctx.caster) {
+            return QStringLiteral("nobody is changing the doors; resolve it by hand");
+        }
+        bool targetMin0 = false;
+        link.param(QStringLiteral("TargetMin")).trimmed().toInt(&targetMin0);
+        if (!ctx.targetCard && targetMin0) {
+            return {}; // an optional target that wasn't taken: nothing to unlock
+        }
+        Server_Card *card = ctx.targetCard;
+        Server_CardZone *table = card ? card->getZone() : nullptr;
+        if (!card || !table || table->getName() != ZoneNames::TABLE) {
+            return QStringLiteral("UnlockDoor needs a permanent on the battlefield as its target");
+        }
+        if (ctx.isLeaving && ctx.isLeaving(card)) {
+            return QStringLiteral("%1 is leaving the battlefield; change its doors by hand").arg(nameOf(card));
+        }
+        if (card->getFaceDown() || !card->getCopyOf().isEmpty() || !card->getTokenScript().isEmpty()) {
+            return QStringLiteral("%1 is face down, a token or a copy; change its doors by hand").arg(nameOf(card));
+        }
+        if (!ctx.library) {
+            return QStringLiteral("no card scripts; change the doors by hand");
+        }
+        const auto lookup = ctx.library->find(card->getName());
+        if (!lookup || !lookup.script->isSplit()) {
+            return QStringLiteral("%1 is not a Room the server can read").arg(nameOf(card));
+        }
+        const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
+        if (layout.faceNames.size() != 2) {
+            return QStringLiteral("%1 does not have two doors").arg(nameOf(card));
+        }
+        QString mode = link.param(QStringLiteral("Mode")).trimmed();
+        if (mode == QLatin1String("LockOrUnlock")) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.responderId = ctx.caster->getPlayerId();
+            spec.min = 1;
+            spec.max = 1;
+            spec.text = QStringLiteral("Lock or unlock a door of %1?").arg(nameOf(card));
+            spec.options = {{QStringLiteral("unlock"), QStringLiteral("Unlock a door")},
+                            {QStringLiteral("lock"), QStringLiteral("Lock a door")}};
+            QStringList keys;
+            if (!ctx.ask(spec, keys)) {
+                return {};
+            }
+            mode = keys.value(0) == QLatin1String("lock") ? QStringLiteral("Lock") : QStringLiteral("Unlock");
+        }
+        QStringList before = card->getUnlockedDoors();
+        QStringList after = before;
+        if (mode == QLatin1String("Unlock")) {
+            for (const QString &face : layout.faceNames) {
+                if (!after.contains(face)) {
+                    after.append(face);
+                    break;
+                }
+            }
+        } else if (mode == QLatin1String("Lock")) {
+            if (after.size() >= 2) {
+                after.removeLast();
+            }
+        } else {
+            return QStringLiteral("this door change is done by hand");
+        }
+        if (after == before) {
+            return {};
+        }
+        out.effects.append(std::make_shared<UnlockDoorEffect>(ctx.caster, card, before, after));
+        return {};
+    }
+
     /// MELD (#2067): only when both named halves are on the activator's battlefield and the source can show the meld
     /// face. Anything else is refused with a gap reason rather than automated wrongly.
     static QString planMeld(const rules::ScriptAbility &link,
