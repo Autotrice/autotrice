@@ -3079,6 +3079,7 @@ int replacedDamageAmount(Server_Game *game,
         PreventStep,
         ShieldStep,
         HalfStep,
+        HalfStepUp, // `HalfDown`: the other half is prevented, so the damage left is rounded up
         AllButStep,
         MinusStep,
         DoubleStep,
@@ -3138,7 +3139,7 @@ int replacedDamageAmount(Server_Game *game,
                 by = holder->getName();
                 break;
             case rules::ReplacementSpec::DamageAmount::HalfDown:
-                chain.append({HalfStep, 0});
+                chain.append({HalfStepUp, 0});
                 by = holder->getName();
                 break;
             case rules::ReplacementSpec::DamageAmount::SetTo:
@@ -3248,6 +3249,10 @@ int replacedDamageAmount(Server_Game *game,
                     break;
                 case HalfStep:
                     dealt /= 2;
+                    *stoppedOut += before - dealt;
+                    break;
+                case HalfStepUp:
+                    dealt -= dealt / 2;
                     *stoppedOut += before - dealt;
                     break;
                 case AllButStep:
