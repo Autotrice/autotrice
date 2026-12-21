@@ -190,6 +190,7 @@ void registerShuffleChecks(EffectRegistry &registry);
 void registerDiscardUnlessChecks(EffectRegistry &registry);
 void registerLifeEndChecks(EffectRegistry &registry);
 void registerVentureChecks(EffectRegistry &registry);
+void registerDayTimeChecks(EffectRegistry &registry);
 
 } // namespace rules
 
