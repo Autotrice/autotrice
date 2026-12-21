@@ -74,9 +74,8 @@ TEST(T5ReplMovedChains, ExileThenEffectRunsTheFollowUp)
         "RepExile | ActiveZones$ Battlefield",
         "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard | SubAbility$ "
         "DBEffect",
-        {{"DBEffect",
-          "DB$ Effect | Duration$ Permanent | StaticAbilities$ MayPlay | RememberObjects$ ReplacedCard | "
-          "ForgetOnMoved$ Exile"},
+        {{"DBEffect", "DB$ Effect | Duration$ Permanent | StaticAbilities$ MayPlay | RememberObjects$ ReplacedCard | "
+                      "ForgetOnMoved$ Exile"},
          {"MayPlay", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
                      "MayPlayIgnoreColor$ True"}});
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
@@ -94,7 +93,8 @@ TEST(T5ReplMovedChains, ExileThenDelayedTriggerStaysManual)
         {{"DBDelayTrigger",
           "DB$ DelayedTrigger | RememberObjects$ ReplacedCard | Mode$ Phase | Phase$ End of Turn | Execute$ TrigReturn "
           "| TriggerDescription$ Return it to the battlefield."},
-         {"TrigReturn", "DB$ ChangeZone | Defined$ DelayTriggerRemembered | Origin$ Exile | Destination$ Battlefield"}});
+         {"TrigReturn",
+          "DB$ ChangeZone | Defined$ DelayTriggerRemembered | Origin$ Exile | Destination$ Battlefield"}});
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
 }
 
@@ -164,9 +164,9 @@ TEST(T5ReplMovedChains, SpellCastThroughTheSourceStaysManual)
 {
     // Eelectrocute / Glimpse the Cosmos: `Card.CastSa Spell.MayPlaySource` needs the record of which permission
     // cast the spell, which the server does not keep at a move.
-    const ReplacementSpec s = parseLine(
-        "Event$ Moved | ValidLKI$ Card.CastSa Spell.MayPlaySource | Origin$ Stack | Destination$ Graveyard | "
-        "ReplaceWith$ MoveExile",
-        "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile");
+    const ReplacementSpec s =
+        parseLine("Event$ Moved | ValidLKI$ Card.CastSa Spell.MayPlaySource | Origin$ Stack | Destination$ Graveyard | "
+                  "ReplaceWith$ MoveExile",
+                  "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile");
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
 }

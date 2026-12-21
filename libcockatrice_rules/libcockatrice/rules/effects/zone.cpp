@@ -1543,8 +1543,8 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         // KW-NINJUTSU (commander ninjutsu): `Defined$ Self` leaves the command zone onto the battlefield.
         // An Effect exiling itself also leaves it: Rod of Absorption exiles the spell it remembered and then
         // exiles its own card from the command zone.
-        const bool selfLeaves = self && (destination == QLatin1String("Battlefield") ||
-                                         destination == QLatin1String("Exile"));
+        const bool selfLeaves =
+            self && (destination == QLatin1String("Battlefield") || destination == QLatin1String("Exile"));
         if (!selfLeaves) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.Command"));
         }
