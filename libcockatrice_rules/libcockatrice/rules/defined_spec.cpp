@@ -14,7 +14,15 @@ void parseFilter(DefinedSpec &spec, const QString &value)
     }
     const QString rest = value.mid(dot + 1).trimmed();
     if (!rest.isEmpty()) {
+        // A filter may name only properties (`Targeted.nonVehicle`, `Self.!Creature`): with no base they apply to
+        // any card, so they are read as if written after `Card`.
         spec.selector = ValidSelector::parse(rest);
+        if (!spec.selector.unsupported.isEmpty()) {
+            const ValidSelector asCard = ValidSelector::parse(QStringLiteral("Card.") + rest);
+            if (asCard.unsupported.isEmpty()) {
+                spec.selector = asCard;
+            }
+        }
         spec.selectorErrors = spec.selector.unsupported;
     }
 }
@@ -113,12 +121,17 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         parseZoneForm(spec, v, QStringLiteral("ValidLibrary "), QStringLiteral("Library"))) {
         return spec;
     }
-    if (v == QLatin1String("Self") || v == QLatin1String("EffectSource") || v == QLatin1String("CorrectedSelf") ||
-        v == QLatin1String("Effect.Self")) {
+    if (v == QLatin1String("Self") || v == QLatin1String("Card.Self") || v == QLatin1String("EffectSource") ||
+        v == QLatin1String("CorrectedSelf") || v == QLatin1String("Effect.Self")) {
         // CorrectedSelf is the source with its controller corrected to the effect's controller; the server reads
-        // the source itself. Effect.Self names the source even after it left the battlefield.
+        // the source itself. Effect.Self names the source even after it left the battlefield. Card.Self is Forge's
+        // card spelling of the same source permanent.
         spec.kind = Self;
         spec.effectSource = v == QLatin1String("EffectSource") || v == QLatin1String("Effect.Self");
+    } else if (v.startsWith(QLatin1String("Self."))) {
+        // `Self.<selector>`: the effect's own permanent, kept only when it matches (`Self.nonCreature`).
+        spec.kind = Self;
+        parseFilter(spec, v);
     } else if (v == QLatin1String("Targeted") || v == QLatin1String("ThisTargetedCard") ||
                v == QLatin1String("TargetedCard") || v.startsWith(QLatin1String("Targeted.")) ||
                v.startsWith(QLatin1String("ThisTargetedCard.")) || v.startsWith(QLatin1String("TargetedCard."))) {
