@@ -57,6 +57,11 @@ bool isCardRef(const QString &v)
         QStringLiteral("TriggeredCardLKICopy"),
         QStringLiteral("TriggeredTarget"),
         QStringLiteral("TriggeredTargetLKICopy"),
+        // Both are read by the shared Defined reader: the card kept by a ChooseCard link and the effect's own
+        // source with the controller corrected to the effect's.
+        QStringLiteral("ChosenCard"),
+        QStringLiteral("CorrectedSelf"),
+        QStringLiteral("Imprinted"),
     };
     return refs.contains(v);
 }
