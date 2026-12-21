@@ -766,6 +766,7 @@ void Server_Player::clearZones()
 
     lastDrawList.clear();
     miracleCasts.clear();
+    deferredMiracles.clear();
 }
 
 void Server_Player::addCounter(Server_Counter *counter)
@@ -1478,15 +1479,37 @@ void Server_Player::noteDrawEvents(int drawn, GameEventStorage *miracleGes)
     QString why;
     if (keyword.isEmpty()) {
         why = QStringLiteral("a miracle the server can't read or decide: cast it by hand");
-    } else if (!miracleGes) {
-        why = QStringLiteral("drawn by an effect: cast it for its miracle cost by hand");
-    } else if (!openMiraclePrompt(first, keyword, *miracleGes)) {
-        why = QStringLiteral("another question is open: cast it for its miracle cost by hand");
+    } else if (!miracleGes || !openMiraclePrompt(first, keyword, *miracleGes)) {
+        // A draw during a resolve (or another question) can't interrupt it: the offer waits for it to finish.
+        deferMiracle(first, keyword);
+        return;
     }
     if (!why.isEmpty()) {
         gaplog::recordGap(game, QStringLiteral("manual:miracle"), first->getName(), QStringLiteral("miracle"), {}, why,
                           QStringLiteral("noteDrawEvents"));
     }
+}
+
+void Server_Player::deferMiracle(Server_Card *card, const QString &keyword)
+{
+    if (card && !keyword.isEmpty()) {
+        deferredMiracles.append({card->getId(), keyword});
+    }
+}
+
+void Server_Player::openDeferredMiraclePrompt(GameEventStorage &ges)
+{
+    if (conceded || game->getPendingResolve() || deferredMiracles.isEmpty()) {
+        return;
+    }
+    const DeferredMiracle next = deferredMiracles.takeFirst();
+    Server_CardZone *hand = zones.value(ZoneNames::HAND);
+    Server_Card *card = hand ? hand->getCard(next.cardId) : nullptr;
+    if (!card) {
+        openDeferredMiraclePrompt(ges); // it left the hand meanwhile (discarded, played): the next one
+        return;
+    }
+    openMiraclePrompt(card, next.keyword, ges);
 }
 
 bool Server_Player::openMiraclePrompt(Server_Card *card, const QString &keyword, GameEventStorage &ges)
@@ -3089,6 +3112,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             const int before = zones.value(ZoneNames::HAND)->getCards().size();
             drawCards(ges, draws);
             drawn = zones.value(ZoneNames::HAND)->getCards().size() - before;
+            noteDrawEvents(drawn); // a cycling draw is a draw like any other (CR 121.1)
         }
         if (loseLife > 0) {
             mutators::changeLife(this, ges, -loseLife);

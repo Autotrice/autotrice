@@ -2060,6 +2060,33 @@ void Server_Game::refreshEnteredFacts(GameEventStorage &ges)
 void Server_Game::openDeferredEnterPrompt(GameEventStorage &ges)
 {
     rules->enterPrompts.advance(this, ges);
+    openDeferredMiraclePrompt(ges); // a draw a resolve left waiting
+}
+
+void Server_Game::openDeferredMiraclePrompt(GameEventStorage &ges)
+{
+    if (!automateCardEffects || rules->pendingResolve) {
+        return;
+    }
+    QList<Server_Player *> players;
+    for (Server_AbstractPlayer *each : getPlayers()) {
+        if (auto *player = qobject_cast<Server_Player *>(each); player && !player->getConceded()) {
+            players.append(player);
+        }
+    }
+    // APNAP: the active player's offer first, then the rest in turn order.
+    for (int i = 0; i < players.size(); ++i) {
+        if (players[i]->getPlayerId() == activePlayer) {
+            std::rotate(players.begin(), players.begin() + i, players.end());
+            break;
+        }
+    }
+    for (Server_Player *player : players) {
+        player->openDeferredMiraclePrompt(ges);
+        if (rules->pendingResolve) {
+            return; // one question at a time
+        }
+    }
 }
 
 Response::ResponseCode
