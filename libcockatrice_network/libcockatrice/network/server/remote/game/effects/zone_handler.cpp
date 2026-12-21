@@ -3027,13 +3027,13 @@ private:
     static QString
     askOwnerPosition(const rules::ZoneMoveSpec &spec, const EffectPlanContext &ctx, const EffectTarget &target, int &x)
     {
-        Server_Player *owner = target.controller; // a spell's holder is its owner
+        Server_Player *owner = target.controller; // the holder, when the card's owner isn't recorded
         const bool onStack =
             target.card->getZone() && target.card->getZone()->getName() == QLatin1String(ZoneNames::STACK);
-        if (!onStack) {
-            if (const QString reason = findOwner(ctx.game, target.card, target.controller, owner); !reason.isEmpty()) {
-                return reason;
-            }
+        // A spell's controller is not necessarily its owner (CR 108.3): read the owner from the card's annotation,
+        // as for a permanent.
+        if (const QString reason = findOwner(ctx.game, target.card, target.controller, owner); !reason.isEmpty()) {
+            return reason;
         }
         const bool ownerDecides = spec.alternativeDecider == QLatin1String("TargetedOwner");
         Server_Player *decider = ownerDecides ? owner : ctx.caster;

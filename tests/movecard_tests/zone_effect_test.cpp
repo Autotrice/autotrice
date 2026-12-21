@@ -21,6 +21,7 @@
 #include <QRegularExpression>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -1619,6 +1620,29 @@ TEST_F(ZoneEffectTest, AetherGustOwnerPutsTheSpellOnTopAndUndoes)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     ASSERT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
     EXPECT_EQ(int(zone(players[1], ZoneNames::DECK)->getCards().size()), library);
+}
+
+// CR 108.3: a spell's owner is not necessarily its controller; the owner is asked where it goes.
+TEST_F(ZoneEffectTest, AetherGustAsksTheSpellOwnerNotItsController)
+{
+    startGame();
+    Server_Card *onStack = put(players[0], "Test Bear", ZoneNames::STACK);
+    ASSERT_NE(onStack, nullptr);
+    // The "Owner: name" line a cross-player move adds (server_abstract_player.cpp noteOwnerAnnotation): the spell
+    // is on player 0's stack but owned by player 1.
+    GameEventStorage ownerGes;
+    players[0]->setCardAttrHelper(ownerGes, players[0]->getPlayerId(), ZoneNames::STACK, onStack->getId(),
+                                  AttrAnnotation,
+                                  QStringLiteral("Owner: %1")
+                                      .arg(QString::fromStdString(players[1]->getUserInfo()->name())));
+    Server_Card *spell = put(players[0], "Aether Gust", ZoneNames::STACK);
+    ASSERT_TRUE(spell);
+    ASSERT_EQ(arrow(players[0], spell, onStack), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    EXPECT_EQ(request.prompt().responder_player_id(), players[1]->getPlayerId())
+        << "the owner decides, not the player whose stack it is on";
 }
 
 TEST_F(ZoneEffectTest, GraveyardToBattlefieldManualCardEntersAndEmitsPartialNotice)
