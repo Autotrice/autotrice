@@ -2337,8 +2337,8 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString bottomType;
             return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
                    parseMostProminentCreatureTypeProp(p, mode) || stateProps.contains(p) ||
-                   parseBottomTypeProp(p, bottomZone, bottomType) ||
-                   triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
+                   parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
+                   !attachedToWord(p).isEmpty() || negType ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                 allowSpellBase)) ||

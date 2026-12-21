@@ -43,13 +43,12 @@ bool supported(const char *text)
 
 TEST(SuperlativeSharesSecondPass, LeastToughness)
 {
-    for (const char *sel : {"Creature.leastToughness", "Creature.!leastToughness", "Creature.greatestToughness",
-                            "Creature.leastToughnessControlledByYou", "Creature.leastToughnessControlledByOpponent",
-                            "Creature.leastToughnessControlledByTargeted", "Creature.leastToughnessControlledByRemembered",
-                            "Creature.leastToughnessControlledByCardController",
-                            "Creature.leastToughnessControlledByTriggeredPlayer",
-                            "Creature.leastToughnessControlledByTriggeredDefendingPlayer",
-                            "Creature.greatestToughnessControlledByYou"}) {
+    for (const char *sel :
+         {"Creature.leastToughness", "Creature.!leastToughness", "Creature.greatestToughness",
+          "Creature.leastToughnessControlledByYou", "Creature.leastToughnessControlledByOpponent",
+          "Creature.leastToughnessControlledByTargeted", "Creature.leastToughnessControlledByRemembered",
+          "Creature.leastToughnessControlledByCardController", "Creature.leastToughnessControlledByTriggeredPlayer",
+          "Creature.leastToughnessControlledByTriggeredDefendingPlayer", "Creature.greatestToughnessControlledByYou"}) {
         EXPECT_TRUE(supported(sel)) << sel;
     }
     EXPECT_FALSE(supported("Creature.leastToughnessControlledByBogus"));
@@ -230,7 +229,8 @@ TEST(SuperlativeSharesSecondPass, PowerExtremeTriggeredForms)
 {
     for (const char *sel :
          {"Creature.leastPowerControlledByTriggeredPlayer", "Creature.leastPowerControlledByTriggeredTarget",
-          "Creature.leastPowerControlledByTriggeredDefendingPlayer", "Creature.greatestPowerControlledByTriggeredPlayer"}) {
+          "Creature.leastPowerControlledByTriggeredDefendingPlayer",
+          "Creature.greatestPowerControlledByTriggeredPlayer"}) {
         EXPECT_TRUE(supported(sel)) << sel;
     }
 

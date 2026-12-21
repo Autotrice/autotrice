@@ -25,9 +25,9 @@ struct PowerExtremes
     bool allKnown = false;
     int allMax = 0;
     int allMin = std::numeric_limits<int>::max(); ///< no creature read leaves it at the sentinel: leastPower is Unknown
-    QHash<int, int> maxByController; ///< controller id -> greatest power among their creatures
-    QHash<int, int> minByController; ///< controller id -> least power among their creatures
-    QSet<int> unknownControllers;    ///< controller id -> one of their creatures' power is unreadable
+    QHash<int, int> maxByController;              ///< controller id -> greatest power among their creatures
+    QHash<int, int> minByController;              ///< controller id -> least power among their creatures
+    QSet<int> unknownControllers;                 ///< controller id -> one of their creatures' power is unreadable
     /// leastToughness / greatestToughness: the same creature set, read for toughness. allKnown and
     /// unknownControllers are shared with the power extremes (a card's P/T is read together).
     int allMaxToughness = 0;
