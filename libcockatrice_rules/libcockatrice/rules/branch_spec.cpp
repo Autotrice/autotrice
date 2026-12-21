@@ -134,7 +134,8 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
                                           "TrueSubAbility",      "FalseSubAbility",
                                           "SubAbility",          "Cost",
                                           "ValidTgts",           "TargetMin",
-                                          "TargetMax",           "TgtZone"};
+                                          "TargetMax",           "TgtZone",
+                                          "TargetType"};
     for (const auto &[key, value] : branch.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI")) ||
             key == QLatin1String("TgtPrompt")) {
@@ -199,7 +200,7 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
         for (const auto &pair : branch.params) {
             if (pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt") ||
                 pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax") ||
-                pair.first == QLatin1String("TgtZone")) {
+                pair.first == QLatin1String("TgtZone") || pair.first == QLatin1String("TargetType")) {
                 // The count rides with the target: "up to one" stays optional on the carrier.
                 carrier.params.append(pair);
             }

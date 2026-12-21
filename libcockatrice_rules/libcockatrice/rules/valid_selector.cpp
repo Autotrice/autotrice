@@ -2180,6 +2180,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "YourTeamCtrl",
                                         "OppCtrl",
                                         "YouDontCtrl",
+                                        "OwnerDoesntControl",
                                         "greatestPower",
                                         "greatestPowerControlledByYou",
                                         "greatestPowerControlledByTargeted",
@@ -2351,6 +2352,8 @@ ValidSelector ValidSelector::parse(const QString &text,
                                              "!HasCounters",
                                              "SaddledThisTurn",
                                              "IsSuspected",
+                                             "harnessed",
+                                             "FullyUnlocked",
                                              "foretold",
                                              "prepared",
                                              "IsPrepared",
@@ -2404,7 +2407,19 @@ ValidSelector ValidSelector::parse(const QString &text,
                                      parseKeywordProp(part, bareKeyword, bareKeywordNegated);
         const bool wholeProp = bareAttachment || barePlayerRef || bareNamedProp || bareCombatRefProp || bareKeywordProp;
         const int dot = wholeProp ? -1 : part.indexOf(QLatin1Char('.'));
-        term.base = wholeProp ? QStringLiteral("Card") : dot < 0 ? part : part.left(dot);
+        // Forge also writes a conjunction without a dot (`Artifact+Creature`, `Creature+YouCtrl`): the first word is
+        // the base and the rest are properties of the same card.
+        QStringList plusParts;
+        if (!wholeProp && dot < 0 && part.contains(QLatin1Char('+'))) {
+            plusParts = part.split(QLatin1Char('+'), Qt::SkipEmptyParts);
+            if (plusParts.size() < 2) {
+                plusParts.clear();
+            }
+        }
+        term.base = wholeProp              ? QStringLiteral("Card")
+                    : !plusParts.isEmpty() ? plusParts.first()
+                    : dot < 0              ? part
+                                           : part.left(dot);
         // STACK-OBJECTS: an ability token on a stack, for a ValidStack-style caller.
         term.stackAbility = !bareAttachment && !barePlayerRef && allowStackAbilityBase &&
                             (term.base == QLatin1String("Ability") || term.base == QLatin1String("Activated") ||
@@ -2413,6 +2428,8 @@ ValidSelector ValidSelector::parse(const QString &text,
             // `OwnedBy <spec>` / `ControlledBy <spec>` / `EnteredUnder <spec>` / `named<name>` / `attacking <spec>`
             // or a bare keyword test with no base reads as `Card.<prop>`.
             term.props = {part};
+        } else if (!plusParts.isEmpty()) {
+            term.props = plusParts.mid(1);
         } else if (dot >= 0) {
             term.props = part.mid(dot + 1).split(QLatin1Char('+'));
         }
@@ -2457,10 +2474,6 @@ ValidSelector ValidSelector::parse(const QString &text,
         // T6-SEL-SPELL-BASE: `Spell` is read by every caller, not only a stack-aware one. A card on the stack is
         // judged exactly (matchTerm reads onStackZone), and away from the stack Forge writes `Spell` for an
         // instant or sorcery card (DigMultiple's `ChangeValid$ Land,Spell.!Aura`), so no caller loses a form.
-        if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isAnyBase(term.base) &&
-            !term.stackAbility && !isSpellBase(term.base) && !memoryBase && !isTypeWord(term.base)) {
-            selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
-        }
         // A property the server can answer on its own; @p xOk lets an `X` numeric test count.
         auto known = [&](const QString &raw, bool xOk) {
             // CONTROLLER-REFS: `EnchantedPlayerCtrl` and kin are read as the `ControlledBy` / `OwnedBy` property.
@@ -2504,6 +2517,24 @@ ValidSelector ValidSelector::parse(const QString &text,
                    parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
                    parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
         };
+        // `CastSa Spell.<prop>`: the card was cast as a spell; its properties are the cast record's, read as Card's.
+        if (term.base == QLatin1String("CastSa Spell") && !term.props.isEmpty()) {
+            term.base = QStringLiteral("Card");
+        }
+        // A bare property with no base is a property of the card itself (`harnessed`, `!ChosenCard`): read it as
+        // `Card.<prop>` so the generic `!` reader and matchProp handle it. A type word of the type table keeps its
+        // base meaning; a shape-only word (`FullyUnlocked`) is a property when the lists above know it.
+        if (term.props.isEmpty() && term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) &&
+            !isAnyBase(term.base) && !term.stackAbility && !isSpellBase(term.base) && !memoryBase &&
+            !typeProps().contains(term.base) && !subtypeProps().contains(term.base) &&
+            (known(term.base, true) || (term.base.startsWith(QLatin1Char('!')) && known(term.base.mid(1), true)))) {
+            term.props = {term.base};
+            term.base = QStringLiteral("Card");
+        }
+        if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isAnyBase(term.base) &&
+            !term.stackAbility && !isSpellBase(term.base) && !memoryBase && !isTypeWord(term.base)) {
+            selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
+        }
         // Forge also separates properties with dots (`Aura.Other.YouOwn`): a compound the server does not know as a
         // whole is read as its parts when every part is a property it knows. A card name after `named` may hold a dot
         // itself, so it is never split.
@@ -3162,6 +3193,11 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             // Owned by someone else; unanswerable where the server doesn't know the owner (a battlefield permanent
             // can have changed hands, and its owner is not tracked there).
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("OwnerDoesntControl")) {
+            // The permanent is controlled by a player other than its owner (it changed hands). Both ids must be read.
+            m = (!card.ownerKnown || card.controllerId < 0) ? Match::Unknown
+                : card.ownerId != card.controllerId         ? Match::Yes
+                                                            : Match::No;
         } else if (prop == QLatin1String("NotDefinedTargeted")) {
             m = !card.targetedCardKnown ? Match::Unknown : card.isTargetedCard ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("targetedBy")) {
@@ -3534,6 +3570,10 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = !card.crewedThisTurnKnown ? Match::Unknown : card.crewedThisTurn ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("SaddledThisTurn")) {
         m = !card.saddledThisTurnKnown ? Match::Unknown : card.saddledThisTurn ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("harnessed")) {
+        m = !card.harnessedKnown ? Match::Unknown : card.harnessed ? Match::Yes : Match::No;
+    } else if (prop == QLatin1String("FullyUnlocked")) {
+        m = !card.fullyUnlockedKnown ? Match::Unknown : card.fullyUnlocked ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("IsSuspected")) {
         m = !card.suspectedKnown ? Match::Unknown : card.isSuspected ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("foretold")) {
