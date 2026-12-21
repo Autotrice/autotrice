@@ -95,6 +95,15 @@ AffectedZones AffectedZones::parse(const ScriptAbility &ability)
 {
     AffectedZones result;
     if (!ability.has(QStringLiteral("AffectedZone"))) {
+        // CR 604.3: a characteristic-defining ability functions in every zone. A line that restricts where it is
+        // hosted (`EffectZone$ Battlefield`) or excludes a zone still names only what it says.
+        const bool cda = ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True");
+        const QString effectZone = ability.param(QStringLiteral("EffectZone")).trimmed();
+        if (cda && (effectZone.isEmpty() || effectZone == QLatin1String("All")) &&
+            !ability.has(QStringLiteral("ExcludeZone"))) {
+            result.all = true;
+            return result;
+        }
         result.words.append(QStringLiteral("Battlefield"));
         return result;
     }
@@ -201,9 +210,10 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     const bool sets =
         !result.defining && (ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")));
     static const QSet<QString> setKeys = {
-        "Affected",  "AffectedDefined",   "SetPower",   "SetToughness", "AddKeyword", "AffectedZone", "AddType",
-        "Station",   "EffectZone",        "AddAbility", "AddTrigger",   "AddSVar",    "SetColor",     "Goad",
-        "Secondary", "TopCardOfLibraryIs"};
+        "Affected", "AffectedDefined", "SetPower", "SetToughness", "AddKeyword", "AffectedZone", "AddType", "Station",
+        "EffectZone", "AddAbility", "AddTrigger", "AddSVar", "SetColor", "Goad", "Secondary", "TopCardOfLibraryIs",
+        // A granted replacement rides beside base P/T: AbilityGrant judges it, the P/T half is still read.
+        "AddReplacementEffect", "AddReplacementEffects"};
     if (sets && (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")))) {
         return result;
     }
@@ -229,8 +239,19 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         const bool combatKeyword =
             key == QLatin1String("AddHiddenKeyword") && !result.defining && !sets &&
             CombatRestriction::fromHiddenKeyword(value, ValidSelector()).kind != CombatRestriction::None;
+        // CDA-LAYERS: a defining static may share its line with another layer's keys (a type, keyword or ability
+        // grant): those readers judge their own keys, and the P/T half is still read here.
+        const bool otherLayer =
+            result.defining &&
+            (key == QLatin1String("AddKeyword") || key == QLatin1String("AddType") ||
+             key == QLatin1String("AddAbility") || key == QLatin1String("AddTrigger") ||
+             key == QLatin1String("AddSVar") || key == QLatin1String("AddStaticAbility") ||
+             key == QLatin1String("AddReplacementEffect") || key == QLatin1String("AddReplacementEffects") ||
+             key == QLatin1String("AddColor") || key == QLatin1String("RemoveCardTypes") ||
+             key == QLatin1String("RemoveCreatureTypes") || key == QLatin1String("RemoveArtifactTypes") ||
+             key == QLatin1String("RemoveType") || key == QLatin1String("RemoveLandTypes"));
         if (!isIgnoredParam(key) && !allowed.contains(key) && !gate && !stationGrant && !typeRemoval &&
-            !allCreatureTypes && !loseAbilities && !combatKeyword && !marker) {
+            !allCreatureTypes && !loseAbilities && !combatKeyword && !otherLayer && !marker) {
             return result;
         }
     }

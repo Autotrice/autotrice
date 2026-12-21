@@ -630,11 +630,11 @@ TEST_F(ZoneEffectTest, TgtZoneMatchingOriginIsAutomated)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ ChangeZone | Origin$ Stack | Destination$ Hand | ValidTgts$ Card | TgtZone$ Stack")),
               QStringList{});
-    // A target in a zone the targeting path doesn't list (exile), or one that differs from the origin, stays manual.
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse(
-                             "DB$ ChangeZone | Origin$ Exile | Destination$ Hand | ValidTgts$ Card | TgtZone$ Exile"))
-            .isEmpty());
+    // ZONE-EXILE-TARGET: an exiled card can be picked when the origin is exile (the server lists exile targets).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ ChangeZone | Origin$ Exile | Destination$ Hand | ValidTgts$ Card | TgtZone$ Exile")),
+              QStringList{});
+    // A target in a zone the link doesn't name as its origin stays manual.
     EXPECT_FALSE(
         checkAbilityLink(
             ScriptAbility::parse(

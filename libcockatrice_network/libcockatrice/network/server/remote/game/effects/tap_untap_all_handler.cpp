@@ -109,7 +109,8 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("TapAll"), QStringLiteral("UntapAll")};
+        return {QStringLiteral("TapAll"), QStringLiteral("UntapAll"), QStringLiteral("TapOrUntapAll"),
+                QStringLiteral("TaporUntapAll")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -117,7 +118,28 @@ public:
         if (ctx.targeted && (!ctx.targetPlayer || ctx.targets.size() != 1 || ctx.targetCard)) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
-        const bool tap = link.api == QLatin1String("TapAll");
+        bool tap = link.api != QLatin1String("UntapAll");
+        if (link.api == QLatin1String("TapOrUntapAll") || link.api == QLatin1String("TaporUntapAll")) {
+            // TAP-OR-UNTAP-ALL: the caster picks the direction once, for every permanent; the answer is a prompt.
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.responderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+            prompt.min = 1;
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Tap or untap the matching permanents?");
+            PromptOption tapOption;
+            tapOption.key = QStringLiteral("tap");
+            tapOption.label = QStringLiteral("Tap them");
+            PromptOption untapOption;
+            untapOption.key = QStringLiteral("untap");
+            untapOption.label = QStringLiteral("Untap them");
+            prompt.options = {tapOption, untapOption};
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the resolver reports the question
+            }
+            tap = keys.value(0) == QLatin1String("tap");
+        }
         // RememberTapped$ / RememberUntapped$: the permanents this link changes are remembered for the links after it.
         const QString rememberKey = tap ? QStringLiteral("RememberTapped") : QStringLiteral("RememberUntapped");
         const bool remember = link.param(rememberKey).trimmed() == QLatin1String("True");

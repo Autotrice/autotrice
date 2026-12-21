@@ -123,6 +123,8 @@ const char *kScripts[][2] = {
                  "Destination$ Hand | ChangeType$ Creature | DestinationAlternative$ Graveyard\n"},
     {"targetshuffle", "Name:Test Target Shuffle\nManaCost:1 U\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Card | "
                       "TgtZone$ Stack | Origin$ Stack | Destination$ Library | Shuffle$ True\n"},
+    {"gather", "Name:Test Gather\nManaCost:2 U\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ "
+               "Battlefield | Destination$ Command\n"},
 };
 
 std::string makeDeck()
@@ -130,7 +132,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Renew", "Test Tide", "Test Reset", "Test Enchantment", "Test Push X", "Test Finds",
                              "Test Recycle", "Test Zap", "Test Reversal", "Test Reversal Two", "Test Reversal Three",
-                             "Test Dream Cache", "Test Dina Guidance", "Test Target Shuffle"}) {
+                             "Test Dream Cache", "Test Dina Guidance", "Test Target Shuffle", "Test Gather"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -712,6 +714,22 @@ TEST_F(ZoneAllShuffleTest, TargetedMoveShuffleQuestionCanBeDeclined)
     ASSERT_EQ(answer(players[0], pendingId(), {1u}, done), Response::RespOk);
     EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, "Test Bear"), inLibrary + 1);
     EXPECT_FALSE(hasShuffle(done));
+}
+
+TEST_F(ZoneAllShuffleTest, CreaturesGoIntoTheirOwnersCommandZones)
+{
+    startGame(true); // the command zone exists only with Commander rules on
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Enchantment", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Gather", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveInto(players[0], spell, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    // The mass move goes to each owner's command zone; ChangeType$ Creature leaves the enchantment.
+    EXPECT_EQ(countNamed(players[0], ZoneNames::COMMAND, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::COMMAND, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Enchantment"), 1);
 }
 
 } // namespace

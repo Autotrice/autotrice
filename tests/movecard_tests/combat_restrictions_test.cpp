@@ -211,6 +211,8 @@ const char *kScripts[][2] = {
               "S:Mode$ Continuous | Affected$ Player | DeclaresBlockers$ AttackingPlayer\n"},
     {"evenward", "Name:Test Even Ward\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ "
                  "Creature.YouCtrl | ValidBlocker$ Creature.cmcEven\n"},
+    {"rally", "Name:Test Rally\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ AttackRequirement | ValidCard$ "
+              "Creature.YouCtrl | ValidAttacker$ Creature.YouCtrl\n"},
 };
 
 std::string makeDeck()
@@ -232,7 +234,7 @@ std::string makeDeck()
     }
     for (const char *name : {"Test Stasis", "Test Shackle", "Test Lobster Ban", "Test Legion", "Test Aura Ward",
                              "Test Leash", "Test Bridge", "Test Queen", "Test Mindful", "Test Gargoyle", "Test Glimmer",
-                             "Test Self Bite", "Test Warlord", "Test Plans", "Test Even Ward"}) {
+                             "Test Self Bite", "Test Warlord", "Test Plans", "Test Even Ward", "Test Rally"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -444,6 +446,25 @@ TEST_F(RestrictionTest, MustAttackNamesTheCreatureThatStayedHome)
     EXPECT_EQ(result[0].playerId, 0);
     EXPECT_EQ(result[0].cardId, home->getId());
     EXPECT_TRUE(result[0].reason.contains("Test Rage"));
+    EXPECT_TRUE(issues({}).isEmpty()); // nobody declared yet
+    EXPECT_TRUE(issues({attack(bear, 0, 1), attack(home, 0, 1)}).isEmpty());
+}
+
+// ATTACK-REQUIREMENT: "if a creature you control attacks, each creature you control attacks if able".
+TEST_F(RestrictionTest, AttackRequirementNamesTheCreatureThatStayedHome)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *home = put(players[0], "Test Bear");
+    Server_Card *tapped = put(players[0], "Test Bear");
+    put(players[0], "Test Rally");
+    GameEventStorage ges;
+    players[0]->setCardAttrHelper(ges, 0, ZoneNames::TABLE, tapped->getId(), AttrTapped, "1");
+    const auto result = issues({attack(bear, 0, 1)});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].playerId, 0);
+    EXPECT_EQ(result[0].cardId, home->getId());
+    EXPECT_TRUE(result[0].reason.contains("Test Rally"));
     EXPECT_TRUE(issues({}).isEmpty()); // nobody declared yet
     EXPECT_TRUE(issues({attack(bear, 0, 1), attack(home, 0, 1)}).isEmpty());
 }

@@ -242,6 +242,25 @@ struct CardFacts
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
     bool castFromKnown = false;
     QString castFromZone;
+    /// CAST-RECORD: `madness`: the spell was cast for its madness cost (the card's madness record). madnessKnown is
+    /// false where the server did not see the cast.
+    bool madnessKnown = false;
+    bool madness = false;
+    /// `PromisedGift`: the spell's gift was promised. promisedGiftKnown is false for a manual cast, whose promise the
+    /// server did not record.
+    bool promisedGiftKnown = false;
+    bool promisedGift = false;
+    /// `IsUnearthed`: the permanent came back with Unearth. unearthedKnown is false for facts not read from a card.
+    bool unearthedKnown = false;
+    bool unearthed = false;
+    /// `ThisTurnCast`: the card was cast this turn (the turn history's cast record). castThisTurnKnown is false where
+    /// the history is not kept or was truncated.
+    bool castThisTurnKnown = false;
+    bool castThisTurn = false;
+    /// `activated`: the permanent had an activated ability activated this turn. Read for planeswalkers, whose
+    /// activations are their loyalty abilities (recorded per turn epoch); activatedKnown is false elsewhere.
+    bool activatedKnown = false;
+    bool activatedThisTurn = false;
     /// CS3: the mana spent to cast the card, per type in `WUBRGC` order (a ChangesZone `ManaSpent$ <colour>` reads it
     /// on the entering permanent); empty when the server did not record a payment, which leaves the question
     /// unanswered.
@@ -364,6 +383,10 @@ struct CardFacts
     /// TurnHistory::attackedPlayersBySource). attackedKnown is false where the history is not read.
     bool attackedKnown = false;
     bool attackedThisTurn = false;
+    /// ATTACKED-LAST-TURN: `attackedLastTurn`: the card attacked during its controller's own last turn (read from
+    /// TurnHistory::attackersLastTurnByController). attackedLastTurnKnown is false where the history is not read.
+    bool attackedLastTurnKnown = false;
+    bool attackedLastTurn = false;
     /// FACEDOWN-SELECTOR: `faceDown`: the card is face down (Server_Card::getFaceDown). faceDownKnown is false where
     /// the server doesn't read it.
     bool faceDownKnown = false;

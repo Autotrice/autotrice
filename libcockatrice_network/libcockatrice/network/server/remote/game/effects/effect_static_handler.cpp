@@ -290,9 +290,11 @@ private:
             const int owner = zone->getPlayer()->getPlayerId();
             for (int i = 0; i < mayPlay.size(); ++i) {
                 const MayPlayGrant &m = mayPlay[i];
-                const QString wanted =
-                    m.spec.zone == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE) : QString(ZoneNames::EXILE);
-                if (zone->getName() != wanted) {
+                // AffectedZone$ may name a list (`Graveyard,Exile`): the card is playable from every zone it names.
+                const bool fromGrave = m.spec.coversZone(QStringLiteral("Graveyard"));
+                const bool fromExile = m.spec.coversZone(QStringLiteral("Exile"));
+                if (!((zone->getName() == QLatin1String(ZoneNames::GRAVE) && fromGrave) ||
+                      (zone->getName() == QLatin1String(ZoneNames::EXILE) && fromExile))) {
                     continue;
                 }
                 rules::CardFacts facts =
@@ -590,6 +592,10 @@ public:
                     .arg(spec.chosenNumber);
             }
             entry.chosenNumber = chosen;
+        }
+        if (ctx.chosenPlayer) {
+            // The player an earlier ChoosePlayer link picked: a combat static reads it as `MustAttack$ ChosenPlayer`.
+            entry.chosenPlayerId = ctx.chosenPlayer->getPlayerId();
         }
         if (spec.ownedByTarget) {
             auto *owner = ctx.targets.size() == 1 ? ctx.targets.first().player : ctx.targetPlayer;

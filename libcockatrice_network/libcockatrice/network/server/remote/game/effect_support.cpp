@@ -3617,25 +3617,10 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
                 if (spec.kind != rules::ReplacementSpec::UntapPrevention) {
                     continue;
                 }
-                if (spec.untapBlock.hasPresent) {
-                    int present = 0;
-                    for (Server_AbstractPlayer *other : game->getPlayers()) {
-                        auto *player = qobject_cast<Server_Player *>(other);
-                        Server_CardZone *zone =
-                            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-                        for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                            if (card->getFaceDown() || card->isOfferedTrigger()) {
-                                continue;
-                            }
-                            const rules::CardFacts facts =
-                                serverrules::factsOf(library, card, player == holderPlayer, card == holder,
-                                                     holder->getParentCard() == card, holder);
-                            present += spec.untapBlock.present.matches(facts) == rules::Match::Yes ? 1 : 0;
-                        }
-                    }
-                    if (!inBound(spec.untapBlock.presentOp, present, spec.untapBlock.presentN)) {
-                        continue;
-                    }
+                if (spec.untapBlock.condition.conditional &&
+                    serverrules::gateConditionHolds(game, library, spec.untapBlock.condition, *face, holderPlayer,
+                                                    holder) != rules::Match::Yes) {
+                    continue;
                 }
                 for (const Server_Card *card : activeTable->getCards()) {
                     if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger()) {
@@ -3665,6 +3650,11 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
                 continue;
             }
             if (block.rememberedPlayer && !effect.rememberedPlayers.contains(activePlayerId)) {
+                continue;
+            }
+            if (block.condition.conditional && effect.face && effect.controller &&
+                serverrules::gateConditionHolds(game, library, block.condition, *effect.face, effect.controller,
+                                                effect.card) != rules::Match::Yes) {
                 continue;
             }
             for (const Server_Card *card : activeTable->getCards()) {
@@ -4641,7 +4631,17 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     }
 
     // 3. Empty-library draw replacements (Laboratory Maniac) apply if the library runs out before the last draw.
-    if (deferredPrevent && deferredEmptyLibrary.isEmpty() && totalDraws > initialLibrarySize) {
+    if (deferredPrevent && totalDraws > initialLibrarySize) {
+        // #2054, CR 616.1: beside another empty-library line or an amount line, the order is the drawing player's
+        // choice (and an amount line's life loss would be lost here), so that stays manual.
+        if (!deferredEmptyLibrary.isEmpty() || !lines.isEmpty()) {
+            out.refusedBy = deferredPrevent;
+            out.gapApi = QStringLiteral("Draw");
+            out.refusalReason = QStringLiteral("%1 and another draw replacement apply; choose their order and draw by "
+                                               "hand")
+                                    .arg(deferredPrevent->getName());
+            return out;
+        }
         // t5b: the skip applies once the library runs out, so the draw takes what is left and the rest is skipped.
         out.draws = initialLibrarySize;
         return out;
