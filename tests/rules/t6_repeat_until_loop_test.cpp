@@ -28,6 +28,27 @@ bool supported(const char *ability, const QString &extra = {})
 }
 
 const QString kLosePass = QStringLiteral("SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n");
+
+/// The SVar lines of a Repeat pass: the links are DB0, DB1, ... chained by SubAbility$.
+QString passLinks(const QStringList &links)
+{
+    QString out;
+    for (qsizetype i = 0; i < links.size(); ++i) {
+        QString body = links.at(i);
+        if (i + 1 < links.size()) {
+            body += QStringLiteral(" | SubAbility$ DB%1").arg(i + 1);
+        }
+        out += QStringLiteral("SVar:DB%1:%2\n").arg(i).arg(body);
+    }
+    return out;
+}
+
+/// A Repeat whose check reads SVar X, so a test can pin where the pass plans the Remembered set.
+const char *kSetRepeat = "Repeat | RepeatSubAbility$ DB0 | RepeatCheckSVar$ X | RepeatSVarCompare$ GE1";
+const QString kClearRemembered = QStringLiteral("DB$ Cleanup | ClearRemembered$ True");
+const QString kRememberExile = QStringLiteral(
+    "DB$ ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | RememberChanged$ True");
+const QString kCountExile = QStringLiteral("SVar:X:Count$ValidExile Card.IsRemembered\n");
 } // namespace
 
 TEST(T6RepeatUntilLoop, AStopCheckReadsWhatThePassWrites)
@@ -110,5 +131,127 @@ TEST(T6RepeatUntilLoop, ARepeatEachPassInAnotherZoneStaysRefused)
                        "SVar:DBCleanup:DB$ Cleanup | ClearImprinted$ True\n"
                        "SVar:PutCount:Count$ValidExile Card.IsImprinted\n");
     const QStringList r = reasonsOf(ability, extra);
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:zone-set"))) << r.join(',').toStdString();
+}
+
+TEST(T6RepeatUntilLoop, AFalseRememberKeyDoesNotMoveTheSet)
+{
+    // RememberChanged$ False remembers nothing: the exile set the first link plans is what the check counts.
+    const QString extra =
+        passLinks({kClearRemembered, kRememberExile,
+                   QStringLiteral("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Card | "
+                                  "ChangeNum$ 1 | RememberChanged$ False")}) +
+        kCountExile;
+    EXPECT_TRUE(supported(kSetRepeat, extra)) << reasonsOf(kSetRepeat, extra).join(',').toStdString();
+}
+
+TEST(T6RepeatUntilLoop, AFalseRememberKeyLeavesTheSetEmpty)
+{
+    // The only remembering link says False: nothing is planned, so its destination is not read as the set's zone.
+    const QString extra =
+        passLinks(
+            {kClearRemembered, QStringLiteral("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Card | "
+                                              "ChangeNum$ 1 | RememberChanged$ False")}) +
+        kCountExile;
+    const QStringList r = reasonsOf(kSetRepeat, extra);
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:zone-set"))) << r.join(',').toStdString();
+}
+
+TEST(T6RepeatUntilLoop, AForgetOtherRememberedStartsTheSetOver)
+{
+    // Only the cards the forgetful link remembers stay: the battlefield set is what the check counts, not exile's.
+    const QString extra =
+        passLinks({kClearRemembered, kRememberExile,
+                   QStringLiteral("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Card | "
+                                  "ChangeNum$ 1 | RememberChanged$ True | ForgetOtherRemembered$ True")}) +
+        QStringLiteral("SVar:X:Count$Valid Card.IsRemembered\n");
+    EXPECT_TRUE(supported(kSetRepeat, extra)) << reasonsOf(kSetRepeat, extra).join(',').toStdString();
+}
+
+TEST(T6RepeatUntilLoop, AForgetOtherRememberedDropsTheEarlierZone)
+{
+    // Defined$ Remembered moves the set on but remembers nothing: after the forget the set is empty, not exile.
+    const QString extra = passLinks({kClearRemembered, kRememberExile,
+                                     QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
+                                                    "Destination$ Battlefield | ForgetOtherRemembered$ True")}) +
+                          kCountExile;
+    const QStringList r = reasonsOf(kSetRepeat, extra);
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:zone-set"))) << r.join(',').toStdString();
+}
+
+TEST(T6RepeatUntilLoop, AForgetChangedStartsTheSetOverForLaterLinks)
+{
+    // The exile cards are remembered and then dropped by the forget: the later exile set is the whole set.
+    const QString extra =
+        passLinks({kClearRemembered, kRememberExile,
+                   QStringLiteral("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Card | "
+                                  "ChangeNum$ 1 | RememberChanged$ True | ForgetChanged$ True"),
+                   kRememberExile}) +
+        kCountExile;
+    EXPECT_TRUE(supported(kSetRepeat, extra)) << reasonsOf(kSetRepeat, extra).join(',').toStdString();
+}
+
+TEST(T6RepeatUntilLoop, AForgetChangedDropsTheSet)
+{
+    // Nothing remembers after the forget: the exile zone remembered before it can't be counted.
+    const QString extra =
+        passLinks({kClearRemembered, kRememberExile,
+                   QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | "
+                                  "ForgetChanged$ True")}) +
+        kCountExile;
+    const QStringList r = reasonsOf(kSetRepeat, extra);
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:zone-set"))) << r.join(',').toStdString();
+}
+
+TEST(T6RepeatUntilLoop, ARememberWithNoDestinationMakesTheSetMixed)
+{
+    // A Dig remembers the picked cards but names no destination: the exile zone known so far can't be kept.
+    const QString extra =
+        passLinks({kClearRemembered, kRememberExile,
+                   QStringLiteral("DB$ Dig | DigNum$ 1 | ChangeNum$ 1 | ChangeValid$ Card | RememberChanged$ True")}) +
+        kCountExile;
+    const QStringList r = reasonsOf(kSetRepeat, extra);
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:zone-set"))) << r.join(',').toStdString();
+}
+
+TEST(T6RepeatUntilLoop, ANonRememberingLinkWithNoDestinationKeepsTheSet)
+{
+    // Only a link that remembers poisons the set: a Dig that remembers nothing leaves the exile set alone.
+    const QString extra = passLinks({kClearRemembered, kRememberExile,
+                                     QStringLiteral("DB$ Dig | DigNum$ 1 | ChangeNum$ 1 | ChangeValid$ Card")}) +
+                          kCountExile;
+    EXPECT_TRUE(supported(kSetRepeat, extra)) << reasonsOf(kSetRepeat, extra).join(',').toStdString();
+}
+
+TEST(T6RepeatUntilLoop, ADigSecondDestinationIsRead)
+{
+    // Both the picked and the rest cards go to hand: DestinationZone2$ names a single zone, so it is read.
+    const QString extra =
+        passLinks({kClearRemembered, QStringLiteral("DB$ Dig | DigNum$ 2 | ChangeNum$ 1 | ChangeValid$ Card | "
+                                                    "DestinationZone2$ Hand | RememberChanged$ True")}) +
+        QStringLiteral("SVar:X:Count$ValidHand Card.IsRemembered\n");
+    EXPECT_TRUE(supported(kSetRepeat, extra)) << reasonsOf(kSetRepeat, extra).join(',').toStdString();
+}
+
+TEST(T6RepeatUntilLoop, ADigSplitBetweenTwoDestinationsIsMixed)
+{
+    // The picked cards go to exile and the rest to the graveyard: the remembered set is split, not all in exile.
+    const QString extra =
+        passLinks({kClearRemembered,
+                   QStringLiteral("DB$ Dig | DigNum$ 2 | ChangeNum$ 1 | ChangeValid$ Card | DestinationZone$ Exile | "
+                                  "DestinationZone2$ Graveyard | RememberChanged$ True")}) +
+        kCountExile;
+    const QStringList r = reasonsOf(kSetRepeat, extra);
+    EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:zone-set"))) << r.join(',').toStdString();
+}
+
+TEST(T6RepeatUntilLoop, ADigSecondDestinationListIsMixed)
+{
+    // A list of destinations stays mixed even when the first entry is the zone remembered so far.
+    const QString extra = passLinks({kClearRemembered, kRememberExile,
+                                     QStringLiteral("DB$ Dig | DigNum$ 2 | ChangeNum$ 1 | ChangeValid$ Card | "
+                                                    "DestinationZone2$ Exile,Graveyard | RememberChanged$ True")}) +
+                          kCountExile;
+    const QStringList r = reasonsOf(kSetRepeat, extra);
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:check:zone-set"))) << r.join(',').toStdString();
 }
