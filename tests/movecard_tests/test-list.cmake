@@ -139,6 +139,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_foretell_rest_test
   copy_spell_defined_test
   copypermanent_defined_test
+  count_expr_1909_test
   count_imprinted_exiled_test
   count_laststate_fallback_test
   counter_defined_target_test
@@ -808,6 +809,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_source_counter_test
   turn_after_leave_test
   turn_autoadvance_test
+  history_entry_card_test
   turn_face_down_test
   turn_face_up_effect_test
   turned_face_up_test

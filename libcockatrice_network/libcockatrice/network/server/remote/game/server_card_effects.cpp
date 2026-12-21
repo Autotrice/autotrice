@@ -1915,6 +1915,8 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     // #2088: the history is published to every player, so the real name is kept with a hidden flag (CR 708.6).
     record.spellName = card->getName();
     record.spellNameHidden = card->getFaceDown();
+    record.entryCardName = card->getName();
+    record.entryCardProviderId = card->getProviderId();
     record.spellPlaced = true;
     record.originalStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
@@ -10042,6 +10044,8 @@ QString runResolveSegment(SegmentContext &seg,
         record.spellCardId = card->getId();
         record.spellName = card->getName(); // #2088: the real name, hidden per viewer by spellNameHidden
         record.spellNameHidden = card->getFaceDown();
+        record.entryCardName = card->getName();
+        record.entryCardProviderId = card->getProviderId();
         record.spellWasToken = card->getDestroyOnZoneChange();
         record.spellPlaced = spellPlaced;
         record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));

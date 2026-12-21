@@ -98,6 +98,7 @@ TEST(T5SelAttachmentRefs, AttachedToPlayerHosts)
     curse.attachedKnown = true;
     curse.attached = false; // attached to a player, not a permanent
     curse.attachedToPlayerKnown = true;
+    curse.attachedToPlayerId = 7;
     curse.attachedToPlayerIsYou = true;
     EXPECT_EQ(test("Aura.AttachedTo You", curse), Match::Yes);
     EXPECT_EQ(test("Aura.AttachedTo Player", curse), Match::Yes);
@@ -154,7 +155,10 @@ TEST(T5SelAttachmentRefs, EquippedAndFortified)
 
     std::shared_ptr<CardFacts> fortification = std::make_shared<CardFacts>(cardOf({"Artifact", "Fortification"}));
     creature.attachedCardFacts = {fortification};
+    EXPECT_EQ(test("Creature.FortifiedBy", creature), Match::No); // not the source
+    creature.sourceAttachedTo = true;                             // the source Fortification is on this card
     EXPECT_EQ(test("Creature.FortifiedBy", creature), Match::Yes);
+    creature.sourceAttachedTo = false;
     creature.attachedCardFacts = {equipment};
     EXPECT_EQ(test("Creature.FortifiedBy", creature), Match::No);
 }
