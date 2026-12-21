@@ -38,6 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -105,13 +106,15 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigGain\n"
      "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"nopay", "Name:Test NoPay\nManaCost:2\nTypes:Artifact\n"
+              "S:Mode$ CantPayLife | ValidPlayer$ Player | ValidCause$ Spell,Activated | ForCost$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test SetLife", "Test Lock", "Test NoGain", "Test Ward", "Test Mimic", "Test Throne", "Test Herald"}) {
+    for (const char *name : {"Test SetLife", "Test Lock", "Test NoGain", "Test NoPay", "Test Ward", "Test Mimic",
+                             "Test Throne", "Test Herald"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -243,6 +246,18 @@ TEST_F(CantChangeLifeTest, APermanentLocksItsControllersLifeButNotManualPlay)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
     players[0]->changeLife(-3, ges); // manual changes and undo are never locked
     EXPECT_EQ(players[0]->getLifeTotal(), 37);
+}
+
+TEST_F(CantChangeLifeTest, CantPayLifeStopsPaymentButNotLifeLoss)
+{
+    startGame();
+    put(players[0], "Test NoPay", ZoneNames::TABLE);
+    // Paying is locked for everyone (ValidPlayer$ Player); losing life (damage) is not.
+    EXPECT_FALSE(serverrules::canPayLife(players[0]));
+    EXPECT_TRUE(serverrules::canLoseLife(players[0]));
+    EXPECT_EQ(serverrules::payableLife(players[0]), 0);
+    EXPECT_FALSE(serverrules::canPayLife(players[1]));
+    EXPECT_EQ(serverrules::payableLife(players[1]), 0);
 }
 
 TEST_F(CantChangeLifeTest, CantGainLifeStopsOnlyOpponentsGaining)
