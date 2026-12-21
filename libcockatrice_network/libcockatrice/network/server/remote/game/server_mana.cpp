@@ -265,6 +265,26 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
                                            bool *restricts = nullptr)
 {
     rules::ManaConversion conversion;
+    auto applyLine = [&](const rules::ScriptAbility &line, const Server_Card *host, bool byController) {
+        const rules::ManaConvertStatic spec = rules::ManaConvertStatic::parse(line);
+        if (!spec.present || (spec.youOnly && !byController)) {
+            return;
+        }
+        rules::SpendPurpose seen = purpose; // from the host's side
+        seen.facts.youControl = byController;
+        seen.facts.isSource = subject == host;
+        const rules::Match answer = spec.covers(seen, byController);
+        if (answer == rules::Match::Yes) {
+            conversion.merge(spec.conversion);
+        } else if (answer == rules::Match::Unknown) {
+            if (unread) {
+                unread->append(host->getName());
+            }
+            if (restricts) {
+                *restricts = *restricts || spec.restricts;
+            }
+        }
+    };
     for (Server_Player *controller : serverrules::livePlayers(game)) {
         const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
         if (!table) {
@@ -278,23 +298,32 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
                 continue;
             }
             for (const rules::ScriptAbility &line : liveStaticsOf(host, *face)) {
-                const rules::ManaConvertStatic spec = rules::ManaConvertStatic::parse(line);
-                if (!spec.present || (spec.youOnly && !byController)) {
-                    continue;
+                applyLine(line, host, byController);
+            }
+        }
+    }
+    // EffectZone$ Command: a static hosted by a card in the command zone (a conspiracy's "you may spend mana
+    // as though it were mana of any color"). Only the lines that say they work from there.
+    for (Server_Player *controller : serverrules::livePlayers(game)) {
+        const Server_CardZone *command = controller->getZones().value(ZoneNames::COMMAND, nullptr);
+        if (!command) {
+            continue;
+        }
+        const bool byController = controller == payer;
+        for (const Server_Card *host : command->getCards()) {
+            const rules::CardFace *face =
+                host->getFaceDown() || !serverrules::exists(host) ? nullptr : serverrules::faceOf(library, host);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : liveStaticsOf(host, *face)) {
+                bool hostedHere = false;
+                for (const QString &zone :
+                     line.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).split(QLatin1Char(','))) {
+                    hostedHere = hostedHere || zone.trimmed() == QLatin1String("Command");
                 }
-                rules::SpendPurpose seen = purpose; // from the host's side
-                seen.facts.youControl = byController;
-                seen.facts.isSource = subject == host;
-                const rules::Match answer = spec.covers(seen, byController);
-                if (answer == rules::Match::Yes) {
-                    conversion.merge(spec.conversion);
-                } else if (answer == rules::Match::Unknown) {
-                    if (unread) {
-                        unread->append(host->getName());
-                    }
-                    if (restricts) {
-                        *restricts = *restricts || spec.restricts;
-                    }
+                if (hostedHere) {
+                    applyLine(line, host, byController);
                 }
             }
         }
