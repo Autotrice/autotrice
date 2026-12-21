@@ -1037,8 +1037,11 @@ NonManaCost nonManaCostOf(const rules::CardFace &face, const rules::ManaAbility 
     const rules::Cost cost = rules::Cost::parse(face.abilities[index].param(QStringLiteral("Cost")));
     for (const rules::CostPart &part : cost.parts) {
         if (part.kind == QLatin1String("AddCounter") || part.kind == QLatin1String("SubCounter")) {
-            out.loyalty += part.loyaltyDelta().value_or(0); // negative: a minus loyalty ability
-            out.loyaltyCost = true;
+            // Only a LOYALTY part is a loyalty ability; a charge/storage counter cost is not (loyaltyDelta is null).
+            if (const std::optional<int> delta = part.loyaltyDelta()) {
+                out.loyalty += *delta; // negative: a minus loyalty ability
+                out.loyaltyCost = true;
+            }
         } else if (part.kind == QLatin1String("Mill")) {
             out.mill += part.amount;
         } else if (part.kind == QLatin1String("PayEnergy")) {
