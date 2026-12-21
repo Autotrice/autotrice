@@ -383,7 +383,7 @@ TEST_F(UndoRewindVoteTest, APlainUndoOfAnotherPlayersLatestEntryAlsoAsks)
     const QStringList now = dump();
     EXPECT_EQ(undo(s.a), Response::RespOk);
     ASSERT_TRUE(rewindvote::isPending(game));
-    EXPECT_EQ(game->undoState().rewind->targetRecordId, -1);
+    EXPECT_EQ(game->undoState().rewind->targetRecordId, game->lastUndoEntry().id); // pinned to a concrete entry
     expectSame(now);
 }
 
@@ -446,23 +446,40 @@ TEST_F(UndoRewindVoteTest, TheTimeoutCancelsTheRequest)
     expectSame(now);
 }
 
-TEST_F(UndoRewindVoteTest, AnAskedPlayerLeavingReducesTheApprovers)
+TEST_F(UndoRewindVoteTest, AnAskedPlayerLeavingCancelsTheRequestAndRewindsNothing)
 {
     const auto s = setup(true);
+    const QStringList now = dump();
+    const int entriesNow = entries();
     ASSERT_EQ(undo(s.a, s.landEntry), Response::RespOk);
     ASSERT_EQ(game->undoState().rewind->actionCounts.size(), 2);
-    game->removeParticipant(s.c, Event_Leave::USER_LEFT);
+    ASSERT_EQ(vote(s.b, Command_RewindVote::APPROVE), Response::RespOk);
     ASSERT_TRUE(rewindvote::isPending(game));
-    EXPECT_EQ(game->undoState().rewind->actionCounts.size(), 1);
-    EXPECT_FALSE(game->undoState().rewind->actionCounts.contains(s.c->getPlayerId()));
+    game->removeParticipant(s.c, Event_Leave::USER_LEFT);
+    EXPECT_FALSE(rewindvote::isPending(game)); // leaving is not an approval: the remaining approvals do not run it
+    EXPECT_EQ(entries(), entriesNow);
+    expectSame(now);
 }
 
-TEST_F(UndoRewindVoteTest, TheLastAskedPlayerLeavingRunsTheRewind)
+TEST_F(UndoRewindVoteTest, TheLastAskedPlayerLeavingCancelsInsteadOfRunning)
 {
     const auto s = setup();
+    const QStringList now = dump();
     ASSERT_EQ(undo(s.a, s.landEntry), Response::RespOk);
     game->removeParticipant(s.b, Event_Leave::USER_LEFT);
     EXPECT_FALSE(rewindvote::isPending(game));
+    expectSame(now);
+}
+
+TEST_F(UndoRewindVoteTest, ANewEntryAfterTheRequestOpenedCancelsTheApprovedRewind)
+{
+    const auto s = setup();
+    ASSERT_EQ(undo(s.a, s.landEntry), Response::RespOk);
+    game->pushSnapshotEntry(s.b->getPlayerId(), QStringLiteral("late"),
+                            std::make_shared<const gamestate::GameStateDelta>());
+    ASSERT_EQ(vote(s.b, Command_RewindVote::APPROVE), Response::RespOk);
+    EXPECT_FALSE(rewindvote::isPending(game));
+    EXPECT_EQ(game->lastUndoEntry().spellName, QStringLiteral("late")); // nothing was taken back
 }
 
 TEST_F(UndoRewindVoteTest, TheRequesterLeavingWithdrawsTheRequest)

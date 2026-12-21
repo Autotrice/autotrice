@@ -47,6 +47,7 @@ struct PendingRewind
     int id = 0;
     int requesterId = -1;
     int targetRecordId = -1; ///< Command_UndoResolve.to_record_id; -1: undo the latest entry
+    int newestEntryId = -1; ///< the newest history entry when the request opened: if it changed, nothing is rewound
     QString label;
     QMap<int, int> actionCounts; ///< asked player -> how many of their entries the rewind would undo
     QSet<int> approved;

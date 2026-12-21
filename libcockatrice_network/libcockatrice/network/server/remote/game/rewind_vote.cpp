@@ -40,6 +40,12 @@ void cancel(Server_Game *game, Event_RewindResolved::Outcome outcome, int player
 void execute(Server_Game *game, GameEventStorage &ges)
 {
     const undoentries::PendingRewind request = *game->undoState().rewind;
+    // The history moved since the request opened (an entry was pushed, undone or evicted): what the players approved is
+    // no longer what a rewind would take back.
+    if (!game->hasUndoEntries() || game->lastUndoEntry().id != request.newestEntryId) {
+        cancel(game, Event_RewindResolved::CANCELLED_BY_ACTION, -1, ges);
+        return;
+    }
     game->undoState().rewind.reset();
     auto *requester = qobject_cast<Server_Player *>(game->getPlayer(request.requesterId));
     Response::ResponseCode result = Response::RespContextError;
@@ -95,7 +101,10 @@ Response::ResponseCode open(Server_Game *game,
     undoentries::PendingRewind request;
     request.id = state.nextRewindId++;
     request.requesterId = requesterId;
-    request.targetRecordId = targetRecordId;
+    request.newestEntryId = game->hasUndoEntries() ? game->lastUndoEntry().id : -1;
+    // "The latest entry" is pinned to the entry it is now.
+    request.targetRecordId = targetRecordId >= 0 ? targetRecordId : request.newestEntryId;
+    targetRecordId = request.targetRecordId;
     request.label = game->resolveRecordAt(firstIndex).displayName(false);
     request.actionCounts = owners;
     request.secondsLeft = TIMEOUT_SECONDS;
@@ -177,13 +186,12 @@ void playerLeft(Server_Game *game, int playerId, GameEventStorage &ges)
         cancel(game, Event_RewindResolved::WITHDRAWN, playerId, ges);
         return;
     }
-    if (request.actionCounts.remove(playerId) == 0) {
+    if (!request.actionCounts.contains(playerId)) {
         return;
     }
-    request.approved.remove(playerId);
-    if (request.approved.size() >= request.actionCounts.size()) {
-        execute(game, ges); // nobody (else) left to ask
-    }
+    // Leaving is not a vote: the request ends here, so it can neither pass on the remaining approvals nor run while the
+    // player is being removed.
+    cancel(game, Event_RewindResolved::WITHDRAWN, playerId, ges);
 }
 
 } // namespace rewindvote
