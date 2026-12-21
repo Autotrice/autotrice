@@ -1100,7 +1100,7 @@ QString moveBodyFollowUps(const CardFace &face, const ScriptAbility &change, QSt
 {
     // Only APIs with a registered handler can run inside a replacement body (planReplacementBody plans each link).
     static const QSet<QString> apis = {"DelayedTrigger", "ImmediateTrigger", "Token",   "PutCounter", "Pump",
-                                       "Effect",         "AlterAttribute",   "AddTurn", "ChangeZone"};
+                                       "Effect",         "AlterAttribute",   "AddTurn", "ChangeZone", "GainLife"};
     // The planner reads the face's SVars with these names rewritten to what a replacement body names.
     QMap<QString, QString> svars = face.svars;
     for (QString &value : svars) {
@@ -1151,8 +1151,14 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     }
     static const QSet<QString> lineKeys = {"Event",       "ValidCard",         "ValidLKI",          "Origin",
                                            "Destination", "ReplaceWith",       "ReplacementResult", "ActiveZones",
-                                           "Cycling",     "ExcludeDestination"};
+                                           "Cycling",     "ExcludeDestination", "FoundSearchingLibrary"};
     if (!onlyKeys(r, lineKeys)) {
+        return false;
+    }
+    // FoundSearchingLibrary$ True: the move is a card found while its owner searched, which is the only case this
+    // meaning of the parameter has.
+    if (r.has(QStringLiteral("FoundSearchingLibrary")) &&
+        r.param(QStringLiteral("FoundSearchingLibrary")).trimmed() != QLatin1String("True")) {
         return false;
     }
     const QString activeZones = r.param(QStringLiteral("ActiveZones")).trimmed();
@@ -1198,7 +1204,7 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
         out.rememberChanged = true;
     }
     const QString dest = change.param(QStringLiteral("Destination")).trimmed();
-    if (dest != QLatin1String("Exile") && dest != QLatin1String("Library")) {
+    if (dest != QLatin1String("Exile") && dest != QLatin1String("Library") && dest != QLatin1String("Hand")) {
         return false;
     }
     const bool shuffle = change.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
@@ -1207,7 +1213,7 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
         change.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False")) {
         return false;
     }
-    if (dest == QLatin1String("Exile")) {
+    if (dest != QLatin1String("Library")) {
         if (shuffle || noShuffle || change.has(QStringLiteral("LibraryPosition"))) {
             return false; // a position or shuffle only means something for a library
         }
