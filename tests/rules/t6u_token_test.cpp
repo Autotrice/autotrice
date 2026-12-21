@@ -28,9 +28,8 @@ TEST(T6uToken, ValidTgtsIsReadWhenTheAmountCountsTheTarget)
 {
     // Ferrafor, Young Yew: "create a number of 1/1 green Saproling tokens equal to the number of counters among
     // creatures target player controls."
-    const QString ferrafor =
-        reasons("SP$ Token | TokenScript$ g_1_1_saproling | ValidTgts$ Player | TokenOwner$ You | "
-                "TokenAmount$ Count$Valid Creature.ControlledBy TargetedPlayer$CardCounters.ALL");
+    const QString ferrafor = reasons("SP$ Token | TokenScript$ g_1_1_saproling | ValidTgts$ Player | TokenOwner$ You | "
+                                     "TokenAmount$ Count$Valid Creature.ControlledBy TargetedPlayer$CardCounters.ALL");
     EXPECT_FALSE(ferrafor.contains(QStringLiteral("token-param:Token.ValidTgts"))) << ferrafor.toStdString();
     // Call the Coppercoats: X is the number of creatures those opponents control. Its many targets stay a reason of
     // their own (targets:many), so only the Token one is checked here.
@@ -66,8 +65,7 @@ TEST(T6uToken, ValidTgtsWithNothingReadingTheTargetStaysManual)
 
 TEST(T6uToken, ValidTgtsOfATargetedOwnerIsRead)
 {
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ c_1_1_spirit | ValidTgts$ Opponent | TokenOwner$ Targeted"),
-              QString());
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ c_1_1_spirit | ValidTgts$ Opponent | TokenOwner$ Targeted"), QString());
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ c_1_1_spirit | ValidTgts$ Opponent | TokenOwner$ TargetedAndYou"),
               QString());
 }

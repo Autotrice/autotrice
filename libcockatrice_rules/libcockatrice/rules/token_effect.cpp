@@ -92,15 +92,37 @@ bool readsTokenMemory(const ScriptAbility &link)
 /// resolver (or repeats over them), so with the tokens there it runs like any other link. Anything else stays manual.
 bool readsTokensAfterPause(const ScriptAbility &link)
 {
-    static const QSet<QString> apis = {
-        "AlterAttribute",   "Animate",        "Attach",     "ChangeZone",    "ChangeZoneAll",
-        "ChooseCard",
-        "CopyPermanent",    "DelayedTrigger", "Destroy",    "DestroyAll",    "Dig",
-        "Discard",          "Effect",         "Exile",      "Fight",         "GainControl",
-        "Goad",             "ImmediateTrigger", "Mill",     "Pump",          "PumpAll",
-        "PutCounter",
-        "PutCounterAll",    "RepeatEach",     "Sacrifice",  "Suspect",       "Tap",
-        "TapAll",           "Untap",          "UntapAll",   "Zone"};
+    static const QSet<QString> apis = {"AlterAttribute",
+                                       "Animate",
+                                       "Attach",
+                                       "ChangeZone",
+                                       "ChangeZoneAll",
+                                       "ChooseCard",
+                                       "CopyPermanent",
+                                       "DelayedTrigger",
+                                       "Destroy",
+                                       "DestroyAll",
+                                       "Dig",
+                                       "Discard",
+                                       "Effect",
+                                       "Exile",
+                                       "Fight",
+                                       "GainControl",
+                                       "Goad",
+                                       "ImmediateTrigger",
+                                       "Mill",
+                                       "Pump",
+                                       "PumpAll",
+                                       "PutCounter",
+                                       "PutCounterAll",
+                                       "RepeatEach",
+                                       "Sacrifice",
+                                       "Suspect",
+                                       "Tap",
+                                       "TapAll",
+                                       "Untap",
+                                       "UntapAll",
+                                       "Zone"};
     return apis.contains(link.api);
 }
 
