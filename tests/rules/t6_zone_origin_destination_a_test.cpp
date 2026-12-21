@@ -75,31 +75,22 @@ TEST(T6ZoneOriginDestinationA, CommandZonePickShapesThatStayManual)
     EXPECT_TRUE(supported("AB$ ChangeZone | Origin$ Exile | Destination$ Hand | ChangeType$ Creature"));
 }
 
-TEST(T6ZoneOriginDestinationA, DefinedCardMovesFromWhereverItIs)
+TEST(T6ZoneOriginDestinationA, NoOriginDefinedMoveStaysManual)
 {
-    // Underdark Rift's roll-dice link: the target permanent goes into its owner's library. With no Origin$, the
-    // card is wherever the earlier link left it, and the server finds it from the Defined$ value.
-    EXPECT_TRUE(supportedChain("ChangeZone | Defined$ Targeted | Destination$ Hand"));
-    EXPECT_TRUE(supportedChain("ChangeZone | Defined$ Targeted | Destination$ Library"));
-    EXPECT_TRUE(supportedChain("ChangeZone | Defined$ Targeted | Destination$ Library | LibraryPosition$ -1"));
-    // A position above the bottom is only resolved for a move off the battlefield, so X stays manual: it may be any
-    // card down.
-    EXPECT_FALSE(supportedChain("ChangeZone | Defined$ Targeted | Destination$ Library | LibraryPosition$ X"));
-    EXPECT_FALSE(supportedChain("ChangeZone | Defined$ Targeted | Destination$ Library | LibraryPosition$ 2"));
-    EXPECT_TRUE(chainReasonsOf("ChangeZone | Defined$ Targeted | Destination$ Library | LibraryPosition$ 2")
-                    .contains(QStringLiteral("param:ChangeZone.LibraryPosition")));
-    // A Count$ position could be above the bottom too, so it is refused as well.
-    EXPECT_FALSE(supportedChain("ChangeZone | Defined$ Targeted | Destination$ Library | LibraryPosition$ N",
-                                "SVar:N:Count$Valid Land.YouCtrl\n"));
-    EXPECT_TRUE(chainReasonsOf("ChangeZone | Defined$ Targeted | Destination$ Library | LibraryPosition$ N",
-                               "SVar:N:Count$Valid Land.YouCtrl\n")
-                    .contains(QStringLiteral("param:ChangeZone.LibraryPosition")));
-    // Entering-state parameters the server does not read on this path stay manual.
-    EXPECT_FALSE(supportedChain(
-        "ChangeZone | Defined$ Targeted | Destination$ Battlefield | WithCountersType$ P1P1 | WithCountersAmount$ 2"));
-    EXPECT_FALSE(supportedChain("ChangeZone | Defined$ Targeted | Destination$ Battlefield | FaceDown$ True"));
-    EXPECT_FALSE(supportedChain("ChangeZone | Defined$ Targeted | Destination$ Library | Shuffle$ True"));
-    EXPECT_FALSE(supportedChain("ChangeZone | Defined$ Targeted | Destination$ Ante"));
+    // The server's no-origin Defined$ path only plans a card it finds in a graveyard (or an offered trigger's event
+    // card), so a Defined$ card that may be elsewhere stays manual. Underdark Rift's target is a battlefield
+    // permanent, which the move loop refuses.
+    EXPECT_FALSE(supportedChain("ChangeZone | Defined$ Targeted | Destination$ Hand"));
+    EXPECT_FALSE(supportedChain("ChangeZone | Defined$ Targeted | Destination$ Library | LibraryPosition$ -1"));
+    EXPECT_TRUE(chainReasonsOf("ChangeZone | Defined$ Targeted | Destination$ Hand")
+                    .contains(QStringLiteral("zone:ChangeZone.Origin.(none)")));
+    // A TriggeredCard return with GainControl$ keeps that reason: the server does not take control of the card it
+    // finds from wherever the trigger left it (t5_etb_modifiers_a_test NoOriginIsReadForTheTriggeredNewReturn).
+    EXPECT_FALSE(
+        supported("DB$ ChangeZone | Defined$ TriggeredCardLKICopy | Destination$ Battlefield | GainControl$ True"));
+    EXPECT_TRUE(
+        reasonsOf("DB$ ChangeZone | Defined$ TriggeredCardLKICopy | Destination$ Battlefield | GainControl$ True")
+            .contains(QStringLiteral("param:ChangeZone.GainControl")));
 }
 
 TEST(T6ZoneOriginDestinationA, NoDefinedCardAndNoOriginStaysManual)

@@ -1506,12 +1506,11 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     const DefinedSpec definedSpec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
     const DefinedSpec::Kind kind = definedSpec.kind;
-    // DEFINED-ANYWHERE: a move that names its card with `Defined$` and gives no `Origin$` ("when enchanted creature
-    // dies, return that card to the battlefield under your control": Kaya's Ghostform, Necrogen Communion; "put the
-    // targeted permanent into its owner's library just beneath the top X cards": Underdark Rift). The card is wherever
-    // the earlier link left it (a graveyard, exile or the battlefield), and the server finds it there from the Defined$
-    // value (planCards reads it as an "any zone" origin).
-    const bool originFromDefined = !ability.has(QStringLiteral("Origin")) && definedSpec.isSupported();
+    // DEFINED-ANYWHERE: a move that names its card with `Defined$ TriggeredNewCardLKICopy` and gives no `Origin$`
+    // ("when enchanted creature dies, return that card to the battlefield under your control": Kaya's Ghostform,
+    // Necrogen Communion). The card is wherever the trigger left it (a graveyard, or exile), and the server finds it
+    // there from the trigger record (planCards reads it as an "any zone" origin).
+    const bool originFromDefined = !ability.has(QStringLiteral("Origin")) && kind == DefinedSpec::TriggeredNew;
     // P4b: `Defined$ ValidGraveyard <selector>` moves every matching graveyard card (the server's planCards path).
     // The plain move reads Tapped, GainControl, Attacking and WithCounters; the rest stays manual.
     if (definedSpec.kind == DefinedSpec::ValidGraveyard) {
@@ -1626,23 +1625,9 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         reasons.append(tappedReasons(ability));
         reasons.append(shuffleReasons(ability));
     } else if (originFromDefined) {
-        // The card comes from wherever the earlier link left it. A TriggeredNew return is read onto the battlefield
-        // only; the other Defined$ forms move it like planCards does: to the battlefield, a hand, a graveyard, exile or
-        // the top or bottom of a library.
-        static const QSet<QString> anywhereDestinations = {"Battlefield", "Hand", "Graveyard", "Exile"};
-        const QString position = ability.param(QStringLiteral("LibraryPosition")).trimmed();
-        // A library position above the bottom is resolved only for a targeted or Defined$ move off the battlefield,
-        // so this path reads the top (0, or nothing) and the bottom (-1) only; an X / Count$ position may be any card
-        // down.
-        const bool libraryOk = destination == QLatin1String("Library") &&
-                               (!ability.has(QStringLiteral("LibraryPosition")) || position == QLatin1String("0") ||
-                                position == QLatin1String("-1"));
-        if (kind == DefinedSpec::TriggeredNew
-                ? destination != QLatin1String("Battlefield")
-                : !anywhereDestinations.contains(destination) && destination != QLatin1String("Library")) {
+        // The card comes from wherever the trigger left it; only a return to the battlefield is read.
+        if (destination != QLatin1String("Battlefield")) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
-        } else if (kind != DefinedSpec::TriggeredNew && destination == QLatin1String("Library") && !libraryOk) {
-            reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
         }
     } else {
         reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
