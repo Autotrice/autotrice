@@ -111,6 +111,7 @@ add_library(
   game/effects/fixed_tokens_handler.cpp
   game/effects/token_replace.cpp
   game/effects/prevent_damage_handler.cpp
+  game/effects/day_time_handler.cpp
   game/effects/debuff_handler.cpp
   game/effects/fog_handler.cpp
   game/effects/charm_memory_handler.cpp
