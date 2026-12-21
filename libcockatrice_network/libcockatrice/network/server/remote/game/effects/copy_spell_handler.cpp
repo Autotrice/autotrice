@@ -201,6 +201,9 @@ public:
                 event.name = original->getName();
                 event.activeFace = original->getActiveFace();
                 event.providerId = original->getProviderId();
+                // IsSingleTarget$: the copied spell has exactly one target (its arrows), so a reselect has one to
+                // change.
+                event.spellOnlyTarget = originalArrows.size() == 1;
                 if (library) {
                     event.spell = serverrules::spellFactsOf(*library, original, true);
                     event.facts = event.spell.card;

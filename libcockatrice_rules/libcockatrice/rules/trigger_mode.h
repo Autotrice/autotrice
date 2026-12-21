@@ -85,6 +85,9 @@ struct TriggerContext
     bool defendingPlayerPoisoned = false;    ///< the defending player has poison counters (DefendingPlayerPoisoned$)
     /// `AttackingPlayer$ Player.EnchantedBy`: the attacker's controller is the player the watcher (an Aura) enchants.
     bool attackerControllerIsEnchantedPlayer = false;
+    /// AttackerUnblocked / AttackerBlocked events: the watcher's controller controls the attacker
+    /// (`ValidAttackingPlayer$ You/Opponent`).
+    bool attackerIsController = false;
     /// AttackersDeclared / AttackersDeclaredOneTarget: every attacker of the same declaration (OneTarget: of the same
     /// attacked target), as the watcher sees them. ValidAttackersAmount$ counts the ones passing ValidAttackers$.
     QList<CardFacts> declared;

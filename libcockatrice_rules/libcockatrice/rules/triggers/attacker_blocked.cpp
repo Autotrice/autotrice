@@ -3,6 +3,8 @@
 // ValidBlockerAmount$ compares how many of the blockers pass ValidBlocker$.
 // Mode$ AttackerBlockedOnce: one or more creatures became blocked in one declaration: offered once
 // (TriggerSpec::BatchScope::Watcher) when any of the blocked attackers passes ValidCard$.
+// Mode$ BlockersDeclared: one or more creatures blocked: the same batch, offered once per watcher with no selector
+// of its own ("Whenever one or more creatures block").
 
 #include "../trigger_mode.h"
 #include "blocks.h"
@@ -24,6 +26,13 @@ void parseAttackerBlocked(const ScriptAbility &trigger, TriggerSpec &spec, bool 
     blockparams::parseBlockerAmount(trigger, spec);
 }
 
+void parseBlockersDeclared(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.batchScope = TriggerSpec::BatchScope::Watcher;
+    blockparams::parseBlock(trigger, spec, TriggerSpec::Event::AttackerBlocked, QStringLiteral("BlockersDeclared"),
+                            true);
+}
+
 bool matchesAttackerBlocked(const TriggerSpec &spec, const TriggerContext &context)
 {
     if (spec.validCard.matches(context.facts) != Match::Yes ||
@@ -40,9 +49,14 @@ void registerAttackerBlockedTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("AttackerBlocked");
-    mode.apis = {QStringLiteral("AttackerBlocked"), QStringLiteral("AttackerBlockedOnce")};
+    mode.apis = {QStringLiteral("AttackerBlocked"), QStringLiteral("AttackerBlockedOnce"),
+                 QStringLiteral("BlockersDeclared")};
     mode.parse = [](const ScriptAbility &trigger, TriggerSpec &spec) {
-        parseAttackerBlocked(trigger, spec, trigger.api == QLatin1String("AttackerBlockedOnce"));
+        if (trigger.api == QLatin1String("BlockersDeclared")) {
+            parseBlockersDeclared(trigger, spec);
+        } else {
+            parseAttackerBlocked(trigger, spec, trigger.api == QLatin1String("AttackerBlockedOnce"));
+        }
     };
     mode.checksChain = true;
     TriggerEventRule rule;

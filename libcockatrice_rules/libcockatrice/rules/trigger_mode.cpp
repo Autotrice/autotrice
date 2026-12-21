@@ -430,25 +430,37 @@ void parseProliferate(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::parseTurnFilter(trigger, spec, QStringLiteral("Proliferate"));
 }
 
-/// Mode$ SpellCopy: a spell was copied. ValidCard$ judges the copied spell, ValidActivatingPlayer$ who copied it.
+/// Mode$ SpellCopy / SpellAbilityCopy: a spell was copied. ValidCard$ judges the copied spell, ValidActivatingPlayer$
+/// who copied it, IsSingleTarget$ True only a copy of a spell with a single target (the copy reselects it).
 void parseSpellCopy(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::SpellCopy;
-    eventparams::checkParams(trigger, spec, QStringLiteral("SpellCopy"),
-                             {"ValidCard", "ValidActivatingPlayer", "Execute", "TriggerZones", "OptionalDecider"});
+    eventparams::checkParams(trigger, spec, trigger.api,
+                             {"ValidCard", "ValidActivatingPlayer", "IsSingleTarget", "Execute", "TriggerZones",
+                              "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.spellFilter = SpellFilter::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
     for (const QString &reason : spec.spellFilter.unsupported) {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidCard.") + reason);
     }
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidActivatingPlayer")), spec.activator)) {
-        spec.unsupported.append(QStringLiteral("trigger-param:SpellCopy.ValidActivatingPlayer"));
+        spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ValidActivatingPlayer"));
+    }
+    if (trigger.has(QStringLiteral("IsSingleTarget"))) {
+        if (trigger.param(QStringLiteral("IsSingleTarget")).trimmed() == QLatin1String("True")) {
+            spec.singleTarget = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".IsSingleTarget"));
+        }
     }
 }
 
 bool spellCopyMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     if (spec.spellFilter.matches(context.spell) != Match::Yes) {
+        return false;
+    }
+    if (spec.singleTarget && !context.spellOnlyTarget) {
         return false;
     }
     return spec.activator == TriggerSpec::PlayerFilter::Any ||
@@ -619,7 +631,7 @@ void registerSpellCopyTrigger(TriggerModeRegistry &registry)
 {
     TriggerMode mode;
     mode.name = QStringLiteral("SpellCopy");
-    mode.apis = {QStringLiteral("SpellCopy")};
+    mode.apis = {QStringLiteral("SpellCopy"), QStringLiteral("SpellAbilityCopy")};
     mode.parse = parseSpellCopy;
     mode.checksChain = true;
     TriggerEventRule rule;
@@ -923,6 +935,33 @@ void registerExiledTrigger(TriggerModeRegistry &registry)
     mode.checksChain = true;
     // No event rule of its own: TriggerModeRegistry::ruleFor(ZoneChanged) is ChangesZone's, which judges Origin$,
     // Destination$ and ValidCard$ from the spec. Adding another ZoneChanged rule here would be dead (the first wins).
+    registry.add(mode);
+}
+
+/// Mode$ Destroyed: a permanent was destroyed. The server notes every card leaving the battlefield as a Dies event,
+/// so the mode rides it instead of raising one of its own (a sacrifice reads the same; the event carries no causer,
+/// so ValidCauser$ stays manual).
+void parseDestroyed(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    spec.event = TriggerSpec::Event::Dies;
+    eventparams::checkParams(trigger, spec, QStringLiteral("Destroyed"),
+                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
+                                               QStringLiteral("ValidCard"));
+    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+}
+
+void registerDestroyedTrigger(TriggerModeRegistry &registry)
+{
+    TriggerMode mode;
+    mode.name = QStringLiteral("Destroyed");
+    mode.apis = {QStringLiteral("Destroyed")};
+    mode.parse = parseDestroyed;
+    mode.checksChain = true;
+    // No event rule of its own: TriggerModeRegistry::ruleFor(Dies) is ChangesZone's, which judges ValidCard$ against
+    // the card as it left. Adding another Dies rule here would be dead (the first wins).
     registry.add(mode);
 }
 
@@ -1283,6 +1322,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerChangesControllerTrigger(*this);
     registerDayTimeChangesTrigger(*this);
     registerExiledTrigger(*this);
+    registerDestroyedTrigger(*this);
     registerPhasingTriggers(*this);
     registerHandlerEventTriggers(*this);
 }

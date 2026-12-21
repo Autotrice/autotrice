@@ -344,6 +344,8 @@ struct TriggerSpec
     /// (Court Hussar: "sacrifice it unless W was spent"); -1 when the trigger has none.
     int movedManaNotSpentColor = -1;
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
+    /// AttackerUnblockedOnce: `ValidAttackingPlayer$`, whose creature attacked (You, Opponent or any player).
+    PlayerFilter attackingPlayer = PlayerFilter::Any;
     /// SpellCast triggers: `ValidActivatingPlayer$ Player.!Active` / `Opponent.!Active`, the caster is not the player
     /// whose turn it is (TriggerContext::casterIsTurnPlayer); no offer when the turn player is unknown.
     bool activatorNotActive = false;

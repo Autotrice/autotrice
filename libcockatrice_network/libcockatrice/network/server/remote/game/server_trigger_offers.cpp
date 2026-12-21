@@ -1229,6 +1229,8 @@ void offerTriggers(Server_Game *game,
                 context.casterIsEnchantedPlayer = watcher.card && event.controllerId >= 0 &&
                                                   watcher.card->getEnchantedPlayerId() == event.controllerId;
                 context.spell.card.youControl = context.casterIsController;
+                // IsSingleTarget$: the event says whether the spell or ability has one target and can have no other.
+                context.spellOnlyTarget = event.spellOnlyTarget;
                 // `Card.ChosenType` / `.ChosenColor`: the chosen state is the trigger source's, read from the
                 // permanent that watches the cast (Reflections of Littjara). No source card: unanswerable.
                 context.spell.card.sourceChosenKnown = watcher.card != nullptr;
@@ -1274,7 +1276,6 @@ void offerTriggers(Server_Game *game,
                     };
                     context.spellTargetEvent = true;
                     context.spellTarget = toFacts(event.target);
-                    context.spellOnlyTarget = event.spellOnlyTarget;
                     context.priorTargets.clear();
                     for (const SpellTargetRecord &prior : event.priorTargets) {
                         context.priorTargets.append(toFacts(prior));
@@ -1528,6 +1529,7 @@ void offerTriggers(Server_Game *game,
                     fillAttacked(context, event.defenderPlayerId, event.defenderCardId, event.defenderIsPlaneswalker,
                                  event.defenderIsBattle);
                     context.attackAlone = event.attackAlone;
+                    context.attackerIsController = event.controllerId == watcherId;
                     context.attackerControllerIsEnchantedPlayer =
                         watcher.card && watcher.card->getEnchantedPlayerId() == event.controllerId;
                     // ValidAttackersAmount$: the declaration's attackers (OneTarget: those at this target) as this

@@ -72,15 +72,30 @@ inline int matchingBlockers(const TriggerSpec &spec, const TriggerContext &conte
     return count;
 }
 
-/// AttackerUnblocked: `ValidDefender$` names the attacked player or planeswalker with the words `Attacked$` uses
-/// (`You`, `Player`, `Planeswalker.YouCtrl`, the property forms). A word the server can't answer stays manual.
+/// AttackerUnblocked: `ValidDefender$` (or its plural spelling `ValidDefenders$`) names the attacked player or
+/// planeswalker with the words `Attacked$` uses (`You`, `Player`, `Planeswalker.YouCtrl`, the property forms). A word
+/// the server can't answer stays manual.
 inline void parseValidDefender(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    if (!trigger.has(QStringLiteral("ValidDefender"))) {
+    const QString key = trigger.has(QStringLiteral("ValidDefender")) ? QStringLiteral("ValidDefender")
+                                                                    : QStringLiteral("ValidDefenders");
+    if (!trigger.has(key)) {
         return;
     }
-    if (!AttackTargets::parse(trigger.param(QStringLiteral("ValidDefender")).trimmed(), spec.validDefender)) {
-        spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ValidDefender"));
+    if (!AttackTargets::parse(trigger.param(key).trimmed(), spec.validDefender)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QLatin1Char('.') + key);
+    }
+}
+
+/// AttackerUnblockedOnce: `ValidAttackingPlayer$` names whose creature attacked, with the `AttackingPlayer$` words
+/// (`You`, `Opponent`/`Player.Opponent` or any player), judged against the watcher's controller.
+inline void parseAttackingPlayer(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    if (!trigger.has(QStringLiteral("ValidAttackingPlayer"))) {
+        return;
+    }
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidAttackingPlayer")), spec.attackingPlayer)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ValidAttackingPlayer"));
     }
 }
 
