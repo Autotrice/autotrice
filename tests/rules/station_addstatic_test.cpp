@@ -30,9 +30,10 @@ TEST(StationAddStaticTest, KeywordPtAndLandPlayGrantsAreSupported)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
 }
 
-TEST(StationAddStaticTest, PlayPermissionGrantStaysManual)
+TEST(StationAddStaticTest, PlayPermissionGrantIsSupported)
 {
-    EXPECT_FALSE(
+    // A granted MayPlay static in the graveyard is read (PlayPermissionStatic), so Station can grant it.
+    EXPECT_TRUE(
         reasonsOf(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | Station$ 8 | AddStaticAbility$ Cast\n"
                                  "SVar:Cast:Mode$ Continuous | Affected$ Permanent.nonLand+YouOwn | MayPlay$ True | "
                                  "AffectedZone$ Graveyard\n"))

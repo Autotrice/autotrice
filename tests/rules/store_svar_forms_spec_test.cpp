@@ -55,7 +55,8 @@ TEST(StoreSvarFormsSpecTest, UnreadableConditionsRefused)
                            kSvars));
 }
 
-TEST(StoreSvarFormsSpecTest, UnrelatedParamsStillRefused)
+TEST(StoreSvarFormsSpecTest, XColorIsOnlyHowXIsPaid)
 {
-    EXPECT_FALSE(supported("StoreSVar | SVar$ Y | Type$ Number | Expression$ 4 | XColor$ Black", kSvars));
+    // XColor$ says how the X is paid; the effect reads the number, so the line is read.
+    EXPECT_TRUE(supported("StoreSVar | SVar$ Y | Type$ Number | Expression$ 4 | XColor$ Black", kSvars));
 }

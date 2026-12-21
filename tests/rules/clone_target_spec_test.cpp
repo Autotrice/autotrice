@@ -69,8 +69,9 @@ TEST(CloneTargetSpecTest, TargetedStillRefusesAnUnsupportedChoicesSelector)
 
 TEST(CloneTargetSpecTest, UntargetedCloneUnchanged)
 {
-    // The ordinary forms keep their old answers.
+    // The ordinary forms keep their answers: Choices$ and ValidTgts$ name the source, and Defined$ Self is a Clone
+    // subject (Q5a).
     EXPECT_TRUE(supported("Clone | Choices$ Creature.Other"));
     EXPECT_TRUE(supported("Clone | ValidTgts$ Creature"));
-    EXPECT_FALSE(supported("Clone | Defined$ Self"));
+    EXPECT_TRUE(supported("Clone | Defined$ Self"));
 }

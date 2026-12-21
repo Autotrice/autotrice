@@ -39,12 +39,11 @@ TEST(DigUntilParamsSpecTest, ImprintFoundAndRevealedAcceptedFromAPermanent)
               QStringList{});
 }
 
-TEST(DigUntilParamsSpecTest, ImprintFromASpellStaysManual)
+TEST(DigUntilParamsSpecTest, ImprintFromASpellIsRead)
 {
-    EXPECT_TRUE(check("SP", "FoundDestination$ Exile | ImprintFound$ True")
-                    .contains(QStringLiteral("param:DigUntil.ImprintFound")));
-    EXPECT_TRUE(check("SP", "FoundDestination$ Exile | ImprintRevealed$ True")
-                    .contains(QStringLiteral("param:DigUntil.ImprintRevealed")));
+    // A spell keeps the imprinted cards in the resolve's memory (t5a #1953).
+    EXPECT_TRUE(check("SP", "FoundDestination$ Exile | ImprintFound$ True").isEmpty());
+    EXPECT_TRUE(check("SP", "FoundDestination$ Exile | ImprintRevealed$ True").isEmpty());
 }
 
 TEST(DigUntilParamsSpecTest, NoMoveOptionalAndForgetAccepted)
@@ -78,6 +77,6 @@ TEST(DigUntilParamsSpecTest, WholeCardWithATriggeredImprintIsSupported)
     EXPECT_TRUE(supported(
         "AB$ DigUntil | Cost$ T | Valid$ Creature | FoundDestination$ Exile | RevealedDestination$ Graveyard | "
         "ImprintFound$ True"));
-    EXPECT_FALSE(supported("SP$ DigUntil | Valid$ Creature | FoundDestination$ Exile | RevealedDestination$ Graveyard "
-                           "| ImprintFound$ True"));
+    EXPECT_TRUE(supported("SP$ DigUntil | Valid$ Creature | FoundDestination$ Exile | RevealedDestination$ Graveyard "
+                          "| ImprintFound$ True"));
 }

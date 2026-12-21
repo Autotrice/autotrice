@@ -87,10 +87,11 @@ TEST(RemoveTypesStatic, WhatItCannotReadStaysManual)
     EXPECT_FALSE(grantOf("Mode$ Continuous | Affected$ Land | AddType$ Swamp | RemoveLandTypes$ True | "
                          "RemoveCardTypes$ True")
                      .supported());
-    // A gate the server can't measure.
-    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
-                         "Permanent.YouCtrl+YouDontOwn | PresentCompare$ LT3")
-                     .supported());
+    // A gate it can measure: YouDontOwn is a selector property the server reads (Q7b), so the presence count is
+    // judged like the plain YouCtrl one.
+    EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
+                        "Permanent.YouCtrl+YouDontOwn | PresentCompare$ LT3")
+                    .supported());
     // Another zone: All includes the battlefield and the other zones, so the grant is read (the server matches the
     // card's own zone).
     const TypeGrant crossZone =
@@ -170,9 +171,10 @@ TEST(RemoveTypesStatic, WithPowerOrKeywordsOnlyWhenTheSelectorTestsNoType)
     EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Vehicle | AddKeyword$ "
                          "Crew:5 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
                      .supported());
-    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Self | AddType$ Dragon | RemoveCreatureTypes$ True | "
-                         "AddAbility$ Pump")
-                     .supported());
+    // AddAbility$ is the ability grant reader's key (TypeGrant allows it), so it doesn't refuse the type change.
+    EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Self | AddType$ Dragon | RemoveCreatureTypes$ True | "
+                        "AddAbility$ Pump")
+                    .supported());
 }
 
 TEST(RemoveTypesStatic, RealCards)

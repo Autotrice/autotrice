@@ -31,8 +31,8 @@ TEST(PumpTapExpr, TapBoundsReadTheSvars)
     const QMap<QString, QString> bad = {{"X", "Count$NoSuchThing"}};
     EXPECT_FALSE(checkAbilityLink(tap, false, &bad).isEmpty());
     // Without a target the bound means nothing.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Tap | Defined$ Self | TargetMax$ X"), false, &svars)
-                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ Tap | Defined$ Self | TargetMax$ X"), false, &svars).isEmpty());
 }
 
 TEST(PumpTapExpr, NamedCardCount)
@@ -49,21 +49,24 @@ TEST(PumpTapExpr, NamedCardCount)
     EXPECT_FALSE(plus.evaluate(board).has_value()); // a card whose name can't be told makes the count a guess
     EXPECT_TRUE(CountExpr::parseAmount("Y", svars).isSupported());
     const QMap<QString, QString> emptyNamed = {{"Z", "Count$ValidGraveyard Card.named   "},
-                                                {"W", "Count$ValidGraveyard Card.named"}};
+                                               {"W", "Count$ValidGraveyard Card.named"}};
     EXPECT_FALSE(CountExpr::parseAmount("Z", emptyNamed).isSupported());
     EXPECT_FALSE(CountExpr::parseAmount("W", emptyNamed).isSupported());
 }
 
 TEST(PumpTapExpr, PumpAllZone)
 {
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Battlefield")).isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Battlefield"))
+            .isEmpty());
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Hand"))
             .isEmpty());
+    // M5c: a stack pump is read too (the spell there is followed until the turn ends).
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Stack"))
-            .contains("param:PumpAll.PumpZone"));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
-                                     "SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | Duration$ UntilNextEndStep"))
+            .isEmpty());
+    EXPECT_TRUE(checkAbilityLink(
+                    ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | Duration$ UntilNextEndStep"))
                     .contains("param:PumpAll.Duration"));
 }

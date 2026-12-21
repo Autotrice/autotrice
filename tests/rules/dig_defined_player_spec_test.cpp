@@ -205,17 +205,17 @@ TEST(DigDefinedPlayerSpecTest, RevealFamilyReadsTheChainsTargetedPlayer)
     }
 }
 
-TEST(DigDefinedPlayerSpecTest, RevealFamilyParentTargetNeedsALoneParent)
+TEST(DigDefinedPlayerSpecTest, RevealFamilyReadsTheLatestTargetedLink)
 {
-    // ParentTarget is the link just before this one: a targeting link two steps back does not count.
-    EXPECT_FALSE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBMid",
-                           "SVar:DBMid:DB$ Draw | NumCards$ 1 | SubAbility$ DBR\n"
-                           "SVar:DBR:DB$ RevealHand | Defined$ ParentTarget")
-                     .supported);
-    // A link with a target of its own does not also read the parent's.
-    EXPECT_FALSE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBR",
-                           "SVar:DBR:DB$ Reveal | ValidTgts$ Player | Defined$ Targeted | RevealValid$ Card")
-                     .supported);
+    // ParentTarget is the latest targeted link, so a targeting link two steps back still names it.
+    EXPECT_TRUE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBMid",
+                          "SVar:DBMid:DB$ Draw | NumCards$ 1 | SubAbility$ DBR\n"
+                          "SVar:DBR:DB$ RevealHand | Defined$ ParentTarget")
+                    .supported);
+    // A link's own ValidTgts$ supplies Defined$ Targeted too (the target is the player it names).
+    EXPECT_TRUE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBR",
+                          "SVar:DBR:DB$ Reveal | ValidTgts$ Player | Defined$ Targeted | RevealValid$ Card")
+                    .supported);
     // A player target of the link itself still works as before.
     EXPECT_TRUE(abilityOf("SP$ RevealHand | ValidTgts$ Opponent").supported);
 }

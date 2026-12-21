@@ -32,10 +32,11 @@ TEST(VentureRoomsSpecTest, ChosenPlayerIsSupportedOnlyAfterAChoice)
     EXPECT_FALSE(checkAbilityLink(venture, /*playerChosen=*/false).isEmpty());
 }
 
-TEST(VentureRoomsSpecTest, ManyPlayerFormsStayManual)
+TEST(VentureRoomsSpecTest, NamedPlayerFormsAreReadAndBogusIsNot)
 {
-    EXPECT_FALSE(supported("Venture | Defined$ Player"));
-    EXPECT_FALSE(supported("Venture | Defined$ Opponent"));
+    // Player / Opponent are among the Defined$ players the shared reader resolves from the ability's context.
+    EXPECT_TRUE(supported("Venture | Defined$ Player"));
+    EXPECT_TRUE(supported("Venture | Defined$ Opponent"));
     EXPECT_FALSE(supported("Venture | Defined$ Bogus"));
 }
 

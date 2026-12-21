@@ -39,13 +39,12 @@ TEST(DescendSpentGate, YouDescendedOnAPhaseTriggerIsAGatedYouTrigger)
 
 TEST(DescendSpentGate, DescendedWithAGateOfItsOwnOrOtherFormsStaysRefused)
 {
-    for (const char *extra : {" | ValidPlayer$ You.descended | IsPresent$ Creature.YouCtrl",
-                              " | ValidPlayer$ You.descended | CheckSVar$ X | SVarCompare$ GE1",
-                              " | ValidPlayer$ You.descended | Condition$ Threshold",
-                              " | ValidPlayer$ You.descended | Delirium$ True",
-                              " | ValidPlayer$ You.descended | LifeTotal$ You | LifeAmount$ GE10",
-                              " | ValidPlayer$ Opponent.descended", " | ValidPlayer$ Player.descended",
-                              " | ValidPlayer$ You.descended+Foo"}) {
+    for (const char *extra :
+         {" | ValidPlayer$ You.descended | IsPresent$ Creature.YouCtrl",
+          " | ValidPlayer$ You.descended | CheckSVar$ X | SVarCompare$ GE1",
+          " | ValidPlayer$ You.descended | Condition$ Threshold", " | ValidPlayer$ You.descended | Delirium$ True",
+          " | ValidPlayer$ You.descended | LifeTotal$ You | LifeAmount$ GE10", " | ValidPlayer$ Opponent.descended",
+          " | ValidPlayer$ Player.descended", " | ValidPlayer$ You.descended+Foo"}) {
         const TriggerSpec spec = specOf(kEndStep + QString::fromLatin1(extra));
         EXPECT_FALSE(spec.phaseReady) << extra;
         EXPECT_FALSE(spec.unsupported.isEmpty()) << extra;
@@ -64,12 +63,16 @@ TEST(DescendSpentGate, AdamantWithAMinimumParses)
     }
 }
 
-TEST(DescendSpentGate, CastSaIsOnlyAcceptedForAdamantAndBadFormsAreRefused)
+TEST(DescendSpentGate, CastSaAndAdamantFormsAreReadAndBadFormsRefused)
 {
-    for (const char *text : {"CastSA>Count$xPaid", "CastSA>Count$Adamant.White.2.0", "CastSA>Count$Adamant_2.White",
-                             "CastSA>Count$Adamant_0.White.2.0", "CastSA>Count$Adamant_x.White.2.0",
-                             "CastSA>Count$Adamant_2.Purple.2.0", "CastSA>Count$Adamant_2.White.2.0.1",
-                             "Count$Adamant_2.White.2.0"}) {
+    // CastSA reads the same counts as a bare Count$ (xPaid, Adamant.<Color> with the default minimum of three), and
+    // Adamant_<N> is read with or without the CastSA> prefix (count_expr.cpp).
+    for (const char *text : {"CastSA>Count$xPaid", "CastSA>Count$Adamant.White.2.0", "Count$Adamant_2.White.2.0"}) {
+        EXPECT_TRUE(CountExpr::parse(QString::fromLatin1(text), {}).isSupported()) << text;
+    }
+    for (const char *text :
+         {"CastSA>Count$Adamant_2.White", "CastSA>Count$Adamant_0.White.2.0", "CastSA>Count$Adamant_x.White.2.0",
+          "CastSA>Count$Adamant_2.Purple.2.0", "CastSA>Count$Adamant_2.White.2.0.1"}) {
         EXPECT_FALSE(CountExpr::parse(QString::fromLatin1(text), {}).isSupported()) << text;
     }
 }
@@ -88,7 +91,9 @@ TEST(DescendSpentGate, AdamantGateOnEnterAndCastTriggersIsSupported)
     EXPECT_TRUE(cast.gate.isSupported());
     const TriggerSpec paid = specOf("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
                                     "CheckSVar$ CastSA>Count$xPaid | ValidCard$ Card.Self | Execute$ X");
-    EXPECT_FALSE(paid.gate.unmeasurable({}, false).isEmpty()) << "CastSA>Count$xPaid stays refused";
+    // xPaid is the X the server records when it charges the cost, so the gate is measurable too.
+    EXPECT_TRUE(paid.gate.unmeasurable({}, false).isEmpty())
+        << paid.gate.unmeasurable({}, false).join(",").toStdString();
 }
 
 TEST(DescendSpentGate, DescendedCountParses)
