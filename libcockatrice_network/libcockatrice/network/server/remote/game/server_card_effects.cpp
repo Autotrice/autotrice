@@ -1219,6 +1219,9 @@ QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int
         return {}; // an amount worked out to no targets: nothing to point at
     }
     if (count == 0) {
+        if (min == 0) {
+            return {}; // TargetMin$ 0 with nothing chosen: it resolves with no targets (CR 601.2c, 608.2b)
+        }
         QString reason = QStringLiteral("draw an arrow from this spell on the stack to its target, then resolve");
         if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
             reason += QStringLiteral(" (or put it in the graveyard by hand if it has no target)");

@@ -348,7 +348,10 @@ public:
         QList<Server_Player *> who;
         if (link.has(QStringLiteral("ValidTgts"))) {
             const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
-            if (!ctx.targeted || spec.hasCards || !spec.isSupported()) {
+            if (!ctx.targeted) {
+                return {}; // TargetMin$ 0 with nothing chosen: it resolves doing nothing
+            }
+            if (spec.hasCards || !spec.isSupported()) {
                 return QStringLiteral(
                     "this effect needs a targeted player; target one, or put the counters on by hand");
             }
