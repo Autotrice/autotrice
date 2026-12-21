@@ -451,7 +451,7 @@ public:
         if (!ctx.library || !ctx.caster) {
             return QStringLiteral("this change of control is done by hand");
         }
-        // W21-8 GAINCONTROL-MASS: `GainControl | AllValid$` (not the Variant): the caster takes every match.
+        // W21-8 GAINCONTROL-MASS: `GainControl | AllValid$` (not the Variant): one player takes every match.
         const bool massTake = spec.api == rules::ControlSpec::Api::GainControl;
         // M2-2: `ValidTgts$ Player|Opponent | AllValid$ ...TargetedPlayerCtrl`: the selector reads the targeted player.
         Server_Player *targetedPlayer = nullptr;
@@ -467,6 +467,13 @@ public:
         } else if (massTake && (ctx.targets.size() > 0 || ctx.caster->getConceded())) {
             return QStringLiteral("this change of control is done by hand");
         }
+        // #2306: when `NewController$` names the player this effect targeted (`TargetedPlayer`, and the same form
+        // written `Targeted` or `ParentTarget`), every match goes to that player, not to the caster. Any other
+        // NewController$ keeps the caster.
+        const bool takesToTarget = targetedPlayer && (spec.newController == QLatin1String("TargetedPlayer") ||
+                                                      spec.newController == QLatin1String("Targeted") ||
+                                                      spec.newController == QLatin1String("ParentTarget"));
+        Server_Player *massTaker = takesToTarget ? targetedPlayer : ctx.caster;
         if (!massTake && !spec.toOwner && (!ctx.remembered || !ctx.remembered->chosenRight)) {
             return QStringLiteral("no direction was chosen here; change control by hand");
         }
@@ -479,7 +486,7 @@ public:
         const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
         QList<std::shared_ptr<GainControlEffect>> changes;
         QList<const Server_Card *> changed;
-        QList<std::shared_ptr<PlannedEffect>> own; // the caster's own matches: untap / keywords only
+        QList<std::shared_ptr<PlannedEffect>> own; // the taker's own matches: untap / keywords only
         for (int i = 0; i < seats.size() && (massTake || seats.size() > 1); ++i) {
             Server_Player *holder = seats[i];
             Server_CardZone *table = tableOf(holder);
@@ -520,10 +527,10 @@ public:
                 if (match != rules::Match::Yes) {
                     continue;
                 }
-                Server_Player *taker = massTake ? ctx.caster : seats[(i + towardTaker) % seats.size()];
+                Server_Player *taker = massTake ? massTaker : seats[(i + towardTaker) % seats.size()];
                 if (massTake) {
                     if (taker == holder) {
-                        // Already the caster's: no change of control, but "untap them" and "they gain haste until end
+                        // Already the taker's: no change of control, but "untap them" and "they gain haste until end
                         // of turn" still apply to it.
                         const bool untilEot = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn;
                         if (spec.untap || (untilEot && !spec.addKeywords.isEmpty())) {
