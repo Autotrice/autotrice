@@ -1728,7 +1728,7 @@ TEST(CountExpr, AmountsNameAnSvarOrAreInline)
 TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
 {
     const QMap<QString, QString> svars = {
-        {"X", "Count$Valid Creature.YouCtrl"}, {"P", "Targeted$CardPower"}, {"Q", "Count$ChromaInGrave.Black"}};
+        {"X", "Count$Valid Creature.YouCtrl"}, {"P", "Targeted$CardPower"}, {"Q", "Count$BogusCount"}};
     const auto check = [&](const char *text) { return checkAbilityLink(ScriptAbility::parse(text), false, &svars); };
     EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X").isEmpty());
     EXPECT_TRUE(check("SP$ GainLife | LifeAmount$ X").isEmpty());
@@ -1742,11 +1742,11 @@ TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
     EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Creature | NumDmg$ P").isEmpty());
     EXPECT_EQ(check("SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ P"),
               QStringList{"expr:DealDamage.NumDmg"}); // nothing targeted to read
-    EXPECT_EQ(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ Q"), QStringList{"count:ChromaInGrave"});
+    EXPECT_EQ(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ Q"), QStringList{"count:BogusCount"});
     // Without the face's SVars only integers pass, as before.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X")),
               QStringList{"expr:DealDamage.NumDmg"});
-    EXPECT_EQ(check("SP$ Mill | ValidTgts$ Player | NumCards$ Q"), QStringList{"count:ChromaInGrave"});
+    EXPECT_EQ(check("SP$ Mill | ValidTgts$ Player | NumCards$ Q"), QStringList{"count:BogusCount"});
 }
 
 TEST(CountExpr, CountsBattlefieldCardsAndAppliesSuffixes)
@@ -1847,7 +1847,7 @@ TEST(CountExpr, ReportsWhatItCannotCount)
 {
     EXPECT_TRUE(reasonsFor("Count$CardCounters.TEST").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$CardCounters.").contains("count:CardCounters"));
-    EXPECT_TRUE(reasonsFor("Count$ChromaInGrave.Black").contains("count:ChromaInGrave"));
+    EXPECT_TRUE(reasonsFor("Count$BogusCount").contains("count:BogusCount"));
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").isEmpty());
     // P2a: a total of the exiled cards' mana value (power, toughness) is a plain sum; other suffixes stay refused.
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn$CardManaCost").isEmpty());
@@ -1864,7 +1864,7 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("SVar$Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("Count$Valid Land.YouCtrl/Plus.Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "SVar$B"}, {"B", "SVar$A"}}).contains("count:svar-depth"));
-    EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "Count$ChromaInGrave.Black"}}).contains("count:ChromaInGrave"));
+    EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "Count$BogusCount"}}).contains("count:BogusCount"));
     EXPECT_FALSE(CountExpr::parse("", {}).isSupported());
 }
 
@@ -1922,7 +1922,7 @@ TEST(PtStaticParse, CharacteristicDefiningStaticsAreCda)
 
 TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$ChromaInGrave.Black"}, {"Y", "Count$Valid Land.YouCtrl"}};
+    const QMap<QString, QString> svars = {{"X", "Count$BogusCount"}, {"Y", "Count$Valid Land.YouCtrl"}};
     for (const char *line :
          {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Missing",
@@ -1948,7 +1948,7 @@ TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself
 
 TEST(PtStaticParse, AdditiveAmountsMayBeCounts)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl/Twice"}, {"Y", "Count$ChromaInGrave.Black"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl/Twice"}, {"Y", "Count$BogusCount"}};
     const PtStatic grow =
         PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"), svars);
     ASSERT_EQ(grow.kind, PtStatic::Additive);
@@ -1965,7 +1965,7 @@ TEST(PtStaticParse, AdditiveAmountsMayBeCounts)
     const PtStatic counters =
         PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"), svars);
     EXPECT_EQ(counters.kind, PtStatic::Unsupported);
-    EXPECT_TRUE(counters.reasons.contains("count:ChromaInGrave"));
+    EXPECT_TRUE(counters.reasons.contains("count:BogusCount"));
     EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ X"), {}).kind,
               PtStatic::Unsupported);
 }
@@ -2004,7 +2004,7 @@ CardFace cdaFace(const QString &pt, const QStringList &statics, const QMap<QStri
 
 TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$ChromaInGrave.Black"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$BogusCount"}};
     const QString cda = "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X";
     EXPECT_FALSE(checkSupport(cdaFace("*/*", {cda}, svars)).vetoed);
     EXPECT_FALSE(
@@ -2026,7 +2026,7 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
     EXPECT_TRUE(reasons("*/*", cda + " | Condition$ TestNeverSupported").contains("cda:param.Condition"));
     EXPECT_TRUE(reasons("*/*", cda + " | EffectZone$ Graveyard").contains("zone:Continuous.EffectZone.Graveyard"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | SetToughness$ Y")
-                    .contains("count:ChromaInGrave"));
+                    .contains("count:BogusCount"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Nope | SetToughness$ 1")
                     .contains("svar-missing:Nope"));
     // not characteristic-defining: setting P/T is layer 7b (SET-PT-STATION); beside a color change it is also supported
@@ -2038,11 +2038,11 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
 
 TEST(ScriptSupport, AdditiveStaticsWithCountsAreSupported)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"}, {"Y", "Count$ChromaInGrave.Black"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"}, {"Y", "Count$BogusCount"}};
     EXPECT_FALSE(
         checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"}, svars)).vetoed);
     const auto bad = checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"}, svars));
-    EXPECT_TRUE(bad.vetoReasons.contains("count:ChromaInGrave"));
+    EXPECT_TRUE(bad.vetoReasons.contains("count:BogusCount"));
     EXPECT_TRUE(checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Q"}, svars))
                     .vetoReasons.contains("svar-missing:Q"));
 }
