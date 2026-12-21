@@ -1282,7 +1282,8 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::AtMaxSpeed:
         case Kind::NotAtMaxSpeed:
         case Kind::ControlsCreature:
-        case Kind::ControlsPermanent: {
+        case Kind::ControlsPermanent:
+        case Kind::HandCount: {
             if (!ctx.game) {
                 return QStringLiteral("Defined$ %1 needs the board; resolve it by hand").arg(spec.form);
             }
@@ -1301,34 +1302,128 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 } else if (spec.kind == Kind::AtMaxSpeed || spec.kind == Kind::NotAtMaxSpeed) {
                     matches = p->hasMaxSpeed() == (spec.kind == Kind::AtMaxSpeed);
                 } else {
-                    matches = false;
                     if (!ctx.library) {
                         return QStringLiteral("Defined$ %1 needs the card scripts; resolve it by hand").arg(spec.form);
                     }
-                    for (Server_Card *card : serverrules::permanentsOf(p)) {
-                        rules::CardFacts facts = serverrules::factsOf(
-                            *ctx.library, card, true, card == ctx.sourcePermanent, false, ctx.sourcePermanent);
-                        // COMBAT-SELECTOR-PROPS: `attacking <player spec>` and kin read the current combat.
-                        serverrules::fillCombatRelations(facts, card, ctx.sourcePermanent, nullptr,
-                                                         ctx.game->getCombat(), ctx.caster, nullptr);
-                        if (spec.kind == Kind::ControlsCreature && !facts.types.contains(QLatin1String("Creature"))) {
-                            continue;
+                    int matched = 0;
+                    if (spec.kind == Kind::HandCount) {
+                        // The hand's cards counted over the selector (`HasCardsInHand_Card_EQ0`).
+                        const Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+                        for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
+                            const rules::CardFacts facts =
+                                serverrules::factsOf(*ctx.library, card, you, false, false, nullptr, false);
+                            const rules::Match match = spec.selector.matches(facts);
+                            if (match == rules::Match::Yes) {
+                                ++matched;
+                            } else if (match == rules::Match::Unknown) {
+                                return QStringLiteral("can't tell which cards %1 has in hand; resolve it by hand")
+                                    .arg(p->getPlayerName());
+                            }
                         }
-                        const rules::Match match = spec.selector.matches(facts);
-                        if (match == rules::Match::Yes) {
-                            matches = true;
+                    } else {
+                        for (Server_Card *card : serverrules::permanentsOf(p)) {
+                            rules::CardFacts facts = serverrules::factsOf(
+                                *ctx.library, card, true, card == ctx.sourcePermanent, false, ctx.sourcePermanent);
+                            // COMBAT-SELECTOR-PROPS: `attacking <player spec>` and kin read the current combat.
+                            serverrules::fillCombatRelations(facts, card, ctx.sourcePermanent, nullptr,
+                                                             ctx.game->getCombat(), ctx.caster, nullptr);
+                            if (spec.kind == Kind::ControlsCreature &&
+                                !facts.types.contains(QLatin1String("Creature"))) {
+                                continue;
+                            }
+                            const rules::Match match = spec.selector.matches(facts);
+                            if (match == rules::Match::Yes) {
+                                ++matched;
+                            } else if (match == rules::Match::Unknown) {
+                                return QStringLiteral("can't tell whether %1 controls a matching permanent; resolve "
+                                                      "it by hand")
+                                    .arg(p->getPlayerName());
+                            }
+                        }
+                    }
+                    // The count comparison a `_GE1` / `_EQ0` suffix asks for; no suffix means "at least one".
+                    switch (spec.countCompare) {
+                        case rules::PlayerSpec::CountCompare::AtLeast:
+                            matches = matched >= spec.countAmount;
                             break;
-                        }
-                        if (match == rules::Match::Unknown) {
-                            return QStringLiteral("can't tell whether %1 controls a matching permanent; resolve "
-                                                  "it by hand")
-                                .arg(p->getPlayerName());
-                        }
+                        case rules::PlayerSpec::CountCompare::AtMost:
+                            matches = matched <= spec.countAmount;
+                            break;
+                        case rules::PlayerSpec::CountCompare::Exactly:
+                            matches = matched == spec.countAmount;
+                            break;
+                        case rules::PlayerSpec::CountCompare::None:
+                            matches = matched >= 1;
+                            break;
                     }
                 }
                 if (matches) {
                     one(p);
                 }
+            }
+            return {};
+        }
+        case Kind::LifeEquals:
+            // `Player.lifeEQ<N>`: every player whose life total is exactly N.
+            for (Server_Player *p : ctx.players) {
+                if (p && !p->getConceded() && p->getLifeTotal() == spec.amount) {
+                    out.append(p);
+                }
+            }
+            return {};
+        case Kind::MostOfType:
+        case Kind::MostCardsInHand: {
+            // The players with the most permanents of a type (or the most cards in hand). A tie names every tied
+            // player; the `Only` spelling names nobody on a tie, like Forge's "if a player has more than each other".
+            if (!ctx.game) {
+                return QStringLiteral("Defined$ %1 needs the board; resolve it by hand").arg(spec.form);
+            }
+            QList<std::pair<Server_Player *, int>> counts;
+            int most = -1;
+            for (Server_Player *p : ctx.players) {
+                if (!p || p->getConceded()) {
+                    continue;
+                }
+                const bool you = p == ctx.caster;
+                if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                    continue;
+                }
+                int count = 0;
+                if (spec.kind == Kind::MostCardsInHand) {
+                    const Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+                    count = hand ? int(hand->getCards().size()) : 0;
+                } else {
+                    if (!ctx.library) {
+                        return QStringLiteral("Defined$ %1 needs the card scripts; resolve it by hand").arg(spec.form);
+                    }
+                    for (Server_Card *card : serverrules::permanentsOf(p)) {
+                        const rules::CardFacts facts = serverrules::factsOf(
+                            *ctx.library, card, true, card == ctx.sourcePermanent, false, ctx.sourcePermanent);
+                        const rules::Match match = spec.selector.matches(facts);
+                        if (match == rules::Match::Yes) {
+                            ++count;
+                        } else if (match == rules::Match::Unknown) {
+                            return QStringLiteral("can't tell whether %1 controls a matching permanent; resolve it "
+                                                  "by hand")
+                                .arg(p->getPlayerName());
+                        }
+                    }
+                }
+                counts.append({p, count});
+                most = qMax(most, count);
+            }
+            QList<Server_Player *> named;
+            for (const auto &[p, count] : counts) {
+                if (count == most) {
+                    named.append(p);
+                }
+            }
+            if (named.size() > 1 && spec.uniqueOnly) {
+                return QStringLiteral("more than one player is tied for the most; Defined$ %1 names nobody")
+                    .arg(spec.form);
+            }
+            for (Server_Player *p : named) {
+                one(p);
             }
             return {};
         }
