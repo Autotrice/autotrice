@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -265,6 +266,38 @@ protected:
         return n;
     }
 
+    /// The card name on each notice of @p type, keyed by the player the event is addressed to.
+    static QList<QPair<int, QString>> noticeNames(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+    {
+        QList<QPair<int, QString>> names;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+                names.append({event.player_id(),
+                              QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).card_name())});
+            }
+        }
+        return names;
+    }
+
+    /// The newest history entry's label as each addressed player sees it, keyed by the event's player id.
+    static QMap<int, QString> publishedLabels(const GameEventStorage &ges)
+    {
+        QMap<int, QString> labels;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (!event.HasExtension(Event_ResolveHistoryChanged::ext)) {
+                continue;
+            }
+            const auto &entries = event.GetExtension(Event_ResolveHistoryChanged::ext).entries();
+            if (!entries.empty()) {
+                labels[event.player_id()] = QString::fromStdString(entries[entries.size() - 1].label());
+            }
+        }
+        return labels;
+    }
+
     /// Records ids, oldest first, as the game lists them.
     QList<int> historyIds() const
     {
@@ -427,30 +460,52 @@ TEST_F(UndoToPointTest, TheHistoryIsPublishedAndFollowsUndo)
     EXPECT_TRUE(publishedIds(cleared)->isEmpty());
 }
 
-// #2017: a face-down spell's history entry never names it (CR 708.5); the published label is nameless for everyone.
-TEST_F(UndoToPointTest, AFaceDownSpellIsNamelessInThePublishedHistory)
+// #2088: CR 708.6 lets a controller see their own face-down card, so the published history and the undo notices
+// name it for the controller (and a judge) and still say "a face-down spell" for everyone else.
+TEST_F(UndoToPointTest, AFaceDownSpellIsNamedOnlyForItsController)
 {
     startGame();
-    Server_Card *spell = put(players[0], "Test Hidden", ZoneNames::STACK);
-    ASSERT_NE(spell, nullptr);
-    spell->setFaceDown(true);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    ASSERT_FALSE(historyIds().isEmpty());
+    // A face-down spell resolves by hand, so set up the record that resolve would push: the spell has left the
+    // stack for its owner's graveyard, keeping its real name with the hidden flag.
+    Server_Card *card = put(players[0], "Test Hidden", ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+    ResolveRecord record;
+    record.casterPlayerId = players[0]->getPlayerId();
+    record.spellCardId = card->getId();
+    record.spellName = card->getName();
+    record.spellNameHidden = true;
+    game->pushResolveRecord(record);
+    ASSERT_EQ(game->resolveRecordCount(), 1);
 
     GameEventStorage flushGes;
     game->flushRulesState(flushGes);
-    bool seen = false;
-    for (const auto *item : flushGes.getGameEventList()) {
-        const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_ResolveHistoryChanged::ext)) {
-            for (const auto &entry : event.GetExtension(Event_ResolveHistoryChanged::ext).entries()) {
-                EXPECT_EQ(QString::fromStdString(entry.label()).indexOf("Test Hidden"), -1) << entry.label();
-                seen |= entry.label() == "a face-down spell";
-            }
+    const QMap<int, QString> labels = publishedLabels(flushGes);
+    EXPECT_EQ(labels.value(players[0]->getPlayerId()), QStringLiteral("Test Hidden"));
+    EXPECT_EQ(labels.value(players[1]->getPlayerId()), QStringLiteral("a face-down spell"));
+
+    // The opponent cannot undo it, and the refusal never names it.
+    GameEventStorage oppGes;
+    EXPECT_EQ(undoTo(players[1], oppGes), Response::RespFunctionNotAllowed);
+    const auto refused = noticeNames(oppGes, Event_GameLogNotice::UNDO_RESOLVE_FAILED);
+    ASSERT_EQ(refused.size(), 1);
+    EXPECT_EQ(refused.first().second, QStringLiteral("a face-down spell"));
+
+    // The controller's undo notice names it in their private copy; the public copy does not.
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoTo(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(graveCount(players[0]), 0);
+    bool controllerNamed = false;
+    bool publicSeen = false;
+    for (const auto &notice : noticeNames(undoGes, Event_GameLogNotice::RESOLVE_UNDONE)) {
+        if (notice.first == players[0]->getPlayerId()) {
+            controllerNamed |= notice.second == QLatin1String("Test Hidden");
+        } else {
+            publicSeen = true;
+            EXPECT_EQ(notice.second, QStringLiteral("a face-down spell"));
         }
     }
-    EXPECT_TRUE(seen);
+    EXPECT_TRUE(controllerNamed);
+    EXPECT_TRUE(publicSeen);
 }
 
 } // namespace
