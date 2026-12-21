@@ -90,7 +90,9 @@ struct Parser
             "Choices",        "CloneTarget",  "Duration", "AddTypes",         "SetPower",        "SetToughness",
             "AddKeywords",    "NonLegendary", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
             "IntoPlayTapped", "ChoiceZone",   "NewName",  "TargetUnique",     "TgtZone"};
-        static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
+        // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
+        // copy_spell_handler to the copy token's mods.
+        static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType", "NonLegendary"};
         if (common.contains(key)) {
             return true;
         }

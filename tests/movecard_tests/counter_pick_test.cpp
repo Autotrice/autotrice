@@ -101,6 +101,7 @@ const char *kScripts[][2] = {
     {"keeper", "Name:Test Keeper\nManaCost:1 U\nTypes:Creature Nymph\nPT:1/3\n"
                "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ 1 | CounterType$ EachNotOn\n"
                "A:AB$ MoveCounter | Cost$ U T | Source$ Self | ValidTgts$ Permanent.YouCtrl+Other | RememberPut$ True | CounterNum$ Any | CounterType$ Any | NonZero$ True | SubAbility$ DBDraw\n"
+               "A:AB$ MoveCounter | Cost$ T | Defined$ Self | ValidTgts$ Permanent.YouCtrl+Other | CounterNum$ All | CounterType$ EachNotOn\n"
                "SVar:DBDraw:DB$ Draw | ConditionCheckSVar$ X | SubAbility$ DBCleanup\n"
                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                "SVar:X:Remembered$Amount\n"},
@@ -768,6 +769,25 @@ TEST_F(CounterPickTest, MoveEachNotOnMovesOnlyMissingKindsAndUndoes)
     EXPECT_EQ(countOf(bear, "oil"), 2);
     EXPECT_EQ(countOf(keeper, "shield"), 0);
     EXPECT_EQ(countOf(bear, "shield"), 1);
+}
+
+// CounterNum$ All with EachNotOn moves every counter of each kind the destination doesn't have yet.
+TEST_F(CounterPickTest, MoveEachNotOnAllMovesEveryCounterOfMissingKinds)
+{
+    startGame();
+    Server_Card *keeper = put(players[0], "Test Keeper", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[0], keeper, "+1/+1", 1); // the destination already has that kind
+    setCounter(players[0], bear, "+1/+1", 2);
+    setCounter(players[0], bear, "oil", 3);
+
+    Server_Card *token = activate(players[0], keeper, 2);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(bear, "+1/+1"), 2); // skipped: the destination has that kind
+    EXPECT_EQ(countOf(bear, "oil"), 0);   // all of the missing kind moved
+    EXPECT_EQ(countOf(keeper, "oil"), 3);
 }
 
 TEST_F(CounterPickTest, MoveAnyPromptsCountsPerKindRemembersAndDrawsAndUndoes)

@@ -43,8 +43,17 @@ bool isPlayerBase(const QString &word)
     return word == QLatin1String("Player") || word == QLatin1String("You") || word == QLatin1String("Opponent");
 }
 
+// Defined below with the type tables; isTypeWord reads them to accept every subtype word.
+const QSet<QString> &typeProps();
+const QSet<QString> &subtypeProps();
+
 bool isTypeWord(const QString &word)
 {
+    // T6-SEL-SUBTYPE-TABLE: the table decides first. Its words are not all one capitalised word:
+    // "Assembly-Worker" (hyphen), "Time Lord" (two words) and "Urza's" (apostrophe) are subtypes too.
+    if (typeProps().contains(word) || subtypeProps().contains(word)) {
+        return true;
+    }
     // Card types, supertypes and subtypes are single capitalised words. Words that name players,
     // spells or other non-card things are not types.
     static const QRegularExpression shape(QStringLiteral("^[A-Z][A-Za-z]*$"));
