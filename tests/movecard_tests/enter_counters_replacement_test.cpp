@@ -11,6 +11,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -24,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_move_card.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -117,13 +119,26 @@ const char *kScripts[][2] = {
               "ReplaceWith$ DBPutP1P1 | ReplacementResult$ Updated\n"
               "SVar:DBPutP1P1:DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
               "CounterNum$ 2\n"},
+    {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1\n"},
+    {"counterbear", "Name:Test Counter Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"
+                     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit | "
+                     "AlwaysReplace$ True\n"
+                     "SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ Tail\n"
+                     "SVar:Tail:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"grower", "Name:Test Grower\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"
+                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit | "
+                "AlwaysReplace$ True\n"
+                "SVar:Hit:DB$ Token | TokenScript$ test_meddler_token | SubAbility$ Grow\n"
+                "SVar:Grow:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ Tail\n"
+                "SVar:Tail:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Revive", "Test Revive", "Test Takeback", "Test Scales", "Test Doubler",
-                             "Test Meddler", "Test Boost", "Test Dawn Bear", "Test Dawn Bear", "Test Once"}) {
+                             "Test Meddler", "Test Boost", "Test Dawn Bear", "Test Dawn Bear", "Test Once",
+                             "Test Zap", "Test Counter Bear", "Test Grower"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -149,6 +164,12 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
+        // Run before a PutCounter link of a DamageDone body, so only the execute-time gate can see it.
+        server.library.addTokenScript("test_meddler_token",
+                                      "Name:Test Meddler Token\nManaCost:no cost\nTypes:Creature Elf\nPT:2/2\n"
+                                      "R:Event$ AddCounter | ActiveZones$ Battlefield | "
+                                      "ValidCard$ Creature.inZoneBattlefield | ReplaceWith$ Odd | Description$ odd\n"
+                                      "SVar:Odd:DB$ Draw | NumCards$ 1\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -263,6 +284,25 @@ protected:
         }
     }
 
+    /// Resolves players[0]'s @p spellName aimed at @p target (a player); any refusal is in @p ges.
+    Response::ResponseCode resolveAtPlayer(const char *spellName, Server_Player *target, GameEventStorage &ges)
+    {
+        spell = put(players[0], spellName, ZoneNames::STACK);
+        EXPECT_NE(spell, nullptr);
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(players[0]->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(target->getPlayerId());
+        ResponseContainer arrowRc(0);
+        EXPECT_EQ(players[0]->cmdCreateArrow(arrow, arrowRc, ges), Response::RespOk);
+        game->clearTriggerEvents(); // the moves that set the game up
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        return players[0]->processGameCommand(command, rc, ges);
+    }
+
     void undo()
     {
         GameCommand command;
@@ -291,6 +331,19 @@ protected:
     static int plusCounters(Server_Card *card)
     {
         return card->getCounters().value(card->counterIdForType(QStringLiteral("P1P1")), 0);
+    }
+
+    /// The reason of the first RESOLVE_REFUSED notice in @p ges, empty when the resolve was not refused.
+    static QString refusalReason(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
     }
 
     bool refusalExpected = false; ///< the resolve may be refused: the spell is left to the player
@@ -427,4 +480,50 @@ TEST_F(EnterCountersTest, AOnceOnlyTapLineRetiresItsEffect)
             EXPECT_FALSE(bear->getTapped()); // the self-exile tail ended the Effect
         }
     }
+}
+
+TEST_F(EnterCountersTest, ADamageBodyCounterLinkHonoursAReadableCounterLineAndUndoKeepsTheOldCounter)
+{
+    startGame();
+    put(players[1], "Test Scales", ZoneNames::TABLE);
+    Server_Card *holder = put(players[1], "Test Counter Bear", ZoneNames::TABLE);
+    ASSERT_NE(holder, nullptr);
+    ASSERT_TRUE(holder->setCounterByType(QStringLiteral("P1P1"), 1)); // one already there before the resolve
+    GameEventStorage ges;
+    ASSERT_EQ(resolveAtPlayer("Test Zap", players[1], ges), Response::RespOk)
+        << refusalReason(ges).toStdString();
+    EXPECT_EQ(plusCounters(holder), 3); // the old one, the body's one, and the one Scales adds
+    undo();
+    EXPECT_EQ(plusCounters(holder), 1) << "undo takes back only the counters the body placed";
+}
+
+TEST_F(EnterCountersTest, ADamageBodyCounterLinkIsRefusedByAnUnreadableCounterLine)
+{
+    startGame();
+    put(players[1], "Test Meddler", ZoneNames::TABLE);
+    Server_Card *holder = put(players[1], "Test Counter Bear", ZoneNames::TABLE);
+    ASSERT_NE(holder, nullptr);
+    const int life = players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    const int gaps = game->gapRecorder().total();
+    GameEventStorage ges;
+    EXPECT_NE(resolveAtPlayer("Test Zap", players[1], ges), Response::RespOk)
+        << "an unreadable counter line refuses the resolve";
+    EXPECT_EQ(plusCounters(holder), 0) << "nothing is placed while a counter line can't be read";
+    EXPECT_EQ(players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), life)
+        << "no link of the body runs";
+    EXPECT_TRUE(refusalReason(ges).contains(QStringLiteral("Test Meddler"))) << refusalReason(ges).toStdString();
+    EXPECT_GT(game->gapRecorder().total(), gaps) << "the refusal is on record";
+}
+
+TEST_F(EnterCountersTest, ADamageBodyCounterLinkChecksTheBoardItRunsOn)
+{
+    startGame();
+    Server_Card *holder = put(players[1], "Test Grower", ZoneNames::TABLE);
+    ASSERT_NE(holder, nullptr);
+    const int gaps = game->gapRecorder().total();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveAtPlayer("Test Zap", players[1], ges), Response::RespOk);
+    ASSERT_EQ(cards(players[1], ZoneNames::TABLE).size(), 2); // the token was made before the counter link ran
+    EXPECT_EQ(plusCounters(holder), 0) << "the token's unreadable counter line stops the counters";
+    EXPECT_GT(game->gapRecorder().total(), gaps) << "the execute-time refusal is on record";
 }
