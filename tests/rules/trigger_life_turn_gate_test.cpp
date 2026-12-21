@@ -38,12 +38,14 @@ TEST(TriggerLifeGate, EachCompareOperatorIsReadAsAYourLifeTotalGate)
 TEST(TriggerLifeGate, ARefusedFormKeepsATriggerParamReason)
 {
     for (const char *line : {"LifeTotal$ Opponent | LifeAmount$ GE10", "LifeTotal$ You | LifeAmount$ GE10X",
-                             "LifeTotal$ You | LifeAmount$ GEX", "LifeTotal$ You | LifeAmount$ 10", "LifeTotal$ You",
-                             "LifeAmount$ GE10", "LifeTotal$ TriggeredPlayer | LifeAmount$ GE10"}) {
+                             "LifeTotal$ You | LifeAmount$ 10", "LifeTotal$ You", "LifeAmount$ GE10",
+                             "LifeTotal$ TriggeredPlayer | LifeAmount$ GE10"}) {
         const TriggerSpec spec = specOf(kPhase + " | " + QLatin1String(line));
         EXPECT_FALSE(spec.supported()) << line;
         EXPECT_TRUE(spec.unsupported.contains("trigger-param:Phase.LifeTotal")) << line;
     }
+    // An SVar operand is compared like a literal (automated by #1954).
+    EXPECT_TRUE(specOf(kPhase + " | LifeTotal$ You | LifeAmount$ GEX").supported());
 }
 
 TEST(TriggerLifeGate, ACheckSVarOnTheSameLineIsStillJudged)
@@ -59,8 +61,11 @@ TEST(TriggerLifeGate, ACheckSVarOnTheSameLineIsStillJudged)
 
 TEST(TriggerLifeGate, OtherModesKeepTheirReason)
 {
-    EXPECT_FALSE(
+    // Every mode reads the life gate now (automated by #1954); a gate on another player's life stays manual.
+    EXPECT_TRUE(
         specOf(QStringLiteral("Mode$ Always | LifeTotal$ You | LifeAmount$ GE40 | Execute$ TrigDo")).supported());
+    EXPECT_FALSE(
+        specOf(QStringLiteral("Mode$ Always | LifeTotal$ Opponent | LifeAmount$ GE40 | Execute$ TrigDo")).supported());
 }
 
 TEST(TriggerNotActiveCaster, BothWordsAreRead)

@@ -351,7 +351,6 @@ TEST_F(GainControlTest, SupportCheck)
                   "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | Untap$ True")),
               QStringList{});
     for (const char *line : {"AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn,LeavesPlay",
-                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | AddKWs$ Haste",
                              "AB$ GainControl | ValidTgts$ Creature | LoseControl$ EndOfCombat",
                              "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilSourceUnattached",
                              "AB$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay,StaticCommandCheck",
@@ -359,9 +358,18 @@ TEST_F(GainControlTest, SupportCheck)
                              "DB$ GainControl | Defined$ Self | NewController$ TriggeredPlayer"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(line)).isEmpty()) << line;
     }
+    // automated by #2227: AddKWs$ is always an until-end-of-turn grant (gain_control_handler adds an EOT buff), so it
+    // is read beside any control duration.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | AddKWs$ Haste")),
+              QStringList{});
+    // automated by #1653 (S1a2): a player target with no Defined$ hands the effect's own permanent (Defined$ Self) to
+    // that player, as Forge does. A player target beside another new controller still stays manual.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | ValidTgts$ Opponent")), QStringList{});
     EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent")).isEmpty());
+        checkAbilityLink(ScriptAbility::parse("DB$ GainControl | ValidTgts$ Opponent | NewController$ You")).isEmpty());
     // TARGETS-NONE-2: the card comes from Defined$ when the link has no ValidTgts.
     for (const char *form : {"Self", "Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ GainControl | Defined$ %1").arg(form))),
@@ -369,7 +377,8 @@ TEST_F(GainControlTest, SupportCheck)
             << form;
     }
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ TriggeredCard")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")).isEmpty());
+    // automated by #1364 (A1): with neither ValidTgts$ nor Defined$ the link acts on its own permanent (Defined$ Self).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")), QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent"))
             .isEmpty());

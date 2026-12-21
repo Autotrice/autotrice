@@ -52,13 +52,21 @@ TEST(T5ContAddabilitySpecTest, AManaGrantTheManaPathRunsIsNotNamedAsTheBlocker)
 
 TEST(T5ContAddabilitySpecTest, AnActivatedGrantTheActivatePathRunsIsNotNamedAsTheBlocker)
 {
-    const char *body = "S:Mode$ Continuous | Affected$ Card.Self | CharacteristicDefining$ True | AddAbility$ D\n"
+    const char *body = "S:Mode$ Continuous | Affected$ Card.Self | AddAbility$ D | SetName$ Renamed\n"
                        "SVar:D:AB$ Draw | Cost$ 3 T Discard<1/Card> | NumCards$ 1\n";
     const QStringList reasons = reasonsOf(body);
-    EXPECT_TRUE(names(reasons, "static-param:Continuous.CharacteristicDefining")) << reasons.join(',').toStdString();
+    EXPECT_TRUE(names(reasons, "static-param:Continuous.SetName")) << reasons.join(',').toStdString();
     EXPECT_FALSE(names(reasons, "static-param:Continuous.AddAbility.Draw")) << reasons.join(',').toStdString();
     EXPECT_TRUE(grantOf(body).activatedOnly);
     EXPECT_TRUE(grantOf(body).abilitiesRun);
+
+    // The CDA flag beside an ability grant is only a marker since #2052 (CDA-MARKER), so it is not a blocker either.
+    const char *cda = "S:Mode$ Continuous | Affected$ Card.Self | CharacteristicDefining$ True | AddAbility$ D\n"
+                      "SVar:D:AB$ Draw | Cost$ 3 T Discard<1/Card> | NumCards$ 1\n";
+    const QStringList cdaReasons = reasonsOf(cda);
+    EXPECT_FALSE(names(cdaReasons, "static-param:Continuous.CharacteristicDefining"))
+        << cdaReasons.join(',').toStdString();
+    EXPECT_FALSE(names(cdaReasons, "static-param:Continuous.AddAbility.Draw")) << cdaReasons.join(',').toStdString();
 }
 
 // A granted mana line with a rider: the mana path is the reader that runs it, and its reason is the one reported.

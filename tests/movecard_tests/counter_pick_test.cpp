@@ -460,7 +460,10 @@ TEST_F(CounterPickTest, AddOrRemoveSupportAndHandler)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterNum$ 1")),
               QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | Defined$ Self | CounterType$ OIL | CounterNum$ 2"))
+    // automated by #1898: Defined$ names the one permanent (Self is the effect's own); an unread form stays manual.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | Defined$ Self | CounterType$ OIL | CounterNum$ 2")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | Defined$ Convoked | CounterType$ OIL | CounterNum$ 2"))
                      .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | ValidTgts$ Permanent | EachExistingCounter$ True | CounterNum$ 1"))
                      .isEmpty());

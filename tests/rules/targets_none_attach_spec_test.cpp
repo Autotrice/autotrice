@@ -31,10 +31,14 @@ TEST(TargetsNoneAttachSpecTest, AbilityNamingOnlyADefinedHostIsRead)
     EXPECT_FALSE(reasons("AB$ Attach | Cost$ 1 | Defined$ Self").isEmpty());
 }
 
-TEST(TargetsNoneAttachSpecTest, PlayerHostStaysManual)
+TEST(TargetsNoneAttachSpecTest, PlayerHostIsReadWhenNoCardTargetCompetes)
 {
-    // `Defined$ You` is a player, not a card: attaching to a player is still done by hand.
-    EXPECT_FALSE(reasons("AB$ Attach | Cost$ 1 | Defined$ You").isEmpty());
+    // `Defined$ You` names a player host: the attach handler puts the source on that player (ATTACH-PLAYER,
+    // automated by #1781).
+    EXPECT_TRUE(reasons("AB$ Attach | Cost$ 1 | Defined$ You").isEmpty());
+    // A player host beside a card target that is not the object stays manual.
+    EXPECT_EQ(reasons("AB$ Attach | Cost$ 1 | ValidTgts$ Creature | Defined$ You"),
+              QStringList{QStringLiteral("param:Attach.Defined")});
 }
 
 TEST(TargetsNoneAttachSpecTest, StillRefusedWithNoHostOrObject)

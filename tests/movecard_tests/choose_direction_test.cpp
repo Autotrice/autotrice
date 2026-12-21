@@ -277,7 +277,9 @@ TEST_F(ChooseDirectionTest, SupportCheck)
     const QString mass = "DB$ GainControlVariant | AllValid$ Permanent.nonLand+Other | "
                          "ChangeController$ NextPlayerInChosenDirection";
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(mass)), QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(mass + " | Untap$ True")).contains("param:Untap"));
+    // The reason names the API (#1878).
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse(mass + " | Untap$ True")).contains("param:GainControlVariant.Untap"));
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControlVariant | AllValid$ Creature | "
                                                        "ChangeController$ ChooseNextPlayerInChosenDirection"))
                      .isEmpty());

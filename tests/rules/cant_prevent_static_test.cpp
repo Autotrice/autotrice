@@ -55,10 +55,16 @@ TEST(CantPreventStaticTest, AnythingElseIsManual)
 {
     for (const char *params :
          {" | IsCombat$ False", " | ValidSource$ Creature.YouCtrl", " | ValidSource$ Creature.OppCtrl | IsCombat$ True",
-          " | ValidSource$ Spell.Self | EffectZone$ Stack", " | Affected$ Creature.IsRemembered"}) {
+          " | ValidSource$ Spell.Self", " | ValidSource$ Spell.Self | EffectZone$ Graveyard",
+          " | Affected$ Creature.IsRemembered"}) {
         EXPECT_TRUE(parse(params).present) << params;
         EXPECT_FALSE(parse(params).supported()) << params;
     }
+    // automated by #1805: a spell's own line on the stack.
+    const auto stack = parse(" | ValidSource$ Spell.Self | EffectZone$ Stack");
+    EXPECT_TRUE(stack.supported());
+    EXPECT_TRUE(stack.stackOnly);
+    EXPECT_EQ(stack.source, CantPreventStatic::Self);
 }
 
 TEST(CantPreventStaticTest, EffectForm)

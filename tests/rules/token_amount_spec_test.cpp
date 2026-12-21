@@ -85,13 +85,23 @@ TEST(TokenAmountSpecTest, RememberedTokensSpareThemselvesInACounterSweep)
     EXPECT_TRUE(reasonsOf("Token | TokenScript$ a | RememberTokens$ True | SubAbility$ S", sweep).isEmpty());
 }
 
-TEST(TokenAmountSpecTest, RememberedTokensStayRefusedWhenASweepCountsThemIn)
+TEST(TokenAmountSpecTest, RememberedTokensAreReadWhenASweepCountsThemIn)
 {
+    // The resolve pauses after the Token link and plans the sweep on the real tokens (readsTokensAfterPause;
+    // automated by #1776).
     const char *sweep =
         "SVar:S:DB$ PutCounterAll | ValidCards$ Wizard.IsRemembered | CounterType$ P1P1 | CounterNum$ 1 | "
         "SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True";
-    EXPECT_EQ(reasonsOf("Token | TokenScript$ a | RememberTokens$ True | SubAbility$ S", sweep),
-              QStringList{QStringLiteral("token-param:RememberTokens")});
+    EXPECT_TRUE(reasonsOf("Token | TokenScript$ a | RememberTokens$ True | SubAbility$ S", sweep).isEmpty());
+}
+
+TEST(TokenAmountSpecTest, RememberedTokensStayRefusedWhenALinkThatCannotPauseReadsThem)
+{
+    // DealDamage is not among the links planned after the tokens are made, so it can't read them (#1878 names the
+    // API in the tag).
+    const char *tail = "SVar:S:DB$ DealDamage | Defined$ Remembered | NumDmg$ 1";
+    EXPECT_TRUE(reasonsOf("Token | TokenScript$ a | RememberTokens$ True | SubAbility$ S", tail)
+                    .contains(QStringLiteral("token-param:Token.RememberTokens")));
 }
 
 TEST(TokenAmountSpecTest, TokenSizeReadsTheCreatureAnEarlierLinkTargeted)

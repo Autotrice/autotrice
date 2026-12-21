@@ -544,9 +544,12 @@ TEST_F(EffectStaticTest, RememberObjectsSupportCheck)
                     .supported());
     // R4a: a remembered spell may be watched on the stack.
     EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big").supported());
+    // automated by #1941: RememberObjects$ reads the shared DefinedSpec, so the LKI trigger forms are remembered.
+    EXPECT_FALSE(parse("SP$ Effect | RememberObjects$ TriggeredCardLKICopy | StaticAbilities$ Big")
+                     .reasons.contains("param:Effect.RememberObjects.TriggeredCardLKICopy"));
     // Forms the server can't read name themselves.
-    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ TriggeredCardLKICopy | StaticAbilities$ Big")
-                    .reasons.contains("param:Effect.RememberObjects.TriggeredCardLKICopy"));
+    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ DiscardedCards | StaticAbilities$ Big")
+                    .reasons.contains("param:Effect.RememberObjects.DiscardedCards"));
     // F1: no ValidTgts keeps the parent link's target; the chain check refuses it when no earlier link targets.
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big").remembersParentTarget);
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Big").reasons.contains("static:remembered"));
@@ -1263,9 +1266,18 @@ TEST(LandPlayStaticParser, ReadsPlayerWordsAmountsAndKeepsOtherLinesManual)
     EXPECT_TRUE(parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ Unlimited").unlimited);
     EXPECT_FALSE(parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ Z").isSupported());
     EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Player.NotedForGreenAnchor | AdjustLandPlays$ 1").isSupported());
-    EXPECT_FALSE(
-        parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | IsPresent$ Elf.YouCtrl+Other").isSupported());
-    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ You | EffectZone$ Command | AdjustLandPlays$ 1").isSupported());
+    // automated by #2103: an IsPresent$ gate is read (the line applies while it holds).
+    const LandPlayStatic gated =
+        parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | IsPresent$ Elf.YouCtrl+Other");
+    EXPECT_TRUE(gated.isSupported());
+    EXPECT_TRUE(gated.condition.conditional);
+    // automated by #2168: a command-zone line (a conspiracy) is read from the command zone.
+    const LandPlayStatic command = parse("Mode$ Continuous | Affected$ You | EffectZone$ Command | AdjustLandPlays$ 1");
+    EXPECT_TRUE(command.isSupported());
+    EXPECT_TRUE(command.commandZone);
+    // Other zones and unknown keys stay manual.
+    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ You | EffectZone$ Graveyard | AdjustLandPlays$ 1").isSupported());
+    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | AffectedZone$ Hand").isSupported());
     EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Forest").present);
 }
 
@@ -1409,15 +1421,18 @@ TEST(EffectStaticRememberForms, ParentTargetAndTriggeredAttackerLKICopyParse)
     const auto parent = parse("DB$ Effect | RememberObjects$ ParentTarget | StaticAbilities$ Big");
     EXPECT_TRUE(parent.supported()) << parent.reasons.join(",").toStdString();
     EXPECT_TRUE(parent.remembersParentTarget);
-    // With a target of its own the link's target is not the parent's: stays refused.
-    EXPECT_TRUE(parse("DB$ Effect | ValidTgts$ Creature | RememberObjects$ ParentTarget | StaticAbilities$ Big")
-                    .reasons.contains("param:Effect.RememberObjects.ParentTarget"));
+    // With a target of its own the link's target is not the parent's; automated by #1941: the shared Defined reader
+    // names the parent link's target (ctx.parentTargets), so it is no longer refused.
+    const auto ownTarget = parse("DB$ Effect | ValidTgts$ Creature | RememberObjects$ ParentTarget | StaticAbilities$ Big");
+    EXPECT_FALSE(ownTarget.reasons.contains("param:Effect.RememberObjects.ParentTarget"));
+    EXPECT_FALSE(ownTarget.remembersParentTarget);
     const auto attacker = parse("DB$ Effect | RememberObjects$ TriggeredAttackerLKICopy | StaticAbilities$ Big");
     EXPECT_TRUE(attacker.supported()) << attacker.reasons.join(",").toStdString();
     EXPECT_TRUE(attacker.remembersTriggeredAttacker);
-    // `Targeted & Self` needs a target of its own to mean the pair.
-    EXPECT_TRUE(parse("DB$ Effect | RememberObjects$ Targeted & Self | StaticAbilities$ Big")
-                    .reasons.contains("param:Effect.RememberObjects.Targeted & Self"));
+    // automated by #1941: without a target of its own, `Targeted & Self` is a combined Defined value (the chain's
+    // targets and the source), read by the shared Defined reader.
+    EXPECT_FALSE(parse("DB$ Effect | RememberObjects$ Targeted & Self | StaticAbilities$ Big")
+                     .reasons.contains("param:Effect.RememberObjects.Targeted & Self"));
     const auto both =
         parse("DB$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted & Self | StaticAbilities$ Big");
     EXPECT_TRUE(both.supported()) << both.reasons.join(",").toStdString();
@@ -1731,7 +1746,8 @@ TEST(EffectStaticTypeForms, ParseSupportsPlainTypeLinesAndRefusesTheRest)
         reasons("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Swamp | RemoveLandTypes$ True").isEmpty());
     EXPECT_FALSE(reasons("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ ChosenType").isEmpty());
     EXPECT_FALSE(reasons("Mode$ Continuous | AffectedDefined$ Self | AddType$ Artifact").isEmpty());
-    EXPECT_FALSE(
+    // automated by #1863: the server measures the gate when it applies the grant (typeGrantsOf).
+    EXPECT_TRUE(
         reasons("Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Artifact | Condition$ PlayerTurn").isEmpty());
 }
 
