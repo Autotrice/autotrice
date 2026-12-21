@@ -643,6 +643,7 @@ set(MOVECARD_STANDARD_TESTS
   t5_repl_draw_bodies_test
   t5_repl_mana_test
   t5_sel_reblame_trigger_valid_test
+  t5_sel_player_base_test
   t5_tgt_validtgts_on_untargeted_apis_a_test
   t5_zone_origin_destination_a_test
   taken_card_enters_test

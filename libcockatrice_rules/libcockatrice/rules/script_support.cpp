@@ -415,6 +415,50 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
     }
 }
 
+/// CHOICES-PLAYER: whether a `ChoosePlayer | Choices$ <player>` can be offered. The prompt is asked while the
+/// chain expands, before any link runs, so it reads only the players the context already names: never a target or
+/// a remembered set a later link would produce. The forms the shared player reader resolves from that context are
+/// kept; the rest stay manual with the reason.
+bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
+{
+    const PlayerSpec spec = PlayerSpec::parse(who);
+    switch (spec.kind) {
+        case PlayerSpec::Kind::You:
+        case PlayerSpec::Kind::Each:
+        case PlayerSpec::Kind::Opponents:
+        case PlayerSpec::Kind::ChosenPlayer:
+        case PlayerSpec::Kind::MoreLandsThanYou:
+        case PlayerSpec::Kind::HighestLife:
+        case PlayerSpec::Kind::ActivePlayer:
+        case PlayerSpec::Kind::NextPlayerToYourRight:
+        case PlayerSpec::Kind::SourceController:
+        case PlayerSpec::Kind::CardOwner:
+        case PlayerSpec::Kind::ChoosingPlayer:
+        case PlayerSpec::Kind::IsCorrupted:
+        case PlayerSpec::Kind::AtMaxSpeed:
+        case PlayerSpec::Kind::NotAtMaxSpeed:
+        case PlayerSpec::Kind::ControlsCreature:
+        case PlayerSpec::Kind::ControlsPermanent:
+        case PlayerSpec::Kind::LostLifeThisTurn:
+            return true;
+        case PlayerSpec::Kind::OpponentOf:
+            return choosePlayerChoicesSupported(spec.innerForm, scope);
+        // The trigger's own players are known when the prompt is asked inside a trigger.
+        case PlayerSpec::Kind::TriggeredPlayer:
+        case PlayerSpec::Kind::TriggeredActivator:
+        case PlayerSpec::Kind::TriggeredCardController:
+        case PlayerSpec::Kind::TriggeredCardOwner:
+        case PlayerSpec::Kind::TriggeredDefendingPlayer:
+        case PlayerSpec::Kind::TriggeredAttackerController:
+        case PlayerSpec::Kind::TriggeredBlockerController:
+        case PlayerSpec::Kind::TriggeredTarget:
+        case PlayerSpec::Kind::TriggeredSourceController:
+            return definedPlayerSupported(who, scope);
+        default:
+            return false;
+    }
+}
+
 /// ACTOR-PARAMS: parameters that name who performs an action rather than what is acted on (the placer of a counter,
 /// the tapper, the flipper, the sacrificer, the decider, the player a delayed trigger is defined for).
 const QSet<QString> &actorParams()
@@ -1732,10 +1776,8 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("ChoosePlayer")) {
-            const PlayerSpec::Kind choices = PlayerSpec::parse(value).kind;
-            if (choices != PlayerSpec::Kind::Each && choices != PlayerSpec::Kind::Opponents &&
-                choices != PlayerSpec::Kind::MoreLandsThanYou) {
-                reasons.append(QStringLiteral("valid:ChoosePlayer.") + value.trimmed());
+            if (!choosePlayerChoicesSupported(value, triggerScope)) {
+                reasons.append(QStringLiteral("valid:ChoosePlayer.Choices.") + value.trimmed());
             }
             continue;
         }
