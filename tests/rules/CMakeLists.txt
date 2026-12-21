@@ -228,6 +228,7 @@ cockatrice_add_test(NAME t6u_replacement_test SOURCES t6u_replacement_test.cpp L
 cockatrice_add_test(NAME t6u_defined_test SOURCES t6u_defined_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME t6u_spell_mana_turn_a_test SOURCES t6u_spell_mana_turn_a_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME t6u_static_granted_a_test SOURCES t6u_static_granted_a_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME t6u_valid_a_test SOURCES t6u_valid_a_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_cost_spec_test SOURCES trigger_cost_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME unless_payer_spec_test SOURCES unless_payer_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME unless_resolve_subs_spec_test SOURCES unless_resolve_subs_spec_test.cpp LIBS libcockatrice_rules)
