@@ -122,6 +122,13 @@ TargetCountBounds targetCountBounds(const ScriptAbility &ability);
 bool mayTakeSeveralTargets(const ScriptAbility &ability);
 
 /**
+ * Why a link whose effect acts on one target player can't read its `ValidTgts$`; empty when it can. The selector must
+ * name players only (no cards), and the link takes exactly one target (`TargetMin$` 1, `TargetMax$` 1). A refused
+ * selector is `valid:<value>`; an unreadable count is `targets:many`.
+ */
+QStringList playerOnlyTargetReasons(const ScriptAbility &ability);
+
+/**
  * `TgtZone$` of a targeted link, read once for every API that takes it (L6c): the zones the target is chosen in, as
  * Forge spells them (`Battlefield`, `Graveyard`, `Exile`, `Stack`). Any other word is listed in `unsupported`. Without
  * `ValidTgts$` the parameter names no target and is inert (`written` is false).
