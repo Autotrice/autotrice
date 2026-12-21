@@ -516,6 +516,31 @@ TEST_F(ChangeTargetsTest, DeflectPicksANewTargetAndUndoRestoresIt)
     EXPECT_EQ(back.first()->getTargetItem(), players[1]);
 }
 
+// CR 115.7: a player changing a spell's target may leave it unchanged.
+TEST_F(ChangeTargetsTest, DeflectMayLeaveTheTargetUnchanged)
+{
+    startGame();
+    place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *deflect = place(players[0], "Test Deflect", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && deflect);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {deflect}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], deflect, players[0], bolt), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], deflect), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.min, 0) << "leaving the target unchanged is allowed";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(game->getPendingResolve()->promptId);
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, done), Response::RespOk) << "an empty answer is accepted";
+    const QList<Server_Arrow *> arrows = arrowsFrom(players[0], bolt);
+    ASSERT_EQ(arrows.size(), 1);
+    EXPECT_EQ(arrows.first()->getTargetItem(), players[1]) << "the target is unchanged";
+}
+
 // #729: Deflecting Swat on Pest Infestation ("up to X target artifacts and/or enchantments", no controller restriction)
 // must offer every player's artifacts, not only the caster's.
 TEST_F(ChangeTargetsTest, SwatOnAnUpToXSpellOffersEveryPlayersArtifacts)
