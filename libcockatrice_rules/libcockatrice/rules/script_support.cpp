@@ -2489,12 +2489,12 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("ValidTgts") && allowed.contains(key)) {
             const bool allowX = svars && svars->contains(QStringLiteral("X")) &&
                                 CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
-            // J5c: a single-card target of these APIs is judged with the source's combat entry (cardTargetLegality). An
-            // ability whose cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal.
-            static const QSet<QString> combatTargets = {"Destroy", "DealDamage", "Pump", "Tap", "ExchangePower"};
+            // J5c: a single-card target is judged with the source's combat entry (cardTargetLegality fills the
+            // relations for a battlefield card), so every API may read the combat-reference forms. An ability whose
+            // cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal.
             const QString cost = ability.param(QStringLiteral("Cost"));
             const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
-            const bool combatRefs = combatTargets.contains(ability.api) && !sacSource;
+            const bool combatRefs = !sacSource;
             for (const QString &part : TargetSpec::parse(value, allowX, combatRefs).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }

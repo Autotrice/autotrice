@@ -52,6 +52,7 @@
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
@@ -3155,6 +3156,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         0; // DICE-AND-COINS: rolls made so far in this plan (their results are kept on the spell by number)
     int offersPlanned =
         0; // RANDOM-PICKS: NumRandomChoices$ offers made so far in this plan (their shown options are kept by number)
+    int randomCharmsPlanned =
+        0; // RANDOM-PICKS: random Charm picks made so far in this plan (their draws are kept on the spell)
     QMap<QString, QString> expandedSvars = face.svars;
     // EXCESS-DAMAGE: SVars an earlier link of this chain stores (ExcessSVar$), which the links after it read. The value
     // is a placeholder here, as on the support side: only its presence matters while the chain is expanded.
@@ -3861,7 +3864,28 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 keys.clear();
                 QList<PromptOption> pool = spec.options;
                 int budgetLeft = spec.budget;
-                for (int pick = 0; pick < spec.max && !pool.isEmpty(); ++pick) {
+                // RANDOM-PICKS (#1925): the draws stay on the spell, keyed by this link's place in the expanded
+                // chain (a RepeatEach pass plans it at another place) and by what each draw is for, so a replan or
+                // an undo-and-redo picks the same modes instead of drawing anew. Negative: dice rolls count from 0.
+                const QString drawShape = link.api + QLatin1Char('|') + modes.join(QLatin1Char(',')) +
+                                          QLatin1Char('#') + QString::number(chain.size()) + QLatin1Char('.') +
+                                          QString::number(randomCharmsPlanned++);
+                bool drew = false;
+                const auto draw = [&](const QString &what, int span) {
+                    const int key = -(10000000 + int(qHash(drawShape + QLatin1Char('.') + what) % 900000));
+                    std::optional<int> rank = card->getRolledResult(key);
+                    if (!rank) {
+                        rank = int(rng->rand(0, 1000000));
+                        card->setRolledResult(key, *rank);
+                        drew = true;
+                    }
+                    return *rank % span;
+                };
+                // CHARM-NUM: MinCharmNum$ below CharmNum$ draws how many modes to take between the two (Forge's
+                // CharmEffect does the same for Random), instead of always taking the most.
+                const int countSpan = spec.max - spec.min + 1;
+                const int count = countSpan > 1 ? spec.min + draw(QStringLiteral("count"), countSpan) : spec.max;
+                for (int pick = 0; pick < count && !pool.isEmpty(); ++pick) {
                     QList<int> candidates;
                     for (int i = 0; i < pool.size(); ++i) {
                         if (spec.budget <= 0 || pool[i].weight <= budgetLeft) {
@@ -3871,7 +3895,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (candidates.isEmpty()) {
                         break;
                     }
-                    const int chosen = candidates[int(rng->rand(0, int(candidates.size()) - 1))];
+                    const int chosen = candidates[draw(QStringLiteral("pick%1").arg(pick), int(candidates.size()))];
                     keys.append(pool[chosen].key);
                     budgetLeft -= pool[chosen].weight;
                     if (!spec.repeatable) {
@@ -3881,6 +3905,25 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (keys.size() < spec.min) {
                     refuseRandom(QStringLiteral("not enough modes fit the pawprint budget"));
                     return;
+                }
+                if (drew) {
+                    // Tell the table what the game drew: the modes are otherwise invisible.
+                    for (const QString &key : std::as_const(keys)) {
+                        QString label = key;
+                        for (const PromptOption &o : std::as_const(spec.options)) {
+                            if (o.key == key) {
+                                label = o.label;
+                                break;
+                            }
+                        }
+                        while (label.endsWith(QLatin1Char('.'))) {
+                            label.chop(1); // mode descriptions end with a period; the sentence adds its own
+                        }
+                        Event_GameSay said;
+                        said.set_message(
+                            QStringLiteral("%1 chooses %2 at random.").arg(nameOf(card), label).toStdString());
+                        ges.enqueueGameEvent(said, caster->getPlayerId());
+                    }
                 }
             } else if (!ask(spec, keys)) {
                 return;

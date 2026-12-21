@@ -2069,6 +2069,16 @@ void Server_Game::openDeferredEnterPrompt(GameEventStorage &ges)
 {
     rules->enterPrompts.advance(this, ges);
     openDeferredMiraclePrompt(ges); // a draw a resolve left waiting
+    if (rules->pendingResolve) {
+        return;
+    }
+    // KW-MADNESS: a madness card exiled during a resolve waits for its question until the resolve is done.
+    for (Server_AbstractPlayer *each : getPlayers()) {
+        if (auto *player = qobject_cast<Server_Player *>(each); player && !player->getConceded()) {
+            player->askNextMadness(ges);
+            break; // askNextMadness orders every player itself
+        }
+    }
 }
 
 void Server_Game::openDeferredMiraclePrompt(GameEventStorage &ges)

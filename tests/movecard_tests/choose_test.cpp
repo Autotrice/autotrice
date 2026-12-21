@@ -38,6 +38,7 @@
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
@@ -171,6 +172,25 @@ const char *kScripts[][2] = {
                "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBDestroy\n"
                "SVar:DBDestroy:DB$ Destroy | Defined$ ChosenCard\n"
                "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Creature | ChoiceZone$ Library\n"},
+    // RANDOM-PICKS (#1925): the server draws the Charm modes and keeps the draw on the spell.
+    {"randomcharm", "Name:Test Random Charm\nManaCost:1 B\nTypes:Sorcery\n"
+                    "A:SP$ Charm | Choices$ ModeA,ModeB | Random$ True\n"
+                    "SVar:ModeA:DB$ GainLife | LifeAmount$ 1 | SpellDescription$ Gain 1 life.\n"
+                    "SVar:ModeB:DB$ GainLife | LifeAmount$ 2 | SpellDescription$ Gain 2 life.\n"},
+    // One mode has no legal target with no creature anywhere: the random pick must not offer it.
+    {"randomtargetcharm", "Name:Test Random Target Charm\nManaCost:1 B\nTypes:Sorcery\n"
+                          "A:SP$ Charm | Choices$ DBKill,DBGain | Random$ True\n"
+                          "SVar:DBKill:DB$ Destroy | ValidTgts$ Creature | SpellDescription$ Destroy target creature.\n"
+                          "SVar:DBGain:DB$ GainLife | LifeAmount$ 1 | SpellDescription$ Gain 1 life.\n"},
+    // MinCharmNum$ below CharmNum$: the random count is between the two, not always the most.
+    {"mincharm", "Name:Test Min Charm\nManaCost:1 B\nTypes:Sorcery\n"
+                 "A:SP$ Charm | Choices$ ModeA,ModeB | MinCharmNum$ 1 | CharmNum$ 2 | Random$ True\n"
+                 "SVar:ModeA:DB$ GainLife | LifeAmount$ 1 | SpellDescription$ Gain 1 life.\n"
+                 "SVar:ModeB:DB$ GainLife | LifeAmount$ 2 | SpellDescription$ Gain 2 life.\n"},
+    // An unbounded random ChooseNumber: the range would be the engine's free-number limit, not a card rule.
+    {"freechooser", "Name:Test Freechooser\nManaCost:2\nTypes:Artifact\n"
+                    "A:AB$ ChooseNumber | Random$ True | SubAbility$ DBGain\n"
+                    "SVar:DBGain:DB$ GainLife | LifeAmount$ Count$ChosenNumber\n"},
     // M3-1: the server draws the pick (AtRandom$); nobody is asked.
     {"dicer", "Name:Test Dicer\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | AtRandom$ True | SubAbility$ DBDestroy\n"
@@ -243,13 +263,15 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Cave",       "Test Elf",        "Test Bear",        "Test Adaptive",   "Test Hue",
-          "Test Solo",       "Test Culler",     "Test Fancy",       "Test Player",     "Test Goblin",
-          "Test Mox",        "Test Picker",     "Test Dicer",       "Test Handpicker", "Test Bouncer",
-          "Test Banner",     "Test Permpicker", "Test Bolt",        "Test Pol",        "Test Handputter",
-          "Test Graveback",  "Test Sweep",      "Test Purge",       "Test Tgtpurge",   "Test Tgthand",
-          "Test Barepicker", "Test Digpicker",  "Test Landchooser", "Test Randomizer", "Test Repeater"}) {
+    for (const char *name : {"Test Cave",       "Test Elf",        "Test Bear",         "Test Adaptive",
+                             "Test Hue",        "Test Solo",       "Test Culler",       "Test Fancy",
+                             "Test Player",     "Test Goblin",     "Test Mox",          "Test Picker",
+                             "Test Dicer",      "Test Handpicker", "Test Bouncer",      "Test Banner",
+                             "Test Permpicker", "Test Bolt",       "Test Pol",          "Test Handputter",
+                             "Test Graveback",  "Test Sweep",      "Test Purge",        "Test Tgtpurge",
+                             "Test Tgthand",    "Test Barepicker", "Test Digpicker",    "Test Landchooser",
+                             "Test Randomizer", "Test Repeater",   "Test Random Charm", "Test Random Target Charm",
+                             "Test Min Charm",  "Test Freechooser"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -347,20 +369,20 @@ protected:
         return player->getZones().value(name, nullptr);
     }
 
-    /// Moves the first card called @p name from hand or library to the battlefield and returns it.
-    static Server_Card *put(Server_Player *player, const QString &name)
+    /// Moves the first card called @p name from hand or library to @p to and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
             for (int i = 0; i < cards.size(); ++i) {
                 if (cards[i]->getName() == name) {
-                    const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
                     CardToMove move;
                     move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                     GameEventStorage ges;
-                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
                               Response::RespOk);
-                    for (Server_Card *moved : zone(player, ZoneNames::TABLE)->getCards()) {
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
                             return moved;
                         }
@@ -451,6 +473,15 @@ protected:
         Command_ResolveCard resolveCmd;
         resolveCmd.set_card_id(token->getId());
         return players[0]->cmdResolveCard(resolveCmd, rc, ges);
+    }
+
+    /// Resolves a spell already on the stack.
+    Response::ResponseCode resolveSpell(Server_Card *spell, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        return players[0]->cmdResolveCard(cmd, rc, ges);
     }
 
     unsigned pendingId() const
@@ -593,6 +624,82 @@ TEST_F(ChooseTest, EveryRepeatPassDrawsItsOwnRandomType)
     GameEventStorage ges;
     ASSERT_EQ(run(repeater, 0, ges), Response::RespOk);
     EXPECT_EQ(counting.calls, 2) << "each RepeatEach pass draws, instead of reusing the first pass's draw";
+}
+
+/// #1925: the random Charm's draw stays on the spell, so undo-and-redo picks the same mode again (CountingRng
+/// returns a different value on every call, so a fresh draw would pick the other mode). The mode is announced.
+TEST_F(ChooseTest, ARandomCharmKeepsItsModeAcrossUndo)
+{
+    startGame();
+    CountingRng counting;
+    rng = &counting;
+    Server_Card *charm = put(players[0], QStringLiteral("Test Random Charm"), ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    const int life = players[0]->getLifeTotal();
+    GameEventStorage first;
+    ASSERT_EQ(resolveSpell(charm, first), Response::RespOk);
+    const int gained = players[0]->getLifeTotal() - life;
+    EXPECT_EQ(gained, 1); // the first draw takes the first mode
+    QStringList said;
+    for (const auto *item : first.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameSay::ext)) {
+            said.append(QString::fromStdString(event.GetExtension(Event_GameSay::ext).message()));
+        }
+    }
+    ASSERT_EQ(said.size(), 1) << "the drawn mode is announced";
+    EXPECT_TRUE(said.first().contains(QStringLiteral("at random")));
+
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+    GameEventStorage second;
+    ASSERT_EQ(resolveSpell(zone(players[0], ZoneNames::STACK)->getCards().last(), second), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + gained) << "the undone resolve kept its random mode";
+    EXPECT_EQ(counting.calls, 1) << "the redo read the kept draw instead of drawing again";
+}
+
+/// #1925: with MinCharmNum$ below CharmNum$ the random count is drawn between the two (Forge's CharmEffect rule),
+/// not always the most.
+TEST_F(ChooseTest, ARandomCharmTakesACountBetweenMinCharmNumAndCharmNum)
+{
+    startGame();
+    CountingRng counting;
+    rng = &counting;
+    Server_Card *charm = put(players[0], QStringLiteral("Test Min Charm"), ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    const int life = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveSpell(charm, ges), Response::RespOk);
+    // CountingRng: the count draw is 0 (the minimum, one mode), the mode draw is 1 (the second mode, +2 life).
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 2) << "one mode ran; always taking the maximum would gain 3";
+}
+
+/// #1925: a random Charm never picks a mode with no legal target; with no creature anywhere only the life mode is
+/// on offer (a wrong pick of the destroy mode would change no life and could refuse the resolve).
+TEST_F(ChooseTest, ARandomCharmNeverPicksAModeWithNoLegalTarget)
+{
+    startGame();
+    CountingRng counting;
+    rng = &counting;
+    Server_Card *charm = put(players[0], QStringLiteral("Test Random Target Charm"), ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    const int life = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveSpell(charm, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 1);
+}
+
+/// #1925: an unbounded random number would draw from kMaxFree, an engine limit rather than a card rule; the server
+/// refuses it with a gap instead of picking an arbitrary number.
+TEST_F(ChooseTest, AnUnboundedRandomNumberIsRefused)
+{
+    startGame();
+    Server_Card *chooser = put(players[0], QStringLiteral("Test Freechooser"));
+    ASSERT_NE(chooser, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(run(chooser, 0, ges), Response::RespOk);
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("random number")))
+        << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
 }
 
 /// Autotrice/autotrice-web#410: the creature types on the chooser's own cards come first, most common first (Elf: Test
