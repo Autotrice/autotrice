@@ -42,7 +42,8 @@ struct ZoneMoveSpec
     bool tapped = false;    ///< `Tapped$ True`: enters tapped.
     bool reorder = false;   ///< `Reorder$ True`: the chooser orders the cards put into the library.
     bool shuffle = false;   ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
-    /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: the shuffle after the move is the owner's choice (asked at resolve).
+    /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: Forge's mark that the shuffle is conditional (an optional
+    /// search's "if you do, shuffle"), not a player choice: a search that was declined doesn't shuffle.
     bool shuffleNonMandatory = false;
     bool gainControl = false; ///< `GainControl$ True`: the caster controls it on the battlefield.
     /// `AttachedTo$ <host>` (ChangeZone only): the Aura or Equipment enters the battlefield attached to this permanent;
