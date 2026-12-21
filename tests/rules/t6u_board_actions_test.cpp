@@ -64,8 +64,8 @@ TEST(T6uBoardActions, SacrificeReadsChangeNumAsTheAmount)
 {
     EXPECT_EQ(check("SP$ Sacrifice | SacValid$ Land | ChangeNum$ 1"), QStringList{});
     EXPECT_EQ(check("SP$ Sacrifice | SacValid$ Land | ChangeNum$ 2"), QStringList{});
-    EXPECT_TRUE(check("SP$ Sacrifice | SacValid$ Land | Amount$ 1 | ChangeNum$ 1")
-                    .contains("param:Sacrifice.ChangeNum"));
+    EXPECT_TRUE(
+        check("SP$ Sacrifice | SacValid$ Land | Amount$ 1 | ChangeNum$ 1").contains("param:Sacrifice.ChangeNum"));
     EXPECT_TRUE(check("SP$ Sacrifice | SacValid$ Land | ChangeNum$ -1").contains("param:Sacrifice.ChangeNum"));
     EXPECT_TRUE(check("SP$ Sacrifice | SacValid$ Land | ChangeNum$ X").contains("param:Sacrifice.ChangeNum"));
 }
@@ -82,9 +82,8 @@ TEST(T6uBoardActions, UntapAllControllerUntapsReadsAPlayerTarget)
               QStringList{});
     EXPECT_TRUE(hasReason(check("SP$ UntapAll | ControllerUntaps$ True | ValidCards$ Land.Basic"),
                           "param:UntapAll.ControllerUntaps"));
-    EXPECT_TRUE(hasReason(
-        check("SP$ UntapAll | ControllerUntaps$ False | ValidTgts$ Player | ValidCards$ Land.Basic"),
-        "param:UntapAll.ControllerUntaps"));
+    EXPECT_TRUE(hasReason(check("SP$ UntapAll | ControllerUntaps$ False | ValidTgts$ Player | ValidCards$ Land.Basic"),
+                          "param:UntapAll.ControllerUntaps"));
     EXPECT_TRUE(hasReason(check("SP$ TapAll | ControllerUntaps$ True | ValidTgts$ Player | ValidCards$ Land"),
                           "param:TapAll.ControllerUntaps"));
 }

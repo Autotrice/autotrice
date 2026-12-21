@@ -24,8 +24,8 @@ bool isTapOrUntapAll(const QString &api)
 QStringList checkTapUntapAll(const ScriptAbility &ability, bool playerChosen)
 {
     const bool tapOrUntapAll = isTapOrUntapAll(ability.api);
-    static const QSet<QString> tapAllowed = {"ValidCards",         "ValidTgts", "RememberTapped",
-                                             "RememberUntapped", "ControllerUntaps"};
+    static const QSet<QString> tapAllowed = {"ValidCards", "ValidTgts", "RememberTapped", "RememberUntapped",
+                                             "ControllerUntaps"};
     static const QSet<QString> tapOrUntapAllowed = {"ValidCards", "ValidTgts", "ValidMessage"};
     QStringList reasons = checkLinkParams(ability, tapOrUntapAll ? tapOrUntapAllowed : tapAllowed, playerChosen);
     if (ability.has(QStringLiteral("ControllerUntaps"))) {

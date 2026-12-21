@@ -167,11 +167,10 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // AnyNumber$ True (Mode$ TgtChoose): the player picks none up to all of the matching cards; NumCards$ is not read.
     const bool anyNumber = discard && link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
     // T6u: ChangeNum$ is Forge's generic amount modifier; for a Sacrifice it is the amount when Amount$ is absent.
-    const QString amountKey = discard ? QStringLiteral("NumCards")
-                                      : link.has(QStringLiteral("Amount"))
-                                            ? QStringLiteral("Amount")
-                                            : link.has(QStringLiteral("ChangeNum")) ? QStringLiteral("ChangeNum")
-                                                                                    : QStringLiteral("Amount");
+    const QString amountKey = discard                                 ? QStringLiteral("NumCards")
+                              : link.has(QStringLiteral("Amount"))    ? QStringLiteral("Amount")
+                              : link.has(QStringLiteral("ChangeNum")) ? QStringLiteral("ChangeNum")
+                                                                      : QStringLiteral("Amount");
     int amount = 0;
     if (!wholeHand && !anyNumber && !definedMode &&
         (!effectsupport::amountOf(link, amountKey, handlerContext, &amount, QStringLiteral("1")) || amount < 0)) {
