@@ -531,7 +531,7 @@ TEST_F(TriggeredBlockerRecordTest, ACopiedTriggerKeepsTheOriginalsBlocker)
     EXPECT_EQ(aboutCopied, 2) << "the original and its copy";
 }
 
-TEST_F(TriggeredBlockerRecordTest, OtherCombatModesRecordNoBlocker)
+TEST_F(TriggeredBlockerRecordTest, OtherCombatModesRecordNoBlockerButBlocksRecordsItsBlocker)
 {
     startGame();
     expectNoBlocker(TriggerEventRecord());
@@ -549,18 +549,24 @@ TEST_F(TriggeredBlockerRecordTest, OtherCombatModesRecordNoBlocker)
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 3) << "Attacks, AttackerBlocked and AttackerUnblocked";
     ASSERT_EQ(offers(players[1]).size(), 1) << "Blocks";
-    for (Server_Card *offer : offers(players[0]) + offers(players[1])) {
+    for (Server_Card *offer : offers(players[0])) {
         expectNoBlocker(offer->getOfferedEvent());
     }
-    EXPECT_EQ(offers(players[1]).first()->getOfferedEvent().attackerPtr(), snarler);
+    // automated by #1958: a Blocks event's subject is the blocker, so its record names the blocker and its controller.
+    const TriggerEventRecord &blocks = offers(players[1]).first()->getOfferedEvent();
+    EXPECT_EQ(blocks.attackerPtr(), snarler);
+    EXPECT_EQ(blocks.blockerPtr(), wall);
+    EXPECT_EQ(blocks.blockerController, players[1]->getPlayerId());
 }
 
-TEST(TriggeredBlockerScope, OnlyTheOncePerBlockerModeHasTheFlag)
+TEST(TriggeredBlockerScope, OnlyTheModesNamingOneBlockerHaveTheFlag)
 {
     using Event = rules::TriggerSpec::Event;
     EXPECT_FALSE(rules::TriggerScope().hasTriggeredBlocker);
     EXPECT_TRUE(rules::triggerScopeFor(Event::AttackerBlockedByCreature).hasTriggeredBlocker);
-    for (const Event event : {Event::AttackerBlocked, Event::AttackerUnblocked, Event::Blocks, Event::Attacks,
+    // automated by #1958: a Blocks event's subject is the blocker, so it has the flag too.
+    EXPECT_TRUE(rules::triggerScopeFor(Event::Blocks).hasTriggeredBlocker);
+    for (const Event event : {Event::AttackerBlocked, Event::AttackerUnblocked, Event::Attacks,
                               Event::AttackersDeclared, Event::DamageDone, Event::Entered, Event::Dies}) {
         EXPECT_FALSE(rules::triggerScopeFor(event).hasTriggeredBlocker) << int(event);
     }

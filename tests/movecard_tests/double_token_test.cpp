@@ -327,7 +327,13 @@ TEST(DoubleTokenParse, TheForgeShapesAreApplied)
                     "DB$ ReplaceToken | Type$ AddToken | Amount$ 0 | TokenScript$ x")
                   .kind,
               ReplacementSpec::Unsupported);
-    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ValidToken$ Treasure | "
+    // automated by #1968: ValidPlayer$ Opponent is read (an opponent's tokens only); other player forms stay manual.
+    const ReplacementSpec opp = parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ValidToken$ Treasure | "
+                                      "ReplaceWith$ R",
+                                      twice);
+    EXPECT_EQ(opp.kind, ReplacementSpec::TokenAmountLine);
+    EXPECT_TRUE(opp.tokenAmount.playerOpponent);
+    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ Player.Opponent | ValidToken$ Treasure | "
                     "ReplaceWith$ R",
                     twice)
                   .kind,

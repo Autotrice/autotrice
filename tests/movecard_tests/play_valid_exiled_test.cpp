@@ -363,7 +363,10 @@ TEST(PlayValidExiledSupport, ExiledWithSourcePoolIsAutomatedOnlyFromExile)
     EXPECT_FALSE(supported("Valid$ Card.ExiledWithSource | ValidZone$ Hand"));
     EXPECT_FALSE(supported("Valid$ Card.ExiledWithSource | ValidZone$ Exile,Hand"));
     EXPECT_FALSE(supported("Valid$ Card.Bogus+ExiledWithSource | ValidZone$ Exile"));
-    EXPECT_FALSE(supported("Valid$ Card.Colorless | ValidZone$ Exile"));
+    // Exile is public, so an exile-only pool needs no ownership term (automated by #1687); a graveyard pool still
+    // has to say whose card it is.
+    EXPECT_TRUE(supported("Valid$ Card.Colorless | ValidZone$ Exile"));
+    EXPECT_FALSE(supported("Valid$ Card.Colorless | ValidZone$ Graveyard"));
     EXPECT_TRUE(supported("Valid$ Permanent.ExiledWithSource | ValidZone$ Exile"));
     EXPECT_FALSE(supported("Valid$ Card.!ExiledWithSource | ValidZone$ Exile"));
     EXPECT_FALSE(supported("Valid$ Card.YouOwn+!ExiledWithSource | ValidZone$ Exile"));

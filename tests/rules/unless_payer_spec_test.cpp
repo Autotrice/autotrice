@@ -96,8 +96,12 @@ TEST(UnlessPayerSpec, TriggeredSourceControllersAreReadWhereTheTriggerRecordsOne
     // The triggering spell ability's controller is the controller of its source.
     EXPECT_EQ(parse("DB$ Draw | UnlessCost$ 1 | UnlessPayer$ TriggeredSourceSAController").payerText,
               QStringLiteral("TriggeredSourceController"));
-    // The controller of a trigger's target is not a player the PlayerSpec reads.
+    // The controller of a trigger's target is read from the trigger record (automated by #2118).
     const UnlessSpec target = parse("DB$ Draw | UnlessCost$ 1 | UnlessPayer$ TriggeredTargetController");
-    EXPECT_FALSE(target.isSupported());
-    EXPECT_EQ(target.unsupported, QStringList{QStringLiteral("unless:payer:TriggeredTargetController")});
+    EXPECT_TRUE(target.isSupported()) << target.unsupported.join(",").toStdString();
+    EXPECT_EQ(target.payer, UnlessSpec::Payer::Defined);
+    // The owner of a trigger's attacker is not a payer UnlessSpec reads.
+    const UnlessSpec attackerOwner = parse("DB$ Draw | UnlessCost$ 1 | UnlessPayer$ TriggeredAttackerOwner");
+    EXPECT_FALSE(attackerOwner.isSupported());
+    EXPECT_EQ(attackerOwner.unsupported, QStringList{QStringLiteral("unless:payer:TriggeredAttackerOwner")});
 }

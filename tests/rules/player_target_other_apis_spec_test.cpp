@@ -41,14 +41,15 @@ TEST(PlayerTargetOtherApisSpecTest, GainControlMassTakeFromTargetedPlayer)
 
 TEST(PlayerTargetOtherApisSpecTest, GainControlMassTakeStillRefusedWhenUnreadable)
 {
-    // a card target with a mass take, a targeted selector with no target, another new controller, a remembered result
+    // a card target with a mass take, a targeted selector with no target, another new controller
     EXPECT_FALSE(supported("SP$ GainControl | ValidTgts$ Creature | AllValid$ Creature.TargetedPlayerCtrl"));
     EXPECT_FALSE(supported("SP$ GainControl | AllValid$ Creature.TargetedPlayerCtrl | NewController$ You"));
     EXPECT_FALSE(supported("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature.TargetedPlayerCtrl | "
                            "NewController$ TargetedPlayer"));
     EXPECT_FALSE(supported("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature.TriggeredPlayerCtrl"));
-    EXPECT_FALSE(supported("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature.TargetedPlayerCtrl | "
-                           "RememberControlled$ True"));
+    // a remembered result is read on the mass take: automated by #1947
+    EXPECT_TRUE(supported("SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature.TargetedPlayerCtrl | "
+                          "RememberControlled$ True"));
     EXPECT_FALSE(supported("SP$ GainControl | ValidTgts$ Opponent | Defined$ Self | AllValid$ Creature"));
 }
 

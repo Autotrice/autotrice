@@ -170,8 +170,13 @@ TEST(RemoveTypesStatic, WithPowerOrKeywordsOnlyWhenTheSelectorTestsNoType)
     EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Vehicle | AddKeyword$ "
                          "Crew:5 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
                      .supported());
+    // An ability grant is another layer read by its own server path, so it no longer blocks the type change
+    // (automated by #1791); a granted static, which may itself change types, still does.
+    EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Self | AddType$ Dragon | RemoveCreatureTypes$ True | "
+                        "AddAbility$ Pump")
+                    .supported());
     EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Self | AddType$ Dragon | RemoveCreatureTypes$ True | "
-                         "AddAbility$ Pump")
+                         "AddStaticAbility$ Pump")
                      .supported());
 }
 

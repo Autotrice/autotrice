@@ -59,11 +59,12 @@ TEST(T5ContPtCdaTest, CdaKeywordGrantIsReadInEveryZone)
 }
 
 // The CDA flag is only a marker: a keyword the server cannot grant is still named as the blocker.
+// Firebending:N is a shown keyword since #2097, so an unknown keyword stands in for the unread one.
 TEST(T5ContPtCdaTest, CdaKeywordTheServerCannotGrantStillNamesIt)
 {
     const QStringList reasons =
-        reasonsOf("S:Mode$ Continuous | CharacteristicDefining$ True | AddKeyword$ Firebending:2\n");
-    EXPECT_TRUE(names(reasons, "keyword:Firebending:2")) << reasons.join(',').toStdString();
+        reasonsOf("S:Mode$ Continuous | CharacteristicDefining$ True | AddKeyword$ BogusKeyword\n");
+    EXPECT_TRUE(names(reasons, "keyword:BogusKeyword")) << reasons.join(',').toStdString();
     EXPECT_FALSE(names(reasons, "static-param:Continuous.CharacteristicDefining")) << reasons.join(',').toStdString();
 }
 

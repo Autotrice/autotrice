@@ -584,9 +584,12 @@ TEST_F(CounterDefinedTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Equipped | CounterType$ P1P1")), QStringList{});
     // What stays manual, and why.
-    // CHOSEN-STATE made Defined$ ChosenCard readable; a Defined$ form the resolver doesn't know still stays manual.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ DelayTriggerRemembered | CounterType$ P1P1"))
-                    .contains(QStringLiteral("defined:PutCounter.DelayTriggerRemembered")));
+    // CHOSEN-STATE made Defined$ ChosenCard readable; #1989 read DelayTriggerRemembered as the remembered set.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ DelayTriggerRemembered | CounterType$ P1P1"))
+                     .contains(QStringLiteral("defined:PutCounter.DelayTriggerRemembered")));
+    // A Defined$ form the resolver doesn't know still stays manual.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Convoked | CounterType$ P1P1"))
+                    .contains(QStringLiteral("defined:PutCounter.Convoked")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ PutCounter | Adapt$ 1 | CounterType$ P1P1"))
                     .contains(QStringLiteral("param:PutCounter.Adapt-with-CounterType")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ PutCounter | Adapt$ N"))
