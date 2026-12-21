@@ -21,8 +21,8 @@ void parseUntaps(const ScriptAbility &trigger, TriggerSpec &spec, bool all)
         spec.batchScope = TriggerSpec::BatchScope::Watcher;
     }
     const QString mode = all ? QStringLiteral("UntapAll") : QStringLiteral("Untaps");
-    QSet<QString> known = {"ValidPlayer",      "Execute", "TriggerZones", "OptionalDecider",
-                           "Phase",            "PlayerTurn", "OpponentTurn", "TriggerController"};
+    QSet<QString> known = {"ValidPlayer", "Execute",    "TriggerZones", "OptionalDecider",
+                           "Phase",       "PlayerTurn", "OpponentTurn", "TriggerController"};
     known.insert(all ? QStringLiteral("ValidCards") : QStringLiteral("ValidCard"));
     eventparams::checkParams(trigger, spec, mode, known);
     const QString key = all ? QStringLiteral("ValidCards") : QStringLiteral("ValidCard");

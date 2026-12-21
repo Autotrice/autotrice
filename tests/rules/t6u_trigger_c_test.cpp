@@ -1,4 +1,4 @@
-﻿// T6U-TRIGGER-C: trigger parameters and trigger selectors no earlier slice owned.
+// T6U-TRIGGER-C: trigger parameters and trigger selectors no earlier slice owned.
 // Scripts are made-up cards written in Forge's script syntax.
 
 #include <gtest/gtest.h>
@@ -149,4 +149,3 @@ TEST(T6uTriggerC, UntapsTriggerControllerIsReadForYourOwnCards)
                              "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"),
               QStringList{QStringLiteral("trigger-param:Untaps.TriggerController")});
 }
-
