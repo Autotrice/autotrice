@@ -1280,6 +1280,32 @@ std::optional<bool> playerTest(const Node &node, const BoardView &board, int id)
     return std::nullopt;
 }
 
+/// One player's turn-history tally for the `PlayerCount<set>$<prop>` stats that count this turn's events
+/// (`LifeGainedThisTurn`, `CardsDrawn`, `SpellsCastThisTurn`); unset when the history does not answer it.
+std::optional<int> playerHistoryStat(const QString &stat, int id, const BoardView &board)
+{
+    if (!board.turnHistory) {
+        return std::nullopt;
+    }
+    if (stat == QLatin1String("LifeGainedThisTurn")) {
+        return board.turnHistory->lifeGained.value(id, 0);
+    }
+    if (stat == QLatin1String("CardsDrawn")) {
+        return board.turnHistory->drawn.value(id, 0);
+    }
+    if (stat == QLatin1String("SpellsCastThisTurn")) {
+        if (board.turnHistory->castsTruncated) {
+            return std::nullopt;
+        }
+        int cast = 0;
+        for (const TurnCast &entry : board.turnHistory->casts) {
+            cast += entry.casterId == id ? 1 : 0;
+        }
+        return cast;
+    }
+    return std::nullopt;
+}
+
 /// `PlayerCount<set>$<prop>`: the property of the set (its size, one number summed or compared over it, a
 /// `HasProperty` test, a `Condition<op><n>` or a turn-history tally).
 std::optional<int> playerProp(const Node &node, const BoardView &board)
@@ -1339,16 +1365,27 @@ std::optional<int> playerProp(const Node &node, const BoardView &board)
         for (int id : ids) {
             BoardView relative = board;
             relative.relativePlayerId = id;
-            const std::optional<int> n = node.ref ? evaluateNode(*node.ref, relative) : std::optional<int>(node.cmpN);
+            // The condition is about that player: a nested count reads "you" as them (their spells, their lands).
+            relative.viewerId = id;
+            std::optional<int> n;
             std::optional<int> value;
-            if (node.listProp == QLatin1String("Life")) {
-                const PlayerStats *player = statsOf(id, board);
-                value = player ? player->life : std::nullopt;
-            } else if (node.listProp == QLatin1String("CardsDiscardedThisTurn")) {
-                if (!board.turnHistory) {
-                    return std::nullopt;
+            if (node.listProp == QLatin1String("Expr")) {
+                // `Condition<op><n> <count expr>`: the expression is the number tested against n.
+                n = node.cmpN;
+                value = node.ref ? evaluateNode(*node.ref, relative) : std::nullopt;
+            } else {
+                n = node.ref ? evaluateNode(*node.ref, relative) : std::optional<int>(node.cmpN);
+                if (node.listProp == QLatin1String("Life")) {
+                    const PlayerStats *player = statsOf(id, board);
+                    value = player ? player->life : std::nullopt;
+                } else if (node.listProp == QLatin1String("CardsDiscardedThisTurn")) {
+                    if (!board.turnHistory) {
+                        return std::nullopt;
+                    }
+                    value = board.turnHistory->discarded.value(id, 0);
+                } else {
+                    value = playerHistoryStat(node.listProp, id, board);
                 }
-                value = board.turnHistory->discarded.value(id, 0);
             }
             if (!n || !value) {
                 return std::nullopt;
@@ -1357,15 +1394,19 @@ std::optional<int> playerProp(const Node &node, const BoardView &board)
         }
         return passing;
     }
-    // Sum / Highest / Lowest of one public number over the set.
+    // Sum / Highest / Lowest of one number over the set: a turn-history tally when it has one, else a public
+    // number of the player.
     std::optional<int> best;
     int total = 0;
     for (int id : ids) {
-        const PlayerStats *player = statsOf(id, board);
-        if (!player) {
-            return std::nullopt;
+        std::optional<int> value = playerHistoryStat(node.listProp, id, board);
+        if (!value) {
+            const PlayerStats *player = statsOf(id, board);
+            if (!player) {
+                return std::nullopt;
+            }
+            value = playerNumber(*player, node.listProp, board);
         }
-        const std::optional<int> value = playerNumber(*player, node.listProp, board);
         if (!value) {
             return std::nullopt;
         }
@@ -2873,7 +2914,10 @@ QString playerCountStat(const QString &prop)
         {QStringLiteral("StartingLife"), QStringLiteral("StartingLife")},
         {QStringLiteral("RingTemptedYou"), QStringLiteral("RingTemptedYou")},
         {QStringLiteral("LifeLostThisTurn"), QStringLiteral("LifeLostThisTurn")},
-        {QStringLiteral("CardsDiscardedThisTurn"), QStringLiteral("CardsDiscardedThisTurn")}};
+        {QStringLiteral("CardsDiscardedThisTurn"), QStringLiteral("CardsDiscardedThisTurn")},
+        {QStringLiteral("CardsDrawn"), QStringLiteral("CardsDrawn")},
+        {QStringLiteral("LifeGainedThisTurn"), QStringLiteral("LifeGainedThisTurn")},
+        {QStringLiteral("SpellsCastThisTurn"), QStringLiteral("SpellsCastThisTurn")}};
     if (stats.contains(prop)) {
         return stats.value(prop);
     }
@@ -2991,6 +3035,22 @@ bool parsePlayerCountFamily(const QString &head,
                 parsed.cmpOp = m.captured(1);
                 parsed.listProp = stat;
                 known = playerCountOperand(m.captured(2), svars, depth, parsed, reasons);
+            } else {
+                // `Condition<op><n> <count expr>` (Mindbreak Trap: ConditionGE3 SpellsCastThisTurn): the expression
+                // written bare is the number tested against n.
+                bool isNumber = false;
+                const int against = m.captured(2).toInt(&isNumber);
+                NodePtr ref =
+                    isNumber ? parseNode(QStringLiteral("Count$") + m.captured(3).trimmed(), svars, depth + 1, reasons)
+                             : nullptr;
+                if (ref) {
+                    parsed.playerMode = QStringLiteral("Condition");
+                    parsed.cmpOp = m.captured(1);
+                    parsed.listProp = QStringLiteral("Expr");
+                    parsed.cmpN = against;
+                    parsed.ref = ref;
+                    known = true;
+                }
             }
         }
     } else {
