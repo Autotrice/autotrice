@@ -197,11 +197,12 @@ public:
             return planNumber(link, ctx, out);
         }
         const QStringList creatureTypes = ctx.library ? ctx.library->creatureTypes() : QStringList();
+        const QStringList landTypes = ctx.library ? ctx.library->landTypes() : QStringList();
         // The face's SVars: a colour choice stored for an Animate to read (OrColors, Random) is judged on them.
         const rules::CardFace *spellFace =
             ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
-        const rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes, svars);
+        const rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes, svars, &landTypes);
         if (!spec.reasons.isEmpty()) {
             const QString reason = QStringLiteral("%1 can't be done by the server (%2); choose by hand")
                                        .arg(link.api, spec.reasons.join(QStringLiteral(", ")));
@@ -430,7 +431,7 @@ public:
             if (!rng) {
                 return refuseBounds(QStringLiteral("the server can't draw a random number here"));
             }
-            const int value = spec.unbounded ? int(rng->rand(0, rules::ChooseNumberSpec::kMaxFree))
+            const int value = spec.unbounded ? int(rng->rand(spec.min, rules::ChooseNumberSpec::kMaxFree))
                                              : int(rng->rand(spec.min, spec.max));
             ctx.remembered->chosenNumber = value;
             out.counts = false;
@@ -442,7 +443,7 @@ public:
             // answer is a protocol integer, and anything outside 0..kMaxFree changes nothing).
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickAmounts;
-            prompt.min = 0;
+            prompt.min = qMax(0, spec.min);
             prompt.max = rules::ChooseNumberSpec::kMaxFree;
             const QString title = link.param(QStringLiteral("ListTitle")).trimmed();
             prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(nameOf(ctx.spell));
@@ -457,8 +458,9 @@ public:
             }
             bool ok = false;
             value = keys.value(0).toInt(&ok);
-            if (!ok || keys.size() != 1 || value < 0 || value > rules::ChooseNumberSpec::kMaxFree) {
-                return QStringLiteral("the number chosen is not a whole number from 0 up; choose by hand");
+            if (!ok || keys.size() != 1 || value < prompt.min || value > rules::ChooseNumberSpec::kMaxFree) {
+                return QStringLiteral("the number chosen is not a whole number from %1 up; choose by hand")
+                    .arg(prompt.min);
             }
         } else if (spec.max > spec.min) {
             PromptSpec prompt;

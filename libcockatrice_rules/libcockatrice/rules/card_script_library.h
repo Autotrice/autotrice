@@ -84,6 +84,9 @@ public:
     /// Every creature subtype on a `Types:` line of a Creature, Kindred or Tribal face indexed so far, sorted. Empty
     /// when no such script was indexed (no cardsfolder).
     [[nodiscard]] QStringList creatureTypes() const;
+    /// Every land subtype on a `Types:` line of a Land face indexed so far (Forest, Gate, Desert, ...), sorted.
+    /// Empty when no such script was indexed (no cardsfolder).
+    [[nodiscard]] QStringList landTypes() const;
     /// Q3c: the type line and mana cost the index read for one card (its front face; a split card has none).
     struct FaceStub
     {
@@ -123,6 +126,7 @@ private:
     QStringList allPaths;
     QList<FaceStub> frontFaces; ///< Q3c: one per indexed card, read by namesWhere().
     QSet<QString> creatureTypeSet;
+    QSet<QString> landTypeSet;
     mutable QHash<QString, std::shared_ptr<const CardScript>> cache;
 };
 

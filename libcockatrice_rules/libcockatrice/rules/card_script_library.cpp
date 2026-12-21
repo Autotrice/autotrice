@@ -221,6 +221,7 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
     QStringList faceNames; ///< One per face; a face that copies another card's face is named by CopyFaceFrom$.
     bool faceNamed = false;
     QStringList subtypes;
+    QStringList landSubtypes;
     QString mode;
     QList<FaceStub> stubs; ///< Q3c: the type line and mana cost of each face
     for (const QString &raw : text.split(QLatin1Char('\n'))) {
@@ -259,6 +260,13 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
                     }
                 }
             }
+            if (words.contains(QLatin1String("Land"))) {
+                for (const QString &word : words) {
+                    if (!notSubtypes.contains(word)) {
+                        landSubtypes.append(word);
+                    }
+                }
+            }
         }
     }
 
@@ -269,6 +277,9 @@ void CardScriptLibrary::indexText(const QString &path, const QString &text)
     }
     for (const QString &subtype : subtypes) {
         creatureTypeSet.insert(subtype);
+    }
+    for (const QString &subtype : landSubtypes) {
+        landTypeSet.insert(subtype);
     }
     auto add = [this](const QString &name, const Entry &entry, bool replace) {
         if (replace || !byName.contains(name.toLower())) {
@@ -536,6 +547,14 @@ QStringList CardScriptLibrary::creatureTypes() const
 {
     QMutexLocker locker(&mutex);
     QStringList types(creatureTypeSet.begin(), creatureTypeSet.end());
+    types.sort();
+    return types;
+}
+
+QStringList CardScriptLibrary::landTypes() const
+{
+    QMutexLocker locker(&mutex);
+    QStringList types(landTypeSet.begin(), landTypeSet.end());
     types.sort();
     return types;
 }
