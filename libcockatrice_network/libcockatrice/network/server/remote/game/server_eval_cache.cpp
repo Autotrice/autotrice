@@ -123,7 +123,8 @@ void ensureStaticIndex(BoardEvalCache &cache)
         if (effect.ability.has(QStringLiteral("AddTrigger"))) {
             cache.anyTriggerGrant = true;
         }
-        if (effect.ability.has(QStringLiteral("GainsAbilitiesOf"))) {
+        if (effect.ability.has(QStringLiteral("GainsAbilitiesOf")) ||
+            effect.ability.has(QStringLiteral("GainsAbilitiesOfDefined"))) {
             cache.anyGainedAbilities = true;
         }
         if (effect.ability.api == QLatin1String("Continuous") &&
@@ -196,7 +197,8 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 if (ability.has(QStringLiteral("AddTrigger"))) {
                     cache.anyTriggerGrant = true;
                 }
-                if (ability.has(QStringLiteral("GainsAbilitiesOf"))) {
+                if (ability.has(QStringLiteral("GainsAbilitiesOf")) ||
+                    ability.has(QStringLiteral("GainsAbilitiesOfDefined"))) {
                     cache.anyGainedAbilities = true;
                 }
             }
@@ -255,7 +257,8 @@ void ensureStaticIndex(BoardEvalCache &cache)
                         if (ability.has(QStringLiteral("AddTrigger"))) {
                             cache.anyTriggerGrant = true;
                         }
-                        if (ability.has(QStringLiteral("GainsAbilitiesOf"))) {
+                        if (ability.has(QStringLiteral("GainsAbilitiesOf")) ||
+                            ability.has(QStringLiteral("GainsAbilitiesOfDefined"))) {
                             cache.anyGainedAbilities = true;
                         }
                     }
