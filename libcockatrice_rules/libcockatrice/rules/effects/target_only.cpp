@@ -28,7 +28,8 @@ bool targetsAnyPlayer(const QString &validTgts)
 /// `ParentTarget` or act on their own arrows. It is automated when it is a plain targeted link; a target in another
 /// zone
 /// (`TgtZone$ Graveyard`, `Exile`, `Stack`) is listed and checked in that zone; other zones and `Origin$` stay manual.
-/// `RememberObjects$ Targeted` / `ThisTargetedCard` remember this link's own card targets, like `RememberTargets$`.
+/// `RememberObjects$ Targeted` / `ThisTargetedCard` remember this link's own card targets, like `RememberTargets$`;
+/// `ImprintCards$` keeps the same targets as imprinted, read by a later link as `Defined$ Imprinted`.
 QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts",
@@ -39,6 +40,7 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
                                           "TargetsWithDifferentControllers",
                                           "RememberTargets",
                                           "RememberObjects",
+                                          "ImprintCards",
                                           "TgtZone"};
     // `Defined$` is judged below (the server's definedresolver reads it); the generic Defined$ check is for other APIs.
     ScriptAbility rest = ability;
@@ -82,6 +84,15 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
          (!ability.has(QStringLiteral("ValidTgts")) &&
           PlayerSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind == PlayerSpec::Kind::You))) {
         reasons.append(QStringLiteral("param:TargetOnly.RememberObjects"));
+    }
+    // The imprinted set holds cards only: a player target (or a bare `You`) has none to keep.
+    const QString imprints = ability.param(QStringLiteral("ImprintCards")).trimmed();
+    if (ability.has(QStringLiteral("ImprintCards")) &&
+        ((imprints != QLatin1String("Targeted") && imprints != QLatin1String("ThisTargetedCard")) ||
+         targetsAnyPlayer(ability.param(QStringLiteral("ValidTgts"))) ||
+         (!ability.has(QStringLiteral("ValidTgts")) &&
+          PlayerSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind == PlayerSpec::Kind::You))) {
+        reasons.append(QStringLiteral("param:TargetOnly.ImprintCards"));
     }
     return reasons;
 }

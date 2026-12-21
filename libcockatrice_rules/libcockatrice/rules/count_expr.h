@@ -87,6 +87,9 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// U-MECH-MUTATE: the cards merged into the source permanent (`Count$TimesMutated`, CR 702.140); unset when the
+    /// source isn't a known permanent, so the amount stays manual.
+    std::optional<int> timesMutated;
     /// STATIC-OPTIONAL-COST: whether the spell being resolved had its optional additional cost paid
     /// (`Count$OptionalGenericCostPaid.A.B`); unset when nobody has said, so the amount stays manual.
     std::optional<bool> optionalCostPaid;
@@ -354,16 +357,16 @@ struct BoardView
 /**
  * A Forge count expression, the subset the server evaluates: `Count$Valid Creature.YouCtrl`,
  * `Count$ValidGraveyard Card.YouOwn`, `Count$ValidBattlefield,Graveyard <sel>`, `Count$ValidGraveyard,Exile <sel>`,
- * `Count$ValidHand` (sizes
- * only), `Count$CardPower`, `Count$CardToughness`, `Count$YourLifeTotal`, `Count$xPaid`, `Count$Converge`,
- * `Count$CastTotalManaSpent`, `Count$Compare <SVar> GE1.5.3` (if the SVar compares true to the first number, the first
- * result, else the second; EQ NE GE GT LE LT; the right side may be another SVar), `Count$NumInAllHands`,
- * `Count$Domain`, `Targeted$CardPower`, `Number$3`
- * and `SVar$Name`, `Count$YourCounters<Kind>`, `Count$Monarch.A.B`, `Count$Blessing.A.B`, `Count$StartingPlayer.A.B`,
- * `Count$YourTurns`, `Count$Night.A.B`, `Count$InOwnMainPhase.A.B`, `Count$OppGreatestLifeTotal`,
- * `Count$Random.A.B` (rolled with the game's RNG, A..B), `Count$Madness.A.B` (A when the spell was cast for its
- * madness cost, else B),
- * `Count$ValidLibrary Card.YouOwn`,
+ * `Count$ValidHand` (sizes only: `Card.YouOwn`, `Card.YouCtrl`, `Card.OppOwn`, `Card.TargetedPlayerOwn`,
+ * `Card.DefenderCtrl`, `Card.OwnedBy Player.IsRemembered`, or a selector of the caster's own cards),
+ * `Count$TotalValue <Keyword>` (the summed values of one keyword on the source card), `Count$CardPower`,
+ * `Count$CardToughness`, `Count$YourLifeTotal`, `Count$xPaid`, `Count$Converge`, `Count$CastTotalManaSpent`,
+ * `Count$Compare <SVar> GE1.5.3` (if the SVar compares true to the first number, the first result, else the second; EQ
+ * NE GE GT LE LT; the right side may be another SVar), `Count$NumInAllHands`, `Count$Domain`, `Targeted$CardPower`,
+ * `Number$3` and `SVar$Name`, `Count$YourCounters<Kind>`, `Count$Monarch.A.B`, `Count$Blessing.A.B`,
+ * `Count$StartingPlayer.A.B`, `Count$YourTurns`, `Count$Night.A.B`, `Count$InOwnMainPhase.A.B`,
+ * `Count$OppGreatestLifeTotal`, `Count$Random.A.B` (rolled with the game's RNG, A..B), `Count$Madness.A.B` (A when the
+ * spell was cast for its madness cost, else B), `Count$ValidLibrary Card.YouOwn`,
  * `PlayerCount{Players,Opponents}${Highest,Lowest}{LifeTotal,CardsInHand,CardsInGraveyard,CardsInLibrary,Counters.<Kind>}`,
  * `PlayerCount{Players,Opponents,RegisteredOpponents}$HasPropertyLostLifeThisTurn`,
  * `PlayerCount{Players,Opponents,RegisteredOpponents}$HasPropertywasDealt{,Combat,NonCombat}DamageThisTurn`,

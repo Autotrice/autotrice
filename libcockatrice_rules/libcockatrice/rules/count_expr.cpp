@@ -62,6 +62,7 @@ struct CountExpr::Node
         XPaid,
         ChosenNumber,
         TimesKicked,
+        TimesMutated, ///< Count$TimesMutated: cards merged into the source permanent
         ManaSpentColors,
         ManaSpentTotal,
         ManaSpentFrom, ///< CS9: Count$CastTotalManaSpent <Snow|Treasure|...>: `number` is the ManaOrigin fact index
@@ -195,6 +196,7 @@ struct CountExpr::Node
     bool oppHands = false;
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
     QString namedCard;   ///< Cards: `Card.namedAncestral Anger`: only cards with exactly this name count
+    QString keywordName; ///< ListProp `KeywordValue`: the keyword whose values are summed (`TotalValue Bushido`)
     QString devotionColors;      ///< Devotion: colour letters in WUBRG whose symbols count
     bool devotionChosen = false; ///< `Count$Devotion.Chosen`: the colour comes from BoardView::chosenColor
     bool cardTypes = false; ///< `$CardTypes`: the number of distinct card types among the matching cards (delirium)
@@ -385,6 +387,32 @@ std::optional<int> listProp(const QList<CardFacts> &allCards, const Node &node)
             }
         }
         return static_cast<int>(typesSeen.size());
+    }
+    if (node.listProp == QLatin1String("KeywordValue")) {
+        // `TotalValue <keyword>`: the numbers after each matching keyword (`Bushido:2` adds 2, a bare keyword 1).
+        int sum = 0;
+        for (const CardFacts &card : cards) {
+            if (!card.keywordsKnown || card.keywordsIncomplete) {
+                return std::nullopt; // a missing keyword would make the sum a guess
+            }
+            for (const QString &entry : card.keywords) {
+                if (entry.section(QLatin1Char(':'), 0, 0).compare(node.keywordName, Qt::CaseInsensitive) != 0) {
+                    continue;
+                }
+                const QString rest = entry.section(QLatin1Char(':'), 1).trimmed();
+                if (rest.isEmpty()) {
+                    sum += 1;
+                    continue;
+                }
+                bool ok = false;
+                const int n = rest.toInt(&ok);
+                if (!ok) {
+                    return std::nullopt; // a non-numeric keyword value has no total
+                }
+                sum += n;
+            }
+        }
+        return sum;
     }
     int total = 0;
     for (const CardFacts &card : cards) {
@@ -1761,6 +1789,30 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             value = countDevotion(node, board);
             break;
         case Node::Hand: {
+            if (node.listName == QLatin1String("Remembered")) {
+                // `ValidHand Card.OwnedBy Player.IsRemembered`: the hand sizes of the players an earlier link
+                // remembered, when the server named them and their numbers.
+                if (!board.rememberedPlayerIds) {
+                    break; // not named: the amount stays manual
+                }
+                std::optional<int> total = 0;
+                for (int id : *board.rememberedPlayerIds) {
+                    std::optional<int> hand;
+                    for (const PlayerStats &stat : board.playerStats) {
+                        if (stat.id == id) {
+                            hand = stat.hand;
+                            break;
+                        }
+                    }
+                    if (!hand) {
+                        total = std::nullopt;
+                        break;
+                    }
+                    *total += *hand;
+                }
+                value = total;
+                break;
+            }
             int size = board.yourHandSize;
             if (node.oppHands) {
                 size = 0;
@@ -2528,6 +2580,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::TimesKicked:
             value = board.timesKicked;
+            break;
+        case Node::TimesMutated:
+            value = board.timesMutated;
             break;
         case Node::ManaSpentColors:
         case Node::ManaSpentTotal:
@@ -3933,6 +3988,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->selector = ValidSelector::parse(QStringLiteral("Permanent.YouCtrl"));
         return node;
     }
+    if (keyword == QLatin1String("TotalValue") && !arg.isEmpty()) {
+        // `Count$TotalValue Bushido`: the summed values of one keyword on the card, read from its keyword list.
+        node->kind = Node::ListProp;
+        node->listName = QStringLiteral("Source");
+        node->listProp = QStringLiteral("KeywordValue");
+        node->keywordName = arg;
+        return node;
+    }
     if (keyword == QLatin1String("CardNumColors") && arg.isEmpty()) {
         node->kind = Node::ListProp;
         node->listName = QStringLiteral("Source");
@@ -4006,6 +4069,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("TimesKicked") && arg.isEmpty()) {
         node->kind = Node::TimesKicked;
+        return node;
+    }
+    if (keyword == QLatin1String("TimesMutated") && arg.isEmpty()) {
+        node->kind = Node::TimesMutated;
         return node;
     }
     if (keyword.startsWith(QLatin1String("AltCost.")) && arg.isEmpty()) {
@@ -4604,6 +4671,20 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (arg == QLatin1String("Card.OppOwn")) {
             node->kind = Node::Hand;
             node->oppHands = true;
+            return node;
+        }
+        // A hand's size is public, so a selector that is just "every card in <named player>'s hand" answers from it.
+        if (arg == QLatin1String("Card.TargetedPlayerOwn")) {
+            node->kind = Node::TargetHand; // the targeted player's hand size
+            return node;
+        }
+        if (arg == QLatin1String("Card.DefenderCtrl")) {
+            node->kind = Node::DefenderHand; // the attacked player's hand size
+            return node;
+        }
+        if (arg == QLatin1String("Card.OwnedBy Player.IsRemembered")) {
+            node->kind = Node::Hand;
+            node->listName = QStringLiteral("Remembered");
             return node;
         }
         // CHANGEZONE-NUM: any other selector looks inside the caster's hand, which the server lists for the caster

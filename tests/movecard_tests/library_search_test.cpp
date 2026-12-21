@@ -733,13 +733,10 @@ TEST_F(LibrarySearchTest, DefinedPlayerTargetedControllerPromptsOpponentPrivatel
 
     GameEventStorage accept;
     ASSERT_EQ(answer(players[1], pendingId(), {0}, accept), Response::RespOk);
-    // ShuffleNonMandatory$: the searcher is asked whether to shuffle before the card pick.
-    GameEventStorage searchReq;
-    ASSERT_EQ(answer(players[1], pendingId(), {0}, searchReq), Response::RespOk);
     ASSERT_NE(pendingId(), 0u);
     EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
-    const Event_PromptRequest full = requestOf(searchReq, false);
-    const Event_PromptRequest redacted = requestOf(searchReq, true);
+    const Event_PromptRequest full = requestOf(accept, false);
+    const Event_PromptRequest redacted = requestOf(accept, true);
     EXPECT_EQ(full.prompt().options_size(), 10) << "opponent sees their 10 basic lands";
     EXPECT_EQ(redacted.prompt().options_size(), 0) << "caster does not see opponent's library";
 
@@ -772,17 +769,12 @@ TEST_F(LibrarySearchTest, DefinedPlayerEachPlayerSearchesTheirOwnLibraryInTurn)
         const unsigned id = pendingId();
         ASSERT_EQ(answer(players[i], id, {0}, step), Response::RespOk);
         if (pendingId() != 0u && game->getPendingResolve()->responderId == players[i]->getPlayerId()) {
-            // ShuffleNonMandatory$: the searcher is asked whether to shuffle before the card pick.
-            GameEventStorage shuffled;
-            ASSERT_EQ(answer(players[i], pendingId(), {0}, shuffled), Response::RespOk);
-            if (pendingId() != 0u && game->getPendingResolve()->responderId == players[i]->getPlayerId()) {
-                const Event_PromptRequest full = requestOf(shuffled, false);
-                EXPECT_EQ(full.prompt().options_size(), 10);
-                GameEventStorage picked;
-                ASSERT_EQ(answer(players[i], pendingId(), {0}, picked), Response::RespOk);
-                if (i == 2) {
-                    EXPECT_TRUE(hasShuffle(picked)) << "the whole resolve runs once the last player has answered";
-                }
+            const Event_PromptRequest full = requestOf(step, false);
+            EXPECT_EQ(full.prompt().options_size(), 10);
+            GameEventStorage picked;
+            ASSERT_EQ(answer(players[i], pendingId(), {0}, picked), Response::RespOk);
+            if (i == 2) {
+                EXPECT_TRUE(hasShuffle(picked)) << "the whole resolve runs once the last player has answered";
             }
         }
     }

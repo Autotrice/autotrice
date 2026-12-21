@@ -1,0 +1,155 @@
+#ifndef UNDO_ENTRIES_H
+#define UNDO_ENTRIES_H
+
+/// UNDO-S3: every state-changing command (and the server's own untap and turn draw) of an automated game becomes one
+/// undoable Snapshot entry in the resolve history, unless it pushed a record of its own.
+///
+/// A Scope captures the game before the work and, when it finishes, diffs that against the state after (game_state_
+/// snapshot.h): the difference, as the values to put back, is the entry's reverse delta. Nothing is hooked, so no
+/// writer can be missed. Keyframes (a whole snapshot at game start and at each turn start) let a rewind of a whole
+/// run of Snapshot entries restore the nearest keyframe in one step.
+
+#include "game_state_snapshot.h"
+
+#include <QList>
+#include <QMap>
+#include <QSet>
+#include <QString>
+#include <memory>
+#include <optional>
+
+class Server_Game;
+class GameCommand;
+struct ResolveRecord;
+
+namespace undoentries
+{
+
+constexpr int MAX_KEYFRAMES = 12; ///< the game-start keyframe and the newest turn starts
+
+struct Keyframe
+{
+    int turn = 0;
+    int nextEntryId = 0; ///< the id the first entry after this keyframe gets
+    std::shared_ptr<const gamestate::GameStateSnapshot> snapshot;
+};
+
+/// How a Scope decides what to record.
+enum class ScopeKind
+{
+    Command, ///< a player's command: its first segment is an entry even when only the phase moved
+    Pacing   ///< the server's own turn structure: an entry only when something moved, changed or was created
+};
+
+/// UNDO-S4: the one rewind request of a game that waits for the other players it would undo (rewind_vote.h).
+struct PendingRewind
+{
+    int id = 0;
+    int requesterId = -1;
+    int targetRecordId = -1; ///< Command_UndoResolve.to_record_id; -1: undo the latest entry
+    int newestEntryId = -1; ///< the newest history entry when the request opened: if it changed, nothing is rewound
+    QString label;
+    QMap<int, int> actionCounts; ///< asked player -> how many of their entries the rewind would undo
+    QSet<int> approved;
+    int secondsLeft = 0; ///< counted down once a second by the game's ping clock
+};
+
+struct State
+{
+    int scopeDepth = 0; ///< a Scope inside another one is a child: it splits the outer one's work into entries
+    QList<Keyframe> keyframes;
+    bool autoAdvanceHeld = false; ///< a rewind just happened: no server step advance until a player acts
+    int nextGroupId = 1;          ///< the next id for a group of triggers one event fired together
+    // The open chain of segments (the outermost Scope and the children inside it).
+    std::shared_ptr<gamestate::GameStateSnapshot> cursor;     ///< the state after the last segment closed
+    std::shared_ptr<gamestate::GameStateSnapshot> lastBefore; ///< the state before the newest entry this chain made
+    int lastId = -1;                                          ///< that entry's id (-1: none yet)
+    int chainResolves = 0;                                    ///< resolves recorded when the chain began
+    int outerActor = -1;
+    QString outerLabel;
+    bool outerHidden = false; ///< the outer label names a card from a hidden zone
+    ScopeKind outerKind = ScopeKind::Command;
+    bool commandFlushed = false; ///< the command's own work before the server's steps already has its entry
+    bool stepEntry = false;      ///< an entry was pushed since the last step boundary: the step's hop joins it
+    std::optional<PendingRewind> rewind; ///< UNDO-S4: at most one per game
+    int nextRewindId = 1;
+    bool rewindApproved = false; ///< true only while an approved rewind runs: it skips the caster and vote checks
+};
+
+/// Captures on construction and pushes the entry on finish(), when nothing was recorded meanwhile and the state
+/// differs. Inactive (free) when automation is off, the game has not started, or another Scope is open.
+class Scope
+{
+public:
+    Scope(Server_Game *game,
+          int actorId,
+          const QString &label,
+          ScopeKind kind = ScopeKind::Command,
+          bool labelHidden = false);
+    ~Scope();
+    Scope(const Scope &) = delete;
+    Scope &operator=(const Scope &) = delete;
+
+    [[nodiscard]] bool active() const
+    {
+        return before != nullptr;
+    }
+    /// Ends the scope. @p keep false discards it (the command failed, or paused on a prompt, or made its own record).
+    void finish(bool keep = true);
+
+private:
+    Server_Game *game;
+    int actorId;
+    QString label;
+    ScopeKind kind;
+    bool labelHidden = false;
+    std::shared_ptr<gamestate::GameStateSnapshot> before; ///< the outermost scope only
+    bool child = false;                                   ///< inside another scope: it closes a segment of its own
+    bool open = false;
+    int resolvesBefore = 0;
+};
+
+/// The server just left a step (@p label names it, "T5 · Upkeep (Alice)"): the move is a step entry, a rewind point
+/// at the start of that step (system actor, not counted toward the history cap). When the step already made an entry
+/// of its own (the untap, the turn draw) the move joins that one instead, so undoing it returns to the step's start.
+void closeStep(Server_Game *game, const QString &label);
+
+/// A step entry's actor: the server, not a player.
+constexpr int SYSTEM_ACTOR = -1;
+
+/// True when undoing @p entry needs @p playerId's approval: another player's action. The server's own step entries
+/// (system actor) never do, nor do the player's own.
+[[nodiscard]] bool needsApprovalFrom(const ResolveRecord &entry, int playerId);
+
+/// Closes the open chain's current segment now, as an entry of the outer scope's label. For code that is about to
+/// record a resolve of its own, so the work before it keeps its entry. No-op outside a scope or after a resolve.
+void closeSegment(Server_Game *game);
+
+/// A group of triggers one event fired together: a fresh group id (> 0) for the caller to put on every record.
+int newGroupId(Server_Game *game);
+
+/// "Play Forest", "Create token: Goblin", "Tap Sol Ring", ... read before the command runs.
+/// @p hidden (when given) is set when the label names a card read from a hidden zone (hand, library): the entry is then
+/// pushed with a hidden name, shown only to its actor and a judge.
+QString labelForCommand(Server_Game *game, int playerId, const GameCommand &command, bool *hidden = nullptr);
+
+/// A rewind finished: the server's own step advance (the turn draw, the untap-upkeep-draw pacing) stays off until a
+/// player acts, so it cannot redo what was just undone.
+void noteRewind(Server_Game *game);
+/// True while the hold from noteRewind stands.
+bool autoAdvanceHeld(Server_Game *game);
+/// A player acted: the server's step advance may run again.
+void releaseAutoAdvanceHold(Server_Game *game);
+
+/// A keyframe of the game as it is now (game start, turn start).
+void captureKeyframe(Server_Game *game);
+void clearKeyframes(Server_Game *game);
+/// Puts the game back to the keyframe taken right before entry @p entryId was pushed; false when there is none.
+bool restoreKeyframeBefore(Server_Game *game, int entryId);
+
+/// Applies a Snapshot entry's reverse delta. Empty on success, else why it was refused.
+QString undoEntry(Server_Game *game, const ResolveRecord &entry);
+
+} // namespace undoentries
+
+#endif

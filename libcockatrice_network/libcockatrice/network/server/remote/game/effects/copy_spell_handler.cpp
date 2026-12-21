@@ -94,8 +94,10 @@ public:
                     Server_Player *_caster,
                     Server_Card *_original,
                     const rules::CardScriptLibrary *_library,
-                    int _amount)
-        : game(_game), caster(_caster), original(_original), library(_library), amount(_amount)
+                    int _amount,
+                    bool _nonLegendary)
+        : game(_game), caster(_caster), original(_original), library(_library), amount(_amount),
+          nonLegendary(_nonLegendary)
     {
     }
 
@@ -162,7 +164,12 @@ public:
             const rules::CardFace *face = library ? serverrules::faceOf(*library, original) : nullptr;
             if (face && isPermanentSpellFace(*face) && !original->isOfferedTrigger() && !original->isOfferedAbility()) {
                 copy->setCopyOf(original->getCopyOf().isEmpty() ? original->getName() : original->getCopyOf());
-                copy->setCopyMods(original->getCopyMods());
+                CardRulesState::CopyMods mods = original->getCopyMods();
+                if (nonLegendary) {
+                    // NonLegendary$ True: the copy isn't legendary, so the legend rule skips it (CR 707.9b).
+                    mods.nonLegendary = true;
+                }
+                copy->setCopyMods(mods);
             }
             for (const Server_Arrow *arrow : originalArrows) {
                 Server_ArrowTarget *target = arrow->getTargetItem();
@@ -222,6 +229,7 @@ private:
     Server_Card *original;
     const rules::CardScriptLibrary *library; ///< to read the original's face (a permanent spell or not)
     int amount;
+    bool nonLegendary; ///< `NonLegendary$ True`: the copy of a legendary permanent spell isn't legendary
 };
 
 class CopySpellHandler : public EffectHandler
@@ -323,8 +331,7 @@ public:
                 if (zone && zone->getName() == QLatin1String(ZoneNames::STACK)) {
                     continue;
                 }
-                const rules::CardFace *face =
-                    ctx.library ? serverrules::faceOf(*ctx.library, rememberedCard) : nullptr;
+                const rules::CardFace *face = ctx.library ? serverrules::faceOf(*ctx.library, rememberedCard) : nullptr;
                 const QStringList types =
                     face ? face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts) : QStringList();
                 if (!types.contains(QLatin1String("Instant")) && !types.contains(QLatin1String("Sorcery"))) {
@@ -395,7 +402,8 @@ public:
                 }
             }
             if (amount > 0) {
-                out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount));
+                out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, ctx.library, amount,
+                                                                     spec.nonLegendary));
             }
         }
         return {};
