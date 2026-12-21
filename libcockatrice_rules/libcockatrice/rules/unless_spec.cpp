@@ -172,8 +172,8 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
     }
     if (part.kind == QLatin1String("Draw")) {
         // G9b: `Draw<N/You>` (or `Draw<N>`): the payer draws N cards. t5b-cost-unless reads the player forms Forge
-        // writes on unless costs too: `Player.Activator` is the player paying (the one activating the payment), and
-        // `Player.TriggeredPlayer` / `Player.TriggeredTarget` are the trigger's recorded players.
+        // writes on unless costs too: `Player.Activator` is the activator (the player who controls the link, the
+        // caster), and `Player.TriggeredPlayer` / `Player.TriggeredTarget` are the trigger's recorded players.
         return (part.selector.isEmpty() || part.selector == QLatin1String("You") ||
                 part.selector == QLatin1String("Player.Activator") ||
                 part.selector == QLatin1String("Player.TriggeredPlayer") ||
@@ -403,8 +403,8 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     }
     spec.payerText = payer;
     const QList<CostPart> everyPart = spec.allParts();
-    // t5b-cost-unless: a Draw<N/Player.X> cost draws for X, and the server checks and pays it against the payer's
-    // library, so X must be the payer (Player.Activator is the payer by definition).
+    // t5b-cost-unless: a Draw<N/Player.X> cost draws for X, and the server checks and pays it against that player's
+    // library. Player.Activator is the caster (named You); the trigger's forms must be the payer the server asks.
     for (const CostPart &each : everyPart) {
         if (each.kind != QLatin1String("Draw") || each.selector.isEmpty() || each.selector == QLatin1String("You")) {
             continue;
@@ -558,11 +558,15 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         // t5b-cost-trigger: one counter of any type off the source.
         text = QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ Any | CounterNum$ 1");
     } else if (part.kind == QLatin1String("Draw")) {
-        // t5b-cost-unless: the player the cost names draws; `Player.Activator` is the one paying.
-        const QString draws =
-            part.selector == QLatin1String("Player.TriggeredPlayer")   ? QStringLiteral("TriggeredPlayer")
-            : part.selector == QLatin1String("Player.TriggeredTarget") ? QStringLiteral("TriggeredTarget")
-                                                                       : who;
+        // t5b-cost-unless: the player the cost names draws; `Player.Activator` is the activator, the caster.
+        QString draws = who;
+        if (part.selector == QLatin1String("Player.Activator")) {
+            draws = QStringLiteral("You");
+        } else if (part.selector == QLatin1String("Player.TriggeredPlayer")) {
+            draws = QStringLiteral("TriggeredPlayer");
+        } else if (part.selector == QLatin1String("Player.TriggeredTarget")) {
+            draws = QStringLiteral("TriggeredTarget");
+        }
         text = QStringLiteral("DB$ Draw | Defined$ %1 | NumCards$ %2").arg(draws, amount);
     } else if (part.kind == QLatin1String("Mill")) {
         text = QStringLiteral("DB$ Mill | Defined$ %1 | NumCards$ %2").arg(who, amount);

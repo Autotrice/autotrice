@@ -75,7 +75,10 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         return cards >= part.amount;
     }
     if (part.kind == QLatin1String("Draw")) {
-        const Server_CardZone *deck = payer->getZones().value(ZoneNames::DECK, nullptr);
+        // t5b-cost-unless: `Draw<N/Player.Activator>` draws for the activator, the player who controls the unless
+        // link (the caster), not the payer; every other form draws for the payer.
+        const Server_Player *drawer = part.selector == QLatin1String("Player.Activator") ? caster : payer;
+        const Server_CardZone *deck = drawer->getZones().value(ZoneNames::DECK, nullptr);
         return deck && deck->getCards().size() >= part.amount; // can't draw from a short library: not paid
     }
     if (part.kind == QLatin1String("Sac") &&

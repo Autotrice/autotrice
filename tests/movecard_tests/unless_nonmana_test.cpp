@@ -146,6 +146,12 @@ const char *kScripts[][2] = {
             "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Creature/creature> | UnlessPayer$ "
             "Opponent\n"},
+    // t5b-cost-unless: the activator (the controller of this link) draws when another player pays (Shakedown Heavy,
+    // Development), so the payer's own hand and library are not used.
+    {"dra", "Name:Test Dra\nManaCost:3 W\nTypes:Enchantment\n"
+            "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Draw<1/Player.Activator> | UnlessPayer$ "
+            "Opponent\n"},
     // L1a: Remembered names players an earlier discard saw; none were remembered, so it can't be resolved.
     {"rem", "Name:Test Rem\nManaCost:3 W\nTypes:Enchantment\n"
             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
@@ -184,8 +190,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Rem", "Test Rec",
-                             "Test Nvar", "Test Nman", "Test Pany", "Test Dany"}) {
+    for (const char *name : {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Dra", "Test Rem",
+                             "Test Rec", "Test Nvar", "Test Nman", "Test Pany", "Test Dany"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -680,6 +686,25 @@ TEST_F(UnlessNonManaTest, PayingReturnsTheOpponentsOwnPickAndSkipsTheEffect)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 2);
     EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Bear"), inHand);
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessNonManaTest, DrawPaidByAnotherPlayerDrawsForTheActivator)
+{
+    startGame();
+    place(players[0], "Test Dra", ZoneNames::TABLE);
+    const int casterHand = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "an opponent pays";
+    const int payerHand = int(zone(players[1], ZoneNames::HAND)->getCards().size());
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), casterHand + 1)
+        << "the activator draws, not the payer";
+    EXPECT_EQ(int(zone(players[1], ZoneNames::HAND)->getCards().size()), payerHand)
+        << "the payer does not draw for themselves";
 }
 
 TEST_F(UnlessNonManaTest, DecliningReturnLetsTheEffectHappenAndPaysNothing)

@@ -84,12 +84,17 @@ TEST(T5CostUnless, DrawNamesThePlayerWhoDraws)
     ASSERT_TRUE(activator.isSupported()) << activator.unsupported.join(",").toStdString();
     EXPECT_EQ(activator.paymentLink().api, QStringLiteral("Draw"));
     EXPECT_EQ(activator.paymentLink().param(QStringLiteral("Defined")), QStringLiteral("You"));
-    // The defending player is the payer here, and the one who draws.
+    // Shakedown Heavy: the defending player is the payer, but Player.Activator is the caster, who draws.
     const UnlessSpec defending = specOf(QStringLiteral("Draw<1/Player.Activator>"), "",
                                         QStringLiteral("DB$ Draw | UnlessPayer$ DefendingPlayer"));
     ASSERT_TRUE(defending.isSupported()) << defending.unsupported.join(",").toStdString();
     EXPECT_EQ(defending.payerText, QStringLiteral("TriggeredDefendingPlayer"));
-    EXPECT_EQ(defending.paymentLink().param(QStringLiteral("Defined")), QStringLiteral("TriggeredDefendingPlayer"));
+    EXPECT_EQ(defending.paymentLink().param(QStringLiteral("Defined")), QStringLiteral("You"));
+    // Development: any opponent pays, the caster draws.
+    const UnlessSpec opponent = specOf(QStringLiteral("Draw<1/Player.Activator>"), "",
+                                       QStringLiteral("DB$ Draw | UnlessPayer$ Player.Opponent"));
+    ASSERT_TRUE(opponent.isSupported()) << opponent.unsupported.join(",").toStdString();
+    EXPECT_EQ(opponent.paymentLink().param(QStringLiteral("Defined")), QStringLiteral("You"));
 
     const UnlessSpec triggered = specOf(QStringLiteral("Draw<1/Player.TriggeredPlayer>"), "",
                                         QStringLiteral("DB$ Draw | UnlessPayer$ TriggeredPlayer"));
