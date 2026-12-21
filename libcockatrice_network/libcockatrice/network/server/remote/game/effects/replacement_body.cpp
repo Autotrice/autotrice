@@ -336,10 +336,9 @@ public:
         }
         // #2297: the counters are an AddCounter event. A counter line the server can't apply to it keeps this by
         // hand: nothing is placed and the gap is recorded.
-        if (const effectsupport::EventGateResult gate =
-                effectsupport::eventGate(game, *library, livePlayers, rules::ReplacementSpec::AddCounterEvent, card,
-                                         {}, {}, false, false, nameOf(card), QStringLiteral("PutCounter"),
-                                         QStringLiteral("resolve"));
+        if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                game, *library, livePlayers, rules::ReplacementSpec::AddCounterEvent, card, {}, {}, false, false,
+                nameOf(card), QStringLiteral("PutCounter"), QStringLiteral("resolve"));
             !gate.allowed()) {
             return;
         }
@@ -675,9 +674,8 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
             }
         }
         out.append(std::make_shared<BodyEffect>(
-            request.outer.game,
-            std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library, request.controller, placed, type,
-                                                   amount)));
+            request.outer.game, std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library,
+                                                                       request.controller, placed, type, amount)));
         return {};
     }
     if (link.api == QLatin1String("DealDamage")) {

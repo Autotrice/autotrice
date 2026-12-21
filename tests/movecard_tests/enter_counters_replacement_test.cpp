@@ -121,24 +121,24 @@ const char *kScripts[][2] = {
               "CounterNum$ 2\n"},
     {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1\n"},
     {"counterbear", "Name:Test Counter Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"
-                     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit | "
-                     "AlwaysReplace$ True\n"
-                     "SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ Tail\n"
-                     "SVar:Tail:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+                    "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit | "
+                    "AlwaysReplace$ True\n"
+                    "SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ Tail\n"
+                    "SVar:Tail:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"grower", "Name:Test Grower\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"
-                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit | "
-                "AlwaysReplace$ True\n"
-                "SVar:Hit:DB$ Token | TokenScript$ test_meddler_token | SubAbility$ Grow\n"
-                "SVar:Grow:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ Tail\n"
-                "SVar:Tail:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit | "
+               "AlwaysReplace$ True\n"
+               "SVar:Hit:DB$ Token | TokenScript$ test_meddler_token | SubAbility$ Grow\n"
+               "SVar:Grow:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ Tail\n"
+               "SVar:Tail:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Revive", "Test Revive", "Test Takeback", "Test Scales", "Test Doubler",
-                             "Test Meddler", "Test Boost", "Test Dawn Bear", "Test Dawn Bear", "Test Once",
-                             "Test Zap", "Test Counter Bear", "Test Grower"}) {
+    for (const char *name :
+         {"Test Revive", "Test Revive", "Test Takeback", "Test Scales", "Test Doubler", "Test Meddler", "Test Boost",
+          "Test Dawn Bear", "Test Dawn Bear", "Test Once", "Test Zap", "Test Counter Bear", "Test Grower"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -490,8 +490,7 @@ TEST_F(EnterCountersTest, ADamageBodyCounterLinkHonoursAReadableCounterLineAndUn
     ASSERT_NE(holder, nullptr);
     ASSERT_TRUE(holder->setCounterByType(QStringLiteral("P1P1"), 1)); // one already there before the resolve
     GameEventStorage ges;
-    ASSERT_EQ(resolveAtPlayer("Test Zap", players[1], ges), Response::RespOk)
-        << refusalReason(ges).toStdString();
+    ASSERT_EQ(resolveAtPlayer("Test Zap", players[1], ges), Response::RespOk) << refusalReason(ges).toStdString();
     EXPECT_EQ(plusCounters(holder), 3); // the old one, the body's one, and the one Scales adds
     undo();
     EXPECT_EQ(plusCounters(holder), 1) << "undo takes back only the counters the body placed";
