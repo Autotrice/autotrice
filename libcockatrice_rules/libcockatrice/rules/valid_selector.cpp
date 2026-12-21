@@ -3572,7 +3572,9 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         }
     } else if (prop == QLatin1String("hasANonBasicLandType")) {
         // Has at least one land type that is not a basic one (Gate, Desert, Urza's, ...), whatever its card types.
-        if (!card.typesKnown) {
+        // A static may have added or removed land types (typesMutable), so the type line can't be trusted then - the
+        // same rule hasType follows for hasABasicLandType.
+        if (card.typesMutable) {
             m = Match::Unknown;
         } else {
             m = Match::No;
@@ -3583,6 +3585,9 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                     m = Match::Yes;
                     break;
                 }
+            }
+            if (m == Match::No && !card.typesKnown) {
+                m = Match::Unknown; // the type line is unreadable: a land type may be hidden
             }
         }
     } else if (QString stat, keyword; true) {

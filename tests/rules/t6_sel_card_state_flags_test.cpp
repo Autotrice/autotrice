@@ -87,3 +87,25 @@ TEST(T6SelCardStateFlags, HasANonBasicLandType)
     CardFacts unknown; // no script: the type line is unreadable
     EXPECT_EQ(s.matches(unknown), Match::Unknown);
 }
+
+// A battlefield static may have changed the type line (typesMutable): like every other type test
+// (hasType), the land-type properties then answer Unknown instead of trusting the printed words.
+TEST(T6SelCardStateFlags, HasANonBasicLandTypeHonoursMutableTypes)
+{
+    const ValidSelector card = ValidSelector::parse("Card.hasANonBasicLandType");
+    const ValidSelector land = ValidSelector::parse("Land.hasANonBasicLandType");
+    CardFacts gate;
+    gate.typesKnown = true;
+    gate.types = {QStringLiteral("Land"), QStringLiteral("Gate")};
+    EXPECT_EQ(card.matches(gate), Match::Yes);
+    gate.typesMutable = true; // the static may have removed Gate
+    EXPECT_EQ(card.matches(gate), Match::Unknown);
+    EXPECT_EQ(land.matches(gate), Match::Unknown);
+
+    CardFacts forest;
+    forest.typesKnown = true;
+    forest.types = {QStringLiteral("Land"), QStringLiteral("Forest")};
+    EXPECT_EQ(card.matches(forest), Match::No);
+    forest.typesMutable = true; // the static may have added a nonbasic land type
+    EXPECT_EQ(card.matches(forest), Match::Unknown);
+}
