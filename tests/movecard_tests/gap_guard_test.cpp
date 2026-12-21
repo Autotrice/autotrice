@@ -143,6 +143,9 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
         // ones with reason codes.
         {QStringLiteral("server_player.cpp|event.set_reason(partialWarning.toStdString());"),
          QStringLiteral("partial resolve warning already recorded by resolve wrapper codes")},
+        {QStringLiteral("server_trigger_offers.cpp|notice.set_reason(warning.toStdString());"),
+         QStringLiteral("the partial-resolve warning repeats the skipped links' codes, each already recorded by the "
+                        "resolve wrapper")},
         {QStringLiteral("server_player.cpp|event.set_reason(check.reason.toStdString());"),
          QStringLiteral("checkAbility reason, recorded as code by activate wrapper")},
         {QStringLiteral("server_player.cpp|event.set_reason(result.reason.toStdString());"),
