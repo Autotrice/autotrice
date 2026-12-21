@@ -429,7 +429,14 @@ TEST_F(UndoSnapshotEntriesTest, TheUntapStepAndTheTurnDrawEachRecordAnEntryAndEa
     GameEventStorage ges;
     const int handBeforeDraw = next->getZones().value(ZoneNames::HAND)->getCards().size();
     game->autoPassSteps(ges, false, false, true); // the draw step draws the turn's card
-    ASSERT_GE(entries(), entriesBefore + 2);      // the untap, the server's step entries, the draw
+    // The server's step entries are rewind points between the two actions; the actions themselves are exactly the
+    // untap and the draw.
+    int actions = 0;
+    for (int i = entriesBefore; i < entries(); ++i) {
+        actions += game->resolveRecordAt(i).step ? 0 : 1;
+    }
+    ASSERT_EQ(actions, 2);
+    ASSERT_GE(entries(), entriesBefore + 2);
     EXPECT_EQ(newest().spellName, QStringLiteral("Turn draw"));
     EXPECT_FALSE(dump() == beforeDraw);
 
