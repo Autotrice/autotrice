@@ -509,8 +509,10 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             if ((card == self && !ability.reflectIs) || card->getFaceDown()) {
                 continue; // a face-down permanent is colourless and has no abilities
             }
-            const rules::Match match =
-                ability.reflectValid.matches(serverrules::factsOf(library, card, other == player, false));
+            rules::CardFacts facts = serverrules::factsOf(library, card, other == player, false);
+            // A `Valid$ Defined.Self` selector is read as `Card.Self`, which matches the source card only.
+            facts.isSource = card == self;
+            const rules::Match match = ability.reflectValid.matches(facts);
             if (match == rules::Match::Unknown) {
                 known = false;
                 continue;
@@ -520,7 +522,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             }
             if (ability.reflectIs) {
                 // MANA-QW `ReflectProperty$ Is`: the permanent's own colours.
-                addColors(serverrules::factsOf(library, card, other == player, false));
+                addColors(facts);
                 continue;
             }
             if (game->getAutomateCardEffects() && abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown) {
@@ -914,11 +916,11 @@ QList<MayApply> gather(Server_Game *game,
             if (!spec.manaProduce.present || !activeIn(spec, QStringLiteral("Command"))) {
                 continue;
             }
-            const Verdict verdict = lineVerdict(spec, library, effect.controller, nullptr, effect.card, source,
-                                                activator, amount);
+            const Verdict verdict =
+                lineVerdict(spec, library, effect.controller, nullptr, effect.card, source, activator, amount);
             if (verdict != Verdict::No) {
-                out.append({effect.card ? effect.card->getName() : QStringLiteral("an effect"), spec.manaProduce,
-                            verdict});
+                out.append(
+                    {effect.card ? effect.card->getName() : QStringLiteral("an effect"), spec.manaProduce, verdict});
             }
         }
     }
@@ -2130,9 +2132,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (ability.taps) {
         // MANA-PRODUCE-REPLACE: the `Event$ ProduceMana` lines the server read change the mana made (a type, an
         // amount); one it can't judge refuses the tap.
-        const manareplace::ManaReplacement replaced = manareplace::replaceProduced(
-            game, library, card, player, produced.left(produced.size() - bonus.size()), bonus,
-            ability.doublePool ? std::nullopt : std::optional<int>(amount));
+        const manareplace::ManaReplacement replaced =
+            manareplace::replaceProduced(game, library, card, player, produced.left(produced.size() - bonus.size()),
+                                         bonus, ability.doublePool ? std::nullopt : std::optional<int>(amount));
         if (!replaced.refuse.isEmpty()) {
             return refused(replaced.refuse, true);
         }

@@ -128,6 +128,12 @@ struct UnlessSpec
     static ScriptAbility fromTriggerCost(const ScriptAbility &link);
 };
 
+/// t5b-cost-trigger: a cost selector naming the trigger event's source object(s) (`Card.TriggeredSource`). The payment
+/// link hands them to the handler, which resolves them from the offer's record; the server makes such a cost payable
+/// only while the source is still the same object, on the battlefield and controlled by the payer
+/// (server_unless_cost.h).
+bool isTriggeredSourceSelector(const QString &selector);
+
 } // namespace rules
 
 #endif

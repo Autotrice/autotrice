@@ -182,6 +182,7 @@ set(MOVECARD_STANDARD_TESTS
   facedown_selector_test
   fight_keywords_test
   gain_control_newcontroller_test
+  game_state_snapshot_test
   grant_static_abilities_test
   graveyard_keyword_grant_test
   hiddenkeyword_test
@@ -652,6 +653,7 @@ set(MOVECARD_STANDARD_TESTS
   t5_sel_player_base_test
   t5_tgt_validtgts_on_untargeted_apis_a_test
   t5_zone_origin_destination_a_test
+  t6_etb_modifiers_a_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
