@@ -104,3 +104,88 @@ TEST(T6SelCastState, ColorSourceCombinesWithOtherProps)
     f.youControl = false;
     EXPECT_EQ(match("Card.RedSource+YouCtrl", f), Match::No);
 }
+
+// --- CastSa Spell.<prop> ---------------------------------------------------------------------
+
+TEST(T6SelCastState, CastSaPrefixDelegatesToTheInnerProp)
+{
+    for (const char *form : {"Card.CastSa Spell.ManaSpent EQ0", "Card.!CastSa Spell.ManaSpent EQ0"}) {
+        const ValidSelector s = ValidSelector::parse(form);
+        EXPECT_TRUE(s.isSupported()) << form << " unsupported: " << s.unsupported.join(',').toStdString();
+    }
+    CardFacts f = creature();
+    EXPECT_EQ(match("Card.CastSa Spell.ManaSpent EQ0", f), Match::Unknown); // no payment recorded
+    f.manaSpent = {0, 0, 0, 0, 0, 0};
+    EXPECT_EQ(match("Card.CastSa Spell.ManaSpent EQ0", f), Match::Yes);
+    EXPECT_EQ(match("Card.!CastSa Spell.ManaSpent EQ0", f), Match::No);
+    f.manaSpent = {1, 0, 0, 0, 0, 0};
+    EXPECT_EQ(match("Card.CastSa Spell.ManaSpent EQ0", f), Match::No);
+}
+
+TEST(T6SelCastState, CastSaManaFromReadsTheSpentProvenance)
+{
+    for (const char *form :
+         {"Card.CastSa Spell.ManaFromTreasure", "Card.CastSa Spell.ManaFromArtifact", "Card.CastSa Spell.ManaFromCreature",
+          "Card.CastSa Spell.ManaFromCreature_2"}) {
+        EXPECT_TRUE(ValidSelector::parse(form).isSupported()) << form;
+    }
+    CardFacts f = creature();
+    EXPECT_EQ(match("Card.CastSa Spell.ManaFromTreasure", f), Match::Unknown);
+    f.spentFromKnown = true;
+    // Treasure between 1 and 1, Artifact between 0 and 0.
+    f.spentFromLow[0] = 1;
+    f.spentFromHigh[0] = 1;
+    EXPECT_EQ(match("Card.CastSa Spell.ManaFromTreasure", f), Match::Yes);
+    EXPECT_EQ(match("Card.CastSa Spell.ManaFromTreasure_2", f), Match::No);
+    EXPECT_EQ(match("Card.CastSa Spell.ManaFromArtifact", f), Match::No);
+    // A range that straddles 2 is unknown, not a guess.
+    f.spentFromLow[0] = 1;
+    f.spentFromHigh[0] = 3;
+    EXPECT_EQ(match("Card.CastSa Spell.ManaFromTreasure_2", f), Match::Unknown);
+}
+
+TEST(T6SelCastState, CastSaAltCostKinds)
+{
+    for (const char *form : {"Card.CastSa Spell.Mayhem", "Card.CastSa Spell.Warp",
+                             "Card.!CastSa Spell.Mayhem"}) {
+        EXPECT_TRUE(ValidSelector::parse(form).isSupported()) << form;
+    }
+    CardFacts f = creature();
+    EXPECT_EQ(match("Card.CastSa Spell.Mayhem", f), Match::Unknown);
+    f.altCostKindKnown = true;
+    EXPECT_EQ(match("Card.CastSa Spell.Mayhem", f), Match::No);
+    f.altCostKind = QStringLiteral("Mayhem");
+    EXPECT_EQ(match("Card.CastSa Spell.Mayhem", f), Match::Yes);
+    EXPECT_EQ(match("Card.!CastSa Spell.Mayhem", f), Match::No);
+    EXPECT_EQ(match("Card.CastSa Spell.Warp", f), Match::No);
+}
+
+TEST(T6SelCastState, ProwledSneakedSpectacleReadTheAltCostKind)
+{
+    for (const char *form : {"Card.prowled", "Card.sneaked", "Card.spectacle"}) {
+        EXPECT_TRUE(ValidSelector::parse(form).isSupported()) << form;
+    }
+    CardFacts f = creature();
+    EXPECT_EQ(match("Card.prowled", f), Match::Unknown);
+    f.altCostKindKnown = true;
+    f.altCostKind = QStringLiteral("Prowl");
+    EXPECT_EQ(match("Card.prowled", f), Match::Yes);
+    EXPECT_EQ(match("Card.sneaked", f), Match::No);
+    f.altCostKind = QStringLiteral("Sneak");
+    EXPECT_EQ(match("Card.sneaked", f), Match::Yes);
+    EXPECT_EQ(match("Card.prowled", f), Match::No);
+}
+
+TEST(T6SelCastState, SecondSpellCastThisTurnReadsTheCastNumber)
+{
+    EXPECT_TRUE(ValidSelector::parse("Card.SecondSpellCastThisTurn").isSupported());
+    CardFacts f = creature();
+    EXPECT_EQ(match("Card.SecondSpellCastThisTurn", f), Match::Unknown);
+    f.castNumberThisTurnKnown = true;
+    f.castNumberThisTurn = 1;
+    EXPECT_EQ(match("Card.SecondSpellCastThisTurn", f), Match::No);
+    f.castNumberThisTurn = 2;
+    EXPECT_EQ(match("Card.SecondSpellCastThisTurn", f), Match::Yes);
+    f.castNumberThisTurn = 3;
+    EXPECT_EQ(match("Card.SecondSpellCastThisTurn", f), Match::No);
+}

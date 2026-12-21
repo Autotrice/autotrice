@@ -1504,6 +1504,56 @@ Match manaCostShapeMatch(const QString &prop, const CardFacts &card)
     return Match::No;
 }
 
+/// `CastSa Spell.<prop>`: a property of the spell the card was cast as (`Card.CastSa Spell.Mayhem`). The cast record
+/// keeps the same facts on the card, so the inner property is read as itself. Returns the inner property, or empty.
+QString castSaSpellProp(const QString &prop)
+{
+    static const QString prefix = QStringLiteral("CastSa Spell.");
+    return prop.startsWith(prefix) ? prop.mid(prefix.size()) : QString();
+}
+
+/// The alternative-cost kind a `CastSa Spell.<kind>` property names (`Mayhem`, `Warp`, ...), or empty. Only this form
+/// names them: they are not card properties of their own.
+QString altCostKindWord(const QString &prop)
+{
+    static const QSet<QString> words = {"Mayhem", "Warp", "Prowl", "Sneak", "Spectacle", "Madness"};
+    return words.contains(prop) ? prop : QString();
+}
+
+Match altCostKindMatch(const QString &word, const CardFacts &card)
+{
+    if (!card.altCostKindKnown) {
+        return Match::Unknown;
+    }
+    return card.altCostKind == word ? Match::Yes : Match::No;
+}
+
+/// `ManaFromTreasure` / `ManaFromArtifact` / `ManaFromCreature[_N]`: at least N (default 1) mana spent to cast the card
+/// came from that kind of permanent.
+bool parseManaFromProp(const QString &prop, int &fact, int &atLeast)
+{
+    static const QRegularExpression form(QStringLiteral("^ManaFrom(Treasure|Artifact|Creature)(?:_(\\d+))?$"));
+    const QRegularExpressionMatch m = form.match(prop);
+    if (!m.hasMatch()) {
+        return false;
+    }
+    const QString word = m.captured(1);
+    fact = word == QLatin1String("Treasure") ? 0 : word == QLatin1String("Artifact") ? 1 : 2;
+    atLeast = m.captured(2).isEmpty() ? 1 : m.captured(2).toInt();
+    return atLeast > 0;
+}
+
+Match manaFromMatch(int fact, int atLeast, const CardFacts &card)
+{
+    if (!card.spentFromKnown) {
+        return Match::Unknown;
+    }
+    if (card.spentFromLow[fact] >= atLeast) {
+        return Match::Yes;
+    }
+    return card.spentFromHigh[fact] < atLeast ? Match::No : Match::Unknown;
+}
+
 } // namespace
 
 ValidSelector keywordQualitySelector(const QString &quality)
@@ -2236,6 +2286,10 @@ ValidSelector ValidSelector::parse(const QString &text,
                                              "PromisedGift",
                                              "IsUnearthed",
                                              "ThisTurnCast",
+                                             "SecondSpellCastThisTurn",
+                                             "prowled",
+                                             "sneaked",
+                                             "spectacle",
                                              "activated",
                                              "wasDealtDamageThisTurn",
                                              "dealtDamageThisTurn",
@@ -2407,10 +2461,13 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString attachNested;
             QString bottomZone;
             QString bottomType;
+            int manaFromFact = 0;
+            int manaFromAtLeast = 0;
             return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
                    parseMostProminentCreatureTypeProp(p, mode) || stateProps.contains(p) ||
                    parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
-                   !attachedToWord(p).isEmpty() || negType ||
+                   !attachedToWord(p).isEmpty() || negType || !altCostKindWord(p).isEmpty() ||
+                   parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                 allowSpellBase)) ||
@@ -2428,7 +2485,15 @@ ValidSelector ValidSelector::parse(const QString &text,
         // itself, so it is never split.
         {
             QStringList expanded;
-            for (const QString &prop : std::as_const(term.props)) {
+            for (const QString &raw : std::as_const(term.props)) {
+                // `CastSa Spell.<prop>`: a property of the spell the card was cast as (`Card.CastSa Spell.Mayhem`).
+                // The cast record keeps the same facts on the card, so the inner property is read as itself.
+                QString prop = raw;
+                const bool negated = prop.startsWith(QLatin1Char('!'));
+                const QString inner = castSaSpellProp(negated ? prop.mid(1) : prop);
+                if (!inner.isEmpty()) {
+                    prop = (negated ? QStringLiteral("!") : QString()) + inner;
+                }
                 if (prop.contains(QLatin1Char('.')) && !prop.startsWith(QLatin1String("named")) &&
                     !prop.contains(QLatin1Char(' '))) {
                     const QStringList pieces = prop.split(QLatin1Char('.'));
@@ -3412,7 +3477,23 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
 static Match matchPropRest(const QString &prop, const CardFacts &card, const std::optional<int> &boundX)
 {
     Match m = Match::Unknown;
-    if (prop == QLatin1String("CrewedThisTurn")) {
+    int manaFromFact = 0;
+    int manaFromAtLeast = 0;
+    if (parseManaFromProp(prop, manaFromFact, manaFromAtLeast)) {
+        m = manaFromMatch(manaFromFact, manaFromAtLeast, card);
+    } else if (const QString kind = altCostKindWord(prop); !kind.isEmpty()) {
+        m = altCostKindMatch(kind, card);
+    } else if (prop == QLatin1String("prowled") || prop == QLatin1String("sneaked") ||
+               prop == QLatin1String("spectacle")) {
+        m = altCostKindMatch(prop == QLatin1String("prowled")    ? QStringLiteral("Prowl")
+                             : prop == QLatin1String("sneaked") ? QStringLiteral("Sneak")
+                                                               : QStringLiteral("Spectacle"),
+                             card);
+    } else if (prop == QLatin1String("SecondSpellCastThisTurn")) {
+        m = !card.castNumberThisTurnKnown ? Match::Unknown
+            : card.castNumberThisTurn == 2 ? Match::Yes
+                                          : Match::No;
+    } else if (prop == QLatin1String("CrewedThisTurn")) {
         m = !card.crewedThisTurnKnown ? Match::Unknown : card.crewedThisTurn ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("SaddledThisTurn")) {
         m = !card.saddledThisTurnKnown ? Match::Unknown : card.saddledThisTurn ? Match::Yes : Match::No;
