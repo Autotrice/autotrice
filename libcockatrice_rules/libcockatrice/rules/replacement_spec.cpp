@@ -1981,6 +1981,48 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
     return ok && out.add <= 1000;
 }
 
+/// MILL-REPLACE: a permanent's `Event$ Mill | ActiveZones$ Battlefield | [ValidPlayer$ You|Opponent|Player.Opponent] |
+/// ReplaceWith$ <SVar>` line whose body is `DB$ ReplaceEffect | VarName$ Number | VarValue$
+/// ReplaceCount$Number/Twice|Plus.<N>` (Bruvac the Grandiloquent, The Water Crystal). Anything else is not read.
+static bool parseMillAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::MillAmount &out)
+{
+    static const QSet<QString> lineKeys = {"Event", "ActiveZones", "ValidPlayer", "ReplaceWith", "Description", "AILogic"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Mill") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
+    if (who == QLatin1String("You")) {
+        out.you = true;
+    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent")) {
+        out.opponent = true;
+    } else if (!who.isEmpty() && who != QLatin1String("Player")) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"VarName", "VarValue"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceEffect") ||
+        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("VarName")).trimmed() != QLatin1String("Number")) {
+        return false;
+    }
+    QString value = body.param(QStringLiteral("VarValue")).trimmed();
+    if (!value.startsWith(QLatin1String("ReplaceCount$"))) {
+        value = face.svars.value(value).trimmed();
+    }
+    if (value == QLatin1String("ReplaceCount$Number/Twice")) {
+        out.multiplier = 2;
+        return true;
+    }
+    static const QRegularExpression plus(QStringLiteral("^ReplaceCount\\$Number/Plus\\.([1-9]\\d*)$"));
+    const QRegularExpressionMatch m = plus.match(value);
+    if (!m.hasMatch()) {
+        return false;
+    }
+    bool ok = false;
+    out.add = m.captured(1).toInt(&ok);
+    return ok && out.add <= 1000;
+}
+
 /// `Event$ RollDice | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ PlusRoll`: one more die, ignore the
 /// lowest (the body is two `ReplaceEffect` links with the literal `ReplaceCount$` values below).
 static bool parseRollDiceAdvantage(const CardFace &face, const ScriptAbility &r)
@@ -3340,6 +3382,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"LoseMana", LoseManaEvent},
         {"BeginPhase", BeginPhaseEvent},
         {"BeginTurn", BeginTurnEvent},
+        {"Mill", MillEvent},
     };
     spec.events = eventBits.value(line.api, 0);
 
@@ -3480,6 +3523,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseLifeGainAmount(face, line, spec.lifeGain)) {
         spec.kind = LifeGainAmountLine;
+        return spec;
+    }
+
+    if (parseMillAmount(face, line, spec.millAmount)) {
+        spec.kind = MillAmountLine;
         return spec;
     }
 
