@@ -6,6 +6,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/rewind_vote.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
@@ -28,9 +29,11 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_resolve_history_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/animate_spec.h>
@@ -247,6 +250,15 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static Response::ResponseCode vote(Server_Player *player, Command_RewindVote::Vote value)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_RewindVote::ext)->set_vote(value);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->processGameCommand(command, rc, ges);
+    }
+
     /// Puts "Test GainN" on the stack and resolves it for @p player.
     Server_Card *resolveGain(Server_Player *player, const QString &name)
     {
@@ -408,19 +420,38 @@ TEST_F(UndoToPointTest, UnknownIdIsRefusedAndNothingChanges)
     EXPECT_EQ(historyIds(), ids);
 }
 
-TEST_F(UndoToPointTest, ARecordOfSomeoneElseRefusesTheWholeRangeUnchanged)
+// A range that holds another player's record is not refused: it asks that player (the rewind vote), and nothing
+// changes until they approve.
+TEST_F(UndoToPointTest, ARecordOfSomeoneElseAsksThemAndChangesNothingUntilTheyApprove)
 {
     startGame();
     resolveGain(players[0], "Test Gain1");
     resolveGain(players[1], "Test Gain2");
     const QList<int> ids = historyIds();
     GameEventStorage ges;
-    EXPECT_EQ(undoTo(players[1], ges, ids[0]), Response::RespFunctionNotAllowed);
-    EXPECT_EQ(noticeCount(ges, Event_GameLogNotice::UNDO_RESOLVE_FAILED), 1);
+    EXPECT_EQ(undoTo(players[1], ges, ids[0]), Response::RespOk);
+    EXPECT_TRUE(rewindvote::isPending(game));
     EXPECT_EQ(noticeCount(ges, Event_GameLogNotice::RESOLVE_UNDONE), 0);
     EXPECT_EQ(life(players[0]), 41);
     EXPECT_EQ(life(players[1]), 42);
     EXPECT_EQ(historyIds(), ids);
+
+    // A decline leaves everything as it was.
+    ASSERT_EQ(vote(players[0], Command_RewindVote::DENY), Response::RespOk);
+    EXPECT_FALSE(rewindvote::isPending(game));
+    EXPECT_EQ(life(players[0]), 41);
+    EXPECT_EQ(life(players[1]), 42);
+    EXPECT_EQ(historyIds(), ids);
+
+    // An approval takes the whole range back.
+    GameEventStorage again;
+    ASSERT_EQ(undoTo(players[1], again, ids[0]), Response::RespOk);
+    ASSERT_TRUE(rewindvote::isPending(game));
+    ASSERT_EQ(vote(players[0], Command_RewindVote::APPROVE), Response::RespOk);
+    EXPECT_FALSE(rewindvote::isPending(game));
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_TRUE(historyIds().isEmpty());
 }
 
 TEST_F(UndoToPointTest, ABlockedMiddleRecordStopsThereWithTheNewerOnesUndone)
@@ -508,12 +539,22 @@ TEST_F(UndoToPointTest, AFaceDownSpellIsNamedOnlyForItsController)
     EXPECT_EQ(labels.value(players[0]->getPlayerId()), QStringLiteral("Test Hidden"));
     EXPECT_EQ(labels.value(players[1]->getPlayerId()), QStringLiteral("a face-down spell"));
 
-    // The opponent cannot undo it, and the refusal never names it.
+    // The opponent's undo asks the controller instead, and the request never names the spell.
     GameEventStorage oppGes;
-    EXPECT_EQ(undoTo(players[1], oppGes), Response::RespFunctionNotAllowed);
-    const auto refused = noticeNames(oppGes, Event_GameLogNotice::UNDO_RESOLVE_FAILED);
-    ASSERT_EQ(refused.size(), 1);
-    EXPECT_EQ(refused.first().second, QStringLiteral("a face-down spell"));
+    EXPECT_EQ(undoTo(players[1], oppGes), Response::RespOk);
+    EXPECT_TRUE(rewindvote::isPending(game));
+    EXPECT_EQ(graveCount(players[0]), 1);
+    int requests = 0;
+    for (const auto *item : oppGes.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_RewindRequested::ext)) {
+            ++requests;
+            EXPECT_EQ(QString::fromStdString(event.GetExtension(Event_RewindRequested::ext).target_label()),
+                      QStringLiteral("a face-down spell"));
+        }
+    }
+    EXPECT_EQ(requests, 1);
+    ASSERT_EQ(vote(players[0], Command_RewindVote::DENY), Response::RespOk);
 
     // The controller's undo notice names it in their private copy; the public copy does not.
     GameEventStorage undoGes;

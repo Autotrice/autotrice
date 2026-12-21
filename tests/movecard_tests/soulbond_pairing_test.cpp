@@ -339,6 +339,28 @@ TEST_F(SoulbondPairingTest, EnteringSoulbondCreaturePairsWithThePickedOneAndUndo
     EXPECT_EQ(bear->getPairedWith(), nullptr);
 }
 
+// CR 702.95a: pairing is a may - an empty answer leaves both creatures unpaired.
+TEST_F(SoulbondPairingTest, DecliningThePairLeavesBothUnpaired)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    Server_Card *rock = enter(players[0], "Test Rock");
+    ASSERT_TRUE(bear && rock);
+    Server_Card *wolf = enter(players[0], "Test Wolf");
+    ASSERT_NE(wolf, nullptr);
+    const QList<Server_Card *> pending = offers(players[0]);
+    ASSERT_EQ(pending.size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], pending[0], ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_TRUE(ask.has_prompt());
+    EXPECT_EQ(ask.prompt().min(), 0u) << "declining is allowed";
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {}, answered), Response::RespOk);
+    EXPECT_EQ(wolf->getPairedWith(), nullptr);
+    EXPECT_EQ(bear->getPairedWith(), nullptr);
+}
+
 TEST_F(SoulbondPairingTest, AnotherCreatureEnteringPairsWithTheSoulbondCreature)
 {
     startGame();

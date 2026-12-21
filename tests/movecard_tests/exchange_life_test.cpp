@@ -292,7 +292,10 @@ TEST_F(ExchangeLifeTest, SupportCheck)
     EXPECT_FALSE(link("DB$ ExchangeLife | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 3").isEmpty());
     // The remembered numbers are flags the handler fills (REMEMBER-LIFE).
     EXPECT_EQ(link("DB$ ExchangeLife | ValidTgts$ Player | RememberOwnLoss$ True"), QStringList{});
-    EXPECT_FALSE(link("DB$ ExchangeLifeVariant | Defined$ You | Mode$ Power").isEmpty());
+    // T5B-API-LIFE-MANA-SMALL (#2059): the variant swaps the life total with the source's power or toughness.
+    EXPECT_TRUE(link("DB$ ExchangeLifeVariant | Defined$ You | Mode$ Power").isEmpty());
+    EXPECT_TRUE(link("DB$ ExchangeLifeVariant | Defined$ You | Mode$ Toughness").isEmpty());
+    EXPECT_FALSE(link("DB$ ExchangeLifeVariant | Defined$ You | Mode$ Color").isEmpty());
 }
 
 TEST_F(ExchangeLifeTest, CasterAndTargetSwapAndUndoRestores)
