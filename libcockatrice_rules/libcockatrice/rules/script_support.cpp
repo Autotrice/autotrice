@@ -5935,18 +5935,31 @@ FaceSupport checkSupport(const CardFace &face)
 
     bool cdaPower = false;
     bool cdaToughness = false;
+    bool cdaPowerGated = false;
+    bool cdaToughnessGated = false;
     for (const ScriptAbility &s : face.statics) {
         QStringList staticReasons;
         checkStatic(face, s, staticReasons);
         bool duplicateCda = false;
         const PtStatic pt = PtStatic::parse(s, face.svars);
         if (pt.kind == PtStatic::Cda) {
-            if ((pt.setsPower && cdaPower) || (pt.setsToughness && cdaToughness)) {
+            // CDA-CONDITION: a gated line sets nothing while its gate fails ("during your turn ... / otherwise ..."),
+            // so it only duplicates an earlier setter when neither line is gated. The server evaluates each gate and
+            // keeps a real double-set manual at runtime.
+            const bool gated = pt.condition.conditional || pt.hasTopCard;
+            if ((pt.setsPower && cdaPower && !gated && !cdaPowerGated) ||
+                (pt.setsToughness && cdaToughness && !gated && !cdaToughnessGated)) {
                 staticReasons.append(QStringLiteral("cda:duplicate"));
                 duplicateCda = true;
             }
-            cdaPower = cdaPower || pt.setsPower;
-            cdaToughness = cdaToughness || pt.setsToughness;
+            if (pt.setsPower) {
+                cdaPower = true;
+                cdaPowerGated = cdaPowerGated || gated;
+            }
+            if (pt.setsToughness) {
+                cdaToughness = true;
+                cdaToughnessGated = cdaToughnessGated || gated;
+            }
         }
         if (!staticReasons.isEmpty()) {
             result.vetoReasons.append(staticReasons);
