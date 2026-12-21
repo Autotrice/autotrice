@@ -43,13 +43,14 @@ TEST(RemoveCreatureTypesLayers, CreatureSelectorIsStableWhileTheTypeStays)
                     .vetoed);
 }
 
-TEST(RemoveCreatureTypesLayers, WhatStaysManual)
+TEST(RemoveCreatureTypesLayers, KeywordGrantBesideRemovalIsReadAndSetNameStaysManual)
 {
-    // A keyword grant would be removed again by the same line's RemoveAllAbilities$ (same timestamp).
-    EXPECT_TRUE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 1 | SetToughness$ 1 | "
-                          "AddType$ Citizen | RemoveCreatureTypes$ True | RemoveAllAbilities$ True | "
-                          "AddKeyword$ Defender")
-                    .vetoed);
+    // The keyword is granted in layer 6 after the same line's RemoveAllAbilities$ (see LoseAbilitiesTest's
+    // Stasis-Field shape), so the combination runs.
+    EXPECT_FALSE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 1 | SetToughness$ 1 | "
+                           "AddType$ Citizen | RemoveCreatureTypes$ True | RemoveAllAbilities$ True | "
+                           "AddKeyword$ Defender")
+                     .vetoed);
     EXPECT_TRUE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
                           "RemoveCreatureTypes$ True | SetName$ Merchant")
                     .vetoed);

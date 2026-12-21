@@ -33,8 +33,11 @@ TEST(SkipPhaseSpecTest, SupportedShapesPass)
 
 TEST(SkipPhaseSpecTest, OtherStepsAndPhasesKeepAReason)
 {
-    EXPECT_EQ(reasons("DB$ SkipPhase | Step$ Untap"), QStringList{"phase:SkipPhase.Untap"});
-    EXPECT_EQ(reasons("DB$ SkipPhase | Phase$ Main"), QStringList{"phase:SkipPhase.Main"});
+    // Untap and Main are read (extra_turn.cpp); other steps and phases are not.
+    EXPECT_EQ(reasons("DB$ SkipPhase | Step$ Untap"), QStringList{});
+    EXPECT_EQ(reasons("DB$ SkipPhase | Phase$ Main"), QStringList{});
+    EXPECT_EQ(reasons("DB$ SkipPhase | Step$ Upkeep"), QStringList{"phase:SkipPhase.Upkeep"});
+    EXPECT_EQ(reasons("DB$ SkipPhase | Phase$ End"), QStringList{"phase:SkipPhase.End"});
     EXPECT_FALSE(reasons("DB$ SkipPhase | Defined$ You").isEmpty());
     EXPECT_FALSE(reasons("DB$ SkipPhase | Step$ Draw | Phase$ BeginCombat").isEmpty());
 }

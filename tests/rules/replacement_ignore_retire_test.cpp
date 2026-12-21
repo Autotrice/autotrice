@@ -3,6 +3,7 @@
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/begin_phase_skip.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -50,12 +51,8 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
     const Case cases[] = {
         {"Event$ Counter | ActiveZones$ Battlefield | ValidSA$ Spell | ReplaceWith$ Nothing",
          ReplacementSpec::CounterEvent, "replacement:Counter.Nothing", false},
-        {"Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | IsPresent$ Card | Layer$ CantHappen",
-         ReplacementSpec::CounterEvent, "replacement:Counter", true},
         {"Event$ LoseMana | ValidPlayer$ You | ReplaceWith$ ConvertMana | ActiveZones$ Battlefield",
          ReplacementSpec::LoseManaEvent, "replacement:LoseMana.ConvertMana", false},
-        {"Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Untap | Skip$ True",
-         ReplacementSpec::BeginPhaseEvent, "replacement:BeginPhase", false},
         {"Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True", ReplacementSpec::BeginTurnEvent,
          "replacement:BeginTurn", false},
     };
@@ -77,19 +74,64 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
     }
 }
 
-TEST(ReplacementIgnoreRetireTest, GameLossAndGameWinStayInertAndDoNotVeto)
+TEST(ReplacementIgnoreRetireTest, SelfCantBeCounteredIsAnAppliedLine)
 {
-    for (const char *line : {"Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen",
-                             "Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Layer$ CantHappen"}) {
-        const ReplacementSpec spec = parseReplacement(line);
-        EXPECT_TRUE(spec.isInert()) << line;
-        EXPECT_EQ(spec.kind, ReplacementSpec::Inert) << line;
-        EXPECT_EQ(spec.events, 0) << line;
+    const char *line = "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | IsPresent$ Card | Layer$ CantHappen";
+    const ReplacementSpec spec = parseReplacement(line);
+    EXPECT_FALSE(spec.isInert()) << line;
+    EXPECT_TRUE(spec.isApplied()) << line;
+    EXPECT_EQ(spec.kind, ReplacementSpec::SelfCantBeCountered) << line;
+    EXPECT_EQ(spec.events, ReplacementSpec::CounterEvent) << line;
+    EXPECT_TRUE(spec.selfOnly) << line;
 
-        const FaceSupport s = supportForReplacement(line);
-        EXPECT_FALSE(s.vetoed) << line;
-        EXPECT_FALSE(s.vetoedByReplacement) << line;
-        EXPECT_TRUE(s.vetoReasons.isEmpty()) << line;
+    const FaceSupport s = supportForReplacement(line);
+    EXPECT_FALSE(s.vetoed) << line;
+    EXPECT_FALSE(s.vetoedByReplacement) << line;
+    EXPECT_TRUE(s.vetoReasons.isEmpty()) << line;
+}
+
+TEST(ReplacementIgnoreRetireTest, BeginPhaseSkipIsReadByItsOwnReaderAndDoesNotVeto)
+{
+    const char *line = "Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Untap | Skip$ True";
+    const ReplacementSpec spec = parseReplacement(line);
+    EXPECT_FALSE(spec.isInert()) << line;
+    // ReplacementSpec leaves the skip to BeginPhaseSkip, so the spec stays Unsupported but the face does not veto.
+    EXPECT_FALSE(spec.isApplied()) << line;
+    EXPECT_EQ(spec.kind, ReplacementSpec::Unsupported) << line;
+    EXPECT_EQ(spec.events, ReplacementSpec::BeginPhaseEvent) << line;
+    EXPECT_TRUE(BeginPhaseSkip::parse(ScriptAbility::parse(QString::fromLatin1(line))).supported) << line;
+
+    const FaceSupport s = supportForReplacement(line);
+    EXPECT_FALSE(s.vetoed) << line;
+    EXPECT_FALSE(s.vetoedByReplacement) << line;
+    EXPECT_TRUE(s.vetoReasons.isEmpty()) << line;
+}
+
+TEST(ReplacementIgnoreRetireTest, GameLossShieldIsReadAndGameWinStaysInert)
+{
+    const char *loss = "Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen";
+    const ReplacementSpec shield = parseReplacement(loss);
+    EXPECT_FALSE(shield.isInert()) << loss;
+    EXPECT_TRUE(shield.isApplied()) << loss; // the can't-lose layer, S5c
+    EXPECT_EQ(shield.kind, ReplacementSpec::GameLossShieldLine) << loss;
+    EXPECT_EQ(shield.events, 0) << loss;
+    {
+        const FaceSupport s = supportForReplacement(loss);
+        EXPECT_FALSE(s.vetoed) << loss;
+        EXPECT_FALSE(s.vetoedByReplacement) << loss;
+        EXPECT_TRUE(s.vetoReasons.isEmpty()) << loss;
+    }
+
+    const char *win = "Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Layer$ CantHappen";
+    const ReplacementSpec notice = parseReplacement(win);
+    EXPECT_TRUE(notice.isInert()) << win;
+    EXPECT_EQ(notice.kind, ReplacementSpec::Inert) << win;
+    EXPECT_EQ(notice.events, 0) << win;
+    {
+        const FaceSupport s = supportForReplacement(win);
+        EXPECT_FALSE(s.vetoed) << win;
+        EXPECT_FALSE(s.vetoedByReplacement) << win;
+        EXPECT_TRUE(s.vetoReasons.isEmpty()) << win;
     }
 }
 

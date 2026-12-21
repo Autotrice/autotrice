@@ -47,9 +47,10 @@ TEST(AltCostDiscardTapSpec, WhatTheServerCannotPayStaysManual)
 {
     EXPECT_TRUE(alt("Discard<1/Island> Discard<1/Card.Other>").reasons.contains("cost:several-picks"));
     EXPECT_TRUE(alt("Discard<1/Swamp> tapXType<1/Creature>").reasons.contains("cost:several-picks"));
-    for (const char *cost : {"Discard<1/Card.SharesColorWith/color sharing>", "Discard<1/Hand>", "Discard<1/Random>",
-                             "Discard<X/Card>", "Discard<1/CARDNAME>", "tapXType<X/Creature>", "tapXType<1/CARDNAME>",
-                             "tapXType<1/Artifact;Creature>"}) {
+    // A selector the engine reads (sharing a colour with the spell, like the targeted creature-type form) is payable.
+    EXPECT_TRUE(alt("Discard<1/Card.SharesColorWith/color sharing>").isSupported());
+    for (const char *cost : {"Discard<1/Hand>", "Discard<1/Random>", "Discard<X/Card>", "Discard<1/CARDNAME>",
+                             "tapXType<X/Creature>", "tapXType<1/CARDNAME>", "tapXType<1/Artifact;Creature>"}) {
         EXPECT_FALSE(alt(cost).isSupported()) << cost;
     }
     // sharesCreatureTypeWith Targeted is a readable selector since E3 (#1401).
@@ -76,5 +77,6 @@ TEST(AltCostDiscardTapSpec, RealScripts)
         EXPECT_TRUE(supported(file)) << file;
     }
     EXPECT_FALSE(supported("f/foil.txt"));
-    EXPECT_FALSE(supported("d/dream_halls.txt"));
+    // Dream Halls' "discard a card that shares a color with that spell" is a readable selector now.
+    EXPECT_TRUE(supported("d/dream_halls.txt"));
 }

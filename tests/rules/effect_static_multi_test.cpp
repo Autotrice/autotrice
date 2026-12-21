@@ -155,9 +155,9 @@ TEST(EffectStaticMultiTest, ExileOnMovedWatchesTheStackForRememberedSpells)
         parseMoved("DB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big");
     EXPECT_EQ(stack.reasons, QStringList{});
     EXPECT_EQ(stack.exileOnMoved, QString("Stack"));
-    // ForgetOnMoved still knows only the card zones the server prunes in place.
-    EXPECT_TRUE(parseMoved("DB$ Effect | RememberObjects$ Self | ForgetOnMoved$ Stack | StaticAbilities$ Big")
-                    .reasons.contains("param:Effect.ForgetOnMoved.Stack"));
+    // ForgetOnMoved watches the same zones as ExileOnMoved, the Stack included (a remembered spell).
+    EXPECT_FALSE(parseMoved("DB$ Effect | RememberObjects$ Self | ForgetOnMoved$ Stack | StaticAbilities$ Big")
+                     .reasons.contains("param:Effect.ForgetOnMoved.Stack"));
     // An unknown zone is still refused.
     EXPECT_TRUE(parseMoved("DB$ Effect | RememberObjects$ Self | ExileOnMoved$ Hand | StaticAbilities$ Big")
                     .reasons.contains("param:Effect.ExileOnMoved.Hand"));
@@ -199,10 +199,11 @@ TEST(EffectStaticMultiTest, ForgetOnCastRememberedSelectorStaysManual)
                     .reasons.contains("param:Effect.ForgetOnCast.IsRemembered"));
 }
 
-TEST(EffectStaticMultiTest, ForgetOnCastWithATargetOrDurationStaysManual)
+TEST(EffectStaticMultiTest, ForgetOnCastWithATargetStaysManualAndPermanentDurationIsRead)
 {
-    EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Cheaper | ForgetOnCast$ Card.YouCtrl | Duration$ Permanent")
-                    .reasons.contains("param:Effect.ForgetOnCast.shape"));
+    // Duration$ Permanent is the same life the effect has until its spell binds, so it is accepted.
+    EXPECT_FALSE(parse("DB$ Effect | StaticAbilities$ Cheaper | ForgetOnCast$ Card.YouCtrl | Duration$ Permanent")
+                     .reasons.contains("param:Effect.ForgetOnCast.shape"));
     EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Cheaper | ForgetOnCast$ Card.YouCtrl | ValidTgts$ Creature")
                     .reasons.contains("param:Effect.ForgetOnCast.shape"));
 }

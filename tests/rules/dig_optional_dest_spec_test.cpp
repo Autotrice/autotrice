@@ -39,8 +39,8 @@ TEST(DigOptionalDestSpecTest, DigLibraryPositionStaysManualBeyondTheCapOrWhenNot
     }
 }
 
-TEST(DigOptionalDestSpecTest, DigMultipleOptionalStaysManual)
+TEST(DigOptionalDestSpecTest, DigMultipleOptionalIsThePicksMinimumZero)
 {
-    // The resolver's generic yes/no would drop the rest on a "no"; only a plain Dig may skip it.
-    EXPECT_FALSE(supported("DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | Optional$ True"));
+    // The resolver asks no yes/no first for DigMultiple: Optional$ True is the pick's minimum 0, as for Dig.
+    EXPECT_TRUE(supported("DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | Optional$ True"));
 }

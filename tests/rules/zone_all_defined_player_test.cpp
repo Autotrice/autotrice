@@ -48,10 +48,11 @@ TEST(ZoneAllDefined, SacrificeAllTargetedCardIsSupportedAfterATarget)
                               "SVar:DBSac:DB$ SacrificeAll | Defined$ Targeted | RememberSacrificed$ True\n"));
 }
 
-TEST(ZoneAllDefined, SacrificeAllWithItsOwnTargetStaysManual)
+TEST(ZoneAllDefined, SacrificeAllWithItsOwnTargetIsRead)
 {
-    EXPECT_FALSE(faceSupported("Name:Test Sac\nManaCost:1 B\nTypes:Sorcery\n"
-                               "A:SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature\n"));
+    // Defined$ Targeted beside the link's own card ValidTgts$ names the same permanent the target picked.
+    EXPECT_TRUE(faceSupported("Name:Test Sac\nManaCost:1 B\nTypes:Sorcery\n"
+                              "A:SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature\n"));
 }
 
 TEST(ZoneAllDefined, SacrificeAllTargetedWithoutTargetStaysManual)

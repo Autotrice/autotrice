@@ -44,9 +44,9 @@ TEST(GainControlMass, ReadsThePermanentTakeWithOrWithoutNewController)
 
 TEST(GainControlMass, OtherShapesStayManual)
 {
-    // Another controller, another duration, a remembered result, a target or a Defined$ beside it, a player named by a
-    // target, and a selector the engine cannot test.
-    EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | NewController$ Targeted").isEmpty());
+    // Another duration, a remembered result, a Defined$ beside it, a player named by a target, and a selector the
+    // engine cannot test. NewController$ Targeted is a single-player form the handler resolves.
+    EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | NewController$ Targeted").isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | LoseControl$ LeavesPlay").isEmpty());
     // RememberControlled$ is read: the permanent taken is the chain's Remembered card.
     EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | RememberControlled$ True").isEmpty());

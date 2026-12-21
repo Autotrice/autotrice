@@ -9,9 +9,10 @@ using namespace rules;
 
 TEST(PutCounterRemember, PermanentFormsAreSupported)
 {
-    for (const char *line : {"DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | RememberPut$ True",
-                             "DB$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | RememberCards$ True",
-                             "DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | RememberCards$ True"}) {
+    for (const char *line :
+         {"DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | RememberPut$ True",
+          "DB$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | RememberCards$ True",
+          "DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | RememberCards$ True"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
     }
 }
@@ -35,14 +36,15 @@ TEST(PutCounterRemember, PowerUpOnAnActivatedPutCounterIsSupported)
               QStringList{});
 }
 
-TEST(PutCounterRemember, OptionalRememberStaysManual)
+TEST(PutCounterRemember, OptionalRememberIsRead)
 {
+    // A declined Optional producer leaves the remembered set known: empty cards, or a number that keeps its
+    // earlier value (t5a-remember-other-producers-a).
     for (const char *key : {"RememberPut", "RememberCards"}) {
         const QString line =
-            QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | Optional$ True | %1$ True")
+            QStringLiteral(
+                "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | Optional$ True | %1$ True")
                 .arg(QLatin1String(key));
-        EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(line))
-                        .contains(QStringLiteral("param:PutCounter.%1-with-Optional").arg(QLatin1String(key))))
-            << key;
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << key;
     }
 }

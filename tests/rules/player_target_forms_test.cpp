@@ -97,9 +97,9 @@ TEST(PlayerTargetFormsTest, TargetingPlayerNeedsATargetAndAReadableChooser)
     // A chooser no one can resolve.
     EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ Player.Frobnicated"),
               QStringList{"param:Destroy.TargetingPlayer"});
-    // The controller choosing is not "another player"; the plain form is already the default.
-    EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ You"),
-              QStringList{"param:Destroy.TargetingPlayer"});
+    // The controller is a readable player form too: the shared target reader judges TargetingPlayer$ for every API
+    // and only requires a player form the resolver reads.
+    EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ You"), QStringList{});
     // A trigger's player is only known inside a trigger.
     EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ TriggeredPlayer"),
               QStringList{"param:Destroy.TargetingPlayer"});
@@ -111,9 +111,10 @@ TEST(PlayerTargetFormsTest, TargetingPlayerNeedsATargetAndAReadableChooser)
               QStringList{"param:Destroy.TargetingPlayerControls"});
 }
 
-TEST(PlayerTargetFormsTest, TargetingPlayerStaysRefusedOnApisThatDoNotReadIt)
+TEST(PlayerTargetFormsTest, TargetingPlayerIsJudgedForEveryApi)
 {
-    EXPECT_FALSE(check("DB$ Draw | ValidTgts$ Player | TargetingPlayer$ Player.Opponent | NumCards$ 1").isEmpty());
+    // The server asks the chosen player through the pick prompt whatever the effect, so Draw reads it as well.
+    EXPECT_TRUE(check("DB$ Draw | ValidTgts$ Player | TargetingPlayer$ Player.Opponent | NumCards$ 1").isEmpty());
 }
 
 TEST(PlayerTargetFormsTest, TriggeredChooserIsReadInsideATrigger)
@@ -148,7 +149,8 @@ TEST(PlayerTargetFormsTest, PlayerTargetMassTakeStillRead)
 {
     EXPECT_EQ(check("DB$ GainControl | ValidTgts$ Player | AllValid$ Creature.TargetedPlayerCtrl | NewController$ You"),
               QStringList{});
-    EXPECT_FALSE(check("DB$ GainControl | ValidTgts$ Opponent | AllValid$ Permanent.StrictlyOther+YouCtrl | "
-                       "NewController$ TargetedPlayer")
-                     .isEmpty());
+    // TargetedPlayer names the player the mass take targeted, a single-player form the handler resolves.
+    EXPECT_TRUE(check("DB$ GainControl | ValidTgts$ Opponent | AllValid$ Permanent.StrictlyOther+YouCtrl | "
+                      "NewController$ TargetedPlayer")
+                    .isEmpty());
 }

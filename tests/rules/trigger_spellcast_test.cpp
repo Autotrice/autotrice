@@ -93,9 +93,10 @@ TEST(TriggerSpellCast, ActivatingPlayerAndOptional)
         specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Opponent | Execute$ X");
     EXPECT_EQ(playerOpp.activator, TriggerSpec::PlayerFilter::Opponent);
     EXPECT_EQ(playerOpp.unsupported, QStringList{});
-    EXPECT_EQ(
-        specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Other | Execute$ X").unsupported,
-        (QStringList{"trigger-param:SpellCast.ValidActivatingPlayer"}));
+    const TriggerSpec otherPlayer =
+        specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Other | Execute$ X");
+    EXPECT_EQ(otherPlayer.activator, TriggerSpec::PlayerFilter::Opponent); // Player.Other is every other player
+    EXPECT_EQ(otherPlayer.unsupported, QStringList{});
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | OptionalDecider$ Opponent | Execute$ X").unsupported,
               (QStringList{"trigger-param:SpellCast.OptionalDecider"}));
 }
@@ -172,8 +173,8 @@ TEST(TriggerSpellCast, UnsupportedShapesNameTheirReason)
     EXPECT_TRUE(specOf("Mode$ SpellCast | ValidCard$ Card.wasCastFromExile | Execute$ X").unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card.notARealProperty | Execute$ X").unsupported,
               (QStringList{"trigger-valid:Card.notARealProperty"}));
-    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Exile | Execute$ X").unsupported,
-              (QStringList{"trigger-zone:TriggerZones.Exile"}));
+    // Exile is a zone a watcher can sit in, so a spell cast there is watched like a graveyard cast.
+    EXPECT_TRUE(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Exile | Execute$ X").unsupported.isEmpty());
     EXPECT_TRUE(
         specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | ActivatorThisTurnCast$ EQX | Execute$ X").unsupported,

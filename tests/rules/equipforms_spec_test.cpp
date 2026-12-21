@@ -60,7 +60,9 @@ TEST(EquipformsSpecTest, ReduceCostStaysRefused)
     EXPECT_TRUE(keywordReasons(line).contains("keyword:Equip.reducecost"));
 }
 
-TEST(EquipformsSpecTest, SacrificeCostStaysRefused)
+TEST(EquipformsSpecTest, SacrificeCostIsAReadCostForm)
 {
-    EXPECT_TRUE(keywordReasons("Equip:Sac<1/Creature>").contains("keyword:Equip.cost"));
+    // KW-COST-FORMS: a cost the cost reader knows (Sac, PayLife, Discard, ...) is a shape; the non-mana part is paid
+    // by hand at the table.
+    EXPECT_TRUE(keywordReasons("Equip:Sac<1/Creature>").isEmpty());
 }

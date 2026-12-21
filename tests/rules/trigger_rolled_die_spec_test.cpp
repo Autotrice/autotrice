@@ -68,7 +68,8 @@ TEST(RolledDieSpec, UntrackedFormsStayManual)
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | TriggerZones$ Hand | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDieOnce | ValidPlayer$ Elf | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDieOnce | ValidResult$ 6 | Execute$ X")).supported());
-    EXPECT_FALSE(specOf(QStringLiteral("Mode$ FlippedCoinOnce | ValidPlayer$ You | Execute$ X")).supported());
+    // FlippedCoinOnce is a registered batch mode (grouped per watcher), so its player filter is read.
+    EXPECT_TRUE(specOf(QStringLiteral("Mode$ FlippedCoinOnce | ValidPlayer$ You | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ FlippedCoin | ValidResult$ Heads | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | RolledToVisitAttractions$ True | Execute$ X")).supported());
 }

@@ -311,10 +311,15 @@ TEST(KeywordGrantJ2a, HostExceptionOnProtectionIsReadAndOtherExceptionsStayRefus
         EXPECT_TRUE(g.supported()) << kw << ' ' << g.unsupported.join(',').toStdString();
         EXPECT_TRUE(j2aReasons(line.toLatin1().constData()).isEmpty()) << kw;
     }
+    // Any exception a selector reader understands is read (here an aura you control); one it cannot read stays refused.
     const QString other = QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ "
                                          "Protection:Card.Black:black:Aura.YouCtrl");
-    EXPECT_FALSE(KeywordGrant::parse(ScriptAbility::parse(other), {}, true).supported());
-    EXPECT_FALSE(j2aReasons(other.toLatin1().constData()).isEmpty());
+    EXPECT_TRUE(KeywordGrant::parse(ScriptAbility::parse(other), {}, true).supported());
+    EXPECT_TRUE(j2aReasons(other.toLatin1().constData()).isEmpty());
+    const QString unreadable = QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ "
+                                              "Protection:Card.Black:black:Aura.madeUpTest");
+    EXPECT_FALSE(KeywordGrant::parse(ScriptAbility::parse(unreadable), {}, true).supported());
+    EXPECT_FALSE(j2aReasons(unreadable.toLatin1().constData()).isEmpty());
     const QString five = QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ "
                                         "Protection:Card.Black:black:Card.CardUID_HostCardUID:extra");
     EXPECT_FALSE(KeywordGrant::parse(ScriptAbility::parse(five), {}, true).supported());
@@ -354,9 +359,13 @@ TEST(KeywordGrantL7, PumpGrantsOfColourProtectionBandingAndDamagePreventionAreRe
     }
 }
 
-TEST(KeywordGrantL7, SuspendAndOtherProtectionFormsStayRefusedWithAReason)
+TEST(KeywordGrantL7, SuspendIsShownAndOtherProtectionFormsStayRefusedWithAReason)
 {
-    for (const char *kw : {"Suspend", "Protection from everything", "Protection from red and from blue",
+    // PUMP-COST-KW: Suspend is shown on the card; its time counters and cast stay the player's to work through.
+    QStringList suspendUnsupported;
+    EXPECT_EQ(pumpKeywords(QStringLiteral("Suspend"), &suspendUnsupported), QStringList{QStringLiteral("Suspend")});
+    EXPECT_TRUE(suspendUnsupported.isEmpty());
+    for (const char *kw : {"Protection from everything", "Protection from red and from blue",
                            "Prevent all damage that would be dealt to you."}) {
         QStringList unsupported;
         EXPECT_TRUE(pumpKeywords(QString::fromLatin1(kw), &unsupported).isEmpty()) << kw;
