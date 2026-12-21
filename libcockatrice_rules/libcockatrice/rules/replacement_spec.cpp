@@ -1671,7 +1671,7 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
         }
         reasons.append(QStringLiteral("prevent:DamageAmount"));
     }
-    // "Chosen" reads the choice the holder made (`Card.ChosenColor`); an Effect has none to read.
+    // "Chosen" reads the choice the holder made (`Card.ChosenColor`); an Effect has none of its own to read.
     const auto holderRelative = [](const QString &text) {
         return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("EffectSource"));
     };
@@ -1679,7 +1679,12 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
     // line has that holder (factsOf passes it); an Effect's line does not.
     const auto namedCardForm = [](const QString &text) { return text.contains(QLatin1String("NamedCard")); };
     QString source = r.param(QStringLiteral("ValidSource")).trimmed();
+    // The holder's own choice is passed to the damage check on its facts (CardFacts::sourceChosenColor / Type), so
+    // `ChosenColor`, `ChosenType` / `IsNotChosenType` are read against the card whose script holds the line - an
+    // Effect's line against its source card. A chosen card, player or controller is another mechanism.
     QString chosenCheck = source;
+    static const QRegularExpression holderChosen(QStringLiteral("\\b(ChosenColor|ChosenType|IsNotChosenType)\\b"));
+    chosenCheck.remove(holderChosen);
     if (chosenCheck.contains(QLatin1String("Chosen"))) {
         reasons.append(QStringLiteral("prevent:ValidSource"));
     }

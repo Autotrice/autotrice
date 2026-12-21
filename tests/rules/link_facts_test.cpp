@@ -271,3 +271,22 @@ TEST(LinkFacts, BothPresenceSpellingsStayManualWithTheForgeKeyNamed)
           QStringLiteral("DB$ Draw | Optional$ True | ConditionPresent$ Card.YouCtrl | IsPresent$ Card.YouCtrl")}});
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:Draw.IsPresent"))) << reasons.join(' ').toStdString();
 }
+
+// #1924: a second compare with no second count names its key and stays manual instead of being dropped.
+TEST(LinkFacts, Compare2AloneStaysManualWithItsKeyNamed)
+{
+    const QStringList reasons =
+        reasonsOf(QStringLiteral("SP$ GainLife | LifeAmount$ 1 | SubAbility$ B"),
+                  {{"B", QStringLiteral("DB$ Draw | Optional$ True | ConditionCompare2$ GE1")}});
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Draw.ConditionCompare2"))) << reasons.join(' ').toStdString();
+}
+
+// #1924: the contained set needs the defined one; without it the empty form used to decide the gate.
+TEST(LinkFacts, PlayerContainsWithoutDefinedStaysManual)
+{
+    const QStringList reasons =
+        reasonsOf(QStringLiteral("SP$ GainLife | LifeAmount$ 1 | SubAbility$ B"),
+                  {{"B", QStringLiteral("DB$ Draw | Optional$ True | ConditionPlayerContains$ You")}});
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Draw.ConditionPlayerDefined")))
+        << reasons.join(' ').toStdString();
+}

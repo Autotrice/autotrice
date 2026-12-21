@@ -7,6 +7,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
@@ -20,6 +21,7 @@
 #include <QCoreApplication>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -119,21 +121,50 @@ const char *kScripts[][2] = {
      "Name:Test Stack Self Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 2 "
      "| IsPresent$ Card.Self | PresentZone$ Stack,Graveyard | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | "
      "NumCards$ 1\n"},
+    // #1924: the second compare reads its SVar operand.
+    {"Test Compare2 Gate",
+     "Name:Test Compare2 Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 2 "
+     "| ConditionPresent$ Artifact.YouCtrl | ConditionPresent2$ Enchantment.YouCtrl | ConditionCompare2$ LTX "
+     "| SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ 1\nSVar:X:Count$Valid Artifact.YouCtrl\n"},
+    // #1924: every named player's life is tested, not only the first.
+    {"Test Multi Life Gate",
+     "Name:Test Multi Life Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 2 "
+     "| ConditionLifeTotal$ Opponent | ConditionLifeAmount$ LE40 | SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    // #1924: first combat is judged from the combat count.
+    {"Test First Combat Gate",
+     "Name:Test First Combat Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 2 "
+     "| ConditionFirstCombat$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    // #1924: mana not spent is the negated colour check.
+    {"Test Mana Not Spent Gate",
+     "Name:Test Mana Not Spent Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 2 "
+     "| ConditionManaNotSpent$ U | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    // #1924: two named cards must share one colour set.
+    {"Test Same Colors Gate",
+     "Name:Test Same Colors Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ TargetOnly | ValidTgts$ Creature | "
+     "TargetMin$ 2 | TargetMax$ 2 | SubAbility$ DBGain\n"
+     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2 | ConditionNoDifferentColors$ Targeted\n"},
     {"Test Relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
     {"Test Idol", "Name:Test Idol\nManaCost:1\nTypes:Enchantment\n"},
     {"Test Bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"Test Azorius One", "Name:Test Azorius One\nManaCost:1 W U\nTypes:Creature\nColors: White,Blue\nPT:1/1\n"},
+    {"Test Azorius Two", "Name:Test Azorius Two\nManaCost:U W\nTypes:Creature\nColors: Blue,White\nPT:1/1\n"},
+    {"Test Dimir", "Name:Test Dimir\nManaCost:U B\nTypes:Creature\nColors: Blue,Black\nPT:1/1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Named Gate", "Test Phase Gate", "Test Turn Gate", "Test Count Gate",
-                             "Test Empty Gate", "Test Life Gate", "Test Player Gate", "Test Stack Self Gate"}) {
+    for (const char *name :
+         {"Test Named Gate", "Test Phase Gate", "Test Turn Gate", "Test Count Gate", "Test Empty Gate",
+          "Test Life Gate", "Test Player Gate", "Test Stack Self Gate", "Test Compare2 Gate", "Test Multi Life Gate",
+          "Test First Combat Gate", "Test Mana Not Spent Gate", "Test Same Colors Gate"}) {
         for (int copy = 0; copy < 4; ++copy) {
             deck.addCard(name, "main");
         }
     }
-    for (const char *name : {"Test Relic", "Test Idol", "Test Bear"}) {
+    for (const char *name :
+         {"Test Relic", "Test Idol", "Test Bear", "Test Azorius One", "Test Azorius Two", "Test Dimir"}) {
         for (int copy = 0; copy < 8; ++copy) {
             deck.addCard(name, "main");
         }
@@ -247,6 +278,24 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        if (const auto *card = dynamic_cast<Server_Card *>(target)) {
+            cmd.set_target_player_id(card->getZone()->getPlayer()->getPlayerId());
+            cmd.set_target_zone(card->getZone()->getName().toStdString());
+            cmd.set_target_card_id(card->getId());
+        } else {
+            cmd.set_target_player_id(dynamic_cast<Server_Player *>(target)->getPlayerId());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
     /// Resolves @p name from @p player's hand and returns the life gained (2 when the gate held, 0 when it failed).
     int resolveGate(Server_Player *player, const char *name)
     {
@@ -310,7 +359,10 @@ TEST_F(LinkGateConditionResolveTest, OpponentTurnIsTheOtherPlayersTurn)
     Server_Player *caster = players[0];
     game->setActivePlayer(caster->getPlayerId());
     EXPECT_EQ(resolveGate(caster, "Test Turn Gate"), 0);
+    // No team formats are modelled here, so every other player is an opponent (your team is you).
     game->setActivePlayer(players[1]->getPlayerId());
+    EXPECT_EQ(resolveGate(caster, "Test Turn Gate"), 2);
+    game->setActivePlayer(players[2]->getPlayerId());
     EXPECT_EQ(resolveGate(caster, "Test Turn Gate"), 2);
 }
 
@@ -368,4 +420,119 @@ TEST_F(LinkGateConditionResolveTest, SelfPresenceOverAZoneListContainingStackSta
     EXPECT_FALSE(refusalOf(ges).isEmpty());
     EXPECT_EQ(caster->getLifeTotal(), 40);
     EXPECT_EQ(handSize(caster), hand);
+}
+
+// #1924: ConditionManaNotSpent$ runs only when the named colours were not all spent, and stays manual when the
+// payment is not recorded.
+TEST_F(LinkGateConditionResolveTest, ManaNotSpentIsTheNegatedColourCheck)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Card *card = put(caster, "Test Mana Not Spent Gate", ZoneNames::STACK);
+    ASSERT_NE(card, nullptr);
+    card->setManaSpent({0, 1, 0, 0, 0}); // U spent: the gate fails
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(caster, card, ges), Response::RespOk);
+    EXPECT_EQ(caster->getLifeTotal(), 40);
+
+    card = put(caster, "Test Mana Not Spent Gate", ZoneNames::STACK);
+    ASSERT_NE(card, nullptr);
+    card->setManaSpent({0, 0, 1, 0, 0}); // B only: U was not spent
+    EXPECT_EQ(resolve(caster, card, ges), Response::RespOk);
+    EXPECT_EQ(caster->getLifeTotal(), 42);
+
+    card = put(caster, "Test Mana Not Spent Gate", ZoneNames::STACK);
+    ASSERT_NE(card, nullptr); // no recorded payment: manual, never "not spent"
+    EXPECT_NE(resolve(caster, card, ges), Response::RespOk);
+    EXPECT_EQ(caster->getLifeTotal(), 42);
+}
+
+// #1924: the second compare's operand is an SVar, read when the link resolves.
+TEST_F(LinkGateConditionResolveTest, Compare2ReadsItsSVarOperand)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    put(caster, "Test Relic", ZoneNames::TABLE); // 1 artifact
+    put(caster, "Test Idol", ZoneNames::TABLE);  // 2 enchantments
+    put(caster, "Test Idol", ZoneNames::TABLE);
+    EXPECT_EQ(resolveGate(caster, "Test Compare2 Gate"), 0); // 2 < 1 is false
+    put(caster, "Test Relic", ZoneNames::TABLE);
+    put(caster, "Test Relic", ZoneNames::TABLE);             // 3 artifacts
+    EXPECT_EQ(resolveGate(caster, "Test Compare2 Gate"), 2); // 2 < 3
+}
+
+// #1924: every player ConditionLifeTotal$ names is tested, not only the first.
+TEST_F(LinkGateConditionResolveTest, EveryNamedPlayersLifeIsTested)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    GameEventStorage ges;
+    players[1]->changeLife(-20, ges);                          // 20
+    players[2]->changeLife(1, ges);                            // 41
+    EXPECT_EQ(resolveGate(caster, "Test Multi Life Gate"), 0); // one named opponent is above 40
+    players[2]->changeLife(-1, ges);                           // 40
+    EXPECT_EQ(resolveGate(caster, "Test Multi Life Gate"), 2);
+}
+
+// #1924: ConditionFirstCombat$ is the turn's first combat only, judged from the combat count: not before it, not in
+// the main phase after it, and not an extra combat.
+TEST_F(LinkGateConditionResolveTest, FirstCombatIsOnlyTheFirstCombat)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    game->setActivePhase(kMain1);
+    EXPECT_EQ(resolveGate(caster, "Test First Combat Gate"), 0); // before the first combat
+    game->setActivePhase(kBeginCombat);
+    EXPECT_EQ(resolveGate(caster, "Test First Combat Gate"), 2); // in it
+    game->setActivePhase(9);                                     // main 2, after it
+    EXPECT_EQ(resolveGate(caster, "Test First Combat Gate"), 0);
+    game->setActivePhase(kBeginCombat); // an extra combat
+    EXPECT_EQ(resolveGate(caster, "Test First Combat Gate"), 0);
+}
+
+// #1924: the cards ConditionNoDifferentColors$ names share a colour set whatever the list order.
+TEST_F(LinkGateConditionResolveTest, NoDifferentColorsComparesTheColourSets)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Card *first = put(caster, "Test Azorius One", ZoneNames::TABLE);
+    Server_Card *second = put(caster, "Test Azorius Two", ZoneNames::TABLE);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    Server_Card *spell = put(caster, "Test Same Colors Gate", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(caster, spell, first), Response::RespOk);
+    ASSERT_EQ(arrow(caster, spell, second), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(caster, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(caster->getLifeTotal(), 42); // White,Blue and Blue,White are one colour set
+
+    Server_Card *other = put(caster, "Test Dimir", ZoneNames::TABLE);
+    ASSERT_NE(other, nullptr);
+    spell = put(caster, "Test Same Colors Gate", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(caster, spell, first), Response::RespOk);
+    ASSERT_EQ(arrow(caster, spell, other), Response::RespOk);
+    EXPECT_EQ(resolve(caster, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(caster->getLifeTotal(), 42); // Blue,Black differs: the link is skipped
+}
+
+// #1924: a skipped link is still part of the resolve history, so undo puts everything back.
+TEST_F(LinkGateConditionResolveTest, UndoOfASkippedLinkPutsTheSpellBack)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    put(caster, "Test Bear", ZoneNames::TABLE); // the empty gate fails
+    const int hand = handSize(caster);
+    Server_Card *card = put(caster, "Test Empty Gate", ZoneNames::STACK);
+    ASSERT_NE(card, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(caster, card, ges), Response::RespOk);
+    EXPECT_EQ(caster->getLifeTotal(), 40);
+    EXPECT_EQ(handSize(caster), hand + 1); // the chain's Draw still runs after the skipped link
+    ASSERT_EQ(undoResolve(caster), Response::RespOk);
+    EXPECT_EQ(caster->getLifeTotal(), 40);
+    EXPECT_EQ(handSize(caster), hand);
+    EXPECT_EQ(card->getZone()->getName(), QString::fromLatin1(ZoneNames::STACK))
+        << "the skipped spell is back on the stack";
 }

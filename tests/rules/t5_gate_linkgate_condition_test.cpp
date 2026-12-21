@@ -202,3 +202,63 @@ TEST(LinkGateConditionTest, ForgePresenceAloneIsMeasuredAndStripped)
     EXPECT_FALSE(rest.has(QStringLiteral("IsPresent")));
     EXPECT_FALSE(rest.has(QStringLiteral("PresentCompare")));
 }
+
+// #1924: a second compare with no second count used to be dropped at the early return (and stripped by without()),
+// so the link ran as if the compare were not there.
+TEST(LinkGateConditionTest, Compare2AloneStaysManualWithItsKeyNamed)
+{
+    const ScriptAbility link = ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ 1 | ConditionCompare2$ GE1"));
+    const LinkGate g = LinkGate::parse(link);
+    EXPECT_TRUE(g.present);
+    EXPECT_FALSE(g.isSupported());
+    EXPECT_FALSE(g.hasSecondPresence);
+    EXPECT_TRUE(g.reasons.contains(QStringLiteral("param:Draw.ConditionCompare2")))
+        << g.reasons.join(' ').toStdString();
+    EXPECT_FALSE(LinkGate::without(link).has(QStringLiteral("ConditionCompare2")));
+    // Beside a second count it is read, as before.
+    EXPECT_TRUE(gate("DB$ Draw | NumCards$ 1 | ConditionPresent$ Card.YouCtrl | ConditionPresent2$ Card.YouCtrl | "
+                     "ConditionCompare2$ GE1")
+                    .isSupported());
+}
+
+// #1924: the set that must contain the named players is required; the empty defined form names nobody.
+TEST(LinkGateConditionTest, PlayerContainsRequiresTheDefinedSet)
+{
+    const LinkGate g = gate("DB$ Tap | Defined$ Self | ConditionPlayerContains$ You");
+    EXPECT_TRUE(g.present);
+    EXPECT_FALSE(g.isSupported());
+    EXPECT_EQ(g.playerContains, QStringLiteral("You"));
+    EXPECT_TRUE(g.reasons.contains(QStringLiteral("param:Tap.ConditionPlayerDefined")))
+        << g.reasons.join(' ').toStdString();
+    EXPECT_TRUE(
+        gate("DB$ Tap | Defined$ Self | ConditionPlayerDefined$ You | ConditionPlayerContains$ You").isSupported());
+}
+
+// #1924: two cards with the same colours in a different order are not "different colours": the colours are a set.
+TEST(LinkGateConditionTest, ColourListsCompareAsSets)
+{
+    EXPECT_TRUE(LinkGate::sameColors({QStringLiteral("White"), QStringLiteral("Blue")},
+                                     {QStringLiteral("Blue"), QStringLiteral("White")}));
+    EXPECT_TRUE(LinkGate::sameColors({QStringLiteral("White"), QStringLiteral("White")}, {QStringLiteral("White")}));
+    EXPECT_TRUE(LinkGate::sameColors({}, {}));
+    EXPECT_FALSE(LinkGate::sameColors({QStringLiteral("White")}, {QStringLiteral("White"), QStringLiteral("Blue")}));
+    EXPECT_FALSE(LinkGate::sameColors({QStringLiteral("White")}, {QStringLiteral("Blue")}));
+}
+
+// #1924: ConditionFirstCombat$ is the turn's first combat only: not before it, not in the main phase after it, and
+// not an extra combat.
+TEST(LinkGateConditionTest, FirstCombatIsJudgedFromTheCombatCount)
+{
+    EXPECT_FALSE(LinkGate::firstCombatHolds(0, 3)); // main phase before combat
+    EXPECT_TRUE(LinkGate::firstCombatHolds(1, 4));  // beginning of combat
+    EXPECT_TRUE(LinkGate::firstCombatHolds(1, 8));  // end of combat
+    EXPECT_FALSE(LinkGate::firstCombatHolds(1, 9)); // main phase after it
+    EXPECT_FALSE(LinkGate::firstCombatHolds(2, 5)); // a second combat
+}
+
+// #1924: the turn gates read the team relation. No team formats are modelled here, so a player's team is them.
+TEST(LinkGateConditionTest, TheTurnGatesUseTheTeamRelation)
+{
+    EXPECT_TRUE(LinkGate::sameTeam(1, 1));
+    EXPECT_FALSE(LinkGate::sameTeam(1, 2));
+}
