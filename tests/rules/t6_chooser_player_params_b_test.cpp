@@ -93,6 +93,13 @@ TEST(T6ChooserPlayerParamsB, CopyPermanentReadsTheRememberedCardsController)
     EXPECT_TRUE(parsed("DB$ CopyPermanent | Defined$ Remembered | Controller$ RememberedOwner").isSupported());
     // `Remembered` here would be the players a discard remembered, not a card's controller.
     EXPECT_FALSE(parsed("DB$ CopyPermanent | Defined$ Remembered | Controller$ Remembered").isSupported());
+    // Arcane Artisan: an earlier link targeted the player, then the imprinted card is copied for them. (The
+    // imprinted subject itself is a separate reason.)
+    EXPECT_FALSE(parsed("DB$ CopyPermanent | Defined$ Imprinted | Controller$ Targeted")
+                     .unsupported.contains("param:CopyPermanent.Controller"));
+    // Without anything to name, the targeted form stays manual.
+    EXPECT_TRUE(parsed("DB$ CopyPermanent | Defined$ Targeted | Controller$ TargetedPlayer")
+                    .unsupported.contains("param:CopyPermanent.Controller"));
 }
 
 TEST(T6ChooserPlayerParamsB, EffectOwnerKeepsUnreadableFormsManual)

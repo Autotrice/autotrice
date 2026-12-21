@@ -4,6 +4,7 @@
 #include "keyword_grant.h"
 #include "replacement_spec.h"
 #include "script_support.h"
+#include "target_spec.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -437,8 +438,16 @@ struct Parser
         if (who == QLatin1String("TriggeredCardController")) {
             ok = spec.defined.startsWith(QLatin1String("TriggeredCard")); // so the trigger is known to have a card
         } else if (spec.targetsController()) {
-            ok = (spec.validTgts == QLatin1String("Player") || spec.validTgts == QLatin1String("Opponent")) &&
-                 (!spec.defined.isEmpty() || !spec.definedName.isEmpty()) && spec.defined != QLatin1String("Targeted");
+            // The target may be this link's own (`ValidTgts$ Player`) or one an earlier link took (Arcane Artisan
+            // targets a player, then copies the imprinted card for them; RepeatEach hands its player to the inner
+            // link). The handler reads the chain's target player, and refuses when there is none.
+            const TargetSpec tgt = TargetSpec::parse(spec.validTgts);
+            const bool playerTarget =
+                spec.validTgts.isEmpty()
+                    ? (!spec.defined.isEmpty() || !spec.definedName.isEmpty()) &&
+                          spec.defined != QLatin1String("Targeted")
+                    : tgt.players != TargetSpec::None && !tgt.hasCards && tgt.isSupported();
+            ok = playerTarget;
         } else if (!ok) {
             // Named players the copy handler resolves: the targeted card's controller, the controller of a card an
             // earlier link remembered, the player a ChoosePlayer picked, and the parent link's target's controller.
