@@ -41,6 +41,9 @@ bool declaredMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (attacks.attackingPlayer == AttacksSpec::Who::EnchantedBy && !context.attackerControllerIsEnchantedPlayer) {
         return false;
     }
+    if (attacks.firstCombat && !context.firstCombat) {
+        return false;
+    }
     if (!attacks.attacked.any && !attacks.attacked.accepts(attackedFactsOf(context))) {
         return false;
     }
