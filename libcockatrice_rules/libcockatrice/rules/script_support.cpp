@@ -1682,22 +1682,33 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         const bool svarGateKey = key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare");
+        const bool presenceGateKey = key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
+                                     key == QLatin1String("PresentZone") || key == QLatin1String("PresentDefined");
         // KW-CLASS: an activation condition the server measures and enforces when the ability is activated.
-        const bool activationGate = ability.kind == QLatin1String("AB") &&
-                                    (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
-                                     key == QLatin1String("PresentZone") || key == QLatin1String("PresentDefined") ||
-                                     key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn") ||
-                                     key == QLatin1String("Condition") || (svars && svarGateKey));
-        // CAST-SVAR: a spell's CheckSVar$ / SVarCompare$ is a cast condition the server measures when the spell is
-        // cast (castTimingRefusal), like an activated ability's activation gate.
-        const bool castGate = ability.kind == QLatin1String("SP") && svars && svarGateKey;
+        const bool activationGate =
+            ability.kind == QLatin1String("AB") &&
+            (presenceGateKey || key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn") ||
+             key == QLatin1String("Condition") || (svars && svarGateKey));
+        // CAST-SVAR: a spell's cast condition (CheckSVar$ / SVarCompare$, IsPresent$ / PresentCompare$ ...) is
+        // measured when the spell is cast (castTimingRefusal), like an activated ability's activation gate.
+        const bool castGate = ability.kind == QLatin1String("SP") && ((svars && svarGateKey) || presenceGateKey);
         if (activationGate || castGate) {
             ScriptAbility gateOnly = ability;
             if (castGate) {
-                // Only the SVar pair is the cast gate; the line's other condition keys are judged elsewhere.
+                // Only the cast gate's keys; the line's resolve-time condition keys (ConditionPresent$, Condition$,
+                // ...) are judged by the resolver.
                 gateOnly.params.clear();
+                static const QSet<QString> castGateKeys = {
+                    QStringLiteral("CheckSVar"),       QStringLiteral("SVarCompare"),
+                    QStringLiteral("CheckSecondSVar"), QStringLiteral("SecondSVarCompare"),
+                    QStringLiteral("CheckThirdSVar"),  QStringLiteral("ThirdSVarCompare"),
+                    QStringLiteral("IsPresent"),       QStringLiteral("PresentCompare"),
+                    QStringLiteral("PresentZone"),     QStringLiteral("PresentPlayer"),
+                    QStringLiteral("PresentDefined"),  QStringLiteral("IsPresent2"),
+                    QStringLiteral("PresentCompare2"), QStringLiteral("PresentZone2"),
+                    QStringLiteral("PresentPlayer2")};
                 for (const auto &pair : ability.params) {
-                    if (pair.first == QLatin1String("CheckSVar") || pair.first == QLatin1String("SVarCompare")) {
+                    if (castGateKeys.contains(pair.first)) {
                         gateOnly.params.append(pair);
                     }
                 }
