@@ -182,6 +182,7 @@ set(MOVECARD_STANDARD_TESTS
   facedown_selector_test
   fight_keywords_test
   gain_control_newcontroller_test
+  game_state_snapshot_test
   grant_static_abilities_test
   graveyard_keyword_grant_test
   hiddenkeyword_test
@@ -652,7 +653,9 @@ set(MOVECARD_STANDARD_TESTS
   t5_sel_player_base_test
   t5_tgt_validtgts_on_untargeted_apis_a_test
   t5_zone_origin_destination_a_test
+  t6_repl_count_events_test
   t6_etb_modifiers_a_test
+  t6u_param_other_a_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -742,6 +745,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t5b_trig_combat_params_blocks_test
   train_t5b_trig_spell_params_spell_cast_test
   train_t5b_trig_static_chain_test
+  train_t6_defcard_memory_zone_forms_a_test
   train_t6_defcard_memory_zone_forms_b1_test
   trigger_attacker_dig_test
   trigger_conditions_2_test

@@ -140,7 +140,9 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
         }
     } else if (ability.has(QStringLiteral("Defined"))) {
         const DefinedSpec host = DefinedSpec::parse(defined);
-        reasons.append(host.reasons(QStringLiteral("Attach"), false));
+        // A `Valid <selector>` host is read like any other card set: the one card it names is attached to, and the
+        // handler refuses when it names more than one.
+        reasons.append(host.reasons(QStringLiteral("Attach"), true));
         if (host.kind == DefinedSpec::Combined) {
             reasons.append(QStringLiteral("defined:Attach.") + defined); // one host only
         }

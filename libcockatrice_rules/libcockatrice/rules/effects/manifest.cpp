@@ -34,10 +34,17 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
                                        "ValidTgts", "TargetMin",     "TargetMax"};
     QSet<QString> allowed = base;
     const bool cloak = ability.api == QLatin1String("Cloak");
+    const bool incubate = ability.api == QLatin1String("Incubate");
     // CLOAK-REMEMBER: a Cloak remembers the cards it cloaked (`RememberCloaked$ True`) for a later link, like
     // RememberManifested.
     if (cloak) {
         allowed.insert(QStringLiteral("RememberCloaked"));
+        // CLOAK-TAPPED: the cloaked card enters the battlefield tapped (it is always a battlefield entry).
+        allowed.insert(QStringLiteral("Tapped"));
+    }
+    if (incubate) {
+        // INCUBATE-TIMES: `Times$ N` repeats the incubate, making N Incubator tokens (the handler plans each).
+        allowed.insert(QStringLiteral("Times"));
     }
     // MANIFEST-DEFINED: `Defined$ Remembered` manifests (or cloaks) the cards an earlier link remembered instead of
     // the top of the library (the chain check in script_support.cpp insists a Remembered read has a producer). Only
@@ -50,6 +57,12 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         allowed.insert(QStringLiteral("Defined"));
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // CLOAK-TAPPED: a flag (True taps the cloaked card); any other value is not read.
+    const QString tapped = ability.param(QStringLiteral("Tapped")).trimmed();
+    if (cloak && ability.has(QStringLiteral("Tapped")) && tapped != QLatin1String("True") &&
+        tapped != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:Cloak.Tapped"));
+    }
     // RememberManifested is Manifest's and RememberCloaked is Cloak's: each stays manual on the other.
     if (cloak && ability.has(QStringLiteral("RememberManifested"))) {
         reasons.append(QStringLiteral("param:Cloak.RememberManifested"));
@@ -100,6 +113,14 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         const QString reason = QStringLiteral("expr:%1.Amount").arg(ability.api);
         if ((!ok || amount < 1) && !reasons.contains(reason)) {
             reasons.append(reason);
+        }
+    }
+    if (incubate && ability.has(QStringLiteral("Times"))) {
+        // A repeat count is a number of at least zero or an amount worked out at resolve.
+        bool ok = false;
+        const int times = ability.param(QStringLiteral("Times")).trimmed().toInt(&ok);
+        if ((ok && times < 0) || (!ok && !isComputedAmount(ability, QStringLiteral("Times"), svars))) {
+            reasons.append(QStringLiteral("param:Incubate.Times"));
         }
     }
     return reasons;
