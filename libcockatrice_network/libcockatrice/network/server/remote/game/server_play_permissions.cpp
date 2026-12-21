@@ -5,6 +5,7 @@
 #include "server_abstract_player.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -668,6 +669,26 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
                 }
             }
         }
+        if (g.duration == PlayDuration::UntilEndOfCombatOfYourNextTurn) {
+            // Judged from the turn counter and the phase alone, so a turn nobody read permissions in still counts.
+            if (epoch > g.lapseEpoch) {
+                continue; // the turn it was to end in has passed (its combat was never read)
+            }
+            if (epoch == g.lapseEpoch) {
+                if (game->getActivePlayer() == g.playerId) {
+                    if (game->getActivePhase() > combat::LAST_PHASE) {
+                        continue; // the combat of that turn is over
+                    }
+                } else {
+                    // Not their turn though one was expected (an extra or skipped turn came in): look again from here.
+                    const int ahead = turnsUntilTurnOf(game, g.playerId);
+                    if (ahead == 0) {
+                        continue;
+                    }
+                    g.lapseEpoch = epoch + ahead;
+                }
+            }
+        }
         if (g.duration == PlayDuration::ThisTurn && g.epoch != epoch) {
             continue;
         }
@@ -985,6 +1006,16 @@ int endStepEpochFor(Server_Game *game, int playerId)
 {
     const int epoch = game->getTurnHistoryEpoch();
     if (game->getActivePlayer() == playerId && game->getActivePhase() < kEndStepPhase) {
+        return epoch;
+    }
+    return epoch + turnsUntilTurnOf(game, playerId); // 0 (nobody left to take it): lapses with this turn
+}
+
+int endOfCombatEpochFor(Server_Game *game, int playerId)
+{
+    const int epoch = game->getTurnHistoryEpoch();
+    // This turn's combat has not ended yet: its end of combat step ends the permission.
+    if (game->getActivePlayer() == playerId && game->getActivePhase() <= combat::LAST_PHASE) {
         return epoch;
     }
     return epoch + turnsUntilTurnOf(game, playerId); // 0 (nobody left to take it): lapses with this turn

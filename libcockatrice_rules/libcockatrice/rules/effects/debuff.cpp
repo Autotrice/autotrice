@@ -1,12 +1,16 @@
 // Debuff: the support side. The resolve side is game/effects/debuff_handler.cpp in the network library.
 //
 // "Target creature loses flying until end of turn." A permanent (the ability's own when `Defined$` is Self or absent,
-// one target, an earlier link's target, or the attacker of a trigger) loses combat keywords until end of turn or until
-// the controller's next turn. Only keywords the server reads through its combat
-// keyword list are supported; keywords it reads from the printed face alone (Indestructible, Hexproof) stay manual.
+// one target, an earlier link's target, or the attacker of a trigger) loses keywords until end of turn, until the
+// controller's next turn, or, with `Duration$ Permanent`, until it leaves the battlefield. Every reader of a
+// battlefield permanent's keywords goes through the effective keyword list (combatKeywordsOf / keywordsSoFar), which
+// drops a Debuff's removeKeywords after every grant, so a keyword the server names can be lost even when it is read
+// outside combat (Indestructible, Hexproof, protection, banding). The parameterised families keep the parameter their
+// readers parse.
 
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../protection_spec.h"
 #include "../target_spec.h"
 
 namespace rules
@@ -24,12 +28,41 @@ QStringList debuffKeywords(const QString &text)
     return keywords;
 }
 
-const QSet<QString> &supportedKeywords()
+/// Whether the server applies the loss of @p keyword. A keyword with a reader of its own is removable; a family is
+/// removable when its readers parse the parameter (a landwalk type text, a protection quality, a hexproof quality,
+/// "bands with other").
+bool keywordCanBeLost(const QString &keyword)
 {
-    static const QSet<QString> keywords = {"Flying",    "Reach",  "Defender",   "First Strike", "Double Strike",
-                                           "Trample",   "Shadow", "Deathtouch", "Lifelink",     "Menace",
-                                           "Vigilance", "Haste",  "Infect"};
-    return keywords;
+    static const QSet<QString> named = {
+        // Combat keywords (combatKeywordsOf, server_combat.cpp).
+        "Flying", "Reach", "Defender", "First Strike", "Double Strike", "Trample", "Shadow", "Deathtouch", "Lifelink",
+        "Menace", "Vigilance", "Haste", "Infect",
+        // Read outside combat: Indestructible (isIndestructible), Hexproof (targetKeywordVerdict), Banding
+        // (hasBandingKeyword), Flanking (combat advisory).
+        "Indestructible", "Banding", "Flanking",
+        // A Pump's prevention keyword, read by effectPreventsDamage, which honors the loss.
+        "Prevent all damage that would be dealt to CARDNAME.", "Prevent all damage that would be dealt by CARDNAME.",
+        "Prevent all damage that would be dealt to and dealt by CARDNAME.",
+        "Prevent all combat damage that would be dealt to CARDNAME.",
+        "Prevent all combat damage that would be dealt by CARDNAME.",
+        "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
+    if (named.contains(keyword)) {
+        return true;
+    }
+    // `Landwalk:<ValidLand>`: the combat advisory matches the type text against the defender's lands.
+    if (keyword.startsWith(QLatin1String("Landwalk:"))) {
+        return !keyword.mid(9).trimmed().isEmpty();
+    }
+    // `Protection from <quality>` / `Protection:<ValidCard>`: protectedFrom reads the parsed quality.
+    if (ProtectionSpec::parse(keyword).present) {
+        return true;
+    }
+    // `Hexproof[:<quality>]`: the targeting check reads the quality with the ValidSelector code.
+    if (keyword == QLatin1String("Hexproof") || keyword.startsWith(QLatin1String("Hexproof:"))) {
+        return true;
+    }
+    // `Bands with other[:<type>]`: hasBandingKeyword reads the family.
+    return keyword == QLatin1String("Bands with other") || keyword.startsWith(QLatin1String("Bands with other:"));
 }
 
 QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
@@ -57,13 +90,13 @@ QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
         reasons.append(QStringLiteral("param:Debuff.Keywords"));
     }
     for (const QString &keyword : keywords) {
-        if (!supportedKeywords().contains(keyword)) {
+        if (!keywordCanBeLost(keyword)) {
             reasons.append(QStringLiteral("keyword:Debuff.%1").arg(keyword));
         }
     }
     const QString duration = ability.param(QStringLiteral("Duration")).trimmed();
     if (!duration.isEmpty() && duration != QLatin1String("UntilEndOfTurn") &&
-        duration != QLatin1String("UntilYourNextTurn")) {
+        duration != QLatin1String("UntilYourNextTurn") && duration != QLatin1String("Permanent")) {
         reasons.append(QStringLiteral("duration:Debuff.%1").arg(duration));
     }
     return reasons;
