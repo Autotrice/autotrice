@@ -7487,6 +7487,7 @@ QString runResolveSegment(SegmentContext &seg,
                 .arg(allTargets.size());
         }
         if (handler) {
+            handlerContext.plannedLinkIndex = linkIndex;
             handlerContext.targeted = targeted;
             // C1-10: a handler that plans a replaced draw (learn, life/end Draw) can't see the other links itself.
             bool libraryMovedAlready = !plannedDrawn.isEmpty() || !libraryBodyRan.isEmpty();
