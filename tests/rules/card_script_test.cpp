@@ -3671,3 +3671,40 @@ TEST(ScriptSupport, ManifestDreadAndSearchedLibraryReadTheirEvents)
     EXPECT_EQ(spec("Mode$ SearchedLibrary | SearchOwnLibrary$ False | Execute$ TrigDraw").unsupported,
               QStringList{"trigger-param:SearchedLibrary.SearchOwnLibrary"});
 }
+
+// T6 handler events: ManaAdded is TapsForMana's other spelling, with Forge's names for the same parts.
+TEST(ScriptSupport, ManaAddedReadsTheTapForManaEvent)
+{
+    const TriggerSpec added = TriggerSpec::parse(ScriptAbility::parse(
+        "Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.ManaAbility | Produced$ ChosenColor | "
+        "Player$ You | Static$ True | Execute$ TrigMana"));
+    EXPECT_TRUE(added.supported()) << added.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(added.matches(TriggerSpec::Event::TapsForMana));
+    EXPECT_TRUE(added.staticMana);
+    EXPECT_TRUE(added.producedChosen);
+    EXPECT_EQ(added.player, TriggerSpec::PlayerFilter::You);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TapsForMana);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.facts.typesKnown = true;
+    context.facts.types = {"Land"};
+    context.facts.youControl = true;
+    context.produced = "G";
+    context.sourceChosenColor = "Green";
+    context.sourceChosenKnown = true;
+    EXPECT_FALSE(rule->matches(added, context)); // Static$ True: added by the mana path, never offered
+    const TriggerSpec any = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ ManaAdded | ValidSource$ Land | Player$ You | Produced$ G | Execute$ TrigMana"));
+    EXPECT_TRUE(any.supported()) << any.unsupported.join(", ").toStdString();
+    EXPECT_TRUE(rule->matches(any, context));
+    context.facts.youControl = false;
+    EXPECT_FALSE(rule->matches(any, context)); // Player$ You
+    context.facts.youControl = true;
+    context.produced = "R";
+    EXPECT_FALSE(rule->matches(any, context)); // Produced$ G
+    // A non-mana ability is not what the event notes.
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ManaAdded | ValidSA$ SpellAbility.!ManaAbility | "
+                                                      "Execute$ TrigMana"))
+                  .unsupported,
+              QStringList{"trigger-param:ManaAdded.ValidSA"});
+}
