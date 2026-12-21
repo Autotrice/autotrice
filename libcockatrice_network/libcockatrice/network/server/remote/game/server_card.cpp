@@ -137,7 +137,10 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     pendingCrewCount = 0;
     suspected = false;
     prepared = false;
-    cloaked = false; // KW-CLOAK: a new object is not cloaked; a turn-face-up keeps it so undo restores the ward
+    solved = false;    // t5b-attribute-flags: a new object is not solved
+    plotted = false;   // nor plotted
+    harnessed = false; // nor harnessed
+    cloaked = false;   // KW-CLOAK: a new object is not cloaked; a turn-face-up keeps it so undo restores the ward
     unlockedDoors.clear();
     timestamp = 0;
     defaultControllerId = -1;
@@ -232,6 +235,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         pendingCrewCount = 0;  // and has no crew waiting to resolve
         suspected = false;     // ALTER-ATTRIBUTE: a new object is not suspected
         prepared = false;      // PREPARED-1: nor prepared
+        solved = false;        // t5b-attribute-flags: nor solved
+        plotted = false;       // nor plotted (a plotted card that leaves exile is no longer plotted)
+        harnessed = false;     // nor harnessed
         unlockedDoors.clear(); // TRIGGER-MODES-4: a new Room object has no unlocked door
         timestamp = 0;
         defaultControllerId = -1;
