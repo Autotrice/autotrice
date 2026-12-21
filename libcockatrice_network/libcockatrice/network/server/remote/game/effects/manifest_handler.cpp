@@ -83,7 +83,12 @@ int positionOf(const Server_CardZone *deck, int cardId)
 }
 
 /// Moves the library card @p cardId to @p target (face down on the battlefield). Returns its id there, or -1.
-int moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, Server_CardZone *target, bool faceDown)
+int moveFromLibrary(Server_Player *player,
+                    GameEventStorage &ges,
+                    int cardId,
+                    Server_CardZone *target,
+                    bool faceDown,
+                    bool tapped = false)
 {
     Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
     const int pos = positionOf(deck, cardId);
@@ -97,6 +102,9 @@ int moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, Se
         move.set_face_down(true);
     }
     const bool table = target->getName() == QLatin1String(ZoneNames::TABLE);
+    if (tapped && table) {
+        move.set_tapped(true);
+    }
     if (mutators::moveCard(player, ges, deck, {&move}, target, 0, table ? kAutoTableRow : 0) != Response::RespOk) {
         return -1;
     }
@@ -112,9 +120,10 @@ public:
                    QList<int> _looked,
                    QList<int> _manifested,
                    QList<int> _graveyard,
-                   bool _cloaked = false)
+                   bool _cloaked = false,
+                   bool _tapped = false)
         : player(_player), looked(std::move(_looked)), manifested(std::move(_manifested)),
-          graveyard(std::move(_graveyard)), cloaked(_cloaked)
+          graveyard(std::move(_graveyard)), cloaked(_cloaked), tapped(_tapped)
     {
     }
 
@@ -132,7 +141,7 @@ public:
             int now = -1;
             QString where;
             if (manifested.contains(id)) {
-                now = moveFromLibrary(player, ges, id, table, true);
+                now = moveFromLibrary(player, ges, id, table, true, tapped);
                 where = QStringLiteral("t");
                 if (now >= 0 && cloaked) {
                     if (Server_Card *card = table->getCard(now)) {
@@ -164,6 +173,7 @@ private:
     QList<int> manifested;
     QList<int> graveyard;
     bool cloaked;
+    bool tapped;
 };
 
 /// MANIFEST-DEFINED: manifests cards taken from the Remembered set. Each card leaves the zone it is in (usually exile
@@ -172,8 +182,11 @@ private:
 class ManifestRememberedEffect : public PlannedEffect
 {
 public:
-    ManifestRememberedEffect(Server_Player *_player, QList<Server_Card *> _cards, bool _cloaked = false)
-        : player(_player), cards(std::move(_cards)), cloaked(_cloaked)
+    ManifestRememberedEffect(Server_Player *_player,
+                             QList<Server_Card *> _cards,
+                             bool _cloaked = false,
+                             bool _tapped = false)
+        : player(_player), cards(std::move(_cards)), cloaked(_cloaked), tapped(_tapped)
     {
     }
 
@@ -196,6 +209,7 @@ public:
             // A hidden zone addresses its cards by position, every other zone by id.
             move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? slot : fromId);
             move.set_face_down(true);
+            move.set_tapped(tapped);
             if (mutators::moveCard(player, ges, from, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
                 continue;
             }
@@ -225,6 +239,7 @@ private:
     Server_Player *player;
     QList<Server_Card *> cards;
     bool cloaked;
+    bool tapped;
 };
 
 class IncubateEffect : public PlannedEffect
@@ -339,6 +354,8 @@ public:
             return QStringLiteral("%1 for another player is not resolved by the server yet").arg(link.api);
         }
         const bool cloak = link.api == QLatin1String("Cloak");
+        // CLOAK-TAPPED: the cloaked cards enter the battlefield tapped.
+        const bool tapped = cloak && link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
         const bool remember = link.param(QStringLiteral("RememberManifested")).trimmed() == QLatin1String("True") ||
                               link.param(QStringLiteral("RememberCloaked")).trimmed() == QLatin1String("True");
         if (remember && !ctx.remembered) {
@@ -368,7 +385,7 @@ public:
                  limit < 0)) {
                 return QStringLiteral("Manifest with a computed amount is not resolved by the server yet");
             }
-            return planRemembered(ctx, out, manifesters.first(), limit, remember, cloak);
+            return planRemembered(ctx, out, manifesters.first(), limit, remember, cloak, tapped);
         }
         int amount = 1;
         if (!dread && (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
@@ -382,7 +399,7 @@ public:
             if (!player || player->getConceded()) {
                 continue;
             }
-            const QString why = planOne(link, ctx, out, player, dread, amount, remember, cloak);
+            const QString why = planOne(link, ctx, out, player, dread, amount, remember, cloak, tapped);
             if (!why.isEmpty()) {
                 return why;
             }
@@ -397,7 +414,8 @@ public:
                            Server_Player *player,
                            int limit,
                            bool remember,
-                           bool cloak) const
+                           bool cloak,
+                           bool tapped) const
     {
         QList<Server_Card *> picked;
         for (Server_Card *card : ctx.remembered->cards) {
@@ -421,7 +439,7 @@ public:
                 ctx.remembered->enteringBattlefield.insert(card, player);
             }
         }
-        out.effects.append(std::make_shared<ManifestRememberedEffect>(player, picked, cloak));
+        out.effects.append(std::make_shared<ManifestRememberedEffect>(player, picked, cloak, tapped));
         return {};
     }
 
@@ -432,7 +450,8 @@ public:
                     bool dread,
                     int amount,
                     bool remember,
-                    bool cloak) const
+                    bool cloak,
+                    bool tapped) const
     {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
         if (!deck) {
@@ -489,7 +508,7 @@ public:
                 }
             }
         }
-        out.effects.append(std::make_shared<ManifestEffect>(player, looked, manifested, graveyard, cloak));
+        out.effects.append(std::make_shared<ManifestEffect>(player, looked, manifested, graveyard, cloak, tapped));
         return {};
     }
 
@@ -610,6 +629,11 @@ public:
         if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 0) {
             return QStringLiteral("Incubate with a computed amount is not resolved by the server yet");
         }
+        // INCUBATE-TIMES: `Times$ N` repeats the incubate, one Incubator token each time.
+        int times = 1;
+        if (!effectsupport::amountOf(link, QStringLiteral("Times"), ctx, &times, QStringLiteral("1")) || times < 0) {
+            return QStringLiteral("Incubate with a computed number of repeats is not resolved by the server yet");
+        }
         if (!ctx.library->findToken(kIncubatorScript)) {
             return QStringLiteral("no Incubator token script on this server; incubate by hand");
         }
@@ -623,27 +647,30 @@ public:
         }
         const rules::ScriptAbility token = rules::ScriptAbility::parse(
             QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ 1").arg(kIncubatorScript));
+        const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(kIncubatorScript)->faces[0]);
         effectsupport::TokenPlan tokenPlan;
         tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
-        if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
-            return reason;
-        }
-        int replaced = 1;
-        QString why;
-        if (!effectsupport::replacedTokenCount(
-                *ctx.library, ctx.players, ctx.caster,
-                effectsupport::plannedTokenFacts(*ctx.library, kIncubatorScript, true, false), 1, &replaced, &why)) {
-            return why;
-        }
-        if (replaced != 1) {
-            return QStringLiteral(
-                "a replacement effect changes how many Incubator tokens are created; incubate by hand");
+        for (int i = 0; i < times; ++i) {
+            if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
+                return reason;
+            }
+            int replaced = 1;
+            QString why;
+            if (!effectsupport::replacedTokenCount(
+                    *ctx.library, ctx.players, ctx.caster,
+                    effectsupport::plannedTokenFacts(*ctx.library, kIncubatorScript, true, false), 1, &replaced,
+                    &why)) {
+                return why;
+            }
+            if (replaced != 1) {
+                return QStringLiteral(
+                    "a replacement effect changes how many Incubator tokens are created; incubate by hand");
+            }
+            out.effects.append(std::make_shared<IncubateEffect>(ctx.caster, look, amount, ctx.library, ctx.players));
         }
         if (ctx.tokensPlanned) {
             *ctx.tokensPlanned = tokenPlan.total;
         }
-        const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(kIncubatorScript)->faces[0]);
-        out.effects.append(std::make_shared<IncubateEffect>(ctx.caster, look, amount, ctx.library, ctx.players));
         return {};
     }
 

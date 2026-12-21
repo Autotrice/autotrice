@@ -1956,6 +1956,9 @@ bool answersAttacking(const PlayerSpec &spec)
         case PlayerSpec::Kind::TriggeredPlayer:
         case PlayerSpec::Kind::TriggeredTarget:
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
+        // The source's enchanted player is the one a Curse is attached to (ENCHANTED-PLAYER), known wherever the
+        // facts were built with the source.
+        case PlayerSpec::Kind::EnchantedPlayer:
             return true;
         default:
             // H10a: ParentTarget is read as the chain's targeted player.
@@ -2258,23 +2261,32 @@ ValidSelector ValidSelector::parse(const QString &text,
         const bool barePlayerRef =
             !bareAttachment && (parseOwnedByProp(part, who, negated) || parseControlledByProp(part, who, negated) ||
                                 parseEnteredUnderProp(part, who, negated));
-        const int dot = (bareAttachment || barePlayerRef) ? -1 : part.indexOf(QLatin1Char('.'));
+        // A bare `named<card name>` names a card: its name may hold spaces (and dots), so it is one property of
+        // `Card`, never a base of its own (`namedBonder's Ornament`).
+        QString bareNamed;
+        const bool bareNamedProp = !bareAttachment && !barePlayerRef && parseNamedProp(part, bareNamed);
+        // A bare `attacking <player spec>` is one combat property of a card, but the spec has a dot of its own
+        // (`attacking Player.EnchantedBy`), so it is taken whole before the base split like the properties above.
+        QString attackingWho;
+        bool attackingNegated = false;
+        const bool bareCombatRefProp = allowCombatRefs && !bareAttachment && !barePlayerRef && !bareNamedProp &&
+                                       parseAttackingPlayerProp(part, attackingWho, attackingNegated);
         QString bareKeyword;
         bool bareKeywordNegated = false;
         // A property with no base is a property of the card itself: `Valid$ withoutSuspend` is
         // `Card.withoutSuspend`. Only keyword tests are read this way; a bare type or player word keeps its meaning.
-        const bool bareKeywordProp =
-            !bareAttachment && !barePlayerRef && dot < 0 && parseKeywordProp(part, bareKeyword, bareKeywordNegated);
-        term.base = (bareAttachment || barePlayerRef || bareKeywordProp) ? QStringLiteral("Card")
-                    : dot < 0                                            ? part
-                                                                         : part.left(dot);
+        const bool bareKeywordProp = !bareAttachment && !barePlayerRef && !bareNamedProp && !bareCombatRefProp &&
+                                     parseKeywordProp(part, bareKeyword, bareKeywordNegated);
+        const bool wholeProp = bareAttachment || barePlayerRef || bareNamedProp || bareCombatRefProp || bareKeywordProp;
+        const int dot = wholeProp ? -1 : part.indexOf(QLatin1Char('.'));
+        term.base = wholeProp ? QStringLiteral("Card") : dot < 0 ? part : part.left(dot);
         // STACK-OBJECTS: an ability token on a stack, for a ValidStack-style caller.
         term.stackAbility = !bareAttachment && !barePlayerRef && allowStackAbilityBase &&
                             (term.base == QLatin1String("Ability") || term.base == QLatin1String("Activated") ||
                              term.base == QLatin1String("Triggered"));
-        if (bareAttachment || barePlayerRef || bareKeywordProp) {
-            // `OwnedBy <spec>` / `ControlledBy <spec>` / `EnteredUnder <spec>` or a bare keyword test with no base
-            // reads as `Card.<prop>`.
+        if (wholeProp) {
+            // `OwnedBy <spec>` / `ControlledBy <spec>` / `EnteredUnder <spec>` / `named<name>` / `attacking <spec>`
+            // or a bare keyword test with no base reads as `Card.<prop>`.
             term.props = {part};
         } else if (dot >= 0) {
             term.props = part.mid(dot + 1).split(QLatin1Char('+'));
@@ -2874,6 +2886,8 @@ Match attackingPlayerMatch(const QString &who, const CardFacts &card)
             return single(card.ownedBy.triggeredTarget);
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
             return single(card.ownedBy.triggeredDefender);
+        case PlayerSpec::Kind::EnchantedPlayer:
+            return single(card.sourceEnchantedPlayerId);
         default:
             // H10a: ParentTarget is read as the chain's targeted player.
             return spec.form == QLatin1String("ParentTarget") ? single(card.ownedBy.parentTarget) : Match::Unknown;

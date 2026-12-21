@@ -957,12 +957,16 @@ TEST(ScriptSupport, DefinedPlayersAndValidCardsAreChecked)
 {
     CardFace face;
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player"));
+    // The controls scan reads a bare permanent word too (`Player.controlsCreature`): any player with a creature.
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player.controlsCreature"));
+    // A property no server reader knows stays refused, named whole.
+    face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player.attackedBySourceThisCombat"));
     face.abilities.append(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature.Unreadable"));
     const FaceSupport s = checkSupport(face);
     EXPECT_TRUE(s.abilities[0].supported);
-    EXPECT_EQ(s.abilities[1].reasons, QStringList{"defined:Draw.Player.controlsCreature"});
-    EXPECT_EQ(s.abilities[2].reasons, QStringList{"valid:Unreadable"});
+    EXPECT_TRUE(s.abilities[1].supported) << s.abilities[1].reasons.join(", ").toStdString();
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"defined:Draw.Player.attackedBySourceThisCombat"});
+    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Unreadable"});
 }
 
 // TakeInitiative and BecomeMonarch without Defined$ default to the caster, as in Forge.
