@@ -260,6 +260,7 @@ cockatrice_add_test(NAME t6u_trigger_b_test SOURCES t6u_trigger_b_test.cpp LIBS 
 cockatrice_add_test(NAME t6u_valid_b_test SOURCES t6u_valid_b_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME train_t6_zone_origin_destination_b_test SOURCES t6_zone_origin_destination_b_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME t6u_changezone_spec_test SOURCES t6u_changezone_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME t6u_flow_test SOURCES t6u_flow_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME t6u_param_other_b_test SOURCES t6u_param_other_b_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_cost_spec_test SOURCES trigger_cost_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME unless_payer_spec_test SOURCES unless_payer_spec_test.cpp LIBS libcockatrice_rules)
