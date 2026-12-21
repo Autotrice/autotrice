@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/cast_restriction.h>
+#include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_convert_spec.h>
 
 using namespace rules;
@@ -56,6 +57,26 @@ TEST(T6uStaticGrantedD, NumLoyaltyActNamesItsOwnEffectSource)
     EXPECT_TRUE(spec.onlySourceAbs);
     EXPECT_EQ(spec.loyaltyAdditional, 2);
     EXPECT_FALSE(spec.loyaltyTwice);
+}
+
+TEST(T6uStaticGrantedD, LoseAbilitiesReadsTheCombatRestrictionBesideIt)
+{
+    // "another target permanent loses all abilities and can't attack or block": the hidden keyword is the combat
+    // restriction's, judged from the same line.
+    const ScriptAbility line = ScriptAbility::parse(QStringLiteral(
+        "Mode$ Continuous | Affected$ Card.IsRemembered | AddHiddenKeyword$ CARDNAME can't attack or block. | "
+        "RemoveAllAbilities$ True"));
+    const LoseAbilitiesStatic lose = LoseAbilitiesStatic::parse(line, {});
+    EXPECT_TRUE(lose.present);
+    EXPECT_TRUE(lose.supported()) << lose.unsupported.join(',').toStdString();
+}
+
+TEST(T6uStaticGrantedD, LoseAbilitiesKeepsAnUnreadHiddenKeywordManual)
+{
+    const ScriptAbility line = ScriptAbility::parse(QStringLiteral(
+        "Mode$ Continuous | Affected$ Card.IsRemembered | AddHiddenKeyword$ CARDNAME is awesome. | "
+        "RemoveAllAbilities$ True"));
+    EXPECT_FALSE(LoseAbilitiesStatic::parse(line, {}).supported());
 }
 
 TEST(T6uStaticGrantedD, NumLoyaltyActKeepsTheOtherSourceFormsManual)
