@@ -59,8 +59,8 @@ TEST(UnpromptedAfter, OtherChosenPicksStayRefused)
     EXPECT_EQ(reasonsOf(kToken, "DB$ Sacrifice | SacValid$ Self | Optional$ True"), QStringList{"prompt:after-token"});
     EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | NumCards$ X")
                     .contains("prompt:after-changezone"));
-    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | DiscardValid$ Land"),
-              QStringList{"prompt:after-changezone"});
+    // A random discard with a restricted pool asks nobody: the pick handler runs it against the live hand.
+    EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | DiscardValid$ Land").isEmpty());
     EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Hand | RememberDiscarded$ True"),
               QStringList{"prompt:after-changezone"});
 }
