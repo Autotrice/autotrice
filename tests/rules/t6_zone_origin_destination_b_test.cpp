@@ -67,23 +67,33 @@ TEST(T6ZoneOriginDestinationB, TriggeredCardReturnToTopOrBottomOfLibraryIsSuppor
 TEST(T6ZoneOriginDestinationB, TriggeredCardReturnToAMiddleLibraryPosition)
 {
     // The God-Eternal cycle / Gandalf, White Rider / Ilharg, the Raze-Boar: "when this dies, you may put it into
-    // its owner's library third from the top". A middle position is only read when the library is shuffled anyway
-    // (the undo can't address it): it stays manual otherwise.
+    // its owner's library third from the top". The undo only addresses a middle position for a permanent that
+    // entered from the battlefield, so it stays manual here.
     EXPECT_FALSE(supportedTriggered("ChangeZone | Defined$ TriggeredNewCardLKICopy | Destination$ Library | "
                                     "LibraryPosition$ 2"));
     EXPECT_TRUE(triggeredReasonsOf("ChangeZone | Defined$ TriggeredNewCardLKICopy | Destination$ Library | "
                                    "LibraryPosition$ 2")
                     .contains(QStringLiteral("param:ChangeZone.LibraryPosition")));
-    EXPECT_TRUE(supportedTriggered("ChangeZone | Defined$ TriggeredNewCardLKICopy | Destination$ Library | "
-                                   "LibraryPosition$ 2 | Shuffle$ True"));
+    // A shuffle does not make the position readable: the server refuses the shuffle for an unnamed origin too.
+    EXPECT_FALSE(supportedTriggered("ChangeZone | Defined$ TriggeredNewCardLKICopy | Destination$ Library | "
+                                    "LibraryPosition$ 2 | Shuffle$ True"));
+    const QStringList shuffleReasons = triggeredReasonsOf(
+        "ChangeZone | Defined$ TriggeredNewCardLKICopy | Destination$ Library | LibraryPosition$ 2 | Shuffle$ True");
+    EXPECT_TRUE(shuffleReasons.contains(QStringLiteral("param:ChangeZone.LibraryPosition")));
+    EXPECT_TRUE(shuffleReasons.contains(QStringLiteral("param:ChangeZone.Shuffle")));
 }
 
-TEST(T6ZoneOriginDestinationB, TriggeredCardShuffledIntoLibraryIsSupported)
+TEST(T6ZoneOriginDestinationB, TriggeredCardShuffledIntoLibraryStaysManual)
 {
     // Bringer of Green Zenith's Twilight / Cavalier of Gales: "when this dies, shuffle it into its owner's library".
-    // The position doesn't matter once the library is shuffled, and the server shuffles after the move.
-    EXPECT_TRUE(supportedTriggered("ChangeZone | Defined$ TriggeredNewCardLKICopy | Destination$ Library | "
-                                   "Shuffle$ True"));
+    // The card's zone is only known when the move runs (no Origin$), and the server only shuffles after a move from
+    // a named zone, so the face stays manual rather than being counted as automated.
+    EXPECT_FALSE(supportedTriggered("ChangeZone | Defined$ TriggeredNewCardLKICopy | Destination$ Library | "
+                                    "Shuffle$ True"));
+    EXPECT_TRUE(triggeredReasonsOf("ChangeZone | Defined$ TriggeredNewCardLKICopy | Destination$ Library | "
+                                   "Shuffle$ True")
+                    .contains(QStringLiteral("param:ChangeZone.Shuffle")));
+    // A plain return to the top of the library is read.
     EXPECT_TRUE(supportedTriggered("ChangeZone | Defined$ TriggeredNewCardLKICopy | Destination$ Library"));
 }
 

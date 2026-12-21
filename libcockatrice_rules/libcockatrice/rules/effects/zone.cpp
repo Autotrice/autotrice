@@ -119,11 +119,12 @@ QStringList shuffleReasons(const ScriptAbility &ability, bool pick = false)
         return {};
     }
     // L474: a spell shuffled into its owner's library from the stack.
-    // An origin-less `Defined$` move (DEFINED-ANYWHERE) shuffles the card it finds in a graveyard or exile.
+    // An origin-less move is not shuffled by the server, even for DEFINED-ANYWHERE (planMove only shuffles after a
+    // move from a named zone).
     if (value != QLatin1String("True") ||
         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") ||
         (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard") &&
-         origin != QLatin1String("Exile") && origin != QLatin1String("Stack") && !origin.isEmpty() &&
+         origin != QLatin1String("Exile") && origin != QLatin1String("Stack") &&
          !(pick && origin == QLatin1String("Hand"))) ||
         (pick && ability.has(QStringLiteral("Reorder")))) {
         return {QStringLiteral("param:ChangeZone.Shuffle")};
@@ -1628,15 +1629,14 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         reasons.append(shuffleReasons(ability));
     } else if (originFromDefined) {
         // The card comes from wherever the trigger left it. A return to the battlefield is read, and so is a move
-        // into a library: the top or bottom (the library insert the undo finds again), or any position when the
-        // library is shuffled afterwards.
+        // into a library at the top or bottom (the library insert the undo finds again); the server refuses a
+        // middle position, and any shuffle after the move, for an origin it can't name.
         if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library")) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         } else if (destination == QLatin1String("Library") && ability.has(QStringLiteral("LibraryPosition"))) {
             bool numeric = false;
             const int position = ability.param(QStringLiteral("LibraryPosition")).trimmed().toInt(&numeric);
-            if ((!numeric || position > 0) &&
-                ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True")) {
+            if (!numeric || position > 0) {
                 reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
             }
         }
