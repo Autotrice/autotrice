@@ -360,12 +360,11 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
         return {};
     }
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-    static const QSet<QString> forms = {"You",           "Player",
-                                        "Opponent",      "Player.Opponent",
-                                        "Player.Other",  "TargetedController",
-                                        "Targeted",      "TargetedPlayer",
-                                        "TargetedOwner", "ParentTarget",
-                                        "ChosenPlayer"}; // J4c: ChosenPlayer needs a ChoosePlayer link
+    static const QSet<QString> forms = {
+        "You",           "Player",         "Opponent",      "Player.Opponent", "Player.Other", "TargetedController",
+        "Targeted",      "TargetedPlayer", "TargetedOwner", "ParentTarget",
+        "ChosenPlayer",    // J4c: ChosenPlayer needs a ChoosePlayer link
+        "ReplacedTarget"}; // t6b: the damaged player of a replacement body
     const bool others = who != QLatin1String("You");
     const PlayerSpec spec = PlayerSpec::parse(who);
     // CHANGEZONE-V6: a Triggered* form; checkChain keeps them to the chains that have one.
