@@ -70,6 +70,7 @@ TEST(ChooseCardZones, AZoneListPoolsEveryZone)
     EXPECT_TRUE(handYard.hand);
     EXPECT_TRUE(handYard.graveyard);
     EXPECT_FALSE(handYard.library);
+    EXPECT_TRUE(supported("ChooseCard | Choices$ Card.YouOwn | ChoiceZone$ Hand,Graveyard | Mandatory$ True"));
 
     const ChooseCardSpec command =
         specOf("DB$ ChooseCard | Choices$ Card.YouOwn | ChoiceZone$ Command,Battlefield | Mandatory$ True");

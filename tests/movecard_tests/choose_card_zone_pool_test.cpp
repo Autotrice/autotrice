@@ -114,12 +114,18 @@ const char *kScripts[][2] = {
                  "A:SP$ ChooseCard | Choices$ Creature.OppOwn | ChoiceZone$ Library | Mandatory$ True | "
                  "SubAbility$ DBHand\n"
                  "SVar:DBHand:DB$ GainLife | LifeAmount$ 3\n"},
+    // one pool spanning two zones: the caster's hand and graveyard
+    {"multipick", "Name:Test Multipick\nManaCost:B\nTypes:Sorcery\n"
+                  "A:SP$ ChooseCard | Choices$ Card.YouOwn | ChoiceZone$ Hand,Graveyard | MinAmount$ 0 | "
+                  "SubAbility$ DBGain\n"
+                  "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gravepick", "Test Libpick", "Test Librand", "Test Oppthief"}) {
+    for (const char *name :
+         {"Test Gravepick", "Test Libpick", "Test Librand", "Test Oppthief", "Test Multipick"}) {
         deck.addCard(name, "main");
     }
     for (const char *name : {"Test Bear", "Test Ogre"}) {
@@ -352,6 +358,37 @@ TEST_F(ChooseCardZonePoolTest, LoneGraveyardCandidateIsTakenWithoutAsking)
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
     EXPECT_FALSE(requestOf(ges).has_prompt());
     EXPECT_EQ(namesIn(p, ZoneNames::EXILE), QStringList{"Test Ogre"});
+}
+
+TEST_F(ChooseCardZonePoolTest, AZoneListOffersTheCardsOfEveryZone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Bear", ZoneNames::GRAVE);
+    QStringList expected;
+    for (const Server_Card *card : zone(p, ZoneNames::HAND)->getCards()) {
+        expected << card->getName();
+    }
+    CAST(spell, "Test Multipick", p);
+    expected.removeAll(QStringLiteral("Test Multipick"));
+    expected << QStringLiteral("Test Bear");
+    expected.sort();
+    GameEventStorage ges;
+    const Response::ResponseCode code = resolve(p, spell, ges);
+    ASSERT_EQ(code, Response::RespOk) << "refusal: " << refusalOf(ges).toStdString();
+    const Event_PromptRequest ask = requestOf(ges);
+    int prompts = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        prompts += item->getGameEvent().HasExtension(Event_PromptRequest::ext) ? 1 : 0;
+    }
+    ASSERT_TRUE(ask.has_prompt()) << "the hand/graveyard pick is asked, not refused (prompt events: " << prompts
+                                  << ", options: " << ask.prompt().options_size() << ")";
+    QStringList offered;
+    for (const auto &option : ask.prompt().options()) {
+        offered << QString::fromStdString(option.label());
+    }
+    offered.sort();
+    EXPECT_EQ(offered, expected) << "the caster's hand and graveyard are both on offer";
 }
 
 TEST_F(ChooseCardZonePoolTest, LibraryPickIsShownToTheChooserOnly)
