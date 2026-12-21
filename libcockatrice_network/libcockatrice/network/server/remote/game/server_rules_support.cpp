@@ -842,6 +842,17 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
                 }
             }
             QStringList types = grant.types;
+            if (grant.allNonBasicLandTypes) {
+                // AllNonBasicLandType: every land subtype but the five basics (the library knows them).
+                static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"),
+                                                   QStringLiteral("Swamp"), QStringLiteral("Mountain"),
+                                                   QStringLiteral("Forest")};
+                for (const QString &landType : library.landTypes()) {
+                    if (!basics.contains(landType) && !types.contains(landType)) {
+                        types.append(landType);
+                    }
+                }
+            }
             // CHOSEN-TYPE: only a subtype is added; a chosen card type would change what the card-type tests see.
             static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
                                                   "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
@@ -1496,6 +1507,26 @@ void fillCombatRelations(rules::CardFacts &facts,
         facts.blockedThisTurnKnown = true;
         for (const CombatAttack &attack : combat.getAttacks()) {
             facts.blockedThisTurn = facts.blockedThisTurn || attack.blockers.contains(keyOf(card));
+        }
+    }
+    // T6-SEL-COMBAT-REFS: `blockingCreatureYouCtrl` (the attacker the card blocks is controlled by the resolving
+    // player) and `blockingEnchanted` / `blockingEquipped` (the attacker is the card the source is attached to).
+    // Both stay unknown when there is no combat entry to read, never a guess.
+    if (youPlayer && inCombat) {
+        facts.combat.blockingYouCtrlKnown = true;
+        for (const CombatAttack &attack : combat.getAttacks()) {
+            if (attack.blockers.contains(keyOf(card))) {
+                facts.combat.blockingYouCtrl =
+                    facts.combat.blockingYouCtrl || attack.attackerPlayerId == youPlayer->getPlayerId();
+            }
+        }
+    }
+    if (inCombat && onBattlefield(source)) {
+        if (const Server_Card *host = source->getParentCard(); onBattlefield(host)) {
+            if (const CombatAttack *hostAttack = combat.findAttack(keyOf(host).first, keyOf(host).second)) {
+                facts.combat.blockingAttachedSourceKnown = true;
+                facts.combat.blockingAttachedSource = hostAttack->blockers.contains(keyOf(card));
+            }
         }
     }
     // Q1c: the combat forms that name the cards an Effect remembered. A match is settled at once; a "no" needs every

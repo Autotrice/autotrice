@@ -334,6 +334,14 @@ public:
                 livePlayers.append(live);
             }
         }
+        // #2297: the counters are an AddCounter event. A counter line the server can't apply to it keeps this by
+        // hand: nothing is placed and the gap is recorded.
+        if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                game, *library, livePlayers, rules::ReplacementSpec::AddCounterEvent, card, {}, {}, false, false,
+                nameOf(card), QStringLiteral("PutCounter"), QStringLiteral("resolve"));
+            !gate.allowed()) {
+            return;
+        }
         const int landing =
             effectsupport::replacedCounterCount(*library, livePlayers, card, battlefield, kind, amount, controller);
         if (landing <= 0) {
@@ -396,49 +404,129 @@ private:
 };
 
 /// S2b: deals the damage a redirect body (`ReplaceEffect | VarName$ Affected` or `ReplaceSplitDamage`) sent
-/// elsewhere. It uses the ordinary life/damage primitives, so undo takes it back like any other damage step.
+/// elsewhere. It is an ordinary damage event: prevention lines and shields apply, the amount lines are read and a
+/// DamageDone trigger is noted. Undo takes it back like any other damage step.
 class RedirectDamageEffect : public PlannedEffect
 {
 public:
-    RedirectDamageEffect(Server_Player *_player, int _amount) : player(_player), amount(_amount)
+    RedirectDamageEffect(Server_Game *_game,
+                         const rules::CardScriptLibrary *_library,
+                         Server_Card *_source,
+                         int _sourceControllerId,
+                         Server_Player *_victim,
+                         int _amount,
+                         bool _combat)
+        : game(_game), library(_library), source(_source), sourceControllerId(_sourceControllerId), victim(_victim),
+          amount(_amount), combat(_combat)
     {
     }
-    RedirectDamageEffect(Server_Card *_card, int _amount) : card(_card), amount(_amount)
+    RedirectDamageEffect(Server_Game *_game,
+                         const rules::CardScriptLibrary *_library,
+                         Server_Card *_source,
+                         int _sourceControllerId,
+                         Server_Card *_victimCard,
+                         int _amount,
+                         bool _combat)
+        : game(_game), library(_library), source(_source), sourceControllerId(_sourceControllerId),
+          victimCard(_victimCard), amount(_amount), combat(_combat)
     {
     }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        if (player) {
-            ResolveUndoStep step;
-            // S5c: redirected damage is still damage, so `IsDamage$ True` life-loss replacements apply.
-            mutators::changeLife(player, ges, -amount, &step, true);
-            if (step.lifeDelta != 0) {
-                undoSteps.append(step);
+        Server_Player *victimPlayer = victim;
+        if (!victimPlayer && victimCard) {
+            Server_CardZone *zone = victimCard->getZone();
+            victimPlayer = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            if (!victimPlayer || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                return;
+            }
+        }
+        if (!victimPlayer || !game || !library) {
+            return;
+        }
+        int remaining = amount;
+        // A resolved Effect's or a permanent's preventing line.
+        QString effectName;
+        effectsupport::PreventingEffect preventing;
+        if (effectsupport::effectPreventsDamage(game, *library, source, sourceControllerId, victimPlayer, victimCard,
+                                                remaining, combat, &effectName, &preventing)) {
+            effectsupport::noticeEffectPrevented(ges, victimPlayer->getPlayerId(), victimCard, remaining, effectName);
+            if (preventing.effectId >= 0) {
+                ResolveUndoStep retired;
+                if (effectsupport::retireEffectStatic(game, preventing.effectId, retired)) {
+                    undoSteps.append(retired);
+                }
+                // RX2: "prevent that damage and you gain that much life".
+                if (preventing.gainLifePlayerId >= 0) {
+                    if (auto *gainer =
+                            qobject_cast<Server_Player *>(game->getPlayers().value(preventing.gainLifePlayerId))) {
+                        ResolveUndoStep gained;
+                        mutators::changeLife(gainer, ges, remaining, &gained);
+                        if (gained.lifeDelta != 0) {
+                            undoSteps.append(gained);
+                        }
+                    }
+                }
             }
             return;
         }
-        Server_CardZone *zone = card ? card->getZone() : nullptr;
-        auto *battlefield = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (!battlefield || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        // Prevention shields on the victim (a null card is the player's own shield).
+        ResolveRecord shieldRecord;
+        remaining -= effectsupport::usePreventShields(game, victimPlayer, victimCard, remaining, shieldRecord, ges,
+                                                      victimPlayer->getPlayerId(), source, library);
+        for (const ResolveUndoStep &step : shieldRecord.steps) {
+            undoSteps.append(step);
+        }
+        if (remaining <= 0) {
             return;
         }
-        const int before = card->getDamage();
-        mutators::setCardDamage(battlefield, ges, card->getId(), before + amount);
-        const int delta = card->getDamage() - before;
-        if (delta > 0) {
+        // The amount lines (doubling, "prevent N", ...).
+        int prevented = 0;
+        QString preventedBy;
+        remaining = effectsupport::replacedDamageAmount(game, *library, source, sourceControllerId, victimPlayer,
+                                                        victimCard, remaining, combat, &prevented, &preventedBy);
+        if (remaining <= 0) {
+            return;
+        }
+        if (victimCard) {
+            const int before = victimCard->getDamage();
+            mutators::setCardDamage(victimPlayer, ges, victimCard->getId(), before + remaining);
+            const int delta = victimCard->getDamage() - before;
+            if (delta > 0) {
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Damage;
+                step.playerId = victimPlayer->getPlayerId();
+                step.cardId = victimCard->getId();
+                step.delta = delta;
+                undoSteps.append(step);
+            }
+        } else {
             ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Damage;
-            step.playerId = battlefield->getPlayerId();
-            step.cardId = card->getId();
-            step.delta = delta;
-            undoSteps.append(step);
+            // S5c: redirected damage is still damage, so `IsDamage$ True` life-loss replacements apply.
+            mutators::changeLife(victimPlayer, ges, -remaining, &step, true);
+            if (step.lifeDelta != 0) {
+                undoSteps.append(step);
+            }
+        }
+        // Mode$ DamageDone triggers see the damage the redirect dealt, as the same kind of damage it replaced.
+        if (source) {
+            const bool attacking =
+                combat && game->getCombat().findAttack(sourceControllerId, source->getId()) != nullptr;
+            game->noteTriggerEvent(effectsupport::damageEvent(*library, source, sourceControllerId, victimPlayer,
+                                                              victimCard, combat, attacking, remaining));
         }
     }
 
 private:
-    Server_Player *player = nullptr;
-    Server_Card *card = nullptr;
+    Server_Game *game;
+    const rules::CardScriptLibrary *library;
+    Server_Card *source; ///< the damage's source (not the redirecting permanent)
+    int sourceControllerId;
+    Server_Player *victim = nullptr;
+    Server_Card *victimCard = nullptr;
     int amount = 0;
+    bool combat = false;
 };
 
 QString refuse(const ReplacementBodyRequest &request, const QString &api, const QString &reason)
@@ -457,13 +545,36 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
         return refuse(request, {}, QStringLiteral("this redirect has no damage amount the server can read"));
     }
     const int send = request.spec.damageBody.split > 0 ? qMin(request.spec.damageBody.split, amount) : amount;
+    // What the plain life/card change would get wrong: infect (poison or -1/-1 counters), wither on a creature,
+    // and commander damage. Those stay manual rather than being applied as ordinary damage.
+    if (Server_Card *damageSource = request.replacedSourceCard) {
+        const rules::CardFace *sourceFace =
+            request.outer.library ? serverrules::faceOf(*request.outer.library, damageSource) : nullptr;
+        const QStringList keywords = sourceFace ? sourceFace->keywords : QStringList();
+        const bool infect = keywords.contains(QStringLiteral("Infect"));
+        const bool wither = keywords.contains(QStringLiteral("Wither"));
+        if (infect || damageSource->isCommander()) {
+            return refuse(request, {}, QStringLiteral("this redirected damage from %1 needs infect or commander "
+                                                      "damage, which the server doesn't apply; deal it by hand")
+                                          .arg(nameOf(damageSource)));
+        }
+        if (wither && request.spec.damageBody.redirectTo == Body::Holder) {
+            return refuse(request, {}, QStringLiteral("this redirected damage from %1 puts -1/-1 counters instead; "
+                                                      "deal it by hand")
+                                          .arg(nameOf(damageSource)));
+        }
+    }
     const auto planFor = [&](Server_Player *player) {
-        out.append(
-            std::make_shared<BodyEffect>(request.outer.game, std::make_shared<RedirectDamageEffect>(player, send)));
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game, std::make_shared<RedirectDamageEffect>(
+                                    request.outer.game, request.outer.library, request.replacedSourceCard,
+                                    request.replacedSourceControllerId, player, send, request.combat)));
     };
     const auto planForCard = [&](Server_Card *card) {
-        out.append(
-            std::make_shared<BodyEffect>(request.outer.game, std::make_shared<RedirectDamageEffect>(card, send)));
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game, std::make_shared<RedirectDamageEffect>(
+                                    request.outer.game, request.outer.library, request.replacedSourceCard,
+                                    request.replacedSourceControllerId, card, send, request.combat)));
     };
     switch (request.spec.damageBody.redirectTo) {
         case Body::Holder:
@@ -654,10 +765,20 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         if (type.isEmpty()) {
             return QStringLiteral("this counter has no type; put it on by hand");
         }
+        Server_Card *const placed = cards.first().card;
+        if (ctx.library) {
+            // #2297: the counters are an AddCounter event, so its gate is checked before anything is planned. A
+            // counter line the server can't apply refuses the resolve; the caller records the gap.
+            if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                    nullptr, *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, placed, {}, {}, false,
+                    false, nameOf(request.source), link.api, QStringLiteral("resolve"));
+                !gate.allowed()) {
+                return gate.reason;
+            }
+        }
         out.append(std::make_shared<BodyEffect>(
-            request.outer.game,
-            std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library, request.controller,
-                                                   cards.first().card, type, amount)));
+            request.outer.game, std::make_shared<PutCounterBodyEffect>(request.outer.game, ctx.library,
+                                                                       request.controller, placed, type, amount)));
         return {};
     }
     if (link.api == QLatin1String("DealDamage")) {
@@ -671,8 +792,10 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), ctx, &amount) || amount <= 0) {
             return QStringLiteral("this reflected damage has an amount the server can't work out; deal it by hand");
         }
-        out.append(std::make_shared<BodyEffect>(request.outer.game,
-                                                std::make_shared<RedirectDamageEffect>(named.first(), amount)));
+        out.append(std::make_shared<BodyEffect>(
+            request.outer.game, std::make_shared<RedirectDamageEffect>(
+                                    request.outer.game, request.outer.library, request.replacedSourceCard,
+                                    request.replacedSourceControllerId, named.first(), amount, request.combat)));
         return {};
     }
     if (link.api == QLatin1String("RemoveCounter")) {
@@ -1252,6 +1375,8 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     request.replacedAmount = amount;
     request.replacedPlayer = victim;
     request.replacedSourceControllerId = sourceControllerId;
+    request.replacedSourceCard = source;
+    request.combat = combat;
     if (hit.effectId >= 0) {
         request.rememberedCards = hit.rememberedCards;
         request.rememberedPlayers = hit.rememberedPlayers;

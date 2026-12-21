@@ -1,5 +1,6 @@
 // C2a: Event$ Moved RunChain: `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <DB$ ChangeZone>` lines parse
-// into ReplacementSpec::enterRedirect. Scripts are made-up cards.
+// into ReplacementSpec::enterRedirect when no move body reads them (#1972 reads exile/shuffle bodies as MoveBodyLine).
+// Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -24,14 +25,15 @@ const QString kLine = QStringLiteral(
     "ReplaceWith$ Body");
 } // namespace
 
-TEST(MovedRunchainSpecTest, EnterExileIsParsedAndStaysUnsupported)
+// automated by #1972: an entering line whose body sends the card to exile or the library is read as a move body
+// (moveVerdict applies it), so the kind is MoveBodyLine and the enterRedirect fallback is not tried.
+TEST(MovedRunchainSpecTest, EnterExileIsReadAsAMoveBody)
 {
     const ReplacementSpec s = parseLine(kLine, kExile);
-    ASSERT_TRUE(s.enterRedirect.present);
-    EXPECT_EQ(s.enterRedirect.newDestination, "Exile");
-    EXPECT_FALSE(s.enterRedirect.shuffle);
-    EXPECT_TRUE(s.enterRedirect.validCard.isSupported());
-    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported); // the server does not apply it yet: it must keep blocking
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
+    EXPECT_EQ(s.moveBody.newDestination, "Exile");
+    EXPECT_FALSE(s.moveBody.shuffle);
+    EXPECT_FALSE(s.enterRedirect.present);
 }
 
 TEST(MovedRunchainSpecTest, EnterShuffleIsParsed)
@@ -39,9 +41,10 @@ TEST(MovedRunchainSpecTest, EnterShuffleIsParsed)
     const ReplacementSpec s =
         parseLine(kLine, QStringLiteral("DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Library | Defined$ "
                                         "ReplacedCard | Reveal$ True | Shuffle$ True"));
-    ASSERT_TRUE(s.enterRedirect.present);
-    EXPECT_EQ(s.enterRedirect.newDestination, "Library");
-    EXPECT_TRUE(s.enterRedirect.shuffle);
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
+    EXPECT_EQ(s.moveBody.newDestination, "Library");
+    EXPECT_TRUE(s.moveBody.shuffle);
+    EXPECT_FALSE(s.enterRedirect.present);
 }
 
 TEST(MovedRunchainSpecTest, OtherShapesAreNotParsed)

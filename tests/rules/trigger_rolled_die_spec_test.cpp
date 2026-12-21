@@ -62,13 +62,16 @@ TEST(RolledDieSpec, UnsetResultNeverSatisfiesFilters)
 
 TEST(RolledDieSpec, UntrackedFormsStayManual)
 {
-    EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | ValidResult$ Highest | Execute$ X")).supported());
+    // automated by #2228: ValidResult$ Highest is the die's top face, judged from the event's result and sides.
+    EXPECT_TRUE(specOf(QStringLiteral("Mode$ RolledDie | ValidResult$ Highest | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | Number$ 3 | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | ValidSides$ X | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | TriggerZones$ Hand | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDieOnce | ValidPlayer$ Elf | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDieOnce | ValidResult$ 6 | Execute$ X")).supported());
-    EXPECT_FALSE(specOf(QStringLiteral("Mode$ FlippedCoinOnce | ValidPlayer$ You | Execute$ X")).supported());
+    // FlippedCoinOnce is automated by #1948 (batched per watcher like RolledDieOnce); an untracked result stays manual.
+    EXPECT_TRUE(specOf(QStringLiteral("Mode$ FlippedCoinOnce | ValidPlayer$ You | Execute$ X")).supported());
+    EXPECT_FALSE(specOf(QStringLiteral("Mode$ FlippedCoinOnce | ValidResult$ Heads | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ FlippedCoin | ValidResult$ Heads | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | RolledToVisitAttractions$ True | Execute$ X")).supported());
 }

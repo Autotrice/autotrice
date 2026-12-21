@@ -1,8 +1,8 @@
 // SetState (Transform, Flip, TurnFaceDown and TurnFaceUp) and Meld: the support side. The resolve side is
 // game/effects/set_state_handler.cpp in the network library. The parsing is rules::SetStateSpec (XFORM-S1a); only
 // `Mode$ Transform`, `Mode$ Flip` and `Mode$ TurnFaceDown` (without FaceDownPower$ and the like) and `Mode$ TurnFaceUp`
-// on the source itself or one targeted permanent are resolved. Unspecialize and the meld itself stay manual, but a
-// well-formed `Meld` link is read like a state change so the rest of the card can automate.
+// on the source itself or one targeted permanent are resolved, and a well-formed `Meld` link (the server exiles the
+// pair and returns the melded permanent, #2067). Unspecialize stays manual.
 
 #include "../effect_registry.h"
 #include "../set_state_spec.h"
@@ -89,7 +89,7 @@ void registerSetStateChecks(EffectRegistry &registry)
         return checkSetState(ability, svars);
     };
     registry.add(QStringLiteral("SetState"), check);
-    // MELD: the pair (Name/Primary/Secondary) is read by SetStateSpec; the meld itself is resolved by hand.
+    // MELD: the pair (Name/Primary/Secondary) is read by SetStateSpec; the server resolves it (set_state_handler.cpp).
     registry.add(QStringLiteral("Meld"), check);
     EffectCheck unlock;
     unlock.check = checkUnlockDoor;

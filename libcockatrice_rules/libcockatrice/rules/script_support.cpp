@@ -163,7 +163,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secretly$ True hides the votes so far.
-        // VoteMessage$ is the prompt's text. EachVote$ True runs every choice that got a vote, not only the most-voted.
+        // VoteMessage$ is the prompt's text. EachVote$ True runs a choice once per vote for it, the voter remembered.
         // VoteSubAbility$ is spliced in after the vote's branches. Card and player votes stay manual.
         {"Vote",
          {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
@@ -195,19 +195,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
           "RememberSacrificed", "Exploit", "Random", "PayerIsYou"}},
-        // LIFE-MANA-SMALL: the long-tail APIs. Balance settles the battlefield (Valid$) or a hand (Zone$) at the
-        // smallest count among the players; BidLife bids life in turn order and runs the winner's BidSubAbility$;
-        // ChangeX sets the X of the spell ability a trigger is about; ChooseEvenOdd is the caster's even/odd pick;
-        // DrainMana empties a player's pool (DrainMana$ True adds it to the caster's, RememberDrainedMana$ remembers
-        // it); ExchangeLifeVariant swaps a life total with the source's power or toughness; ExchangePower swaps two
-        // creatures' power for a duration.
-        {"Balance", {"Valid", "Zone"}},
-        {"BidLife", {"ValidTgts", "OtherBidder", "StartBidding", "AIBidMax", "BidSubAbility"}},
-        {"ChangeX", {"Defined", "Value"}},
-        {"ChooseEvenOdd", {"Defined"}},
-        {"DrainMana", {"Defined", "DrainMana", "RememberDrainedMana"}},
-        {"ExchangeLifeVariant", {"Defined", "Mode", "ValidTgts"}},
-        {"ExchangePower", {"ValidTgts", "TargetMin", "TargetMax", "TargetUnique", "BasePower", "Duration", "Defined"}},
+        // LIFE-MANA-SMALL (#2059) APIs Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
+        // ExchangePower are not listed: no server handler resolves them yet, so their cards stay manual (#2286).
+        // checkLifeManaSmallParam keeps their parameter readers for when the handlers land.
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
         {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
@@ -1512,9 +1502,9 @@ QStringList discardDefinedReasons(const ScriptAbility &ability)
     return reasons;
 }
 
-/// LIFE-MANA-SMALL: the parameters of the long-tail APIs that need more than their name in the allowed set
-/// (Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant, ExchangePower). Returns true when it
-/// judged @p key, adding a reason when the value is not one the effect reads.
+/// LIFE-MANA-SMALL: the parameters of the long-tail APIs Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana,
+/// ExchangeLifeVariant and ExchangePower. Unused until those APIs have handlers and rejoin the allowed set (#2286).
+/// Returns true when it judged @p key, adding a reason when the value is not one the effect reads.
 bool checkLifeManaSmallParam(const ScriptAbility &ability,
                              const QString &key,
                              const QString &value,
@@ -2255,7 +2245,7 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (ability.api == QLatin1String("Vote") && key == QLatin1String("EachVote")) {
-            // EachVote$: every choice that got a vote runs, instead of only the most-voted one.
+            // EachVote$: each vote runs its choice once, with the voter remembered (checked as a RepeatEach below).
             if (value.trimmed() != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:Vote.EachVote"));
             }
@@ -2491,12 +2481,12 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("ValidTgts") && allowed.contains(key)) {
             const bool allowX = svars && svars->contains(QStringLiteral("X")) &&
                                 CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
-            // J5c: a single-card target of these APIs is judged with the source's combat entry (cardTargetLegality). An
-            // ability whose cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal.
-            static const QSet<QString> combatTargets = {"Destroy", "DealDamage", "Pump", "Tap", "ExchangePower"};
+            // J5c: a single-card target is judged with the source's combat entry (cardTargetLegality fills the
+            // relations for a battlefield card), so every API may read the combat-reference forms. An ability whose
+            // cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal.
             const QString cost = ability.param(QStringLiteral("Cost"));
             const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
-            const bool combatRefs = combatTargets.contains(ability.api) && !sacSource;
+            const bool combatRefs = !sacSource;
             for (const QString &part : TargetSpec::parse(value, allowX, combatRefs).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
@@ -3880,7 +3870,14 @@ void checkChain(const CardFace &face,
             ChainFlow choiceFlow = flowAfterLink(oneChoice ? before : flow, ability);
             choiceFlow.plain = plainHere; // T6: the voted choice is spliced into the chain
             choiceFlow.branchRoot = oneChoice && choiceFlow.earlier == QLatin1String("vote");
-            checkChain(choiceIndex == tiedIndex ? face : votedFace, choiceLink, reasons, choiceTargeted, choiceChosen,
+            // EachVote$: the choice runs once for each vote cast for it, with the voter remembered; the server plans
+            // each vote as a RepeatEach iteration over its voter (voteexpand::VotePass), so it is checked as one.
+            const ScriptAbility checkedLink =
+                eachVote && choiceIndex != tiedIndex
+                    ? ScriptAbility::parse(
+                          QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ %1").arg(name))
+                    : choiceLink;
+            checkChain(choiceIndex == tiedIndex ? face : votedFace, checkedLink, reasons, choiceTargeted, choiceChosen,
                        choiceFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
                 flow.hand = choiceFlow.hand;
