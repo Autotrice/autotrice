@@ -5956,6 +5956,9 @@ bool isIgnoredParam(const QString &key)
         // ShowMessage$ turns Forge's own log line for the effect on or off; the server writes its own messages, so the
         // flag changes no rule.
         "ShowMessage",
+        // UnlessAI$ is Forge's AI hint for an UnlessCost ("Never", "WillAttack"): the server asks and pays the cost the
+        // same way, so the hint changes no rule.
+        "UnlessAI",
         // An Optional$ Dig's "may" is its pick, which can take none: asking it
         // before the look only changes when the question appears, not the answer.
         "PromptToSkipOptionalAbility",

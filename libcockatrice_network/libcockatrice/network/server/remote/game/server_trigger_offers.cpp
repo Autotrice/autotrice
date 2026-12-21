@@ -1265,6 +1265,7 @@ void offerTriggers(Server_Game *game,
                 context.spell.card.sourceChosenKnown = watcher.card != nullptr;
                 context.spell.card.sourceChosenType = watcher.card ? watcher.card->getChosenType() : QString();
                 context.spell.card.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
+                context.spell.card.sourceChosenName = watcher.card ? watcher.card->getChosenName() : QString();
                 // M1-4: `MayPlaySource` asks whether this watcher's own permission let the spell be cast.
                 // CS7: two permissions covering the cast leave the answer Unknown for each of them (CR 601.2: the
                 // player picks); `castSources` lists them, so a watcher not in it is a plain No.
@@ -2719,6 +2720,9 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::Drawn, // a Draw effect's cards
         Event::Taps, Event::Untaps, Event::BecomeMonstrous,
         Event::TurnFaceUp, // a SetState effect turned a face-down permanent up (the flip hook notes the same event)
+        // A Room's door an effect unlocked or locked (UnlockDoor), and the second door's FullyUnlock: the active face
+        // moves to the door the effect left showing, so the offer is that half's trigger.
+        Event::DoorUnlocked, Event::FullyUnlock,
         // counters an effect or an ability put on or took off (costs too)
         Event::CounterAddedOnce, Event::CounterAdded, Event::CounterRemovedOnce, Event::CounterRemoved,
         Event::Transformed, Event::Scry, Event::Surveil, Event::RingTempts, Event::RingTemptsPlayer,
