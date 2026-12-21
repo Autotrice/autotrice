@@ -102,13 +102,20 @@ const char *kScripts[][2] = {
                 "SVar:Note:Count$Valid Land.YouCtrl\n"},
     {"orphan", "Name:Test Orphan\nManaCost:\nTypes:Land\n"
                "SVar:TrigOrphan:DB$ Clone | ValidTgts$ Land | GainThisAbility$ True | AddSVars$ TrigOrphan\n"},
+    {"broken", "Name:Test Broken\nManaCost:\nTypes:Land\n"
+               "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ TrigBroken | TriggerZones$ Battlefield\n"
+               "SVar:TrigBroken:DB$ Clone | ValidTgts$ Land | GainThisAbility$ True | AddTriggers$ GrantedTrig | "
+               "AddSVars$ GrantedTrig\n"
+               "SVar:GrantedTrig:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+               "Execute$ NotGranted\n"
+               "SVar:NotGranted:DB$ Draw | Defined$ You | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Stage", "Test Forest", "Test Plains", "Test Sub", "Test Shifter", "Test Orphan"}) {
+    for (const char *name : {"Test Bear", "Test Stage", "Test Forest", "Test Plains", "Test Sub", "Test Shifter",
+                             "Test Orphan", "Test Broken"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -403,6 +410,26 @@ TEST_F(CloneGainAbilityTest, TriggeredFormWithoutItsTriggerOnTheSourceIsRefused)
     EXPECT_FALSE(planClone(*this, line, orphan, forest, plan).isEmpty());
     EXPECT_TRUE(plan.effects.isEmpty());
     EXPECT_TRUE(orphan->getCopyOf().isEmpty());
+}
+
+TEST_F(CloneGainAbilityTest, GrantedTriggerThatRunsAnUngrantedSVarIsRefused)
+{
+    startGame();
+    Server_Card *broken = put(players[0], "Test Broken");
+    Server_Card *forest = put(players[1], "Test Forest");
+    ASSERT_NE(broken, nullptr);
+    ASSERT_NE(forest, nullptr);
+    const rules::CardFace *face = serverrules::printedFaceOf(server.library, broken);
+    ASSERT_NE(face, nullptr);
+    const QString line = face->svars.value(QStringLiteral("TrigBroken"));
+    ASSERT_FALSE(line.isEmpty());
+    // GrantedTrig's Execute$ names NotGranted, which AddSVars$ does not carry: planning refuses instead of
+    // building a copy whose trigger points at an SVar its face does not define.
+    EffectPlan plan;
+    EXPECT_FALSE(planClone(*this, line, broken, forest, plan).isEmpty());
+    EXPECT_TRUE(plan.effects.isEmpty());
+    EXPECT_TRUE(broken->getCopyOf().isEmpty());
+    EXPECT_TRUE(broken->getCopyMods().isEmpty());
 }
 
 } // namespace
