@@ -6023,9 +6023,12 @@ bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QStr
     }
     if (family == QLatin1String("Morph") || family == QLatin1String("Megamorph") ||
         family == QLatin1String("Disguise")) {
-        // `CardManaCost` is the card's own cost, which a grant does not carry: it stays manual there.
-        return !rest.isEmpty() && !rest.contains(QLatin1String("CardManaCost")) &&
-               keywordCostReadable(Cost::parse(rest), svars);
+        // `CardManaCost` is the recipient's own mana cost, known when the keyword is applied: the shape is read
+        // like the printed line (checkKeywords substitutes the face cost), and turning the card face up stays with
+        // the players.
+        QString costText = rest;
+        costText.replace(QLatin1String("CardManaCost"), QStringLiteral("0"));
+        return !rest.isEmpty() && keywordCostReadable(Cost::parse(costText), svars);
     }
     return false;
 }
