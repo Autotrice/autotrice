@@ -2527,8 +2527,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         if (term.props.isEmpty() && term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) &&
             !isAnyBase(term.base) && !term.stackAbility && !isSpellBase(term.base) && !memoryBase &&
             !typeProps().contains(term.base) && !subtypeProps().contains(term.base) &&
-            (known(term.base, true) ||
-             (term.base.startsWith(QLatin1Char('!')) && known(term.base.mid(1), true)))) {
+            (known(term.base, true) || (term.base.startsWith(QLatin1Char('!')) && known(term.base.mid(1), true)))) {
             term.props = {term.base};
             term.base = QStringLiteral("Card");
         }
@@ -3197,8 +3196,8 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         } else if (prop == QLatin1String("OwnerDoesntControl")) {
             // The permanent is controlled by a player other than its owner (it changed hands). Both ids must be read.
             m = (!card.ownerKnown || card.controllerId < 0) ? Match::Unknown
-                : card.ownerId != card.controllerId        ? Match::Yes
-                                                          : Match::No;
+                : card.ownerId != card.controllerId         ? Match::Yes
+                                                            : Match::No;
         } else if (prop == QLatin1String("NotDefinedTargeted")) {
             m = !card.targetedCardKnown ? Match::Unknown : card.isTargetedCard ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("targetedBy")) {
