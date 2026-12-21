@@ -69,3 +69,27 @@ TEST(T6RememberOtherProducersB, AlterAttributeRemembersAlteredCards)
     EXPECT_TRUE(reasons("AlterAttribute | Defined$ Self | Attributes$ Suspected | RememberAltered$ Maybe")
                     .contains(QStringLiteral("param:AlterAttribute.RememberAltered")));
 }
+
+TEST(T6RememberOtherProducersB, ChooseSourceRemembersTheChosenCard)
+{
+    EXPECT_TRUE(supported("ChooseSource | Defined$ You | Choices$ Card | RememberChosen$ True | SubAbility$ DBPut",
+                          kCounterRemembered));
+    EXPECT_FALSE(supported("ChooseSource | Defined$ You | Choices$ Card | SubAbility$ DBPut", kCounterRemembered));
+    EXPECT_FALSE(supported("ChooseSource | Defined$ You | Choices$ Card | RememberChosen$ Maybe"));
+    EXPECT_TRUE(reasons("ChooseSource | Defined$ You | Choices$ Card | RememberChosen$ Maybe")
+                    .contains(QStringLiteral("param:ChooseSource.RememberChosen")));
+}
+
+TEST(T6RememberOtherProducersB, ChooseNumberRemembersTheChosenNumber)
+{
+    const char *reader = "SVar:DBDraw:DB$ Draw | NumCards$ X\nSVar:X:Count$RememberedNumber";
+    EXPECT_TRUE(supported("ChooseNumber | Min$ 1 | Max$ 3 | RememberChosen$ True | SubAbility$ DBDraw", reader));
+    EXPECT_TRUE(supported("ChooseNumber | Min$ 1 | Max$ 3 | RememberHighest$ True | SubAbility$ DBDraw", reader));
+    // Without a remembering flag the later link reads no chosen number: the choice is unused.
+    EXPECT_FALSE(supported("ChooseNumber | Min$ 1 | Max$ 3 | SubAbility$ DBDraw", reader));
+    EXPECT_FALSE(supported("ChooseNumber | Min$ 1 | Max$ 3 | RememberChosen$ Maybe"));
+    EXPECT_TRUE(reasons("ChooseNumber | Min$ 1 | Max$ 3 | RememberChosen$ Maybe")
+                    .contains(QStringLiteral("param:ChooseNumber.RememberChosen")));
+    EXPECT_TRUE(reasons("ChooseNumber | Min$ 1 | Max$ 3 | RememberHighest$ Maybe")
+                    .contains(QStringLiteral("param:ChooseNumber.RememberHighest")));
+}

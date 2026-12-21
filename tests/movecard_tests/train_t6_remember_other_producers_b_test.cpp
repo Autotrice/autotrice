@@ -102,12 +102,18 @@ const char *kScripts[][2] = {
                   "SubAbility$ DBDraw\n"
                   "SVar:DBDraw:DB$ Draw | NumCards$ X\n"
                   "SVar:X:Remembered$Amount\n"},
+    {"chooser", "Name:Test Chooser\nManaCost:0\nTypes:Artifact\n"
+                "A:AB$ ChooseSource | Cost$ 0 | Choices$ Creature | RememberChosen$ True | SubAbility$ DBPutCounter\n"
+                "A:AB$ ChooseNumber | Cost$ 0 | Min$ 1 | Max$ 3 | RememberChosen$ True | SubAbility$ DBDraw\n"
+                "SVar:DBPutCounter:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"
+                "SVar:DBDraw:DB$ Draw | NumCards$ X\n"
+                "SVar:X:Count$RememberedNumber\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Phaser", "Test Suspecter", "Test Bear"}) {
+    for (const char *name : {"Test Phaser", "Test Suspecter", "Test Chooser", "Test Bear"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -278,6 +284,30 @@ protected:
         return players[0]->cmdResolveCard(cmd, rc, ges);
     }
 
+    /// The prompt asked of the responder in @p ges.
+    static Event_PromptRequest requestOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+                return event.GetExtension(Event_PromptRequest::ext);
+            }
+        }
+        return {};
+    }
+
+    Response::ResponseCode answer(unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
+    {
+        Command_PromptResponse reply;
+        reply.set_prompt_id(promptId);
+        for (unsigned option : options) {
+            reply.add_option(option);
+        }
+        ResponseContainer rc(0);
+        return players[0]->cmdPromptResponse(reply, rc, ges);
+    }
+
     static int handSize(const Server_Player *player)
     {
         return zone(const_cast<Server_Player *>(player), ZoneNames::HAND)->getCards().size();
@@ -336,6 +366,42 @@ TEST_F(RememberOtherProducersBT6Test, AlterAttributeRememberAlteredIsReadByTheNe
 
     EXPECT_TRUE(suspecter->isSuspected());
     EXPECT_EQ(handSize(players[0]), hand + 1); // Remembered$Amount was the one altered card
+}
+
+TEST_F(RememberOtherProducersBT6Test, ChooseSourceRememberChosenIsReadByTheNextLink)
+{
+    startGame();
+    Server_Card *chooser = put(players[0], QStringLiteral("Test Chooser"));
+    Server_Card *bear = put(players[1], QStringLiteral("Test Bear"));
+    ASSERT_NE(chooser, nullptr);
+    ASSERT_NE(bear, nullptr);
+
+    GameEventStorage activated;
+    ASSERT_EQ(activate(chooser, activated, 0), Response::RespOk);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(stackTop(), resolved), Response::RespOk) << refusalReason(resolved).toStdString();
+
+    // The one creature is the source chosen, and the next link put a counter on it.
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 1);
+}
+
+TEST_F(RememberOtherProducersBT6Test, ChooseNumberRememberChosenIsReadByTheNextLink)
+{
+    startGame();
+    Server_Card *chooser = put(players[0], QStringLiteral("Test Chooser"));
+    ASSERT_NE(chooser, nullptr);
+    const int hand = handSize(players[0]);
+
+    GameEventStorage activated;
+    ASSERT_EQ(activate(chooser, activated, 1), Response::RespOk);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(stackTop(), asked), Response::RespOk) << refusalReason(asked).toStdString();
+    const Event_PromptRequest prompt = requestOf(asked);
+    ASSERT_TRUE(prompt.has_prompt());
+    GameEventStorage answered;
+    ASSERT_EQ(answer(prompt.prompt().prompt_id(), {1}, answered), Response::RespOk) // the second option: 2
+        << refusalReason(answered).toStdString();
+    EXPECT_EQ(handSize(players[0]), hand + 2);
 }
 
 } // namespace

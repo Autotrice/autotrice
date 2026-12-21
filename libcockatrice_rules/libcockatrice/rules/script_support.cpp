@@ -3108,6 +3108,11 @@ static bool plansRememberedCards(const ScriptAbility &ability)
         if (!planned.contains(key)) {
             return false;
         }
+        // ChooseNumber remembers a number and ChoosePlayer a player: not the cards `Defined$ Remembered` reads.
+        if (key == QLatin1String("RememberChosen") &&
+            (ability.api == QLatin1String("ChooseNumber") || ability.api == QLatin1String("ChoosePlayer"))) {
+            return false;
+        }
     }
     return remembers;
 }
