@@ -573,9 +573,9 @@ TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
         EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << line;
     }
     // automated by #2025 (Command-zone holders; kept by #2096).
-    EXPECT_EQ(parse(face("Event$ DamageDone | ActiveZones$ Command | Prevent$ True | ValidTarget$ Creature.YouCtrl"))
-                  .kind,
-              ReplacementSpec::DamagePrevention);
+    EXPECT_EQ(
+        parse(face("Event$ DamageDone | ActiveZones$ Command | Prevent$ True | ValidTarget$ Creature.YouCtrl")).kind,
+        ReplacementSpec::DamagePrevention);
     // An IsPresent$ gate on the shield's own permanent is read by the selector code now (it is no longer manual).
     const ReplacementSpec present = parse(face("Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.Self | "
                                                "IsPresent$ Artifact.Creature+YouCtrl+attacking"));

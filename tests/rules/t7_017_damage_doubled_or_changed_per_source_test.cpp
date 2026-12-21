@@ -21,9 +21,8 @@ ReplacementSpec parseLine(const QString &line, const QString &svars)
     return ReplacementSpec::parse(face, face.replacements.first());
 }
 
-const QString kDoublingSvars =
-    QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
-                   "SVar:X:ReplaceCount$DamageAmount/Twice");
+const QString kDoublingSvars = QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                                              "SVar:X:ReplaceCount$DamageAmount/Twice");
 
 ReplacementSpec twice(const QString &filters)
 {
@@ -69,8 +68,7 @@ TEST(TrainT7_017DamageDoubled, ChosenAndRememberedPlayerFiltersAreRead)
     // Sawhorn Nemesis and The Countdown Is at One: only the target half names a player.
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card,Emblem | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen")).kind,
               ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.IsRemembered")).kind,
-              ReplacementSpec::DamageAmountLine);
+    EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.IsRemembered")).kind, ReplacementSpec::DamageAmountLine);
 }
 
 TEST(TrainT7_017DamageDoubled, EnchantedPlayerTargetIsRead)
@@ -104,8 +102,8 @@ TEST(TrainT7_017DamageDoubled, StillManualFormsStayRefused)
     // A player form the damage check does not read.
     EXPECT_NE(twice(QStringLiteral("ValidTarget$ Player.Other")).kind, ReplacementSpec::DamageAmountLine);
     // A plain prevention line keeps its old refusals: the chosen player of a ChoosePlayer link is not read there.
-    const ReplacementSpec chosen = parseLine(
-        QStringLiteral("Event$ DamageDone | Prevent$ True | ValidSource$ Creature.ChosenCtrl"), QString());
+    const ReplacementSpec chosen =
+        parseLine(QStringLiteral("Event$ DamageDone | Prevent$ True | ValidSource$ Creature.ChosenCtrl"), QString());
     EXPECT_FALSE(chosen.prevention.supported());
 
     // Rock Hydra: a ReplaceDamage body with a further link has no handler yet.

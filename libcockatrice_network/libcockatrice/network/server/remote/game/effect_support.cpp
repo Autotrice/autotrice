@@ -2909,9 +2909,8 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
         const bool mine = victim->getPlayerId() == holderId;
         if (victimCard) {
             if (p.hasTargetCard) {
-                rules::CardFacts facts =
-                    serverrules::factsOf(library, victimCard, mine, holder && victimCard == holder,
-                                         holder && holder->getParentCard() == victimCard, holder);
+                rules::CardFacts facts = serverrules::factsOf(library, victimCard, mine, holder && victimCard == holder,
+                                                              holder && holder->getParentCard() == victimCard, holder);
                 facts.rememberedPlayerIds = rememberedPlayers;
                 facts.rememberedPlayerKnown = holder && holder->isRememberedKnown();
                 facts.controlledByRememberedPlayer = rememberedPlayers.contains(victim->getPlayerId());

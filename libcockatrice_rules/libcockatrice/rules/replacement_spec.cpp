@@ -2468,8 +2468,7 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         }
         out.filter.condition = gate;
         for (const auto &[key, value] : r.params) {
-            if (StaticCondition::isGateKey(key) || key == QLatin1String("Delirium") ||
-                key == QLatin1String("Revolt")) {
+            if (StaticCondition::isGateKey(key) || key == QLatin1String("Delirium") || key == QLatin1String("Revolt")) {
                 out.filter.permanentReasons.removeAll(QStringLiteral("prevent:") + key);
             }
         }
