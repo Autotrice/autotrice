@@ -436,6 +436,99 @@ bool parseRevealOrTapped(const CardFace &face, const ScriptAbility &r, Replaceme
     return true;
 }
 
+/// T6: "If CARDNAME would enter, sacrifice <N> <permanent> instead. If you do, put it onto the battlefield; if you
+/// don't, put it into its owner's graveyard" (Lotus Vale, Kjeldoran Outpost, Scorched Ruins). The sacrifice remembers
+/// what it took, and the two ChangeZone links below send the replaced card to the graveyard or back to the battlefield
+/// by the remembered size. Returns false for another sacrifice body (devour, ...).
+bool parsePayBefore(const CardFace &face,
+                    const ScriptAbility &line,
+                    const ScriptAbility &body,
+                    ReplacementSpec::EnterPrompt &out)
+{
+    if (body.kind != QLatin1String("DB") || body.api != QLatin1String("Sacrifice") ||
+        body.param(QStringLiteral("RememberSacrificed")).trimmed() != QLatin1String("True") ||
+        body.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+        return false;
+    }
+    const ScriptAbility toGrave =
+        ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+    if (toGrave.api != QLatin1String("ChangeZone") ||
+        toGrave.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Graveyard")) {
+        return false;
+    }
+    out.kind = ReplacementSpec::EnterPrompt::Kind::PayBefore;
+    out.svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
+
+    static const QSet<QString> lineKeys = {"ValidCard",         "Destination", "ReplaceWith",
+                                           "ReplacementResult", "Description", "ActiveZones"};
+    static const QSet<QString> sacKeys = {
+        "Defined",      "Amount",     "SacValid",         "SacMessage",      "RememberSacrificed",
+        "StrictAmount", "SubAbility", "SpellDescription", "StackDescription"};
+    if (!onlyKeys(line, lineKeys) || line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+        out.reasons.append(QStringLiteral("etbpaybefore:line"));
+        return true;
+    }
+    if (!onlyKeys(body, sacKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+        out.reasons.append(QStringLiteral("etbpaybefore:sacrifice"));
+        return true;
+    }
+    const QString selector = body.param(QStringLiteral("SacValid")).trimmed();
+    if (selector.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
+        out.reasons.append(QStringLiteral("etbpaybefore:sacvalid"));
+        return true;
+    }
+    out.paySelector = selector;
+    const QString amountText = body.param(QStringLiteral("Amount")).trimmed();
+    bool amountOk = false;
+    const int amount = amountText.isEmpty() ? 1 : amountText.toInt(&amountOk);
+    if (!amountText.isEmpty() && (!amountOk || amount < 1 || amount > 20)) {
+        out.reasons.append(QStringLiteral("etbpaybefore:amount"));
+        return true;
+    }
+    out.payAmount = amount;
+
+    static const QSet<QString> moveKeys = {
+        "Origin", "Destination", "Defined", "ConditionCheckSVar", "ConditionSVarCompare", "SubAbility"};
+    const QString xName = toGrave.param(QStringLiteral("ConditionCheckSVar")).trimmed();
+    const ScriptAbility toField =
+        ScriptAbility::parse(face.svars.value(toGrave.param(QStringLiteral("SubAbility")).trimmed()));
+    if (!onlyKeys(toGrave, moveKeys) || toGrave.param(QStringLiteral("Origin")).trimmed() != QLatin1String("All") ||
+        toGrave.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard") || xName.isEmpty() ||
+        face.svars.value(xName).trimmed() != QLatin1String("Remembered$Amount") || !toField.isValid() ||
+        toField.kind != QLatin1String("DB") || toField.api != QLatin1String("ChangeZone") ||
+        !onlyKeys(toField, moveKeys) || toField.param(QStringLiteral("Origin")).trimmed() != QLatin1String("All") ||
+        toField.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        toField.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard") ||
+        toField.param(QStringLiteral("ConditionCheckSVar")).trimmed() != xName) {
+        out.reasons.append(QStringLiteral("etbpaybefore:move"));
+        return true;
+    }
+    static const QRegularExpression lt(QStringLiteral("^LT(\\d{1,2})$"));
+    static const QRegularExpression ge(QStringLiteral("^GE(\\d{1,2})$"));
+    const QString graveCompare = toGrave.param(QStringLiteral("ConditionSVarCompare")).trimmed();
+    const QString fieldCompare = toField.param(QStringLiteral("ConditionSVarCompare")).trimmed();
+    const QRegularExpressionMatch ltMatch = lt.match(graveCompare);
+    const QRegularExpressionMatch geMatch = ge.match(fieldCompare);
+    const bool graveOk =
+        (ltMatch.hasMatch() && ltMatch.captured(1).toInt() == amount) || graveCompare == QLatin1String("EQ0");
+    const bool fieldOk =
+        (geMatch.hasMatch() && geMatch.captured(1).toInt() == amount) || fieldCompare == QLatin1String("EQ1");
+    if (!graveOk || !fieldOk) {
+        out.reasons.append(QStringLiteral("etbpaybefore:compare"));
+        return true;
+    }
+    const QString cleanupName = toField.param(QStringLiteral("SubAbility")).trimmed();
+    if (!cleanupName.isEmpty()) {
+        const ScriptAbility cleanup = ScriptAbility::parse(face.svars.value(cleanupName));
+        static const QSet<QString> cleanupKeys = {"ClearRemembered", "SpellDescription", "StackDescription"};
+        if (!cleanup.isValid() || cleanup.api != QLatin1String("Cleanup") || !onlyKeys(cleanup, cleanupKeys) ||
+            cleanup.param(QStringLiteral("ClearRemembered")).trimmed() != QLatin1String("True")) {
+            out.reasons.append(QStringLiteral("etbpaybefore:cleanup"));
+        }
+    }
+    return true;
+}
+
 /// T5B: the "as this enters, ask first" bodies. Each family is recognized by the line's event and the body's first
 /// link; every key of the line and of the body chain must be understood. Returns true when the line belongs to one of
 /// the families (out.reasons then says whether the server can ask and apply it).
@@ -454,6 +547,10 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
                                              "ReplacementResult", "Description", "ActiveZones"};
     const QString layer = line.param(QStringLiteral("Layer")).trimmed();
     const QString subject = line.param(QStringLiteral("ValidCard")).trimmed();
+
+    if (body.api == QLatin1String("Sacrifice") && layer.isEmpty() && parsePayBefore(face, line, body, out)) {
+        return true;
+    }
 
     // Devour-like: the controller sacrifices any number of matching permanents and the card enters with counters
     // for each (Devouring Hellion, Shimatsu the Bloodcloaked).
