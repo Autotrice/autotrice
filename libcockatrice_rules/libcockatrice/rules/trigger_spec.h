@@ -55,6 +55,7 @@ struct TriggerSpec
         Sacrificed,  ///< a permanent was sacrificed by an effect or a mana ability's cost (triggers/sacrificed.cpp)
         TapsForMana, ///< a permanent was tapped for mana through the server's mana path (triggers/taps_for_mana.cpp)
         BecomeMonstrous,  ///< a permanent became monstrous (triggers/become_monstrous.cpp)
+        Mutates,          ///< a permanent was merged with another card through mutate (trigger_mode.cpp)
         TurnFaceUp,       ///< a face-down permanent on a battlefield was turned face up (triggers/turn_face_up.cpp)
         Scry,             ///< a player scried (triggers/library_look.cpp)
         Surveil,          ///< a player surveilled (triggers/library_look.cpp)
