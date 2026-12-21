@@ -1902,10 +1902,12 @@ public:
     /**
      * @brief Stashes @p card inside this card, taking ownership of it: it is deleted with this
      * card unless the caller takes it back with takeStashedCard().
-     * @note A token is never stashed — if @p card would be destroyed on zone change, its own
-     * stashed card (if any) is kept in its place and @p card is deleted during the call.
+     * @return The card the caller must retire through SnapshotRegistry, or nullptr when @p card was
+     * stashed. A token is never stashed: if @p card would be destroyed on zone change (or already
+     * holds a stash), its own stashed card (if any) is kept in its place and @p card is handed back
+     * instead of being deleted here, so a held snapshot that names it keeps it alive (#2149).
      */
-    void setStashedCard(Server_Card *card)
+    [[nodiscard]] Server_Card *setStashedCard(Server_Card *card)
     {
         // setStashedCard should only be called on creation of a new card, so
         // there should never be an already existing stashed card.
@@ -1915,10 +1917,10 @@ public:
         // be stashed.
         if (card->stashedCard || card->getDestroyOnZoneChange()) {
             stashedCard = card->takeStashedCard();
-            card->deleteLater();
-        } else {
-            stashedCard = card;
+            return card;
         }
+        stashedCard = card;
+        return nullptr;
     }
     Server_Card *takeStashedCard()
     {

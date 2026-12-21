@@ -452,10 +452,23 @@ public:
         }
         if (spec.random) {
             // RANDOM-PICKS: the server draws the number itself, nobody is asked (the range was checked above).
-            if (!rng) {
+            // The draw is kept on the spell like the name and type draws, so a replan after another link's
+            // prompt, or an undo and redo, plans the same number again instead of drawing anew.
+            if (!ctx.spell || !rng) {
                 return refuseBounds(QStringLiteral("the server can't draw a random number here"));
             }
-            const int value = int(rng->rand(spec.min, spec.max)); // kMaxFree is the top of an unbounded range
+            // The script's own bounds rather than the evaluated range (a computed bound can change between
+            // plans), plus the link's place in the expanded chain so two identical random links draw separately.
+            const QString shape = link.api + QLatin1Char('|') + link.param(QStringLiteral("Min")) + QLatin1Char('-') +
+                                  link.param(QStringLiteral("Max")) + QLatin1Char('#') +
+                                  QString::number(ctx.plannedLinkIndex);
+            const int key = -(9000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
+            std::optional<int> drawn = ctx.spell->getRolledResult(key);
+            if (!drawn) {
+                drawn = int(rng->rand(spec.min, spec.max)); // kMaxFree is the top of an unbounded range
+                ctx.spell->setRolledResult(key, *drawn);
+            }
+            const int value = *drawn;
             ctx.remembered->chosenNumber = value;
             // RememberChosen$ / RememberHighest$: the chosen number is also a remembered number
             // (`Count$RememberedNumber`); with one chooser the highest is the chosen one.

@@ -330,7 +330,8 @@ struct Parser
     /// withGrantedAbility): `T:<trigger>` for a trigger, the ability line itself for an activated ability, and
     /// `SVar:<name>:<text>` for each SVar the granted lines run. A name the face does not define, a non-trigger under
     /// AddTriggers$, a non-activated line under AddAbilities$, or AddSVars$ with nothing granted that runs them, stays
-    /// manual.
+    /// manual. A granted line's `Execute$` / `SubAbility$` chain must also stay inside the granted SVars: the copy's
+    /// face only defines those, so a link naming another one would fail at resolution.
     void grantedModifiers(const ScriptAbility &line, const QMap<QString, QString> &svars)
     {
         if (spec.api == CopySpec::Api::CopySpellAbility) {
@@ -353,6 +354,50 @@ struct Parser
             }
             return;
         }
+        // The SVars the copy's merged face defines: what AddSVars$ names, plus what GainThisAbility$ granted. A
+        // granted line that runs anything else would carry a reference the copy cannot resolve.
+        QSet<QString> kept;
+        for (const QString &svar : addSvars) {
+            kept.insert(svar);
+        }
+        for (const QString &svar : spec.addSVars) {
+            kept.insert(svar);
+        }
+        if (!spec.grantedSelfSvar.isEmpty()) {
+            kept.insert(spec.grantedSelfSvar);
+        }
+        const auto runsOnlyKept = [&](const ScriptAbility &start) {
+            QStringList pending;
+            for (const char *key : {"Execute", "SubAbility"}) {
+                const QString next = start.param(QLatin1String(key)).trimmed();
+                if (!next.isEmpty()) {
+                    pending.append(next);
+                }
+            }
+            QSet<QString> seen;
+            while (!pending.isEmpty()) {
+                const QString svar = pending.takeFirst();
+                if (seen.contains(svar)) {
+                    continue; // a cycle runs nothing new
+                }
+                seen.insert(svar);
+                if (!kept.contains(svar)) {
+                    return false;
+                }
+                QString text = svars.value(svar).trimmed();
+                if (text.startsWith(QLatin1String("T:"))) {
+                    text = text.mid(2).trimmed();
+                }
+                const ScriptAbility link = ScriptAbility::parse(text);
+                for (const char *key : {"Execute", "SubAbility"}) {
+                    const QString next = link.param(QLatin1String(key)).trimmed();
+                    if (!next.isEmpty()) {
+                        pending.append(next);
+                    }
+                }
+            }
+            return true;
+        };
         QStringList granted;
         for (const QString &trigger : triggers) {
             QString text = svars.value(trigger).trimmed();
@@ -368,12 +413,21 @@ struct Parser
                 refuse(QStringLiteral("value:%1.AddTriggers").arg(api));
                 continue;
             }
+            if (!runsOnlyKept(parsed)) {
+                refuse(QStringLiteral("value:%1.AddTriggers").arg(api));
+                continue;
+            }
             granted.append(QStringLiteral("T:") + text);
         }
         for (const QString &ability : abilities) {
             const QString text = svars.value(ability).trimmed();
+            const ScriptAbility parsed = ScriptAbility::parse(text);
             if (!name.match(ability).hasMatch() || !svars.contains(ability) || text.contains(QLatin1Char('\n')) ||
-                ScriptAbility::parse(text).kind != QLatin1String("AB")) {
+                parsed.kind != QLatin1String("AB")) {
+                refuse(QStringLiteral("value:%1.AddAbilities").arg(api));
+                continue;
+            }
+            if (!runsOnlyKept(parsed)) {
                 refuse(QStringLiteral("value:%1.AddAbilities").arg(api));
                 continue;
             }
