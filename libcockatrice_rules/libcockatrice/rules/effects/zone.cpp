@@ -119,6 +119,8 @@ QStringList shuffleReasons(const ScriptAbility &ability, bool pick = false)
         return {};
     }
     // L474: a spell shuffled into its owner's library from the stack.
+    // An origin-less move is not shuffled by the server, even for DEFINED-ANYWHERE (planMove only shuffles after a
+    // move from a named zone).
     if (value != QLatin1String("True") ||
         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") ||
         (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard") &&
@@ -1129,7 +1131,9 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
             oppOwnToGrave = oppOwnToGrave && !ability.has(QLatin1String(key));
         }
     }
-    if (destination != QLatin1String("Hand") && destination != QLatin1String("Battlefield") && !oppOwnToGrave) {
+    if (destination != QLatin1String("Hand") && destination != QLatin1String("Battlefield") && !oppOwnToGrave &&
+        !(destination == QLatin1String("Graveyard") &&
+          ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Exile"))) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();
@@ -1640,9 +1644,24 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         reasons.append(tappedReasons(ability));
         reasons.append(shuffleReasons(ability));
     } else if (originFromDefined) {
-        // The card comes from wherever the trigger left it; only a return to the battlefield is read.
-        if (destination != QLatin1String("Battlefield")) {
+        // The card comes from wherever the trigger left it. Returning it to the battlefield is the plain form;
+        // returning it to its owner's library at a fixed position (the God-Eternal cycle, Gandalf) is read too, as
+        // long as nothing reorders or shuffles it and the position is one the server can place: the top, the bottom,
+        // or the N-th card, which the undo addresses by index.
+        bool hasPosition = false;
+        bool positionOk = true;
+        if (ability.has(QStringLiteral("LibraryPosition"))) {
+            hasPosition = true;
+            bool numeric = false;
+            const int position = ability.param(QStringLiteral("LibraryPosition")).trimmed().toInt(&numeric);
+            positionOk = numeric && position >= -1;
+        }
+        const bool toLibraryAt = destination == QLatin1String("Library") &&
+                                 !ability.has(QStringLiteral("Shuffle")) && !ability.has(QStringLiteral("Reorder"));
+        if (destination != QLatin1String("Battlefield") && !toLibraryAt) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+        } else if (toLibraryAt && hasPosition && !positionOk) {
+            reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
         }
     } else {
         reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
