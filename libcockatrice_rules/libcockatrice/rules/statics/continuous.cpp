@@ -233,9 +233,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
          (kAbilityGrantsRun || (kManaGrantsRun && abilityGrant.manaOnly) ||
           (kTriggerGrantsRun && abilityGrant.triggerOnly) || (kActivatedGrantsRun && abilityGrant.activatedOnly) ||
           (kManaGrantsRun && kTriggerGrantsRun && kActivatedGrantsRun && abilityGrant.runs)));
-    // GRANTED-ABILITIES-REST: `GainsAbilitiesOf$` ("has all activated abilities of ..."); a line the server can't run
-    // keeps its keys' legacy reasons below.
-    const bool gainsRun = GainedAbilities::parse(ability, face).supported();
+    // GRANTED-ABILITIES-REST: `GainsAbilitiesOf$` ("has all activated abilities of ..."). Each key the gain reads is
+    // judged by its own reason; a key it cannot read names that key (or the property that refused it).
+    const GainedAbilities gains = GainedAbilities::parse(ability, face);
+    const bool gainsRun = gains.supported();
     // CONT-GRANTS-3: `AffectedDefined$ Enchanted | GainControl$ You` is run by the server.
     const bool controlRuns =
         ability.has(QStringLiteral("GainControl")) && controlStaticRuns(ControlSpec::parse(ability));
@@ -361,6 +362,21 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         } else if (removalOk && (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
             continue; // KeywordRemoval has read the affected set and the zone
+        } else if (gains.present && GainedAbilities::ownsKey(key)) {
+            // GRANTED-ABILITIES-REST: the gain has read this key, or names why it could not. A key it did not read
+            // keeps the reason of the property that refused it, or its own name when there is none.
+            const auto unread = gains.unreadKeys.constFind(key);
+            if (unread != gains.unreadKeys.cend()) {
+                if (unread->isEmpty()) {
+                    reasons.append(QStringLiteral("static-param:Continuous.") + key);
+                } else {
+                    for (const QString &why : *unread) {
+                        if (!reasons.contains(why)) {
+                            reasons.append(why);
+                        }
+                    }
+                }
+            }
         } else if (gainsRun) {
             continue; // GainedAbilities has read the whole line; the reasons above are the Affected$ selector's
         } else if (key == QLatin1String("AddColor") && standaloneAddColor) {
