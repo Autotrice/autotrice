@@ -12,6 +12,8 @@
 #include "server_abilities.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "effect_handler.h"
+#include "effect_support.h"
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -829,33 +831,85 @@ qint64 slowCommandThresholdMs()
     return threshold;
 }
 
-/// A permanent spell on the stack that has no effect of its own to run (a vanilla creature, a plain artifact): moving
-/// it onto the battlefield is resolving it, so it is recorded (and undone) like any other resolve. Anything else (an
-/// Aura, a spell with an ability line, a copy, a face-down card) stays a plain move.
-bool plainPermanentSpell(Server_Game *game, const Server_Card *card)
+/// Whether @p card is a permanent spell: a creature, artifact, enchantment, planeswalker or battle with a script. A
+/// copy (a token), a land and a card the library doesn't know are not.
+bool isPermanentSpell(Server_Game *game, const Server_Card *card)
 {
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
-    if (!library || card->getFaceDown() || card->getDestroyOnZoneChange()) {
+    if (!library || card->getDestroyOnZoneChange() || card->isOfferedTrigger()) {
         return false;
     }
     const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
     if (!choice) {
         return false;
     }
-    const rules::CardFace &face = choice.script->faces[choice.face];
-    const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    if (types.contains(QLatin1String("Aura")) || types.contains(QLatin1String("Land"))) {
-        return false;
-    }
-    const bool permanent = types.contains(QLatin1String("Creature")) || types.contains(QLatin1String("Artifact")) ||
-                           types.contains(QLatin1String("Enchantment")) || types.contains(QLatin1String("Planeswalker")) ||
-                           types.contains(QLatin1String("Battle"));
-    return permanent && std::none_of(face.abilities.cbegin(), face.abilities.cend(), [](const rules::ScriptAbility &a) {
-               return a.kind == QLatin1String("SP");
-           });
+    const QStringList types = choice.script->faces[choice.face].types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    return !types.contains(QLatin1String("Land")) &&
+           (types.contains(QLatin1String("Creature")) || types.contains(QLatin1String("Artifact")) ||
+            types.contains(QLatin1String("Enchantment")) || types.contains(QLatin1String("Planeswalker")) ||
+            types.contains(QLatin1String("Battle")));
 }
 
-/// The ability token (an activated ability or a trigger offer, ServerInfo_Card.ability_token) or plain permanent spell that @p command plays
+/// A permanent spell a command moves from the mover's own stack onto a battlefield (any player's, wherever it is
+/// placed): the move runs exactly as asked, and afterwards it is recorded like a resolve.
+struct MovedPermanentSpell
+{
+    Server_Card *card = nullptr;
+    int stackIndex = 0;
+    int globalIndex = -1;
+    QString name;
+    ResolveSnapshotCard snapshot;
+};
+
+MovedPermanentSpell movedPermanentSpell(Server_Game *game, int playerId, const GameCommand &command)
+{
+    MovedPermanentSpell moved;
+    if (!game->getAutomateCardEffects() || !command.HasExtension(Command_MoveCard::ext)) {
+        return moved;
+    }
+    const Command_MoveCard &move = command.GetExtension(Command_MoveCard::ext);
+    const int startId = move.has_start_player_id() ? move.start_player_id() : playerId;
+    if (startId != playerId || move.start_zone() != ZoneNames::STACK || move.target_zone() != ZoneNames::TABLE ||
+        move.cards_to_move().card_size() != 1) {
+        return moved;
+    }
+    Server_AbstractPlayer *player = game->getPlayer(playerId);
+    Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+    Server_Card *card = stack ? stack->getCard(move.cards_to_move().card(0).card_id()) : nullptr;
+    if (!card || !isPermanentSpell(game, card)) {
+        return moved;
+    }
+    moved.card = card;
+    moved.stackIndex = qMax(0, int(stack->getCards().indexOf(card)));
+    moved.globalIndex = game->globalStackIndexOf(playerId, card->getId());
+    // #2017: the history is published to every player; a face-down spell stays nameless (CR 708.5).
+    moved.name = card->getFaceDown() || move.cards_to_move().card(0).face_down() ? QStringLiteral("a face-down spell")
+                                                                                  : card->getName();
+    moved.snapshot = effectsupport::snapshotCard(card, playerId, playerId, ZoneNames::TABLE, 0);
+    return moved;
+}
+
+/// Records a moved permanent spell that sits on a battlefield now, so undo can return it to the stack.
+void recordMovedPermanentSpell(Server_Game *game, int playerId, const MovedPermanentSpell &moved)
+{
+    const Server_CardZone *zone = moved.card->getZone();
+    if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        return; // the move was refused or sent the card elsewhere
+    }
+    ResolveRecord record;
+    record.casterPlayerId = playerId;
+    record.spellCardId = moved.snapshot.cardId;
+    record.spellName = moved.name;
+    record.spellPlaced = true;
+    record.originalStackIndex = moved.stackIndex;
+    record.globalStackIndex = moved.globalIndex;
+    record.spellSnapshot = moved.snapshot;
+    record.steps.append(
+        effecthandlers::movedPermanentSpellStep(game, playerId, moved.card, moved.stackIndex, moved.globalIndex));
+    game->pushResolveRecord(record);
+}
+
+/// The ability token (an activated ability or a trigger offer, ServerInfo_Card.ability_token) that @p command plays
 /// from @p playerId's own stack onto a battlefield, or -1. An ability is never a permanent: a client that plays one
 /// like a spell (e.g. one that takes the source's name for a permanent card) means "resolve it".
 int abilityPlayedToTable(Server_Game *game, int playerId, const GameCommand &command)
@@ -878,7 +932,7 @@ int abilityPlayedToTable(Server_Game *game, int playerId, const GameCommand &com
     if (card->isOfferedTrigger()) {
         return card->getId();
     }
-    return plainPermanentSpell(game, card) ? card->getId() : -1;
+    return -1;
 }
 } // namespace
 
@@ -923,7 +977,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     QList<QPair<int, int>> sagaOffers; // offers made after a resolve or mana tap; undo withdraws them with the rest
     const serverrules::PlayCheck playCheck = serverrules::beginManualPlay(g, getPlayerId(), command);
     const ServerJournal::Pending journaled = ServerJournal::begin(g, getPlayerId(), command);
+    const MovedPermanentSpell movedSpell = movedPermanentSpell(g, getPlayerId(), command);
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
+    if (movedSpell.card && response == Response::RespOk && g->getResolvesRecorded() == resolvesBefore) {
+        recordMovedPermanentSpell(g, getPlayerId(), movedSpell); // a move that recorded nothing itself
+    }
+    const bool recordedMove = g->getResolvesRecorded() > resolvesBefore;
     const qint64 dispatchNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     resolvepause::closeIfGameEnded(g, ges); // F1-6: the last opponent conceded
@@ -950,7 +1009,8 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers);
         // A command that paid for itself (turning a morph face up, foretelling) is undone as a whole with its payment,
         // so its offers are kept with the payment.
-        g->offerTriggers(ges, getManaActionsRecorded() > manaBefore ? &sagaOffers : nullptr);
+        const bool withdrawable = getManaActionsRecorded() > manaBefore || (movedSpell.card && recordedMove);
+        g->offerTriggers(ges, withdrawable ? &sagaOffers : nullptr);
     } else if (commandOffersZoneBatches(type) && response == Response::RespOk) {
         // A Resolve of a permanent spell is a card entering by the same move Play makes: its enters replacements
         // and triggers apply (a copy or choice it is waiting on has already held its enters event back).

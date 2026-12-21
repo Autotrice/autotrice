@@ -48,7 +48,8 @@ public:
         if (!table || !table->getCard(step.cardId)) {
             return QStringLiteral("the permanent is no longer on the battlefield");
         }
-        if (!p->getZones().value(ZoneNames::STACK)) {
+        Server_Player *mover = findLivePlayer(game, step.data.value(QStringLiteral("moverId"), step.playerId).toInt());
+        if (!mover || !mover->getZones().value(ZoneNames::STACK)) {
             return QStringLiteral("%1's zones are unavailable").arg(p->getPlayerName());
         }
         return {};
@@ -57,15 +58,23 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
+        // A spell moved onto another player's battlefield is taken back by the player who moved it.
+        Server_Player *mover = findLivePlayer(game, step.data.value(QStringLiteral("moverId"), step.playerId).toInt());
+        if (!mover) {
+            mover = p;
+        }
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        Server_CardZone *stack = p->getZones().value(ZoneNames::STACK);
+        Server_CardZone *stack = mover->getZones().value(ZoneNames::STACK);
         Server_Card *card = table->getCard(step.cardId);
         CardToMove back;
         back.set_card_id(step.cardId);
         const int stackPos = qMin(step.data.value(QStringLiteral("stackIndex")).toInt(), int(stack->getCards().size()));
-        mutators::moveCard(p, ges, table, {&back}, stack, stackPos, 0, false);
+        {
+            const Server_AbstractPlayer::CrossOwnerMoves cross(mover);
+            mutators::moveCard(mover, ges, table, {&back}, stack, stackPos, 0, false);
+        }
         const int restoredId = card ? card->getId() : step.cardId;
-        game->setStackSlot(step.playerId, restoredId, step.data.value(QStringLiteral("globalIndex")).toInt());
+        game->setStackSlot(mover->getPlayerId(), restoredId, step.data.value(QStringLiteral("globalIndex")).toInt());
     }
 };
 
@@ -106,6 +115,21 @@ bool effecthandlers::enterPermanentSpell(Server_Game *game,
     undoSteps.append(step);
     game->noteResolveEntered(); // processGameCommand then applies the enters replacements and offers its triggers
     return true;
+}
+
+ResolveUndoStep effecthandlers::movedPermanentSpellStep(
+    Server_Game *game, int moverId, const Server_Card *spell, int stackIndex, int globalIndex)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = kFamily;
+    step.playerId = spell->getZone()->getPlayer()->getPlayerId(); // whose battlefield it is on now
+    step.cardId = spell->getId();
+    step.data.insert(QStringLiteral("stackIndex"), stackIndex);
+    step.data.insert(QStringLiteral("globalIndex"), globalIndex);
+    step.data.insert(QStringLiteral("moverId"), moverId);
+    Q_UNUSED(game);
+    return step;
 }
 
 bool effecthandlers::auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link)
