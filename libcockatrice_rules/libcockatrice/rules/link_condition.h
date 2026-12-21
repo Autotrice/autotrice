@@ -194,8 +194,16 @@ struct LinkGate
     static bool ownsForgePresence(const ScriptAbility &link)
     {
         // A link carrying both spellings keeps both for its own parser: one count can't stand for two gates.
-        return link.kind != QLatin1String("AB") && link.api != QLatin1String("DelayedTrigger") &&
-               link.api != QLatin1String("ImmediateTrigger") && hasForgePresenceKeys(link) && !hasPresenceKeys(link);
+        return !forgePresenceBelongsToAnotherReader(link) && hasForgePresenceKeys(link) && !hasPresenceKeys(link);
+    }
+
+    /// Whether @p link's Forge presence keys are read by something other than the generic link gate (an
+    /// activated ability's activation command, a DelayedTrigger's trigger line, an ImmediateTrigger's own
+    /// condition).
+    static bool forgePresenceBelongsToAnotherReader(const ScriptAbility &link)
+    {
+        return link.kind == QLatin1String("AB") || link.api == QLatin1String("DelayedTrigger") ||
+               link.api == QLatin1String("ImmediateTrigger");
     }
 
     static bool hasBlessingCondition(const ScriptAbility &link)
@@ -372,6 +380,18 @@ struct LinkGate
         }
         out.present = true;
         const QString prefix = QStringLiteral("param:%1.").arg(link.api);
+        // Two presence spellings on one link: the Condition* gate is measured, but nothing here reads the Forge
+        // keys (ownsForgePresence is false), so the effect parser would ignore them. Name them and stay manual:
+        // one count can't stand for two gates. Another reader (an AB, a DelayedTrigger) keeps its own keys.
+        if (!forge && !forgePresenceBelongsToAnotherReader(link) && hasForgePresenceKeys(link) &&
+            hasPresenceKeys(link)) {
+            for (const QString &key : {QStringLiteral("IsPresent"), QStringLiteral("PresentCompare"),
+                                       QStringLiteral("PresentZone"), QStringLiteral("PresentDefined")}) {
+                if (link.has(key)) {
+                    out.reasons.append(prefix + key);
+                }
+            }
+        }
         if (readConditions) {
             out.blessing = hasBlessingCondition(link);
             if (hasTurnKey(link)) {
