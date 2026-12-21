@@ -292,9 +292,12 @@ TEST_F(ZoneAllHandTest, EveryHandAndGraveyardIsShuffledIntoTheirLibrariesThenDra
     put(players[2], "Test Bear", ZoneNames::HAND);
     Server_Card *spell = put(players[0], "Test Twist", ZoneNames::STACK);
     int total[3];
+    int hand[3];
+    int grave[3];
     for (int i = 0; i < 3; ++i) {
-        total[i] = count(players[i], ZoneNames::DECK) + count(players[i], ZoneNames::HAND) +
-                   count(players[i], ZoneNames::GRAVE);
+        hand[i] = count(players[i], ZoneNames::HAND);
+        grave[i] = count(players[i], ZoneNames::GRAVE);
+        total[i] = count(players[i], ZoneNames::DECK) + hand[i] + grave[i];
     }
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 1); // the resolved spell itself
@@ -305,7 +308,13 @@ TEST_F(ZoneAllHandTest, EveryHandAndGraveyardIsShuffledIntoTheirLibrariesThenDra
         EXPECT_EQ(count(players[i], ZoneNames::DECK), total[i]) << i;
     }
     EXPECT_EQ(count(players[0], ZoneNames::DECK), total[0] - 1); // everything went in, one card was drawn
-    EXPECT_EQ(undoResolve(players[0]), Response::RespContextError); // a shuffle can't be undone
+    // The shuffle keeps the library's old order, so the whole resolve can be undone.
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(count(players[i], ZoneNames::HAND), hand[i]) << i;
+        EXPECT_EQ(count(players[i], ZoneNames::GRAVE), grave[i]) << i;
+        EXPECT_EQ(count(players[i], ZoneNames::DECK), total[i] - hand[i] - grave[i]) << i;
+    }
 }
 
 TEST_F(ZoneAllHandTest, SingleOriginUseAllOriginZonesExecutesAndUndoesAndFalseStaysRefused)

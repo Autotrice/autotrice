@@ -491,7 +491,8 @@ TEST_F(TriggerWordGateTest, SpecsMapOnlyTheTrueFormAndOneCondition)
     EXPECT_TRUE(revolt.supported());
     EXPECT_TRUE(revolt.revolt);
 
-    EXPECT_FALSE(specOf(zone + " | Revolt$ None").supported());
+    // Revolt$ None is read as the inverse count (`Count$Revolt.0.1`), not as the revolt flag.
+    EXPECT_TRUE(specOf(zone + " | Revolt$ None").supported());
     EXPECT_FALSE(specOf(zone + " | Revolt$ None").revolt);
     EXPECT_FALSE(specOf(zone + " | PlayerTurn$ False").supported());
     EXPECT_FALSE(specOf(zone + " | Threshold$ False").supported());

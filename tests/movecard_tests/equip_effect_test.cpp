@@ -325,10 +325,12 @@ TEST_F(EquipEffectTest, ActivatedAttachAndDbAttachAreSupported)
                     .isEmpty());
     // ATTACH-NONSPELL: a `DB$ Attach` step is automated (attach_nonspell_test).
     EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | ValidTgts$ Creature")).isEmpty());
-    // Moving an Aura and untargeted shapes stay manual.
-    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | ValidTgts$ Creature | Move$ True"))
-                     .isEmpty());
-    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | Defined$ Self")).isEmpty());
+    // Moving an Aura stays manual.
+    EXPECT_FALSE(
+        rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | ValidTgts$ Creature | Move$ True"))
+            .isEmpty());
+    // ATTACH-UNTARGETED: an activated Attach with only Defined$ attaches the source to that card.
+    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | Defined$ Self")).isEmpty());
 }
 
 TEST_F(EquipEffectTest, EquipAttachesAndUndoDetaches)

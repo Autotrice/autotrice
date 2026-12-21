@@ -521,7 +521,7 @@ TEST_F(TapCostTest, APickThatCannotPayIsRefusedAndChangesNothing)
     expectRefused(drum, foreign->getId(), cannot);
 
     watcher->setTapped(true);
-    expectRefused(drum, -1, QStringLiteral("you control nothing it can tap"));
+    expectRefused(drum, -1, QStringLiteral("you control 0 it can tap, not 1 (untapped Creature)"));
     EXPECT_FALSE(drum->getTapped());
     EXPECT_FALSE(forest->getTapped());
     EXPECT_FALSE(foreign->getTapped());
@@ -531,7 +531,7 @@ TEST_F(TapCostTest, WithTheTapSymbolTheSourceCannotPayForItself)
 {
     startGame();
     Server_Card *proto = put(players[0], QStringLiteral("Test Proto"));
-    expectRefused(proto, -1, QStringLiteral("you control nothing it can tap (untapped artifact or creature)"));
+    expectRefused(proto, -1, QStringLiteral("you control 0 it can tap, not 1 (untapped artifact or creature)"));
     Server_Card *drum = put(players[0], QStringLiteral("Test Drum"));
     Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
     expectRefused(proto, proto->getId(), QStringLiteral("can't be tapped for this cost"));
@@ -680,7 +680,8 @@ TEST_F(TapCostTest, TappingSeveralIsStillRefused)
     Server_Card *pair = put(players[0], QStringLiteral("Test Pair"));
     Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
     GameEventStorage ges;
-    EXPECT_EQ(tap(players[0], pair, ges, 0, {}, bear->getId()).code, Response::RespFunctionNotAllowed);
+    // Multi-pick tap costs are supported (MANA-TAPX), so a pick with too few permanents is a context refusal.
+    EXPECT_EQ(tap(players[0], pair, ges, 0, {}, bear->getId()).code, Response::RespContextError);
     EXPECT_FALSE(bear->getTapped());
 }
 
@@ -694,13 +695,12 @@ TEST(TapCostParse, OneReadablePermanentIsSupportedAndTheRestNamesThePart)
     for (const char *cost :
          {"T tapXType<1/Creature>", "T tapXType<1/Permanent>", "T tapXType<1/Creature;Artifact/artifact or creature>",
           "tapXType<1/Artifact>", "tapXType<1/Creature.Blue>", "tapXType<1/Druid>",
-          "tapXType<1/Artifact.!token/nontoken artifact>",
-          "tapXType<1/Creature.Legendary/untapped legendary creature>"}) {
+          "tapXType<1/Artifact.!token/nontoken artifact>", "tapXType<1/Creature.Legendary/untapped legendary creature>",
+          "T tapXType<2/Creature>"}) {
         EXPECT_TRUE(reasons(QString::fromLatin1(cost)).isEmpty())
             << cost << ": " << reasons(QString::fromLatin1(cost)).join(' ').toStdString();
     }
-    for (const char *part : {"tapXType<2/Creature>", "tapXType<X/Card.token/token>", "tapXType<1/Creature.Mystery>",
-                             "tapXType<1/CARDNAME>"}) {
+    for (const char *part : {"tapXType<X/Card.token/token>", "tapXType<1/Creature.Mystery>", "tapXType<1/CARDNAME>"}) {
         EXPECT_EQ(reasons(QStringLiteral("T ") + QString::fromLatin1(part)),
                   QStringList{QStringLiteral("mana-cost:") + QString::fromLatin1(part)});
     }

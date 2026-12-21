@@ -361,7 +361,8 @@ TEST_F(GainControlTest, SupportCheck)
     }
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent")).isEmpty());
+    // PLAYER-TARGET-GAIN: the targeted player is handed the source (Defined$ Self by default).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent")), QStringList{});
     // TARGETS-NONE-2: the card comes from Defined$ when the link has no ValidTgts.
     for (const char *form : {"Self", "Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ GainControl | Defined$ %1").arg(form))),
@@ -369,7 +370,8 @@ TEST_F(GainControlTest, SupportCheck)
             << form;
     }
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ TriggeredCard")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")).isEmpty());
+    // A1: with neither ValidTgts$ nor Defined$ the effect acts on its own permanent (Defined$ Self).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")), QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent"))
             .isEmpty());

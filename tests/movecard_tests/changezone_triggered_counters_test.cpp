@@ -325,10 +325,11 @@ TEST_F(ChangeZoneTriggeredCountersTest, SupportCheckAllowsTheTriggeredReturnWith
                                                     "| Defined$ TriggeredNewCardLKICopy | WithCountersType$ Flying"),
                                false, nullptr, newCardScope),
               QStringList{});
+    // The Hand/Graveyard pick shape is automated: its `Optional$ You` is the caster's own question.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "DB$ ChangeZone | Origin$ Hand,Graveyard | Destination$ Battlefield | "
                                      "ChangeType$ Creature.Bird+YouOwn | WithCountersType$ FINALITY | Optional$ You"))
-                    .isEmpty() == false); // the Hand/Graveyard pick shape stays manual
+                    .isEmpty());
     {
         TriggerScope cardScope;
         cardScope.hasTriggeredCard = true;

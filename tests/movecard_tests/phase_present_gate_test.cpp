@@ -309,11 +309,15 @@ protected:
         return card;
     }
 
-    /// Offers made when player 0's upkeep begins.
-    int offersAtUpkeep()
+    /// Offers made when player 0's upkeep begins. @p tapAfterTurnStarts is tapped once the turn (and its untap
+    /// step) has begun, so a test can see the source tapped at the upkeep.
+    int offersAtUpkeep(Server_Card *tapAfterTurnStarts = nullptr)
     {
         game->nextTurn();
         game->nextTurn();
+        if (tapAfterTurnStarts) {
+            tapAfterTurnStarts->setTapped(true);
+        }
         const auto before = offers(players[0]).size();
         game->setActivePhase(1);
         return static_cast<int>(offers(players[0]).size() - before);
@@ -326,8 +330,9 @@ TEST_F(PhasePresentGateTest, PresentDefinedSelfLooksOnlyAtTheSource)
     Server_Card *card = watcher("Test Tapped Gate");
     ASSERT_NE(card, nullptr);
     EXPECT_EQ(offersAtUpkeep(), 0) << "untapped";
-    card->setTapped(true);
-    EXPECT_EQ(offersAtUpkeep(), 1);
+    // The untap step untaps the source, so it is tapped after the turn has begun: PresentDefined$ Self then
+    // sees only the source, and it is tapped.
+    EXPECT_EQ(offersAtUpkeep(card), 1) << "tapped";
 }
 
 TEST_F(PhasePresentGateTest, StrictlySelfInYourGraveyard)

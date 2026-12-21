@@ -277,7 +277,9 @@ TEST_F(ChooseDirectionTest, SupportCheck)
     const QString mass = "DB$ GainControlVariant | AllValid$ Permanent.nonLand+Other | "
                          "ChangeController$ NextPlayerInChosenDirection";
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(mass)), QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(mass + " | Untap$ True")).contains("param:Untap"));
+    // The parameter reason names the API that refused it (t5-reblame-dotless-params).
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse(mass + " | Untap$ True")).contains("param:GainControlVariant.Untap"));
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControlVariant | AllValid$ Creature | "
                                                        "ChangeController$ ChooseNextPlayerInChosenDirection"))
                      .isEmpty());
