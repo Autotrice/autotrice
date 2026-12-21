@@ -1408,6 +1408,7 @@ void offerTriggers(Server_Game *game,
                                       : watcher.card        ? (subject && watcher.card.data() == subject)
                                                             : watcher.leaverEvent == e;
                 context.destinationZone = event.destinationZone;
+                context.destroyed = event.destroyed;
                 // DAMAGED-BY: the watcher as it is now, or as it left in this command.
                 context.damagedBySource =
                     watcher.effectId < 0 &&

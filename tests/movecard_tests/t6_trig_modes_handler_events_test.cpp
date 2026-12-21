@@ -95,6 +95,14 @@ const char *kScripts[][2] = {
     // The ability destroys a target creature.
     {"ruin", "Name:Test Ruin\nManaCost:2\nTypes:Artifact\n"
              "A:AB$ Destroy | Cost$ 0 | ValidTgts$ Creature | TgtPrompt$ Select target creature\n"},
+    // #2269: the ability deals 2 damage to a target creature (lethal to a 2/2: destroyed, CR 704.5g).
+    {"zapper", "Name:Test Zapper\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ DealDamage | Cost$ 0 | ValidTgts$ Creature | NumDmg$ 2\n"},
+    // #2269: the ability makes you sacrifice a creature (not a destruction, CR 701.21).
+    {"sacker", "Name:Test Sacker\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ Sacrifice | Cost$ 0 | Defined$ You | SacValid$ Creature | Amount$ 1\n"},
+    // #2269: a 0/0 is put into its owner's graveyard by the zero-toughness check (CR 704.5f), not destroyed.
+    {"zero", "Name:Test Zero\nManaCost:0\nTypes:Creature Spirit\nPT:0/0\n"},
     // ManifestDread: the ability manifests dread; the trigger watches the manifesting player.
     {"dreader", "Name:Test Dreader\nManaCost:2\nTypes:Artifact\n"
                 "A:AB$ ManifestDread | Cost$ 0\n"
@@ -113,7 +121,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Host", "Test Leaver", "Test Ruin", "Test Dreader", "Test Searcher"}) {
+    for (const char *name : {"Test Host", "Test Host", "Test Leaver", "Test Ruin", "Test Dreader", "Test Searcher",
+                             "Test Zapper", "Test Sacker", "Test Zero"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -292,6 +301,15 @@ protected:
         ges.sendToGame(game);
     }
 
+    static int countNamed(Server_Player *player, const char *zoneName, const QString &name)
+    {
+        int count = 0;
+        for (const Server_Card *card : zone(player, zoneName)->getCards()) {
+            count += card->getName() == name ? 1 : 0;
+        }
+        return count;
+    }
+
     static QList<Server_Card *> offers(Server_Player *player)
     {
         QList<Server_Card *> result;
@@ -329,6 +347,62 @@ TEST_F(TrigModesHandlerEventsTest, DestroyedDoesNotOfferForABounceOrAnExile)
     ASSERT_NE(exiled, nullptr);
     ASSERT_EQ(moveCmd(players[0], exiled, ZoneNames::TABLE, ZoneNames::EXILE), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "a creature exiled from the battlefield was not destroyed";
+}
+
+// #2269: lethal damage destroys (CR 704.5g), so Mode$ Destroyed is offered.
+TEST_F(TrigModesHandlerEventsTest, DestroyedOffersForLethalDamage)
+{
+    startGame();
+    place(players[0], "Test Leaver", ZoneNames::TABLE);
+    Server_Card *zapper = place(players[0], "Test Zapper", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Host", ZoneNames::TABLE);
+    ASSERT_NE(zapper, nullptr);
+    ASSERT_NE(bear, nullptr);
+    activateAndResolve(players[0], zapper, 0, bear);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Host"), 1) << "the 2/2 died to lethal damage";
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+// #2269: a sacrifice is not a destruction (CR 701.21), so Mode$ Destroyed is not offered.
+TEST_F(TrigModesHandlerEventsTest, DestroyedDoesNotOfferForASacrifice)
+{
+    startGame();
+    place(players[0], "Test Leaver", ZoneNames::TABLE);
+    Server_Card *sacker = place(players[0], "Test Sacker", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Host", ZoneNames::TABLE);
+    ASSERT_NE(sacker, nullptr);
+    ASSERT_NE(bear, nullptr);
+    activateAndResolve(players[0], sacker, 0);
+    if (game->getPendingResolve() != nullptr) {
+        answer(players[0], {0}); // the only creature
+    }
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Host"), 1) << "the creature was sacrificed";
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a sacrificed creature was not destroyed";
+}
+
+// #2269: zero toughness puts a creature into the graveyard without destroying it (CR 704.5f).
+TEST_F(TrigModesHandlerEventsTest, DestroyedDoesNotOfferForZeroToughness)
+{
+    startGame();
+    place(players[0], "Test Leaver", ZoneNames::TABLE);
+    Server_Card *zero = place(players[0], "Test Zero", ZoneNames::HAND);
+    ASSERT_NE(zero, nullptr);
+    ASSERT_EQ(moveCmd(players[0], zero, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Zero"), 1) << "the 0/0 died to the state-based action";
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a creature with zero toughness was not destroyed";
+}
+
+// #2269: a permanent put into the graveyard by hand (as the server leaves the legend rule, CR 704.5j, to the player)
+// is not known to be destroyed.
+TEST_F(TrigModesHandlerEventsTest, DestroyedDoesNotOfferForAPutIntoTheGraveyardByHand)
+{
+    startGame();
+    place(players[0], "Test Leaver", ZoneNames::TABLE);
+    Server_Card *duplicate = place(players[0], "Test Host", ZoneNames::TABLE);
+    ASSERT_NE(duplicate, nullptr);
+    ASSERT_EQ(moveCmd(players[0], duplicate, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Host"), 1);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a creature put into the graveyard by hand was not destroyed";
 }
 
 TEST_F(TrigModesHandlerEventsTest, ManifestDreadOffersForTheManifestingPlayer)

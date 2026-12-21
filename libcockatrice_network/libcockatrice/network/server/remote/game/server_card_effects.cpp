@@ -1731,8 +1731,11 @@ void resolvearms::runLeaveStep(Server_Game *game,
             moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
                       owner->getZones().value(ZoneNames::TABLE), 0);
         }
-        moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
-                  owner->getZones().value(step.destination), step.x);
+        {
+            const Server_Game::DestroyScope destroying(game, step.destroyed);
+            moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
+                      owner->getZones().value(step.destination), step.x);
+        }
         // Record each surviving card's post-move id on its owner's destination zone.
         for (const auto &entry : snapped) {
             ResolveSnapshotCard &snap = undoStep.leftBattlefield[entry.first];
@@ -6257,10 +6260,12 @@ QString runResolveSegment(SegmentContext &seg,
                     redirected.shuffle = verdict.shuffle;
                     redirected.redirector = verdict.redirector;
                     redirected.sacrificed = step.sacrificed;
+                    redirected.destroyed = step.destroyed;
                     redirected.exploiter = step.exploiter;
                     it = redirectedSteps.insert(key, redirected);
-                } else if (step.sacrificed) {
-                    it->sacrificed = true;
+                } else {
+                    it->sacrificed = it->sacrificed || step.sacrificed;
+                    it->destroyed = it->destroyed || step.destroyed;
                 }
                 it->cards[{battlefield, owner}].append(permanent);
                 it->followUps.append(followUp);
@@ -8451,6 +8456,7 @@ QString runResolveSegment(SegmentContext &seg,
                 return why;
             }
             Step step{Step::LeaveBattlefield, {}, 0};
+            step.destroyed = true; // #2269: DestroyAll destroys
             // RememberDestroyed$ / RememberAllObjects$: the permanents this sweep destroys stay remembered.
             const bool rememberDestroyed =
                 link.param(QStringLiteral("RememberDestroyed")).trimmed() == QLatin1String("True") ||
@@ -8539,6 +8545,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             Step step{Step::LeaveBattlefield, {}, 0};
+            step.destroyed = api == QLatin1String("Destroy"); // #2269
             if (api == QLatin1String("ChangeZone")) {
                 step.destination = zoneFor(link.param(QStringLiteral("Destination")).trimmed());
                 if (step.destination.isEmpty()) {
@@ -9862,6 +9869,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         lethalPhase = true;
         Step lethal{Step::LeaveBattlefield, {}, 0};
+        lethal.destroyed = true; // #2269: lethal damage or deathtouch destroys (CR 704.5g-h)
         for (Server_Card *creature : damageOrder) {
             int toughness = 0;
             const int total = creature->getDamage() + plannedDamage.value(creature);
@@ -12605,12 +12613,14 @@ QString planDying(Server_Game *game,
 /// Moves the planned dying creatures (the graveyard group, then each redirected group) as one LeaveBattlefield undo
 /// step appended to @p record, with one notice per redirected group. @p dealt is the damage this resolve marked
 /// (undone with the move; null leaves the snapshot's damage alone). @p noticePlayerId is the event's player for those
-/// notices.
+/// notices. @p destroyed: the creatures are destroyed (lethal damage or deathtouch, CR 704.5g-h), not put into the
+/// graveyard for zero toughness (CR 704.5f), so their Dies events are marked for Mode$ Destroyed (#2269).
 void moveDying(GameEventStorage &ges,
                ResolveRecord &record,
                const DyingGroups &groups,
                const QMap<const Server_Card *, int> *dealt,
-               int noticePlayerId)
+               int noticePlayerId,
+               bool destroyed)
 {
     QList<std::tuple<QString, int, const DyingMap *, const Server_Card *>> batches;
     batches.append({QString::fromLatin1(ZoneNames::GRAVE), 0, &groups.graveyard, nullptr});
@@ -12660,8 +12670,11 @@ void moveDying(GameEventStorage &ges,
                 moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
                           owner->getZones().value(ZoneNames::TABLE), 0);
             }
-            moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(), owner->getZones().value(zone),
-                      x);
+            {
+                const Server_Game::DestroyScope destroying(owner->getGame(), destroyed);
+                moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
+                          owner->getZones().value(zone), x);
+            }
             for (int k = 0; k < it.value().size(); ++k) {
                 ResolveSnapshotCard &snap = undoStep.leftBattlefield[batchStart + k];
                 if (!snap.wasToken && zone != QLatin1String(ZoneNames::DECK)) {
@@ -12772,7 +12785,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     }
 
     // The creatures that died leave as one step (the same move as a resolve's lethal pass).
-    moveDying(ges, record, dying, &dealt, noticePlayerId);
+    moveDying(ges, record, dying, &dealt, noticePlayerId, true);
     for (const Damaged &m : regenerated) {
         regenerateCard(game, m.controller, m.card, record, ges, noticePlayerId);
     }
@@ -12816,7 +12829,7 @@ creaturedamage::moveZeroToughness(Server_Game *game,
         results.append(move);
     }
 
-    moveDying(ges, record, dying, nullptr, noticePlayerId);
+    moveDying(ges, record, dying, nullptr, noticePlayerId, false);
     return results;
 }
 
@@ -13125,8 +13138,12 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         if (controller != owner) {
             moveCards(ges, controller, table, {token}, owner->getZones().value(ZoneNames::TABLE), 0);
         }
-        moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), {token}, owner->getZones().value(destination),
-                  destinationX);
+        {
+            // #2269: an `AtEOT$ Destroy` duty destroys the permanent (Mode$ Destroyed); a sacrifice or exile does not.
+            const Server_Game::DestroyScope destroying(game, what == EndStepDuty::What::Destroy);
+            moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), {token},
+                      owner->getZones().value(destination), destinationX);
+        }
         if (!undoStep.leftBattlefield.last().wasToken && destination != QLatin1String(ZoneNames::DECK)) {
             undoStep.leftBattlefield.last().movedCardId = token->getId();
         }

@@ -58,6 +58,7 @@ struct TriggerEvent
     bool abilitiesLost = false;
     bool abilitiesLossUnknown = false;
     bool token = false;         ///< destroyed instead of moved (a created token)
+    bool destroyed = false;     ///< Dies events: the permanent was destroyed, not sacrificed or put there (#2269)
     bool enterReplaced = false; ///< Entered events: the card's enters replacements have been applied
     bool enterHeld =
         false;             ///< Entered events: waited for an answer (EnterPromptQueue), so the card may have left since
