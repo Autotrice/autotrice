@@ -435,7 +435,8 @@ TEST_F(PhasingTest, PhasesInAtItsControllersTurnStartNotTheOpponents)
     EXPECT_FALSE(bear->getPhasedOut());
     EXPECT_FALSE(cloak->getPhasedOut());
     EXPECT_EQ(cloak->getParentCard(), bear);
-    EXPECT_TRUE(bear->getTapped()); // phasing in is before the untap, which is by command
+    // Phasing in (CR 502.2) comes before the untap (CR 502.3), and the server now runs the untap step (#2013).
+    EXPECT_FALSE(bear->getTapped());
 }
 
 TEST_F(PhasingTest, AutomationOffNothingPhasesInAndManualToggleWorks)
