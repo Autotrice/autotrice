@@ -2150,7 +2150,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // are on the stack (grantedStackKeywordsOf): the cast cost, payment and cast triggers read it.
         const ZoneKeywordGrant zoneGrant = ZoneKeywordGrant::parse(ability, svars);
         if (zoneGrant.present) {
-            if (effectStackKeywordGrantSupported(zoneGrant)) {
+            // A stack grant is judged by the stack readers (effectStackKeywordGrantSupported). Outside the stack the
+            // line is carried when the grant reports nothing it can't read: every keyword is then one its zone reader
+            // runs (Unearth / Escape in a graveyard, Cycling in hand) or an informational one the player applies by
+            // hand (Retrace), exactly as the printed line is treated.
+            const bool zoneGrantRuns = zoneGrant.stack
+                                           ? effectStackKeywordGrantSupported(zoneGrant)
+                                           : !zoneGrant.keywords.isEmpty() && zoneGrant.unsupported.isEmpty();
+            if (zoneGrantRuns) {
                 usable = true;
             } else {
                 spec.reasons.append(QStringLiteral("static:zone-keyword"));
