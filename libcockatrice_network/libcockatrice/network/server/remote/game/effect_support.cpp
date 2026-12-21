@@ -4631,7 +4631,17 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     }
 
     // 3. Empty-library draw replacements (Laboratory Maniac) apply if the library runs out before the last draw.
-    if (deferredPrevent && deferredEmptyLibrary.isEmpty() && totalDraws > initialLibrarySize) {
+    if (deferredPrevent && totalDraws > initialLibrarySize) {
+        // #2054, CR 616.1: beside another empty-library line or an amount line, the order is the drawing player's
+        // choice (and an amount line's life loss would be lost here), so that stays manual.
+        if (!deferredEmptyLibrary.isEmpty() || !lines.isEmpty()) {
+            out.refusedBy = deferredPrevent;
+            out.gapApi = QStringLiteral("Draw");
+            out.refusalReason = QStringLiteral("%1 and another draw replacement apply; choose their order and draw by "
+                                               "hand")
+                                    .arg(deferredPrevent->getName());
+            return out;
+        }
         // t5b: the skip applies once the library runs out, so the draw takes what is left and the rest is skipped.
         out.draws = initialLibrarySize;
         return out;

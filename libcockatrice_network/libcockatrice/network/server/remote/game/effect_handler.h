@@ -442,6 +442,7 @@ bool auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link);
 /// Built-in families, one file each under effects/.
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
+std::shared_ptr<const EffectHandler> makeDayTimeHandler();
 std::shared_ptr<const EffectHandler> makePhasesHandler();
 std::shared_ptr<const EffectHandler> makeExtraTurnHandler();
 std::shared_ptr<const EffectHandler> makeProliferateHandler();
@@ -528,6 +529,8 @@ std::shared_ptr<const EffectHandler> makeCharmMemoryHandler();
 std::shared_ptr<const EffectHandler> makeAlterAttributeHandler();
 /// COMBAT-REQS: MustBlock (effects/must_block_handler.cpp).
 std::shared_ptr<const EffectHandler> makeMustBlockHandler();
+/// t5b-api-combat-small: BecomesBlocked, Block and SwitchBlock (effects/combat_block_handler.cpp).
+std::shared_ptr<const EffectHandler> makeCombatBlockHandler();
 /// API-SMALL-2: Learn, EachDamage and RemoveFromCombat (effects/learn_handler.cpp, each_damage_handler.cpp,
 /// remove_from_combat_handler.cpp).
 std::shared_ptr<const EffectHandler> makeLearnHandler();
