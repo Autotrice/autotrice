@@ -254,6 +254,15 @@ protected:
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
     }
+
+    static QList<int> libraryIds(Server_Player *player)
+    {
+        QList<int> ids;
+        for (const Server_Card *card : zone(player, ZoneNames::DECK)->getCards()) {
+            ids.append(card->getId());
+        }
+        return ids;
+    }
 };
 
 static bool hasShuffle(const GameEventStorage &ges, int playerId = -1)
@@ -339,17 +348,20 @@ TEST_F(PickShuffleTest, InteractivePickShufflesAndHidesTheCardFromOpponents)
     EXPECT_TRUE(sawMove);
 }
 
-TEST_F(PickShuffleTest, NothingToPickStillShufflesAndUndoIsRefused)
+TEST_F(PickShuffleTest, NothingToPickStillShufflesAndUndoRestoresTheOrder)
 {
     startGame();
     CAST(spell, "Test Voucher", players[0]);
     ASSERT_EQ(handSize(players[0]), 0);
+    const QList<int> before = libraryIds(players[0]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_TRUE(hasShuffle(ges, players[0]->getPlayerId())) << "an empty hand still shuffles";
+    ASSERT_NE(libraryIds(players[0]), before) << "the shuffle changed the order";
     GameEventStorage undoEvents;
-    EXPECT_NE(undoResolve(players[0], undoEvents), Response::RespOk) << "a shuffle cannot be undone";
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(libraryIds(players[0]), before) << "the order the shuffle replaced is back";
 }
 
 TEST_F(PickShuffleTest, DecliningAnOptionalPickStillShuffles)
@@ -358,6 +370,7 @@ TEST_F(PickShuffleTest, DecliningAnOptionalPickStillShuffles)
     put(players[0], "Test Bear", ZoneNames::HAND);
     CAST(spell, "Test Optional Voucher", players[0]);
     const int library = zone(players[0], ZoneNames::DECK)->getCards().size();
+    const QList<int> before = libraryIds(players[0]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
@@ -368,8 +381,11 @@ TEST_F(PickShuffleTest, DecliningAnOptionalPickStillShuffles)
     EXPECT_EQ(handSize(players[0]), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
     EXPECT_TRUE(hasShuffle(done, players[0]->getPlayerId()));
+    ASSERT_NE(libraryIds(players[0]), before) << "the declined pick still shuffled";
     GameEventStorage undoEvents;
-    EXPECT_NE(undoResolve(players[0], undoEvents), Response::RespOk) << "a shuffle cannot be undone";
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(libraryIds(players[0]), before) << "the order the shuffle replaced is back";
+    EXPECT_EQ(handSize(players[0]), 1) << "the declined card stayed in hand";
 }
 
 TEST_F(PickShuffleTest, DecliningOptionalTrueSkipsShuffle)
