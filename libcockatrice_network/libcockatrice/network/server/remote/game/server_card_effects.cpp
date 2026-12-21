@@ -1571,7 +1571,15 @@ bool onlyUnpromptedParams(const rules::ScriptAbility &link)
             }
             return false;
         }
+        // T6: a gate is read by the resolver when the step runs (LinkGate), and wording or display parameters
+        // ask nothing: only the sacrificed cards matter here (mirrors the parser's unpromptedPick).
+        if (pair.first.startsWith(QLatin1String("Condition")) || pair.first.endsWith(QLatin1String("Description")) ||
+            (pair.first == QLatin1String("ShowSacrificedCards") && value == QLatin1String("True"))) {
+            continue;
+        }
         if ((pair.first == QLatin1String("SacValid") &&
+             (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) ||
+            (pair.first == QLatin1String("Defined") &&
              (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) ||
             (pair.first == QLatin1String("Amount") && value == QLatin1String("1")) ||
             (pair.first == QLatin1String("RememberSacrificed") && value == QLatin1String("True"))) {
