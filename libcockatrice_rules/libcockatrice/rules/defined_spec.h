@@ -16,8 +16,9 @@ namespace rules
  * card effects share (Pump, Destroy, ChangeZone); the server side reads the same spec in
  * game/defined_resolver.h.
  *
- *  - `Self`, `EffectSource`, `CorrectedSelf`, `Effect.Self`: the effect's own permanent (an activated ability's or
- *    trigger's source); `EffectSource` / `Effect.Self` also name it after it left the battlefield.
+ *  - `Self`, `Card.Self`, `Self.<selector>`, `EffectSource`, `CorrectedSelf`, `Effect.Self`: the effect's own
+ *    permanent (an activated ability's or trigger's source), the filtered form only when it matches the selector;
+ *    `EffectSource` / `Effect.Self` also name it after it left the battlefield.
  *  - `Targeted`, `ThisTargetedCard`, `TargetedCard`: the targets the chain chose (the link's own included).
  *    `Targeted.<selector>` / `ThisTargetedCard.<selector>` keep only the ones matching the selector.
  *  - `ParentTarget`: the targets of the targeted link just before this one (`parent`); `ParentTarget.<selector>`
@@ -255,7 +256,7 @@ private:
         return kind == ValidCards || kind == ValidGraveyard || kind == ValidZone || kind == Remembered ||
                kind == Targeted || kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker ||
                kind == TriggeredBlocker || kind == TriggeredTarget || kind == TriggeredSource ||
-               kind == TriggeredSpellAbilityTargets || kind == AttachedTo;
+               kind == TriggeredSpellAbilityTargets || kind == AttachedTo || kind == Self;
     }
     [[nodiscard]] bool anyPart(bool (DefinedSpec::*test)() const) const
     {

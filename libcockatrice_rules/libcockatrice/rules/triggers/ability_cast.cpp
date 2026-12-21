@@ -109,8 +109,7 @@ void parseAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
     bool notMana = false;
     int tapCost = 0;
     QStringList also;
-    bool valid =
-        ability.isEmpty() || ((base == QLatin1String("Activated") || base == QLatin1String("SpellAbility")) && dot > 0);
+    bool valid = ability.isEmpty() || base == QLatin1String("Activated") || base == QLatin1String("SpellAbility");
     TriggerSpec::PlayerFilter controller = TriggerSpec::PlayerFilter::Any;
     for (const QString &prop : dot < 0 ? QStringList() : ability.mid(dot + 1).split(QLatin1Char('+'))) {
         if (kinds.contains(prop) && base == QLatin1String("Activated") && kind.isEmpty()) {
@@ -145,6 +144,15 @@ void parseAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
     } else if (valid && notMana) {
         spec.activationTapCost = tapCost;
         spec.activationAlsoKinds = also;
+    } else if (valid && base == QLatin1String("SpellAbility")) {
+        // Bare `SpellAbility[.YouCtrl|.OppCtrl]`: a spell ability is never a mana ability.
+        spec.activationTapCost = tapCost;
+        spec.activationAlsoKinds = also;
+    } else if (valid && base == QLatin1String("Activated")) {
+        // Bare `Activated[.YouCtrl|.OppCtrl]`: any activated ability, mana abilities included (as with no ValidSA$).
+        spec.activationTapCost = tapCost;
+        spec.activationAlsoKinds = also;
+        spec.activationIncludesMana = true;
     } else if (valid && tapCost != 0 && also.isEmpty()) {
         // `Activated.hasTapCost`: a mana ability is an activated ability too.
         spec.activationTapCost = tapCost;

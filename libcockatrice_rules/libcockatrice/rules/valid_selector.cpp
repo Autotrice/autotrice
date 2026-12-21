@@ -2329,9 +2329,11 @@ ValidSelector ValidSelector::parse(const QString &text,
             selector.alternatives.append(term);
             continue;
         }
+        // T6-SEL-SPELL-BASE: `Spell` is read by every caller, not only a stack-aware one. A card on the stack is
+        // judged exactly (matchTerm reads onStackZone), and away from the stack Forge writes `Spell` for an
+        // instant or sorcery card (DigMultiple's `ChangeValid$ Land,Spell.!Aura`), so no caller loses a form.
         if (term.base != QLatin1String("Emblem") && !isTargetedBase(term.base) && !isAnyBase(term.base) &&
-            !term.stackAbility && !(allowSpellBase && isSpellBase(term.base)) && !memoryBase &&
-            !isTypeWord(term.base)) {
+            !term.stackAbility && !isSpellBase(term.base) && !memoryBase && !isTypeWord(term.base)) {
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
         // A property the server can answer on its own; @p xOk lets an `X` numeric test count.
@@ -2904,7 +2906,20 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
     } else if (isTargetedBase(term.base)) {
         result = !card.targetedCardKnown ? Match::Unknown : card.isTargetedCard ? Match::Yes : Match::No;
     } else if (isSpellBase(term.base)) {
-        result = (!card.isEmblem && card.onStackZone && !card.abilityOnStack) ? Match::Yes : Match::No;
+        // T6-SEL-SPELL-BASE: a card spell on the stack. Away from the stack Forge also writes `Spell` for an instant
+        // or sorcery card (Explore the Vastlands reveals "a land card and/or an instant or sorcery card" with
+        // `ChangeValid$ Land,Spell.!Aura`), so that is what the base means there. An ability token is never a spell.
+        if (card.isEmblem || (card.onStackZone && card.abilityOnStack)) {
+            result = Match::No;
+        } else if (card.onStackZone) {
+            result = Match::Yes;
+        } else {
+            const Match instant = hasType(card, QStringLiteral("Instant"));
+            const Match sorcery = hasType(card, QStringLiteral("Sorcery"));
+            result = instant == Match::Yes || sorcery == Match::Yes ? Match::Yes
+                     : instant == Match::Unknown || sorcery == Match::Unknown ? Match::Unknown
+                                                                             : Match::No;
+        }
     } else if (isAnyBase(term.base)) {
         result = card.isEmblem ? Match::No : Match::Yes;
     } else if (term.stackAbility) {

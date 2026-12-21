@@ -1125,6 +1125,15 @@ void offerTriggers(Server_Game *game,
         context.phaseCount = phaseCounts[e].first;
         context.mainPhaseCount = phaseCounts[e].second;
         context.firstCombat = event.firstCombat;
+        // Attacks / AttackersDeclared: the phase events carry the flag, an attack event does not; the turn's combat
+        // count says whether this declaration is the first combat's.
+        if (!context.firstCombat &&
+            (event.kind == rules::TriggerSpec::Event::Attacks ||
+             event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
+             event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) &&
+            game->getTurnHistory()) {
+            context.firstCombat = game->getTurnHistory()->combatsBegun <= 1;
+        }
         context.dayTimeKnown = event.kind == rules::TriggerSpec::Event::DayTimeChanges;
         context.dayTime = context.dayTimeKnown ? event.eventAmount : 0;
         context.produced = event.produced;

@@ -1024,7 +1024,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     EXPECT_EQ(s.abilities[1].reasons, QStringList{}) << "two targeted links split the arrows (TGT-LINKS)";
     EXPECT_EQ(s.abilities[2].reasons,
               (QStringList{"zone:ChangeZone.Origin.Hand", "zone:ChangeZone.Destination.Battlefield"}));
-    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Unreadable"});
+    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:ValidTgts.Unreadable"});
     EXPECT_TRUE(s.abilities[4].supported) << s.abilities[4].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[5].supported) << s.abilities[5].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[6].supported) << s.abilities[6].reasons.join(", ").toStdString();
@@ -1334,10 +1334,10 @@ TEST(TargetSpec, SplitsPlayersFromCards)
 
     const TargetSpec anyUnsupported = TargetSpec::parse("Any,Creature.Unreadable");
     EXPECT_FALSE(anyUnsupported.isSupported());
-    EXPECT_EQ(anyUnsupported.unsupported, QStringList{"Unreadable"});
+    EXPECT_EQ(anyUnsupported.unsupported, QStringList{"ValidTgts.Unreadable"});
 
     EXPECT_EQ(TargetSpec::parse("Player.!CardOwner").unsupported, QStringList{"ValidTgts.Player.!CardOwner"});
-    EXPECT_EQ(TargetSpec::parse("Creature.Unreadable").unsupported, QStringList{"Unreadable"});
+    EXPECT_EQ(TargetSpec::parse("Creature.Unreadable").unsupported, QStringList{"ValidTgts.Unreadable"});
 }
 
 namespace

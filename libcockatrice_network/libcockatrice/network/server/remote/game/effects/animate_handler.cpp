@@ -307,7 +307,7 @@ public:
                     return reason;
                 }
                 if (subjects.isEmpty()) {
-                    return QStringLiteral("this Animate names no card; animate by hand");
+                    return {}; // a filtered form (`Self.nonCreature`) matched nothing: nothing to animate
                 }
             } else if (spec.defineTriggered) {
                 // DR2d: the permanent whose entering or tap for mana set the trigger off, from the offer's record.
