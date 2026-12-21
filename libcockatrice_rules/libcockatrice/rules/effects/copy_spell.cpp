@@ -8,8 +8,10 @@
 // hand (the existing target path). Copies are not cast. `Controller$ You` (the default) and, with
 // `Defined$ TriggeredSpellAbility`, `Controller$ TriggeredCardController` (the copy goes on the stack of whoever
 // controls the copied spell) are read here: CopySpec refuses every Controller$ on this API, so the check drops that one
-// reason for those two values. Everything else CopySpec refuses (other Controller$ values, RememberNewCard$,
-// NonLegendary$, CopyForEachCanTarget$, numTargets type filters, several targets, ...) stays manual.
+// reason for those two values. `NonLegendary$ True` is read too: the copy of a legendary permanent spell isn't
+// legendary (the copy token's mods carry it). Everything else CopySpec refuses (other Controller$ values,
+// RememberNewCard$, CopyForEachCanTarget$, ChooseOnlyOne$, UseOriginalHost$, CantCopy$, numTargets type filters,
+// several targets, ...) stays manual.
 
 #include "../copy_spec.h"
 #include "../effect_registry.h"
@@ -37,8 +39,10 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool, const QMap<QStrin
         reasons.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
     }
     const bool targeted = !spec.validTgts.isEmpty();
-    // STACK-OBJECTS: another stack object, a remembering or the spawning ability as the copy's source.
-    static const QSet<QString> stackForms = {"TriggeredSpellAbility", "TriggeredSourceSA", "Parent", "Remembered"};
+    // STACK-OBJECTS: another stack object, a remembering, the spawning ability or what an earlier link targeted as
+    // the copy's source.
+    static const QSet<QString> stackForms = {"TriggeredSpellAbility", "TriggeredSourceSA", "Parent", "Remembered",
+                                             "Targeted"};
     const bool stackDefined =
         stackForms.contains(spec.defined) || spec.defined.startsWith(QLatin1String("ValidStack "));
     if (targeted && !spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted")) {

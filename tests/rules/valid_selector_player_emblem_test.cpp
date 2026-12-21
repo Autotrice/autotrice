@@ -101,9 +101,9 @@ TEST(ValidSelectorPlayerEmblemTest, KickedAndNotKickedMatchWhileIndexedKickerSta
     EXPECT_EQ(kicked.matches(card), Match::No);
     EXPECT_EQ(notKicked.matches(card), Match::Yes);
 
-    // Indexed dual-kicker (`kicked 1`, `kicked 2`) and player nouns in card selectors stay manual.
-    EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Card.Self+kicked 1")).isSupported());
-    EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Card.Self+kicked 2")).isSupported());
+    // Indexed dual-kicker reads the recorded kick count; player nouns in card selectors stay manual.
+    EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Card.Self+kicked 1")).isSupported());
+    EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Card.Self+kicked 2")).isSupported());
     EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Player")).isSupported());
     EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Player.Opponent")).isSupported());
 }

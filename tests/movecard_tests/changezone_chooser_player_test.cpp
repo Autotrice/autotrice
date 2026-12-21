@@ -272,6 +272,15 @@ static int count(Server_Player *player, const char *zoneName, const QString &nam
     return n;
 }
 
+static QList<int> libraryIds(Server_Player *player)
+{
+    QList<int> ids;
+    for (const Server_Card *card : player->getZones().value(ZoneNames::DECK)->getCards()) {
+        ids.append(card->getId());
+    }
+    return ids;
+}
+
 static void target(Server_Player *caster, Server_Card *spell, Server_Card *card, const char *zoneName)
 {
     Command_CreateArrow arrow;
@@ -333,6 +342,8 @@ TEST_F(ChangezoneChooserPlayerTest, CasterSearchesEachOpponentsLibraryAndOnlyThe
     Server_Card *spell = put(players[0], "Test Snatch", ZoneNames::STACK);
     const int deckB = zone(players[1], ZoneNames::DECK)->getCards().size();
     const int deckC = zone(players[2], ZoneNames::DECK)->getCards().size();
+    const QList<int> beforeB = libraryIds(players[1]);
+    const QList<int> beforeC = libraryIds(players[2]);
     ResponseContainer rc(0);
     GameEventStorage asked;
     ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
@@ -360,11 +371,13 @@ TEST_F(ChangezoneChooserPlayerTest, CasterSearchesEachOpponentsLibraryAndOnlyThe
     EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), deckB - 1);
     EXPECT_EQ(zone(players[2], ZoneNames::DECK)->getCards().size(), deckC - 1);
 
-    // The shuffle can't be taken back, so the undo is refused and nothing changes (as for any library search).
+    // The shuffle is taken back: both opponents' libraries get their old order and the exiled cards again.
     GameEventStorage undo;
-    EXPECT_NE(undoResolve(players[0], undo), Response::RespOk);
-    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 1);
-    EXPECT_EQ(zone(players[2], ZoneNames::EXILE)->getCards().size(), 1);
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[2], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(libraryIds(players[1]), beforeB) << "the order the shuffle replaced is back";
+    EXPECT_EQ(libraryIds(players[2]), beforeC) << "the order the shuffle replaced is back";
 }
 
 // B2: `Chooser$ Opponent` with two opponents: the caster picks which one, then only that opponent searches.
@@ -373,6 +386,7 @@ TEST_F(ChangezoneChooserPlayerTest, CasterPicksWhichOpponentSearchesTheCastersLi
     startGame();
     Server_Card *spell = put(players[0], "Test Askopp", ZoneNames::STACK);
     const int deckA = zone(players[0], ZoneNames::DECK)->getCards().size();
+    const QList<int> beforeA = libraryIds(players[0]);
     ResponseContainer rc(0);
     GameEventStorage asked;
     ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
@@ -404,8 +418,9 @@ TEST_F(ChangezoneChooserPlayerTest, CasterPicksWhichOpponentSearchesTheCastersLi
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckA - 1);
 
     GameEventStorage undo;
-    EXPECT_NE(undoResolve(players[0], undo), Response::RespOk); // the shuffle can't be taken back
-    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk); // the shuffle is taken back
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(libraryIds(players[0]), beforeA) << "the order the shuffle replaced is back";
 }
 
 // B2: the caster picks two cards from each opponent's library and orders them on top of that library.

@@ -180,6 +180,7 @@ const char *kScripts[][2] = {
                            "TrigLife\n"
                            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"proliferate", "Name:Test Proliferate\nManaCost:U\nTypes:Sorcery\nA:SP$ Proliferate\n"},
+    {"prolif2", "Name:Test Prolif Twice\nManaCost:U\nTypes:Sorcery\nA:SP$ Proliferate | Amount$ 2\n"},
     {"monarch_watcher", "Name:Test Monarch Watcher\nManaCost:2\nTypes:Artifact\n"
                         "T:Mode$ BecomeMonarch | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                         "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -227,6 +228,7 @@ std::string makeDeck()
                              "Test Prolif Watcher",
                              "Test Prolif Opp Watcher",
                              "Test Proliferate",
+                             "Test Prolif Twice",
                              "Test Monarch Watcher",
                              "Test Monarch Opp Watcher",
                              "Test Crown",
@@ -880,6 +882,33 @@ TEST_F(TriggerModes4Test, ProliferateWatcherFiltersByPlayer)
     res.sendToGame(game);
     ASSERT_EQ(answer(players[1], prompt, {0}), Response::RespOk);
     EXPECT_EQ(triggerOffers(players[0]).size(), 1) << "only the opponent watcher";
+}
+
+// Amount$ N proliferates N times, and each action is its own trigger event (CR 701.34).
+TEST_F(TriggerModes4Test, ProliferateTwiceOffersTheWatcherOncePerAction)
+{
+    startGame();
+    place(players[0], "Test Prolif Watcher", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    const int plus = Server_Card::canonicalCounterId("+1/+1");
+    ASSERT_TRUE(bear->setCounterByType("+1/+1", 1));
+    Server_Card *spell = place(players[0], "Test Prolif Twice", ZoneNames::STACK);
+    GameEventStorage res;
+    ASSERT_EQ(resolveWithEvents(players[0], spell, res), Response::RespOk);
+    const Event_PromptRequest prompt = requestOf(res);
+    ASSERT_GT(prompt.prompt().options_size(), 0);
+    res.sendToGame(game);
+    ASSERT_EQ(answer(players[0], prompt, {0}), Response::RespOk); // round 1: the bear
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the second proliferate asks again";
+    Event_PromptRequest second;
+    second.mutable_prompt()->set_prompt_id(game->getPendingResolve()->promptId);
+    ASSERT_EQ(answer(players[0], second, {0}), Response::RespOk); // round 2: the bear
+    EXPECT_EQ(bear->getCounter(plus), 3);
+    int offered = 0;
+    for (const Server_Card *offer : triggerOffers(players[0])) {
+        offered += offer->getOfferCount();
+    }
+    EXPECT_EQ(offered, 2) << "one Mode$ Proliferate trigger per action";
 }
 
 TEST_F(TriggerModes4Test, BecomingMonarchOffersTheYouWatcherOnly)

@@ -31,9 +31,11 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         static const QSet<QString> shared = {"SubAbility",   "Cost",        "SpellDescription", "StackDescription",
                                              "AILogic",      "PrecostDesc", "Planeswalker",     "Ultimate",
                                              "InstantSpeed", "LockInText"};
-        static const QSet<QString> dice = {"Sides",      "ResultSubAbilities", "Defined",         "Amount",
-                                           "Modifier",   rolledParam(),        rolledDiceParam(), rolledStoreParam(),
-                                           "ResultSVar", "ChosenSVar",         "OtherSVar",       "EvenOddResults"};
+        static const QSet<QString> dice = {
+            "Sides",       "ResultSubAbilities", "Defined",          "Amount",      "Modifier",
+            rolledParam(), rolledDiceParam(),    rolledStoreParam(), "ResultSVar",  "ChosenSVar",
+            "OtherSVar",   "EvenOddResults",     "DifferentResults", "IgnoreLower", "MaxRollsResults",
+            "NoteDoubles"};
         static const QSet<QString> coin = {"WinSubAbility",   "LoseSubAbility", "HeadsSubAbility", "TailsSubAbility",
                                            "NoCall",          "Defined",        "Amount",          "FlipUntilYouLose",
                                            "ValidTgts",       "TgtPrompt",      rolledParam(),     rolledDiceParam(),
@@ -161,6 +163,29 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             veto(QStringLiteral("EvenOddResults"));
         }
     }
+    // The result counts a roll can store for the links after it (see the name helpers in dice_spec.h).
+    const auto flagOf = [&](const QString &key, bool &on) {
+        if (!ability.has(key)) {
+            return;
+        }
+        const QString flag = ability.param(key).trimmed();
+        if (flag == QLatin1String("True")) {
+            on = true;
+        } else if (flag != QLatin1String("False")) {
+            veto(key);
+        }
+    };
+    flagOf(QStringLiteral("DifferentResults"), spec.different);
+    flagOf(QStringLiteral("MaxRollsResults"), spec.maxRolls);
+    flagOf(QStringLiteral("NoteDoubles"), spec.noteDoubles);
+    if (ability.has(QStringLiteral("IgnoreLower"))) {
+        // "Roll two d20 and ignore the lower roll": the N lowest dice don't count (they are still rolled and shown).
+        if (!parseInt(ability.param(QStringLiteral("IgnoreLower")), spec.ignoreLower) || spec.ignoreLower < 1 ||
+            spec.ignoreLower > 19) {
+            veto(QStringLiteral("IgnoreLower"));
+            spec.ignoreLower = 0;
+        }
+    }
     if (ability.has(QStringLiteral("Sides"))) {
         if (!parseInt(ability.param(QStringLiteral("Sides")), spec.sides) || spec.sides < 2 || spec.sides > 1000) {
             veto(QStringLiteral("Sides"));
@@ -209,6 +234,15 @@ void declareRollResults(CardFace &face)
                              link.param(QStringLiteral("OtherSVar")).trimmed()};
         if (link.param(QStringLiteral("EvenOddResults")).trimmed() == QLatin1String("True")) {
             names << evenResultsName() << oddResultsName();
+        }
+        if (link.param(QStringLiteral("DifferentResults")).trimmed() == QLatin1String("True")) {
+            names << differentResultsName();
+        }
+        if (link.param(QStringLiteral("MaxRollsResults")).trimmed() == QLatin1String("True")) {
+            names << maxRollsName();
+        }
+        if (link.param(QStringLiteral("NoteDoubles")).trimmed() == QLatin1String("True")) {
+            names << doublesName();
         }
         for (const QString &name : std::as_const(names)) {
             if (!name.isEmpty()) {

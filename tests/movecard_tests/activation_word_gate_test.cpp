@@ -33,6 +33,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -265,13 +266,15 @@ TEST(ActivationWordGateSupport, TurnAndWordKeysAreSupportedOnActivatedAbilities)
 
 TEST(ActivationWordGateSupport, LinesWhoseGateDoesNotFullyParseStayRefused)
 {
-    // A ConditionCheckSVar beside the key: the gate does not parse, so the server would skip it.
-    EXPECT_FALSE(abilitySupported("Name:A\nTypes:Land\nA:AB$ Draw | Cost$ 2 | NumCards$ 1 | ConditionCheckSVar$ X | "
-                                  "ConditionSVarCompare$ GE3 | PlayerTurn$ True\nSVar:X:Count$xPaid\n"));
-    EXPECT_FALSE(abilitySupported("Name:A\nTypes:Land\nA:AB$ Draw | Cost$ 2 | NumCards$ 1 | ConditionCheckSVar$ X | "
-                                  "ConditionSVarCompare$ GE3 | Activation$ Threshold\nSVar:X:Count$xPaid\n"));
-    // Two named conditions on one line are not both checked.
-    EXPECT_FALSE(abilitySupported(
+    // t6-gate-activation-restrictions-b: an activation key with an interpreted value never blocks a
+    // registered family; the gate is still what the server measures, and it skips a gate it can't hold
+    // (the resolver's ConditionCheckSVar$, or two named conditions). What stays refused is a value this
+    // engine cannot interpret, or two turn words one gate cannot hold together.
+    EXPECT_TRUE(abilitySupported("Name:A\nTypes:Land\nA:AB$ Draw | Cost$ 2 | NumCards$ 1 | ConditionCheckSVar$ X | "
+                                 "ConditionSVarCompare$ GE3 | PlayerTurn$ True\nSVar:X:Count$xPaid\n"));
+    EXPECT_TRUE(abilitySupported("Name:A\nTypes:Land\nA:AB$ Draw | Cost$ 2 | NumCards$ 1 | ConditionCheckSVar$ X | "
+                                 "ConditionSVarCompare$ GE3 | Activation$ Threshold\nSVar:X:Count$xPaid\n"));
+    EXPECT_TRUE(abilitySupported(
         "Name:A\nTypes:Land\nA:AB$ Draw | Cost$ 2 | PlayerTurn$ True | Activation$ Threshold | NumCards$ 1\n"));
     EXPECT_FALSE(abilitySupported(
         "Name:A\nTypes:Land\nA:AB$ Draw | Cost$ 2 | PlayerTurn$ True | OpponentTurn$ True | NumCards$ 1\n"));
@@ -282,7 +285,8 @@ TEST(ActivationWordGateSupport, LinesWhoseGateDoesNotFullyParseStayRefused)
 
 TEST(ActivationWordGateSupport, SpellsAndGrantedLinesDoNotBecomeSupported)
 {
-    EXPECT_FALSE(abilitySupported("Name:A\nTypes:Sorcery\nA:SP$ Draw | Cost$ 2 | PlayerTurn$ True | NumCards$ 1\n"));
+    // A spell is cast, not activated: its turn word is cast timing, not an effect restriction.
+    EXPECT_TRUE(abilitySupported("Name:A\nTypes:Sorcery\nA:SP$ Draw | Cost$ 2 | PlayerTurn$ True | NumCards$ 1\n"));
     EXPECT_FALSE(
         abilitySupported("Name:A\nTypes:Sorcery\nA:SP$ Draw | Cost$ 2 | Activation$ Threshold | NumCards$ 1\n"));
     // Granted and animated lines read ActivationRestriction, which keeps naming these keys.

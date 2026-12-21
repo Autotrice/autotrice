@@ -174,7 +174,7 @@ const char *kScripts[][2] = {
                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ 2\n"},
     {"odd_effect", "Name:Test Odd Effect\nManaCost:1 G\nTypes:Sorcery\n"
                    "A:SP$ Effect | Duration$ Permanent | Triggers$ Bad\n"
-                   "SVar:Bad:Mode$ Mutates | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal\n"
+                   "SVar:Bad:Mode$ OddMode | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal\n"
                    "SVar:Heal:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
@@ -651,7 +651,7 @@ TEST_F(DoubledTriggersMutateTest, PanharmoniconAndDisablerApplyToGrantedTriggers
     EXPECT_EQ(offers(players[0]).size(), 0) << "Torpor suppresses granted ETB trigger too";
 }
 
-TEST_F(DoubledTriggersMutateTest, AutomationOffAndMutatesManualRefusal)
+TEST_F(DoubledTriggersMutateTest, AutomationOffAndUnsupportedTriggerManualRefusal)
 {
     startGame(false, false);
     put(players[0], "Test Panha");
@@ -661,14 +661,14 @@ TEST_F(DoubledTriggersMutateTest, AutomationOffAndMutatesManualRefusal)
     ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 
-    // Re-check with automation on: Mutates effect static stays explicitly refused.
+    // Re-check with automation on: the odd effect static is still explicitly refused.
     delete game;
     game = nullptr;
     startGame(false, true);
     GameEventStorage ges;
     Server_Card *odd = put(players[0], "Test Odd Effect", ZoneNames::STACK);
     EXPECT_NE(resolve(players[0], odd, ges), Response::RespOk);
-    EXPECT_TRUE(noticeText(ges).contains(QStringLiteral("Mutates")));
+    EXPECT_TRUE(noticeText(ges).contains(QStringLiteral("OddMode")));
 }
 
 } // namespace

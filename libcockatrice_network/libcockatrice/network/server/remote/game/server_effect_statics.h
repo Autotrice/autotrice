@@ -50,9 +50,9 @@ struct EffectStatic
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
     /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when its source card leaves that zone
-    /// (@ref exileOnMovedSourceZone), the object its lines read as `EffectSource`.
+    /// (@ref exileOnMovedSourceZones), the object its lines read as `EffectSource`.
     bool exileOnMovedSource = false;
-    QString exileOnMovedSourceZone; ///< the zone name (ZoneNames) the source is watched in
+    QStringList exileOnMovedSourceZones; ///< the zone names (ZoneNames) the source is watched in
     /// The source's zone-change count when the effect was made: a card that left and came back is a new object.
     int watchedSourceZoneChanges = -1;
     /// `Boon$ True`: the effect's one-shot trigger; once it resolves the effect is removed (undo puts it back).
@@ -80,6 +80,8 @@ struct EffectStatic
     /// `SetChosenNumber$`: the number the resolve stamped on the effect, read by its cost statics as
     /// `Count$ChosenNumber`.
     std::optional<int> chosenNumber;
+    /// The player an earlier `ChoosePlayer` link of the resolve picked, read by a combat static as `ChosenPlayer`.
+    std::optional<int> chosenPlayerId;
     /// FX-S4-PLAYER: `RememberObjects$ TriggeredPlayer`: the effect remembers a player (the triggering event's
     /// player), read by its static as `ControlledBy Remembered`, instead of a card.
     bool remembersPlayer = false;
@@ -154,6 +156,7 @@ struct EffectStaticSource
     QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
     quint64 timestamp = 0;             ///< TIMESTAMPS (CR 613.7): from EffectStatic::timestamp
     std::optional<int> chosenNumber;   ///< `SetChosenNumber$`: read by a cost static as `Count$ChosenNumber`
+    std::optional<int> chosenPlayerId; ///< the player a `ChoosePlayer` link picked, read as `ChosenPlayer`
     /// CS6: a `ForgetOnCast$` effect bound to a spell: its statics apply to that card only (null for any other effect).
     const Server_Card *scopedTo = nullptr;
     bool imprints = false;                     ///< F3-9/CE5: the static reads `IsImprinted` from @ref imprinted

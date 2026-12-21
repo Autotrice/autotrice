@@ -248,6 +248,15 @@ int count(Server_Player *player, const char *zoneName)
     return player->getZones().value(zoneName)->getCards().size();
 }
 
+static QList<int> libraryIds(Server_Player *player)
+{
+    QList<int> ids;
+    for (const Server_Card *card : player->getZones().value(ZoneNames::DECK)->getCards()) {
+        ids.append(card->getId());
+    }
+    return ids;
+}
+
 void aim(Server_Player *caster, Server_Card *spell, Server_Player *target)
 {
     Command_CreateArrow cmd;
@@ -298,6 +307,7 @@ TEST_F(ChangezoneChooserRestTest, TargetedPlayerSearchesTheirOwnLibraryOntoTheBa
     aim(players[0], spell, players[1]);
     const int deckB = count(players[1], ZoneNames::DECK);
     const int tableB = count(players[1], ZoneNames::TABLE);
+    const QList<int> beforeB = libraryIds(players[1]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     const Event_PromptRequest request = requestOf(ges);
@@ -312,10 +322,12 @@ TEST_F(ChangezoneChooserRestTest, TargetedPlayerSearchesTheirOwnLibraryOntoTheBa
         tapped = tapped || (card->getName() == QLatin1String("Test Forest") && card->getTapped());
     }
     EXPECT_TRUE(tapped);
-    // The search shuffled the target's library, which can't be taken back: the undo is refused and nothing changes.
+    ASSERT_NE(libraryIds(players[1]), beforeB) << "the search shuffled the target's library";
+    // The search's shuffle is taken back: the target's library gets its old order and the land again.
     GameEventStorage undone;
-    EXPECT_NE(undoResolve(players[0], undone), Response::RespOk);
-    EXPECT_EQ(count(players[1], ZoneNames::TABLE), tableB + 1);
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), tableB);
+    EXPECT_EQ(libraryIds(players[1]), beforeB) << "the order the shuffle replaced is back";
 }
 
 TEST_F(ChangezoneChooserRestTest, TargetedPlayerPutsTheirPickOnTopOfTheirLibrary)

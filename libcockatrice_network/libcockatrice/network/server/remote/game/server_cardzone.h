@@ -31,12 +31,17 @@ class Server_Card;
 class Server_AbstractPlayer;
 class Server_AbstractParticipant;
 class GameEventStorage;
+namespace gamestate
+{
+struct Access;
+}
 
 /// y for an automated move onto the battlefield: the server picks the row from the card's types.
 inline constexpr int kAutoTableRow = -2;
 
 class Server_CardZone
 {
+    friend struct gamestate::Access; // game_state_snapshot.cpp: whole-state capture and restore
 private:
     Server_AbstractPlayer *player;
     /// Tells the game about a card entering or leaving this zone when it is a stack (see Server_Game::stackOrder).

@@ -184,6 +184,10 @@ message Event_GameLogNotice {
         SHORTCUT_DONE = 74;
         // Automated card effects (L1): a shortcut was refused before it ran; reason says why and nothing changed.
         SHORTCUT_REFUSED = 75;
+        // Automated card effects (#1748): a Command_ResolveCard with merge took other offers of the same trigger into
+        // one group. card_id/card_name is the surviving token; value is how many tokens were taken in, remaining how many
+        // members the group holds now.
+        OFFERS_MERGED = 76;
     }
 
     extend GameEvent {

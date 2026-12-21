@@ -99,6 +99,10 @@ const char *kScripts[][2] = {
     {"merfolk", "Name:Test Merfolk\nManaCost:U\nTypes:Creature Merfolk\nPT:1/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"void", "Name:Test Void\nManaCost:1 B\nTypes:Enchantment\n"
+             "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
+             "ReplaceWith$ Exiled\n"
+             "SVar:Exiled:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Graveyard | Destination$ Exile\n"},
 };
 
 std::string makeDeck()
@@ -107,6 +111,7 @@ std::string makeDeck()
     deck.addCard("Test Explorer", "main");
     deck.addCard("Test Merfolk Lord", "main");
     deck.addCard("Test Merfolk", "main");
+    deck.addCard("Test Void", "main");
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Forest", "main");
@@ -379,6 +384,25 @@ TEST_F(ExploreTest, NonlandCanGoToTheGraveyardAndUndoReturnsIt)
     EXPECT_EQ(plusCounters(explorer), 0);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), graveBefore);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().first()->getName(), "Test Bear");
+}
+
+// A replacement that changes where the revealed nonland card goes is not applied silently: the answer is refused
+// and nothing moves.
+TEST_F(ExploreTest, AMoveReplacementOnTheGraveyardStaysManual)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Void", ZoneNames::TABLE), nullptr);
+    Server_Card *explorer = put(players[0], "Test Explorer", ZoneNames::TABLE);
+    toTop(players[0], "Test Bear");
+    TAP_AND_OFFER(explorer);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offerOf(players[0]), ges), Response::RespOk);
+    const int graveBefore = players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size();
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {1}, done), Response::RespContextError);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), graveBefore) << "nothing moved";
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().first()->getName(), "Test Bear");
+    EXPECT_EQ(plusCounters(explorer), 0) << "a refused plan changes nothing";
 }
 
 TEST_F(ExploreTest, EmptyLibraryStillGetsTheCounter)

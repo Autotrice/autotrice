@@ -109,10 +109,12 @@ QString realScript(const QString &file)
     return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
 
-const char *kRealScripts[][2] = {
-    {"m/murder.txt", "murder"},
-    {"g/grizzly_bears.txt", "bears"},
-    {"e/elvish_visionary.txt", "visionary"},
+// The real script when FORGE_CARDSFOLDER is set, else a minimal stand-in so every deck card has known types (a
+// library search or a typed target needs them). Tests that rely on the real abilities still use NEED_FORGE().
+const char *kRealScripts[][3] = {
+    {"m/murder.txt", "murder", "Name:Murder\nManaCost:1 B B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
+    {"g/grizzly_bears.txt", "bears", "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"e/elvish_visionary.txt", "visionary", "Name:Elvish Visionary\nManaCost:1 G\nTypes:Creature Elf Shaman\nPT:1/1\n"},
 };
 
 std::string makeDeck()
@@ -142,11 +144,9 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
-        for (const auto &[file, name] : kRealScripts) {
+        for (const auto &[file, name, fallback] : kRealScripts) {
             const QString text = realScript(file);
-            if (!text.isEmpty()) {
-                server.library.addScript(name, text);
-            }
+            server.library.addScript(name, text.isEmpty() ? QString::fromUtf8(fallback) : text);
         }
         server.library.addScript("bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 2\n");
         server.library.addScript("shuffle",
@@ -553,7 +553,7 @@ TEST_F(UndoFidelityTest, UndoOfALibrarySearchPutsTheFoundCardBackWhereItWas)
         handBefore.insert(card->getId());
     }
     GameEventStorage ges;
-    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     const Event_PromptRequest pick = requestOf(ges);
     ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
     ASSERT_GT(pick.prompt().options_size(), 0);
@@ -585,7 +585,7 @@ TEST_F(UndoFidelityTest, UndoOfATuckIntoTheLibraryGivesThePermanentBack)
     const QList<int> before = libraryIds(p);
     ASSERT_EQ(arrow(p, spell, bear), Response::RespOk);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(p, ZoneNames::TABLE, "Grizzly Bears"), 0) << "the permanent was tucked";
     EXPECT_EQ(libraryIds(p).size(), before.size() + 1);
 

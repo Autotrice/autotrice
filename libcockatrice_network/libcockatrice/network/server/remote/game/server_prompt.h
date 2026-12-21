@@ -79,6 +79,9 @@ struct PromptSpec
     /// The resolve counted cards inside a library (Count$ValidLibrary), so the numbers and the text may give that
     /// count away: only the responder gets them (Server_Game::fillPrompt).
     bool hidesAmounts = false;
+    /// The source card is in a hidden zone (a card in hand): the prompt sent to the other players carries no
+    /// card id or name (Server_Game::fillPrompt).
+    bool hidesSource = false;
     /// Set when re-planning a condition that is no longer payable: consumes/validates a buffered answer if one
     /// exists, or returns true with empty keys without opening a new prompt if unanswered.
     bool noPromptIfUnanswered = false;
@@ -248,6 +251,9 @@ struct PendingResolve
     /// DEVOUR: with enterCopy, the question is a card's "sacrifice any number of other creatures as it enters"
     /// (PICK_CARDS, min 0, the controller's permanents the keyword allows); the answer sacrifices them and puts the counters.
     bool enterDevour = false;
+    /// PAY-BEFORE: with enterCopy, the question is a card's "sacrifice <N> permanents as it enters or it goes to the
+    /// graveyard" (PICK_CARDS, min 0); the answer sacrifices them and keeps the card only if it got N.
+    bool enterPayBefore = false;
     /// BACKUP: with enterCopy, the question is a card's "put N +1/+1 counters on target creature" enters trigger
     /// (PICK_CARDS, one of the creatures it can target); the answer puts the counters and grants the Backup abilities.
     bool enterBackup = false;

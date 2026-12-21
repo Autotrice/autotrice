@@ -194,6 +194,10 @@ const char *kScripts[][2] = {
     // H8: a count of the other spells on the stack; the resolving spell does not count itself.
     {"rider", "Name:Test Rider\nManaCost:1 U\nTypes:Sorcery\n"
               "A:SP$ GainLife | Defined$ You | LifeAmount$ 2 | ConditionPresent$ Card | ConditionZone$ Stack\n"},
+    // #1974: IsPresent$ on a spell line is the cast restriction, not a resolve gate: a creature that leaves after the
+    // cast doesn't stop the effect.
+    {"feast", "Name:Test Feast\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ GainLife | Defined$ You | LifeAmount$ 2 | IsPresent$ Creature.YouCtrl\n"},
 };
 
 std::string makeDeck()
@@ -207,7 +211,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Tactics", "Test Growth", "Test Surge", "Test Wings", "Test Mark", "Test Bounce", "Test Human",
           "Test Rouse", "Test Chill", "Test Watcher", "Test Shrinker", "Test Steal", "Test Spell Watcher", "Test Dozer",
-          "Test Recall", "Test Rider", "Test Timer", "Test Phyr"}) {
+          "Test Recall", "Test Rider", "Test Timer", "Test Phyr", "Test Feast"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -933,6 +937,24 @@ TEST_F(ConditionGateTest, TheResolvingSpellDoesNotCountItselfOnTheStack)
     EXPECT_EQ(life(players[0]), before + 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[0]), before);
+}
+
+// #1974: IsPresent$ on a spell line is Forge's "Cast this spell only if ..." restriction, judged when the spell is
+// cast. The resolving spell must not judge it again: a creature that left in response doesn't skip the effect.
+TEST_F(ConditionGateTest, ASpellCastRestrictionIsNotJudgedAgainAtResolve)
+{
+    startGame();
+    EXPECT_TRUE(reasonsOf(server.library, "Test Feast").isEmpty())
+        << reasonsOf(server.library, "Test Feast").join(' ').toStdString();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(players[0], "Test Feast", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    bury(bear); // the condition that allowed the cast no longer holds
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
 }
 
 TEST_F(ConditionGateTest, ACounterThenLinksGatedOnTheCounterCountAreAutomated)

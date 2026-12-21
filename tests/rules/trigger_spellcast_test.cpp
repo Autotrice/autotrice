@@ -93,8 +93,13 @@ TEST(TriggerSpellCast, ActivatingPlayerAndOptional)
         specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Opponent | Execute$ X");
     EXPECT_EQ(playerOpp.activator, TriggerSpec::PlayerFilter::Opponent);
     EXPECT_EQ(playerOpp.unsupported, QStringList{});
+    // #1929 reads Player.Other as an opponent: no team formats are modelled, so every other player is an opponent.
+    const TriggerSpec playerOther =
+        specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Other | Execute$ X");
+    EXPECT_EQ(playerOther.activator, TriggerSpec::PlayerFilter::Opponent);
+    EXPECT_EQ(playerOther.unsupported, QStringList{});
     EXPECT_EQ(
-        specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Other | Execute$ X").unsupported,
+        specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Chosen | Execute$ X").unsupported,
         (QStringList{"trigger-param:SpellCast.ValidActivatingPlayer"}));
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | OptionalDecider$ Opponent | Execute$ X").unsupported,
               (QStringList{"trigger-param:SpellCast.OptionalDecider"}));
