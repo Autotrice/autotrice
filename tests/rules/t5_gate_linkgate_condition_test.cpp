@@ -262,3 +262,36 @@ TEST(LinkGateConditionTest, TheTurnGatesUseTheTeamRelation)
     EXPECT_TRUE(LinkGate::sameTeam(1, 1));
     EXPECT_FALSE(LinkGate::sameTeam(1, 2));
 }
+
+// #1974: IsPresent$ on a spell line is Forge's "Cast this spell only if ..." restriction, read by castTimingRefusal
+// when the spell is cast. The resolve gate must not own it (or a board change in response skips the effect), while a
+// sub-ability's presence keys are still the resolve gate's.
+TEST(LinkGateConditionTest, ASpellLinesForgePresenceBelongsToTheCastReader)
+{
+    const ScriptAbility spell =
+        ScriptAbility::parse("SP$ GainLife | LifeAmount$ 2 | IsPresent$ Creature.YouCtrl | PresentCompare$ GE1");
+    EXPECT_FALSE(LinkGate::ownsForgePresence(spell));
+    EXPECT_FALSE(LinkGate::parse(spell).present);
+    // Nothing strips it from the link the effect runs: the cast reader is the only judge.
+    EXPECT_TRUE(LinkGate::without(spell).has(QStringLiteral("IsPresent")));
+    EXPECT_TRUE(LinkGate::without(spell).has(QStringLiteral("PresentCompare")));
+
+    const ScriptAbility sub = ScriptAbility::parse("DB$ GainLife | LifeAmount$ 2 | IsPresent$ Creature.YouCtrl");
+    EXPECT_TRUE(LinkGate::ownsForgePresence(sub));
+    EXPECT_TRUE(LinkGate::parse(sub).present);
+    EXPECT_FALSE(LinkGate::without(sub).has(QStringLiteral("IsPresent")));
+}
+
+// #1974: with both spellings on a spell line the cast reader keeps IsPresent$ and the resolve gate measures
+// ConditionPresent$; neither is dropped and the link isn't refused for carrying both.
+TEST(LinkGateConditionTest, ASpellLineKeepsBothPresenceSpellingsApart)
+{
+    const ScriptAbility link = ScriptAbility::parse(
+        "SP$ GainLife | LifeAmount$ 2 | IsPresent$ Creature.YouCtrl | ConditionPresent$ Artifact.YouCtrl");
+    const LinkGate gate = LinkGate::parse(link);
+    EXPECT_TRUE(gate.present);
+    EXPECT_TRUE(gate.isSupported()) << gate.reasons.join(' ').toStdString();
+    const ScriptAbility rest = LinkGate::without(link);
+    EXPECT_TRUE(rest.has(QStringLiteral("IsPresent")));
+    EXPECT_FALSE(rest.has(QStringLiteral("ConditionPresent")));
+}

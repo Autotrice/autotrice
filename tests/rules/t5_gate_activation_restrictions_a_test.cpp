@@ -1,8 +1,8 @@
 // T5a gate activation restrictions: IsPresent$ / PresentCompare$ / PresentZone$ / PresentDefined$ are the
 // shared presence gate. On a non-activated link the resolver's LinkGate owns and measures them like a
-// ConditionPresent$ gate; on an activated ability the activation command measures them through
-// StaticCondition, so a registered family's parser leaves them to it when they are readable. Scripts are
-// made-up cards.
+// ConditionPresent$ gate, except on a spell line where they are the cast restriction (castTimingRefusal); on an
+// activated ability the activation command measures them through StaticCondition, so a registered family's parser
+// leaves them to it when they are readable. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -43,19 +43,18 @@ QStringList chainReasons(const QMap<QString, QString> &svars, const QString &tex
 }
 } // namespace
 
-TEST(T5GateActivationRestrictionsA, PresenceOnASpellLinkIsTheGenericLinkGate)
+TEST(T5GateActivationRestrictionsA, PresenceOnASpellLinkIsTheCastRestriction)
 {
-    // "Cast this spell only if you control two or more Vampires": the resolver measures the gate when the
-    // spell resolves, like a ConditionPresent$ gate.
+    // "Cast this spell only if you control two or more Vampires": castTimingRefusal measures it when the spell is
+    // cast, so the resolve gate leaves it alone and a board change in response can't skip the effect.
     const ScriptAbility destroy =
         link("SP$ Destroy | ValidTgts$ Creature | IsPresent$ Vampire.YouCtrl | PresentCompare$ GE2");
     const LinkGate gate = LinkGate::parse(destroy);
-    EXPECT_TRUE(gate.present);
-    EXPECT_TRUE(gate.isSupported()) << gate.reasons.join(' ').toStdString();
-    EXPECT_EQ(gate.compare.op, ConditionCompare::GE);
-    EXPECT_EQ(gate.compare.value, 2);
-    EXPECT_FALSE(LinkGate::without(destroy).has(QStringLiteral("IsPresent")));
-    EXPECT_FALSE(LinkGate::without(destroy).has(QStringLiteral("PresentCompare")));
+    EXPECT_FALSE(gate.present);
+    EXPECT_FALSE(LinkGate::ownsForgePresence(destroy));
+    EXPECT_TRUE(LinkGate::without(destroy).has(QStringLiteral("IsPresent")));
+    EXPECT_TRUE(LinkGate::without(destroy).has(QStringLiteral("PresentCompare")));
+    // The effect itself stays supported: the cast gate is judged where the spell is cast.
     EXPECT_TRUE(linkReasons("SP$ Destroy | ValidTgts$ Creature | IsPresent$ Vampire.YouCtrl | "
                             "PresentCompare$ GE2")
                     .isEmpty());
