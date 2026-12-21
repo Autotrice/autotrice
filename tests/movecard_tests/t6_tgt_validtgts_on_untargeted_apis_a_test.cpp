@@ -230,7 +230,8 @@ TEST_F(ValidTgtsOnUntargetedApisSecondPassTest, SupportChecks)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     // Defined$ Targeted restates the link's own arrow: the handler acts on the ValidTgts target.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Goad | ValidTgts$ Creature | Defined$ Targeted")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Goad | ValidTgts$ Creature | Defined$ Targeted")),
+              QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Regenerate | ValidTgts$ Creature | Defined$ Targeted")),
               QStringList{});
     // A Defined$ naming another set, a player target, or a target outside the battlefield stays manual.
@@ -242,10 +243,10 @@ TEST_F(ValidTgtsOnUntargetedApisSecondPassTest, SupportChecks)
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ Regenerate | ValidTgts$ Player | Defined$ Targeted")).isEmpty());
     // EachDamage's Defined$ is a recipient, not only a restatement: it stays manual beside ValidTgts.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                                     "SP$ EachDamage | DefinedDamagers$ ParentTarget | ValidTgts$ Creature | "
-                                     "Defined$ Targeted | NumDmg$ 2"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ EachDamage | DefinedDamagers$ ParentTarget | ValidTgts$ Creature | "
+                                              "Defined$ Targeted | NumDmg$ 2"))
+            .isEmpty());
 }
 
 TEST_F(ValidTgtsOnUntargetedApisSecondPassTest, GoadTargetedCreatureAndUndoes)
