@@ -559,10 +559,22 @@ public:
     const ResolveRecord &lastResolveRecord() const;
     /// UNDO-S3: pushes a Snapshot entry holding the reverse @p delta of one command (or server action) by @p actorId.
     /// Evicts the oldest entries beyond MAX_UNDO_ENTRIES and releases what they pinned.
+    /// @p step marks a server step entry (a rewind point at the start of a step): it does not count toward the cap.
     void pushSnapshotEntry(int actorId,
                            const QString &label,
                            std::shared_ptr<const gamestate::GameStateDelta> delta,
+                           bool step = false,
                            bool nameHidden = false);
+    /// Replaces the newest Snapshot entry's delta (a later segment of the same chain joined it).
+    void replaceLastSnapshotDelta(std::shared_ptr<const gamestate::GameStateDelta> delta);
+    /// UNDO-S5: a rewind applied a Snapshot entry; the command's end sends every participant one full game state.
+    void markRewindResync()
+    {
+        rewindResyncPending = true;
+    }
+    /// UNDO-S5: sends the events @p ges holds so far, then (once) the full state as Event_GameStateChanged, so a
+    /// client's final state after a rewind is the resync. Does nothing unless markRewindResync was called.
+    void flushRewindResync(GameEventStorage &ges);
     /// The newest entry of any kind (what Command_UndoResolve takes back), if there is one.
     bool hasUndoEntries() const;
     const ResolveRecord &lastUndoEntry() const;
@@ -1100,6 +1112,7 @@ public:
     prepareGameEvent(const ::google::protobuf::Message &gameEvent, int playerId, GameEventContext *context = nullptr);
     GameEventContext prepareGameEventContext(const ::google::protobuf::Message &gameEventContext);
 
+    bool rewindResyncPending = false;
     void sendGameStateToPlayers();
     void sendGameEventContainer(GameEventContainer *cont,
                                 GameEventStorageItem::EventRecipients recipients = GameEventStorageItem::SendToPrivate |

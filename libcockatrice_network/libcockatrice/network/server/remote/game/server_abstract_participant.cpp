@@ -11,6 +11,7 @@
 #include "libcockatrice/protocol/pb/game_commands.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h"
 #include "resolve_pause.h"
+#include "rewind_vote.h"
 #include "server_abilities.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -69,6 +70,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_reverse_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/command_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -373,6 +375,19 @@ Response::ResponseCode Server_AbstractParticipant::cmdUndoResolve(const Command_
                                                                   GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdRewindVote(const Command_RewindVote &cmd,
+                                                                 ResponseContainer & /*rc*/,
+                                                                 GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (isSpectator()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    return rewindvote::vote(game, playerId, cmd.vote(), ges);
 }
 
 Response::ResponseCode Server_AbstractParticipant::cmdPromptResponse(const Command_PromptResponse & /*cmd*/,
@@ -965,6 +980,11 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         }
         return response;
     }
+    // UNDO-S4: any other state-changing command cancels a pending rewind request.
+    const bool isUndo = type == GameCommand::UNDO_RESOLVE || type == GameCommand::REWIND_VOTE;
+    if (!isUndo && type != GameCommand::GAME_SAY && !isSpectator()) {
+        rewindvote::cancelOnAction(game, playerId, ges);
+    }
     QElapsedTimer stageTimer;
     stageTimer.start();
     Server_Game *const g = game;
@@ -981,10 +1001,10 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     // UNDO-S3: a command that pushes no record of its own is undone from the difference it made. An undo, a mana tap
     // and the mana undo have their own stacks.
     std::optional<undoentries::Scope> undoScope;
-    if (type != GameCommand::UNDO_RESOLVE && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA) {
+    if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA) {
         bool labelHidden = false;
         const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden);
-        undoScope.emplace(g, getPlayerId(), label, labelHidden);
+        undoScope.emplace(g, getPlayerId(), label, undoentries::ScopeKind::Command, labelHidden);
     }
     const MovedPermanentSpell movedSpell = movedPermanentSpell(g, getPlayerId(), command);
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
@@ -999,7 +1019,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         serverrules::finishManualPlay(g, getPlayerId(), playCheck,
                                       ges); // lands played, before triggers clear the entered list
     }
-    if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
+    if (response == Response::RespOk && !isUndo) {
         offerEnterCopies(g, ges); // a card entering as a copy becomes one before its replacements and triggers
     }
     if (response == Response::RespOk) {
@@ -1026,7 +1046,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         const bool permanentEntered = type == GameCommand::RESOLVE_CARD && g->takeResolveEntered();
         // Cards and tokens an effect put onto the battlefield enter like any other (tapped, with counters).
         g->applyEnterReplacements(ges);
-        if (type != GameCommand::UNDO_RESOLVE) {
+        if (!isUndo) {
             offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers); // a Saga a resolve put onto the battlefield
         }
         if (permanentEntered) {
@@ -1035,7 +1055,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
             g->offerZoneBatches(ges, &sagaOffers); // automated moves, life loss, untaps, cards and tokens entering
         }
     } else {
-        if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
+        if (response == Response::RespOk && !isUndo) {
             // A resolve that put a Saga onto the battlefield: its controller still gets the entry offer.
             offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers);
         }
@@ -1043,7 +1063,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     }
     if (justPaused) {
         sagaLore.holdChapters(g->getPendingResolve()->paused->heldSagas);
-    } else if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
+    } else if (response == Response::RespOk && !isUndo) {
         sagaLore.offerChapters(ges, &sagaOffers);
     }
     g->openDeferredEnterPrompt(ges); // any answer path may have closed the prompt that kept one waiting
@@ -1072,7 +1092,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     const qint64 topCardNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
-        g->applyAdvisorySbas(ges, type == GameCommand::UNDO_RESOLVE);
+        g->applyAdvisorySbas(ges, isUndo);
     }
     const qint64 sbaNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
@@ -1093,6 +1113,10 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         const bool drawHopPending = !handDraw && active && active->pendingDrawHopEpoch == g->getTurnHistoryEpoch() &&
                                     g->getActivePhase() == drawPhase;
         const bool turnStart = g->takeTurnStart() && type == GameCommand::NEXT_TURN;
+        // A rewind holds the server's step advance until a player acts; an undo itself is not that action.
+        if (type != GameCommand::UNDO_RESOLVE && type != GameCommand::UNDO_MANA) {
+            undoentries::releaseAutoAdvanceHold(g);
+        }
         if (turnStart || type == GameCommand::SET_ACTIVE_PHASE || handDraw || combatConfirmed ||
             type == GameCommand::DEAL_COMBAT_DAMAGE || type == GameCommand::RESOLVE_CARD ||
             type == GameCommand::PROMPT_RESPONSE || (drawHopPending && type == GameCommand::MOVE_CARD) ||
@@ -1115,6 +1139,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     if (response == Response::RespOk && journaled.gated && g->getGameStarted()) {
         g->getJournal().record(g, getPlayerId(), command, journaled); // L1: after this command's own offers and prompts
     }
+    g->flushRewindResync(ges); // UNDO-S5: after every event this command queued
     const qint64 totalNs = totalTimer.nsecsElapsed();
     const double totalMs = static_cast<double>(totalNs) / 1e6;
     if (totalMs >= static_cast<double>(slowCommandThresholdMs())) {
@@ -1276,6 +1301,8 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
         case GameCommand::UNDO_RESOLVE:
             return cmdUndoResolve(command.GetExtension(Command_UndoResolve::ext), rc, ges);
             break;
+        case GameCommand::REWIND_VOTE:
+            return cmdRewindVote(command.GetExtension(Command_RewindVote::ext), rc, ges);
         case GameCommand::PROMPT_RESPONSE:
             return cmdPromptResponse(command.GetExtension(Command_PromptResponse::ext), rc, ges);
             break;

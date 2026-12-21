@@ -43,7 +43,7 @@ QString zoneWord(const QString &zone)
 }
 
 /// The name of a card for a label. @p hidden is set when the name was read from a zone only its owner may look into
-/// (hand, library, a face-down card): the entry then names it to its actor and a judge only, like a face-down spell.
+/// (hand, library): the entry then names it to its actor and a judge only, like a face-down spell.
 QString cardNameIn(Server_Game *game, int playerId, const QString &zoneName, int cardId, bool &hidden)
 {
     const Server_AbstractPlayer *player = game->getPlayer(playerId);
@@ -81,9 +81,8 @@ static QString labelWithHiddenFlag(Server_Game *game, int playerId, const GameCo
             const QString to = QString::fromStdString(move.target_zone());
             const int startId = move.start_player_id() >= 0 ? move.start_player_id() : playerId;
             const int count = move.cards_to_move().card_size();
-            const QString name = count > 0
-                                     ? cardNameIn(game, startId, from, move.cards_to_move().card(0).card_id(), hidden)
-                                     : QStringLiteral("a card");
+            const QString name = count > 0 ? cardNameIn(game, startId, from, move.cards_to_move().card(0).card_id(), hidden)
+                                           : QStringLiteral("a card");
             const QString what = count > 1 ? QStringLiteral("%1 cards").arg(count) : name;
             if (from == ZoneNames::HAND && to == ZoneNames::TABLE) {
                 return QStringLiteral("Play %1").arg(what);
@@ -98,8 +97,7 @@ static QString labelWithHiddenFlag(Server_Game *game, int playerId, const GameCo
                 .arg(QString::fromStdString(command.GetExtension(Command_CreateToken::ext).card_name()));
         case GameCommand::SET_CARD_ATTR: {
             const auto &attr = command.GetExtension(Command_SetCardAttr::ext);
-            const QString name =
-                cardNameIn(game, playerId, QString::fromStdString(attr.zone()), attr.card_id(), hidden);
+            const QString name = cardNameIn(game, playerId, QString::fromStdString(attr.zone()), attr.card_id(), hidden);
             if (attr.attribute() == AttrTapped) {
                 return QStringLiteral("%1 %2").arg(attr.attr_value() == "1" ? "Tap" : "Untap", name);
             }
@@ -137,14 +135,80 @@ static QString labelWithHiddenFlag(Server_Game *game, int playerId, const GameCo
 
 // ---- Scope -------------------------------------------------------------------------------------------------------
 
-Scope::Scope(Server_Game *_game, int _actorId, const QString &_label, bool _labelHidden)
-    : game(_game), actorId(_actorId), label(_label), labelHidden(_labelHidden)
+namespace
+{
+bool material(const gamestate::GameStateDelta &delta)
+{
+    return !delta.cards.isEmpty() || !delta.added.isEmpty() || !delta.zones.isEmpty() || !delta.players.isEmpty();
+}
+
+void releaseChain(Server_Game *game, State &state)
+{
+    if (state.lastBefore && state.lastBefore != state.cursor) {
+        game->snapshotRegistry().release(state.lastBefore.get());
+    }
+    if (state.cursor) {
+        game->snapshotRegistry().release(state.cursor.get());
+    }
+    state.cursor.reset();
+    state.lastBefore.reset();
+    state.lastId = -1;
+}
+
+/// Ends the chain's current segment as an entry when it moved or changed something (or @p force: the command's own
+/// first segment, which is an entry even when only the phase moved). Otherwise it stays open, for the step boundary.
+void closeChainSegment(Server_Game *game,
+                       State &state,
+                       const QString &label,
+                       int actorId,
+                       bool force,
+                       bool labelHidden = false)
+{
+    if (!state.cursor) {
+        return;
+    }
+    auto now = std::make_shared<gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
+    auto delta =
+        std::make_shared<const gamestate::GameStateDelta>(gamestate::GameStateDelta::diff(*state.cursor, *now));
+    if (delta->isEmpty() || !(force || material(*delta))) {
+        return;
+    }
+    std::shared_ptr<gamestate::GameStateSnapshot> old = state.cursor;
+    game->pushSnapshotEntry(actorId, label, std::move(delta), false, labelHidden);
+    if (state.lastBefore && state.lastBefore != old) {
+        game->snapshotRegistry().release(state.lastBefore.get());
+    }
+    state.lastBefore = old;
+    state.lastId = game->nextUndoEntryId() - 1;
+    state.stepEntry = true;
+    game->snapshotRegistry().hold(now.get(), now->referencedCards());
+    state.cursor = std::move(now);
+}
+
+/// The command's own work, before the server's steps start, is an entry of the command's label.
+void flushCommandWork(Server_Game *game, State &state)
+{
+    if (game->getResolvesRecorded() != state.chainResolves) {
+        return;
+    }
+    const bool force = !state.commandFlushed && state.outerKind == ScopeKind::Command;
+    state.commandFlushed = true;
+    closeChainSegment(game, state, state.outerLabel, state.outerActor, force, state.outerHidden);
+}
+} // namespace
+
+Scope::Scope(Server_Game *_game, int _actorId, const QString &_label, ScopeKind _kind, bool _labelHidden)
+    : game(_game), actorId(_actorId), label(_label), kind(_kind), labelHidden(_labelHidden)
 {
     if (!game->getAutomateCardEffects() || !game->getGameStarted()) {
         return;
     }
     State &state = game->undoState();
+    open = true;
     if (state.scopeDepth > 0) {
+        child = true;
+        // The outer scope's work so far is an entry of its own before this one's work starts.
+        flushCommandWork(game, state);
         return;
     }
     ++state.scopeDepth;
@@ -152,6 +216,16 @@ Scope::Scope(Server_Game *_game, int _actorId, const QString &_label, bool _labe
     // What the command destroys must survive it, so the delta can put it back.
     game->snapshotRegistry().hold(before.get(), before->referencedCards());
     resolvesBefore = game->getResolvesRecorded();
+    state.cursor = before;
+    state.lastBefore.reset();
+    state.lastId = -1;
+    state.chainResolves = resolvesBefore;
+    state.commandFlushed = false;
+    state.stepEntry = false;
+    state.outerActor = actorId;
+    state.outerLabel = label;
+    state.outerHidden = labelHidden;
+    state.outerKind = kind;
 }
 
 Scope::~Scope()
@@ -161,20 +235,77 @@ Scope::~Scope()
 
 void Scope::finish(bool keep)
 {
-    if (!before) {
+    if (!open) {
         return;
     }
-    game->undoState().scopeDepth = 0;
-    std::shared_ptr<gamestate::GameStateSnapshot> start = std::move(before);
-    before.reset();
-    if (keep && game->getResolvesRecorded() == resolvesBefore) {
-        const gamestate::GameStateSnapshot after = gamestate::GameStateSnapshot::capture(game);
-        auto delta = std::make_shared<const gamestate::GameStateDelta>(gamestate::GameStateDelta::diff(*start, after));
-        if (!delta->isEmpty()) {
-            game->pushSnapshotEntry(actorId, label, std::move(delta), labelHidden);
+    open = false;
+    State &state = game->undoState();
+    if (child) {
+        if (keep && game->getResolvesRecorded() == state.chainResolves) {
+            closeChainSegment(game, state, label, actorId, false);
         }
+        return;
     }
-    game->snapshotRegistry().release(start.get());
+    state.scopeDepth = 0;
+    if (keep && game->getResolvesRecorded() == resolvesBefore) {
+        closeChainSegment(game, state, label, actorId, !state.commandFlushed && kind == ScopeKind::Command, labelHidden);
+    }
+    releaseChain(game, state);
+    before.reset();
+}
+
+void closeSegment(Server_Game *game)
+{
+    State &state = game->undoState();
+    if (state.scopeDepth > 0) {
+        flushCommandWork(game, state);
+    }
+}
+
+void closeStep(Server_Game *game, const QString &label)
+{
+    State &state = game->undoState();
+    if (state.scopeDepth == 0 || !state.cursor || game->getResolvesRecorded() != state.chainResolves) {
+        return;
+    }
+    flushCommandWork(game, state);
+    auto now = std::make_shared<gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
+    auto delta =
+        std::make_shared<const gamestate::GameStateDelta>(gamestate::GameStateDelta::diff(*state.cursor, *now));
+    if (delta->isEmpty()) {
+        state.stepEntry = false;
+        return;
+    }
+    std::shared_ptr<gamestate::GameStateSnapshot> old = state.cursor;
+    const bool joins = state.stepEntry && state.lastBefore && state.lastId >= 0 && game->hasUndoEntries() &&
+                       game->lastUndoEntry().id == state.lastId;
+    if (joins) {
+        game->replaceLastSnapshotDelta(std::make_shared<const gamestate::GameStateDelta>(
+            gamestate::GameStateDelta::diff(*state.lastBefore, *now)));
+        if (old != state.lastBefore) {
+            game->snapshotRegistry().release(old.get());
+        }
+    } else {
+        game->pushSnapshotEntry(SYSTEM_ACTOR, label, std::move(delta), true);
+        if (state.lastBefore && state.lastBefore != old) {
+            game->snapshotRegistry().release(state.lastBefore.get());
+        }
+        state.lastBefore = old;
+        state.lastId = game->nextUndoEntryId() - 1;
+    }
+    game->snapshotRegistry().hold(now.get(), now->referencedCards());
+    state.cursor = std::move(now);
+    state.stepEntry = false;
+}
+
+bool needsApprovalFrom(const ResolveRecord &entry, int playerId)
+{
+    return entry.casterPlayerId != SYSTEM_ACTOR && entry.casterPlayerId != playerId;
+}
+
+int newGroupId(Server_Game *game)
+{
+    return game->undoState().nextGroupId++;
 }
 
 // ---- keyframes ---------------------------------------------------------------------------------------------------
@@ -207,28 +338,52 @@ void clearKeyframes(Server_Game *game)
     state.keyframes.clear();
 }
 
-bool restoreKeyframeBefore(Server_Game *game, int entryId)
+/// The keyframes taken after the rewind point describe a future that no longer happened: a later rewind must not
+/// restore one of them.
+static void dropKeyframesAfter(Server_Game *game, int entryId)
 {
     State &state = game->undoState();
-    for (const Keyframe &frame : std::as_const(state.keyframes)) {
+    for (auto it = state.keyframes.begin(); it != state.keyframes.end();) {
+        if (it->nextEntryId > entryId) {
+            game->snapshotRegistry().release(it->snapshot.get());
+            it = state.keyframes.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+bool restoreKeyframeBefore(Server_Game *game, int entryId)
+{
+    // The newest match: the game-start frame and a turn-end frame share an id when nothing was recorded in between.
+    const QList<Keyframe> &frames = game->undoState().keyframes;
+    for (auto it = frames.crbegin(); it != frames.crend(); ++it) {
+        const Keyframe &frame = *it;
         if (frame.nextEntryId == entryId) {
-            if (!frame.snapshot->restore(game)) {
-                return false;
+            const bool restored = frame.snapshot->restore(game);
+            if (restored) {
+                noteRewind(game);
+                dropKeyframesAfter(game, entryId);
             }
-            // The keyframes taken after the rewind point describe a future that no longer happened: a later rewind
-            // must not restore one of them.
-            for (auto it = state.keyframes.begin(); it != state.keyframes.end();) {
-                if (it->nextEntryId > entryId) {
-                    game->snapshotRegistry().release(it->snapshot.get());
-                    it = state.keyframes.erase(it);
-                } else {
-                    ++it;
-                }
-            }
-            return true;
+            return restored;
         }
     }
     return false;
+}
+
+void noteRewind(Server_Game *game)
+{
+    game->undoState().autoAdvanceHeld = true;
+}
+
+bool autoAdvanceHeld(Server_Game *game)
+{
+    return game->undoState().autoAdvanceHeld;
+}
+
+void releaseAutoAdvanceHold(Server_Game *game)
+{
+    game->undoState().autoAdvanceHeld = false;
 }
 
 QString undoEntry(Server_Game *game, const ResolveRecord &entry)

@@ -59,6 +59,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_replay_match.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_user.pb.h"
 #include "libcockatrice/protocol/pb/session_event.pb.h"
+#include "rewind_vote.h"
 #include "server_abilities.h"
 #include "server_abstract_player.h"
 #include "server_abstractuserinterface.h"
@@ -320,6 +321,7 @@ void Server_Game::pingClockTimeout()
 
     GameEventStorage ges;
     ges.setGameEventContext(Context_PingChanged());
+    rewindvote::tick(this, ges); // UNDO-S4: a rewind request nobody answered in time is cancelled
 
     if (rules->pendingResolve && secondsElapsed >= rules->pendingResolve->deadline) {
         closePrompt(Event_PromptClosed::TIMEOUT, QStringLiteral("nobody answered in time"), ges);
@@ -631,8 +633,15 @@ static void fillResolveHistoryEntries(const QList<ResolveRecord> &history,
                                       int viewerId,
                                       bool viewerSeesEverything)
 {
+    // The 50 most recent actions, and the step entries among them (they are not counted).
     constexpr int MAX_PUBLISHED = 50;
-    for (int i = qMax(0, int(history.size()) - MAX_PUBLISHED); i < history.size(); ++i) {
+    int firstPublished = int(history.size());
+    for (int actions = 0; firstPublished > 0; --firstPublished) {
+        if (!history.at(firstPublished - 1).step && ++actions > MAX_PUBLISHED) {
+            break;
+        }
+    }
+    for (int i = firstPublished; i < history.size(); ++i) {
         const ResolveRecord &record = history.at(i);
         ServerInfo_ResolveHistoryEntry *entry = out->Add();
         entry->set_id(record.id);
@@ -640,8 +649,10 @@ static void fillResolveHistoryEntries(const QList<ResolveRecord> &history,
             entry->set_kind(ServerInfo_ResolveHistoryEntry::COMBAT_DAMAGE);
             entry->set_label("Combat damage");
         } else {
-            entry->set_kind(record.noSpell ? ServerInfo_ResolveHistoryEntry::STATE_BASED
-                                           : ServerInfo_ResolveHistoryEntry::SPELL);
+            entry->set_kind(record.step                              ? ServerInfo_ResolveHistoryEntry::STEP
+                            : record.kind == ResolveRecord::Snapshot ? ServerInfo_ResolveHistoryEntry::ACTION
+                            : record.noSpell                         ? ServerInfo_ResolveHistoryEntry::STATE_BASED
+                                                                     : ServerInfo_ResolveHistoryEntry::SPELL);
             const bool maySeeHiddenName = viewerSeesEverything || viewerId == record.casterPlayerId;
             entry->set_label(record.spellName.isEmpty() && record.noSpell
                                  ? "State-based action"
@@ -650,6 +661,10 @@ static void fillResolveHistoryEntries(const QList<ResolveRecord> &history,
         entry->set_controller_player_id(record.casterPlayerId);
         entry->set_turn(record.turn);
         entry->set_phase(record.phase);
+        entry->set_active_player_id(record.activePlayerId);
+        entry->set_group_id(record.groupId);
+        entry->set_group_size(record.groupSize);
+        entry->set_is_step(record.step);
     }
 }
 
@@ -785,6 +800,16 @@ void Server_Game::sendGameStateToPlayers()
         participant->sendGameEvent(*gec);
         delete gec;
     }
+}
+
+void Server_Game::flushRewindResync(GameEventStorage &ges)
+{
+    if (!rewindResyncPending) {
+        return;
+    }
+    rewindResyncPending = false;
+    ges.flushToGame(this);
+    sendGameStateToPlayers();
 }
 
 void Server_Game::doStartGameIfReady(bool forceStartGame)
@@ -2850,6 +2875,12 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     room->getServer()->removePersistentPlayer(QString::fromStdString(participant->getUserInfo()->name()), room->getId(),
                                               gameId, participant->getPlayerId());
     const QString leavingAddress = participantAddress(participant);
+    GameEventStorage ges;
+    if (!participant->isSpectator()) {
+        // UNDO-S4: while they are still seated, so a rewind this settles (they were the last player asked) restores a
+        // state that includes them.
+        rewindvote::playerLeft(this, participant->getPlayerId(), ges);
+    }
     participants.remove(participant->getPlayerId());
     if (!participant->isSpectator()) {
         // CR 800.4m: the seat stays in turn order for effects that wait for that player's turn.
@@ -2876,7 +2907,6 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         [id = participant->getPlayerId()](const RulesState::PhaseSkipEntry &entry) { return entry.playerId == id; });
 
     bool spectator = participant->isSpectator();
-    GameEventStorage ges;
     cancelPromptFor(participant->getPlayerId(), ges);
     if (!spectator) {
         auto *player = static_cast<Server_AbstractPlayer *>(participant);
@@ -2894,6 +2924,9 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     Event_Leave event;
     event.set_reason(reason);
     ges.enqueueGameEvent(event, participant->getPlayerId());
+    // UNDO-S5: a rewind that ran because the last asked player left (not through a command) resyncs the clients left
+    // behind, after the leave event.
+    flushRewindResync(ges);
     ges.sendToGame(this);
 
     // The clients left behind that address get their share of the request budget back.
@@ -3678,7 +3711,8 @@ void Server_Game::untapActivePlayer()
             candidates.append(card);
         }
     }
-    undoentries::Scope undoScope(this, activePlayer, QStringLiteral("Untap step"));
+    undoentries::Scope undoScope(this, undoentries::SYSTEM_ACTOR, QStringLiteral("Untap step"),
+                                 undoentries::ScopeKind::Pacing);
     GameEventStorage ges;
     serverUntapTurn = -1; // the helper below must not see last turn's kept set
     serverUntapKeptTapped.clear();
@@ -4221,9 +4255,20 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
 {
     QMutexLocker locker(&gameMutex);
 
-    if (!automateCardEffects || !gameStarted || activePlayer == -1) {
+    if (!automateCardEffects || !gameStarted || activePlayer == -1 || undoentries::autoAdvanceHeld(this)) {
         return;
     }
+    // Outside a command (nothing open) the pacing still records its steps; inside one it is a child of the command.
+    undoentries::Scope pacing(this, undoentries::SYSTEM_ACTOR, QStringLiteral("Turn start"),
+                              undoentries::ScopeKind::Pacing);
+    struct PacingEnd
+    {
+        undoentries::Scope &scope;
+        ~PacingEnd()
+        {
+            scope.finish();
+        }
+    } pacingEnd{pacing};
     const auto hasStop = [this](int phase) {
         for (auto it = rules->phaseStops.constBegin(); it != rules->phaseStops.constEnd(); ++it) {
             if ((it.value() & (1u << phase)) && participants.contains(it.key())) {
@@ -4232,8 +4277,29 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         }
         return false;
     };
+    // "T5 · Upkeep (Alice)": the step the server is leaving, for the rewind list.
+    const auto stepLabel = [this](int phase) {
+        static const char *const names[] = {"Untap",
+                                            "Upkeep",
+                                            "Draw",
+                                            "Main 1",
+                                            "Beginning of combat",
+                                            "Declare attackers",
+                                            "Declare blockers",
+                                            "Combat damage",
+                                            "End of combat",
+                                            "Main 2",
+                                            "End step",
+                                            "Cleanup"};
+        const QString step = phase >= 0 && phase < int(sizeof(names) / sizeof(names[0]))
+                                 ? QString::fromLatin1(names[phase])
+                                 : QStringLiteral("Phase %1").arg(phase);
+        const auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
+        const QString who = player ? player->getPlayerName() : QString();
+        return QStringLiteral("T%1 \u00b7 %2 (%3)").arg(turnNumber).arg(step, who);
+    };
     // The command's own events (the draw, the confirm, the damage) go out before the step changes.
-    const auto advance = [this, &ges](int phase) {
+    const auto advance = [this, &ges, &stepLabel](int phase) {
         if (const rules::CardScriptLibrary *library =
                 room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
             if (!beginPhaseAllowed(this, *library, QStringLiteral("autoPassSteps"))) {
@@ -4242,7 +4308,9 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         }
         ges.flushToGame(this);
         beginCombatAdvance(); // COMBAT-UNDO: remember what the hops change
+        const int leaving = activePhase;
         setActivePhase(phase);
+        undoentries::closeStep(this, stepLabel(leaving)); // every step the server passes is a rewind point
         return true;
     };
     struct AdvanceEnd
@@ -4304,7 +4372,8 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         if (!player || player->getConceded() || (turnNumber == 1 && getPlayers().size() == 2)) {
             return;
         }
-        undoentries::Scope undoScope(this, activePlayer, QStringLiteral("Turn draw"));
+        undoentries::Scope undoScope(this, undoentries::SYSTEM_ACTOR, QStringLiteral("Turn draw"),
+                                     undoentries::ScopeKind::Pacing);
         const int before = player->getZones().value(ZoneNames::HAND)->getCards().size();
         player->drawCards(ges, 1);
         player->noteDrawEvents(player->getZones().value(ZoneNames::HAND)->getCards().size() - before, &ges);
@@ -6193,6 +6262,7 @@ void Server_Game::pushResolveRecord(const ResolveRecord &record)
     ++rules->resolveDepth;
     rules->resolveHistory.append(record);
     rules->resolveHistory.last().id = rules->nextResolveRecordId++;
+    rules->resolveHistory.last().activePlayerId = activePlayer;
     rules->resolveHistory.last().turn = turnNumber;
     rules->resolveHistory.last().phase = activePhase;
     if (!rules->resolveHistory.last().turnHistoryBefore) {
@@ -6232,21 +6302,46 @@ void Server_Game::trimResolveHistory()
         }
         return n;
     };
+    // Step entries are rewind points, not actions: they do not count toward the cap.
+    const auto actions = [this]() {
+        int n = 0;
+        for (const ResolveRecord &entry : std::as_const(rules->resolveHistory)) {
+            n += entry.step ? 0 : 1;
+        }
+        return n;
+    };
+    // Step entries older than the previous turn go, oldest first, while they lead the history (a rewind to a pruned
+    // point goes to the nearest remaining entry).
+    while (!rules->resolveHistory.isEmpty() && rules->resolveHistory.first().step &&
+           rules->resolveHistory.first().turn < turnNumber - 1) {
+        releaseEntry(rules->resolveHistory.first());
+        rules->resolveHistory.removeFirst();
+    }
     // The oldest entry goes first: undo takes entries newest first, so a gap in the middle is never needed.
-    while (!rules->resolveHistory.isEmpty() &&
-           (rules->resolveHistory.size() > MAX_UNDO_ENTRIES || records() > MAX_RESOLVE_HISTORY)) {
+    while (!rules->resolveHistory.isEmpty() && (actions() > MAX_UNDO_ENTRIES || records() > MAX_RESOLVE_HISTORY)) {
         releaseEntry(rules->resolveHistory.first());
         rules->resolveHistory.removeFirst();
     }
 }
 
+void Server_Game::replaceLastSnapshotDelta(std::shared_ptr<const gamestate::GameStateDelta> delta)
+{
+    ResolveRecord &entry = rules->resolveHistory.last();
+    snapshotRegistry().release(entry.delta.get());
+    entry.delta = std::move(delta);
+    snapshotRegistry().hold(entry.delta.get(), entry.delta->referencedCards());
+}
+
 void Server_Game::pushSnapshotEntry(int actorId,
                                     const QString &label,
                                     std::shared_ptr<const gamestate::GameStateDelta> delta,
+                                    bool step,
                                     bool nameHidden)
 {
     ResolveRecord entry;
     entry.kind = ResolveRecord::Snapshot;
+    entry.step = step;
+    entry.activePlayerId = activePlayer;
     entry.casterPlayerId = actorId;
     entry.spellName = label;
     entry.spellNameHidden = nameHidden; // the label names a card from a hidden zone: only the actor and a judge see it
