@@ -570,7 +570,10 @@ public:
         int number = -1;
         if (!allKinds && !allOfKind) {
             bool ok = false;
-            number = link.param(QStringLiteral("CounterNum")).trimmed().toInt(&ok);
+            // CounterNum$ defaults to one, like Forge's RemoveCounterAll.
+            number = link.has(QStringLiteral("CounterNum"))
+                         ? link.param(QStringLiteral("CounterNum")).trimmed().toInt(&ok)
+                         : 1;
             if (!ok || number < 1) {
                 return QStringLiteral("this effect has no counter amount the server can read");
             }

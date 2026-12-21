@@ -44,6 +44,19 @@ TEST(T6uCounters, PutCounterAllSecondSetIsSupported)
                           "SVar:X:Count$Valid Creature.YouCtrl"));
 }
 
+TEST(T6uCounters, RemoveCounterAllCounterNumDefaultsToOne)
+{
+    // Corrosion: one rust counter off each permanent.
+    EXPECT_TRUE(supported("RemoveCounterAll | ValidCards$ Permanent | CounterType$ RUST"))
+        << reasons("RemoveCounterAll | ValidCards$ Permanent | CounterType$ RUST").join(", ").toStdString();
+    EXPECT_TRUE(supported("RemoveCounterAll | ValidCards$ Permanent | CounterType$ RUST | CounterNum$ 2"));
+    // An unreadable amount is still refused, and AllCounters$ True takes the whole kind.
+    EXPECT_FALSE(supported("RemoveCounterAll | ValidCards$ Permanent | CounterType$ RUST | CounterNum$ All"));
+    EXPECT_TRUE(supported("RemoveCounterAll | ValidCards$ Permanent | CounterType$ RUST | AllCounters$ True"));
+    // ValidZone$ stays manual for the removal arm too.
+    EXPECT_FALSE(supported("RemoveCounterAll | ValidCards$ Card.suspended | CounterType$ TIME | ValidZone$ Exile"));
+}
+
 TEST(T6uCounters, PutCounterAllSecondSetRefusesUnreadableForms)
 {
     // A kind the server can't put is refused for the second set too.
