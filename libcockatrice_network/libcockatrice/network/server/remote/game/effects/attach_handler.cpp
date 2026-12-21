@@ -7,7 +7,6 @@
 // TOKEN-ATTACHED: a `DB$ Token | AttachedTo$ <host>` link (Roles, Equipment tokens) makes the token and attaches it in
 // the same step, so it enters attached; the recorded step is the ordinary CreateTokens one the resolver undoes.
 
-#include "../defined_choosers.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -20,6 +19,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "defined_choosers.h"
 #include "server_response_containers.h"
 #include "token_replace.h"
 
