@@ -248,9 +248,10 @@ TEST_F(ChangezoneChangenumExprTest, LibrarySearchWithCountOfZeroTakesNothingAndR
     EXPECT_FALSE(onStack(spell));                  // it resolved (X = 0 creatures)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
-    // The shuffle can't be taken back, as for any search.
+    // The shuffle's old order is kept and restored, so the resolve can be taken back like any other.
     GameEventStorage undone;
-    EXPECT_NE(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_TRUE(onStack(spell));
 }
 
 TEST_F(ChangezoneChangenumExprTest, LibrarySearchWithPositiveCountAsksForThatMany)

@@ -322,9 +322,8 @@ TEST_F(LinkTurnManaGateTest, TheGatedShapesAreSupportedAndUnreadableOnesStayRefu
     }
     EXPECT_TRUE(reasonsOf(server.library, "Test Odd Turn").contains("param:Draw.ConditionPlayerTurn"));
     EXPECT_TRUE(reasonsOf(server.library, "Test Bad Mana").contains("param:Draw.ConditionManaSpent"));
-    // A second condition the gate doesn't evaluate stays manual. H8: an Untap of Self no longer reads the keys itself
-    // (only the untap of the remembered cards does), so the generic gate takes its turn condition.
-    EXPECT_FALSE(reasonsOf(server.library, "Test Turn Phases").isEmpty());
+    // The generic gate reads ConditionPhases alongside the turn condition, so the shape is automated.
+    EXPECT_TRUE(reasonsOf(server.library, "Test Turn Phases").isEmpty());
 }
 
 TEST_F(LinkTurnManaGateTest, YourTurnOnlyDrawsOnYourTurn)

@@ -31,7 +31,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -86,8 +85,9 @@ public:
 const char *kScripts[][2] = {
     {"mine", "Name:Test Mine\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZoneAll | Defined$ You | ChangeType$ Card | "
              "Origin$ Graveyard | Destination$ Hand\n"},
-    {"foes", "Name:Test Foes\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZoneAll | Defined$ Opponent | ChangeType$ Card | "
-             "Origin$ Graveyard | Destination$ Exile\n"},
+    {"foes",
+     "Name:Test Foes\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZoneAll | Defined$ Opponent | ChangeType$ Card | "
+     "Origin$ Graveyard | Destination$ Exile\n"},
     {"each", "Name:Test Each\nManaCost:2 U\nTypes:Sorcery\nA:SP$ ChangeZoneAll | Defined$ Player | ChangeType$ Card | "
              "Origin$ Graveyard | Destination$ Library | Shuffle$ True\n"},
     {"nobody", "Name:Test Nobody\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZoneAll | Defined$ TargetedPlayer | "
@@ -226,10 +226,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static void drawArrow(Server_Player *caster,
-                          Server_Card *from,
-                          Server_Player *targetPlayer,
-                          Server_Card *targetCard)
+    static void
+    drawArrow(Server_Player *caster, Server_Card *from, Server_Player *targetPlayer, Server_Card *targetCard)
     {
         Command_CreateArrow cmd;
         cmd.set_start_player_id(caster->getPlayerId());
@@ -275,22 +273,22 @@ TEST_F(ZoneAllDefinedTest, SacrificeAllSupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    for (const char *defined : {"Self", "Remembered", "Targeted"}) {
+    for (const char *defined : {"Self", "Remembered", "RememberedLKI", "Targeted"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QString("SP$ SacrificeAll | Defined$ ") + defined)),
                   QStringList{})
             << defined;
     }
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | RememberSacrificed$ True")),
               QStringList{});
-    // A link with its own target (it is read from an earlier link) or another RememberSacrificed$ stays manual.
-    EXPECT_FALSE(
+    // A card target beside Defined$ Targeted names the same subject, so it is read too; another RememberSacrificed$
+    // value or a ValidCards$ sweep with its own target stays manual.
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature")).isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | RememberSacrificed$ False"))
             .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | ValidCards$ Creature | ValidTgts$ Creature"))
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ RememberedLKI")).isEmpty());
 }
 
 TEST_F(ZoneAllDefinedTest, TargetedPlayerWithoutTargetMovesNothing)

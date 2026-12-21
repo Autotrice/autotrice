@@ -571,10 +571,11 @@ TEST_F(PlayExileTest, DigDoesNotImprintOntoASourceThatLeftTheBattlefield)
     offer = offeredTrigger();
     if (offer) {
         GameEventStorage ges;
-        resolveCard(me, offer, ges);
+        EXPECT_EQ(resolveCard(me, offer, ges), Response::RespOk);
     }
-    // Refused rather than silently dropping the imprint: nothing is exiled and nothing is imprinted.
-    EXPECT_EQ(me->getZones().value(ZoneNames::EXILE)->getCards().size(), exileBefore);
+    // The dig still resolves: the imprint stays in the resolve's memory when the source has left, so the cards are
+    // exiled but nothing lands on the departed permanent.
+    EXPECT_EQ(me->getZones().value(ZoneNames::EXILE)->getCards().size(), exileBefore + 2);
     EXPECT_TRUE(digger->getImprintedCards().isEmpty());
 }
 

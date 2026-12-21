@@ -32,7 +32,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -244,9 +243,9 @@ TEST_F(ConditionPhasesTest, SupportCheck)
     const QStringList unknown =
         checkAbilityLink(ScriptAbility::parse("SP$ AddPhase | ExtraPhase$ Combat | ConditionPhases$ Main1,Bogus"));
     EXPECT_TRUE(unknown.contains("param:AddPhase.ConditionPhases"));
-    // Plain "Main" would have to mean both main phases: refused rather than read as Main1 only.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ AddPhase | ExtraPhase$ Combat | ConditionPhases$ Main"))
-                    .contains("param:AddPhase.ConditionPhases"));
+    // Plain "Main" means both main phases, which the resolver reads (add_phase.cpp).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddPhase | ExtraPhase$ Combat | ConditionPhases$ Main")),
+              QStringList{});
 }
 
 TEST_F(ConditionPhasesTest, AddsInMainOneAndRunsTheRestOfTheChain)
@@ -295,12 +294,19 @@ TEST_F(ConditionPhasesTest, UndoRemovesTheQueuedPhase)
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 
-TEST_F(ConditionPhasesTest, PlainMainStaysManual)
+TEST_F(ConditionPhasesTest, PlainMainAddsInBothMainPhases)
 {
     startGame();
     Server_Player *caster = players[game->getActivePlayer()];
     game->setActivePhase(kMain1);
+    Server_Card *spell = put(caster, "Test Add Bad", ZoneNames::STACK);
     GameEventStorage ges;
-    resolve(caster, put(caster, "Test Add Bad", ZoneNames::STACK), ges);
+    ASSERT_EQ(resolve(caster, spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
+    // Undo takes the queued phase back (and the spell to the stack), so the same spell can resolve again in main 2.
+    ASSERT_EQ(undoResolve(caster), Response::RespOk);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
+    game->setActivePhase(kMain2);
+    ASSERT_EQ(resolve(caster, spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
 }
