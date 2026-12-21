@@ -735,13 +735,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("Choices") &&
                        value.contains(QLatin1String("Remembered"))) {
                 QString greatest;
-                const QString zone = sub.param(QStringLiteral("ChoiceZone")).trimmed();
-                if (value.contains(QLatin1String("RememberedPlayerOwn")) &&
-                    (zone.isEmpty() || zone == QLatin1String("Battlefield"))) {
-                    // The server doesn't track who owns a permanent (a control change moves it between
-                    // battlefields), so "a permanent that player owns" can't be read (Expropriate, #2255).
-                    r << QStringLiteral("repeat:ChooseCard.Choices.ownedPermanent");
-                } else if (!rememberedChoices(value, svars, greatest)) {
+                if (!rememberedChoices(value, svars, greatest)) {
                     r << QStringLiteral("repeat:ChooseCard.Choices");
                 } else {
                     params.append({QStringLiteral("ChoiceController"), QString::fromLatin1(kRememberedPlayer)});

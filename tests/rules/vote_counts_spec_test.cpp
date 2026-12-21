@@ -54,6 +54,18 @@ TEST(VoteCountsSpecTest, VoterFormsOtherThanPlayer)
     EXPECT_FALSE(supported("Vote | Defined$ Bogus | Choices$ DBA,DBB | StoreVoteNum$ True", kBranches));
 }
 
+TEST(VoteCountsSpecTest, EachVoteChecksEachChoiceAsAPassOverItsVoter)
+{
+    // Expropriate's shape (#2255): each choice runs once per vote as a RepeatEach over the voter, including the
+    // money choice that takes a permanent owned by the voter.
+    const char *expropriate =
+        "SVar:DBTime:DB$ AddTurn | Defined$ You | NumTurns$ 1 | SpellDescription$ Time\n"
+        "SVar:DBMoney:DB$ ChooseCard | Defined$ You | Choices$ Permanent.RememberedPlayerOwn | Mandatory$ True | "
+        "SubAbility$ DBControl | SpellDescription$ Money\n"
+        "SVar:DBControl:DB$ GainControl | Defined$ ChosenCard | NewController$ You\n";
+    EXPECT_TRUE(supported("Vote | Defined$ Player | Choices$ DBTime,DBMoney | EachVote$ True", expropriate));
+}
+
 TEST(VoteCountsSpecTest, SecretVotesAreSupportedAndCardVotesStayManual)
 {
     EXPECT_TRUE(

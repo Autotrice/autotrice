@@ -395,45 +395,107 @@ TEST_F(ChoiceApisBTest, EachVoteRunsEveryVotedChoice)
     EXPECT_EQ(players[0]->getLifeTotal(), 44) << "Gain ran twice (1 + 1) and Lose once (2)";
 }
 
-// Expropriate stays manual (#2255): its money vote takes "a permanent owned by the voter", and the server doesn't track
-// who owns a permanent, so nothing is asked and nothing happens.
-TEST_F(ChoiceApisBTest, ExpropriateStaysManual)
+// Expropriate's time votes each take an extra turn (#2255), and the whole resolve undoes as one unit.
+TEST_F(ChoiceApisBTest, ExpropriateTimeVotesEachTakeAnExtraTurn)
 {
     startGame();
     CAST(spell, "Expropriate", players[0]);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // A: time
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // B: time
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // C: time
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_FALSE(requestOf(ges).has_prompt()) << "no vote is asked for a card that can't finish";
-    EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
+    const int me = players[0]->getPlayerId();
+    EXPECT_EQ(game->getExtraTurnQueue(), (QList<int>{me, me, me})) << "one extra turn per time vote";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_TRUE(game->getExtraTurnQueue().isEmpty()) << "the vote's turns undo together";
 }
 
-// EachVote$ with a creature each voter controls: every take vote has its own voter choose one of their creatures, and
-// every life vote gains its voter (the remembered player) 1 life (#2255).
+// Expropriate's money vote takes a permanent owned by the voter (#2255), not any player's: each money pass has the
+// caster choose among the voter's own permanents, and the control change moves the chosen one.
+TEST_F(ChoiceApisBTest, ExpropriateMoneyVoteTakesAPermanentOfItsVoter)
+{
+    startGame();
+    Server_Card *bFirst = put(players[1], "Test Bear");
+    Server_Card *bSecond = put(players[1], "Test Bear");
+    Server_Card *cBear = put(players[2], "Test Bear");
+    ASSERT_NE(bFirst, nullptr);
+    ASSERT_NE(bSecond, nullptr);
+    ASSERT_NE(cBear, nullptr);
+    CAST(spell, "Expropriate", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // A: time
+    ASSERT_EQ(answerPending({1}), Response::RespOk); // B: money
+    ASSERT_EQ(answerPending({1}), Response::RespOk); // C: money
+    // B's money vote: the caster chooses among B's permanents only, the ones B owns.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(responder(), players[0]) << "Expropriate's money vote is the caster's choice";
+    const QList<PromptOption> options = game->getPendingResolve()->spec.options;
+    ASSERT_EQ(options.size(), 2);
+    int pick = -1;
+    for (int i = 0; i < options.size(); ++i) {
+        EXPECT_EQ(options.at(i).playerId, players[1]->getPlayerId()) << "only B's permanents are on offer";
+        if (options.at(i).cardId == bFirst->getId()) {
+            pick = i;
+        }
+    }
+    ASSERT_GE(pick, 0);
+    ASSERT_EQ(answerPending({unsigned(pick)}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "C's single permanent is taken without asking";
+    const QList<Server_Card *> mine = zone(players[0], ZoneNames::TABLE)->getCards();
+    EXPECT_TRUE(mine.contains(bFirst)) << "the caster chose B's first bear";
+    EXPECT_TRUE(mine.contains(cBear)) << "C's money vote took C's bear";
+    EXPECT_FALSE(mine.contains(bSecond)) << "B keeps the bear that was not chosen";
+    EXPECT_TRUE(zone(players[1], ZoneNames::TABLE)->getCards().contains(bSecond));
+    EXPECT_EQ(game->getExtraTurnQueue(), QList<int>{players[0]->getPlayerId()});
+}
+
+// EachVote$ with two creatures each voter controls: every take vote has its own voter choose one of their creatures (a
+// real prompt, answered by that voter), and every life vote gains its voter (the remembered player) 1 life (#2255).
 TEST_F(ChoiceApisBTest, EachVoteRemembersTheVoterOfEachVote)
 {
     startGame();
-    Server_Card *bBear = put(players[1], "Test Bear");
-    Server_Card *cBear = put(players[2], "Test Bear");
-    ASSERT_NE(bBear, nullptr);
-    ASSERT_NE(cBear, nullptr);
+    QList<QList<Server_Card *>> bears;
+    for (Server_Player *owner : {players[1], players[2]}) {
+        QList<Server_Card *> theirs;
+        for (int i = 0; i < 2; ++i) {
+            Server_Card *bear = put(owner, "Test Bear");
+            ASSERT_NE(bear, nullptr);
+            theirs.append(bear);
+        }
+        bears.append(theirs);
+    }
     CAST(spell, "Test Vote Council", players[0]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_EQ(answerPending({1}), Response::RespOk); // A: life
     ASSERT_EQ(answerPending({0}), Response::RespOk); // B: take
     ASSERT_EQ(answerPending({0}), Response::RespOk); // C: take
-    for (Server_Player *voter : {players[1], players[2]}) {
-        // Each take vote: its voter picks among their own creatures (one each here), if asked at all.
-        if (game->getPendingResolve()) { // a single candidate may be picked without asking
-            EXPECT_EQ(responder(), voter);
-            ASSERT_EQ(answerPending({0}), Response::RespOk);
+    for (int v = 0; v < 2; ++v) {
+        Server_Player *voter = players[1 + v];
+        ASSERT_NE(game->getPendingResolve(), nullptr) << "two creatures: the voter must choose";
+        EXPECT_EQ(responder(), voter) << "the take vote's voter chooses among their own creatures";
+        const QList<PromptOption> options = game->getPendingResolve()->spec.options;
+        ASSERT_EQ(options.size(), 2);
+        int pick = -1;
+        for (int i = 0; i < options.size(); ++i) {
+            EXPECT_EQ(options.at(i).playerId, voter->getPlayerId());
+            if (options.at(i).cardId == bears.at(v).at(0)->getId()) {
+                pick = i;
+            }
         }
+        ASSERT_GE(pick, 0);
+        ASSERT_EQ(answerPending({unsigned(pick)}), Response::RespOk);
     }
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     const QList<Server_Card *> mine = zone(players[0], ZoneNames::TABLE)->getCards();
-    EXPECT_TRUE(mine.contains(bBear)) << "B's take vote: B chose B's bear";
-    EXPECT_TRUE(mine.contains(cBear)) << "C's take vote: C chose C's bear";
+    EXPECT_TRUE(mine.contains(bears.at(0).at(0))) << "B's take vote: B chose B's first bear";
+    EXPECT_TRUE(mine.contains(bears.at(1).at(0))) << "C's take vote: C chose C's first bear";
+    EXPECT_FALSE(mine.contains(bears.at(0).at(1))) << "B keeps its other bear";
+    EXPECT_FALSE(mine.contains(bears.at(1).at(1))) << "C keeps its other bear";
     EXPECT_EQ(players[0]->getLifeTotal(), 41) << "A's life vote gained A 1 life";
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     EXPECT_EQ(players[2]->getLifeTotal(), 40);

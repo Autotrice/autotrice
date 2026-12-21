@@ -1053,6 +1053,14 @@ public:
                     facts.offBattlefield = true; // `Permanent` must not match an instant in hand
                     facts.ownerKnown = true;     // outside the battlefield the zone's player owns the card
                     facts.youOwn = player == ctx.caster;
+                } else if (ctx.game) {
+                    // OWNED-BY: on the battlefield a card's owner is the battlefield's player unless it changed
+                    // hands, which its "Owner: name" annotation records (effect_support::cardOwner, as findOwner).
+                    if (Server_Player *owner = effectsupport::cardOwner(ctx.game, card, player)) {
+                        facts.ownerKnown = true;
+                        facts.ownerId = owner->getPlayerId();
+                        facts.youOwn = owner == ctx.caster;
+                    }
                 }
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
