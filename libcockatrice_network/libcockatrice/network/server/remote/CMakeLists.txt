@@ -116,6 +116,7 @@ add_library(
   game/effects/goad_handler.cpp
   game/effects/alter_attribute_handler.cpp
   game/effects/must_block_handler.cpp
+  game/effects/combat_block_handler.cpp
   game/effects/learn_handler.cpp
   game/effects/connive_handler.cpp
   game/effects/detain_handler.cpp

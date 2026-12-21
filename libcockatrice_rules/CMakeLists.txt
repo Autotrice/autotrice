@@ -35,6 +35,7 @@ add_library(
                              libcockatrice/rules/effects/alter_attribute.cpp
                              libcockatrice/rules/effects/debuff.cpp libcockatrice/rules/effects/fog.cpp libcockatrice/rules/effects/goad.cpp libcockatrice/rules/effects/soulbond.cpp libcockatrice/rules/effects/charm_memory.cpp
                              libcockatrice/rules/effects/must_block.cpp
+                             libcockatrice/rules/effects/combat_block.cpp
                              libcockatrice/rules/effects/learn.cpp
                              libcockatrice/rules/effects/connive.cpp libcockatrice/rules/effects/detain.cpp libcockatrice/rules/effects/endure.cpp libcockatrice/rules/effects/protection_all.cpp
                              libcockatrice/rules/effects/each_damage.cpp

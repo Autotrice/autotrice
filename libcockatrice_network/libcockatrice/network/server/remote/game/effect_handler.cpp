@@ -114,6 +114,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeCharmMemoryHandler());
     add(effecthandlers::makeAlterAttributeHandler());
     add(effecthandlers::makeMustBlockHandler());
+    add(effecthandlers::makeCombatBlockHandler());
     add(effecthandlers::makeLearnHandler());
     add(effecthandlers::makeConniveHandler());       // API-SMALL-3
     add(effecthandlers::makeSoulbondHandler());      // E5

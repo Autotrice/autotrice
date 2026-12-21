@@ -241,7 +241,9 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("Counter") ||    // S1b: counters every arrowed spell
            api == QLatin1String("ChooseCard") || // Q3b2: `DefinedCards$ Targeted` over several targeted cards
            // TGT-COUNT-BOUNDS: their handlers plan one action per arrow (multipleTargets).
-           api == QLatin1String("Effect") || api == QLatin1String("GainControl");
+           api == QLatin1String("Effect") || api == QLatin1String("GainControl") ||
+           // t5b-api-combat-small: each arrow is one attacker that becomes blocked, or one of the two blockers.
+           api == QLatin1String("BecomesBlocked") || api == QLatin1String("SwitchBlock");
 }
 
 /// A4: the player effects that act on each of several target players, one arrow per player ("two target players each
