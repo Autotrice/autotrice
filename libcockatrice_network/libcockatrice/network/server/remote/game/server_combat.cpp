@@ -317,13 +317,11 @@ bool CombatState::removeAttack(int attackerPlayerId, int attackerCardId)
 bool CombatState::removeCard(int playerId, int cardId)
 {
     bool changed = removeAttack(playerId, cardId);
-    // An attack on a permanent that is gone is dropped: the creature is left attacking by hand.
+    // An attack on a permanent that has left stays: the creature is still an attacking creature (CR 506.4c) and
+    // assigns no combat damage (CR 510.1b). Its blockers stay recorded too.
     for (int i = attacks.size() - 1; i >= 0; --i) {
         CombatAttack &attack = attacks[i];
-        if (attack.defenderPlayerId == playerId && attack.defenderCardId == cardId) {
-            attacks.removeAt(i);
-            changed = true;
-        } else if (attack.blockers.removeAll({playerId, cardId}) > 0) {
+        if (attack.blockers.removeAll({playerId, cardId}) > 0) {
             changed = true;
         }
     }
