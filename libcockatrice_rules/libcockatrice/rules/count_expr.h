@@ -37,9 +37,12 @@ struct PlayerStats
 struct BoardView
 {
     QList<CardFacts> battlefield; ///< every permanent; face-down ones carry no types
-    /// greatestPower: the creature powers of `battlefield`, shared by every card in the lists (so a selector
-    /// compared against the board answers from any of them).
+    /// greatestPower / leastPower: the creature powers of `battlefield`, shared by every card in the lists (so a
+    /// selector compared against the board answers from any of them).
     PowerExtremes powerExtremes;
+    /// MostProminentColor: the most common colours of `battlefield`, shared by every card in the lists like
+    /// powerExtremes.
+    BoardSummary boardSummary;
     QList<CardFacts> yourGraveyard;
     QList<CardFacts> oppGraveyards; ///< every opponent's graveyard together
     /// Cards on the stack, every player's stack objects together (`Count$ValidStack <selector>`); the resolving

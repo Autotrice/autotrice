@@ -812,6 +812,8 @@ enum class SharesKind
     SharesCreatureType,
     SharesCardType,
     SharesColor,
+    SharesLandType,
+    SharesCMC,
 };
 
 bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
@@ -911,10 +913,49 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
     if (prop.startsWith(QLatin1String("SharesColorWith")) || prop.startsWith(QLatin1String("sharesColorWith"))) {
         const QString refText = prop.mid(15).trimmed();
         ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
-        if (!typeRefs.contains(ref)) {
+        // MostProminentColor is a colour reference (the most common colours among the battlefield's permanents).
+        if (!typeRefs.contains(ref) && ref != QLatin1String("MostProminentColor")) {
             return false;
         }
         kind = SharesKind::SharesColor;
+        return true;
+    }
+    if (prop == QLatin1String("sharesLandTypeWith")) {
+        kind = SharesKind::SharesLandType;
+        ref = QStringLiteral("Self");
+        return true;
+    }
+    if (prop.startsWith(QLatin1String("sharesLandTypeWith "))) {
+        ref = prop.mid(19).trimmed();
+        if (!typeRefs.contains(ref)) {
+            return false;
+        }
+        kind = SharesKind::SharesLandType;
+        return true;
+    }
+    // Forge writes the mana value form capitalised (`SharesCMCWith`).
+    if (prop.startsWith(QLatin1String("SharesCMCWith")) || prop.startsWith(QLatin1String("sharesCMCWith"))) {
+        const QString refText = prop.mid(13).trimmed();
+        ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
+        static const QSet<QString> cmcRefs = {"Self",
+                                              "Enchanted",
+                                              "Equipped",
+                                              "ChosenCard",
+                                              "Imprinted",
+                                              "Targeted",
+                                              "TriggeredCard",
+                                              "TriggeredCardLKICopy",
+                                              "TriggeredAttacker",
+                                              "TriggeredAttackerLKICopy",
+                                              "TriggeredCards",
+                                              "Remembered",
+                                              "Sacrificed",
+                                              "Exiled",
+                                              "Discarded"};
+        if (!cmcRefs.contains(ref)) {
+            return false;
+        }
+        kind = SharesKind::SharesCMC;
         return true;
     }
     return false;
@@ -1265,7 +1306,11 @@ Match matchSharesColor(const CardFacts &card, const QString &ref)
         return Match::Unknown;
     }
     CardFacts::ColorRef effective;
-    if (ref == QLatin1String("Self") && card.isSource && !card.sourceColorRef.known) {
+    if (ref == QLatin1String("MostProminentColor")) {
+        // The most common colours among all permanents, ties included.
+        effective.known = card.boardSummary.known;
+        effective.colors = card.boardSummary.mostProminentColors;
+    } else if (ref == QLatin1String("Self") && card.isSource && !card.sourceColorRef.known) {
         effective.known = card.colorsKnown;
         effective.colors = card.colors;
     } else if (const CardFacts::ColorRef *slot = colorRefFor(card, ref)) {
@@ -1282,6 +1327,61 @@ Match matchSharesColor(const CardFacts &card, const QString &ref)
         }
     }
     return Match::No;
+}
+
+/// CR 305.6: `sharesLandTypeWith`: the card and the reference share at least one land subtype (a basic land type
+/// or another land type such as Gate or Desert).
+Match matchSharesLandType(const CardFacts &card, const QString &ref)
+{
+    CardFacts::CreatureTypeRef effective;
+    if (ref == QLatin1String("Self")) {
+        if (card.sourceTypeRef.known || card.sourceTypeRef.typesMutable) {
+            effective = card.sourceTypeRef;
+        } else if (card.isSource) {
+            effective.known = card.typesKnown;
+            effective.typesMutable = card.typesMutable;
+            effective.types = card.types;
+        }
+    } else if (ref == QLatin1String("Enchanted") || ref == QLatin1String("Equipped")) {
+        effective = card.attachedHostTypeRef;
+    } else if (ref == QLatin1String("ChosenCard")) {
+        effective = card.chosenCardTypeRef;
+    } else if (ref == QLatin1String("Imprinted")) {
+        effective = card.imprintedTypeRef;
+    } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, ref)) {
+        effective = *slot;
+    }
+    if (card.typesMutable || effective.typesMutable || !card.typesKnown || !effective.known) {
+        return Match::Unknown;
+    }
+    for (const QString &t : card.types) {
+        if (subtypeOwner(t) == QLatin1String("Land") && effective.types.contains(t)) {
+            return Match::Yes;
+        }
+    }
+    return Match::No;
+}
+
+/// `SharesCMCWith <ref>`: the card's mana value equals one of the reference objects' (CR 202.3 compares the
+/// mana value). A partially known reference can still answer Yes; a No needs every reference value read.
+Match matchSharesCMC(const CardFacts &card, const QString &ref)
+{
+    if (!card.cmcKnown) {
+        return Match::Unknown;
+    }
+    CardFacts::ManaValueRef effective;
+    if (ref == QLatin1String("Self") && card.isSource && !card.sourceNameRef.manaValues.known) {
+        effective.known = true;
+        effective.values = {card.cmc};
+    } else if (const CardFacts::NameRef *slot = nameRefFor(card, ref)) {
+        effective = slot->manaValues;
+    } else {
+        return Match::Unknown;
+    }
+    if (effective.values.contains(card.cmc)) {
+        return Match::Yes;
+    }
+    return effective.known ? Match::No : Match::Unknown;
 }
 
 Match notType(Match m)
@@ -1907,6 +2007,9 @@ bool parseBottomTypeProp(const QString &prop, QString &zone, QString &type)
     return false;
 }
 
+// Defined below with the other set-relative readers; parse() checks it while validating properties.
+bool parseMostProminentColorProp(const QString &prop, QString &color);
+
 ValidSelector ValidSelector::parse(const QString &text,
                                    bool allowX,
                                    bool allowY,
@@ -1924,6 +2027,13 @@ ValidSelector ValidSelector::parse(const QString &text,
                                         "greatestPowerControlledByTargeted",
                                         "greatestPowerControlledByRemembered",
                                         "greatestPowerControlledByCardController",
+                                        "leastPower",
+                                        "leastPowerControlledByYou",
+                                        "leastPowerControlledByTargeted",
+                                        "leastPowerControlledByRemembered",
+                                        "leastPowerControlledByCardController",
+                                        "greatestRememberedCMC",
+                                        "AllColors",
                                         "Other",
                                         "otherAbility",
                                         "Self",
@@ -2175,9 +2285,9 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString attachNested;
             QString bottomZone;
             QString bottomType;
-            return props.contains(p) || parseChosenModeProp(p, mode) || stateProps.contains(p) ||
-                   parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
-                   !attachedToWord(p).isEmpty() || negType ||
+            return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
+                   stateProps.contains(p) || parseBottomTypeProp(p, bottomZone, bottomType) ||
+                   triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                 allowSpellBase)) ||
@@ -2338,12 +2448,13 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
 // The rest of matchProp's chain, split off so MSVC's block-nesting limit (C1061) stays clear.
 static Match matchPropRest(const QString &prop, const CardFacts &card, const std::optional<int> &boundX);
 
-/// greatestPower[ControlledBy<Who>]: the card's power is the greatest of the compared set. The set is the board's
-/// creatures (Forge filters CREATURES); a ControlledBy qualifier keeps those of the named players and, like Forge,
-/// requires the card itself to be one of them. Ties all match: only a strictly greater power fails.
-Match greatestPowerProp(const QString &prop, const CardFacts &card)
+/// greatestPower[ControlledBy<Who>] / leastPower[ControlledBy<Who>]: the card's power is the greatest (least) of
+/// the compared set. The set is the board's creatures (Forge filters CREATURES); a ControlledBy qualifier keeps
+/// those of the named players and, like Forge, requires the card itself to be one of them. Ties all match: only a
+/// strictly greater (smaller) power fails.
+Match powerExtremeProp(const QString &prop, const CardFacts &card, bool greatest)
 {
-    static const QString prefix = QStringLiteral("greatestPower");
+    const QString prefix = greatest ? QStringLiteral("greatestPower") : QStringLiteral("leastPower");
     static const QString by = QStringLiteral("ControlledBy");
     const QString qualifier = prop.mid(prefix.size());
     if (!qualifier.isEmpty() && !qualifier.startsWith(by)) {
@@ -2353,10 +2464,15 @@ Match greatestPowerProp(const QString &prop, const CardFacts &card)
         return Match::Unknown;
     }
     if (qualifier.isEmpty()) {
-        if (card.power < card.powerExtremes.allMax) {
-            return Match::No; // a greater creature was read, whatever else is unknown
+        const int extreme = greatest ? card.powerExtremes.allMax : card.powerExtremes.allMin;
+        if (greatest ? card.power < extreme : card.power > extreme) {
+            return Match::No; // a greater (smaller) creature was read, whatever else is unknown
         }
-        return card.powerExtremes.allKnown ? Match::Yes : Match::Unknown;
+        // The sentinel means no creature was read at all (an empty board): nothing is the least of it.
+        if (!card.powerExtremes.allKnown || extreme == std::numeric_limits<int>::max()) {
+            return Match::Unknown;
+        }
+        return Match::Yes;
     }
     if ((card.typesKnown && !card.types.contains(QStringLiteral("Creature"))) || card.offBattlefield ||
         card.onStackZone) {
@@ -2398,14 +2514,65 @@ Match greatestPowerProp(const QString &prop, const CardFacts &card)
     if (controller < 0) {
         return Match::Unknown;
     }
-    const auto it = card.powerExtremes.maxByController.constFind(controller);
-    if (it != card.powerExtremes.maxByController.cend() && card.power < it.value()) {
-        return Match::No; // a greater creature of that controller was read
+    const QHash<int, int> &byController =
+        greatest ? card.powerExtremes.maxByController : card.powerExtremes.minByController;
+    const auto it = byController.constFind(controller);
+    if (it != byController.cend() && (greatest ? card.power < it.value() : card.power > it.value())) {
+        return Match::No; // a greater (smaller) creature of that controller was read
     }
-    if (it == card.powerExtremes.maxByController.cend() || card.powerExtremes.unknownControllers.contains(controller)) {
+    if (it == byController.cend() || card.powerExtremes.unknownControllers.contains(controller)) {
         return Match::Unknown;
     }
     return Match::Yes;
+}
+
+/// `MostProminentColor <colour>`: <colour> is one of the most common colours among all permanents (Forge's
+/// property of the same name; ties are all prominent). Read from one board read; Unknown when no board was.
+bool parseMostProminentColorProp(const QString &prop, QString &color)
+{
+    static const QString prefix = QStringLiteral("MostProminentColor ");
+    if (!prop.startsWith(prefix)) {
+        return false;
+    }
+    static const QSet<QString> colors = {"White", "Blue", "Black", "Red", "Green"};
+    const QString word = prop.mid(prefix.size()).trimmed();
+    for (const QString &c : colors) {
+        if (c.compare(word, Qt::CaseInsensitive) == 0) {
+            color = word;
+            return true;
+        }
+    }
+    return false;
+}
+
+Match mostProminentColorMatch(const QString &color, const CardFacts &card)
+{
+    if (!card.boardSummary.known) {
+        return Match::Unknown;
+    }
+    for (const QString &prominent : card.boardSummary.mostProminentColors) {
+        if (prominent.compare(color, Qt::CaseInsensitive) == 0) {
+            return Match::Yes;
+        }
+    }
+    return Match::No;
+}
+
+/// `greatestRememberedCMC`: the card's mana value is the greatest among the remembered cards (ties included).
+Match greatestRememberedCMCMatch(const CardFacts &card)
+{
+    if (!card.cmcKnown) {
+        return Match::Unknown;
+    }
+    const CardFacts::ManaValueRef &ref = card.rememberedRef.names.manaValues;
+    std::optional<int> max;
+    for (const int value : ref.values) {
+        max = max ? qMax(*max, value) : value;
+    }
+    if (max && card.cmc < *max) {
+        return Match::No;
+    }
+    return ref.known ? (max ? Match::Yes : Match::No) : Match::Unknown;
 }
 
 /// COMBAT-REFS: `attacking <player spec>`: the attacker is attacking a player (or a permanent a player controls) the
@@ -2513,7 +2680,25 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         bool enteredUnderNegated = false;
         // Games here have no teams: your team is you (Forge's `YourTeamCtrl`).
         if (prop.startsWith(QLatin1String("greatestPower"))) {
-            m = greatestPowerProp(prop, card);
+            m = powerExtremeProp(prop, card, true);
+        } else if (prop.startsWith(QLatin1String("leastPower"))) {
+            m = powerExtremeProp(prop, card, false);
+        } else if (prop == QLatin1String("greatestRememberedCMC")) {
+            m = greatestRememberedCMCMatch(card);
+        } else if (QString prominentColor; parseMostProminentColorProp(prop, prominentColor)) {
+            m = mostProminentColorMatch(prominentColor, card);
+        } else if (prop == QLatin1String("AllColors")) {
+            // Every one of the five colours: a colourless or partly coloured card is not.
+            static const char *allColors[] = {"White", "Blue", "Black", "Red", "Green"};
+            if (!card.colorsKnown) {
+                m = Match::Unknown;
+            } else {
+                bool every = true;
+                for (const char *color : allColors) {
+                    every = every && card.colors.contains(QLatin1String(color));
+                }
+                m = every ? Match::Yes : Match::No;
+            }
         } else if (prop == QLatin1String("YouCtrl") || prop == QLatin1String("YourTeamCtrl")) {
             m = !card.youControlKnown ? Match::Unknown : card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("ActivePlayerCtrl")) {
@@ -3213,6 +3398,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                     : sk == SharesKind::DoesNotShareName ? notType(matchSharesName(card, sref))
                     : sk == SharesKind::SharesCardType   ? matchSharesCardType(card, sref)
                     : sk == SharesKind::SharesColor      ? matchSharesColor(card, sref)
+                    : sk == SharesKind::SharesLandType   ? matchSharesLandType(card, sref)
+                    : sk == SharesKind::SharesCMC        ? matchSharesCMC(card, sref)
                                                          : matchSharesCreatureType(card, sref);
             } else if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
                 m = notType(matchProp(prop.mid(1), card, boundX)); // generic negation: Unknown stays Unknown
