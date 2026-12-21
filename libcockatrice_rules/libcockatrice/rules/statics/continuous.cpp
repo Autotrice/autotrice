@@ -2,6 +2,7 @@
 #include "../block_count_grant.h"
 #include "../cant_target.h"
 #include "../card_script.h"
+#include "../combat_restriction.h"
 #include "../control_static.h"
 #include "../goad_static.h"
 #include "../hand_size_static.h"
@@ -41,10 +42,41 @@ bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &sv
         // Shown on the card; the trigger or replacement they stand for stays manual.
         "Riot", "Myriad", "Undying", "Persist", "Dethrone", "Evolve", "Training", "Mentor", "Battle cry", "Flanking",
         "Provoke", "Unleash", "Extort", "Battle Cry",
+        // KW-COMBAT-TEXT: shown on the card; the trigger, restriction or shield each stands for stays manual
+        // (a granted Exploit/Fabricate has no enters trigger, umbra armor no destruction replacement).
+        "Devoid", "Exploit", "Living Weapon", "Umbra armor",
         // Banding keeps combat damage manual (server_combat.cpp); Phasing is read from combatKeywordsOf at untap.
         "Banding", "Phasing"};
-    return grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword) ||
-           isVariableWard(keyword, svars);
+    if (grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword) ||
+        isVariableWard(keyword, svars)) {
+        return true;
+    }
+    // KW-COMBAT-TEXT: parameterised keywords the keyword walk carries like the printed line. Landwalk is judged
+    // against the defender's lands, MustBeBlockedBy is a combat restriction the players apply, and the numbered
+    // families are shown with their trigger manual; `X` is an amount only when an SVar defines it.
+    const QString family = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+    if (family == QLatin1String("Landwalk")) {
+        const QString selector = landwalkSelectorText(keyword);
+        return !selector.isEmpty() && ValidSelector::parse(selector).isSupported();
+    }
+    if (keyword.startsWith(QLatin1String("MustBeBlockedBy"))) {
+        QString selector = keyword.mid(16).trimmed();
+        if (selector.startsWith(QLatin1Char(':'))) {
+            selector = selector.mid(1).trimmed();
+        }
+        return !selector.isEmpty() && ValidSelector::parse(selector).isSupported();
+    }
+    static const QSet<QString> numbered = {"Annihilator", "Bloodthirst", "Bushido", "Fabricate", "Firebending",
+                                           "Soulshift"};
+    if (numbered.contains(family)) {
+        const QStringList parts = keyword.split(QLatin1Char(':'));
+        const QString amount = parts.size() == 2 ? parts[1].trimmed() : QString();
+        bool isInt = false;
+        const int n = amount.toInt(&isInt);
+        return parts.size() == 2 &&
+               ((amount == QLatin1String("X") && svars.contains(QStringLiteral("X"))) || (isInt && n >= 1));
+    }
+    return false;
 }
 
 struct AddColorSpec
@@ -134,40 +166,43 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
     const KeywordGrant grant = KeywordGrant::parse(ability, face.svars, true);
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
-    bool grantOk = grant.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty()));
+    // KW-COMBAT-TEXT: KeywordGrant applies the plain-keyword rule to parameterised lines; a keyword this file can
+    // carry (isGrantableKeyword) is not a reason to refuse the line.
+    bool grantOk = grant.present && !grant.keywords.isEmpty() &&
+                   (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
-        if (!isGrantableKeyword(keyword, face.svars)) {
-            grantOk = false;
-            if (grant.supported()) {
-                reasons.append(QStringLiteral("keyword:") + keyword);
-            }
+        grantOk = isGrantableKeyword(keyword, face.svars) && grantOk;
+    }
+    for (const QString &why : grant.unsupported) {
+        if (why.startsWith(QLatin1String("valid:")) || // the Affected$ loop below reports those
+            (why.startsWith(QLatin1String("keyword:")) && isGrantableKeyword(why.mid(8), face.svars))) {
+            continue;
+        }
+        grantOk = false;
+        if (grant.present && !untapKeyword) {
+            reasons.append(why);
         }
     }
-    if (grant.present && !grant.supported() && !untapKeyword) {
-        for (const QString &why : grant.unsupported) {
-            if (!why.startsWith(QLatin1String("valid:"))) { // the Affected$ loop below reports those
-                reasons.append(why);
-            }
-        }
+    if (untapKeyword) {
+        grantOk = false; // the untap step reads the keyword (PlayerUntapAdjust), not the keyword walk
     }
     // CONT-REMOVE-KEYWORD: `RemoveKeyword$ Trample` on a line of its own (KeywordRemoval refuses any other key);
-    // combatKeywordsOf drops the keyword from the affected permanents.
+    // combatKeywordsOf drops the keyword from the affected permanents. KW-COMBAT-TEXT: a parameterised keyword the
+    // keyword walk carries (isGrantableKeyword: Landwalk:Island) is removed like the printed one.
     const KeywordRemoval removal = KeywordRemoval::parse(ability);
-    bool removalOk = removal.supported();
+    bool removalOk =
+        removal.present && (!removal.keywords.isEmpty() || !removal.cantHave.isEmpty());
     for (const QString &keyword : removal.keywords + removal.cantHave) {
-        if (!isGrantableKeyword(keyword, face.svars)) {
-            removalOk = false;
-            if (removal.supported()) {
-                reasons.append(QStringLiteral("keyword:") + keyword);
-            }
-        }
+        removalOk = isGrantableKeyword(keyword, face.svars) && removalOk;
     }
-    if (removal.present && !removal.supported()) {
-        for (const QString &why : removal.unsupported) {
-            if (!why.startsWith(QLatin1String("valid:")) &&
-                !reasons.contains(why)) { // the Affected$ loop reports those
-                reasons.append(why);
-            }
+    for (const QString &why : removal.unsupported) {
+        if (why.startsWith(QLatin1String("valid:")) || // the Affected$ loop below reports those
+            (why.startsWith(QLatin1String("keyword:")) && isGrantableKeyword(why.mid(8), face.svars))) {
+            continue;
+        }
+        removalOk = false;
+        if (!reasons.contains(why)) {
+            reasons.append(why);
         }
     }
     // ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` is read by the server's cycling check, and

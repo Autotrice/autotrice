@@ -324,13 +324,14 @@ TEST(KeywordGrantJ2a, ShownTriggerKeywordsBandingAndPhasingAreGrantable)
 {
     for (const char *kw : {"Banding", "Phasing", "Flanking", "Provoke", "Unleash", "Extort", "Annihilator:2",
                            "Afflict:3", "Renown:1", "Modular:1", "Afterlife:1", "Poisonous:3", "Absorb:1",
+                           "Exploit", "Living Weapon", "Umbra armor",
                            "Bands with other:Creature.Legendary:legendary creatures"}) {
         const QByteArray line = QByteArray("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ ") + kw;
         EXPECT_TRUE(j2aReasons(line.constData()).isEmpty())
             << kw << ' ' << j2aReasons(line.constData()).join(',').toStdString();
     }
     // A variable amount, a cost-bearing keyword and keywords with their own machinery stay refused.
-    for (const char *kw : {"Annihilator:X", "Afflict:0", "Cumulative upkeep:1", "Equip:1", "Exploit",
+    for (const char *kw : {"Annihilator:X", "Afflict:0", "Cumulative upkeep:1", "Equip:1",
                            "Bands with other", "Prevent all damage that would be dealt to CARDNAME."}) {
         const QByteArray line = QByteArray("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ ") + kw;
         EXPECT_FALSE(j2aReasons(line.constData()).isEmpty()) << kw;
