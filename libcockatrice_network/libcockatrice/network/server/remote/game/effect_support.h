@@ -634,11 +634,12 @@ void withdrawOffers(Server_Game *game,
 void refreshOfferGroupText(Server_AbstractPlayer *owner, Server_Card *offer, GameEventStorage &ges);
 
 /// Merge (issue #1748): takes the other offers of the same trigger of the same script on @p owner's stack into
-/// @p survivor's group, after its own members, in stack order. #2018: only offers reached without passing a card that
-/// is not a trigger offer (a spell, an ability) merge, so no stack object changes place. An offer with a per-watcher
-/// limit only merges with offers from the same watcher; Ward, state, static-run, effect and ability offers never merge.
-/// Offers that would take the group past @p memberLimit stay as they are. An offer @p keepApart holds back stays as it
-/// is. Returns how many tokens were taken in.
+/// @p survivor's group, after its own members, in stack order. #2018: only the unbroken run of same-group offers
+/// beside @p survivor in the game-wide stack order (Server_Game::getStackOrder) merges; any other object, from any
+/// player, ends the run, so no stack object changes place. An offer with a per-watcher limit only merges with offers
+/// from the same watcher; Ward, state, static-run, effect and ability offers never merge. An offer that would take the
+/// group past @p memberLimit, or that @p keepApart holds back, stays as it is and ends the run. Returns how many
+/// tokens were taken in.
 int mergeOffers(Server_Player *owner,
                 Server_Card *survivor,
                 const rules::CardScriptLibrary &library,
