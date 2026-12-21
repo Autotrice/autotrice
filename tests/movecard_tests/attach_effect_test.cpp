@@ -280,9 +280,11 @@ TEST_F(AttachEffectTest, ASelfHostWithoutAnotherObjectStaysManual)
               QStringList{QStringLiteral("defined:Attach.Self")});
     EXPECT_FALSE(
         rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | Defined$ Self | Object$ Self")).isEmpty());
-    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | Defined$ Self")).isEmpty());
+    EXPECT_FALSE(
+        rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | Defined$ Self")).isEmpty());
     // Object$ naming another card still attaches it to the Self host.
-    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | Defined$ Self | Object$ Valid Creature.YouCtrl"))
+    EXPECT_TRUE(rules::checkAbilityLink(
+                    rules::ScriptAbility::parse("DB$ Attach | Defined$ Self | Object$ Valid Creature.YouCtrl"))
                     .isEmpty());
     EXPECT_TRUE(
         rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | Defined$ Self | Object$ Valid Equipment"))

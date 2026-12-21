@@ -153,8 +153,7 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
         // Self: the step would attach the permanent to itself, which the handler can only refuse. A `Choices$` host
         // is the chosen card (Defined$ Self is then the object), so it is not this shape.
         if (host.kind == DefinedSpec::Self && !choosing &&
-            (!ability.has(QStringLiteral("Object")) ||
-             DefinedSpec::parse(objectForm).kind == DefinedSpec::Self)) {
+            (!ability.has(QStringLiteral("Object")) || DefinedSpec::parse(objectForm).kind == DefinedSpec::Self)) {
             reasons.append(QStringLiteral("defined:Attach.") + defined);
         }
         if (host.kind == DefinedSpec::Combined) {

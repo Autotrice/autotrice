@@ -332,8 +332,8 @@ TEST_F(EquipEffectTest, ActivatedAttachAndDbAttachAreSupported)
     // ATTACH-SELF: a Self host whose object is also Self (absent here) would attach the permanent to itself; naming
     // another card as the object still attaches it to the source.
     EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | Defined$ Self")).isEmpty());
-    EXPECT_TRUE(rules::checkAbilityLink(
-                    rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | Defined$ Self | Object$ Valid Creature.YouCtrl"))
+    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(
+                                            "AB$ Attach | Cost$ 2 | Defined$ Self | Object$ Valid Creature.YouCtrl"))
                     .isEmpty());
 }
 
