@@ -18,10 +18,10 @@ void parseAttackerUnblocked(const ScriptAbility &trigger, TriggerSpec &spec)
     if (once) {
         spec.batchScope = TriggerSpec::BatchScope::Watcher;
     }
-    blockparams::parseBlock(trigger, spec, TriggerSpec::Event::AttackerUnblocked,
-                            once ? QStringLiteral("AttackerUnblockedOnce") : QStringLiteral("AttackerUnblocked"), false,
-                            {QStringLiteral("ValidDefender"), QStringLiteral("ValidDefenders"),
-                             QStringLiteral("ValidAttackingPlayer")});
+    blockparams::parseBlock(
+        trigger, spec, TriggerSpec::Event::AttackerUnblocked,
+        once ? QStringLiteral("AttackerUnblockedOnce") : QStringLiteral("AttackerUnblocked"), false,
+        {QStringLiteral("ValidDefender"), QStringLiteral("ValidDefenders"), QStringLiteral("ValidAttackingPlayer")});
     blockparams::parseValidDefender(trigger, spec);
     blockparams::parseAttackingPlayer(trigger, spec);
 }

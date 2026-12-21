@@ -435,16 +435,17 @@ void parseProliferate(const ScriptAbility &trigger, TriggerSpec &spec)
 void parseSpellCopy(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::SpellCopy;
-    eventparams::checkParams(trigger, spec, trigger.api,
-                             {"ValidCard", "ValidActivatingPlayer", "IsSingleTarget", "Execute", "TriggerZones",
-                              "OptionalDecider"});
+    eventparams::checkParams(
+        trigger, spec, trigger.api,
+        {"ValidCard", "ValidActivatingPlayer", "IsSingleTarget", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.spellFilter = SpellFilter::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
     for (const QString &reason : spec.spellFilter.unsupported) {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidCard.") + reason);
     }
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidActivatingPlayer")), spec.activator)) {
-        spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ValidActivatingPlayer"));
+        spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode +
+                                QStringLiteral(".ValidActivatingPlayer"));
     }
     if (trigger.has(QStringLiteral("IsSingleTarget"))) {
         if (trigger.param(QStringLiteral("IsSingleTarget")).trimmed() == QLatin1String("True")) {
@@ -948,8 +949,8 @@ void parseDestroyed(const ScriptAbility &trigger, TriggerSpec &spec)
                              {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
-                                               QStringLiteral("ValidCard"));
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
 }
 

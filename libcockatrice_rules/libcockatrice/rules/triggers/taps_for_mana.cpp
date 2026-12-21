@@ -30,9 +30,9 @@ void parseTapsForMana(const ScriptAbility &trigger, TriggerSpec &spec)
     const QString who = trigger.has(QStringLiteral("Player")) ? trigger.param(QStringLiteral("Player"))
                                                               : trigger.param(QStringLiteral("Activator"));
     if (!eventparams::playerFilter(who, spec.player)) {
-        spec.unsupported.append(QStringLiteral("trigger-param:") + spec.mode +
-                                (trigger.has(QStringLiteral("Player")) ? QStringLiteral(".Player")
-                                                                       : QStringLiteral(".Activator")));
+        spec.unsupported.append(
+            QStringLiteral("trigger-param:") + spec.mode +
+            (trigger.has(QStringLiteral("Player")) ? QStringLiteral(".Player") : QStringLiteral(".Activator")));
     }
     const QString produced = trigger.param(QStringLiteral("Produced")).trimmed();
     static const QString letters = QStringLiteral("WUBRGC");

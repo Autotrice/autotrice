@@ -78,7 +78,7 @@ inline int matchingBlockers(const TriggerSpec &spec, const TriggerContext &conte
 inline void parseValidDefender(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     const QString key = trigger.has(QStringLiteral("ValidDefender")) ? QStringLiteral("ValidDefender")
-                                                                    : QStringLiteral("ValidDefenders");
+                                                                     : QStringLiteral("ValidDefenders");
     if (!trigger.has(key)) {
         return;
     }
