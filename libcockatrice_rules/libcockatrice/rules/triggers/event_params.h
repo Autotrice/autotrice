@@ -15,22 +15,71 @@ namespace rules
 namespace eventparams
 {
 
-/// Reads a Forge player expression into a filter; false when it names more than You, Opponent or any player.
-/// `Player.Other` is every player but the watcher's controller, the same as `Opponent`.
-inline bool playerFilter(const QString &text, TriggerSpec::PlayerFilter &out)
+/// Reads a Forge player expression into a filter; false when it names more than the base words the filter can
+/// judge. `Player.Other` is every player but the watcher's controller, the same as `Opponent`.
+/// `Player.Active` / `ActivePlayer` / `Opponent.Active` / `+Active` / `+!Active` narrow to (or away from) the turn
+/// player; when @p active is given it records that as 1 / -1 (0 for either), and when it is not the caller cannot
+/// judge the qualifier, so the word is refused as before.
+inline bool playerFilter(const QString &text, TriggerSpec::PlayerFilter &out, int *active = nullptr)
 {
-    const QString who = text.trimmed();
-    if (who.isEmpty() || who == QLatin1String("Player")) {
+    QStringList parts = text.trimmed().split(QLatin1Char('+'));
+    QString base = parts.takeFirst().trimmed();
+    int activeValue = 0;
+    if (base == QLatin1String("Player.Active") || base == QLatin1String("ActivePlayer") ||
+        base == QLatin1String("Player.ActivePlayer")) {
+        base = QStringLiteral("Player");
+        activeValue = 1;
+    } else if (base == QLatin1String("Opponent.Active")) {
+        base = QStringLiteral("Opponent");
+        activeValue = 1;
+    }
+    for (const QString &raw : parts) {
+        const QString qualifier = raw.trimmed();
+        if (qualifier == QLatin1String("Active")) {
+            activeValue = 1;
+        } else if (qualifier == QLatin1String("!Active")) {
+            activeValue = -1;
+        } else {
+            return false; // a qualifier this reader cannot judge
+        }
+    }
+    if (activeValue != 0) {
+        if (!active) {
+            return false;
+        }
+        *active = activeValue;
+    }
+    if (base.isEmpty() || base == QLatin1String("Player")) {
         out = TriggerSpec::PlayerFilter::Any;
-    } else if (who == QLatin1String("You")) {
+    } else if (base == QLatin1String("You")) {
         out = TriggerSpec::PlayerFilter::You;
-    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent") ||
-               who == QLatin1String("Player.Other")) {
+    } else if (base == QLatin1String("Opponent") || base == QLatin1String("Player.Opponent") ||
+               base == QLatin1String("Player.Other")) {
         out = TriggerSpec::PlayerFilter::Opponent;
     } else {
         return false;
     }
     return true;
+}
+
+/// Whether an event player @p filter (and @p active, as playerFilter read them) accepts is the one described:
+/// @p isController says it is the watcher's controller, @p isTurnPlayer that it is the turn player. A designation
+/// or remembered-player filter is not an event player and accepts nothing here.
+inline bool playerAccepts(TriggerSpec::PlayerFilter filter, int active, bool isController, bool isTurnPlayer)
+{
+    if ((active > 0 && !isTurnPlayer) || (active < 0 && isTurnPlayer)) {
+        return false;
+    }
+    switch (filter) {
+        case TriggerSpec::PlayerFilter::Any:
+            return true;
+        case TriggerSpec::PlayerFilter::You:
+            return isController;
+        case TriggerSpec::PlayerFilter::Opponent:
+            return !isController;
+        default:
+            return false;
+    }
 }
 
 /// `CheckDefinedPlayer$`: the word names a designation the server tracks (the monarch, the initiative), read
