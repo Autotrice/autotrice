@@ -110,7 +110,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // graveyard is refused as an unknown param).
         // RememberMilled: the cards stay remembered for the later links of the same resolve (FLOW-R1).
         // Imprint: the milled cards are kept on the source permanent (CHOSEN-STATE).
-        {"Mill", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberMilled", "Imprint"}},
+        // UnlessAI$ is an AI hint for the unless cost: the server asks the human payer, so any value is read.
+        {"Mill",
+         {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberMilled", "Imprint", "UnlessAI"}},
         // Designations the server already tracks for Commander games (monarch, the initiative).
         {"BecomeMonarch", {"Defined", "ValidTgts"}},
         {"TakeInitiative", {"Defined", "ValidTgts", "TargetMin", "TargetMax"}},
@@ -5124,10 +5126,11 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     }
     if (withUnless.kind == QLatin1String("AB") && withUnless.has(QStringLiteral("ReduceCost"))) {
         // REDUCE-COST: the cost is priced where the ability is paid (checkSupport judges the count); not an effect
-        // param.
+        // param. ReduceAmount$ is part of the same modifier (`ReduceCost$ <mana> | ReduceAmount$ <count>`).
         ScriptAbility stripped = withUnless;
-        stripped.params.removeIf(
-            [](const QPair<QString, QString> &p) { return p.first == QLatin1String("ReduceCost"); });
+        stripped.params.removeIf([](const QPair<QString, QString> &p) {
+            return p.first == QLatin1String("ReduceCost") || p.first == QLatin1String("ReduceAmount");
+        });
         return checkAbilityLinkInChain(stripped, playerChosen, svars, triggerScope, hasTarget, loneParentTarget);
     }
     if (withUnless.kind != QLatin1String("AB")) {

@@ -774,6 +774,7 @@ set(MOVECARD_STANDARD_TESTS
   t6_tgt_validtgts_on_untargeted_apis_a_test
   train_t6u_spell_mana_turn_b_test
   t6u_counters_test
+  t6u_library_hand_test
   t6_zone_origin_destination_b_test
   t6u_changezone_test
   t6u_choice_apis_b_test
