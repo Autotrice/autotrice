@@ -97,6 +97,20 @@ bool isDelayedLine(const ScriptAbility &line)
     return line.isValid() && line.kind != QLatin1String("Mode") && line.api == QLatin1String("DelayedTrigger");
 }
 
+/// KW-PREVENT: the sentence "keywords" that are really damage-prevention text (`Prevent all [combat] damage that would
+/// be dealt [to|by|to and by] CARDNAME.`). They have no keyword parser of their own: the damage path reads them from a
+/// permanent's granted keyword list, so an Effect's static that grants one runs like a printed grant.
+bool isPreventionSentenceKeyword(const QString &keyword)
+{
+    static const QSet<QString> sentences = {"Prevent all damage that would be dealt to CARDNAME.",
+                                            "Prevent all damage that would be dealt by CARDNAME.",
+                                            "Prevent all damage that would be dealt to and dealt by CARDNAME.",
+                                            "Prevent all combat damage that would be dealt to CARDNAME.",
+                                            "Prevent all combat damage that would be dealt by CARDNAME.",
+                                            "Prevent all combat damage that would be dealt to and dealt by CARDNAME."};
+    return sentences.contains(keyword);
+}
+
 /// Keys of a DelayedTrigger ability that are not part of the trigger it creates.
 bool delayedOnlyKey(const QString &key)
 {
@@ -1978,6 +1992,19 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 grantReasons.removeIf(
                     [](const QString &why) { return why.startsWith(QLatin1String("keyword:Protection:")); });
             }
+            // KW-PREVENT: a prevention sentence is read by the damage path from a battlefield permanent's granted
+            // keyword list, so it is no reason while the static affects battlefield permanents only.
+            if (!grant.keywords.isEmpty() && AffectedZones::parse(ability).battlefieldOnly()) {
+                bool allPrevention = true;
+                for (const QString &keyword : grant.keywords) {
+                    allPrevention = allPrevention && isPreventionSentenceKeyword(keyword);
+                }
+                if (allPrevention) {
+                    for (const QString &keyword : grant.keywords) {
+                        grantReasons.removeAll(QStringLiteral("keyword:") + keyword);
+                    }
+                }
+            }
             if (!grantReasons.isEmpty() || grant.keywords.isEmpty()) {
                 spec.reasons.append(QStringLiteral("static:keyword"));
                 for (const QString &why : grantReasons) {
@@ -2110,7 +2137,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // are on the stack (grantedStackKeywordsOf): the cast cost, payment and cast triggers read it.
         const ZoneKeywordGrant zoneGrant = ZoneKeywordGrant::parse(ability, svars);
         if (zoneGrant.present) {
-            if (effectStackKeywordGrantSupported(zoneGrant)) {
+            // A stack grant is judged by the stack readers (effectStackKeywordGrantSupported). Outside the stack the
+            // line is carried when the grant reports nothing it can't read: every keyword is then one its zone reader
+            // runs (Unearth / Escape in a graveyard, Cycling in hand) or an informational one the player applies by
+            // hand (Retrace), exactly as the printed line is treated.
+            const bool zoneGrantRuns = zoneGrant.stack
+                                           ? effectStackKeywordGrantSupported(zoneGrant)
+                                           : !zoneGrant.keywords.isEmpty() && zoneGrant.unsupported.isEmpty();
+            if (zoneGrantRuns) {
                 usable = true;
             } else {
                 spec.reasons.append(QStringLiteral("static:zone-keyword"));
