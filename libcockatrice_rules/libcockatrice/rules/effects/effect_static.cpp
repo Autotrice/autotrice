@@ -1771,8 +1771,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (permission.zone == QLatin1String("Library") && namesRemembered) {
                 spec.reasons.append(QStringLiteral("static:MayPlay:effect-library"));
             }
-            // `MayPlayPlayer$ ActivePlayer` follows whose turn it is: only the live form reads that each time.
-            if (namesRemembered && permission.who == PlayPermissionStatic::Who::ActivePlayer) {
+            // `MayPlayPlayer$ ActivePlayer` follows whose turn it is and `Player` names every player: only the live
+            // form can list those per player each time, not one stored grant.
+            if (namesRemembered && (permission.who == PlayPermissionStatic::Who::ActivePlayer ||
+                                    permission.who == PlayPermissionStatic::Who::AnyPlayer)) {
                 spec.reasons.append(QStringLiteral("static:MayPlay:effect-player"));
             }
             if (!namesRemembered) {
