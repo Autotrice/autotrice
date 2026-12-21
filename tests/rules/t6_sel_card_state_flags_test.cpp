@@ -1,0 +1,89 @@
+// t6-sel-card-state-flags (second pass): bare state/keyword properties and land-type
+// properties in Valid$ selectors. Scripts are made-up cards.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/valid_selector.h>
+
+using namespace rules;
+
+namespace
+{
+CardFacts creature()
+{
+    CardFacts f;
+    f.typesKnown = true;
+    f.types = {QStringLiteral("Creature")};
+    f.keywordsKnown = true;
+    return f;
+}
+} // namespace
+
+// A selector written without a base is a property of the card itself: Forge writes
+// `ValidCards$ Card.IsRemembered+withoutSuspend` and `Valid$ withoutSuspend` alike.
+TEST(T6SelCardStateFlags, BareKeywordPropertiesParse)
+{
+    for (const char *form : {"withoutSuspend", "withTypeCycling", "withStart your engines"}) {
+        const ValidSelector s = ValidSelector::parse(form);
+        EXPECT_TRUE(s.isSupported()) << form << " unsupported: " << s.unsupported.join(',').toStdString();
+    }
+}
+
+TEST(T6SelCardStateFlags, BareKeywordPropertiesMatch)
+{
+    CardFacts f = creature();
+    f.keywords = {QStringLiteral("Suspend:2")};
+    EXPECT_EQ(ValidSelector::parse("withoutSuspend").matches(f), Match::No);
+    EXPECT_EQ(ValidSelector::parse("withTypeCycling").matches(f), Match::No);
+    f.keywords = {QStringLiteral("TypeCycling:Basic:2")};
+    EXPECT_EQ(ValidSelector::parse("withTypeCycling").matches(f), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("withoutSuspend").matches(f), Match::Yes);
+    f.keywords = {QStringLiteral("Start your engines")};
+    EXPECT_EQ(ValidSelector::parse("withStart your engines").matches(f), Match::Yes);
+    f.keywordsKnown = false;
+    EXPECT_EQ(ValidSelector::parse("withoutSuspend").matches(f), Match::Unknown);
+}
+
+// A bare type word is still a base, not a keyword test.
+TEST(T6SelCardStateFlags, ABareTypeWordStaysABase)
+{
+    const CardFacts f = creature();
+    EXPECT_EQ(ValidSelector::parse("Creature").matches(f), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Artifact").matches(f), Match::No);
+    EXPECT_TRUE(ValidSelector::parse("Creature").keywordsRead().isEmpty());
+}
+
+// `withoutAt the beginning of your upkeep` names an ability's text, not a keyword: it
+// must stay unsupported rather than become a keyword test that never matches.
+TEST(T6SelCardStateFlags, AnAbilityTextIsNotAKeyword)
+{
+    EXPECT_FALSE(ValidSelector::parse("withoutAt the beginning of your upkeep").isSupported());
+}
+
+TEST(T6SelCardStateFlags, HasANonBasicLandType)
+{
+    const ValidSelector s = ValidSelector::parse("Land.hasANonBasicLandType");
+    ASSERT_TRUE(s.isSupported()) << s.unsupported.join(',').toStdString();
+
+    CardFacts gate;
+    gate.typesKnown = true;
+    gate.types = {QStringLiteral("Land"), QStringLiteral("Gate")};
+    EXPECT_EQ(s.matches(gate), Match::Yes);
+
+    CardFacts forest;
+    forest.typesKnown = true;
+    forest.types = {QStringLiteral("Land"), QStringLiteral("Forest")};
+    EXPECT_EQ(s.matches(forest), Match::No);
+
+    CardFacts creatureFacts = creature();
+    creatureFacts.types.append(QStringLiteral("Human"));
+    EXPECT_EQ(s.matches(creatureFacts), Match::No);
+
+    // The property is about the land type, not the card type: a Desert creature has one.
+    CardFacts desert;
+    desert.typesKnown = true;
+    desert.types = {QStringLiteral("Creature"), QStringLiteral("Desert")};
+    EXPECT_EQ(ValidSelector::parse("Card.hasANonBasicLandType").matches(desert), Match::Yes);
+
+    CardFacts unknown; // no script: the type line is unreadable
+    EXPECT_EQ(s.matches(unknown), Match::Unknown);
+}
