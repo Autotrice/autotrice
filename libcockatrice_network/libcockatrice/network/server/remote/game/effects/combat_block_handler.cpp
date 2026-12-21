@@ -14,6 +14,8 @@
 //
 // Each edit is one undo unit: the combat state is snapshotted and put back on undo.
 
+#include "../../server.h"
+#include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
@@ -79,6 +81,7 @@ public:
         const auto snapshot = std::make_shared<CombatState>(game->getCombat());
         CombatState &state = game->getCombat();
         bool changed = false;
+        QList<combat::BlockChange> blockChanges; // what the offer helper raises triggers for
         switch (kind) {
             case Kind::MarkBlocked: {
                 QList<CombatAttack> attacks = state.getAttacks();
@@ -86,6 +89,7 @@ public:
                     if (first.contains({attack.attackerPlayerId, attack.attackerCardId}) && !attack.blocked) {
                         attack.blocked = true;
                         changed = true;
+                        blockChanges.append({attack.attackerPlayerId, attack.attackerCardId, -1, -1, true});
                     }
                 }
                 state.setAttacks(attacks);
@@ -96,9 +100,14 @@ public:
                 for (const AttackerKey &attacker : first) {
                     const CombatAttack *attack = state.findAttack(attacker.first, attacker.second);
                     if (attack && !attack->blockers.contains(blocker)) {
-                        changed =
-                            state.setBlocker(attacker.first, attacker.second, blocker.first, blocker.second, true) ||
-                            changed;
+                        // "Becomes blocked" fires only for an attacker that wasn't blocked yet; a second blocker
+                        // is still a block.
+                        const bool becomesBlocked = !attack->blocked;
+                        if (state.setBlocker(attacker.first, attacker.second, blocker.first, blocker.second, true)) {
+                            changed = true;
+                            blockChanges.append(
+                                {attacker.first, attacker.second, blocker.first, blocker.second, becomesBlocked});
+                        }
                     }
                 }
                 break;
@@ -141,6 +150,14 @@ public:
         undoStep.handler = kFamily;
         undoStep.combatBefore = snapshot;
         undoSteps.append(undoStep);
+        // The triggers of the change are offered after the undo unit: they are not part of what undo puts back.
+        if (!blockChanges.isEmpty()) {
+            const rules::CardScriptLibrary *library =
+                game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+            if (library) {
+                combat::offerBlockTriggers(game, *library, ges, blockChanges);
+            }
+        }
     }
 
 private:
@@ -301,8 +318,15 @@ private:
                 if (!attacker.card || !attacker.controller) {
                     continue;
                 }
-                if (!ctx.game->getCombat().findAttack(attacker.controller->getPlayerId(), attacker.card->getId())) {
+                const CombatAttack *attack =
+                    ctx.game->getCombat().findAttack(attacker.controller->getPlayerId(), attacker.card->getId());
+                if (!attack) {
                     continue; // no longer attacking: nothing to block
+                }
+                // CR 506.4 / 509.1a: a creature can block only an attacker attacking it or its controller, or a
+                // planeswalker (or battle) that player protects - the attack's defender is that player either way.
+                if (attack->defenderPlayerId != blocker.controller->getPlayerId()) {
+                    continue;
                 }
                 auto effect = std::make_shared<CombatEditEffect>(ctx.game, CombatEditEffect::Kind::AddBlocker);
                 effect->addBlocker({attacker.controller->getPlayerId(), attacker.card->getId()},
@@ -375,6 +399,12 @@ private:
                               QStringLiteral("can't tell whether %1 could block %2; switch the blockers by hand")
                                   .arg(nameOf(blockerB.card), nameOf(attacker)));
             }
+        }
+        // Each blocker ends up blocking all the other's attackers, so judge each pair with that real count: a
+        // creature that can block only one creature must not end up blocking two (CR 509.1a).
+        if (blockedByB.size() > combat::blockCapacity(ctx.game, *ctx.library, blockerA.card) ||
+            blockedByA.size() > combat::blockCapacity(ctx.game, *ctx.library, blockerB.card)) {
+            return {}; // it could not block them all: the card's condition fails and nothing happens
         }
         auto effect = std::make_shared<CombatEditEffect>(ctx.game, CombatEditEffect::Kind::SwitchBlockers);
         effect->switchBlockers(keyA, keyB);
