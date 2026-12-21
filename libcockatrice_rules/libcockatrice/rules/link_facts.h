@@ -419,9 +419,7 @@ inline bool svarReads(const QString &text, Reads &out)
     if (const QRegularExpressionMatch zone = otherZone.match(body); zone.hasMatch()) {
         out.facts = selectorFacts(zone.captured(2));
         const QString name = zone.captured(1);
-        out.facts.bits |= name == QLatin1String("Hand")      ? Hand
-                          : name == QLatin1String("Library") ? Library
-                                                           : Other;
+        out.facts.bits |= name == QLatin1String("Hand") ? Hand : name == QLatin1String("Library") ? Library : Other;
         return true;
     }
     if (body == QLatin1String("Count$CardsInYourHand")) {

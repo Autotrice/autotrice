@@ -114,8 +114,10 @@ struct PlannedSetWalk
     bool clearedImprinted = false;
 };
 
-void walkPlannedSetZones(const QList<rules::ScriptAbility> &links, const QMap<QString, QString> &svars,
-                         PlannedSetWalk &walk, int depth)
+void walkPlannedSetZones(const QList<rules::ScriptAbility> &links,
+                         const QMap<QString, QString> &svars,
+                         PlannedSetWalk &walk,
+                         int depth)
 {
     static const QStringList rememberKeys = {
         QStringLiteral("RememberChanged"),    QStringLiteral("RememberMilled"),    QStringLiteral("RememberFound"),

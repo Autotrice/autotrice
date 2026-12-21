@@ -67,7 +67,8 @@ TEST(T6RepeatUntilLoop, ARepeatPresentCheckReadsWhatThePassChanges)
 TEST(T6RepeatUntilLoop, AnyZoneCountIsRead)
 {
     // A count of another zone is a fact like the battlefield's: a pass that doesn't touch it leaves it stable.
-    const char *ability = "Repeat | RepeatSubAbility$ DBLose | MaxRepeat$ 2 | RepeatCheckSVar$ X | RepeatSVarCompare$ GE1";
+    const char *ability =
+        "Repeat | RepeatSubAbility$ DBLose | MaxRepeat$ 2 | RepeatCheckSVar$ X | RepeatSVarCompare$ GE1";
     const QString extra = kLosePass + QStringLiteral("SVar:X:Count$ValidGraveyard Card.YouOwn\n");
     EXPECT_TRUE(supported(ability, extra)) << reasonsOf(ability, extra).join(',').toStdString();
 }
