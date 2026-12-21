@@ -74,11 +74,11 @@ TEST(AbilityCastSpec, FormsTheEventCannotTellStayManual)
         EXPECT_FALSE(parse(QStringLiteral("Mode$ AbilityCast | ") + line).unsupported.isEmpty()) << line;
     }
     // The activation record (CS10, #1611) lets the event tell these forms apart.
-    for (const char *line : {"ValidCard$ Elemental.inZoneBattlefield", "ValidSA$ SpellAbility.!ManaAbility",
-                             "ValidCard$ Artifact | ValidSA$ SpellAbility.!ManaAbility",
-                             "ValidCard$ Artifact.inZoneBattlefield | ValidSA$ Activated.!hasTapCost",
-                             "ValidSA$ Activated.Loyalty+CountersRemovedToPayGE2",
-                             "ValidSA$ Activated.Loyalty | TargetsValid$ Player"}) {
+    for (const char *line :
+         {"ValidCard$ Elemental.inZoneBattlefield", "ValidSA$ SpellAbility.!ManaAbility",
+          "ValidCard$ Artifact | ValidSA$ SpellAbility.!ManaAbility",
+          "ValidCard$ Artifact.inZoneBattlefield | ValidSA$ Activated.!hasTapCost",
+          "ValidSA$ Activated.Loyalty+CountersRemovedToPayGE2", "ValidSA$ Activated.Loyalty | TargetsValid$ Player"}) {
         EXPECT_TRUE(parse(QStringLiteral("Mode$ AbilityCast | ") + line).unsupported.isEmpty()) << line;
     }
 }

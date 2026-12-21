@@ -2,7 +2,6 @@
 // and animates it. Scripts are made-up cards.
 
 #include <algorithm>
-
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>

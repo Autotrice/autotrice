@@ -97,8 +97,9 @@ TEST(GrantStaticAbilitiesSpecTest, AdjustLandPlaysIsGranted)
         EXPECT_EQ(s.statics, QStringList{"St"}) << line;
     }
     // A gate, an off-battlefield line or a mode the server can't read stays manual and names the mode.
-    EXPECT_TRUE(parse(kAnimate, {{"St", "Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | Condition$ PlayerTurn"}})
-                    .isSupported());
+    EXPECT_TRUE(
+        parse(kAnimate, {{"St", "Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | Condition$ PlayerTurn"}})
+            .isSupported());
     for (const char *line : {"Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | EffectZone$ Graveyard",
                              "Mode$ Continuous | Affected$ Card.Self | AdjustLandPlays$ 1"}) {
         const AnimateSpec s = parse(kAnimate, {{"St", QString::fromUtf8(line)}});

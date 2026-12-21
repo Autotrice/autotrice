@@ -66,14 +66,13 @@ TEST(DescendSpentGate, AdamantWithAMinimumParses)
 
 TEST(DescendSpentGate, CastSaIsOnlyAcceptedForAdamantAndBadFormsAreRefused)
 {
-    for (const char *text : {"CastSA>Count$Adamant_2.White", "CastSA>Count$Adamant_0.White.2.0",
-                             "CastSA>Count$Adamant_x.White.2.0", "CastSA>Count$Adamant_2.Purple.2.0",
-                             "CastSA>Count$Adamant_2.White.2.0.1"}) {
+    for (const char *text :
+         {"CastSA>Count$Adamant_2.White", "CastSA>Count$Adamant_0.White.2.0", "CastSA>Count$Adamant_x.White.2.0",
+          "CastSA>Count$Adamant_2.Purple.2.0", "CastSA>Count$Adamant_2.White.2.0.1"}) {
         EXPECT_FALSE(CountExpr::parse(QString::fromLatin1(text), {}).isSupported()) << text;
     }
     // The xPaid count and the dot/underscore spellings parse now.
-    for (const char *text :
-         {"CastSA>Count$xPaid", "CastSA>Count$Adamant.White.2.0", "Count$Adamant_2.White.2.0"}) {
+    for (const char *text : {"CastSA>Count$xPaid", "CastSA>Count$Adamant.White.2.0", "Count$Adamant_2.White.2.0"}) {
         EXPECT_TRUE(CountExpr::parse(QString::fromLatin1(text), {}).isSupported()) << text;
     }
 }

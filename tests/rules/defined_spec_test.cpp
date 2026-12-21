@@ -285,10 +285,10 @@ TEST(DefinedSpecTest, PlayerFormsOnOtherEffectsStayManualWithAReason)
 {
     // Mana reads the chain's target as the player (#1902); DamageAll's Defined$ is still not a player API.
     EXPECT_TRUE(supported(kPlayerParent, "SVar:D:DB$ Mana | Produced$ C | Defined$ Targeted"));
-    EXPECT_FALSE(supported(kPlayerParent, "SVar:D:DB$ DamageAll | NumDmg$ 2 | ValidCards$ Creature | Defined$ Targeted"));
-    // With nothing targeted before, the form stays manual and the reason names the API.
     EXPECT_FALSE(
-        supported("Draw | NumCards$ 1 | SubAbility$ D", "SVar:D:DB$ Mana | Produced$ C | Defined$ Targeted"));
+        supported(kPlayerParent, "SVar:D:DB$ DamageAll | NumDmg$ 2 | ValidCards$ Creature | Defined$ Targeted"));
+    // With nothing targeted before, the form stays manual and the reason names the API.
+    EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", "SVar:D:DB$ Mana | Produced$ C | Defined$ Targeted"));
     EXPECT_TRUE(reasonsOf("Draw | NumCards$ 1 | SubAbility$ D", "SVar:D:DB$ Mana | Produced$ C | Defined$ Targeted")
                     .contains(QStringLiteral("defined:Mana.Targeted")));
 }
