@@ -84,8 +84,9 @@ public:
                 continue;
             }
             for (Server_Card *card : phasing::phaseOut(ges, each.card, direct)) {
-                const int ownerId = card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getPlayerId()
-                                                                                     : each.controller->getPlayerId();
+                const int ownerId = card->getZone() && card->getZone()->getPlayer()
+                                        ? card->getZone()->getPlayer()->getPlayerId()
+                                        : each.controller->getPlayerId();
                 changedEntries.append(entry(card, ownerId));
                 if (card->getAttacking()) {
                     wasAttacking.append(QStringLiteral("%1:%2").arg(ownerId).arg(card->getId()));
@@ -536,6 +537,21 @@ public:
             for (const QString &key : keys) {
                 kept.append(byKey.value(key));
             }
+        }
+        // RememberAffected / RememberValids: the permanents this link phases out (or in, for the swap), for the
+        // later links of the resolve (`Defined$ Remembered`). Collected once nothing can refuse any more.
+        const auto flag = [&link](const char *key) {
+            return link.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True");
+        };
+        if ((flag("RememberAffected") || flag("RememberValids")) && ctx.remembered) {
+            for (const QList<EffectTarget> *list : {&kept, &returning}) {
+                for (const EffectTarget &each : *list) {
+                    if (each.card && !ctx.remembered->cards.contains(each.card)) {
+                        ctx.remembered->cards.append(each.card);
+                    }
+                }
+            }
+            ctx.remembered->produced = true;
         }
         if (!kept.isEmpty() || !returning.isEmpty()) {
             out.effects.append(std::make_shared<PhasesEffect>(ctx.game, kept, returning));

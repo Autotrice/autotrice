@@ -224,6 +224,18 @@ public:
         return true;
     }
 
+    /// L6c: a link with `TgtZone$ Stack` may pick a spell on the stack ("target spell or permanent becomes red");
+    /// every other Animate link targets permanents only.
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        QStringList zones = targetZones();
+        const rules::TargetZones read = rules::TargetZones::parse(link);
+        if (read.written && read.unsupported.isEmpty() && read.has(QStringLiteral("Stack"))) {
+            zones.append(ZoneNames::STACK);
+        }
+        return zones;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::CardFace *spellFace =
@@ -291,8 +303,10 @@ public:
         } else {
             QList<EffectTarget> subjects;
             if (spec.hasTargets) {
-                if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
-                    return QStringLiteral("this effect needs a permanent as its target");
+                // A `TgtZone$ Stack` target is a spell; its buff is keyed by card, like a permanent's.
+                if (!ctx.targeted || !ctx.targetCard ||
+                    (ctx.targetZone != ZoneNames::TABLE && ctx.targetZone != ZoneNames::STACK)) {
+                    return QStringLiteral("this effect needs a permanent or spell as its target");
                 }
                 subjects = ctx.targets;
                 if (subjects.isEmpty()) {
