@@ -1903,7 +1903,24 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                     continue;
                 }
                 QList<int> amounts;
-                if (blockers.size() == 1 && !trample) {
+                const QList<int> chosen = divisionChosen.value({pid, cid});
+                if (!chosen.isEmpty()) {
+                    amounts = chosen;
+                    int total = 0;
+                    for (int n : amounts) {
+                        total += n;
+                    }
+                    if (amounts.size() != blockers.size() || total > power) {
+                        refuse(QStringLiteral("the chosen division for %1 no longer fits; send the damage by hand")
+                                   .arg(nameOf(card)),
+                               pid, cid);
+                        continue;
+                    }
+                    if (!trample && total < power) {
+                        amounts.last() += power - total; // the rest goes to the last blocker
+                    }
+                    toDefender = trample ? qMax(0, power - total) : 0;
+                } else if (blockers.size() == 1 && !trample) {
                     amounts.append(power);
                 } else {
                     QList<int> lethal;
@@ -2258,10 +2275,56 @@ QString planRemovals(Server_Game *game,
     }
     return cursor.wouldAsk() ? QString() : QStringLiteral("an earlier answer no longer fits the board");
 }
+
+/// Whether @p amounts assign damage in order: no damage to a later blocker before an earlier one has lethal.
+bool divisionLegal(const QList<int> &amounts, const QList<int> &lethal)
+{
+    if (amounts.size() != lethal.size()) {
+        return false;
+    }
+    for (int i = 0; i < amounts.size(); ++i) {
+        if (amounts[i] < 0) {
+            return false;
+        }
+        if (amounts[i] < lethal[i]) {
+            for (int j = i + 1; j < amounts.size(); ++j) {
+                if (amounts[j] > 0) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+/// The legal divisions of @p power among blockers with @p lethal (rule 510.1c), at most 25; with @p trample the
+/// rest goes to the defender. Empty when there are more.
+QList<QList<int>> legalDivisions(int power, const QList<int> &lethal, bool trample)
+{
+    QList<QList<int>> out;
+    QList<int> current;
+    std::function<void(int, int)> go = [&](int index, int left) {
+        if (out.size() > 24) {
+            return;
+        }
+        if (index == lethal.size()) {
+            if ((left == 0 || trample) && divisionLegal(current, lethal)) {
+                out.append(current);
+            }
+            return;
+        }
+        for (int amount = 0; amount <= left; ++amount) {
+            current.append(amount);
+            go(index + 1, left - amount);
+            current.removeLast();
+        }
+    };
+    go(0, power);
+    return out;
+}
 } // namespace
 
-QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor)
-{
+QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor){
     unblockedChosen.clear();
     if (cmd.assignments_size() > 0) {
         return {}; // the dealer sent the numbers
@@ -2309,6 +2372,107 @@ QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, Prompt
     return {};
 }
 
+QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptCursor &cursor)
+{
+    divisionChosen.clear();
+    if (cmd.assignments_size() > 0) {
+        return {}; // the dealer sent the numbers
+    }
+    const CombatState &state = game->getCombat();
+    const StepInfo info = stepOf(game, library);
+    for (const CombatAttack &attack : state.getAttacks()) {
+        const int pid = attack.attackerPlayerId;
+        Server_Card *card = tableCard(game, pid, attack.attackerCardId);
+        if (!card || !attack.blocked || attack.blockers.size() < 2 ||
+            !dealsInStep(combatKeywordsOf(library, card), info.step, state.getDamageStep(),
+                         state.getDealtFirstStrike(), {pid, attack.attackerCardId})) {
+            continue;
+        }
+        int power = 0;
+        if (!combatDamageOf(game, library, card, pid, power) || power <= 0) {
+            continue;
+        }
+        const QStringList keywords = combatKeywordsOf(library, card);
+        const bool trample = keywords.contains(QStringLiteral("Trample"));
+        const bool deathtouch = keywords.contains(QStringLiteral("Deathtouch"));
+        QList<Server_Card *> blockerCards;
+        bool known = true;
+        for (const auto &entry : attack.blockers) {
+            Server_Player *owner = findLivePlayer(game, entry.first);
+            Server_CardZone *ownerTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *blocker = ownerTable ? ownerTable->getCard(entry.second) : nullptr;
+            if (!blocker) {
+                known = false;
+                break;
+            }
+            blockerCards.append(blocker);
+        }
+        QList<int> lethal;
+        for (Server_Card *blocker : blockerCards) {
+            int toughness = 0;
+            if (!creaturedamage::toughnessOf(library, blocker, toughness)) {
+                known = false;
+                break;
+            }
+            int need = qMax(0, toughness - blocker->getDamage());
+            if (deathtouch) {
+                need = qMin(need, 1);
+            }
+            lethal.append(need);
+        }
+        if (!known) {
+            continue; // the plan keeps its default and says so
+        }
+        const QList<QList<int>> divisions = legalDivisions(power, lethal, trample);
+        if (divisions.size() < 2 || divisions.size() > 24) {
+            continue; // nothing to choose, or too many to list: the default stands
+        }
+        const QString prefix = QStringLiteral("d:%1:%2:").arg(pid).arg(card->getId());
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickMode;
+        spec.responderId = pid;
+        spec.min = 1;
+        spec.max = 1;
+        spec.text = QStringLiteral("Divide %1's %2 combat damage among its blockers").arg(nameOf(card)).arg(power);
+        for (const QList<int> &amounts : divisions) {
+            QStringList parts;
+            QStringList numbers;
+            int total = 0;
+            for (int i = 0; i < amounts.size(); ++i) {
+                parts.append(QStringLiteral("%1 to %2").arg(amounts[i]).arg(nameOf(blockerCards[i])));
+                numbers.append(QString::number(amounts[i]));
+                total += amounts[i];
+            }
+            if (trample && power - total > 0) {
+                parts.append(QStringLiteral("%1 to the defender").arg(power - total));
+            }
+            PromptOption option;
+            option.key = prefix + numbers.join(QLatin1Char(','));
+            option.label = parts.join(QStringLiteral(", "));
+            option.playerId = pid;
+            option.zoneName = ZoneNames::TABLE;
+            option.cardId = card->getId();
+            spec.options.append(option);
+        }
+        QStringList keys;
+        if (!cursor.ask(spec, keys)) {
+            return cursor.needed.valid ? QString() : cursor.refusal;
+        }
+        const QString key = keys.value(0);
+        QList<int> amounts;
+        if (key.startsWith(prefix)) {
+            for (const QString &text : key.mid(prefix.size()).split(QLatin1Char(','))) {
+                amounts.append(text.toInt());
+            }
+        }
+        if (!divisionLegal(amounts, lethal)) {
+            return QStringLiteral("that division is not one of the choices");
+        }
+        divisionChosen.insert({pid, card->getId()}, amounts);
+    }
+    return {};
+}
+
 QString CombatResolver::deal(Server_Player *dealer,
                              const Command_DealCombatDamage &cmd,
                              GameEventStorage &ges,
@@ -2329,8 +2493,11 @@ QString CombatResolver::deal(Server_Player *dealer,
     PromptCursor cursor(answers);
     Removals removals;
     QString problem = askUnblocked(cmd, cursor);
+    if (problem.isEmpty()) {
+        problem = askDivision(cmd, cursor); // the attacking player divides a multi-blocker attacker's damage
+    }
     if (problem.isEmpty() && !cursor.needed.valid) {
-        if (!unblockedChosen.isEmpty()) {
+        if (!unblockedChosen.isEmpty() || !divisionChosen.isEmpty()) {
             plan.Clear();
             this->plan(cmd, plan);
             problem = refusalOf(plan);
@@ -3117,8 +3284,11 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
             PromptCursor cursor(answers);
             Removals removals;
             reason = resolver.askUnblocked(*cmd, cursor);
+            if (reason.isEmpty()) {
+                reason = resolver.askDivision(*cmd, cursor);
+            }
             if (reason.isEmpty() && !cursor.needed.valid) {
-                if (!resolver.unblockedChosen.isEmpty()) {
+                if (!resolver.unblockedChosen.isEmpty() || !resolver.divisionChosen.isEmpty()) {
                     plan.Clear();
                     resolver.plan(*cmd, plan);
                     reason = refusalOf(plan);

@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
@@ -682,9 +683,24 @@ TEST_F(CombatDamageTest, CreaturesWithLethalDamageDieInsideTheUnitAndComeBackOnU
     EXPECT_EQ(toOgre, 3);
     EXPECT_EQ(info, 1); // the default division is said, not imposed
 
+    // The division is the attacker's choice: the server asks instead of imposing the default (CR 510.1c).
+    GameEventStorage asked;
+    ResponseContainer arc(0);
+    ASSERT_EQ(dealRaw(players[0], asked, arc), Response::RespContextError) << "the question blocks the deal";
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    int defaultOption = -1;
+    for (int i = 0; i < game->getPendingResolve()->spec.options.size(); ++i) {
+        if (game->getPendingResolve()->spec.options[i].label ==
+            QStringLiteral("2 to Test Bear, 1 to Test Spider")) {
+            defaultOption = i;
+        }
+    }
+    ASSERT_GE(defaultOption, 0);
+    Command_PromptResponse divide;
+    divide.set_prompt_id(game->getPendingResolve()->promptId);
+    divide.add_option(unsigned(defaultOption));
     GameEventStorage dealt;
-    ResponseContainer rc(0);
-    ASSERT_EQ(dealRaw(players[0], dealt, rc), Response::RespOk);
+    ASSERT_EQ(players[0]->cmdPromptResponse(divide, arc, dealt), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), nullptr);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(bearId), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
@@ -728,10 +744,67 @@ TEST_F(CombatDamageTest, CreaturesWithLethalDamageDieInsideTheUnitAndComeBackOnU
     toSpiderOnly.set_amount(3);
     const int spiderId = spider->getId();
     GameEventStorage again;
-    ASSERT_EQ(dealRaw(players[0], again, rc, false, {toSpiderOnly}), Response::RespOk);
+    ResponseContainer rc2(0);
+    ASSERT_EQ(dealRaw(players[0], again, rc2, false, {toSpiderOnly}), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(spiderId), nullptr);
     EXPECT_NE(zone(players[1], ZoneNames::TABLE)->getCard(bearId), nullptr);
     EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), nullptr);
+}
+
+// CR 510.1c: the attacking player divides a multi-blocker attacker's damage; the server asks instead of assuming.
+TEST_F(CombatDamageTest, TheAttackingPlayerDividesAMultiBlockerAttack)
+{
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spider = put(players[1], "Test Spider");
+    const int ogreId = ogre->getId();
+    const int bearId = bear->getId();
+    attackAndAdvance({ogre});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], bear, 0, ogreId, b), Response::RespOk);
+    ASSERT_EQ(block(players[1], spider, 0, ogreId, b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+
+    GameEventStorage asked;
+    ResponseContainer rc(0);
+    EXPECT_EQ(dealRaw(players[0], asked, rc), Response::RespContextError)
+        << "the division question blocks the deal until it is answered";
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the division is the attacking player's to choose";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    int allToBear = -1;
+    const auto &options = game->getPendingResolve()->spec.options;
+    for (int i = 0; i < options.size(); ++i) {
+        if (options[i].label.contains(QStringLiteral("0 to Test Spider"))) {
+            allToBear = i;
+        }
+    }
+    ASSERT_GE(allToBear, 0) << "the division that does not kill the spider is on offer";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(game->getPendingResolve()->promptId);
+    answer.add_option(unsigned(allToBear));
+    GameEventStorage done;
+    ResponseContainer arc(0);
+    const Response::ResponseCode answered = players[0]->cmdPromptResponse(answer, arc, done);
+    QString refusal;
+    for (const auto *item : done.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            const auto &notice = event.GetExtension(Event_GameLogNotice::ext);
+            if (notice.notice_type() == Event_GameLogNotice::COMBAT_REFUSED ||
+                notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                refusal = QString::fromStdString(notice.reason());
+            }
+        }
+    }
+    ASSERT_EQ(answered, Response::RespOk) << refusal.toStdString();
+
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(bearId), nullptr) << "the bear took 3";
+    Server_Card *spiderNow = zone(players[1], ZoneNames::TABLE)->getCard(spider->getId());
+    ASSERT_NE(spiderNow, nullptr);
+    EXPECT_EQ(spiderNow->getDamage(), 0) << "the chosen division gave it nothing";
+    // The blockers' damage is simultaneous: the dying bear still dealt its 2, so the Ogre took 3 and died.
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), nullptr);
 }
 
 TEST_F(CombatDamageTest, TrampleAssignsLethalToBlockersAndTheRestToThePlayer)
