@@ -46,6 +46,7 @@
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -130,6 +131,37 @@ bool counterAmountOf(const rules::ZoneMoveSpec &spec, const EffectPlanContext &c
     }
     amount = std::max(amount, 0);
     return true;
+}
+
+/// MaxTotalTargetPower: the current power of @p card for the limit. False when it can't be told (no script).
+bool powerForLimit(const EffectPlanContext &ctx, const Server_Card *card, int &value)
+{
+    if (!ctx.library) {
+        return false;
+    }
+    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);
+    value = facts.power;
+    return facts.powerKnown;
+}
+
+/// TargetsWithSameCreatureType: the creature subtypes of @p card (CR 205.3m: only Creature / Kindred / Tribal objects
+/// have them). Empty when the type line can't be read, which refuses the constraint.
+QSet<QString> creatureSubtypesForLimit(const EffectPlanContext &ctx, const Server_Card *card)
+{
+    if (!ctx.library) {
+        return {};
+    }
+    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);
+    if (!facts.typesKnown) {
+        return {};
+    }
+    QSet<QString> out;
+    for (const QString &word : facts.types) {
+        if (!rules::isCardTypeWord(word)) {
+            out.insert(word);
+        }
+    }
+    return out;
 }
 
 /// MaxTotalTargetCMC: the mana value of @p card for the limit (X in a cost is 0 off the stack; a double-faced card
@@ -2543,6 +2575,75 @@ public:
                     return reason;
                 }
                 seenCmcs.insert(value);
+            }
+        }
+        if (!spec.maxTotalTargetPower.isEmpty()) {
+            // MaxTotalTargetPower: like MaxTotalTargetCMC, the targets' total power may not pass the limit.
+            if (!ctx.targeted || useDefined) {
+                return QStringLiteral("this ChangeZone is not resolved by the server yet");
+            }
+            int limit = 0;
+            if (!effectsupport::evalAmount(spec.maxTotalTargetPower, ctx, &limit)) {
+                return QStringLiteral("can't work out the power limit of the targets; resolve it by hand");
+            }
+            int total = 0;
+            for (const EffectTarget &each : targets) {
+                int value = 0;
+                if (!each.card) {
+                    return QStringLiteral("this spell targets a card, not a player");
+                }
+                if (!powerForLimit(ctx, each.card, value)) {
+                    return QStringLiteral("can't tell the power of %1; resolve it by hand").arg(each.card->getName());
+                }
+                total += value;
+            }
+            if (total > std::max(limit, 0)) {
+                return QStringLiteral("the targets' total power is %1, over the limit of %2; change an arrow")
+                    .arg(total)
+                    .arg(std::max(limit, 0));
+            }
+        }
+        if (spec.targetsWithSameCreatureType) {
+            // TargetsWithSameCreatureType: every target must share a creature type with the others.
+            if (!ctx.targeted || useDefined || targets.size() < 2) {
+                return QStringLiteral("this ChangeZone is not resolved by the server yet");
+            }
+            QSet<QString> shared;
+            bool first = true;
+            for (const EffectTarget &each : targets) {
+                if (!each.card) {
+                    return QStringLiteral("this spell targets a card, not a player");
+                }
+                const QSet<QString> types = creatureSubtypesForLimit(ctx, each.card);
+                if (types.isEmpty()) {
+                    return QStringLiteral("can't tell the creature types of %1; resolve it by hand")
+                        .arg(each.card->getName());
+                }
+                if (first) {
+                    shared = types;
+                    first = false;
+                } else {
+                    shared.intersect(types);
+                }
+            }
+            if (shared.isEmpty()) {
+                return QStringLiteral("the targets must share a creature type; change an arrow");
+            }
+        }
+        if (spec.targetsWithDifferentNames) {
+            // TargetsWithDifferentNames: no two targets may share a name.
+            if (!ctx.targeted || useDefined) {
+                return QStringLiteral("this ChangeZone is not resolved by the server yet");
+            }
+            QSet<QString> seenNames;
+            for (const EffectTarget &each : targets) {
+                if (!each.card) {
+                    return QStringLiteral("this spell targets a card, not a player");
+                }
+                if (seenNames.contains(each.card->getName())) {
+                    return QStringLiteral("targets must have different names; change an arrow");
+                }
+                seenNames.insert(each.card->getName());
             }
         }
         if (spec.sourceMovesToo) {

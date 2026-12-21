@@ -436,13 +436,20 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
                                            "ChooseType2",
                                            "ChooseNoted"};
     static const QSet<QString> colorKeys = {"Defined",    "Exclude",           "Random",  "TwoColors", "OrColors",
-                                            "ColorsFrom", "ExcludeColorsFrom", "Choices", "UpTo"};
+                                            "ColorsFrom", "ExcludeColorsFrom", "Choices", "UpTo",      "InstantSpeed"};
     static const QSet<QString> nameKeys = {
         "Defined",       "ChooseFromList",   "AtRandom",    "ValidCards", "ChooseFromDefinedCards",
         "ExcludeChosen", "ValidDescription", "SelectPrompt"};
     const bool color = ability.api == QLatin1String("ChooseColor");
     const bool name = ability.api == QLatin1String("NameCard");
     QStringList reasons = checkLinkParams(ability, name ? nameKeys : color ? colorKeys : typeKeys, playerChosen);
+    // CHOOSE-TYPE-SPELLS: `InstantSpeed$` is a timing hint (Rhystic Cave's mana ability may be activated as an
+    // instant), which the server's prompt does not restrict; only the two flags are read.
+    const QString instant = ability.param(QStringLiteral("InstantSpeed")).trimmed();
+    if (color && ability.has(QStringLiteral("InstantSpeed")) && instant != QLatin1String("True") &&
+        instant != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:ChooseColor.InstantSpeed"));
+    }
     // Another player making the choice, or one made from a target, would need a prompt for someone else.
     const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
     if (defined != QLatin1String("You")) {
