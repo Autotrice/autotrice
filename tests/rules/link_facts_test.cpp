@@ -267,6 +267,7 @@ TEST(LinkFacts, BothPresenceSpellingsStayManualWithTheForgeKeyNamed)
 {
     const QStringList reasons = reasonsOf(
         QStringLiteral("SP$ GainLife | LifeAmount$ 1 | SubAbility$ B"),
-        {{"B", QStringLiteral("DB$ Draw | Optional$ True | ConditionPresent$ Card.YouCtrl | IsPresent$ Card.YouCtrl")}});
+        {{"B",
+          QStringLiteral("DB$ Draw | Optional$ True | ConditionPresent$ Card.YouCtrl | IsPresent$ Card.YouCtrl")}});
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:Draw.IsPresent"))) << reasons.join(' ').toStdString();
 }

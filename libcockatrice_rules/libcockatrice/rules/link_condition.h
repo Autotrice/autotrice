@@ -383,7 +383,8 @@ struct LinkGate
         // Two presence spellings on one link: the Condition* gate is measured, but nothing here reads the Forge
         // keys (ownsForgePresence is false), so the effect parser would ignore them. Name them and stay manual:
         // one count can't stand for two gates. Another reader (an AB, a DelayedTrigger) keeps its own keys.
-        if (!forge && !forgePresenceBelongsToAnotherReader(link) && hasForgePresenceKeys(link) && hasPresenceKeys(link)) {
+        if (!forge && !forgePresenceBelongsToAnotherReader(link) && hasForgePresenceKeys(link) &&
+            hasPresenceKeys(link)) {
             for (const QString &key : {QStringLiteral("IsPresent"), QStringLiteral("PresentCompare"),
                                        QStringLiteral("PresentZone"), QStringLiteral("PresentDefined")}) {
                 if (link.has(key)) {

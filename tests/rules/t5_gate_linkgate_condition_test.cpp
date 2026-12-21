@@ -193,8 +193,8 @@ TEST(LinkGateConditionTest, ForgeCompanionKeysBesideConditionPresentAreNamed)
 
 TEST(LinkGateConditionTest, ForgePresenceAloneIsMeasuredAndStripped)
 {
-    const ScriptAbility link = ScriptAbility::parse(
-        QStringLiteral("DB$ Draw | NumCards$ 1 | IsPresent$ Card.YouCtrl | PresentCompare$ GE1"));
+    const ScriptAbility link =
+        ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ 1 | IsPresent$ Card.YouCtrl | PresentCompare$ GE1"));
     const LinkGate g = LinkGate::parse(link);
     EXPECT_TRUE(g.present);
     EXPECT_TRUE(g.isSupported()) << g.reasons.join(' ').toStdString();
