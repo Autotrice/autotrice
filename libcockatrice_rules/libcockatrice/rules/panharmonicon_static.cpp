@@ -37,8 +37,15 @@ std::optional<PanharmoniconStatic::Cause> causeForMode(const QString &mode)
         {QStringLiteral("AttackersDeclaredOneTarget"), Cause::Attacker},
         {QStringLiteral("SpellCast"), Cause::Spell},
         {QStringLiteral("SpellCastOrCopy"), Cause::Spell},
+        {QStringLiteral("SpellCopy"), Cause::Spell},
         {QStringLiteral("Drawn"), Cause::None},
         {QStringLiteral("LifeGained"), Cause::Player},
+        {QStringLiteral("BecomesTarget"), Cause::Target},
+        {QStringLiteral("BecomesTargetOnce"), Cause::Target},
+        {QStringLiteral("DamageDone"), Cause::Damage},
+        {QStringLiteral("DamageDoneOnce"), Cause::Damage},
+        {QStringLiteral("DamageDealtOnce"), Cause::Damage},
+        {QStringLiteral("DamageAll"), Cause::Damage},
         {QStringLiteral("Discarded"), Cause::Subject},
         {QStringLiteral("DiscardedAll"), Cause::Subject},
         {QStringLiteral("Sacrificed"), Cause::Subject},
@@ -67,8 +74,9 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
     result.isPanharmonicon = true;
     result.disable = disable;
 
-    static const QSet<QString> allowed = {"ValidMode", "ValidCard",   "ValidCause",     "Destination",
-                                          "Origin",    "ValidPlayer", "ValidActivator", "ValidZone"};
+    static const QSet<QString> allowed = {"ValidMode",   "ValidCard",      "ValidCause",  "Destination", "Origin",
+                                          "ValidPlayer", "ValidActivator", "ValidZone",   "ValidSource", "ValidTarget",
+                                          "ValidTurned", "ValidTrigger",   "CombatDamage"};
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key) || allowed.contains(key) || StaticCondition::isGateKey(key)) {
             continue;
@@ -84,11 +92,6 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
     const QString validMode = ability.param(QStringLiteral("ValidMode")).trimmed();
     for (const QString &part : validMode.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         result.modes.append(part.trimmed());
-    }
-    // ValidZone$: the trigger's host must sit there; a battlefield permanent is all the offer path sources.
-    const QString validZone = ability.param(QStringLiteral("ValidZone")).trimmed();
-    if (!validZone.isEmpty() && validZone != QLatin1String("Battlefield")) {
-        result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidZone")));
     }
 
     auto readZones = [&](const QString &key, QStringList &out) {
@@ -111,20 +114,62 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
     readZones(QStringLiteral("Origin"), result.originZones);
     readZones(QStringLiteral("Destination"), result.destinationZones);
 
+    // ValidZone$: where the watcher may sit. The offer path watches the battlefield, permanents that just left it,
+    // and cards in the command, graveyard and exile zones and on the stack; a zone it never watches stays manual.
+    static const QSet<QString> watchableZones = {QStringLiteral("table"), QStringLiteral("stack"),
+                                                 QStringLiteral("command"), QStringLiteral("grave"),
+                                                 QStringLiteral("rfg")};
+    const QString validZone = ability.param(QStringLiteral("ValidZone")).trimmed();
+    for (const QString &part : validZone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString name = part.trimmed();
+        if (name == QLatin1String("Any")) {
+            continue; // no filter
+        }
+        const QString zone = serverZoneName(name);
+        if (zone.isEmpty() || !watchableZones.contains(zone)) {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidZone")));
+        } else if (!result.validZones.contains(zone)) {
+            result.validZones.append(zone);
+        }
+    }
+
+    // ValidTrigger$ (DisableTriggers): the trigger kind the line silences. The server names a Ward trigger, so any
+    // other kind stays manual.
+    const QString validTrigger = ability.param(QStringLiteral("ValidTrigger")).trimmed();
+    for (const QString &part : validTrigger.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString kind = part.trimmed();
+        if (!disable || kind != QLatin1String("Triggered.Ward")) {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidTrigger")));
+        } else if (!result.validTrigger.contains(kind)) {
+            result.validTrigger.append(kind);
+        }
+    }
+
     if (disable) {
-        // DisableTriggers: only the entering and dying zone-change forms are suppressed by the server. A leaving
-        // form with no Destination$ stays manual (the disabler can't tell which leaves it covers).
-        bool zoneModes = !result.modes.isEmpty();
-        for (const QString &mode : result.modes) {
-            zoneModes = zoneModes && (mode == QLatin1String("ChangesZone") || mode == QLatin1String("ChangesZoneAll"));
+        if (!result.validTrigger.isEmpty()) {
+            // A trigger-kind disabler (Ward): the Ward offers of a matching permanent are the ones it drops, so
+            // ValidMode$ is not read beside it.
+            if (!result.modes.isEmpty()) {
+                result.reasons.append(QStringLiteral("mode:") + validMode);
+            }
+            result.cause = Cause::None;
+        } else {
+            // DisableTriggers: only the entering and dying zone-change forms are suppressed by the server. A leaving
+            // form with no Destination$ stays manual (the disabler can't tell which leaves it covers).
+            bool zoneModes = !result.modes.isEmpty();
+            for (const QString &mode : result.modes) {
+                zoneModes =
+                    zoneModes && (mode == QLatin1String("ChangesZone") || mode == QLatin1String("ChangesZoneAll"));
+            }
+            const bool enters = result.originZones.isEmpty() && result.destinationZones == QStringList{"table"};
+            const bool dies =
+                result.originZones == QStringList{"table"} && result.destinationZones == QStringList{"grave"};
+            if (!zoneModes || (!enters && !dies)) {
+                result.reasons.append(QStringLiteral("mode:") +
+                                      (validMode.isEmpty() ? QStringLiteral("(none)") : validMode));
+            }
+            result.cause = Cause::Moved;
         }
-        const bool enters = result.originZones.isEmpty() && result.destinationZones == QStringList{"table"};
-        const bool dies = result.originZones == QStringList{"table"} && result.destinationZones == QStringList{"grave"};
-        if (!zoneModes || (!enters && !dies)) {
-            result.reasons.append(QStringLiteral("mode:") +
-                                  (validMode.isEmpty() ? QStringLiteral("(none)") : validMode));
-        }
-        result.cause = Cause::Moved;
     } else if (result.modes.isEmpty()) {
         // No ValidMode$: every triggered ability of the covered permanent.
         result.cause = Cause::None;
@@ -182,6 +227,42 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
         result.validActivator = ValidSelector::parsePlayerWord(activator);
         if (result.cause != Cause::Spell || result.validActivator == ValidSelector::PlayerWord::None) {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidActivator")));
+        }
+    }
+
+    // ValidSource$ / ValidTarget$ / CombatDamage$: the damage event's source, damaged thing and combat flag.
+    // ValidTarget$ is also the BecomesTarget event's target.
+    const QString source = ability.param(QStringLiteral("ValidSource")).trimmed();
+    if (!source.isEmpty()) {
+        result.validSource = ValidSelector::parse(source);
+        if (result.cause != Cause::Damage || !result.validSource.isSupported()) {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidSource")));
+        }
+    }
+    const QString target = ability.param(QStringLiteral("ValidTarget")).trimmed();
+    if (!target.isEmpty()) {
+        result.validTarget = ValidSelector::parse(target);
+        // A player target (`ValidTarget$ Player`) is a player word, not a card selector.
+        const bool playerTarget = ValidSelector::parsePlayerWord(target) != ValidSelector::PlayerWord::None;
+        const bool targetMode = result.cause == Cause::Damage || result.cause == Cause::Target;
+        if (!targetMode || !(result.validTarget.isSupported() || playerTarget)) {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidTarget")));
+        }
+    }
+    if (ability.has(QStringLiteral("CombatDamage"))) {
+        const QString combat = ability.param(QStringLiteral("CombatDamage")).trimmed();
+        if (result.cause == Cause::Damage && combat.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+            result.combatDamageOnly = true;
+        } else {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:CombatDamage")));
+        }
+    }
+    // ValidTurned$: the card a TurnFaceUp event turned face up.
+    const QString turned = ability.param(QStringLiteral("ValidTurned")).trimmed();
+    if (!turned.isEmpty()) {
+        result.validTurned = ValidSelector::parse(turned);
+        if (!result.modes.contains(QStringLiteral("TurnFaceUp")) || !result.validTurned.isSupported()) {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidTurned")));
         }
     }
 
