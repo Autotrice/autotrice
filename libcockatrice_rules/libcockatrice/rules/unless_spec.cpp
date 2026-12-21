@@ -131,8 +131,9 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
     }
     if (part.kind == QLatin1String("ExiledMoveToGrave")) {
         // P3d1: "put a card an opponent owns from exile into its owner's graveyard": a literal count of the cards the
-        // payer picks across the opponents' exile. t5b-cost-trigger: or the cards the source exiled.
-        return part.selector == QLatin1String("Card.OppOwn") || part.selector == QLatin1String("Card.ExiledWithSource");
+        // payer picks across the opponents' exile. `Card.ExiledWithSource` stays manual: the ChangeZone move cannot
+        // prove whose graveyard the exiled cards go to, so it refuses the move (the link would be a different one).
+        return part.selector == QLatin1String("Card.OppOwn");
     }
     if (part.kind == QLatin1String("ExileFromHand")) {
         // t5b-cost-trigger: exile N cards of a type from the payer's hand (`All` is any card).

@@ -174,6 +174,19 @@ TEST(T5CostTrigger, PutCardToLibraryFromGraveyard)
     EXPECT_TRUE(costSupported(kEnters, QStringLiteral("PutCardToLibFromGrave<1/-1/Sorcery;Instant>")));
 }
 
+TEST(T5CostTrigger, ExiledMoveToGraveKeepsOnlyTheOpponentExilePick)
+{
+    // The payer picks across the opponents' exile; a card exiled with the source has no planned move to a graveyard,
+    // so that form stays manual with its own reason instead of paying the opponent-exile pick.
+    EXPECT_TRUE(specOf("ExiledMoveToGrave<1/Card.OppOwn/card>").isSupported());
+    const QString exiledWith = QStringLiteral("ExiledMoveToGrave<1/Card.ExiledWithSource/card exiled with CARDNAME>");
+    const UnlessSpec source = specOf(exiledWith);
+    EXPECT_FALSE(source.isSupported());
+    EXPECT_FALSE(costSupported(kEnters, exiledWith));
+    EXPECT_TRUE(
+        costReasons(kEnters, exiledWith).join(QLatin1Char(' ')).contains(QStringLiteral("trigger-cost:") + exiledWith));
+}
+
 TEST(T5CostTrigger, TriggeredSourcesAreReturnedOrSacrificed)
 {
     // "return it to its owner's hand": the objects the damage batch came from.
