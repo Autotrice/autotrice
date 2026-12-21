@@ -22,7 +22,8 @@ inline bool plainBeforePause(const QString &api)
         "ChangeZone", "Destroy",       "DestroyAll",    "Token",      "DealDamage",    "DamageAll",      "Draw",
         "GainLife",   "Tap",           "LoseLife",      "Untap",      "Pump",          "PumpAll",        "Cleanup",
         "PutCounter", "PutCounterAll", "RemoveCounter", "Mill",       "Discard",       "Sacrifice",      "Scry",
-        "Surveil",    "DamageResolve", "Nothing",       "TargetOnly", "BecomeMonarch", "TakeInitiative",
+        "Surveil",    "DamageResolve", "Nothing",       "TargetOnly", "BecomeMonarch", "TakeInitiative", "MakeCard",
+        "Seek",
     };
     return apis.contains(api);
 }
@@ -40,10 +41,21 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
     }
     const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
     const QString amountKey = discard ? QStringLiteral("NumCards") : QStringLiteral("Amount");
-    // TgtPrompt$ and SacMessage$ only word the question the client shows.
-    static const QSet<QString> ignored = {"StackDescription", "SpellDescription",   "AILogic",
-                                          "SubAbility",       "ConditionCheckSVar", "ConditionSVarCompare",
-                                          "TgtPrompt",        "SacMessage",         "OrOtherConditionSVarCompare"};
+    // TgtPrompt$ and SacMessage$ only word the question the client shows; ConditionDescription$ words the gate, which
+    // LinkGate$ reads itself; an UnlessCost$ is asked when the step runs, in the resumed segment too.
+    static const QSet<QString> ignored = {"StackDescription",
+                                          "SpellDescription",
+                                          "AILogic",
+                                          "SubAbility",
+                                          "ConditionCheckSVar",
+                                          "ConditionSVarCompare",
+                                          "TgtPrompt",
+                                          "SacMessage",
+                                          "OrOtherConditionSVarCompare",
+                                          "ConditionDescription",
+                                          "UnlessCost",
+                                          "UnlessPayer",
+                                          "UnlessSwitched"};
     for (const auto &pair : clean.params) {
         const QString value = pair.second.trimmed();
         if (ignored.contains(pair.first)) {
@@ -91,8 +103,10 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
             continue;
         }
         // P1b: the caster picks from the player's revealed hand (the resolver asks the caster, with the hand shown).
+        // A hand or random discard asks nobody: the resolver takes it when the step runs, against the live hand.
         if (discard && pair.first == QLatin1String("Mode") &&
-            (value == QLatin1String("TgtChoose") || value == QLatin1String("RevealYouChoose"))) {
+            (value == QLatin1String("TgtChoose") || value == QLatin1String("RevealYouChoose") ||
+             value == QLatin1String("Hand") || value == QLatin1String("Random"))) {
             continue;
         }
         return false;
