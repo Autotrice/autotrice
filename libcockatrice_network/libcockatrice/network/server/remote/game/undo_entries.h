@@ -34,6 +34,13 @@ struct Keyframe
     std::shared_ptr<const gamestate::GameStateSnapshot> snapshot;
 };
 
+/// The one card an entry is about (empty: several cards, a face-down card, or none).
+struct CardIdentity
+{
+    QString name;
+    QString providerId;
+};
+
 /// How a Scope decides what to record.
 enum class ScopeKind
 {
@@ -68,6 +75,7 @@ struct State
     int outerActor = -1;
     QString outerLabel;
     bool outerHidden = false; ///< the outer label names a card from a hidden zone
+    CardIdentity outerCard;
     ScopeKind outerKind = ScopeKind::Command;
     bool commandFlushed = false; ///< the command's own work before the server's steps already has its entry
     bool stepEntry = false;      ///< an entry was pushed since the last step boundary: the step's hop joins it
@@ -85,7 +93,8 @@ public:
           int actorId,
           const QString &label,
           ScopeKind kind = ScopeKind::Command,
-          bool labelHidden = false);
+          bool labelHidden = false,
+          const CardIdentity &card = CardIdentity());
     ~Scope();
     Scope(const Scope &) = delete;
     Scope &operator=(const Scope &) = delete;
@@ -103,6 +112,7 @@ private:
     QString label;
     ScopeKind kind;
     bool labelHidden = false;
+    CardIdentity card;
     std::shared_ptr<gamestate::GameStateSnapshot> before; ///< the outermost scope only
     bool child = false;                                   ///< inside another scope: it closes a segment of its own
     bool open = false;
@@ -131,7 +141,12 @@ int newGroupId(Server_Game *game);
 /// "Play Forest", "Create token: Goblin", "Tap Sol Ring", ... read before the command runs.
 /// @p hidden (when given) is set when the label names a card read from a hidden zone (hand, library): the entry is then
 /// pushed with a hidden name, shown only to its actor and a judge.
-QString labelForCommand(Server_Game *game, int playerId, const GameCommand &command, bool *hidden = nullptr);
+/// @p card (when given) gets the card's identity when the command is about exactly one face-up card.
+QString labelForCommand(Server_Game *game,
+                        int playerId,
+                        const GameCommand &command,
+                        bool *hidden = nullptr,
+                        CardIdentity *card = nullptr);
 
 /// A rewind finished: the server's own step advance (the turn draw, the untap-upkeep-draw pacing) stays off until a
 /// player acts, so it cannot redo what was just undone.

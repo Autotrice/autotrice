@@ -667,6 +667,14 @@ static void fillResolveHistoryEntries(const QList<ResolveRecord> &history,
         entry->set_group_id(record.groupId);
         entry->set_group_size(record.groupSize);
         entry->set_is_step(record.step);
+        // A hidden card's identity follows the label's rule: only its controller and a judge get it.
+        const bool mayKnowCard = !record.spellNameHidden || viewerSeesEverything || viewerId == record.casterPlayerId;
+        if (!record.entryCardName.isEmpty() && mayKnowCard) {
+            entry->set_card_name(record.entryCardName.toStdString());
+            if (!record.entryCardProviderId.isEmpty()) {
+                entry->set_card_provider_id(record.entryCardProviderId.toStdString());
+            }
+        }
     }
 }
 
@@ -6365,7 +6373,9 @@ void Server_Game::pushSnapshotEntry(int actorId,
                                     const QString &label,
                                     std::shared_ptr<const gamestate::GameStateDelta> delta,
                                     bool step,
-                                    bool nameHidden)
+                                    bool nameHidden,
+                                    const QString &cardName,
+                                    const QString &cardProviderId)
 {
     ResolveRecord entry;
     entry.kind = ResolveRecord::Snapshot;
@@ -6374,6 +6384,8 @@ void Server_Game::pushSnapshotEntry(int actorId,
     entry.casterPlayerId = actorId;
     entry.spellName = label;
     entry.spellNameHidden = nameHidden; // the label names a card from a hidden zone: only the actor and a judge see it
+    entry.entryCardName = cardName;
+    entry.entryCardProviderId = cardProviderId;
     entry.noSpell = false;
     entry.delta = std::move(delta);
     snapshotRegistry().hold(entry.delta.get(), entry.delta->referencedCards());
