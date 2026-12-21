@@ -1179,31 +1179,29 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     // definedresolver::resolvePlayers. `Targeted` / `TargetedPlayer`: the one targeted player is the effect's "you".
     // The word's own player is the controller, so "until your next turn" reads for that player.
     if (link.has(QStringLiteral("EffectOwner")) && !ownerYou) {
-        const QString length = link.param(QStringLiteral("Duration")).trimmed();
         const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
         const QString ownerWord = link.param(QStringLiteral("EffectOwner")).trimmed();
         const PlayerSpec ownerSpec = PlayerSpec::parse(ownerWord);
         using Kind = PlayerSpec::Kind;
-        const bool plainLength = length == QLatin1String("Permanent") || endOfTurnDuration(length) ||
-                                 length == QLatin1String("UntilYourNextTurn");
+        // Duration$ is judged by the Effect family below (a duration it cannot end stays a reason there), so the
+        // owner word does not repeat that check: "your next turn" is read for the owner either way.
         const bool noCounts = !link.has(QStringLiteral("TargetMin")) && !link.has(QStringLiteral("TargetMax"));
         const bool hasTarget = link.has(QStringLiteral("ValidTgts"));
         spec.ownedByTarget = ownerSpec.kind == Kind::TargetedPlayer && hasTarget &&
                              target.players != TargetSpec::None && !target.hasCards && target.unsupported.isEmpty() &&
-                             noCounts && !link.has(QStringLiteral("RememberObjects")) && plainLength;
+                             noCounts;
         bool ownerWordOk = false;
         switch (ownerSpec.kind) {
             case Kind::TargetedOwner:
             case Kind::TargetedController:
                 // The owner / controller of the one targeted card, or of the parent link's target (no target of its
                 // own; the server refuses when it has none).
-                ownerWordOk = plainLength && noCounts &&
-                              (!hasTarget ||
-                               (target.hasCards && target.players == TargetSpec::None && target.unsupported.isEmpty()));
+                ownerWordOk = noCounts && (!hasTarget || (target.hasCards && target.players == TargetSpec::None &&
+                                                          target.unsupported.isEmpty()));
                 break;
             case Kind::Opponents:
                 // One entry per opponent; a remembered set would differ per entry, so that stays manual.
-                ownerWordOk = plainLength && !hasTarget && !link.has(QStringLiteral("RememberObjects")) &&
+                ownerWordOk = !hasTarget && !link.has(QStringLiteral("RememberObjects")) &&
                               !link.has(QStringLiteral("ImprintCards"));
                 break;
             case Kind::TriggeredPlayer:
@@ -1212,13 +1210,31 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             case Kind::TriggeredDefendingPlayer:
             case Kind::TriggeredCardController:
             case Kind::TriggeredAttackerController:
+            case Kind::TriggeredSourceController:
                 // The offered trigger's player; the server refuses when the link is not run from an offered trigger.
-                ownerWordOk = plainLength && !hasTarget;
+                ownerWordOk = !hasTarget;
                 break;
+            case Kind::CardOwner:
+                // Always known: the source card's owner.
+                ownerWordOk = true;
+                break;
+            case Kind::RememberedOwner:
+            case Kind::RememberedController:
+                // The owner / controller of the cards an earlier link remembered; checkChain keeps them to chains
+                // with such a producer (or the source's stored memory).
+                ownerWordOk = !hasTarget;
+                break;
+            case Kind::OpponentOf: {
+                // `RememberedOwner.Opponent`: every opponent of the remembered cards' owner; the same producer.
+                const PlayerSpec inner = PlayerSpec::parse(ownerSpec.innerForm);
+                ownerWordOk =
+                    !hasTarget && (inner.kind == Kind::RememberedOwner || inner.kind == Kind::RememberedController);
+                break;
+            }
             case Kind::RememberedPlayer:
                 // A RepeatEach iteration's player (`RepeatEachPlayer[:id]`, rewritten from `Remembered`): the effect
                 // belongs to that player, one entry per iteration.
-                ownerWordOk = plainLength && !hasTarget;
+                ownerWordOk = !hasTarget;
                 break;
             default:
                 break;

@@ -4165,6 +4165,17 @@ void checkChain(const CardFace &face,
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
     }
+    // T6-CHOOSER-PLAYER-PARAMS-B: the same for `EffectOwner$ RememberedOwner / RememberedController` (or the
+    // opponents of that player): the effect belongs to the cards' owner / controller, resolved the same way.
+    if (ability.has(QStringLiteral("EffectOwner"))) {
+        const PlayerSpec owner = PlayerSpec::parse(ability.param(QStringLiteral("EffectOwner")));
+        const PlayerSpec named =
+            owner.kind == PlayerSpec::Kind::OpponentOf ? PlayerSpec::parse(owner.innerForm) : owner;
+        if ((named.kind == PlayerSpec::Kind::RememberedOwner || named.kind == PlayerSpec::Kind::RememberedController) &&
+            !flow.remembers && !readsStoredMemory(face)) {
+            reasons.append(QStringLiteral("param:Effect.EffectOwner"));
+        }
+    }
     if (ability.api == QLatin1String("ChangeZone")) {
         // CHANGEZONE-V6: the players a move names by trigger record or by the parent link's target must exist in the
         // chain.
@@ -6023,9 +6034,12 @@ bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QStr
     }
     if (family == QLatin1String("Morph") || family == QLatin1String("Megamorph") ||
         family == QLatin1String("Disguise")) {
-        // `CardManaCost` is the card's own cost, which a grant does not carry: it stays manual there.
-        return !rest.isEmpty() && !rest.contains(QLatin1String("CardManaCost")) &&
-               keywordCostReadable(Cost::parse(rest), svars);
+        // `CardManaCost` is the recipient's own mana cost, known when the keyword is applied: the shape is read
+        // like the printed line (checkKeywords substitutes the face cost), and turning the card face up stays with
+        // the players.
+        QString costText = rest;
+        costText.replace(QLatin1String("CardManaCost"), QStringLiteral("0"));
+        return !rest.isEmpty() && keywordCostReadable(Cost::parse(costText), svars);
     }
     return false;
 }
