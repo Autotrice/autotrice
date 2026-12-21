@@ -604,6 +604,9 @@ struct ReplacementSpec
         bool you = false;      ///< `ValidPlayer$ You`
         bool opponent = false; ///< `ValidPlayer$ Opponent`
         bool prevent = false;  ///< `Prevent$ True`: the gain becomes 0
+        /// `ReplaceWith$ <SVar: DB$ LoseLife | LifeAmount$ ReplaceCount$LifeGained>` (Plague Drone, Tainted
+        /// Remedy): the player loses that much life instead of gaining it.
+        bool loseInstead = false;
         /// A gate the server measures (`CheckSVar$`/`SVarCompare$`); unconditional when not conditional.
         StaticCondition condition;
     } lifeGain;

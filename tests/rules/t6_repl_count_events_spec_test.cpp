@@ -58,6 +58,33 @@ TEST(T6ReplCountEvents, MillAmountReadsAnOpponentsMill)
     EXPECT_FALSE(any.millAmount.opponent);
 }
 
+TEST(T6ReplCountEvents, GainLifeLosesInstead)
+{
+    // Plague Drone: "If an opponent would gain life, that player loses that much life instead."
+    const ReplacementSpec s =
+        parseLine("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RLoseLife | "
+                  "AILogic$ LoseLife | Description$ x",
+                  {{"RLoseLife", "DB$ LoseLife | LifeAmount$ X | Defined$ ReplacedPlayer"},
+                   {"X", "ReplaceCount$LifeGained"}});
+    EXPECT_EQ(s.kind, ReplacementSpec::LifeGainAmountLine);
+    EXPECT_TRUE(s.lifeGain.loseInstead);
+    EXPECT_TRUE(s.lifeGain.opponent);
+    EXPECT_FALSE(s.lifeGain.you);
+    EXPECT_FALSE(s.lifeGain.prevent);
+
+    // A body that loses a different amount is not read.
+    EXPECT_EQ(parseLine("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RLoseLife",
+                        {{"RLoseLife", "DB$ LoseLife | LifeAmount$ 1 | Defined$ ReplacedPlayer"}})
+                  .kind,
+              ReplacementSpec::Unsupported);
+    // Nor one that loses someone else's life.
+    EXPECT_EQ(parseLine("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RLoseLife",
+                        {{"RLoseLife", "DB$ LoseLife | LifeAmount$ X | Defined$ You"},
+                         {"X", "ReplaceCount$LifeGained"}})
+                  .kind,
+              ReplacementSpec::Unsupported);
+}
+
 TEST(T6ReplCountEvents, MillAmountRefusesWhatTheServerCannotApply)
 {
     // Another player filter is not read.

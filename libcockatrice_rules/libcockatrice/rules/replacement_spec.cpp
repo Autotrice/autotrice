@@ -1956,11 +1956,25 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
         out.prevent = true;
         return true;
     }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    // "That player loses that much life instead" (Plague Drone, Tainted Remedy) names the replaced player.
+    static const QSet<QString> loseKeys = {"Defined", "LifeAmount"};
+    if (body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("LoseLife") &&
+        onlyKeys(body, loseKeys) && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ReplacedPlayer")) {
+        QString lost = body.param(QStringLiteral("LifeAmount")).trimmed();
+        if (!lost.startsWith(QLatin1String("ReplaceCount$"))) {
+            lost = face.svars.value(lost).trimmed();
+        }
+        if (lost != QLatin1String("ReplaceCount$LifeGained")) {
+            return false;
+        }
+        out.loseInstead = true;
+        return true;
+    }
     // An amount body is only read for the holder's own gain (as before): others' gain lines stay manual.
     if (who != QLatin1String("You")) {
         return false;
     }
-    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
     static const QSet<QString> bodyKeys = {"VarName", "VarValue"};
     if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceEffect") ||
         !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("VarName")).trimmed() != QLatin1String("LifeGained")) {

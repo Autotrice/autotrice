@@ -103,6 +103,13 @@ const char *kScripts[][2] = {
     {"millThree", "Name:Test Mill Three\nManaCost:2 U\nTypes:Sorcery\n"
                   "A:SP$ Mill | Defined$ Player.Opponent | NumCards$ 3\n"},
     {"millSelf", "Name:Test Mill Self\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Mill | Defined$ You | NumCards$ 3\n"},
+    // Plague Drone: an opponent's life gain becomes that much life loss.
+    {"gainHater", "Name:Test Gain Hater\nManaCost:3 B\nTypes:Creature Demon\nPT:3/3\n"
+                  "R:Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RLoseLife | "
+                  "Description$ x\n"
+                  "SVar:RLoseLife:DB$ LoseLife | LifeAmount$ X | Defined$ ReplacedPlayer\n"
+                  "SVar:X:ReplaceCount$LifeGained\n"},
+    {"gainThree", "Name:Test Gain Three\nManaCost:1 W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -110,7 +117,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Mill Doubler", "Test Mill Plus Four", "Test Own Mill Doubler", "Test Mill Three",
-                             "Test Mill Self"}) {
+                             "Test Mill Self", "Test Gain Hater", "Test Gain Three"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -287,6 +294,19 @@ TEST_F(T6ReplCountEventsTest, AYouLineIsTheHoldersOwnMill)
     ASSERT_EQ(run(players[1], "Test Mill Three", other), Response::RespOk);
     EXPECT_EQ(zoneSize(players[0], ZoneNames::GRAVE), holderBefore + 6 + 1 + 6);
     EXPECT_EQ(zoneSize(players[2], ZoneNames::GRAVE), 3);
+}
+
+TEST_F(T6ReplCountEventsTest, AnOpponentsGainBecomesThatMuchLoss)
+{
+    startGame();
+    table(players[0], "Test Gain Hater");
+    GameEventStorage ges;
+    ASSERT_EQ(run(players[1], "Test Gain Three", ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 37); // no gain: 3 life lost instead
+    // The holder's own gain is not an opponent's.
+    GameEventStorage own;
+    ASSERT_EQ(run(players[0], "Test Gain Three", own), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 43);
 }
 
 } // namespace
