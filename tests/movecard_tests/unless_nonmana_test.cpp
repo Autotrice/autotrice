@@ -177,6 +177,11 @@ const char *kScripts[][2] = {
     {"dany", "Name:Test Dany\nManaCost:3 W\nTypes:Enchantment\n"
              "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ DamageYou<4> | UnlessPayer$ Player\n"},
+    // CR 118.3: "you" in a cost is the payer, so the payer's own creature matches Creature.YouCtrl.
+    {"pown", "Name:Test Pown\nManaCost:3 W\nTypes:Enchantment\n"
+             "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Sac<1/Creature.YouCtrl/creature you "
+             "control> | UnlessPayer$ Player\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -185,7 +190,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Rem", "Test Rec",
-                             "Test Nvar", "Test Nman", "Test Pany", "Test Dany"}) {
+                             "Test Nvar", "Test Nman", "Test Pany", "Test Dany", "Test Pown"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -885,9 +890,26 @@ TEST_F(UnlessNonManaTest, AnyPlayerSacrificesFromTheirOwnCardsOfEitherKindAndUnd
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-TEST_F(UnlessNonManaTest, AnyPlayerWithNothingToSacrificeIsNotAskedAndTheEffectHappens)
+// CR 118.3: "you" in a cost is the player paying it, so a non-caster payer's own creature matches Creature.YouCtrl
+// and they are asked (before the fix the prompt was skipped as if declined).
+TEST_F(UnlessNonManaTest, AnyPlayerWithAYouCtrlCreatureIsAskedToPay)
 {
     startGame();
+    place(players[0], "Test Pown", ZoneNames::TABLE);
+    place(players[1], "Test Bear", ZoneNames::TABLE); // the other payer's own creature
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the payer controls a creature, so they are asked";
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    ASSERT_EQ(answer({1}), Response::RespOk); // declines
+    EXPECT_EQ(lifeOf(players[0]), life + 3);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(UnlessNonManaTest, AnyPlayerWithNothingToSacrificeIsNotAskedAndTheEffectHappens)
+{    startGame();
     place(players[0], "Test Pany", ZoneNames::TABLE);
     ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
     const int life = lifeOf(players[0]);
