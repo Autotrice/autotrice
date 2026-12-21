@@ -57,6 +57,28 @@ QStringList checkSetState(const ScriptAbility &ability, const QMap<QString, QStr
     return reasons;
 }
 
+/// UnlockDoor: unlocks or locks one door of a target Room (CR 709.5). The door state is on the permanent, so only
+/// the target form is read; the `Choices$` forms stay manual.
+QStringList checkUnlockDoor(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"ValidTgts", "TgtPrompt", "TargetMin", "TargetMax", "Mode", "SorcerySpeed"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
+    if (mode != QLatin1String("Unlock") && mode != QLatin1String("Lock") && mode != QLatin1String("LockOrUnlock")) {
+        reasons.append(QStringLiteral("param:UnlockDoor.Mode"));
+    }
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (spec.players != TargetSpec::None || spec.cardTerms.isEmpty() || !spec.isSupported()) {
+            reasons.append(QStringLiteral("targets:UnlockDoor"));
+        }
+    } else {
+        reasons.append(QStringLiteral("param:UnlockDoor.ValidTgts")); // a Choices$ pick stays manual
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
 } // namespace
 
 void registerSetStateChecks(EffectRegistry &registry)
@@ -69,6 +91,9 @@ void registerSetStateChecks(EffectRegistry &registry)
     registry.add(QStringLiteral("SetState"), check);
     // MELD: the pair (Name/Primary/Secondary) is read by SetStateSpec; the meld itself is resolved by hand.
     registry.add(QStringLiteral("Meld"), check);
+    EffectCheck unlock;
+    unlock.check = checkUnlockDoor;
+    registry.add(QStringLiteral("UnlockDoor"), unlock);
 }
 
 } // namespace rules
