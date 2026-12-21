@@ -73,6 +73,9 @@ struct PlayPermission
     bool withoutManaCost = false; ///< MayPlayWithoutManaCost$ True: the play is free of its mana cost
     bool ignoreColor = false;     ///< MayPlayIgnoreColor$ True: mana is spent on it as though it were of any color
     bool ignoreType = false;      ///< MayPlayIgnoreType$ True: ... of any type
+    /// MAYPLAY-ALT: a stored grant's alternative mana cost ({2} for an airbent card). It prices the cast while the
+    /// card is cast through this grant; empty: the card's own cost.
+    QString altManaCost;
     int lapseEpoch = 0; ///< UntilYourNextEndStep: the turn (history epoch) whose end step ends it, see endStepEpochFor
     /// FLASHBACK-GRANT: a spell cast with it is exiled instead of going to the graveyard.
     bool exileAfter = false;
@@ -109,6 +112,7 @@ struct SpendAllowance
     bool anyType = false; ///< else any color
     bool convert = true;  ///< false: the permission only grants flash timing, no mana conversion
     bool flash = false;   ///< MayPlayWithFlash$: the spell may be cast as though it had flash
+    QString altManaCost;  ///< MAYPLAY-ALT: a stored grant's alternative mana cost, kept for the spell it cast
 };
 
 /// Stored grants. One per game, owned by Server_Game. Not serialized itself: clients get the derived list.
@@ -179,6 +183,9 @@ public:
     /// MAYPLAY-FLASH: whether @p spell was cast by @p playerId through a permission that lets it be cast as though it
     /// had flash. Call after pruneExpired().
     [[nodiscard]] bool castFlashOf(int playerId, const Server_Card *spell) const;
+    /// MAYPLAY-ALT: the alternative mana cost of the stored grant @p spell was cast by @p playerId through, or empty.
+    /// Reads the cast's noted spend first, then the offers still pending (nothing pruned since the cast).
+    [[nodiscard]] QString castAltManaOf(int playerId, const Server_Card *spell) const;
     /// M1-4: the permanents whose play permission let a card be put on a stack (judged before it moved, when a
     /// once-per-turn or exiled-with-source permission can still be read). Replaces an earlier note for @p card, which
     /// must be the card as it sat in its zone: the spell is exactly one zone change later.

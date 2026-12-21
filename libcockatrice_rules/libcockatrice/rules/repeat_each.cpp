@@ -91,6 +91,14 @@ bool namesIterationCard(const QString &key)
     return keys.contains(key);
 }
 
+/// Inner keys that pick cards through a Defined word or a selector and so may read the iteration card as Remembered.
+bool readsIterationCard(const QString &key)
+{
+    static const QSet<QString> keys = {"Defined",    "DefinedCards", "ValidCards", "Choices",
+                                       "ChangeType", "ChangeValid",  "SacValid"};
+    return keys.contains(key);
+}
+
 bool parseAmount(const QString &text, RepeatEachPlan::Amount &out)
 {
     static const QRegularExpression shape(QStringLiteral(
@@ -516,6 +524,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     value = QString::fromLatin1(kRememberedController);
                 } else if (namesIterationCard(key) && isRememberedCardForm(trimmed)) {
                     // The iteration card is the remembered card; the resolver frames the pass with it.
+                } else if (readsIterationCard(key) &&
+                           (isRememberedCardForm(trimmed) ||
+                            (key != QLatin1String("Defined") && key != QLatin1String("DefinedCards") &&
+                             trimmed.contains(QRegularExpression(QStringLiteral("\\bRemembered\\b")))))) {
+                    // Defined/ValidCards/Choices/ChangeType... read Remembered: the pass is framed with the iteration
+                    // card as the remembered one, so the handler's ordinary read finds it.
                 } else if (sub.api == QLatin1String("DealDamage") && key == QLatin1String("DamageSource") &&
                            (trimmed == QLatin1String("Remembered") ||
                             (plan.useImprinted && trimmed == QLatin1String("Imprinted")))) {

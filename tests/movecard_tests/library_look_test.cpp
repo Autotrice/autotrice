@@ -39,7 +39,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -308,10 +307,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -343,26 +340,36 @@ TEST_F(LibraryLookTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 2")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Scry | ScryNum$ 1 | Defined$ You")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Surveil | Amount$ 3")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | NoReveal$ True")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 5 | ChangeNum$ 1 | Optional$ True | NoReveal$ True | DestinationZone$ Graveyard")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | NoReveal$ True")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ Dig | DigNum$ 5 | ChangeNum$ 1 | Optional$ True | NoReveal$ True | DestinationZone$ Graveyard")),
               QStringList{});
     // What stays manual, and why.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ X")), QStringList{QStringLiteral("expr:Scry.ScryNum")});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 21")), QStringList{QStringLiteral("cap:Scry.ScryNum")});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 5 | ChangeNum$ 1 | NoReveal$ True | ChangeValid$ Creature")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ X")),
+              QStringList{QStringLiteral("expr:Scry.ScryNum")});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 21")),
+              QStringList{QStringLiteral("cap:Scry.ScryNum")});
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("SP$ Dig | DigNum$ 5 | ChangeNum$ 1 | NoReveal$ True | ChangeValid$ Creature")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1")), QStringList{}); // public pick
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1")),
+              QStringList{}); // public pick
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | NoReveal$ True | DestinationZone$ Ante"))
                     .contains(QStringLiteral("dig:destination")));
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | Reveal$ True | Optional$ True | DestinationZone$ Battlefield | "
-                                                    "DestinationZone2$ Library | LibraryPosition$ 0 | LibraryPosition2$ -1 | RestRandomOrder$ True")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | Reveal$ True | Optional$ True | DestinationZone$ Battlefield | "
+                  "DestinationZone2$ Library | LibraryPosition$ 0 | LibraryPosition2$ -1 | RestRandomOrder$ True")),
               QStringList{});
     {
         const QMap<QString, QString> svars{{"X", "Count$ValidHand Card.YouCtrl"}};
-        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ X"), false, &svars), QStringList{});
-        EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ X")).contains(QStringLiteral("expr:Dig.ChangeNum")));
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ X"), false, &svars),
+                  QStringList{});
+        EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ X"))
+                        .contains(QStringLiteral("expr:Dig.ChangeNum")));
     }
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone2$ Battlefield"))
                     .contains(QStringLiteral("dig:destination2")));
@@ -414,8 +421,10 @@ TEST_F(LibraryLookTest, SupportCheck)
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ValidTgts$ Creature | DestinationZone$ Exile"))
             .isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ All | NoReveal$ True")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ Any | NoReveal$ True")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ All | NoReveal$ True")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ Any | NoReveal$ True")),
+              QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ Some | NoReveal$ True"))
                     .contains(QStringLiteral("expr:Dig.ChangeNum")));
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Scry")), nullptr);
@@ -588,17 +597,17 @@ TEST_F(LibraryLookTest, ASmallLibraryLooksAtWhatIsThere)
     EXPECT_EQ(requestOf(ges).prompt().options_size(), 1);
 }
 
-TEST_F(LibraryLookTest, DigImprintIsAcceptedOnAPermanentAbilityAndRefusedOnASpell)
+TEST_F(LibraryLookTest, DigImprintIsAcceptedOnAPermanentAbilityAndASpell)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True")),
               QStringList{});
-    // a spell has no permanent to imprint onto: refused, not silently dropped
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
-                                     "SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True"))
-                    .contains(QStringLiteral("param:Dig.Imprint")));
+    // a spell keeps the picked cards in the resolve's memory (CHOSEN-STATE)
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True")),
+              QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Dig | DigNum$ 3 | ChangeNum$ All | Imprint$ False"))
                     .contains(QStringLiteral("param:Dig.Imprint")));
 }
@@ -635,7 +644,9 @@ TEST_F(LibraryLookTest, DigPutsThePickOntoTheBattlefieldTheRestInTheGraveyardAnd
     EXPECT_EQ(library(players[0]), before.mid(3));
     const QList<Event_GameLogNotice> notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
     ASSERT_FALSE(notices.isEmpty());
-    EXPECT_TRUE(QString::fromStdString(notices.last().reason()).contains(QStringLiteral("revealed Test Scry Three, Test Opt, Test Surveil"))) << notices.last().reason();
+    EXPECT_TRUE(QString::fromStdString(notices.last().reason())
+                    .contains(QStringLiteral("revealed Test Scry Three, Test Opt, Test Surveil")))
+        << notices.last().reason();
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(library(players[0]), before);
 }
@@ -857,15 +868,18 @@ TEST_F(LibraryLookTest, DigNumFromAnExpressionLooksAtThatManyCardsAndUndoes)
 {
     using rules::checkAbilityLink;
     const QMap<QString, QString> svars{{"X", "Count$xPaid"}, {"Y", "Count$ValidHand Card.YouCtrl"}};
-    EXPECT_EQ(checkAbilityLink(rules::ScriptAbility::parse("SP$ Dig | DigNum$ Y | ChangeNum$ 1 | NoReveal$ True"), false, &svars),
+    EXPECT_EQ(checkAbilityLink(rules::ScriptAbility::parse("SP$ Dig | DigNum$ Y | ChangeNum$ 1 | NoReveal$ True"),
+                               false, &svars),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(rules::ScriptAbility::parse("SP$ Dig | DigNum$ X | ChangeNum$ 1 | NoReveal$ True"), false, &svars),
+    EXPECT_EQ(checkAbilityLink(rules::ScriptAbility::parse("SP$ Dig | DigNum$ X | ChangeNum$ 1 | NoReveal$ True"),
+                               false, &svars),
               QStringList{});
     // Without the SVars (or with a form the server can't read) the amount stays manual.
     EXPECT_TRUE(checkAbilityLink(rules::ScriptAbility::parse("SP$ Dig | DigNum$ Y | ChangeNum$ 1 | NoReveal$ True"))
                     .contains(QStringLiteral("expr:Dig.DigNum")));
     const QMap<QString, QString> unknown{{"Z", "Count$Intensity"}};
-    EXPECT_TRUE(checkAbilityLink(rules::ScriptAbility::parse("SP$ Dig | DigNum$ Z | ChangeNum$ 1 | NoReveal$ True"), false, &unknown)
+    EXPECT_TRUE(checkAbilityLink(rules::ScriptAbility::parse("SP$ Dig | DigNum$ Z | ChangeNum$ 1 | NoReveal$ True"),
+                                 false, &unknown)
                     .contains(QStringLiteral("expr:Dig.DigNum")));
 
     startGame();
@@ -906,7 +920,8 @@ TEST_F(LibraryLookTest, RealDigScriptsReadTheirNumberFromTheBoardWhenTheCardsFol
         ASSERT_NE(script, nullptr) << name;
         const rules::FaceSupport support = rules::checkSupport(script->faces.first());
         for (const rules::AbilitySupport &ab : support.abilities) {
-            EXPECT_FALSE(ab.reasons.contains(QStringLiteral("expr:Dig.DigNum"))) << name << ": " << ab.reasons.join(", ").toStdString();
+            EXPECT_FALSE(ab.reasons.contains(QStringLiteral("expr:Dig.DigNum")))
+                << name << ": " << ab.reasons.join(", ").toStdString();
         }
     }
 }

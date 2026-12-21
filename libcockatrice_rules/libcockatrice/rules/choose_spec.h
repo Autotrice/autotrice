@@ -243,6 +243,9 @@ struct EtbChooseSpec
     QString svar;
     ScriptAbility link;      ///< the SVar's ability
     QStringList unsupported; ///< `etbchoose:<why>`; empty when the server can do it
+    /// T5B: a `GenericChoice | Choices$ <SVar,...>` body whose branches are `DB$ Clone | Defined$ Self` forms (Primal
+    /// Clay, Aquamorph Entity): the chooser picks one and the card takes that form. Empty for the ChooseType forms.
+    QStringList branchSvars;
 
     bool isReadable() const
     {

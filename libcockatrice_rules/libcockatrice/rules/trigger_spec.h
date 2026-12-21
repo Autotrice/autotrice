@@ -126,7 +126,17 @@ struct TriggerSpec
                                ///< controls a card the effect remembered
     };
 
+    /// Once/All batch variants (AttackerBlockedOnce, TapAll, MilledAll, ...): several events of one command are one
+    /// offer, either per watcher or per player the events happened to.
+    enum class BatchScope
+    {
+        None,
+        Watcher,
+        Player
+    };
+
     Event event = Event::None;
+    BatchScope batchScope = BatchScope::None; ///< None: one offer per event, as the event rule says
     int phase = -1; ///< Phase triggers: Cockatrice phase number (Upkeep 1, Draw 2, Main1 3, BeginCombat 4, EndCombat 8,
                     ///< Main2 9, End 10)
     int secondPhase = -1; ///< Phase triggers: Main2 when `Phase$ Main` names both main phases (`phase` is Main1)

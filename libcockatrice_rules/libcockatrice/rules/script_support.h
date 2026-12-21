@@ -200,8 +200,8 @@ bool isIgnoredParam(const QString &key);
 QString attributedParamReason(const QString &api, const QString &reason);
 
 /// DR2h: a GenericChoice with `TempRemember$ Chooser` remembers the chooser for the picked branch. The branch's
-/// `Defined$ Remembered` and `UnlessPayer$ Remembered` become that player (the RepeatEach player word, with
-/// @p playerId when it is known; -1 for the support check). Nothing else in the branch changes.
+/// `Defined$` / `UnlessPayer$` `Remembered` (or `Player.IsRemembered`) become that player (the RepeatEach player word,
+/// with @p playerId when it is known; -1 for the support check). Nothing else in the branch changes.
 ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId = -1);
 
 /// ACTIVATION-LIMIT: the generic timing params of an activated ability, read the same for every API.

@@ -687,7 +687,9 @@ TEST_F(CopyTest, CloneTargetFormsSupportCheck)
     // Q5a: a Defined card with no target is the plain form; with a target the Defined$ is not what is copied.
     EXPECT_TRUE(reasons("DB$ Clone | CloneTarget$ Self | Defined$ Remembered").isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | CloneTarget$ Self | Defined$ Remembered | ValidTgts$ Creature").isEmpty());
-    EXPECT_FALSE(reasons("DB$ Clone | Defined$ Exiled").isEmpty());
+    // T5A-COPY-SUBJECT: Exiled is a subject form now; a card form outside the copy vocabulary still stays manual.
+    EXPECT_TRUE(reasons("DB$ Clone | Defined$ Exiled").isEmpty());
+    EXPECT_FALSE(reasons("DB$ Clone | Defined$ ReplacedCard").isEmpty());
 }
 
 class CloneTargetTest : public CopyTest
@@ -896,6 +898,47 @@ TEST_F(CloneTargetTest, ChoicesReadsTheChosenType)
     const QList<ResolveUndoStep> steps = run(plan, ges);
     EXPECT_EQ(shell->getCopyOf(), QString("Test Bear"));
     handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(shell->getCopyOf().isEmpty());
+}
+
+// T5B-COPY-SOURCE: `Defined$ Targeted` with no target of its own copies what the earlier link targeted.
+TEST_F(CloneTargetTest, DefinedTargetedInheritsTheEarlierLinksTarget)
+{
+    startGame();
+    Server_Card *king = put(players[0], "Test King", ZoneNames::TABLE);
+    Server_Card *shell = put(players[0], "Test Shell", ZoneNames::TABLE);
+    begin(shell, nullptr);
+    ctx.parentTargets = {EffectTarget{nullptr, king, players[0]}};
+    EffectPlan plan;
+    ASSERT_EQ(planOf("DB$ Clone | Defined$ Targeted", plan).toStdString(), std::string());
+    ASSERT_EQ(plan.effects.size(), 1);
+    GameEventStorage ges;
+    const QList<ResolveUndoStep> steps = run(plan, ges);
+    EXPECT_EQ(shell->getCopyOf(), QString("Test King"));
+    EXPECT_TRUE(king->getCopyOf().isEmpty());
+    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(shell->getCopyOf().isEmpty());
+}
+
+// T5B-COPY-SOURCE: an optional inherited-target Clone asks before changing the permanent.
+TEST_F(CloneTargetTest, OptionalDefinedTargetedAsksBeforeBecomingTheCopy)
+{
+    startGame();
+    Server_Card *king = put(players[0], "Test King", ZoneNames::TABLE);
+    Server_Card *shell = put(players[0], "Test Shell", ZoneNames::TABLE);
+    begin(shell, nullptr);
+    ctx.parentTargets = {EffectTarget{nullptr, king, players[0]}};
+    bool asked = false;
+    ctx.ask = [&](const PromptSpec &prompt, QStringList &keys) {
+        asked = true;
+        EXPECT_EQ(prompt.kind, PromptSpec::Confirm);
+        keys = {QStringLiteral("no")};
+        return true;
+    };
+    EffectPlan plan;
+    ASSERT_EQ(planOf("DB$ Clone | Defined$ Targeted | Optional$ True", plan).toStdString(), std::string());
+    EXPECT_TRUE(asked);
+    EXPECT_TRUE(plan.effects.isEmpty());
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
 }
 

@@ -83,10 +83,10 @@ bool Server_PrereleaseEvent::readLobby(QStringList &players, GameConfig &matchCo
 
 Response::ResponseCode Server_PrereleaseEvent::startNextRound(const QString &requester)
 {
+    QMutexLocker locker(&mutex);
     if (requester != hostName) {
         return Response::RespFunctionNotAllowed;
     }
-    QMutexLocker locker(&mutex);
     const bool roundOpen = commanderSealed ? podEvent.roundOpen() : event.roundOpen();
     const int oldRound = commanderSealed ? podEvent.roundNumber() : event.roundNumber();
     const int maxRounds = commanderSealed ? podEvent.maxRoundCount() : event.maxRoundCount();
@@ -256,10 +256,10 @@ Response::ResponseCode Server_PrereleaseEvent::setResult(const QString &requeste
                                                          bool agreedDraw,
                                                          const QStringList &winners)
 {
+    QMutexLocker locker(&mutex);
     if (requester != hostName) {
         return Response::RespFunctionNotAllowed;
     }
-    QMutexLocker locker(&mutex);
     if (commanderSealed) {
         // Only the current round: before the next round pairs, or the final round once it is over.
         if (round < 1 || round != podEvent.roundNumber()) {
@@ -313,10 +313,10 @@ Response::ResponseCode Server_PrereleaseEvent::setResult(const QString &requeste
 
 Response::ResponseCode Server_PrereleaseEvent::setTradingWindow(const QString &requester, bool open)
 {
+    QMutexLocker locker(&mutex);
     if (requester != hostName) {
         return Response::RespFunctionNotAllowed;
     }
-    QMutexLocker locker(&mutex);
     tradingWindowOpen = open;
     room->getServer()->getPrereleasePools().setTradingWindow(lobbyGameId, open);
     persist();

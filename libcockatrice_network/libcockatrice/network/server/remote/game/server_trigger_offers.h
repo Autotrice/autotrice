@@ -108,6 +108,8 @@ struct TriggerEvent
         int defenderPlayerId = -1; ///< what it attacks, as the event's own fields name it
         int defenderCardId = -1;
         rules::CardFacts facts;
+        bool defenderIsPlaneswalker = false; ///< as the event's own fields of the same name
+        bool defenderIsBattle = false;
     };
     QList<DeclaredAttacker> declared;
     // AttackerBlocked / AttackerBlockedByCreature events: the subject is the attacker; this is one of its blockers.
