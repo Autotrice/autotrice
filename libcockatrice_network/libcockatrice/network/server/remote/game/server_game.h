@@ -185,6 +185,8 @@ struct ControlEffect
     int baselineControllerId = -1;
 };
 
+class SnapshotRegistry;
+
 class Server_Game : public QObject
 {
     Q_OBJECT
@@ -199,7 +201,17 @@ public:
         Night,
     };
 
+public:
+    /// The registry that keeps destroyed cards alive while a snapshot or delta still names them (created on first use).
+    SnapshotRegistry &snapshotRegistry();
+    /// The registry if one exists, else null: the delete sites ask this so a game that never snapshots pays nothing.
+    [[nodiscard]] SnapshotRegistry *findSnapshotRegistry() const
+    {
+        return snapshotRegistryPtr;
+    }
+
 private:
+    SnapshotRegistry *snapshotRegistryPtr = nullptr; ///< a child of this game, deleted with it
     struct RulesState;
     std::unique_ptr<RulesState> rules;
     ServerJournal journal; ///< L1: this turn's gated commands

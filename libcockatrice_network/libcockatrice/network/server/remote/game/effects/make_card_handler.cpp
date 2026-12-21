@@ -10,6 +10,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../game_state_snapshot.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
 
@@ -200,7 +201,7 @@ public:
             event.set_zone_name(zone->getName().toStdString());
             event.set_card_id(static_cast<google::protobuf::uint32>(card->getId()));
             ges.enqueueGameEvent(event, p->getPlayerId());
-            card->deleteLater();
+            SnapshotRegistry::retire(game, card);
         }
     }
 };
