@@ -593,6 +593,10 @@ public:
             }
             entry.chosenNumber = chosen;
         }
+        if (ctx.chosenPlayer) {
+            // The player an earlier ChoosePlayer link picked: a combat static reads it as `MustAttack$ ChosenPlayer`.
+            entry.chosenPlayerId = ctx.chosenPlayer->getPlayerId();
+        }
         if (spec.ownedByTarget) {
             auto *owner = ctx.targets.size() == 1 ? ctx.targets.first().player : ctx.targetPlayer;
             if (!owner) {

@@ -564,6 +564,17 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
                 result.targetAttackedBySourceThisTurn = true;
                 continue;
             }
+            // A player the Effect stored: remembered (`RememberObjects$`) or chosen (`ChoosePlayer`). The server
+            // compares the attacked player with it when the static is judged.
+            if (part == QLatin1String("Player.IsRemembered") || part == QLatin1String("Player.Remembered") ||
+                part == QLatin1String("RememberedPlayer")) {
+                result.defenderMask |= RememberedPlayer;
+                continue;
+            }
+            if (part == QLatin1String("ChosenPlayer") || part == QLatin1String("Player.Chosen")) {
+                result.defenderMask |= ChosenPlayer;
+                continue;
+            }
             // A permanent/planeswalker/battle selector (ValidCard$ syntax): `Planeswalker.YouCtrl`,
             // `Jace.YouCtrl`, `Card.Self`, `Permanent.OppCtrl`, matched against the attacked card's facts.
             const ValidSelector selector = ValidSelector::parse(part);
@@ -575,7 +586,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         }
     }
     if (result.kind == MustAttack && ability.has(QStringLiteral("MustAttack"))) {
-        // "attacks you / another player / this planeswalker if able"; a remembered or chosen player stays manual.
+        // "attacks you / another player / this planeswalker / that remembered or chosen player if able".
         result.defender = ability.param(QStringLiteral("MustAttack")).trimmed();
         if (result.defender == QLatin1String("You")) {
             result.defenderMask = ControllerPlayer;
@@ -585,6 +596,15 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             result.defenderMask = SourcePermanent;
         } else if (result.defender == QLatin1String("EnchantedController")) {
             result.defenderMask = EnchantedController;
+        } else if (result.defender == QLatin1String("Player")) {
+            // Any player: it attacks if able, no defender to name.
+        } else if (result.defender == QLatin1String("ChosenPlayer") ||
+                   result.defender == QLatin1String("Player.Chosen")) {
+            result.defenderMask = ChosenPlayer;
+        } else if (result.defender == QLatin1String("Remembered") ||
+                   result.defender == QLatin1String("Player.IsRemembered") ||
+                   result.defender == QLatin1String("RememberedPlayer")) {
+            result.defenderMask = RememberedPlayer;
         } else {
             result.reasons.append(QStringLiteral("defender:") + result.defender);
         }
@@ -592,11 +612,19 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     if (result.kind == AttackCost || result.kind == BlockCost) {
         result.hasCost = ability.has(QStringLiteral("Cost"));
         if (result.hasCost) {
-            result.cost = Cost::parse(ability.param(QStringLiteral("Cost")));
-            result.reasons.append(result.cost.unknownTokens.isEmpty() ? QStringList()
-                                                                      : QStringList{QStringLiteral("cost:unknown")});
-            if (result.kind == BlockCost && ability.param(QStringLiteral("Cost")).trimmed() == QLatin1String("X")) {
-                result.reasons.append(QStringLiteral("cost:unknown")); // an X the player must be told the value of
+            const QString costText = ability.param(QStringLiteral("Cost")).trimmed();
+            result.cost = Cost::parse(costText);
+            // `Cost$ XChosen` (War Cadence, War Tax): the number the Effect stamped with `SetChosenNumber$`, read
+            // from the effect when it is judged. A plain X the player must be told the value of stays manual.
+            if (costText == QLatin1String("XChosen") || costText == QLatin1String("ChosenNumber") ||
+                costText == QLatin1String("Count$ChosenNumber")) {
+                result.costVar = costText;
+            } else {
+                result.reasons.append(
+                    result.cost.unknownTokens.isEmpty() ? QStringList() : QStringList{QStringLiteral("cost:unknown")});
+                if (result.kind == BlockCost && costText == QLatin1String("X")) {
+                    result.reasons.append(QStringLiteral("cost:unknown")); // an X the player must be told the value of
+                }
             }
         } else {
             result.reasons.append(QStringLiteral("cost:missing"));

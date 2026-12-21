@@ -106,6 +106,10 @@ struct CombatRestriction
         OtherPlayer = 1 << 1,         ///< `Player.Other`: a player other than the static's controller
         SourcePermanent = 1 << 2,     ///< `EffectSource`: the planeswalker or battle that made the effect
         EnchantedController = 1 << 3, ///< `EnchantedController`: who controls the permanent the source is attached to
+        /// `Target$/MustAttack$ Player.IsRemembered` (or `MustAttack$ Remembered`): a player the Effect remembered.
+        RememberedPlayer = 1 << 4,
+        /// `MustAttack$ ChosenPlayer`: the player an earlier ChoosePlayer link picked (the Effect stores it).
+        ChosenPlayer = 1 << 5,
     };
 
     /// One test of `UnlessDefender$` on the player (or planeswalker controller) being attacked.

@@ -3,6 +3,7 @@
 
 #include "card_script.h"
 #include "script_support.h"
+#include "static_condition.h"
 
 #include <QString>
 #include <QStringList>
@@ -10,8 +11,9 @@
 namespace rules
 {
 
-/// `Mode$ AttackRestrict | MaxAttackers$ N [| ValidDefender$ You|Card.Self]`: at most N creatures can attack each
-/// combat (or attack the controller / this permanent). Pure parse; the server reports excess attackers as advisory
+/// `Mode$ AttackRestrict | MaxAttackers$ N [| ValidDefender$ You|Card.Self] [| IsPresent$ ...]`: at most N creatures
+/// can attack each combat (or attack the controller / this permanent). A gate ("as long as CARDNAME is tapped") is
+/// judged by the server when attackers are declared. Pure parse; the server reports excess attackers as advisory
 /// issues.
 struct AttackRestrict
 {
@@ -24,6 +26,8 @@ struct AttackRestrict
 
     int max = 0;
     Defender defender = AnyDefender;
+    /// The "as long as ..." gate, judged when attackers are declared.
+    StaticCondition condition;
     QStringList reasons; ///< why the server can't use it (`param:IsPresent`, `MaxAttackers`, `ValidDefender:...`)
 
     [[nodiscard]] bool isSupported() const
@@ -39,9 +43,11 @@ struct AttackRestrict
         if (!ok || result.max < 0) {
             result.reasons.append(QStringLiteral("MaxAttackers"));
         }
+        result.condition = StaticCondition::parseParams(ability);
+        result.reasons.append(result.condition.reasons);
         for (const auto &[key, value] : ability.params) {
             if (key == QLatin1String("Mode") || key == QLatin1String("MaxAttackers") ||
-                key == QLatin1String("Secondary") || isIgnoredParam(key)) {
+                key == QLatin1String("Secondary") || isIgnoredParam(key) || StaticCondition::isGateKey(key)) {
                 continue;
             }
             if (key == QLatin1String("EffectZone")) {

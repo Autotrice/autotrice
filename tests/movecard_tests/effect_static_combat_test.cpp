@@ -340,8 +340,9 @@ TEST_F(EffectStaticCombatTest, SupportCheck)
         {"Dodge", "Mode$ CantBlockBy | ValidAttacker$ Creature.EffectSource"},
         {"Stand", "Mode$ CanAttackDefender | ValidCard$ Creature.YouCtrl"},
         {"Lure", "Mode$ MustAttack | ValidCreature$ Creature.OppCtrl | MustAttack$ You"},
-        {"Other", "Mode$ MustAttack | ValidCreature$ Creature.OppCtrl | MustAttack$ ChosenPlayer"}};
-    for (const char *name : {"Dodge", "Stand", "Lure"}) {
+        {"Chosen", "Mode$ MustAttack | ValidCreature$ Creature.OppCtrl | MustAttack$ ChosenPlayer"},
+        {"Other", "Mode$ MustAttack | ValidCreature$ Creature.OppCtrl | MustAttack$ Opponent.lifeEQX"}};
+    for (const char *name : {"Dodge", "Stand", "Lure", "Chosen"}) {
         const rules::ScriptAbility link =
             rules::ScriptAbility::parse(QStringLiteral("DB$ Effect | StaticAbilities$ ") + name);
         EXPECT_TRUE(rules::EffectStaticSpec::parse(link, svars).supported()) << name;

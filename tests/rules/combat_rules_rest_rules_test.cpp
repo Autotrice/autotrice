@@ -105,7 +105,9 @@ TEST(CombatRulesRest, BlockRestrict)
     EXPECT_EQ(cap("Mode$ BlockRestrict | MaxBlockers$ 2").max, 2);
     EXPECT_FALSE(cap("Mode$ BlockRestrict").isSupported());
     EXPECT_FALSE(cap("Mode$ BlockRestrict | MaxBlockers$ X").isSupported());
-    EXPECT_FALSE(cap("Mode$ BlockRestrict | MaxBlockers$ 1 | ValidDefender$ You").isSupported());
+    EXPECT_TRUE(cap("Mode$ BlockRestrict | MaxBlockers$ 1 | ValidDefender$ You").isSupported());
+    EXPECT_TRUE(cap("Mode$ BlockRestrict | MaxBlockers$ 1 | ValidDefender$ Opponent").isSupported());
+    EXPECT_FALSE(cap("Mode$ BlockRestrict | MaxBlockers$ 1 | ValidDefender$ Card.Other").isSupported());
     EXPECT_TRUE(supported(QStringLiteral("S:Mode$ BlockRestrict | MaxBlockers$ 1 | Description$ x")));
     EXPECT_FALSE(supported(QStringLiteral("S:Mode$ BlockRestrict | MaxBlockers$ 1 | IsPresent$ Card.Self+attacking")));
 }

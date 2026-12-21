@@ -9,6 +9,8 @@
 #include "effect_static.h"
 
 #include "../ability_grant.h"
+#include "../attack_restrict.h"
+#include "../block_restrict.h"
 #include "../cant_prevent_static.h"
 #include "../cant_target.h"
 #include "../cast_restriction.h"
@@ -1288,7 +1290,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const QString line = svars.value(name.trimmed());
             const bool mentions =
                 line.contains(QLatin1String("ChosenNumber")) || line.contains(QLatin1String("Chosen"));
-            if (mentions && !CostModifier::isCostModifier(ScriptAbility::parse(line))) {
+            // A combat restriction reading the chosen number as its cost (`Cost$ XChosen`) is a reader the server runs.
+            const bool combatCost =
+                CombatRestriction::parse(ScriptAbility::parse(line)).costVar.contains(QLatin1String("Chosen"));
+            if (mentions && !CostModifier::isCostModifier(ScriptAbility::parse(line)) && !combatCost) {
                 readerOk = false;
             }
             read = read || mentions;
@@ -1684,9 +1689,22 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         const bool castsRememberedPlayers = ability.api == QLatin1String("CantBeCast") && spec.remembersPlayer &&
                                             CastRestrictionStatic::parse(ability).rememberedCaster &&
                                             staticSvar.count(QLatin1String("IsRemembered")) == 1;
+        // A combat static reads the remembered player too: `Target$ Player.IsRemembered`, `MustAttack$ ...
+        // Player.IsRemembered`, `Permanent.RememberedPlayerCtrl` (rewritten to `ControlledBy Remembered`).
+        bool readsRememberedPlayer = false;
+        if (spec.remembersPlayer) {
+            for (const auto &[key, value] : ability.params) {
+                readsRememberedPlayer =
+                    readsRememberedPlayer ||
+                    (key != QLatin1String("Description") && (value.contains(QLatin1String("Player.IsRemembered")) ||
+                                                             value.contains(QLatin1String("RememberedPlayerCtrl")) ||
+                                                             value.contains(QLatin1String("ControlledBy Remembered"))));
+            }
+        }
         if ((staticSvar.contains(QLatin1String("IsRemembered")) ||
              staticSvar.contains(QLatin1String("ExiledWithSource"))) &&
-            !castsRememberedPlayers && (spec.rememberObjects.isEmpty() || spec.remembersPlayer)) {
+            !castsRememberedPlayers && !readsRememberedPlayer &&
+            (spec.rememberObjects.isEmpty() || spec.remembersPlayer)) {
             spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembered card this link never made
         }
         if (staticSvar.contains(QLatin1String("Imprinted")) &&
@@ -1830,6 +1848,22 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             } else {
                 usable = true;
             }
+        }
+        if (ability.api == QLatin1String("AttackRestrict") || ability.api == QLatin1String("BlockRestrict")) {
+            // ATTACK-RESTRICT / BLOCK-RESTRICT: the server caps attackers or blockers when they are declared,
+            // judging a gate from the board (server_combat_restrictions).
+            const QStringList why = ability.api == QLatin1String("AttackRestrict")
+                                        ? AttackRestrict::parse(ability).reasons
+                                        : BlockRestrict::parse(ability).reasons;
+            if (why.isEmpty()) {
+                usable = true;
+            } else {
+                for (const QString &reason : why) {
+                    spec.reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
+                }
+                anyReason = true;
+            }
+            continue;
         }
         const CombatRestriction restriction = CombatRestriction::parse(ability);
         if (restriction.kind != CombatRestriction::None) {
