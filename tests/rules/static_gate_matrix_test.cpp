@@ -19,8 +19,7 @@ QStringList refused(const char *line, const QMap<QString, QString> &svars = {})
 
 TEST(StaticGateMatrix, EveryGateReadsOnTheLayersTheServerRuns)
 {
-    const char *gates[] = {"Condition$ Threshold",
-                           "CheckSVar$ Count$Valid Creature.YouCtrl | SVarCompare$ GE3",
+    const char *gates[] = {"Condition$ Threshold", "CheckSVar$ Count$Valid Creature.YouCtrl | SVarCompare$ GE3",
                            "IsPresent$ Creature.Other+YouCtrl | PresentCompare$ GE2",
                            "IsPresent$ Creature.OppCtrl | PresentZone$ Battlefield | PresentCompare$ EQ0",
                            "IsPresent$ Card.YouOwn | PresentZone$ Graveyard | PresentCompare$ GE4",
@@ -56,8 +55,9 @@ TEST(StaticGateMatrix, UnreadableGatesStayManual)
     const char *layer = "Mode$ Continuous | AffectedDefined$ Self | AddAbility$ Pi | ";
     const QMap<QString, QString> svars{{"Pi", "AB$ Mana | Cost$ T | Produced$ G"}};
     // A condition the server cannot measure, a compare against an SVar that is not there, a player word it does not know.
-    for (const char *gate : {"Condition$ NotARealCondition", "IsPresent$ Creature | PresentCompare$ GTY",
-                             "IsPresent$ Creature | PresentPlayer$ Each", "CheckSVar$ Count$Nonsense | SVarCompare$ GE1"}) {
+    for (const char *gate :
+         {"Condition$ NotARealCondition", "IsPresent$ Creature | PresentCompare$ GTY",
+          "IsPresent$ Creature | PresentPlayer$ Each", "CheckSVar$ Count$Nonsense | SVarCompare$ GE1"}) {
         EXPECT_FALSE(refused((QString::fromLatin1(layer) + gate).toLatin1().constData(), svars).isEmpty()) << gate;
     }
 }

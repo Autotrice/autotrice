@@ -2025,7 +2025,8 @@ void offerTriggers(Server_Game *game,
                                 }
                                 // ValidZone$: the watcher must sit in a zone the static covers. Without one only a
                                 // battlefield watcher (or one that just left it) is doubled.
-                                if (st.validZones.isEmpty() ? !permanentWatcher : !st.validZones.contains(watcher.zone)) {
+                                if (st.validZones.isEmpty() ? !permanentWatcher
+                                                            : !st.validZones.contains(watcher.zone)) {
                                     continue;
                                 }
                                 if (st.cause == Cause::Moved &&
@@ -2056,12 +2057,11 @@ void offerTriggers(Server_Game *game,
                                         }
                                         // BecomesTarget: ValidTarget$ judges what became the target.
                                         if (causeOk && st.cause == Cause::Target && !st.validTarget.source.isEmpty()) {
-                                            causeOk = event.playerSubject
-                                                          ? targetPlayerMatches(doubler, st.validTarget,
-                                                                                event.controllerId)
-                                                          : selectorMatchesStatic(doubler, st.validTarget,
-                                                                                  subjectOnDemand(), subjectController,
-                                                                                  subject);
+                                            causeOk =
+                                                event.playerSubject
+                                                    ? targetPlayerMatches(doubler, st.validTarget, event.controllerId)
+                                                    : selectorMatchesStatic(doubler, st.validTarget, subjectOnDemand(),
+                                                                            subjectController, subject);
                                         }
                                         break;
                                     case Cause::Attacker:
@@ -2106,13 +2106,12 @@ void offerTriggers(Server_Game *game,
                                                                             subjectController, subject);
                                         }
                                         if (causeOk && !st.validTarget.source.isEmpty()) {
-                                            causeOk =
-                                                event.damageToPlayer
-                                                    ? targetPlayerMatches(doubler, st.validTarget,
-                                                                          event.damagedPlayerId)
-                                                    : selectorMatchesStatic(doubler, st.validTarget,
-                                                                            event.damagedFacts, event.damagedPlayerId,
-                                                                            event.damagedCard.data());
+                                            causeOk = event.damageToPlayer
+                                                          ? targetPlayerMatches(doubler, st.validTarget,
+                                                                                event.damagedPlayerId)
+                                                          : selectorMatchesStatic(
+                                                                doubler, st.validTarget, event.damagedFacts,
+                                                                event.damagedPlayerId, event.damagedCard.data());
                                         }
                                         break;
                                     }
@@ -2233,8 +2232,7 @@ void offerTriggers(Server_Game *game,
                     }
                     if (doubler.lossUnknown) {
                         reportUnknownLoss({quintptr(doubler.card), -1}, doubler.card->getName(),
-                                          QStringLiteral("S:Panharmonicon"), {},
-                                          doubler.controller->getPlayerId());
+                                          QStringLiteral("S:Panharmonicon"), {}, doubler.controller->getPlayerId());
                     } else {
                         candidates.append({e, int(watchers.size()) - 1, i, rankOf(caster->getPlayerId())});
                     }
@@ -2264,12 +2262,11 @@ void offerTriggers(Server_Game *game,
         // DisableTriggers | ValidTrigger$ Triggered.Ward: this permanent's Ward abilities don't trigger at all.
         bool wardSilenced = false;
         if (wardSubjectFacts.typesKnown) {
-            const Watcher wardWatcher{subject, -1, subject->getName(), subject->getProviderId(),
-                                      subject->getActiveFace(), owner};
+            const Watcher wardWatcher{
+                subject, -1, subject->getName(), subject->getProviderId(), subject->getActiveFace(), owner};
             for (const Doubler &disabler : disablers) {
                 if (!disabler.spec.validTrigger.contains(QStringLiteral("Triggered.Ward")) ||
-                    (!disabler.spec.validZones.isEmpty() &&
-                     !disabler.spec.validZones.contains(ZoneNames::TABLE))) {
+                    (!disabler.spec.validZones.isEmpty() && !disabler.spec.validZones.contains(ZoneNames::TABLE))) {
                     continue;
                 }
                 if (watcherMatchesStatic(disabler, wardWatcher, wardSubjectFacts)) {
@@ -2296,8 +2293,7 @@ void offerTriggers(Server_Game *game,
                 if (wardSubjectFacts.typesKnown) {
                     for (const Doubler &doubler : doublers) {
                         if (doubler.spec.modes.isEmpty() &&
-                            (doubler.spec.validZones.isEmpty() ||
-                             doubler.spec.validZones.contains(ZoneNames::TABLE)) &&
+                            (doubler.spec.validZones.isEmpty() || doubler.spec.validZones.contains(ZoneNames::TABLE)) &&
                             watcherMatchesStatic(doubler, watchers[watcherIdx], wardSubjectFacts)) {
                             if (doubler.lossUnknown) {
                                 reportUnknownLoss({quintptr(doubler.card), -1}, doubler.card->getName(),

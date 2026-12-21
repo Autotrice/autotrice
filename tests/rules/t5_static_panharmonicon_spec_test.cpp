@@ -49,9 +49,9 @@ TEST(PanharmoniconExtraModesSpecTest, DamageModesReadSourceTargetAndCombatDamage
 // Wayta, Trainer Prodigy: the damaged creature is the ValidTarget$, not the watcher.
 TEST(PanharmoniconExtraModesSpecTest, DamageTargetIsJudgedOnTheDamagedThing)
 {
-    const PanharmoniconStatic st = parse(
-        "Mode$ Panharmonicon | ValidMode$ DamageDoneOnce,DamageDone | ValidTarget$ Creature.YouCtrl | "
-        "ValidCard$ Permanent.YouCtrl | Description$ x");
+    const PanharmoniconStatic st =
+        parse("Mode$ Panharmonicon | ValidMode$ DamageDoneOnce,DamageDone | ValidTarget$ Creature.YouCtrl | "
+              "ValidCard$ Permanent.YouCtrl | Description$ x");
     EXPECT_TRUE(st.isSupported()) << reasonStrings(st).join(',').toStdString();
     EXPECT_EQ(st.cause, PanharmoniconStatic::Cause::Damage);
     EXPECT_EQ(st.validTarget.source, QStringLiteral("Creature.YouCtrl"));
@@ -128,18 +128,17 @@ TEST(PanharmoniconExtraModesSpecTest, ValidZoneNamesWatcherZones)
 // Nowhere to Run: DisableTriggers | ValidTrigger$ Triggered.Ward has no ValidMode$.
 TEST(PanharmoniconExtraModesSpecTest, WardDisablerIsReadWithoutAMode)
 {
-    const PanharmoniconStatic st = parse(
-        "Mode$ DisableTriggers | Secondary$ True | ValidTrigger$ Triggered.Ward | "
-        "ValidCard$ Creature.OppCtrl+inZoneBattlefield | Description$ x");
+    const PanharmoniconStatic st = parse("Mode$ DisableTriggers | Secondary$ True | ValidTrigger$ Triggered.Ward | "
+                                         "ValidCard$ Creature.OppCtrl+inZoneBattlefield | Description$ x");
     EXPECT_TRUE(st.isSupported()) << reasonStrings(st).join(',').toStdString();
     EXPECT_TRUE(st.disable);
     EXPECT_TRUE(st.watcherOnBattlefield);
     EXPECT_EQ(st.validTrigger, QStringList{"Triggered.Ward"});
     // A ValidTrigger$ on a doubler, or a trigger kind the server cannot name, stays manual.
-    EXPECT_FALSE(parse("Mode$ Panharmonicon | ValidTrigger$ Triggered.Ward | ValidCard$ Permanent.YouCtrl")
-                     .isSupported());
-    EXPECT_FALSE(parse("Mode$ DisableTriggers | ValidTrigger$ Triggered.Landfall | ValidCard$ Permanent.YouCtrl")
-                     .isSupported());
+    EXPECT_FALSE(
+        parse("Mode$ Panharmonicon | ValidTrigger$ Triggered.Ward | ValidCard$ Permanent.YouCtrl").isSupported());
+    EXPECT_FALSE(
+        parse("Mode$ DisableTriggers | ValidTrigger$ Triggered.Landfall | ValidCard$ Permanent.YouCtrl").isSupported());
 }
 
 // Bifur, Melodic Rider: Condition$ EnduringStory is a gate the server accepts (it stays Unknown, so it applies).
@@ -152,6 +151,5 @@ TEST(PanharmoniconExtraModesSpecTest, EnduringStoryConditionIsRead)
     EXPECT_EQ(st.condition.named, QStringLiteral("EnduringStory"));
     EXPECT_FALSE(faceVetoed(line));
     // An unknown named condition is still a reason.
-    EXPECT_FALSE(parse("Mode$ Panharmonicon | ValidCard$ Dwarf.YouCtrl | Condition$ NotARealCondition")
-                     .isSupported());
+    EXPECT_FALSE(parse("Mode$ Panharmonicon | ValidCard$ Dwarf.YouCtrl | Condition$ NotARealCondition").isSupported());
 }

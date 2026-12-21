@@ -58,7 +58,6 @@
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (shared by the movecard tests).
 
-
 namespace
 {
 
@@ -532,8 +531,8 @@ TEST_F(DisableTriggersTest, NothingIsDroppedWithAutomationOff)
 
 TEST_F(DisableTriggersTest, UnknownKeysAndValuesStayRefused)
 {
-    for (const char *name : {"Test Odd Mode", "Test No Mode", "Test Secondary False", "Test Odd Key",
-                             "Test Odd Cause", "Test Leaves Form"}) {
+    for (const char *name : {"Test Odd Mode", "Test No Mode", "Test Secondary False", "Test Odd Key", "Test Odd Cause",
+                             "Test Leaves Form"}) {
         const auto lookup = server.library.find(name);
         ASSERT_TRUE(lookup) << name;
         EXPECT_TRUE(rules::checkSupport(lookup.script->faces[lookup.face]).vetoedByStatic) << name;

@@ -74,8 +74,8 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
     result.isPanharmonicon = true;
     result.disable = disable;
 
-    static const QSet<QString> allowed = {"ValidMode",   "ValidCard", "ValidCause",   "Destination", "Origin",
-                                          "ValidPlayer", "ValidActivator", "ValidZone", "ValidSource", "ValidTarget",
+    static const QSet<QString> allowed = {"ValidMode",   "ValidCard",      "ValidCause",  "Destination", "Origin",
+                                          "ValidPlayer", "ValidActivator", "ValidZone",   "ValidSource", "ValidTarget",
                                           "ValidTurned", "ValidTrigger",   "CombatDamage"};
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key) || allowed.contains(key) || StaticCondition::isGateKey(key)) {
