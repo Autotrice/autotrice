@@ -1221,7 +1221,8 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             }
             const QString defined =
                 effect.param(QStringLiteral("Defined"), QStringLiteral("TriggeredActivator")).trimmed();
-            if (defined != QLatin1String("TriggeredActivator") &&
+            // A mana ability is activated by the permanent's controller, so the card's controller is the activator.
+            if (defined != QLatin1String("TriggeredActivator") && defined != QLatin1String("TriggeredCardController") &&
                 !(defined == QLatin1String("You") && bonus.activatorYou)) {
                 bonus.unsupported << QStringLiteral("defined:") + defined;
             }
