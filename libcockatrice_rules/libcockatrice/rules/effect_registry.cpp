@@ -156,6 +156,7 @@ void registerRemoveFromCombatChecks(EffectRegistry &registry);
 void registerRepeatChecks(EffectRegistry &registry);   // ALTER-REPEAT
 void registerAddPhaseChecks(EffectRegistry &registry); // API-ADD-PHASE
 void registerStoreSvarChecks(EffectRegistry &registry);
+void registerCombatBlockChecks(EffectRegistry &registry); // t5b-api-combat-small
 
 EffectRegistry::EffectRegistry()
 {
@@ -231,6 +232,7 @@ EffectRegistry::EffectRegistry()
     registerAddPhaseChecks(*this); // API-ADD-PHASE
     registerStoreSvarChecks(*this);
     registerDayTimeChecks(*this);
+    registerCombatBlockChecks(*this); // t5b-api-combat-small
 }
 
 EffectRegistry &EffectRegistry::instance()
