@@ -693,6 +693,37 @@ bool parseManaSpentProp(const QString &prop, QString &op, int &value)
     return true;
 }
 
+/// MANACOST-EXACT: `ManaCost1` (Urza's Saga's `Artifact.ManaCost0,Artifact.ManaCost1`): the printed mana cost is
+/// exactly that much generic mana, as Forge compares the cost's short text. Only the all-generic form is read; a cost
+/// with coloured symbols in the property (`ManaCost2 W`) is not.
+bool parseManaCostProp(const QString &prop, int &generic)
+{
+    static const QRegularExpression shape(QStringLiteral("^ManaCost([0-9]{1,2})$"));
+    const QRegularExpressionMatch m = shape.match(prop);
+    if (!m.hasMatch()) {
+        return false;
+    }
+    generic = m.captured(1).toInt();
+    return true;
+}
+
+/// Whether @p manaCost (a face's `ManaCost:` text) is exactly @p generic generic mana: `0` for {0}, `1` for {1}. No
+/// cost at all (`no cost`, or empty for a land or token) is not {0}, and an X, a colour or any other symbol is not
+/// generic.
+bool manaCostIsExactly(const QString &manaCost, int generic)
+{
+    const ManaCost cost = ManaCost::parse(manaCost);
+    if (cost.noCost || !cost.valid || cost.shards.isEmpty()) {
+        return false;
+    }
+    for (const ManaShard &shard : cost.shards) {
+        if (shard.kind != ManaShard::Generic) {
+            return false;
+        }
+    }
+    return cost.genericAmount() == generic;
+}
+
 /// THIS-TURN-ENTERED: `ThisTurnEntered`, `ThisTurnEnteredFrom_<Zone>` and their `!` forms. @p from is the server zone
 /// name the card must have come from (empty: any), @p negated is true for the `!` forms. False for anything else,
 /// including a zone word Forge does not use.
@@ -2296,9 +2327,9 @@ ValidSelector ValidSelector::parse(const QString &text,
                    parseEnteredUnderProp(p, enteredUnderWho, enteredUnderNegated) || isColorProp(p) ||
                    typeProps().contains(p) || subtypeProps().contains(p) || p == QLatin1String("equalPT") ||
                    parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) || parseManaSpentProp(p, o, n) ||
-                   parsePowerVsToughness(p, o) || parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) ||
-                   parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
-                   parseSharesProp(p, sk, sref);
+                   parseManaCostProp(p, n) || parsePowerVsToughness(p, o) ||
+                   parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
+                   parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
         };
         // Forge also separates properties with dots (`Aura.Other.YouOwn`): a compound the server does not know as a
         // whole is read as its parts when every part is a property it knows. A card name after `named` may hold a dot
@@ -3241,6 +3272,9 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
     } else if (prop == QLatin1String("hasXCost")) {
         // An X shard in the printed mana cost; Unknown when the server can't say what the cost is.
         m = !card.manaCostKnown ? Match::Unknown : ManaCost::parse(card.manaCost).xCount() > 0 ? Match::Yes : Match::No;
+    } else if (int generic = 0; parseManaCostProp(prop, generic)) {
+        // MANACOST-EXACT: the printed mana cost is exactly {N}; Unknown when the server can't say what the cost is.
+        m = !card.manaCostKnown ? Match::Unknown : manaCostIsExactly(card.manaCost, generic) ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("token")) {
         m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("Historic")) {
