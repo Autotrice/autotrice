@@ -1023,6 +1023,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     stageTimer.start();
     Server_Game *const g = game;
     g->clearTriggerEvents(); // only events of this command may be offered triggers
+    if (type != GameCommand::DRAW_CARDS && type != GameCommand::UNDO_DRAW) {
+        g->setLastDrawOffers(-1, {}); // only a draw right before its undo may withdraw offers
+    }
     g->markCommandStart();
     g->clearSagaReadAhead();
     SagaLoreWatch sagaLore(g); // lore counters before the command, whoever changes them
@@ -1073,8 +1076,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers);
         // A command that paid for itself (turning a morph face up, foretelling) is undone as a whole with its payment,
         // so its offers are kept with the payment.
+        QList<QPair<int, int>> made;
         const bool withdrawable = getManaActionsRecorded() > manaBefore || (movedSpell.card && recordedMove);
-        g->offerTriggers(ges, withdrawable ? &sagaOffers : nullptr);
+        g->offerTriggers(ges, withdrawable ? &sagaOffers : &made);
+        if (type == GameCommand::DRAW_CARDS && command.GetExtension(Command_DrawCards::ext).number() == 1) {
+            g->setLastDrawOffers(getPlayerId(), made); // a single-card draw's offers, for its undo (CR 603.2)
+        }
     } else if (commandOffersZoneBatches(type) && response == Response::RespOk) {
         // A Resolve of a permanent spell is a card entering by the same move Play makes: its enters replacements
         // and triggers apply (a copy or choice it is waiting on has already held its enters event back).
