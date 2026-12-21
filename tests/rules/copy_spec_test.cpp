@@ -249,8 +249,8 @@ TEST(CloneSpec, GrantedLinesMustCarryTheSvarsTheyRun)
         {"TrigEnterBis", "DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ TrigEnterTer"},
         {"TrigEnterTer", "DB$ GainLife | LifeAmount$ 1"}};
     // Execute$ names an SVar the copy does not keep.
-    const CopySpec missing = parseLine(
-        "DB$ CopyPermanent | Defined$ Self | AddTriggers$ TrigEnter | AddSVars$ TrigEnter", chain);
+    const CopySpec missing =
+        parseLine("DB$ CopyPermanent | Defined$ Self | AddTriggers$ TrigEnter | AddSVars$ TrigEnter", chain);
     EXPECT_EQ(missing.unsupported, (QStringList{"value:CopyPermanent.AddTriggers"}));
     // The trigger and its first link are kept, but that link's own SubAbility$ is not.
     const CopySpec deep = parseLine(
@@ -280,7 +280,8 @@ TEST(CloneSpec, GrantedChainMayReachTheLineThatMadeTheCopy)
     // GainThisAbility$ encodes its own SVar, so a granted trigger may run it even when AddSVars$ is absent.
     const QString line = "DB$ Clone | ValidTgts$ Creature | GainThisAbility$ True | AddTriggers$ TrigSelf";
     const QMap<QString, QString> svars{
-        {"TrigSelf", "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigCopy"},
+        {"TrigSelf",
+         "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigCopy"},
         {"TrigCopy", line}};
     const CopySpec s = parseLine(line, svars);
     EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();
