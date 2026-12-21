@@ -728,18 +728,19 @@ TEST_F(CombatTest, LeavingTheBattlefieldLeavesCombat)
     EXPECT_EQ(attackCount(), 1);
     EXPECT_FALSE(combatEventsOf(ges).isEmpty());
 
-    // An attacked planeswalker that leaves drops the attack on it; the creature stops attacking.
+    // An attacked planeswalker that leaves keeps the creature attacking (CR 506.4c): nothing is left to damage.
     GameEventStorage ges2;
     CardToMove walkerMove;
     walkerMove.set_card_id(walker->getId());
     ASSERT_EQ(players[1]->moveCard(ges2, zone(players[1], ZoneNames::TABLE), {&walkerMove},
                                    zone(players[1], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
-    EXPECT_EQ(attackCount(), 0);
-    EXPECT_FALSE(other->getAttacking());
+    EXPECT_EQ(attackCount(), 1);
+    EXPECT_TRUE(other->getAttacking());
 }
 
-TEST_F(CombatTest, AttackerKeepsNoAttackingFlagWhenItsPlaneswalkerLeaves)
+// CR 506.4c / 510.1b: an attacker whose planeswalker left is still an attacking creature; it assigns no damage.
+TEST_F(CombatTest, AttackerStaysAttackingWhenItsPlaneswalkerLeaves)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
@@ -752,8 +753,8 @@ TEST_F(CombatTest, AttackerKeepsNoAttackingFlagWhenItsPlaneswalkerLeaves)
     ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE),
                                    0, 0),
               Response::RespOk);
-    EXPECT_EQ(attackCount(), 0);
-    EXPECT_FALSE(bear->getAttacking());
+    EXPECT_EQ(attackCount(), 1) << "the attack is kept, it just has nothing to damage";
+    EXPECT_TRUE(bear->getAttacking());
 }
 
 TEST_F(CombatTest, AttackerKeepsNoAttackingFlagWhenItsDefenderConcedes)
