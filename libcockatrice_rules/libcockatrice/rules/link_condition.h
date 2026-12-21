@@ -13,6 +13,7 @@
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
+#include <algorithm>
 
 namespace rules
 {
@@ -471,7 +472,9 @@ struct LinkGate
                 if (!playerFormReadable(out.playerContains)) {
                     out.reasons.append(prefix + QStringLiteral("ConditionPlayerContains"));
                 }
-                if (!out.playerDefined.isEmpty() && !playerFormReadable(out.playerDefined)) {
+                // The set to be contained in is required: without it the empty defined form names nobody and the
+                // gate would depend on what that returns.
+                if (out.playerDefined.isEmpty() || !playerFormReadable(out.playerDefined)) {
                     out.reasons.append(prefix + QStringLiteral("ConditionPlayerDefined"));
                 }
             }
@@ -583,6 +586,11 @@ struct LinkGate
         out.hasPresence = hasPresenceKeys(link) || link.has(QStringLiteral("ConditionNotPresent")) ||
                           link.has(QStringLiteral("ConditionPresent2"));
         if (!out.hasPresence) {
+            // A second compare with no second count: this early return used to drop it and without() then stripped
+            // the key, so the link ran as if the compare were not there. Name it and stay manual instead.
+            if (link.has(QStringLiteral("ConditionCompare2"))) {
+                out.reasons.append(prefix + QStringLiteral("ConditionCompare2"));
+            }
             out.onBattlefield = false;
             return out;
         }
@@ -729,6 +737,33 @@ struct LinkGate
         const QString expr = svar.trimmed();
         return linkfacts::castFixedCount(expr) || // P6a: counts fixed at cast read no board fact
                (onlyMovesEarlier && expr.startsWith(QLatin1String("Count$YourCounters")));
+    }
+
+    /// Whether @p turnPlayerId is on the same team as @p controllerId. No team formats are modelled here ("your
+    /// team is you", as ValidSelector reads `YourTeamCtrl`), so only the same player is on the team. One place for
+    /// the relation, so a team model would change only this.
+    static bool sameTeam(int turnPlayerId, int controllerId)
+    {
+        return turnPlayerId == controllerId;
+    }
+
+    /// `ConditionFirstCombat$`, from the combat count: the turn's first combat begins at beginning of combat (phase
+    /// 4) and runs through end of combat (phase 8). Before it (no combat begun yet) and the main phase after it
+    /// (still one) are not it, and neither is a second combat.
+    static bool firstCombatHolds(int combatsBegun, int phase)
+    {
+        return combatsBegun == 1 && phase >= 4 && phase <= 8;
+    }
+
+    /// Whether two colour lists name the same colours: Forge's colours are a set, so the order of the list (an
+    /// effect's `AddColor$` appends to the printed ones) is not meaningful.
+    static bool sameColors(QStringList a, QStringList b)
+    {
+        a.removeDuplicates();
+        b.removeDuplicates();
+        std::sort(a.begin(), a.end());
+        std::sort(b.begin(), b.end());
+        return a == b;
     }
 
     /// @p link without the keys parse() reads, so the effect is judged and planned on its own. Unchanged when the
