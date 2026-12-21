@@ -335,8 +335,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         return true; // RepeatEachPlayer: the player a RepeatEach iteration is on (repeat_each.h)
     }
     // PLAYER-SUBJECTS S2: each Triggered* form is available only where the trigger mode fills its own record field.
-    if (who == QLatin1String("ReplacedPlayer")) {
-        return scope.replacementBody; // C1-5: only inside a replacement body
+    if (who == QLatin1String("ReplacedPlayer") || who == QLatin1String("ReplacedTarget")) {
+        return scope.replacementBody; // C1-5: only inside a replacement body; ReplacedTarget is the damaged player
     }
     switch (PlayerSpec::parse(who).kind) {
         case PlayerSpec::Kind::Promised:
@@ -1305,7 +1305,22 @@ bool amountIsComputable(const ScriptAbility &ability,
                         bool hasTarget,
                         bool keyIsAmount = false)
 {
-    if (!svars || (!keyIsAmount && !readsComputedAmount(ability, key))) {
+    if (!svars) {
+        return false;
+    }
+    // t6b: a DamageDone replacement body binds `ReplaceCount$DamageAmount` to the damage it replaces when the body is
+    // planned, so any amount that names it (directly or through SVars) is worked out there.
+    if (triggerScope.replacementBody) {
+        QString text = value.trimmed();
+        for (int depth = 0; depth < 4 && !text.startsWith(QLatin1String("ReplaceCount$")) && svars->contains(text);
+             ++depth) {
+            text = svars->value(text).trimmed();
+        }
+        if (text.startsWith(QLatin1String("ReplaceCount$DamageAmount"))) {
+            return true;
+        }
+    }
+    if (!keyIsAmount && !readsComputedAmount(ability, key)) {
         return false;
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
@@ -2870,7 +2885,12 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         }
     } else {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-        if (moves && spec.players != TargetSpec::None) {
+        // A player target of ChangeZone is the player whose zone is searched or picked: zone.cpp judges the
+        // chooser / defined player and refuses the shapes the server can't resolve, so the blanket reason would
+        // hide its precise ones. Destroy and Pump have no player-target reader and keep the refusal.
+        const bool changeZoneReadsPlayer = api == QLatin1String("ChangeZone") && spec.players != TargetSpec::None &&
+                                           !spec.hasCards && spec.isSupported();
+        if (moves && spec.players != TargetSpec::None && !changeZoneReadsPlayer) {
             reasons.append(QStringLiteral("valid:Player"));
         }
         if (api == QLatin1String("BecomeMonarch") && spec.players == TargetSpec::None) {

@@ -452,7 +452,10 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
 bool grantedCostPayable(const QString &costText)
 {
     Cost cost = Cost::parse(costText);
-    if (cost.isSupported()) {
+    // An `X` in the cost is announced by the activator and charged through Cost::withX, so it is payable
+    // whatever it stands for; the rest of the cost decides.
+    const auto payable = [](const Cost &c) { return c.isSupported() || c.withX(0).isSupported(); };
+    if (payable(cost)) {
         return true;
     }
     QList<CostPart> rest;
@@ -467,7 +470,7 @@ bool grantedCostPayable(const QString &costText)
         }
     }
     cost.parts = rest;
-    return picks == 1 && cost.isSupported();
+    return picks == 1 && payable(cost);
 }
 
 } // namespace rules

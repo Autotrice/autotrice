@@ -4,6 +4,7 @@
 // origins, several cards (`ChangeNum$` above 1) and untargeted moves stay manual. Exception (ZONE-S4): an untargeted
 // move out of the caster's own hand to the battlefield or the top or bottom of their library, one card picked by the
 // caster from the cards matching `ChangeType$`.
+// T6-LIBPOS-SHUFFLE: a search's `Shuffle$ False` / `NoShuffle$ True` is honoured (the handler does not shuffle).
 
 #include "../count_expr.h"
 #include "../defined_spec.h"
@@ -127,6 +128,21 @@ QStringList shuffleReasons(const ScriptAbility &ability, bool pick = false)
         return {QStringLiteral("param:ChangeZone.Shuffle")};
     }
     return {};
+}
+
+/// T6-LIBPOS-SHUFFLE: `Shuffle$ False` / `NoShuffle$ True` on a library search. The search handler reads both and does
+/// not shuffle (the script decides whether a later link shuffles), so the "the shuffle must come from a later link"
+/// refusal of the search shape is settled here, once for every ChangeZone shape, like the visibility block below.
+void settleDeferredShuffle(const ScriptAbility &ability, QStringList &reasons)
+{
+    const bool shuffleFalse = ability.has(QStringLiteral("Shuffle")) &&
+                              ability.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("False");
+    const bool noShuffleTrue = ability.has(QStringLiteral("NoShuffle")) &&
+                               ability.param(QStringLiteral("NoShuffle")).trimmed() == QLatin1String("True");
+    if (shuffleFalse || noShuffleTrue) {
+        reasons.removeAll(QStringLiteral("zone:ChangeZone.Shuffle"));
+        reasons.removeAll(QStringLiteral("zone:ChangeZone.NoShuffle"));
+    }
 }
 
 /// CHANGEZONE-V4: `Tapped$ True` is only for a move onto the battlefield.
@@ -360,12 +376,11 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
         return {};
     }
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-    static const QSet<QString> forms = {"You",           "Player",
-                                        "Opponent",      "Player.Opponent",
-                                        "Player.Other",  "TargetedController",
-                                        "Targeted",      "TargetedPlayer",
-                                        "TargetedOwner", "ParentTarget",
-                                        "ChosenPlayer"}; // J4c: ChosenPlayer needs a ChoosePlayer link
+    static const QSet<QString> forms = {
+        "You",           "Player",         "Opponent",      "Player.Opponent", "Player.Other", "TargetedController",
+        "Targeted",      "TargetedPlayer", "TargetedOwner", "ParentTarget",
+        "ChosenPlayer",    // J4c: ChosenPlayer needs a ChoosePlayer link
+        "ReplacedTarget"}; // t6b: the damaged player of a replacement body
     const bool others = who != QLatin1String("You");
     const PlayerSpec spec = PlayerSpec::parse(who);
     // CHANGEZONE-V6: a Triggered* form; checkChain keeps them to the chains that have one.
@@ -2229,6 +2244,8 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(reason);
         }
     }
+    // T6-LIBPOS-SHUFFLE: the shuffle parameters of a search are settled once here (see settleDeferredShuffle).
+    settleDeferredShuffle(ability, reasons);
     // Q6c: the two-destination forms (top or bottom of a library, hand or graveyard) ride a targeted move, a pick or
     // a search. The combination is checked once here; the single params are removed when it is one the server reads.
     if (ability.has(QStringLiteral("AlternativeDecider")) || ability.has(QStringLiteral("DestinationAlternative")) ||

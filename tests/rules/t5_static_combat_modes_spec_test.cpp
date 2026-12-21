@@ -93,11 +93,11 @@ TEST(T5StaticCombatModes, CantBlockByNoAbilitiesPair)
                                    "Creature.!NoAbilities"));
 }
 
-// Graxiplon: `Count$MostProminentCreatureType <selector>` is not a count the rules read.
-TEST(T5StaticCombatModes, CantBlockBySharedCreatureTypeCountStaysManual)
+// `Count$YouScryThisTurn` is not a count the rules read.
+TEST(T5StaticCombatModes, CantBlockByUnreadCountStaysManual)
 {
     expectManual(QStringLiteral("Mode$ CantBlockBy | ValidAttacker$ Card.Self | CheckSVar$ X | SVarCompare$ LT3"),
-                 QStringLiteral("SVar:X:Count$MostProminentCreatureType Creature.DefenderCtrl\n"));
+                 QStringLiteral("SVar:X:Count$YouScryThisTurn\n"));
 }
 
 // Hooded Horror: `PlayerCountPlayers$HighestValid <selector>` is not a count the rules read.

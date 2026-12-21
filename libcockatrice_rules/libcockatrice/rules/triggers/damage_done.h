@@ -11,19 +11,24 @@ namespace rules
 {
 
 /// What a damage trigger's `ValidSource$` / `ValidTarget$` accepts: comma-separated alternatives, each either a
-/// player word (`Player`, `You`, `Opponent`, `Player.Opponent`) or a card expression ValidSelector reads.
+/// player word (`Player`, `You`, `Opponent`, `Player.Opponent`, `Player.TriggeredDefendingPlayer`) or a card
+/// expression ValidSelector reads.
 struct DamageParty
 {
     bool any = true;        ///< nothing written: every source or target
     bool anyPlayer = false; ///< `Player`
     bool you = false;       ///< `You`: the trigger's controller
     bool opponent = false;  ///< `Opponent` / `Player.Opponent`: a player other than the controller
-    bool cards = false;     ///< at least one card alternative is written
-    ValidSelector card;     ///< the card alternatives only, judged against the source or the damaged card
-    bool selfOnly = false;  ///< the card alternatives are exactly `Card.Self`
+    /// `Player.TriggeredDefendingPlayer`: the player the damage was dealt to as the defending player. Combat
+    /// damage to a player can only be dealt to the player the source attacks, so the damaged player is that one.
+    bool triggeredDefendingPlayer = false;
+    bool cards = false;    ///< at least one card alternative is written
+    ValidSelector card;    ///< the card alternatives only, judged against the source or the damaged card
+    bool selfOnly = false; ///< the card alternatives are exactly `Card.Self`
 
     /// True when a player target is accepted. @p controlledByYou: the damaged player is the trigger's controller.
-    [[nodiscard]] bool acceptsPlayer(bool controlledByYou) const;
+    /// @p isDefendingPlayer: the damaged player is the defending player (combat damage dealt to a player).
+    [[nodiscard]] bool acceptsPlayer(bool controlledByYou, bool isDefendingPlayer = false) const;
 };
 
 /// The `Mode$ DamageDone` / `DamageDoneOnce` / `DamageDealtOnce` / `DamageAll` part of a `T:` line. Parsed by
