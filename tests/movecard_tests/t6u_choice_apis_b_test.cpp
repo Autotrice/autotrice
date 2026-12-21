@@ -20,6 +20,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -266,6 +267,13 @@ protected:
         return player->cmdPromptResponse(cmd, rc, ges);
     }
 
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
     /// The player the pending question is addressed to.
     Server_Player *responder() const
     {
@@ -320,6 +328,10 @@ TEST_F(ChoiceApisBTest, TwoPilesDefaultsToRememberedCardsAndActivatorSeparator)
     EXPECT_EQ(handSize(players[0]), hand0 + 1) << "the chosen pile went to the hand";
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave0 + 2 + 1)
         << "the other pile and the spell went to the graveyard";
+    // One undo puts both piles back.
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand0);
 }
 
 // Zone$ is read beside remembered cards too (it only narrowed targeted piles before).
