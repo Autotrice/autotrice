@@ -901,8 +901,8 @@ int maxLandPlays(Server_Game *game, int playerId)
         return serverrules::controlsMoreLandsThanYou(*library, limited, controller);
     };
     // A gated static applies only while its condition holds (the board is read only for a gated line).
-    auto conditionHolds = [&](const rules::LandPlayStatic &spec, const rules::CardFace &face,
-                              Server_Player *controller, const Server_Card *card) -> bool {
+    auto conditionHolds = [&](const rules::LandPlayStatic &spec, const rules::CardFace &face, Server_Player *controller,
+                              const Server_Card *card) -> bool {
         if (!spec.condition.conditional) {
             return true;
         }
@@ -1003,7 +1003,8 @@ int maxLandPlays(Server_Game *game, int playerId)
     // The statics of an Effect lasting this turn ("you may play an additional land this turn").
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, *library)) {
         const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(effect.ability);
-        if (!spec.isSupported() || !effect.controller || !conditionHolds(spec, *effect.face, effect.controller, effect.card) ||
+        if (!spec.isSupported() || !effect.controller ||
+            !conditionHolds(spec, *effect.face, effect.controller, effect.card) ||
             !spec.affects(effect.controller->getPlayerId() == playerId, moreLandsFor(spec, effect.controller))) {
             continue;
         }

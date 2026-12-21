@@ -199,8 +199,8 @@ bool casterSuffixHolds(Server_Game *game, const Provider &p, int casterId)
             if (!attacker->getZone()) {
                 return false;
             }
-            const CombatAttack *attack = game->getCombat().findAttack(
-                attacker->getZone()->getPlayer()->getPlayerId(), attacker->getId());
+            const CombatAttack *attack =
+                game->getCombat().findAttack(attacker->getZone()->getPlayer()->getPlayerId(), attacker->getId());
             return attack && attack->defenderPlayerId == casterId;
         }
     }

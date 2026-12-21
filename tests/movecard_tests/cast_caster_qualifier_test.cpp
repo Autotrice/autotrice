@@ -8,6 +8,8 @@
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_cast_restrictions.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -16,54 +18,52 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
-#include <iostream>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_restriction.h>
+#include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/play_permission_static.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include "game/server_cast_restrictions.h"
-#include "game/server_combat.h"
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
-#include <QFile>
-#include <libcockatrice/rules/effect_registry.h>
-#include <QProcessEnvironment>
-#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
-#include <libcockatrice/rules/play_permission_static.h>
-#include <libcockatrice/rules/count_expr.h>
-#include <libcockatrice/rules/script_support.h>
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
@@ -127,11 +127,13 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"hush", "Name:Active Hush\nManaCost:2\nTypes:Enchantment\n"
-             "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.!Active | Description$ Only the active player casts.\n"},
-    {"flashwalker", "Name:Off-Turn Walker\nManaCost:3\nTypes:Planeswalker Test\nLoyalty:3\n"
-                    "S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Activated.Loyalty | Caster$ Player.!Active | "
-                    "Description$ Flash loyalty off-turn.\n"},
+    {"hush",
+     "Name:Active Hush\nManaCost:2\nTypes:Enchantment\n"
+     "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.!Active | Description$ Only the active player casts.\n"},
+    {"flashwalker",
+     "Name:Off-Turn Walker\nManaCost:3\nTypes:Planeswalker Test\nLoyalty:3\n"
+     "S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Activated.Loyalty | Caster$ Player.!Active | "
+     "Description$ Flash loyalty off-turn.\n"},
     {"omen", "Name:Test Omen\nManaCost:1 R\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
              "S:Mode$ CantBeCast | ValidCard$ Creature | Caster$ Player.EnchantedController | Description$ x\n"},
     {"curse", "Name:Test Curse\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Player\n"

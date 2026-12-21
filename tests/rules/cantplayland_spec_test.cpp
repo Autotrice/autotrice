@@ -58,8 +58,7 @@ TEST(CantplaylandSpecTest, OtherFormsStayManual)
 {
     for (const char *line :
          {"Mode$ CantPlayLand | ValidCard$ Card.setARN", "Mode$ CantPlayLand | ValidCard$ Card.NamedCard",
-          "Mode$ CantPlayLand | Player$ You | Origin$ Hand",
-          "Mode$ CantPlayLand | Player$ Player.IsRemembered"}) {
+          "Mode$ CantPlayLand | Player$ You | Origin$ Hand", "Mode$ CantPlayLand | Player$ Player.IsRemembered"}) {
         const LandPlayStatic spec = parse(line);
         EXPECT_TRUE(spec.present) << line;
         EXPECT_FALSE(spec.isSupported()) << line;
