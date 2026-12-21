@@ -3,6 +3,7 @@
 #include "ability_grant.h"
 #include "attach_spec.h"
 #include "cost_modifier.h"
+#include "defined_spec.h"
 #include "effect_registry.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
@@ -615,6 +616,14 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                        value == QLatin1String("ChosenCard") || value == QLatin1String("Imprinted")) {
                 // MEMORY-DEFINED: the shared Defined reader names the card (an attachment's host or one kept by an
                 // earlier link of the chain or on the source permanent).
+                spec.defineMemory = true;
+                spec.defineMemoryForm = value;
+            } else if (const DefinedSpec shared = DefinedSpec::parse(value);
+                       shared.isSupported() && !shared.hasPlayerPart() &&
+                       (shared.kind == DefinedSpec::Targeted || shared.kind == DefinedSpec::Self ||
+                        shared.kind == DefinedSpec::Remembered)) {
+                // MEMORY-DEFINED: every other card form the shared reader resolves names the card the same way
+                // (`Targeted.<selector>`, `Self.<selector>`, `RememberedLKI`).
                 spec.defineMemory = true;
                 spec.defineMemoryForm = value;
             } else {
