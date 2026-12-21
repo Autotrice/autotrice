@@ -261,7 +261,9 @@ public:
             mutators::setCardTapped(taker, ges, card, false, true);
             step.data.insert(QStringLiteral("wasTapped"), true);
         }
-        if (untilEndOfTurn && !keywords.isEmpty()) {
+        // AddKWs$ is always an until-end-of-turn grant (the oracle text of a permanent control change still says
+        // "it gains haste until end of turn"), so it does not depend on the control's own duration.
+        if (!keywords.isEmpty()) {
             EndOfTurnBuff buff;
             buff.targetPlayerId = takerId;
             buff.targetCardId = card->getId();

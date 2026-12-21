@@ -264,7 +264,7 @@ TEST(TrigSpellParams, AbilityCastXCostAndTargetsWaitForATargetEvent)
               (QStringList{"trigger-param:AbilityCast.IsSingleTarget"}));
 }
 
-TEST(TrigSpellParams, SpellAbilityCastKeepsTheXCostShape)
+TEST(TrigSpellParams, SpellAbilityCastReadsTheSpellAndAbilityShape)
 {
     const TriggerSpec good = specOf("Mode$ SpellAbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated,Spell | "
                                     "HasXManaCost$ True | Execute$ X");
@@ -272,19 +272,21 @@ TEST(TrigSpellParams, SpellAbilityCastKeepsTheXCostShape)
     EXPECT_TRUE(good.requiresXCost);
     EXPECT_TRUE(good.matches(TriggerSpec::Event::AbilityActivated));
 
-    EXPECT_TRUE(reasonsOf("Mode$ SpellAbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated,Spell | "
-                          "Execute$ X")
-                    .contains(QStringLiteral("trigger-param:SpellAbilityCast.HasXManaCost")));
+    // HasXManaCost$ is optional: without it the trigger listens for any matching spell or ability, and the copy
+    // chain decides whether it can run.
+    EXPECT_FALSE(reasonsOf("Mode$ SpellAbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated,Spell | "
+                           "Execute$ X")
+                     .contains(QStringLiteral("trigger-param:SpellAbilityCast.HasXManaCost")));
 
-    // The ability half has no target event yet: these are listed under Unfinished, not cleared.
+    // TargetsValid$ / IsSingleTarget$ read the same target event for a spell and for an activated ability.
     const QStringList targets =
         reasonsOf("Mode$ SpellAbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated,Spell | "
                   "TargetsValid$ Card.Self | Execute$ X");
-    EXPECT_TRUE(targets.contains(QStringLiteral("trigger-param:SpellAbilityCast.TargetsValid")));
+    EXPECT_FALSE(targets.contains(QStringLiteral("trigger-param:SpellAbilityCast.TargetsValid")));
     const QStringList single =
         reasonsOf("Mode$ SpellAbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated,Spell | "
                   "IsSingleTarget$ True | TargetsValid$ Card.Self | Execute$ X");
-    EXPECT_TRUE(single.contains(QStringLiteral("trigger-param:SpellAbilityCast.IsSingleTarget")));
+    EXPECT_FALSE(single.contains(QStringLiteral("trigger-param:SpellAbilityCast.IsSingleTarget")));
 }
 
 TEST(TrigSpellParams, CanTargetOtherConditionStaysManual)

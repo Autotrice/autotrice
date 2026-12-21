@@ -293,8 +293,8 @@ struct EffectStaticSpec
     bool endsWhenRememberedLeave = false;
     bool endsWhenImprintedLeave = false;
     /// `ExileOnMoved$ Zone`: the effect ends when a remembered card leaves that zone. `ForgetOnMoved$ Zone`: that card
-    /// is dropped from the remembered set instead. Zone is Battlefield, Exile, Graveyard or (ExileOnMoved only) Stack;
-    /// empty when absent.
+    /// is dropped from the remembered set instead. Zone is Battlefield, Exile, Graveyard or (ExileOnMoved only) Stack,
+    /// or a comma list of them; empty when absent.
     QString exileOnMoved;
     QString forgetOnMoved;
     /// `ForgetCounter$ Type`: a remembered card is dropped from the set once it has no counter of that type left
