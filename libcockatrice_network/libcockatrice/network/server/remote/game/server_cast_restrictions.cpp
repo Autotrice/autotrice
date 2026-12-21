@@ -215,6 +215,10 @@ bool cardMatches(const rules::CardScriptLibrary &library,
     if (!p.spec.hasCard) {
         return true;
     }
+    // `ValidCard$ Card.EffectSource`: the card the hosting Effect came from is the line's own source.
+    if (p.spec.effectSource && card != p.card) {
+        return false;
+    }
     rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(), card == p.card,
                                      p.card->getParentCard() == card, p.card);
     if (p.effect) {
@@ -358,6 +362,10 @@ int loyaltyActivationLimit(Server_Game *game, const rules::CardScriptLibrary &li
     eachProvider(game, library, rules::CastRestrictionStatic::NumLoyaltyAct, nullptr, [&](const Provider &p) {
         if (cardMatches(library, p, source, source->getZone()->getPlayer()->getPlayerId()) &&
             conditionHolds(game, library, p)) {
+            // OnlySourceAbs$: the extra activations are the source card's alone.
+            if (p.spec.onlySourceAbs && p.card != source) {
+                return false;
+            }
             twice |= p.spec.loyaltyTwice;
             additional += p.spec.loyaltyAdditional;
         }
@@ -479,16 +487,24 @@ QString castTimingRefusal(Server_Game *game,
     // CAST-SVAR: "Cast this spell only if ..." (CheckSVar$ / SVarCompare$, IsPresent$ / PresentCompare$ ... on the SP
     // line) is measured when the spell is cast, like an activated ability's activation gate (server_abilities).
     // `Condition$` (Kicked, Delirium, OptionalCost ...) is not: it is judged when the spell resolves, so it never
-    // refuses the cast (#1919). A measurable gate the board can't judge now (Unknown), or one it can't read, refuses
-    // rather than guess: the players cast it by hand.
+    // refuses the cast (#1919), and neither is the resolver's `ConditionPresent$` family (#1974). A measurable gate
+    // the board can't judge now (Unknown), or one it can't read, refuses rather than guess: the players cast it by
+    // hand.
     for (const rules::ScriptAbility &line : face->abilities) {
         if (line.kind != QLatin1String("SP")) {
             continue;
         }
         rules::ScriptAbility gateOnly = line;
         gateOnly.params.clear();
+        // Every key StaticCondition reads for a cast restriction, and no resolve-only condition key.
+        static const QSet<QString> castGateKeys = {
+            QStringLiteral("CheckSVar"),         QStringLiteral("SVarCompare"),    QStringLiteral("CheckSecondSVar"),
+            QStringLiteral("SecondSVarCompare"), QStringLiteral("CheckThirdSVar"), QStringLiteral("ThirdSVarCompare"),
+            QStringLiteral("IsPresent"),         QStringLiteral("PresentCompare"), QStringLiteral("PresentZone"),
+            QStringLiteral("PresentPlayer"),     QStringLiteral("PresentDefined"), QStringLiteral("IsPresent2"),
+            QStringLiteral("PresentCompare2"),   QStringLiteral("PresentZone2"),   QStringLiteral("PresentPlayer2")};
         for (const auto &pair : line.params) {
-            if (pair.first != QLatin1String("Condition")) {
+            if (castGateKeys.contains(pair.first)) {
                 gateOnly.params.append(pair);
             }
         }

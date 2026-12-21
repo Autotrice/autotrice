@@ -1149,16 +1149,9 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",
-                                           "ValidCard",
-                                           "ValidLKI",
-                                           "Origin",
-                                           "Destination",
-                                           "ReplaceWith",
-                                           "ReplacementResult",
-                                           "ActiveZones",
-                                           "Cycling",
-                                           "ExcludeDestination"};
+    static const QSet<QString> lineKeys = {"Event",       "ValidCard",         "ValidLKI",          "Origin",
+                                           "Destination", "ReplaceWith",       "ReplacementResult", "ActiveZones",
+                                           "Cycling",     "ExcludeDestination"};
     if (!onlyKeys(r, lineKeys)) {
         return false;
     }
@@ -1961,11 +1954,26 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
         out.prevent = true;
         return true;
     }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    // "That player loses that much life instead" (Plague Drone, Tainted Remedy) names the replaced player.
+    static const QSet<QString> loseKeys = {"Defined", "LifeAmount"};
+    if (body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("LoseLife") &&
+        onlyKeys(body, loseKeys) &&
+        body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ReplacedPlayer")) {
+        QString lost = body.param(QStringLiteral("LifeAmount")).trimmed();
+        if (!lost.startsWith(QLatin1String("ReplaceCount$"))) {
+            lost = face.svars.value(lost).trimmed();
+        }
+        if (lost != QLatin1String("ReplaceCount$LifeGained")) {
+            return false;
+        }
+        out.loseInstead = true;
+        return true;
+    }
     // An amount body is only read for the holder's own gain (as before): others' gain lines stay manual.
     if (who != QLatin1String("You")) {
         return false;
     }
-    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
     static const QSet<QString> bodyKeys = {"VarName", "VarValue"};
     if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceEffect") ||
         !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("VarName")).trimmed() != QLatin1String("LifeGained")) {
@@ -1977,6 +1985,49 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
         return true;
     }
     static const QRegularExpression plus(QStringLiteral("^ReplaceCount\\$LifeGained/Plus\\.([1-9]\\d*)$"));
+    const QRegularExpressionMatch m = plus.match(value);
+    if (!m.hasMatch()) {
+        return false;
+    }
+    bool ok = false;
+    out.add = m.captured(1).toInt(&ok);
+    return ok && out.add <= 1000;
+}
+
+/// MILL-REPLACE: a permanent's `Event$ Mill | ActiveZones$ Battlefield | [ValidPlayer$ You|Opponent|Player.Opponent] |
+/// ReplaceWith$ <SVar>` line whose body is `DB$ ReplaceEffect | VarName$ Number | VarValue$
+/// ReplaceCount$Number/Twice|Plus.<N>` (Bruvac the Grandiloquent, The Water Crystal). Anything else is not read.
+static bool parseMillAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::MillAmount &out)
+{
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer",
+                                           "ReplaceWith", "Description", "AILogic"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Mill") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
+    if (who == QLatin1String("You")) {
+        out.you = true;
+    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent")) {
+        out.opponent = true;
+    } else if (!who.isEmpty() && who != QLatin1String("Player")) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"VarName", "VarValue"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceEffect") ||
+        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("VarName")).trimmed() != QLatin1String("Number")) {
+        return false;
+    }
+    QString value = body.param(QStringLiteral("VarValue")).trimmed();
+    if (!value.startsWith(QLatin1String("ReplaceCount$"))) {
+        value = face.svars.value(value).trimmed();
+    }
+    if (value == QLatin1String("ReplaceCount$Number/Twice")) {
+        out.multiplier = 2;
+        return true;
+    }
+    static const QRegularExpression plus(QStringLiteral("^ReplaceCount\\$Number/Plus\\.([1-9]\\d*)$"));
     const QRegularExpressionMatch m = plus.match(value);
     if (!m.hasMatch()) {
         return false;
@@ -2635,13 +2686,16 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
     }
     if (link.api == QLatin1String("ChangeZone")) {
         // The move handler judges the parameters; only the card words a DamageDone body can name are allowed here.
-        static const QSet<QString> keys = {"Defined",    "Origin",           "Destination",      "Hidden",
-                                           "Reveal",     "Shuffle",          "NoShuffle",        "LibraryPosition",
-                                           "SubAbility", "SpellDescription", "StackDescription", "RememberChanged"};
+        // t6b: `DefinedPlayer$ ReplacedTarget` picks from the damaged player's zone (Immortal Coil), with Forge's
+        // `Mandatory$` making the pick take every card when the zone holds no more than the count.
+        static const QSet<QString> keys = {
+            "Defined",    "DefinedPlayer",    "Origin",           "Destination",    "Hidden",     "Reveal",
+            "Shuffle",    "NoShuffle",        "LibraryPosition",  "Mandatory",      "ChangeType", "ChangeNum",
+            "SubAbility", "SpellDescription", "StackDescription", "RememberChanged"};
         static const QStringList forms = {"Self", "EffectSource", "Equipped", "Enchanted", "Remembered"};
         TriggerScope scope;
         scope.replacementBody = true;
-        return onlyKeys(link, keys) && forms.contains(who) &&
+        return onlyKeys(link, keys) && (who.isEmpty() || forms.contains(who)) &&
                checkAbilityLink(link, false, &face.svars, scope).isEmpty();
     }
     if (link.api == QLatin1String("ImmediateTrigger")) {
@@ -3345,6 +3399,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"LoseMana", LoseManaEvent},
         {"BeginPhase", BeginPhaseEvent},
         {"BeginTurn", BeginTurnEvent},
+        {"Mill", MillEvent},
     };
     spec.events = eventBits.value(line.api, 0);
 
@@ -3485,6 +3540,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseLifeGainAmount(face, line, spec.lifeGain)) {
         spec.kind = LifeGainAmountLine;
+        return spec;
+    }
+
+    if (parseMillAmount(face, line, spec.millAmount)) {
+        spec.kind = MillAmountLine;
         return spec;
     }
 

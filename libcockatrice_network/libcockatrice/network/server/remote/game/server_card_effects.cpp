@@ -7877,7 +7877,15 @@ QString runResolveSegment(SegmentContext &seg,
                 Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
                 const int already = milledSoFar.value(p);
                 const int size = deck ? int(deck->getCards().size()) : 0;
-                const int taken = qMax(0, qMin(amount, size - already));
+                // MILL-REPLACE: Bruvac the Grandiloquent and The Water Crystal change how many cards an opponent
+                // mills. A line the server can't apply leaves the mill to the player.
+                const Server_Card *millReplacer = nullptr;
+                const int millAmount = effectsupport::replacedMillCount(library, players, p, amount, &millReplacer);
+                if (millReplacer) {
+                    return QStringLiteral("%1 changes how many cards %2 mills; resolve it by hand")
+                        .arg(nameOf(millReplacer), p->getPlayerName());
+                }
+                const int taken = qMax(0, qMin(millAmount, size - already));
                 // A redirect to exile, hand or the library's bottom is applied when the step runs; a replacer the
                 // server can't apply, or a redirect to the library's top (the card would still be there to be taken by
                 // the next link), leaves the mill to the player.
@@ -7915,6 +7923,8 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
                 milledSoFar[p] = already + taken;
+                // One step per player: a replacement may mill a different number from the same event.
+                steps.append({Step::Mill, {p}, millAmount});
             }
             if (rememberMilled) {
                 remembered.produced = true;
@@ -7923,7 +7933,6 @@ QString runResolveSegment(SegmentContext &seg,
                 // The later links of this plan read the cards now; the source keeps them once the plan runs.
                 remembered.imprinted.append(imprintCards);
             }
-            steps.append({Step::Mill, milling, amount});
             if (imprint && !imprintCards.isEmpty()) {
                 Step imprintStep{Step::Handler, {}, 0};
                 imprintStep.effect = effecthandlers::makeImprintEffect(sourcePermanent, imprintCards, true);
