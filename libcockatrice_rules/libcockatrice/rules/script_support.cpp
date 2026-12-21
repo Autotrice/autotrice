@@ -139,9 +139,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "RememberPumped"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
-        // The memory links a static chain runs: remember the trigger's own objects. NoteNumber$, RememberAll$, the
-        // forget forms (a moved card is already dropped from memory) and the noted-card resets stay manual.
-        {"Bookkeeping", {"Defined", "RememberObjects", "SubAbility"}},
+        // The memory links a static chain runs: remember the trigger's own objects, a selector over a zone
+        // (RememberAll$ with RememberZone$) or the cards an earlier link made (ImprintCards$). NoteNumber$, the
+        // noted-card family, and the forget forms (a moved card is already dropped from memory) stay manual.
+        {"Bookkeeping", {"Defined", "RememberObjects", "RememberAll", "RememberZone", "ImprintCards", "SubAbility"}},
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
         {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -1630,6 +1631,13 @@ bool checkLifeManaSmallParam(const ScriptAbility &ability,
     return false;
 }
 
+/// `RememberZone$` names a zone a Bookkeeping `RememberAll$` scans; the server maps the word to its zone.
+bool rememberZoneReadable(const QString &zone)
+{
+    static const QSet<QString> zones = {"Battlefield", "Graveyard", "Exile", "Hand", "Library"};
+    return zones.contains(zone);
+}
+
 void checkParams(const ScriptAbility &ability,
                  const QSet<QString> &allowed,
                  QStringList &reasons,
@@ -2714,6 +2722,26 @@ void checkParams(const ScriptAbility &ability,
     if (ability.api == QLatin1String("ExchangeLifeVariant") && !ability.has(QStringLiteral("Mode"))) {
         // EXCHANGE-LIFE-VARIANT: what of the source is exchanged with the life total.
         reasons.append(QStringLiteral("param:ExchangeLifeVariant.Mode"));
+    }
+    if (ability.api == QLatin1String("Bookkeeping")) {
+        // MEMORY-BOOKKEEPING: the extra memory links read a named set. ImprintCards$ names what to keep as
+        // imprinted through the same Defined forms as RememberObjects$; RememberAll$ is a card selector over
+        // RememberZone$ (the battlefield when the zone is not given).
+        for (const QString &key : {QStringLiteral("ForgetObjects"), QStringLiteral("ImprintCards")}) {
+            if (ability.has(key)) {
+                reasons.append(DefinedSpec::parse(ability.param(key)).reasons(ability.api, false));
+            }
+        }
+        const QString rememberAll = ability.param(QStringLiteral("RememberAll")).trimmed();
+        if (!rememberAll.isEmpty()) {
+            for (const QString &part : ValidSelector::unsupportedWithSVars(rememberAll, svars)) {
+                reasons.append(QStringLiteral("valid:RememberAll.") + part);
+            }
+        }
+        const QString zone = ability.param(QStringLiteral("RememberZone")).trimmed();
+        if (!zone.isEmpty() && !rememberZoneReadable(zone)) {
+            reasons.append(QStringLiteral("param:Bookkeeping.RememberZone"));
+        }
     }
 }
 
@@ -5484,6 +5512,38 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                     amountIsComputable(ability, key, ability.param(key), svars, triggerScope, hasTarget, true)) {
                     registeredReasons.removeAt(i);
                 }
+            }
+        }
+        // STORE-SVAR-EXPR: the store's Expression shape depends on Type$, so its family names the type
+        // (`expr:StoreSVar.Calculate`) instead of the parameter the generic pass above reads. Re-judge the shapes the
+        // resolve handler (game/effects/dice_handler.cpp, StoreSvarHandler) works out.
+        if (ability.api == QLatin1String("StoreSVar") && svars) {
+            const QString type = ability.param(QStringLiteral("Type")).trimmed();
+            const QString stored = ability.param(QStringLiteral("Expression")).trimmed();
+            const auto amount = [&](const QString &text) {
+                if (text.isEmpty()) {
+                    return false;
+                }
+                const CountExpr e = CountExpr::parseAmount(text, *svars);
+                return e.isSupported() && (!e.usesTarget() || hasTarget || ability.has(QStringLiteral("ValidTgts")));
+            };
+            static const QRegularExpression countSvarOp(
+                QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(.+)$"));
+            static const QRegularExpression calculateOp(QStringLiteral("^([^/]+)/(Plus|Minus|Times)\\.([^/]+)$"));
+            bool readable = false;
+            if (type == QLatin1String("CountSVar")) {
+                const QRegularExpressionMatch op = countSvarOp.match(stored);
+                readable = op.hasMatch() ? amount(op.captured(1)) && amount(op.captured(3)) : amount(stored);
+            } else if (type == QLatin1String("Calculate")) {
+                const QRegularExpressionMatch op = calculateOp.match(stored);
+                readable = op.hasMatch() ? amount(op.captured(1)) && amount(op.captured(3)) : amount(stored);
+            } else if (type == QLatin1String("Count")) {
+                // Forge's Type$ Count writes `Count$` in front of the expression (`Delirium.1.0`).
+                readable = amount(stored) || amount(QStringLiteral("Count$") + stored);
+            }
+            if (readable) {
+                registeredReasons.removeAll(
+                    QStringLiteral("expr:StoreSVar.%1").arg(type.isEmpty() ? QStringLiteral("Type") : type));
             }
         }
         reasons.append(registeredReasons);
