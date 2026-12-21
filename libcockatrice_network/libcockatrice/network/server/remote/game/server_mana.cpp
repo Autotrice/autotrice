@@ -1295,12 +1295,14 @@ void ManaTapper::applyKeepingLifeLost(ManaTapResult &checked, GameEventStorage &
 {
     const int lifeBefore = player->getLifeTotal();
     apply(checked, ges);
-    if (checked.record.lifePaid > 0) {
+    if (checked.record.lifePaid > 0 || checked.record.selfDamage > 0) {
+        // #1976/#1985: what the payment and the damage really cost (a replacement may change either), so undo gives
+        // back exactly that.
         checked.record.lifePaid = qMax(0, lifeBefore - player->getLifeTotal());
     }
 }
 
-void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) const
+void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
 {
     player->syncRestrictedMana(); // before the counters rise: lots a hook-less change left behind must not be revived
     // Everything checked: tap and add the mana in one batch.
@@ -1394,6 +1396,20 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
     }
     if (checked.record.lifePaid > 0) {
         mutators::changeLife(player, ges, -checked.record.lifePaid);
+    }
+    if (checked.record.selfDamage > 0) {
+        // #1985: the painland rider is damage the permanent deals to its controller, not more life paid: `IsDamage$
+        // True` life-loss replacements (Worship, Archon of Coronation) apply, and DamageDone watchers hear it.
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        Server_Card *source = table ? table->getCard(checked.record.cardId) : nullptr;
+        mutators::changeLife(player, ges, -checked.record.selfDamage, nullptr, true);
+        if (source) {
+            checked.record.offeredTokens += effectsupport::offerDamage(
+                game,
+                {effectsupport::damageEvent(library, source, player->getPlayerId(), player, nullptr, false, false,
+                                            checked.record.selfDamage)},
+                ges);
+        }
     }
     // CS10: a mana ability is an activated ability too (CR 605.1a). Watchers that name no ValidSA$, or only hasTapCost
     // / !hasTapCost (Artifact Possession, Haunting Wind, Powerleech: "without {T} in its activation cost"), hear it;
@@ -2161,8 +2177,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     record.cardId = card->getId();
     record.cardName = card->getName();
     // a player who can't lose life pays none (refused above) and takes the damage without losing any
-    record.lifePaid =
-        serverrules::canLoseLife(player) ? ability.lifeCost + ability.selfDamage + manaPlan.payment.life : 0;
+    record.lifePaid = serverrules::canLoseLife(player) ? ability.lifeCost + manaPlan.payment.life : 0;
+    // #1985: the painland rider is damage, applied by apply() on its own, not folded into the life paid.
+    record.selfDamage = ability.selfDamage;
     record.notTapped = !ability.taps;
     record.untappedSource = ability.untaps;
     record.sacrificed = ability.sacrificesSelf || runsOut || sacrificedId >= 0;
@@ -5625,11 +5642,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     record.cardName = result.cardName;
     record.lifePaid = result.spend.life;
     const int lifeBefore = player->getLifeTotal();
-    for (const ManaTapResult &tap : taps) {
+    int selfDamageApplied = 0;
+    for (ManaTapResult &tap : taps) {
         ManaTapper(game, player, *library).apply(tap, *ges);
         record.tappedIds << tap.record.cardId;
         record.tappedNames << tap.record.cardName;
         record.lifePaid += tap.record.lifePaid;
+        selfDamageApplied += tap.record.selfDamage;
+        record.offeredTokens += tap.record.offeredTokens;
         for (auto it = tap.record.counterDeltas.cbegin(); it != tap.record.counterDeltas.cend(); ++it) {
             record.counterDeltas[it.key()] += it.value();
         }
@@ -5665,8 +5685,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.spend.life > 0) {
         mutators::changeLife(player, *ges, -result.spend.life);
     }
-    if (record.lifePaid > 0) {
-        // #1976: what the payments really cost (a replacement such as Bloodletter's doubling may change it), so undo
+    if (record.lifePaid > 0 || selfDamageApplied > 0) {
+        // #1976/#1985: what the payments and the self-damage really cost (a replacement may change either), so undo
         // gives back exactly that.
         record.lifePaid = qMax(0, lifeBefore - player->getLifeTotal());
     }

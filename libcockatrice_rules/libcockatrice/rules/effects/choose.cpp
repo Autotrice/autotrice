@@ -52,22 +52,39 @@ QString capitalised(QString word)
 namespace
 {
 
-/// An Animate or Cleanup link whose only mention of `ChosenColor` is an Animate's `Colors$`. @p reads is set when it is
-/// that Animate.
+/// A link that does not misuse `ChosenColor`: one that never names it, an Animate whose `Colors$` reads it (@p reads
+/// is set), or a Cleanup that forgets it. Anything else that names the colour is a reader we don't know.
 bool animateOrCleanupOnly(const ScriptAbility &step, bool &reads)
 {
     const QLatin1String chosen("ChosenColor");
-    if (!step.isValid() || (step.api != QLatin1String("Animate") && step.api != QLatin1String("Cleanup"))) {
+    if (!step.isValid()) {
         return false;
     }
+    bool names = false;
     for (const auto &[key, value] : step.params) {
-        if (step.api == QLatin1String("Animate") && key == QLatin1String("Colors")) {
-            reads = reads || splitList(value).contains(chosen);
-        } else if (value.contains(chosen)) {
-            return false;
-        }
+        names = names || value.contains(chosen);
     }
-    return true;
+    if (!names) {
+        return true; // e.g. the Draw after the Animate: it can't read the stored colour
+    }
+    if (step.api == QLatin1String("Animate")) {
+        for (const auto &[key, value] : step.params) {
+            if (key == QLatin1String("Colors") && splitList(value).contains(chosen)) {
+                reads = true;
+                return true;
+            }
+        }
+        return false;
+    }
+    if (step.api == QLatin1String("Cleanup")) {
+        for (const auto &[key, value] : step.params) {
+            if (value.contains(chosen) && key != QLatin1String("ClearChosenColor")) {
+                return false;
+            }
+        }
+        return true; // the choice ends here; clearing it is not a read
+    }
+    return false;
 }
 
 } // namespace
@@ -101,15 +118,17 @@ bool readOnlyByAnimate(const ScriptAbility &link, const QMap<QString, QString> &
 
 bool conjuresChosenName(const ScriptAbility &link)
 {
+    // A MakeCard whose name is the choice reads it whether it puts the card in a zone (a conjure) or only builds
+    // the object a later copy takes (`Zone$ None`). `Conjure$` is not needed: the server hands the name to MakeCard.
     return link.isValid() && link.api == QLatin1String("MakeCard") &&
            link.param(QStringLiteral("Name")).trimmed() == QLatin1String("ChosenName") &&
-           link.param(QStringLiteral("Conjure")).trimmed() == QLatin1String("True") &&
-           !link.param(QStringLiteral("Zone")).trimmed().isEmpty() &&
-           link.param(QStringLiteral("Zone")).trimmed() != QLatin1String("None");
+           !link.param(QStringLiteral("Zone")).trimmed().isEmpty();
 }
 
-ChooseSpec
-ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, const QMap<QString, QString> *svars)
+ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
+                             const QStringList *creatureTypes,
+                             const QMap<QString, QString> *svars,
+                             const QStringList *landTypes)
 {
     ChooseSpec spec;
     if (link.api == QLatin1String("NameCard")) {
@@ -160,6 +179,7 @@ ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, c
                 // Play handler reads the name itself.
                 QString read = text;
                 read.remove(QLatin1String("CopyFromChosenName"));
+                read.remove(QLatin1String("DescriptionFromChosenName"));
                 if (read.contains(QLatin1String("ChosenName")) && !conjuresChosenName(ScriptAbility::parse(text))) {
                     spec.reasons.append(QStringLiteral("choose:name-reader"));
                     break;
@@ -201,9 +221,15 @@ ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, c
     } else {
         spec.kind = Type;
         const QString type = link.param(QStringLiteral("Type")).trimmed();
-        if (link.has(QStringLiteral("AtRandom")) || link.has(QStringLiteral("Secretly")) ||
-            link.has(QStringLiteral("MostPrevalentInDefinedZone")) || link.has(QStringLiteral("TypesFromDefined")) ||
-            link.has(QStringLiteral("ChooseType2")) || link.has(QStringLiteral("ChooseNoted"))) {
+        // A random type pick draws from the same closed list, so the server can do it (nobody is asked).
+        const QString atRandom = link.param(QStringLiteral("AtRandom")).trimmed();
+        if (atRandom == QLatin1String("True")) {
+            spec.random = true;
+        }
+        if ((link.has(QStringLiteral("AtRandom")) && !spec.random && atRandom != QLatin1String("False")) ||
+            link.has(QStringLiteral("Secretly")) || link.has(QStringLiteral("MostPrevalentInDefinedZone")) ||
+            link.has(QStringLiteral("TypesFromDefined")) || link.has(QStringLiteral("ChooseType2")) ||
+            link.has(QStringLiteral("ChooseNoted"))) {
             spec.reasons.append(QStringLiteral("choose:type-shape"));
         }
         if (type == QLatin1String("Creature")) {
@@ -218,6 +244,25 @@ ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, c
             spec.options = kCardTypes;
         } else if (type == QLatin1String("Basic Land")) {
             spec.options = kBasicLandTypes;
+        } else if (type == QLatin1String("Land") || type == QLatin1String("Nonbasic Land")) {
+            // "Choose a land type": every land subtype the card scripts use (Desert, Gate, ...), or all but
+            // the basic ones for Nonbasic Land. Without the library the support check assumes the list exists.
+            QStringList options;
+            if (landTypes) {
+                options = *landTypes;
+                if (type == QLatin1String("Nonbasic Land")) {
+                    for (const QString &basic : kBasicLandTypes) {
+                        options.removeAll(basic);
+                    }
+                }
+            } else {
+                options = {QStringLiteral("(land types from the card scripts)")};
+            }
+            if (options.isEmpty()) {
+                spec.reasons.append(QStringLiteral("choose:land-types-unavailable"));
+            } else {
+                spec.options = options;
+            }
         } else if (!link.has(QStringLiteral("ValidTypes"))) {
             spec.reasons.append(
                 QStringLiteral("choose:type-%1").arg(type.isEmpty() ? QStringLiteral("missing") : type));
@@ -248,9 +293,9 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
     // spell's choice to each permanent's facts, like the mass move).
     // Q3a: the library dig, the dig-until, the discard pick and the animation build their facts through
     // applySpellChosenType too (an animation takes the planned type or colour into its buff).
-    static const QSet<QString> typeReaders = {"ChangeZoneAll", "PumpAll",    "GainLife",      "LoseLife",
-                                              "Draw",          "DestroyAll", "Dig",           "DigUntil",
-                                              "Discard",       "Animate",    "CopyPermanent", "Clone"};
+    static const QSet<QString> typeReaders = {"ChangeZone", "ChangeZoneAll", "PumpAll", "GainLife", "LoseLife",
+                                              "Draw",       "DestroyAll",    "Dig",     "DigUntil", "Discard",
+                                              "Animate",    "CopyPermanent", "Clone"};
     static const QSet<QString> colorReaders = {"ChangeZoneAll", "PumpAll",       "GainLife", "LoseLife", "Draw",
                                                "ProtectionAll", "DestroyAll",    "Dig",      "DigUntil", "Discard",
                                                "Animate",       "CopyPermanent", "Clone"};
@@ -281,6 +326,9 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
         // A copy only hands the choice to the parameters its handler applies it to: a CopyPermanent's Defined$
         // selector, a Clone's Choices$ / CloneTarget$ selector.
         const auto readsHere = [&link](const QString &key) {
+            if (key.endsWith(QLatin1String("SubAbility"))) {
+                return false; // the walk follows that link itself: its own reads are judged there
+            }
             if (link.api == QLatin1String("CopyPermanent")) {
                 return key == QLatin1String("Defined");
             }
@@ -292,7 +340,13 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
         for (const auto &param : link.params) {
             const QString value = param.second.trimmed();
             const QString resolved = svars->value(value);
-            const bool here = readsHere(param.first) && (reads(value) || (svars->contains(value) && reads(resolved)));
+            // A condition or an amount is worked out when the link resolves, with the choice already applied
+            // to the board facts: the handler does not have to be handed the type for those.
+            const bool late = param.first.contains(QLatin1String("Condition")) ||
+                              value.startsWith(QLatin1String("Count$")) ||
+                              (svars->contains(value) && CountExpr::parseAmount(value, *svars).isSupported());
+            const bool here =
+                readsHere(param.first) && !late && (reads(value) || (svars->contains(value) && reads(resolved)));
             reading = reading || here;
             unreadable = unreadable || devotion(value) || (svars->contains(value) && devotion(resolved));
         }
@@ -310,9 +364,9 @@ QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap
     // (hand, graveyard, library, battlefield pick).
     // Q3c: a Cleanup | ClearNamedCard$ True only forgets the name (the stored name ends with the resolve anyway).
     // Q3a: the dig, the dig-until, the discard pick and the draw amount read it too.
-    static const QSet<QString> readers = {"DestroyAll", "ChangeZoneAll", "PumpAll",       "ChangeZone",
-                                          "Cleanup",    "MakeCard",      "Dig",           "DigUntil",
-                                          "Discard",    "Draw",          "CopyPermanent", "Clone"};
+    static const QSet<QString> readers = {"DestroyAll",    "ChangeZoneAll", "PumpAll",  "ChangeZone", "Cleanup",
+                                          "MakeCard",      "Dig",           "DigUntil", "Discard",    "Draw",
+                                          "CopyPermanent", "Clone",         "Play"};
     QStringList reasons;
     if (choose.api != QLatin1String("NameCard") || !svars) {
         return reasons;
@@ -334,6 +388,9 @@ QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap
         }
         bool reading = false;
         const auto readsHere = [&link](const QString &key) {
+            if (key.endsWith(QLatin1String("SubAbility"))) {
+                return false; // the walk follows that link itself
+            }
             if (link.api == QLatin1String("CopyPermanent")) {
                 return key == QLatin1String("Defined");
             }
@@ -347,6 +404,13 @@ QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap
                 continue;
             }
             const QString value = param.second.trimmed();
+            // A condition or an amount is worked out when the link resolves, with the name already stored.
+            const bool late = param.first.contains(QLatin1String("Condition")) ||
+                              value.startsWith(QLatin1String("Count$")) ||
+                              (svars->contains(value) && CountExpr::parseAmount(value, *svars).isSupported());
+            if (late) {
+                continue;
+            }
             reading = reading || reads(value) || (svars->contains(value) && reads(svars->value(value)));
         }
         if (reading && !readers.contains(link.api)) {
@@ -1081,10 +1145,20 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
         }
     }
     // Q3b2: no bounds at all (`ChooseAnyNumber$ True`, or neither `Min$` nor `Max$`): any non-negative whole number,
-    // asked as a free number. A lone `Min$` or a range with `ChooseAnyNumber$` stays manual.
+    // asked as a free number. A lone `Min$` ("choose a number greater than 0") is the same with a floor; a range with
+    // `ChooseAnyNumber$` stays manual.
     const bool anyNumber = link.param(QStringLiteral("ChooseAnyNumber")).trimmed() == QLatin1String("True");
     if (!link.has(QStringLiteral("Min")) && !link.has(QStringLiteral("Max")) &&
         (anyNumber || !link.has(QStringLiteral("ChooseAnyNumber")))) {
+        spec.unbounded = true;
+        spec.max = kMaxFree;
+        return spec;
+    }
+    if (link.has(QStringLiteral("Min")) && !link.has(QStringLiteral("Max")) && !anyNumber) {
+        if (!minOk || spec.min < 0) {
+            spec.reasons.append(QStringLiteral("choosenumber:bounds"));
+            return spec;
+        }
         spec.unbounded = true;
         spec.max = kMaxFree;
         return spec;

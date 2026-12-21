@@ -185,6 +185,12 @@ bool isGrantableParamKeyword(const QString &keyword, const QMap<QString, QString
     if (!keyword.startsWith(QLatin1String("Protection"))) {
         return false;
     }
+    if (keyword == QLatin1String("Protection")) {
+        // A bare Protection marker (shared-keyword lines: "as long as a creature card with ... protection is in a
+        // graveyard"): ProtectionSpec reads it as unknown protection, so the grant is understood and the players
+        // resolve the protected card's targeting.
+        return true;
+    }
     if (isChosenColorProtection(keyword) || isChosenTypeProtection(keyword)) {
         return true;
     }
