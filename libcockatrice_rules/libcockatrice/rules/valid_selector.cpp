@@ -621,6 +621,14 @@ bool parseNumeric(const QString &prop,
     if (rhsStat) {
         rhsStat->clear();
     }
+    // `cmcChosenEvenOdd`: the mana value's parity against the even/odd quality chosen with ChooseEvenOdd.
+    if (prop == QLatin1String("cmcChosenEvenOdd")) {
+        stat = QStringLiteral("cmc");
+        op = QStringLiteral("ChosenEvenOdd");
+        value = 0;
+        isX = false;
+        return true;
+    }
     static const QRegularExpression parity(
         QStringLiteral("^(basePower|baseToughness|totalPT|numColors|toughness|power|cmc|numTypes)(Even|Odd)$"));
     if (const QRegularExpressionMatch p = parity.match(prop); p.hasMatch()) {
@@ -672,7 +680,11 @@ bool parseNumeric(const QString &prop,
     const bool countForm = rhs.startsWith(QLatin1String("Count$"));
     const QString name = rhs == QLatin1String("Chosen") ? QStringLiteral("ChosenNumber") : countForm ? rhs.mid(6) : rhs;
     const bool plainXY = name == QLatin1String("X") || name == QLatin1String("Y");
-    if (!allowX || (!allowY && name == QLatin1String("Y")) || (!plainXY && !builtinCountVar(name) && !allowNamed)) {
+    // A built-in Count$ value (`ChosenNumber`, `CardPower`, ...) is read from the board or the event, not from a
+    // caller-bound SVar, so it needs no X scope; X/Y and other names still do.
+    const bool builtin = builtinCountVar(name);
+    if ((plainXY && (!allowX || (!allowY && name == QLatin1String("Y")))) ||
+        (!plainXY && !builtin && (!allowX || !allowNamed))) {
         return false;
     }
     if (var) {
@@ -3679,12 +3691,21 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                 number = rhs;
                 isX = false;
             }
-            const bool known = statKnown && (!isX || xValue.has_value());
-            if (!known) {
-                m = Match::Unknown;
+            if (numOp == QLatin1String("ChosenEvenOdd")) {
+                // `cmcChosenEvenOdd`: even or odd, as the player chose; unknown until a caller records the choice.
+                if (!statKnown || !card.chosenEvenOdd) {
+                    m = Match::Unknown;
+                } else {
+                    m = (have % 2 == 0) == *card.chosenEvenOdd ? Match::Yes : Match::No;
+                }
             } else {
-                const int rhs = isX ? *xValue : number;
-                m = compareNumbers(numOp, have, rhs) ? Match::Yes : Match::No;
+                const bool known = statKnown && (!isX || xValue.has_value());
+                if (!known) {
+                    m = Match::Unknown;
+                } else {
+                    const int rhs = isX ? *xValue : number;
+                    m = compareNumbers(numOp, have, rhs) ? Match::Yes : Match::No;
+                }
             }
         } else if (parseKeywordProp(prop, keyword, flag)) {
             m = flag ? notType(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);

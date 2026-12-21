@@ -55,8 +55,9 @@ TEST(LifeManaSmall, BalanceRefusesAZoneOrSelectorItCannotCount)
 {
     EXPECT_FALSE(supported("Balance | Zone$ Graveyard"));
     EXPECT_TRUE(reasons("Balance | Zone$ Graveyard").contains(QStringLiteral("param:Balance.Zone")));
-    EXPECT_FALSE(supported("Balance | Valid$ Card.cmcChosenEvenOdd"));
-    EXPECT_TRUE(reasons("Balance | Valid$ Card.cmcChosenEvenOdd").contains(QStringLiteral("valid:cmcChosenEvenOdd")));
+    EXPECT_FALSE(supported("Balance | Valid$ Card.ControllerControlsIsland"));
+    EXPECT_TRUE(
+        reasons("Balance | Valid$ Card.ControllerControlsIsland").contains(QStringLiteral("valid:ControllerControlsIsland")));
 }
 
 TEST(LifeManaSmall, BidLifeReadsTheBidAndItsSubChain)
