@@ -6906,8 +6906,8 @@ QString runResolveSegment(SegmentContext &seg,
                                               tokensPlanned,
                                               plannedTokenFacts,
                                               remembered.pendingTokenGroups,
-                                              tokenImprintPending};
-                    armSnapshot->chainUse = chainUse;
+                                              tokenImprintPending,
+                                              chainUse};
                     armIsTrue = tagIt->trueArm;
                     armTrueStart = int(steps.size());
                 } else if (armIsTrue && !tagIt->trueArm) {
@@ -7765,6 +7765,7 @@ QString runResolveSegment(SegmentContext &seg,
                     request.lineIndex = outcome.lineIndex; // #2054: a Draw link of the body skips this line
                     request.usedReplacements = &dctx.usedReplacements;
                     request.chainUse = &chainUse;
+                    request.libraryTakenBefore = &milledSoFar;
                     // C1-6: a Dig body reads the real top of the library, so it needs the plan to leave it alone.
                     request.libraryChangedBefore =
                         milledSoFar.value(p) > 0 || !plannedDrawn.value(p).isEmpty() || libraryBodyRan.contains(p);

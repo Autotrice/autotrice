@@ -59,6 +59,9 @@ struct ReplacementBodyRequest
     const QSet<effectsupport::ReplacementUse> *usedReplacements = nullptr;
     /// #2054: what earlier bodies of the same resolve drew and milled; the body adds its own. Null: this body alone.
     ChainLibraryUse *chainUse = nullptr;
+    /// #2054: the cards the resolver's own earlier Draw and Mill links take off each library (not counting bodies).
+    /// Null: EffectPlanContext::plannedDrawn stands in for it.
+    const QHash<const Server_Player *, int> *libraryTakenBefore = nullptr;
     /// Production code leaves this true: only APIs ReplacementSpec::bodySupported allows run. Tests that exercise the
     /// planner before any API is enabled switch it off.
     bool enforceAllowList = true;

@@ -573,7 +573,8 @@ QString planChainDraw(const ReplacementBodyRequest &request,
         }
         dctx.bodyDepth = 1;
         dctx.handSizeDelta = planned + use.drawn.value(p);
-        dctx.librarySizeDelta = -(planned + use.drawn.value(p) + use.milled.value(p));
+        const int takenBefore = request.libraryTakenBefore ? request.libraryTakenBefore->value(p) : planned;
+        dctx.librarySizeDelta = -(takenBefore + use.drawn.value(p) + use.milled.value(p));
         dctx.drawnThisTurnDelta = planned + use.drawn.value(p);
         // The body runs in place of another event, so whether this is a player's first draw of the draw step, or what
         // their hand holds when it happens, is not read from the board.
@@ -712,7 +713,8 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
             // A mill takes at most what the library still holds after the cards already planned off it.
             const Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
             const int planned = ctx.plannedDrawn ? int(ctx.plannedDrawn->value(p).size()) : 0;
-            const int left = std::max(0, (deck ? int(deck->getCards().size()) : 0) - planned - use.drawn.value(p) -
+            const int takenBefore = request.libraryTakenBefore ? request.libraryTakenBefore->value(p) : planned;
+            const int left = std::max(0, (deck ? int(deck->getCards().size()) : 0) - takenBefore - use.drawn.value(p) -
                                              use.milled.value(p));
             use.milled[p] += std::min(amount, left);
         }
@@ -1025,6 +1027,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
             }
             if (outcome.draws > 0) {
                 planned.append(makeDraw(who, outcome.draws));
+                chainUse.drawn[who] += outcome.draws; // #2054: a later body's Draw link sees these cards gone
             }
             continue;
         }
@@ -1050,6 +1053,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
             }
             if (mayKeys.value(0) != QLatin1String("yes")) {
                 planned.append(makeDraw(drawer, std::max(1, outcome.replacedDraws)));
+                chainUse.drawn[drawer] += std::max(1, outcome.replacedDraws);
                 libraryUsed = true;
                 continue;
             }
