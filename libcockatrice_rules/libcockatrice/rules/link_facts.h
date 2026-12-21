@@ -354,38 +354,21 @@ inline Facts selectorFacts(const QString &selector)
     return out;
 }
 
-/// What a Branch's `BranchConditionSVar$` reads: a `Count$Valid <selector>` counts the battlefield; any other count
-/// can't be read here and reads everything. So does one of remembered, chosen or targeted cards, which an earlier link
-/// may set.
-inline Reads branchReads(const ScriptAbility &branch, const QMap<QString, QString> &svars)
-{
-    const QString name = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
-    const QString body = svars.value(name, name).trimmed();
-    const QString head = QStringLiteral("Count$Valid ");
-    static const QRegularExpression chainState(QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted"));
-    if (!body.startsWith(head) || body.contains(QLatin1Char('/')) || chainState.match(body).hasMatch()) {
-        return Reads::everything();
-    }
-    Reads out;
-    out.facts = selectorFacts(body.mid(head.size()));
-    out.facts.bits |= Members;
-    return out;
-}
-
 /// P6a: a count fixed when the spell was cast (or the ability activated): the paid X, an optional additional cost's
-/// answer, an alternative cost, and how often it was kicked. No link of the resolve can change it.
+/// answer, an alternative cost, and how often it was kicked or foretold. No link of the resolve can change it.
 inline bool castFixedCount(const QString &text)
 {
     static const QRegularExpression castFixed(
-        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked)(\\b|[.])"));
+        QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|Foretold)(\\b|[.])"));
     return castFixed.match(text.trimmed()).hasMatch();
 }
 
 /// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`,
-/// and the most one opponent has, `PlayerCountOpponents$HighestValid`), the counters on the source
-/// (`Count$CardCounters.<KIND>`), life totals, and the hand and library sizes. Returns false for anything else
-/// (remembered, chosen or targeted cards, computed values), which the caller treats as read by every earlier link.
-/// Shared by the support check and the resolver, like the rest of this file.
+/// the most one opponent has, `PlayerCountOpponents$HighestValid`, and a player property such as
+/// `PlayerCountOpponents$HasPropertywithMoreLandsThanYou`), the counters on the source
+/// (`Count$CardCounters.<KIND>`), life totals, the hand and library sizes, a literal `Number$`, and counts fixed at
+/// cast. Returns false for anything else (remembered, chosen or targeted cards, computed values), which the caller
+/// treats as read by every earlier link. Shared by the support check and the resolver, like the rest of this file.
 inline bool svarReads(const QString &text, Reads &out)
 {
     const QString body = text.trimmed();
@@ -398,6 +381,11 @@ inline bool svarReads(const QString &text, Reads &out)
     if (castFixedCount(body)) {
         return true;
     }
+    if (body.startsWith(QLatin1String("Number$"))) {
+        // A literal, or the placeholder an earlier link's produced SVar (ExcessSVar$, StoreSVar$) is stored under:
+        // the value is written into the plan's SVars before the link that reads it runs.
+        return true;
+    }
     static const QString valid = QStringLiteral("Count$Valid ");
     if (body.startsWith(valid)) {
         out.facts = selectorFacts(body.mid(valid.size()));
@@ -408,6 +396,12 @@ inline bool svarReads(const QString &text, Reads &out)
     if (const QRegularExpressionMatch most = highest.match(body); most.hasMatch()) {
         out.facts = selectorFacts(most.captured(2));
         out.facts.bits |= Members;
+        return true;
+    }
+    // A player property ("opponents with more lands than you") counts players by what is on the battlefield.
+    static const QRegularExpression property(QStringLiteral("^PlayerCount(Registered)?Opponents\\$HasProperty(.+)$"));
+    if (property.match(body).hasMatch()) {
+        out.facts.bits = Members;
         return true;
     }
     static const QRegularExpression cardCounters(QStringLiteral("^Count\\$CardCounters\\.([A-Z0-9_]+)$"));
@@ -436,6 +430,21 @@ inline bool svarReads(const QString &text, Reads &out)
         return true;
     }
     return false;
+}
+
+/// What a Branch's `BranchConditionSVar$` reads: the same reader as a link gate's `ConditionCheckSVar$` (a
+/// `Count$Valid <selector>` counts the battlefield, counters, life, hand and library sizes, and counts fixed at
+/// cast). Anything it can't read reads everything, so does one of remembered, chosen or targeted cards, which an
+/// earlier link may set.
+inline Reads branchReads(const ScriptAbility &branch, const QMap<QString, QString> &svars)
+{
+    const QString name = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
+    const QString body = svars.value(name, name).trimmed();
+    Reads out;
+    if (svarReads(body, out)) {
+        return out;
+    }
+    return Reads::everything();
 }
 
 /// True when @p text (a ConditionCheckSVar$ SVar or its compare operand) reads only facts @p writes leaves alone, so it
