@@ -233,7 +233,12 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
             s.controllerIsTarget = true;
         }
     } else if (!s.validTgts.isEmpty() && !s.defined.isEmpty()) {
-        addReason(s, QStringLiteral("shape:targetAndDefined"));
+        // DONATE: a card target beside `Defined$ Targeted` is read when `NewController$` names the player an
+        // earlier link targeted: the handler acts on its own target and hands it to that player. Any other
+        // pairing leaves two subjects for one change.
+        if (!(s.defined == QLatin1String("Targeted") && isPlayerRef(s.newController))) {
+            addReason(s, QStringLiteral("shape:targetAndDefined"));
+        }
     } else if (s.validTgts.isEmpty() && s.defined.isEmpty()) {
         // A1: with neither ValidTgts$ nor Defined$, Forge acts on the effect's own permanent (Defined$ Self).
         s.defined = QStringLiteral("Self");
