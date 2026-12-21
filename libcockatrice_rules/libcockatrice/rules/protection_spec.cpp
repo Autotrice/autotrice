@@ -7,12 +7,26 @@ namespace rules
 
 namespace
 {
+/// A Forge quality that names a defined set ("protection from each mana value among artifacts you control"), not a
+/// card type. Read as a bare word it would be a type test (`isTypeWord` accepts any capitalised word), answering No
+/// with certainty for a source with known types; ProtectionSpec has no reader for it here, so it stays unreadable and
+/// matches() answers Unknown.
+bool isUnreadDefinedQuality(const QString &quality)
+{
+    static const QSet<QString> words = {QStringLiteral("EachCMCAmongDefined"), QStringLiteral("NotCommanderColorID")};
+    return words.contains(quality);
+}
+
 /// PROTECTION-PLAYER: Forge names the controller of the source in a quality (`Protection:Player.Opponent`,
 /// `Protection:Player.PlayerUID_ChosenPlayerUID`) and in an exception (`...:Aura.ControlledBy
 /// Player.PlayerUID_HostCardControllerUID`). The matcher reads the same player as a `ControlledBy` property, and the
 /// host's controller as the enchanted controller the facts carry, so the line is read instead of left unknown.
 QString qualitySelectorText(const QString &quality)
 {
+    if (quality == QLatin1String("ChosenName")) {
+        // Runed Halo: the name the source stored is what the matcher reads as `NamedCard`.
+        return QStringLiteral("Card.NamedCard");
+    }
     if (quality == QLatin1String("Player.Opponent") || quality == QLatin1String("Player.PlayerUID_ChosenPlayerUID")) {
         QString player = quality;
         player.replace(QLatin1String("PlayerUID_ChosenPlayerUID"), QLatin1String("Player.Chosen"));
@@ -104,23 +118,23 @@ ProtectionSpec ProtectionSpec::parse(const QString &keyword)
                                            QStringLiteral("red"), QStringLiteral("green")};
         if (colors.contains(lower)) {
             spec.selector = ValidSelector::parse(QStringLiteral("Card.%1").arg(lower.at(0).toUpper() + lower.mid(1)));
+        } else if (lower == QLatin1String("chosenname")) {
+            // The name the source stored is what the matcher reads as `NamedCard`.
+            spec.selector = ValidSelector::parse(QStringLiteral("Card.NamedCard"));
         } else {
-            // A named quality ("Protection from EachCMCAmongDefined", "Protection from NotCommanderColorID"): read
-            // it with the matcher, which knows the defined and player properties. A quality it can't evaluate
-            // leaves the line unreadable, so the players resolve it.
-            spec.selector = ValidSelector::parse(rest, false, false, false, false, true);
-            if (!spec.selector.isSupported()) {
-                // `Protection from red.Doesn't remove ...`: text after the period describes the effect, not the
-                // quality.
-                const qsizetype dot = rest.indexOf(QLatin1Char('.'));
-                const QString before = dot > 0 ? rest.left(dot).trimmed() : QString();
-                const QString beforeLower = before.toLower();
-                if (colors.contains(beforeLower)) {
-                    quality = before;
-                    spec.selector = ValidSelector::parse(
-                        QStringLiteral("Card.%1").arg(beforeLower.at(0).toUpper() + beforeLower.mid(1)));
-                }
+            // Anything else is a quality with no reader here (a defined set, a board-wide colour list, a plain type
+            // word): do not read it as a bare type test, which would answer No with certainty. `Protection from
+            // red.Doesn't remove ...` still names its colour before the period that starts the description.
+            const qsizetype dot = rest.indexOf(QLatin1Char('.'));
+            const QString before = dot > 0 ? rest.left(dot).trimmed() : QString();
+            const QString beforeLower = before.toLower();
+            if (!colors.contains(beforeLower)) {
+                // Unreadable: allIn keeps the line so matches() answers Unknown and the players resolve it.
+                return spec;
             }
+            quality = before;
+            spec.selector =
+                ValidSelector::parse(QStringLiteral("Card.%1").arg(beforeLower.at(0).toUpper() + beforeLower.mid(1)));
         }
         if (!spec.selector.isSupported()) {
             return spec;
@@ -128,7 +142,7 @@ ProtectionSpec ProtectionSpec::parse(const QString &keyword)
     } else if (text.startsWith(QLatin1String("Protection:"))) {
         const QStringList parts = text.split(QLatin1Char(':'));
         quality = parts.value(1).trimmed();
-        if (quality.isEmpty()) {
+        if (quality.isEmpty() || isUnreadDefinedQuality(quality)) {
             return spec;
         }
         // X/Y and named SVar tests (Card.cmcNEChosenNumber) and the Spell base (Protection:Spell) are read; a stat

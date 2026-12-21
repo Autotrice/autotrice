@@ -54,15 +54,35 @@ TEST(ProtectionKeyword, ProtectionColorIsProtectionFromEachColor)
     EXPECT_EQ(spec.matches(sourceOf({})), Match::No); // a colorless source
 }
 
-TEST(ProtectionKeyword, NamedFromQualitiesAreReadAsSelectors)
+TEST(ProtectionKeyword, ChosenNameIsReadAsTheStoredName)
 {
-    // A quality after `Protection from` is a selector, not only a colour word.
-    for (const char *keyword :
-         {"Protection from EachCMCAmongDefined", "Protection from NotCommanderColorID", "Protection from ChosenName"}) {
-        const ProtectionSpec spec = ProtectionSpec::parse(QString::fromLatin1(keyword));
-        EXPECT_TRUE(spec.present) << keyword;
-        EXPECT_TRUE(spec.selector.isSupported())
-            << keyword << ": " << spec.selector.unsupported.join(',').toStdString();
+    const ProtectionSpec halo = ProtectionSpec::parse("Protection:ChosenName");
+    ASSERT_TRUE(halo.present);
+    ASSERT_TRUE(halo.selector.isSupported()) << halo.selector.unsupported.join(',').toStdString();
+    CardFacts source;
+    source.nameKnown = true;
+    source.sourceChosenKnown = true;
+    source.sourceChosenName = QStringLiteral("Goblin Guide");
+    source.name = QStringLiteral("Goblin Guide");
+    EXPECT_EQ(halo.matches(source), Match::Yes);
+    source.name = QStringLiteral("Lightning Bolt");
+    EXPECT_EQ(halo.matches(source), Match::No);
+    source.sourceChosenName.clear();
+    EXPECT_EQ(halo.matches(source), Match::No);
+}
+
+TEST(ProtectionKeyword, DefinedQualitiesStayUnknownNeverATypeTest)
+{
+    // A defined quality is not a card type: read as a bare word it would be a type test, answering No for a source
+    // with known types instead of Unknown.
+    for (const char *text : {"Protection from EachCMCAmongDefined", "Protection from NotCommanderColorID",
+                             "Protection:EachCMCAmongDefined", "Protection:NotCommanderColorID"}) {
+        const QList<ProtectionSpec> specs = ProtectionSpec::allIn({QString::fromLatin1(text)});
+        ASSERT_EQ(specs.size(), 1) << text;
+        CardFacts source;
+        source.typesKnown = true;
+        source.types = {QStringLiteral("Creature"), QStringLiteral("Shapeshifter")};
+        EXPECT_EQ(specs[0].matches(source), Match::Unknown) << text;
     }
 }
 
@@ -157,9 +177,21 @@ TEST(ProtectionKeyword, BareProtectionInASharedKeywordLineIsUnderstood)
     EXPECT_TRUE(grant.supported()) << grant.unsupported.join(',').toStdString();
 }
 
+TEST(ProtectionKeyword, ADefinedQualityFromIsStillNotGrantable)
+{
+    // It has no reader: granting it would make the protected card's answers wrong, so the static stays vetoed.
+    const KeywordGrant grant = KeywordGrant::parse(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Protection from "
+                             "NotCommanderColorID"),
+        {}, true);
+    EXPECT_FALSE(grant.supported());
+    EXPECT_TRUE(grant.unsupported.join(',').contains(QLatin1String("keyword:Protection from NotCommanderColorID")))
+        << grant.unsupported.join(',').toStdString();
+}
+
 TEST(ProtectionKeyword, KeywordLinesReportProtectionColor)
 {
-    for (const char *keyword : {"ProtectionColor", "Protection:Spell", "Protection from EachCMCAmongDefined"}) {
+    for (const char *keyword : {"ProtectionColor", "Protection:Spell"}) {
         const CardScript script = CardScript::parse(
             QStringLiteral("Name:Test\nManaCost:1 W\nTypes:Creature Human\nK:%1\n").arg(QString::fromLatin1(keyword)));
         const FaceSupport support = checkSupport(script.faces[0]);
