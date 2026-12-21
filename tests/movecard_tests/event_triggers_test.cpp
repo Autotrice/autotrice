@@ -1492,6 +1492,19 @@ TEST_F(EventTriggersTest, DrawnNumberUndoDrawGivesBackTheOrdinal)
     EXPECT_EQ(secondOffers(), 1);
 }
 
+// CR 603.2: a trigger needs its event to have happened. Undoing the draw takes back the offer the draw made.
+TEST_F(EventTriggersTest, UndoDrawWithdrawsTheDrawTriggersOffer)
+{
+    startGame();
+    place(players[0], "Test Draw Mine", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoDraw::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the offer goes with the undone draw";
+}
+
 TEST_F(EventTriggersTest, FaerieMastermindOffersOnTheOpponentsSecondDrawAndUndoRestoresTheCount)
 {
     NEED_FORGE();

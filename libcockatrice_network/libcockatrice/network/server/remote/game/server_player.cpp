@@ -1588,6 +1588,7 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
         return Response::RespContextError;
     }
 
+    const QList<QPair<int, int>> offers = game->takeLastDrawOffers(playerId);
     Response::ResponseCode retVal;
     auto *cardToMove = new CardToMove;
     cardToMove->set_card_id(lastDrawList.takeLast());
@@ -1599,6 +1600,8 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
     delete cardToMove;
     if (retVal == Response::RespOk) {
         game->noteCardsDrawn(playerId, 1, true);
+        // The trigger the draw offered goes with the undone draw (CR 603.2).
+        effectsupport::withdrawOffers(game, offers, ges);
     }
 
     return retVal;
