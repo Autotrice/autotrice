@@ -326,6 +326,28 @@ std::optional<int> listProp(const QList<CardFacts> &allCards, const Node &node)
         }
         return words;
     }
+    if (node.listProp == QLatin1String("SharesCardTypes")) {
+        // `Remembered$SharesCardTypes`: the largest number of cards that share one card type (CR 205.2a only:
+        // a shared supertype or subtype is not a shared card type). Rowdy Crew compares it EQ2 after
+        // discarding two cards; All Good Things compares it EQAmount when every exiled card must share a
+        // type (an empty list is 0, which its EQ0 makes vacuously true).
+        QMap<QString, int> byType;
+        for (const CardFacts &card : cards) {
+            if (!card.typesKnown || card.typesMutable) {
+                return std::nullopt;
+            }
+            for (const QString &word : cardTypeWords()) {
+                if (card.types.contains(word)) {
+                    ++byType[word];
+                }
+            }
+        }
+        int best = 0;
+        for (const int n : byType) {
+            best = qMax(best, n);
+        }
+        return best;
+    }
     if (node.listProp == QLatin1String("CastTotalManaSpent")) {
         // `Targeted$CastTotalManaSpent`: the mana the cast record says was spent on the spell.
         int spent = 0;
@@ -2817,6 +2839,7 @@ bool parseCardProp(const QString &prop, Node &node, QStringList &reasons)
                                       "DifferentCardNames",
                                       "DifferentCardManaCost",
                                       "AllTypes",
+                                      "SharesCardTypes",
                                       "Colors",
                                       "CastTotalManaSpent",
                                       "TotalDamageReceivedThisTurn"};
@@ -3304,8 +3327,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head.startsWith(QLatin1String("TriggeredCard$"))) {
         // TRIG-CTX-b: one value read from the permanent that set the trigger off (`TriggeredCard$CardPower`).
+        // CardSumPT is the total power and toughness (Wild Pair's `totalPT_EQX`).
         const QString prop = head.mid(14).trimmed();
-        static const QStringList known = {"CardPower", "CardToughness", "CardManaCost", "CardNumColors"};
+        static const QStringList known = {"CardPower", "CardToughness", "CardManaCost", "CardNumColors", "CardSumPT"};
         if (prop.startsWith(QLatin1String("CardCounters.")) && prop.size() > 13) {
             node->kind = Node::ListProp;
             node->listName = QStringLiteral("TriggeredCard");
@@ -4192,6 +4216,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->listName = QStringLiteral("You");
         node->cmpOp = QStringLiteral("Highest");
         node->listProp = QStringLiteral("CardsInLibrary");
+        return node;
+    }
+    // The targeted player's library: the server reads its size for `TargetedPlayer$CardsInLibrary`, so the same
+    // owner-limited selector answers it for `ValidLibrary`.
+    if (keyword == QLatin1String("ValidLibrary") && arg == QLatin1String("Card.TargetedPlayerOwn")) {
+        node->kind = Node::TargetHand;
+        node->listProp = QStringLiteral("Library");
         return node;
     }
     // CHANGEZONE-NUM: any other selector looks inside the caster's own library, which the server lists for the caster
