@@ -600,10 +600,11 @@ bool compareNumbers(const QString &op, int have, int rhs)
     return have == rhs;
 }
 
-/// `powerGE3`, `toughnessLE2`, `cmcGE4`, `totalPT_LE5`, `powerEven`, or (when @p allowX) `cmcLEX`, `powerGEX`;
-/// `powerLTY` also needs @p allowY, and any other SVar name (`cmcLEFoo`, `Count$ChosenNumber`) needs @p allowNamed
-/// (the built-in `Count$` forms are allowed with @p allowX alone). @p var receives the SVar name of a non-literal
-/// value; @p rhsStat is the stat name when the right-hand side is another stat (`powerGTbasePower`).
+/// `powerGE3`, `toughnessLE2`, `cmcGE4`, `totalPT_LE5`, `powerEven`, `cmcChosenEvenOdd`, or (when @p allowX)
+/// `cmcLEX`, `powerGEX`; `powerLTY` also needs @p allowY, and any other SVar name (`cmcLEFoo`) needs @p allowNamed.
+/// The built-in `Count$` values (`ChosenNumber`, `CardPower`, ...) are read from the board or the event, so they need
+/// no X scope. @p var receives the SVar name of a non-literal value; @p rhsStat is the stat name when the right-hand
+/// side is another stat (`powerGTbasePower`).
 bool parseNumeric(const QString &prop,
                   QString &stat,
                   QString &op,

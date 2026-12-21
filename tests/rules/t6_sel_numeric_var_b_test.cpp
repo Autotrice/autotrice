@@ -4,6 +4,8 @@
 // (powerLTCount$CardPower). Facts are built by hand; no cards.
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 
 using namespace rules;
@@ -78,6 +80,16 @@ TEST(T6SelNumericVarB, ChosenEvenOddMatchesCmcParity)
     EXPECT_EQ(match("Card.cmcChosenEvenOdd", f), Match::Yes);
     f.cmcKnown = false;
     EXPECT_EQ(match("Card.cmcChosenEvenOdd", f), Match::Unknown);
+}
+
+TEST(T6SelNumericVarB, TriggerCardSelectorsReadTheSameShapes)
+{
+    for (const char *valid : {"Card.cmcEQChosen", "Card.cmcEQCount$ChosenNumber", "Card.cmcChosenEvenOdd"}) {
+        const TriggerSpec s = TriggerSpec::parse(ScriptAbility::parse(
+            QStringLiteral("Mode$ SpellCast | ValidCard$ ") + QString::fromLatin1(valid) + QStringLiteral(" | Execute$ X")));
+        EXPECT_FALSE(s.unsupported.contains(QStringLiteral("trigger-valid:") + QString::fromLatin1(valid)))
+            << valid << " unsupported: " << s.unsupported.join(',').toStdString();
+    }
 }
 
 TEST(T6SelNumericVarB, PowerAgainstABuiltinCountValue)
