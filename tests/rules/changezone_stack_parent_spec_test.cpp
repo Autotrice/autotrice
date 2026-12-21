@@ -78,10 +78,13 @@ TEST(ChangezoneStackParentSpecTest, CommandZoneCommanderPickStillWorks)
                           "Origin$ Command | Destination$ Hand | Hidden$ True"));
 }
 
-TEST(ChangezoneStackParentSpecTest, CommandZoneExileSelfIsRead)
+TEST(ChangezoneStackParentSpecTest, CommandZoneExileSelfStaysManual)
 {
-    // ChangeZone from the command zone to exile is read for a spell's own card too.
-    EXPECT_TRUE(supported("ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"));
+    // The ChangeZone handler moves a card out of the command zone only onto the battlefield (or as a commander pick),
+    // so a `Defined$ Self` exile from there stays manual (#2298). An Effect's end-of-life exile is read separately
+    // (EffectStaticSelfExileEndsTheEffect below).
+    EXPECT_FALSE(supported("ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"));
+    EXPECT_TRUE(supported("ChangeZone | Defined$ Self | Origin$ Command | Destination$ Battlefield"));
 }
 
 namespace
