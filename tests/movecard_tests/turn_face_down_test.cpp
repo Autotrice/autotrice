@@ -33,6 +33,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_resolve_history_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -71,11 +72,16 @@ public:
         events.clear();
     }
 
-    /// Whether @p name was sent in anything but the log line of an ability of that card resolving. That line names the
-    /// ability on the stack, which everyone saw being activated; it has no card id, so it doesn't point at a permanent.
+    /// Whether @p name was sent in anything but the log line of an ability of that card resolving or the public
+    /// resolve history entry naming it (#2012 publishes the history to every player; the ability token on the stack is
+    /// public, so its source's name there is no reveal). The log line names the ability on the stack, which everyone
+    /// saw being activated; it has no card id, so it doesn't point at a permanent.
     [[nodiscard]] bool wasTold(const std::string &name) const
     {
         for (const GameEvent &event : events) {
+            if (event.HasExtension(Event_ResolveHistoryChanged::ext)) {
+                continue;
+            }
             if (event.HasExtension(Event_GameLogNotice::ext)) {
                 const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
                 if (notice.notice_type() == Event_GameLogNotice::CARD_RESOLVED && !notice.has_card_id() &&

@@ -963,12 +963,14 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
     const auto t3 = std::chrono::steady_clock::now();
 
     int totalPerms = 0;
+    int totalTriggerOffers = 0;
     int totalTriggers = 0;
     for (int p = 0; p < 4; ++p) {
         totalPerms += int(zone(players[p], ZoneNames::TABLE)->getCards().size());
         for (const Server_Card *c : zone(players[p], ZoneNames::STACK)->getCards()) {
             if (c->isOfferedTrigger()) {
-                ++totalTriggers;
+                ++totalTriggerOffers;
+                totalTriggers += c->getOfferCount(); // G1a: one token stands for a whole group
             }
         }
     }
@@ -976,11 +978,13 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
     const double floodMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
     const double tapMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
     const double targetsMs = std::chrono::duration<double, std::milli>(t3 - t2).count();
-    std::cerr << "[PERF] MassTokenCreationLatency (50 tokens on " << totalPerms << " perms + " << totalTriggers
-              << " stack triggers): resolve50=" << floodMs << " ms, postTap=" << tapMs
-              << " ms, validTargets=" << targetsMs << " ms\n";
+    std::cerr << "[PERF] MassTokenCreationLatency (50 tokens on " << totalPerms << " perms + " << totalTriggerOffers
+              << " grouped offers (" << totalTriggers << " triggers)): resolve50=" << floodMs
+              << " ms, postTap=" << tapMs << " ms, validTargets=" << targetsMs << " ms\n";
     EXPECT_GE(totalPerms, 130);
-    EXPECT_GE(totalTriggers, 25); // capped by default triggerOfferCapPerCommand (25)
+    // G1a groups one script's simultaneous triggers into one offer token, so count the members, not the tokens: the
+    // four Watchers each see all 50 entering Soldiers.
+    EXPECT_GE(totalTriggers, 25);
     EXPECT_LT(floodMs, 2000.0);
     EXPECT_LT(tapMs, 200.0);
     EXPECT_LT(targetsMs, 200.0);

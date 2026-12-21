@@ -395,7 +395,8 @@ TEST_F(ContGrants3Test, OffboardEffectZoneSupportCheck)
     EXPECT_FALSE(reasons("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | SharedKeywordsZone$ "
                          "Library | SharedRestrictions$ Creature")
                      .isEmpty());
-    EXPECT_FALSE(reasons("Mode$ Continuous | Affected$ Creature | CantHaveKeyword$ Protection from black").isEmpty());
+    // A named protection quality is read (ProtectionSpec), so the keyword grant is supported.
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | CantHaveKeyword$ Protection from black").isEmpty());
 }
 
 TEST_F(ContGrants3Test, TheAuraTakesTheEnchantedCreatureAndStaysAttached)

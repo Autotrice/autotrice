@@ -532,7 +532,7 @@ TEST_F(ZoneAllRestTest, AttackingAndAttachedFiltersAndUndo)
     EXPECT_EQ(restoredAura->getParentCard(), restoredHost);
 }
 
-TEST_F(ZoneAllRestTest, ThreeOriginUseAllOriginZonesShufflesAllAndRefusesUndo)
+TEST_F(ZoneAllRestTest, ThreeOriginUseAllOriginZonesShufflesAllAndUndoes)
 {
     startGame();
     put(players[1], "Test Bear", ZoneNames::TABLE);
@@ -549,7 +549,8 @@ TEST_F(ZoneAllRestTest, ThreeOriginUseAllOriginZonesShufflesAllAndRefusesUndo)
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 0);
     EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), total1);
     GameEventStorage undoGes;
-    EXPECT_EQ(undoResolve(players[0], undoGes), Response::RespContextError);
+    // The Shuffle handler keeps the order it replaced (#1830), so the sweep into the library can be undone.
+    EXPECT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
 }
 
 TEST_F(ZoneAllRestTest, AutomationOffAndUnsupportedVariantRecordGap)

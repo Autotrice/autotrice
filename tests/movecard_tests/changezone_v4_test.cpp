@@ -544,7 +544,7 @@ TEST_F(ChangeZoneV4Test, HelpingHandReturnsTheCardTappedAndUndoPutsItBack)
     }
 }
 
-TEST_F(ChangeZoneV4Test, DeglamerShufflesTheOwnersLibraryAndCannotBeUndone)
+TEST_F(ChangeZoneV4Test, DeglamerShufflesTheOwnersLibraryAndUndoRestoresIt)
 {
     startGame();
     if (deglamer.isEmpty()) {
@@ -563,8 +563,9 @@ TEST_F(ChangeZoneV4Test, DeglamerShufflesTheOwnersLibraryAndCannotBeUndone)
     }
     EXPECT_GE(rocks, 1);
     EXPECT_GT(testRng.calls, draws) << "the owner's library was shuffled";
-    EXPECT_EQ(undoResolve(players[0]), Response::RespContextError) << "a shuffle can't be undone";
-    EXPECT_EQ(library->getCards().size(), before + 1) << "a refused undo changes nothing";
+    // The Shuffle handler keeps the order it replaced (#1830), so the undo restores it and takes the artifact back out.
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk) << "the shuffle's old order is kept, so it can be undone";
+    EXPECT_EQ(library->getCards().size(), before) << "undo takes the artifact back out of the library";
 }
 
 // Q6b: RememberChanged / ForgetChanged / Imprint / AtRandom / Transformed / Attacking / ChooseFromDefined, the server

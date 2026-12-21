@@ -120,9 +120,10 @@ public:
     }
 };
 
-// Chaos Warp and Teferi's Protection are automated now; Shahrazad (a subgame) and Warp World keep unsupported shapes.
-const char *kRealCards[] = {"s/shahrazad.txt", "w/warp_world.txt", "c/chandras_ignition.txt"};
-const char *kRealNames[] = {"Shahrazad", "Warp World", "Chandra's Ignition"}; // each still has an unsupported shape
+// Chaos Warp, Teferi's Protection and Chandra's Ignition are automated now; Shahrazad (a subgame) and Warp World keep
+// unsupported shapes.
+const char *kRealCards[] = {"s/shahrazad.txt", "w/warp_world.txt"};
+const char *kRealNames[] = {"Shahrazad", "Warp World"}; // each still has an unsupported shape
 
 std::string makeDeck()
 {
