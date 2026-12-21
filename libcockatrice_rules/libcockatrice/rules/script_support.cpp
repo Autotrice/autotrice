@@ -4412,8 +4412,9 @@ bool staticChainAsksNothing(const CardFace &face,
                             bool remembers = false,
                             bool effectHosted = false)
 {
-    static const QSet<QString> apis = {"Effect", "Animate",    "Pump",      "Draw",   "Intensify", "PutCounter",
-                                       "Token",  "ChangeZone", "Sacrifice", "Phases", "Cleanup",   "Bookkeeping"};
+    static const QSet<QString> apis = {"Effect",     "Animate",     "Pump",       "Draw",      "Intensify",
+                                       "PutCounter", "Token",       "ChangeZone", "Sacrifice", "Phases",
+                                       "Cleanup",    "Bookkeeping", "StoreSVar"};
     static const QSet<QString> asks = {"OptionalDecider",
                                        "Optional",
                                        "UnlessCost",
