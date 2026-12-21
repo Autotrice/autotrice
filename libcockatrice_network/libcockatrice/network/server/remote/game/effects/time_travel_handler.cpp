@@ -1,10 +1,10 @@
 // TimeTravel: the resolve side. The support side is libcockatrice/rules/effects/time_travel.cpp.
 //
-// CR 701.56: for each suspended card the caster owns (a face-up card in their exile with a time counter) and each
-// permanent they control with a time counter, they may add one time counter or remove one. The caster answers one
-// PICK_MODE prompt per object, in battlefield-then-exile order, offering add, remove and "leave it". Add and remove
-// are always both legal here, since only objects with at least one time counter are asked about. The undo step lists
-// every counter changed with the value it reached and refuses when one has changed since.
+// CR 701.56: for each suspended card the caster owns (a face-up card in their exile with a suspend ability and a time
+// counter) and each permanent they control with a time counter, they may add one time counter or remove one. The caster
+// answers one PICK_MODE prompt per object, in battlefield-then-exile order, offering add, remove and "leave it". Add and
+// remove are always both legal here, since only objects with at least one time counter are asked about. The undo step
+// lists every counter changed with the value it reached and refuses when one has changed since.
 
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
@@ -15,7 +15,9 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
+#include "../server_rules_support.h"
 
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -36,6 +38,22 @@ constexpr int kMaxObjects = 30;
 int timeCounters(const Server_Card *card)
 {
     return qMax(0, card->getCounter(card->counterIdForType(kTime)));
+}
+
+/// CR 702.62b: a card is suspended when it is in exile with a suspend ability on it (the time counter is checked
+/// by the caller). A card exiled with time counters by anything else is not suspended.
+bool suspended(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face) {
+        return false;
+    }
+    for (const QString &keyword : face->keywords) {
+        if (keyword.startsWith(QLatin1String("Suspend"))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 class TimeTravelEffect : public PlannedEffect
@@ -129,7 +147,7 @@ public:
         }
         if (Server_CardZone *exile = ctx.caster->getZones().value(ZoneNames::EXILE)) {
             for (Server_Card *card : exile->getCards()) {
-                if (!card->getFaceDown() && timeCounters(card) > 0) {
+                if (!card->getFaceDown() && suspended(*ctx.library, card) && timeCounters(card) > 0) {
                     objects.append({ctx.caster, ZoneNames::EXILE, card});
                 }
             }
