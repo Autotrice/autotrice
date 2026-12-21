@@ -1,15 +1,19 @@
-// SetState (Transform, Flip, TurnFaceDown and TurnFaceUp): the resolve side. The support side is
+// SetState (Transform, Flip, TurnFaceDown and TurnFaceUp) and Meld: the resolve side. The support side is
 // libcockatrice/rules/effects/set_state.cpp.
 // A transform or flip sets the permanent's AttrActiveFace to the other face of its own script, the same thing the
-// flip button does by hand. Turning face down is the ordinary Command_FlipCard, without a cost. Generic over every
+// flip button does by hand. Turning face down is the ordinary Command_FlipCard, without a cost. A Meld exiles the
+// other half (kept as exiled with the source) and shows the meld face on the source (CR 712.4). Generic over every
 // card: it reads the script's faces and never a card name.
 
 #include "../../server_response_containers.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_effect_statics.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -36,6 +40,8 @@ const QString kTurnedUp = QStringLiteral("turnedUp");
 const QString kPtOverride = QStringLiteral("ptOverride");
 const QString kManualPower = QStringLiteral("manualPowerDelta");
 const QString kManualToughness = QStringLiteral("manualToughnessDelta");
+// Undo data of a Meld's exiled-with record: the EffectStatic id to drop.
+const QString kExileLinkId = QStringLiteral("exileLinkId");
 
 /// Shows the other face of the permanent. The face is worked out when this runs, so two links that name the same
 /// permanent turn it twice. Undo restores the face that was up, and is refused once the face has changed again.
@@ -171,6 +177,84 @@ private:
     Server_Card *card;
 };
 
+/// MELD (#2067): exiles the other half and shows the meld face on the source (CR 712.4). The exiled card
+/// stays linked to the source as exiled with it. One effect, so one undo unit: the face is put back, the link is
+/// dropped and the exiled half returns with its state, in that order.
+class MeldEffect : public PlannedEffect
+{
+public:
+    MeldEffect(Server_Game *_game,
+               Server_Player *_controller,
+               Server_Card *_source,
+               Server_Card *_other,
+               QString _meldFace)
+        : game(_game), controller(_controller), source(_source), other(_other), meldFace(std::move(_meldFace))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        Server_CardZone *exile = controller->getZones().value(ZoneNames::EXILE);
+        if (!table || !exile || table->getCard(source->getId()) != source || table->getCard(other->getId()) != other ||
+            source->getFaceDown() || other->getFaceDown()) {
+            return; // the board changed since the plan: nothing is done
+        }
+        // The other half leaves for exile as one LeaveBattlefield step, so undo restores its state and place.
+        ResolveUndoStep leave;
+        leave.kind = ResolveUndoStep::LeaveBattlefield;
+        leave.leftBattlefield.append(effectsupport::snapshotCard(other, controller->getPlayerId(),
+                                                                 controller->getPlayerId(), ZoneNames::EXILE, 0));
+        for (Server_Card *attached : other->getAttachedCards()) {
+            if (attached->getZone() && attached->getZone()->getPlayer()) {
+                leave.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
+                                                  controller->getPlayerId(), other->getId()});
+            }
+        }
+        effectsupport::moveCards(ges, controller, table, {other}, exile, 0);
+        ResolveSnapshotCard &snap = leave.leftBattlefield.last();
+        if (!snap.wasToken) {
+            snap.movedCardId = other->getId();
+        }
+        undoSteps.append(leave);
+        // The source is the card the other half was exiled with (Defined$ ExiledWith reads it).
+        EffectStatic entry;
+        entry.controllerId = controller->getPlayerId();
+        entry.sourcePlayerId = controller->getPlayerId();
+        entry.sourceCardId = source->getId();
+        entry.sourceCard = source;
+        entry.exiledWith = true;
+        entry.sourceZoneChanges = source->getZoneChanges();
+        entry.duration = serverrules::Duration::permanent();
+        entry.remembered.append({other, other->getId(), ZoneNames::EXILE});
+        ResolveUndoStep record;
+        record.kind = ResolveUndoStep::Handler;
+        record.handler = kFamily;
+        record.playerId = controller->getPlayerId();
+        record.data.insert(kExileLinkId, game->addEffectStatic(entry));
+        undoSteps.append(record);
+        // The meld face, with the same undo data as a transform's face change.
+        ResolveUndoStep face;
+        face.kind = ResolveUndoStep::Handler;
+        face.handler = kFamily;
+        face.playerId = controller->getPlayerId();
+        face.cardId = source->getId();
+        face.data.insert(QStringLiteral("before"), source->getActiveFace());
+        face.data.insert(QStringLiteral("after"), meldFace);
+        if (controller->setCardAttrHelper(ges, face.playerId, ZoneNames::TABLE, face.cardId, AttrActiveFace,
+                                          meldFace) == Response::RespOk) {
+            undoSteps.append(face);
+        }
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *controller;
+    Server_Card *source;
+    Server_Card *other;
+    QString meldFace;
+};
+
 class SetStateHandler : public EffectHandler
 {
 public:
@@ -181,7 +265,7 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("SetState")};
+        return {QStringLiteral("SetState"), QStringLiteral("Meld")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -190,6 +274,9 @@ public:
         const bool parsed = rules::SetStateSpec::parseAbility(nullptr, link, spec);
         // The resolver has already measured a ConditionCheckSVar$ gate; a link that reaches here passed it.
         spec.reasons.removeAll(QStringLiteral("condition:CheckSVar"));
+        if (parsed && spec.mode == rules::SetStateSpec::Meld) {
+            return planMeld(link, spec, ctx, out);
+        }
         const bool turnDown = spec.mode == rules::SetStateSpec::TurnFaceDown;
         const bool turnUp = spec.mode == rules::SetStateSpec::TurnFaceUp;
         if (!parsed || !spec.isSupported() ||
@@ -276,6 +363,9 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (step.data.contains(kExileLinkId)) {
+            return {}; // the exiled-with record of a meld already taken back leaves nothing to check
+        }
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
         const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
@@ -305,6 +395,10 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
+        if (step.data.contains(kExileLinkId)) {
+            game->removeEffectStaticById(step.data.value(kExileLinkId).toInt());
+            return;
+        }
         Server_Player *p = findLivePlayer(game, step.playerId);
         if (step.data.contains(kTurnedUp)) {
             undoTurnFaceUp(p, step, ges);
@@ -319,6 +413,83 @@ public:
     }
 
 private:
+    /// MELD (#2067): only when both named halves are on the activator's battlefield and the source can show the meld
+    /// face. Anything else is refused with a gap reason rather than automated wrongly.
+    static QString planMeld(const rules::ScriptAbility &link,
+                            const rules::SetStateSpec &spec,
+                            const EffectPlanContext &ctx,
+                            EffectPlan &out)
+    {
+        const QString cardName = ctx.sourcePermanent ? nameOf(ctx.sourcePermanent)
+                                 : ctx.spell         ? nameOf(ctx.spell)
+                                                     : spec.meldName;
+        const auto refuse = [&](const QString &why) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), cardName, {}, link.api, why,
+                              QStringLiteral("resolve"));
+            return why;
+        };
+        if (!spec.isSupported()) {
+            return refuse(QStringLiteral("this meld is done by hand"));
+        }
+        Server_Card *source = ctx.sourcePermanent;
+        Server_CardZone *table = source ? source->getZone() : nullptr;
+        if (!source || !table || table->getName() != ZoneNames::TABLE || !ctx.caster ||
+            table->getPlayer() != ctx.caster) {
+            return refuse(
+                QStringLiteral("the melding permanent is not on the battlefield under its activator's control"));
+        }
+        if (source->getFaceDown()) {
+            return refuse(QStringLiteral("%1 is face down; meld it by hand").arg(cardName));
+        }
+        if (!ctx.library) {
+            return refuse(QStringLiteral("this meld is done by hand"));
+        }
+        const auto lookup = ctx.library->find(source->getName());
+        if (!lookup) {
+            return refuse(QStringLiteral("no card script for %1").arg(cardName));
+        }
+        const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
+        if (!layout.meld || lookup.script->faceIndex(spec.meldName) < 0) {
+            // The meld face is not on the resolving source: there is nothing to turn it into.
+            return refuse(QStringLiteral("%1 has no meld face %2; meld it by hand").arg(cardName, spec.meldName));
+        }
+        const auto folded = [](const QString &name) { return rules::CardScriptLibrary::foldName(name); };
+        const QString sourceName = folded(source->getName());
+        QString otherName;
+        if (folded(spec.meldPrimary) == sourceName) {
+            otherName = spec.meldSecondary;
+        } else if (folded(spec.meldSecondary) == sourceName) {
+            otherName = spec.meldPrimary;
+        } else {
+            return refuse(QStringLiteral("%1 is not one of the meld pair; meld it by hand").arg(cardName));
+        }
+        Server_Card *other = nullptr;
+        bool controlledElsewhere = false;
+        for (Server_Player *player : ctx.players) {
+            Server_CardZone *each = player->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *card : each ? each->getCards() : QList<Server_Card *>()) {
+                if (card == source || folded(card->getName()) != folded(otherName)) {
+                    continue;
+                }
+                if (player != ctx.caster) {
+                    controlledElsewhere = true;
+                    continue;
+                }
+                other = card;
+            }
+        }
+        if (!other) {
+            return refuse(controlledElsewhere
+                              ? QStringLiteral("%1 is controlled by another player; meld by hand").arg(otherName)
+                              : QStringLiteral("%1 is not on the battlefield; meld by hand").arg(otherName));
+        }
+        if (other->getFaceDown()) {
+            return refuse(QStringLiteral("%1 is face down; meld by hand").arg(otherName));
+        }
+        out.effects.append(std::make_shared<MeldEffect>(ctx.game, ctx.caster, source, other, spec.meldName));
+        return {};
+    }
+
     /// Hides the permanent again as if it had never been turned up (no trigger).
     static void undoTurnFaceUp(Server_Player *p, const ResolveUndoStep &step, GameEventStorage &ges)
     {
