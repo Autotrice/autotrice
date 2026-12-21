@@ -245,9 +245,11 @@ public:
                 for (Server_Player *player : ctx.players) {
                     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
                     for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                        if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
+                        if (ctx.isLeaving && ctx.isLeaving(permanent)) {
                             continue;
                         }
+                        // A face-down permanent is judged as what it shows: factsOf gives it the 2/2 creature it is,
+                        // with no name and no types beyond that, so it can match `Creature` without leaking its face.
                         rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, player == ctx.caster);
                         facts.activePlayerKnown = true;
                         facts.controlledByActivePlayer = player->getPlayerId() == ctx.game->getActivePlayer();
@@ -379,6 +381,19 @@ public:
                 return reason;
             }
             rememberedPlayerIds.append(defined->getPlayerId());
+        }
+        // The Phase filter waits for a remembered player (`ValidPlayer$ Player.IsTriggerRemembered`): a link whose
+        // target was a card carries none, and the trigger would never fire.
+        const QString validPlayer = link.param(QStringLiteral("ValidPlayer")).trimmed();
+        if ((validPlayer == QLatin1String("Player.IsRemembered") ||
+             validPlayer == QLatin1String("Player.IsTriggerRemembered")) &&
+            rememberedPlayerIds.isEmpty()) {
+            const QString reason =
+                QStringLiteral("this delayed trigger waits for a remembered player, and the link carried none; do it "
+                               "by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
         }
 
         EffectStatic entry;
