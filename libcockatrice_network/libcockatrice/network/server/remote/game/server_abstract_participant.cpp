@@ -1004,7 +1004,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA) {
         bool labelHidden = false;
         const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden);
-        undoScope.emplace(g, getPlayerId(), label, labelHidden);
+        undoScope.emplace(g, getPlayerId(), label, undoentries::ScopeKind::Command, labelHidden);
     }
     const MovedPermanentSpell movedSpell = movedPermanentSpell(g, getPlayerId(), command);
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
