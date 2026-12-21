@@ -169,11 +169,16 @@ struct CopySpec
     /// True for the three API names.
     static bool isCopyApi(const QString &api);
 
-    /// T5A-COPY-SUBJECT: true for a `Defined$` / `CloneTarget$` value that names the copy's subject with a form the
-    /// shared DefinedSpec reader knows and a copy can act on: `Enchanted` (the permanent the source is attached to),
-    /// `Exiled` / `ExiledWith` (the cards the source exiled), `Valid <selector>` (every matching permanent) and the
-    /// `Triggered*LKICopy` objects a trigger's event hands over. `Exiled` is Forge's other spelling of `ExiledWith`.
-    /// CopySpec::parse and effects/copy_permanent.cpp's support check both read it, so the two stay one list.
+    /// T5A-COPY-SUBJECT / T6-COPY-SUBJECT: true for a `Defined$` / `CloneTarget$` value that names the copy's
+    /// subject with a form the shared DefinedSpec reader knows and a copy can act on: the host of the source's
+    /// attachment (`Enchanted`, `Equipped`), the cards it exiled (`Exiled` / `ExiledWith`), a card an earlier link
+    /// chose, imprinted, remembered or sacrificed (`ChosenCard`, `Imprinted`, `Remembered[.<filter>]`,
+    /// `RememberedLKI`, `Sacrificed`), this link's own or the previous link's target (`ThisTargetedCard`,
+    /// `ParentTarget`), the cards a selector names (`Valid <selector>`, `ValidExile` / `ValidHand` /
+    /// `ValidLibrary`, `ValidGraveyard`), the trigger's event object (`Triggered*LKICopy`; `CloneTarget$` also
+    /// reads the live forms) or the triggering spell's targets (`TriggeredSpellAbilityTargets`). `Exiled` is
+    /// Forge's other spelling of `ExiledWith`. CopySpec::parse and effects/copy_permanent.cpp's support check both
+    /// read it, so the two stay one list.
     static bool isSubjectForm(const QString &value);
 };
 

@@ -168,6 +168,7 @@ struct CountExpr::Node
                                ///< any other player controls
         HistoryLandsPlayed,    ///< PlayerCountPropertyYou$LandsPlayed
         HistoryOpponentsAttacked,     ///< PlayerCountPropertyYou$OpponentsAttackedThisTurn
+        HistoryBeenAttacked,          ///< PlayerCountPropertyYou$HasPropertyBeenAttackedThisCombat
         DungeonsCompleted,            ///< DungeonsCompleted$Amount / $DifferentCardNames / $Valid Card.named<Name>
         EnchantedControllerCreatures, ///< Count$EnchantedControllerCreatures
         SecondMostProminentColor,     ///< Count$SecondMostProminentColor <selector>
@@ -2082,6 +2083,21 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = count;
             }
             break;
+        case Node::HistoryBeenAttacked:
+            if (board.turnHistory && board.turnHistory->combatsBegun <= 1) {
+                // Whether an opponent attacked the viewer (or their planeswalker/battle: the defender is its
+                // controller) this combat. The history keeps this turn's attacks, so it equals this combat's only
+                // while no second combat has begun; a gate reading it is measured in the combat step (the cards are
+                // phase-restricted), and after the second combat begins it stays unknown rather than guess.
+                int attacked = 0;
+                for (auto it = board.turnHistory->attackedOpponentsByPlayer.cbegin();
+                     it != board.turnHistory->attackedOpponentsByPlayer.cend(); ++it) {
+                    attacked =
+                        (it.key() != board.viewerId && !it.value().value(board.viewerId).isEmpty()) ? 1 : attacked;
+                }
+                value = attacked;
+            }
+            break;
         case Node::HighestOppLifeLost:
             if (board.turnHistory && !board.opponentIds.isEmpty()) {
                 int best = 0;
@@ -3548,6 +3564,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisCombat")) {
         node->kind = Node::TriggerOpponentsAttackedCount;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountPropertyYou$HasPropertyBeenAttackedThisCombat")) {
+        node->kind = Node::HistoryBeenAttacked;
         return node;
     }
     {
@@ -5036,6 +5056,21 @@ bool parseTriggeredPlayerProp(const QString &object, const QString &prop, Node &
     return false;
 }
 
+/// SPAWNER-REF: a `Spawner>`-prefixed name reads the record of the trigger that spawned a reflex link; the reflex
+/// offer carries that record, so the name reads like the bare one. THIS-TARGETED-PLAYER: the player this link targets,
+/// which the `TargetedPlayer$` counts already name.
+QString normalizedCountHead(const QString &text)
+{
+    QString head = text.trimmed();
+    if (head.startsWith(QLatin1String("Spawner>"))) {
+        head = head.mid(8).trimmed();
+    }
+    if (head.startsWith(QLatin1String("ThisTargetedPlayer$"))) {
+        head = QStringLiteral("TargetedPlayer$") + head.mid(19);
+    }
+    return head;
+}
+
 NodePtr parseNode(const QString &text, const QMap<QString, QString> &svars, int depth, QStringList &reasons)
 {
     if (depth > kMaxSvarDepth) {
@@ -5047,7 +5082,7 @@ NodePtr parseNode(const QString &text, const QMap<QString, QString> &svars, int 
         reasons.append(QStringLiteral("count-math:chained")); // the order of chained operations isn't modelled
         return nullptr;
     }
-    NodePtr node = parseHead(parts[0].trimmed(), svars, depth, reasons);
+    NodePtr node = parseHead(normalizedCountHead(parts[0]), svars, depth, reasons);
     if (!node) {
         return nullptr;
     }
@@ -5101,6 +5136,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         negate = trimmed.startsWith(QLatin1Char('-'));
         trimmed = trimmed.mid(1).trimmed();
     }
+    trimmed = normalizedCountHead(trimmed);
     const bool inlineExpr =
         trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("CastSA>Count$")) ||
         trimmed.startsWith(QLatin1String("Targeted$")) || trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
