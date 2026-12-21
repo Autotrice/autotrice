@@ -819,7 +819,10 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     // The zones the pool is read from. `ChoiceZone$` may name several (`Hand,Graveyard`) and the default is the
     // battlefield; an unknown zone is refused by name. The hand is the chooser's own, the library the caster's (see
     // below), every other zone is public.
-    const QString zoneText = link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed();
+    QString zoneText = link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed();
+    if (zoneText.isEmpty()) {
+        zoneText = QStringLiteral("Battlefield");
+    }
     static const QSet<QString> knownZones = {"Battlefield", "Graveyard", "Hand", "Library", "Exile", "Command"};
     for (const QString &zone : splitList(zoneText)) {
         if (!knownZones.contains(zone)) {
@@ -828,10 +831,11 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             spec.zones.append(zone);
         }
     }
-    // M3-1: a random pick may read every graveyard (the selector's `YouOwn` etc. narrows it); nobody is shown a list.
+    // M3-1: a random pick may read the whole library (the selector's `YouOwn` etc. narrows it); nobody is shown a
+    // list.
     const bool randomPick = link.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True");
-    // Q3b1: the caster choosing for themselves (no `Defined$` other than You, no `ChoiceController$`) may read the
-    // graveyards too: they are public, and the selector (`YouOwn`, `RememberedPlayerCtrl`, ...) narrows the pool.
+    // Q3b1: the caster choosing for themselves (no `Defined$` other than You, no `ChoiceController$`) may read their
+    // own library: the selector (`YouOwn`, `RememberedPlayerCtrl`, ...) narrows the pool.
     const bool casterChooses = spec.chooserId < 0 && spec.chooserDefined.isEmpty() && !spec.targetedChooser &&
                                of.isEmpty() && !link.has(QStringLiteral("ValidTgts"));
     spec.exile = spec.zones.contains(QLatin1String("Exile"));
