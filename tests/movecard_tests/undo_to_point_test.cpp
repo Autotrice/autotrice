@@ -122,6 +122,7 @@ protected:
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
     ServerInfo_User users[2];
     QuietUserInterface *uis[2] = {};
+    QuietUserInterface *judgeUis[2] = {};
     Server_Game *game = nullptr;
     Server_Player *players[2] = {};
 
@@ -142,6 +143,9 @@ protected:
     {
         delete game;
         for (auto *ui : uis) {
+            delete ui;
+        }
+        for (auto *ui : judgeUis) {
             delete ui;
         }
         rng = nullptr;
@@ -183,6 +187,21 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+    }
+
+    /// Adds two judge spectators: every omniscient viewer must get its own full history event.
+    void addJudgeSpectators()
+    {
+        for (int i = 0; i < 2; ++i) {
+            ServerInfo_User user;
+            user.set_name(QStringLiteral("Judge%1").arg(i).toStdString());
+            judgeUis[i] = new QuietUserInterface(&server, user);
+            ResponseContainer rc(0);
+            GameRoleInfo role;
+            role.isJudge = true;
+            role.isSpectator = true;
+            game->addPlayer(judgeUis[i], rc, role, false);
+        }
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -311,6 +330,20 @@ protected:
     int graveCount(Server_Player *player) const
     {
         return int(player->getZones().value(ZoneNames::GRAVE)->getCards().size());
+    }
+
+    /// Pushes the record a resolving face-down spell would leave: its real name, hidden, and the card in the
+    /// graveyard where undo looks for it.
+    void pushHiddenSpell()
+    {
+        Server_Card *card = put(players[0], "Test Hidden", ZoneNames::GRAVE);
+        ASSERT_NE(card, nullptr);
+        ResolveRecord record;
+        record.casterPlayerId = players[0]->getPlayerId();
+        record.spellCardId = card->getId();
+        record.spellName = card->getName();
+        record.spellNameHidden = true;
+        game->pushResolveRecord(record);
     }
 };
 
@@ -465,16 +498,8 @@ TEST_F(UndoToPointTest, TheHistoryIsPublishedAndFollowsUndo)
 TEST_F(UndoToPointTest, AFaceDownSpellIsNamedOnlyForItsController)
 {
     startGame();
-    // A face-down spell resolves by hand, so set up the record that resolve would push: the spell has left the
-    // stack for its owner's graveyard, keeping its real name with the hidden flag.
-    Server_Card *card = put(players[0], "Test Hidden", ZoneNames::GRAVE);
-    ASSERT_NE(card, nullptr);
-    ResolveRecord record;
-    record.casterPlayerId = players[0]->getPlayerId();
-    record.spellCardId = card->getId();
-    record.spellName = card->getName();
-    record.spellNameHidden = true;
-    game->pushResolveRecord(record);
+    // A face-down spell resolves by hand, so set up the record that resolve would push.
+    pushHiddenSpell();
     ASSERT_EQ(game->resolveRecordCount(), 1);
 
     GameEventStorage flushGes;
@@ -506,6 +531,36 @@ TEST_F(UndoToPointTest, AFaceDownSpellIsNamedOnlyForItsController)
     }
     EXPECT_TRUE(controllerNamed);
     EXPECT_TRUE(publicSeen);
+}
+
+// #2088 review: the full-view history event goes to every judge or omniscient spectator, not only the last one.
+TEST_F(UndoToPointTest, EveryOmniscientViewerGetsTheFullHistory)
+{
+    startGame();
+    addJudgeSpectators();
+    QList<int> judgeIds;
+    for (const Server_AbstractParticipant *participant : game->getParticipants()) {
+        if (participant && participant->isJudge()) {
+            judgeIds.append(participant->getPlayerId());
+        }
+    }
+    ASSERT_EQ(judgeIds.size(), 2);
+
+    pushHiddenSpell();
+    GameEventStorage flushGes;
+    game->flushRulesState(flushGes);
+    for (int judgeId : judgeIds) {
+        bool named = false;
+        for (const auto *item : flushGes.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.player_id() != judgeId || !event.HasExtension(Event_ResolveHistoryChanged::ext)) {
+                continue;
+            }
+            const auto &entries = event.GetExtension(Event_ResolveHistoryChanged::ext).entries();
+            named |= !entries.empty() && entries[entries.size() - 1].label() == "Test Hidden";
+        }
+        EXPECT_TRUE(named) << "judge " << judgeId;
+    }
 }
 
 } // namespace

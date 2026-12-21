@@ -5617,13 +5617,13 @@ void Server_Game::flushRulesState(GameEventStorage &ges)
             fillResolveHistoryEntries(rules->resolveHistory, event.mutable_entries(), -1, true);
             ges.enqueueGameEvent(event, -1);
         } else {
-            int omniscientId = -1;
+            QList<int> omniscientIds;
             for (Server_AbstractParticipant *participant : participants) {
                 if (!participant) {
                     continue;
                 }
                 if (participant->isJudge() || (participant->isSpectator() && spectatorsSeeEverything)) {
-                    omniscientId = participant->getPlayerId(); // one full event below, after everyone else's
+                    omniscientIds.append(participant->getPlayerId()); // the full event below, after everyone else's
                     continue;
                 }
                 Event_ResolveHistoryChanged event;
@@ -5632,10 +5632,11 @@ void Server_Game::flushRulesState(GameEventStorage &ges)
                 ges.enqueueGameEvent(event, participant->getPlayerId(), GameEventStorageItem::SendToPrivate,
                                      participant->getPlayerId());
             }
-            if (omniscientId >= 0) {
-                Event_ResolveHistoryChanged event;
-                fillResolveHistoryEntries(rules->resolveHistory, event.mutable_entries(), omniscientId, true);
-                ges.enqueueGameEvent(event, omniscientId, GameEventStorageItem::SendToPrivate, omniscientId);
+            // One full-view event per omniscient participant, addressed to each of them in turn.
+            Event_ResolveHistoryChanged fullView;
+            fillResolveHistoryEntries(rules->resolveHistory, fullView.mutable_entries(), -1, true);
+            for (int omniscientId : omniscientIds) {
+                ges.enqueueGameEvent(fullView, omniscientId, GameEventStorageItem::SendToPrivate, omniscientId);
             }
         }
     }
