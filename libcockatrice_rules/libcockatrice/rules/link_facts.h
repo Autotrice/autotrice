@@ -392,6 +392,28 @@ inline bool svarReads(const QString &text, Reads &out)
         out.facts.bits |= Members;
         return true;
     }
+    // A count of another zone reads that zone's contents: the hand and library have their own facts, every other
+    // non-battlefield zone is Other.
+    static const QRegularExpression otherZone(
+        QStringLiteral("^Count\\$Valid(Hand|Library|Graveyard|Exile|Command|Stack) (.+)$"));
+    if (const QRegularExpressionMatch zone = otherZone.match(body); zone.hasMatch()) {
+        out.facts = selectorFacts(zone.captured(2));
+        const QString name = zone.captured(1);
+        out.facts.bits |= name == QLatin1String("Hand")      ? Hand
+                          : name == QLatin1String("Library") ? Library
+                                                           : Other;
+        return true;
+    }
+    if (body == QLatin1String("Count$CardsInYourHand")) {
+        out.facts.bits = Hand;
+        return true;
+    }
+    if (body == QLatin1String("Count$Domain")) {
+        // basic land types among your lands: the battlefield's cards and their types
+        out.facts.bits = Members;
+        out.facts.types = true;
+        return true;
+    }
     static const QRegularExpression highest(QStringLiteral("^PlayerCount(Registered)?Opponents\\$HighestValid (.+)$"));
     if (const QRegularExpressionMatch most = highest.match(body); most.hasMatch()) {
         out.facts = selectorFacts(most.captured(2));

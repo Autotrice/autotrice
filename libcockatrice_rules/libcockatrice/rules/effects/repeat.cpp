@@ -177,48 +177,78 @@ QString mergeZone(const QString &known, const QString &zone)
     return known == zone ? known : QStringLiteral("?");
 }
 
-/// Where the pass leaves its planned Remembered and Imprinted sets, as far as its links say: the destination of the
-/// links that move them (kept through links that only add to them), starting over after a Cleanup clears them. Empty
-/// when no link says where they go, "?" when the links disagree. The resolver keeps the same model (repeat_expand.cpp).
-QPair<QString, QString> plannedSetZones(const QList<ScriptAbility> &pass)
+/// What one planned pass does to the Remembered and Imprinted sets, as far as its links say.
+struct PlannedSetWalk
 {
     QString remembered;
     QString imprinted;
     bool clearedRemembered = false;
     bool clearedImprinted = false;
+};
+
+void walkPlannedSetZones(const QList<ScriptAbility> &links, const QMap<QString, QString> &svars, PlannedSetWalk &walk,
+                         int depth)
+{
     static const QStringList rememberKeys = {
         QStringLiteral("RememberChanged"),    QStringLiteral("RememberMilled"),    QStringLiteral("RememberFound"),
         QStringLiteral("RememberTargets"),    QStringLiteral("RememberLKI"),       QStringLiteral("Remember"),
         QStringLiteral("RememberSacrificed"), QStringLiteral("RememberDiscarded"), QStringLiteral("RememberDestroyed")};
-    for (const ScriptAbility &link : pass) {
+    static constexpr int kMaxNestedLinks = 16;
+    for (const ScriptAbility &link : links) {
         if (link.api == QLatin1String("Cleanup")) {
-            for (const auto &[key, zone] : {std::pair{QStringLiteral("ClearRemembered"), &remembered},
-                                            std::pair{QStringLiteral("ClearImprinted"), &imprinted}}) {
+            for (const auto &[key, zone] : {std::pair{QStringLiteral("ClearRemembered"), &walk.remembered},
+                                            std::pair{QStringLiteral("ClearImprinted"), &walk.imprinted}}) {
                 if (link.param(key).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
                     zone->clear();
-                    (zone == &remembered ? clearedRemembered : clearedImprinted) = true;
+                    (zone == &walk.remembered ? walk.clearedRemembered : walk.clearedImprinted) = true;
                 }
             }
+            continue;
+        }
+        if (link.api == QLatin1String("RepeatEach") && depth < 3) {
+            // A per-player pass runs its own chain once for each player: follow it to see where it puts the sets.
+            QList<ScriptAbility> each;
+            for (QString key = link.param(QStringLiteral("RepeatSubAbility")).trimmed();
+                 !key.isEmpty() && each.size() < kMaxNestedLinks;) {
+                const ScriptAbility one = ScriptAbility::parse(svars.value(key));
+                if (!one.isValid()) {
+                    break;
+                }
+                each.append(one);
+                key = one.param(QStringLiteral("SubAbility")).trimmed();
+            }
+            walkPlannedSetZones(each, svars, walk, depth + 1);
             continue;
         }
         const QString to = moveDestination(link);
         if (link.has(QStringLiteral("ImprintCards"))) {
             // imprints the cards earlier links remembered, where those were put
-            imprinted = mergeZone(imprinted, remembered);
+            walk.imprinted = mergeZone(walk.imprinted, walk.remembered);
         }
         bool remembers = false;
         for (const QString &key : rememberKeys) {
             remembers = remembers || link.has(key);
         }
         if (remembers) {
-            remembered = mergeZone(remembered, to);
+            walk.remembered = mergeZone(walk.remembered, to);
         }
         if (link.has(QStringLiteral("Imprint")) || link.has(QStringLiteral("ImprintFound"))) {
-            imprinted = mergeZone(imprinted, to);
+            walk.imprinted = mergeZone(walk.imprinted, to);
         }
     }
+}
+
+/// Where the pass leaves its planned Remembered and Imprinted sets, as far as its links (and the chains nested in
+/// them) say: the destination of the links that move them (kept through links that only add to them), starting over
+/// after a Cleanup clears them. Empty when no link says where they go, "?" when the links disagree. The resolver keeps
+/// the same model (repeat_expand.cpp).
+QPair<QString, QString> plannedSetZones(const QList<ScriptAbility> &pass, const QMap<QString, QString> &svars)
+{
+    PlannedSetWalk walk;
+    walkPlannedSetZones(pass, svars, walk, 0);
     // only a set the pass cleared is the pass's own: the cards already there before it are not modelled
-    return {clearedRemembered ? remembered : QStringLiteral("?"), clearedImprinted ? imprinted : QStringLiteral("?")};
+    return {walk.clearedRemembered ? walk.remembered : QStringLiteral("?"),
+            walk.clearedImprinted ? walk.imprinted : QStringLiteral("?")};
 }
 
 /// What a check body is read against: the face's SVars, what the pass writes, and where it puts the planned sets.
@@ -350,10 +380,8 @@ CheckShape classifyBody(const QString &body, const CheckRead &read, QString &why
         why = QStringLiteral("unreadable");
         return CheckShape::Refused;
     }
-    if (linkfacts::conflicts(reads, read.writes)) {
-        why = QStringLiteral("after-pass");
-        return CheckShape::Refused;
-    }
+    // A Repeat's stop condition is measured at its marker, after the pass ran (effectsupport::repeatVerdict), so
+    // reading a fact the pass writes is the loop itself, not a reason to refuse.
     return CheckShape::Live;
 }
 
@@ -380,7 +408,7 @@ bool checkStop(const ScriptAbility &repeat,
         }
     }
     const linkfacts::Writes writes = passWrites(pass);
-    const QPair<QString, QString> setZones = plannedSetZones(pass);
+    const QPair<QString, QString> setZones = plannedSetZones(pass, svars);
     const CheckRead read{svars, storeNames, writes, setZones.first, setZones.second};
     auto refuse = [&](const QString &shape) { reasons << QStringLiteral("repeat:check:") + shape; };
     for (const ScriptAbility &link : pass) {
@@ -414,12 +442,10 @@ bool checkStop(const ScriptAbility &repeat,
         } else if (!defined.isEmpty()) {
             setCheck = true;
         } else {
-            // RepeatPresent alone counts the battlefield
+            // RepeatPresent alone counts the battlefield; like any stop check it is measured after the pass
             linkfacts::Reads reads;
             if (!linkfacts::svarReads(QStringLiteral("Count$Valid ") + present, reads)) {
                 refuse(QStringLiteral("unreadable"));
-            } else if (linkfacts::conflicts(reads, writes)) {
-                refuse(QStringLiteral("after-pass"));
             }
         }
         if (defined.isEmpty() == false && present.isEmpty()) {
