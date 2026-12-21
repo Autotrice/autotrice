@@ -128,13 +128,39 @@ const char *kScripts[][2] = {
     {"colossus", "Name:Test Colossus\nManaCost:3 G G\nTypes:Creature Golem\nPT:5/5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:3/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // fix-1946: ForgetRemembered$ clears the whole remembered list, and the later link moves nothing.
+    {"forget", "Name:Test Forget\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ Sacrifice | Defined$ You | Amount$ 2 | SacValid$ Creature | RememberSacrificed$ True | SubAbility$ DBPlay\n"
+     "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidSA$ Spell | ForgetRemembered$ True | WithoutManaCost$ True | "
+     "Amount$ 1 | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand\n"},
+    // fix-1946: ImprintPlayed$ is kept only when the Play really cast the card; the later "if not imprinted" link
+    // returns it. An earlier link here moves the card out of the Play's ValidZone$ first, so the cast is skipped.
+    {"mirror", "Name:Test Mirror\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | ChangeNum$ 1 | "
+     "Mandatory$ True | Hidden$ True | RememberChanged$ True | SubAbility$ DBHand\n"
+     "SVar:DBHand:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+     "SubAbility$ DBPlay\n"
+     "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidZone$ Exile | ValidSA$ Spell | ImprintPlayed$ True | "
+     "WithoutManaCost$ True | SubAbility$ DBBack\n"
+     "SVar:DBBack:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+     "SVar:X:Count$ImprintedSize\n"},
+    // fix-1946: ForgetChanged$ drops remembered cards but leaves what an earlier Imprint$ kept.
+    {"imprint", "Name:Test Imprint\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | Imprint$ True | "
+     "SubAbility$ DBMove\n"
+     "SVar:DBMove:DB$ ChangeZoneAll | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | "
+     "ForgetChanged$ True | SubAbility$ DBGain\n"
+     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+     "SVar:X:Count$ImprintedSize\n"},
 };
 // clang-format on
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Monument", "Test Shift", "Test Slide", "Test Wind", "Test Reanimate", "Test Colossus"}) {
+    for (const char *name : {"Test Monument", "Test Shift", "Test Slide", "Test Wind", "Test Reanimate", "Test Colossus",
+                             "Test Forget", "Test Mirror", "Test Imprint"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -320,6 +346,19 @@ protected:
         cmd->set_target_zone(ZoneNames::TABLE);
         cmd->set_target_card_id(target->getId());
         return send(from, command);
+    }
+
+    /// Answers the pending prompt with option index @p option (0 is the first option: yes / the first card).
+    void answerPrompt(unsigned option)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        Command_PromptResponse answer;
+        answer.set_prompt_id(pending->promptId);
+        answer.add_option(option);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
     }
 
     static QList<Server_Card *> offers(Server_Player *player)
@@ -512,6 +551,57 @@ TEST_F(LkiPaidTest, DiscardedCardKeepsItsManaValueForTheDraw)
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(handSize(players[0]), hand - 1 + 2) << "mana value 2 of the discarded bear";
+}
+
+// fix-1946 #1946.1: ForgetRemembered$ clears the whole remembered list, not only the card it cast.
+TEST_F(LkiPaidTest, PlayForgetRememberedClearsTheWholeList)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Forget", ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    const int hand = handSize(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "which of the two remembered cards to cast";
+    answerPrompt(0);
+    // one bear was cast (it is a spell on the stack); the other stays in the graveyard: the later return link saw
+    // nothing remembered.
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(handSize(players[0]), hand) << "nothing came back to hand";
+}
+
+// fix-1946 #1946.2: ImprintPlayed$ is kept only when the Play really cast the card. The earlier link moves the card
+// out of the Play's ValidZone$, so the cast is skipped and nothing is imprinted.
+TEST_F(LkiPaidTest, SkippedCastIsNotImprintedPlayed)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Mirror", ZoneNames::HAND);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life)
+        << "the Play did not cast the bear (it had left exile), so it was not imprinted";
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE));
+}
+
+// fix-1946 #1946.4: ChangeZoneAll ForgetChanged$ drops remembered cards but leaves the imprinted set alone.
+TEST_F(LkiPaidTest, ChangeZoneAllForgetChangedKeepsImprintedCards)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Imprint", ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::GRAVE), nullptr);
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life + 1)
+        << "the imprinted bear is still there after ForgetChanged";
 }
 
 } // namespace

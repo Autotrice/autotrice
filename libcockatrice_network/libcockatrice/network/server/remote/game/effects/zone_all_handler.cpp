@@ -976,6 +976,15 @@ public:
             changeAll ? QStringLiteral("RememberChanged") : QStringLiteral("RememberSacrificed");
         const bool remembersLki =
             changeAll && link.param(QStringLiteral("RememberLKI")).trimmed() == QLatin1String("True");
+        // IMPRINT-SOURCE: the Imprint path below refuses when the source permanent is not on the battlefield. It is
+        // checked before any memory write, so a refused resolve leaves the remembered set as it was.
+        const bool imprintOnTable =
+            ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+            ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        if (ctx.remembered && changeAll && link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True") &&
+            ctx.sourcePermanent && !imprintOnTable && !moves.isEmpty()) {
+            return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
+        }
         if (ctx.remembered && changeAll &&
             link.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True")) {
             // ForgetOtherRemembered$: only the cards this link moves stay remembered (read before the moved ones are
@@ -997,10 +1006,10 @@ public:
         }
         if (ctx.remembered && changeAll &&
             link.param(QStringLiteral("ForgetChanged")).trimmed() == QLatin1String("True")) {
-            // ForgetChanged$: the moved cards are dropped from the remembered set after they were remembered.
+            // ForgetChanged$: the moved cards are dropped from the remembered set after they were remembered. Forge's
+            // removeRemembered leaves imprinted cards alone, so a card kept by an earlier Imprint stays readable.
             for (const Move &m : moves) {
                 ctx.remembered->cards.removeAll(m.card);
-                ctx.remembered->imprinted.removeAll(m.card);
             }
         }
         if (ctx.remembered && changeAll && link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True")) {
@@ -1013,13 +1022,8 @@ public:
                 }
             }
             if (!imprinted.isEmpty()) {
-                const bool sourceOnTable = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
-                                           ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-                if (ctx.sourcePermanent && !sourceOnTable) {
-                    return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
-                }
                 // A spell has no permanent to keep the cards on: this resolve's memory is enough (as in ChangeZone).
-                if (sourceOnTable) {
+                if (imprintOnTable) {
                     out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, imprinted));
                 }
             }
