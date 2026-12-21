@@ -641,6 +641,8 @@ bool parseNumeric(const QString &prop,
         return true;
     }
     static const QRegularExpression shape(QStringLiteral(
+        // `totalPT` is written `totalPT_EQX` with an underscore in Forge scripts, the others without one: the
+        // optional `_` after the stat group covers both.
         "^(basePower|baseToughness|totalPT|numColors|toughness|power|cmc|numTypes)_?"
         "(GE|LE|EQ|LT|GT|NE|NOT)"
         "([0-9]+|Count\\$[A-Z][A-Za-z0-9_]*|"
@@ -1868,21 +1870,26 @@ Match ValidSelector::PlayerTerm::moreLands(std::optional<bool> hasMoreLands) con
     return *hasMoreLands ? Match::Yes : Match::No;
 }
 
+ValidSelector
+ValidSelector::parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
+{
+    ValidSelector selector = parse(text, true, true, allowCombatRefs, true);
+    // A built-in `Count$` value (`Count$ChosenNumber`) is read from the board or the event, not from a card SVar.
+    if (selector.unsupported.isEmpty() && selector.usesX() && !builtinCountVar(selector.xVar) &&
+        (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
+        // Name the stat tests themselves (`cmcLEX`), as without X; a selector with no named reason keeps its text.
+        selector = parse(text, false, false, allowCombatRefs);
+        if (selector.unsupported.isEmpty()) {
+            selector.unsupported.append(text);
+        }
+    }
+    return selector;
+}
+
 QStringList
 ValidSelector::unsupportedWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
 {
-    const ValidSelector selector = parse(text, true, true, allowCombatRefs, true);
-    QStringList out = selector.unsupported;
-    // A built-in `Count$` value (`Count$ChosenNumber`) is read from the board or the event, not from a card SVar.
-    if (out.isEmpty() && selector.usesX() && !builtinCountVar(selector.xVar) &&
-        (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
-        out = parse(text, false, false, allowCombatRefs)
-                  .unsupported; // name the stat tests themselves (`cmcLEX`), as without X
-        if (out.isEmpty()) {
-            out.append(text);
-        }
-    }
-    return out;
+    return parseWithSVars(text, svars, allowCombatRefs).unsupported;
 }
 
 /// MEMORY-REFS: Forge fuses a card type onto a zone-edge word (`Card.BottomLibrary_Creature`, the bottom card of a
@@ -3119,6 +3126,10 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             } else if (stat == QLatin1String("basePower") || stat == QLatin1String("baseToughness")) {
                 statKnown = card.basePowerKnown;
                 have = stat == QLatin1String("basePower") ? card.basePower : card.baseToughness;
+            } else if (stat == QLatin1String("totalPT")) {
+                // `totalPT_EQX`: power plus toughness, as Forge reads it for Wild Pair and kin.
+                statKnown = card.powerKnown;
+                have = card.power + card.toughness;
             } else if (stat == QLatin1String("numColors")) {
                 statKnown = card.colorsKnown;
                 have = static_cast<int>(card.colors.size());

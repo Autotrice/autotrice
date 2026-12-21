@@ -1,8 +1,9 @@
 // DigUntil: the support side. The resolve side is game/effects/dig_until_handler.cpp in the network library.
 // The caster, each player or each opponent (`Defined$`) reveals cards from the top of their own library until one
-// matches `Valid$`; that card goes to the hand, the battlefield (tapped with `Tapped$ True`) or exile, and the other
-// revealed cards go to the bottom of the library (in a random order when the script says so, otherwise in an order that
-// player picks), the graveyard or exile; `RevealedLibraryPosition$ 0` puts them on top instead, in that same order, the
+// matches `Valid$`; that card goes to the hand, the battlefield (tapped with `Tapped$ True`), exile, the graveyard or
+// the library (`FoundLibraryPosition$ 0`, the top), and the other revealed cards go to the bottom of the library (in a
+// random order when the script says so, otherwise in an order that player picks), the graveyard, exile or hand;
+// `RevealedLibraryPosition$ 0` puts them on top instead, in that same order, the
 // first card being the topmost. A card that says "reveal" shows its cards to everyone, so these cards are
 // public. `ValidTgts$ Player|Opponent` digs a targeted player's library; `Shuffle$ True` shuffles it afterwards (no
 // undo). `GainControl$ True` puts the found card onto the caster's battlefield, whoever's library it came from; only
@@ -33,6 +34,7 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
     static const QSet<QString> allowed = {"Valid",
                                           "ValidDescription",
                                           "FoundDestination",
+                                          "FoundLibraryPosition",
                                           "RevealedDestination",
                                           "RevealedLibraryPosition",
                                           "RevealRandomOrder",
@@ -100,9 +102,19 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
+    // DIG-DESTINATIONS: the server moves the found card to any of its zones (dig_until_handler's zoneOf): the hand,
+    // the battlefield, exile, the graveyard, or the library, where a card goes on top.
     const QString found = ability.param(QStringLiteral("FoundDestination"), QStringLiteral("Hand")).trimmed();
-    if (found != QLatin1String("Hand") && found != QLatin1String("Battlefield") && found != QLatin1String("Exile")) {
+    static const QSet<QString> foundTo = {"Hand", "Battlefield", "Exile", "Graveyard", "Library"};
+    if (!foundTo.contains(found)) {
         reasons.append(QStringLiteral("dig:found-destination"));
+    }
+    // FoundLibraryPosition$ places the found card in the library; the server only puts it on top (0).
+    if (ability.has(QStringLiteral("FoundLibraryPosition"))) {
+        const QString position = ability.param(QStringLiteral("FoundLibraryPosition")).trimmed();
+        if (found != QLatin1String("Library") || position != QLatin1String("0")) {
+            reasons.append(QStringLiteral("param:DigUntil.FoundLibraryPosition"));
+        }
     }
     if (ability.has(QStringLiteral("Tapped")) &&
         (ability.param(QStringLiteral("Tapped")).trimmed() != QLatin1String("True") ||
@@ -120,7 +132,8 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
         reasons.append(QStringLiteral("param:DigUntil.GainControl"));
     }
     const QString rest = ability.param(QStringLiteral("RevealedDestination"), QStringLiteral("Library")).trimmed();
-    if (rest != QLatin1String("Library") && rest != QLatin1String("Graveyard") && rest != QLatin1String("Exile")) {
+    static const QSet<QString> restTo = {"Library", "Graveyard", "Exile", "Hand"};
+    if (!restTo.contains(rest)) {
         reasons.append(QStringLiteral("dig:revealed-destination"));
     }
     if (rest == QLatin1String("Library")) {
