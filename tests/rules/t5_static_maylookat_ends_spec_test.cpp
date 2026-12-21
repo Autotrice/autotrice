@@ -60,14 +60,13 @@ TEST(T5StaticMayLookAtEnds, HostConditionIsRecordedNotRefused)
     EXPECT_TRUE(gated.condition.conditional);
     EXPECT_TRUE(gated.condition.hasPresence);
 
-    // `IsSolved` is an attribute the selector doesn't know yet (another slice's gap), so the condition keeps its
-    // reason rather than silently reading as unsupported.
+    // `IsSolved` is a Case designation the selector reads, so the condition is recorded rather than refused.
     const LookTopStatic solved =
         lookOf("Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | MayLookAt$ You | "
                "IsPresent$ Card.Self+IsSolved | Secondary$ True");
-    EXPECT_FALSE(solved.isSupported());
+    EXPECT_TRUE(solved.isSupported()) << joined(solved.reasons).toStdString();
     EXPECT_TRUE(solved.condition.conditional);
-    EXPECT_TRUE(names(solved.reasons, "maylookat:selector:IsSolved")) << joined(solved.reasons).toStdString();
+    EXPECT_FALSE(names(solved.reasons, "maylookat:selector:IsSolved")) << joined(solved.reasons).toStdString();
 
     // A compare the condition reader can't parse is a reason too.
     const LookTopStatic unknown =

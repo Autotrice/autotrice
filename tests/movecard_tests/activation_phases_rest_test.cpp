@@ -252,6 +252,9 @@ TEST(ActivationPhasesSpellSupport, ReadableSpellPhasesAreAutomated)
           "A:SP$ GainLife | LifeAmount$ 1 | ActivationPhases$ Main2,End of Turn",
           // Forge's Cleanup follows the end step; the server has no separate phase for it, so it maps to the end step.
           "A:SP$ GainLife | LifeAmount$ 1 | ActivationPhases$ Main2->Cleanup",
+          // A spell's turn word is cast timing, not an effect restriction (t6-gate-activation-restrictions-b);
+          // its phase list is still judged at the cast step.
+          "A:SP$ GainLife | LifeAmount$ 1 | OpponentTurn$ True | ActivationPhases$ Upkeep",
           "A:SP$ Effect | StaticAbilities$ STCant | ActivationPhases$ Declare Attackers\n"
           "SVar:STCant:Mode$ CantAttack | ValidCard$ Creature | Description$ x"}) {
         const auto s = supportOf(QString::fromLatin1(line) + QLatin1Char('\n'));
@@ -266,8 +269,7 @@ TEST(ActivationPhasesSpellSupport, UnreadableFormsStayManual)
                              "A:SP$ GainLife | LifeAmount$ 1 | ActivationPhases$ Sometime",
                              "A:SP$ GainLife | LifeAmount$ 1 | ActivationFirstCombat$ True",
                              "A:SP$ GainLife | LifeAmount$ 1 | Boast$ True | ActivationPhases$ Upkeep",
-                             "A:SP$ GainLife | LifeAmount$ 1 | GameActivationLimit$ 1 | ActivationPhases$ Upkeep",
-                             "A:SP$ GainLife | LifeAmount$ 1 | OpponentTurn$ True | ActivationPhases$ Upkeep"}) {
+                             "A:SP$ GainLife | LifeAmount$ 1 | GameActivationLimit$ 1 | ActivationPhases$ Upkeep"}) {
         const auto s = supportOf(QString::fromLatin1(line) + QLatin1Char('\n'));
         ASSERT_FALSE(s.abilities.isEmpty()) << line;
         EXPECT_FALSE(s.abilities[0].supported) << line;
