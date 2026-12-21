@@ -5463,8 +5463,12 @@ ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerI
     const QString player = playerId >= 0 ? QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId)
                                          : QString::fromLatin1(kRememberedPlayer);
     for (auto &pair : bound.params) {
-        if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("UnlessPayer")) &&
-            pair.second.trimmed() == QLatin1String("Remembered")) {
+        if (pair.first != QLatin1String("Defined") && pair.first != QLatin1String("UnlessPayer")) {
+            continue;
+        }
+        // `Player.IsRemembered` is Forge's other spelling of the remembered player; both name the chooser here.
+        const QString value = pair.second.trimmed();
+        if (value == QLatin1String("Remembered") || value == QLatin1String("Player.IsRemembered")) {
             pair.second = player;
         }
     }
