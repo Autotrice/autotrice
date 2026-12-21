@@ -4796,8 +4796,12 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         reasons.append(QStringLiteral("unless:payer:") + unless.payerText);
         return reasons;
     }
-    if (unless.present && unless.payer == UnlessSpec::Payer::Targeted && !withUnless.has(QStringLiteral("ValidTgts"))) {
-        // COUNTER-UNLESS: the payer is read from this link's own target; an earlier link's target is not.
+    if (unless.present && unless.payer == UnlessSpec::Payer::Targeted &&
+        !(withUnless.has(QStringLiteral("ValidTgts")) ||
+          (hasTarget && loneParentTarget && chainTargetPlayerSupported(withUnless, unless.payerText, hasTarget)))) {
+        // COUNTER-UNLESS: the payer is read from a target: this link's own, or the chain's latest one for a link that
+        // takes none of its own (the resolve keeps it as parentTargets). One payer is asked, so the parent must have
+        // taken a lone target.
         reasons.append(QStringLiteral("unless:payer:") + unless.payerText);
         return reasons;
     }
