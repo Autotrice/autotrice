@@ -161,8 +161,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secretly$ True hides the votes so far.
-        // Card and player votes stay manual.
-        {"Vote", {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly"}},
+        // VoteMessage$ is the prompt's text. EachVote$ True runs every choice that got a vote, not only the most-voted.
+        // VoteSubAbility$ is spliced in after the vote's branches. Card and player votes stay manual.
+        {"Vote",
+         {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
+          "VoteSubAbility"}},
         // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); Defined$
         // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
@@ -2205,9 +2208,19 @@ void checkParams(const ScriptAbility &ability,
                     reasons.append(QStringLiteral("param:TwoPiles.DefinedCards"));
                 }
             } else if (key == QLatin1String("Zone")) {
+                // TWOPILES-ZONES: the battlefield / graveyard cards an earlier targeted link chose, or where the
+                // remembered cards are (the split prompt shows each card where it is, so the usual zones are read).
                 const QString zoneWord = value.trimmed();
-                if ((zoneWord != QLatin1String("Battlefield") && zoneWord != QLatin1String("Graveyard")) ||
-                    ability.param(QStringLiteral("DefinedCards")).trimmed() != QLatin1String("Targeted")) {
+                const QString cards = ability.param(QStringLiteral("DefinedCards")).trimmed();
+                const bool rememberedZone =
+                    (cards.isEmpty() || cards == QLatin1String("Remembered")) &&
+                    (zoneWord == QLatin1String("Battlefield") || zoneWord == QLatin1String("Graveyard") ||
+                     zoneWord == QLatin1String("Hand") || zoneWord == QLatin1String("Library") ||
+                     zoneWord == QLatin1String("Exile"));
+                const bool targetedZone =
+                    cards == QLatin1String("Targeted") &&
+                    (zoneWord == QLatin1String("Battlefield") || zoneWord == QLatin1String("Graveyard"));
+                if (!rememberedZone && !targetedZone) {
                     reasons.append(QStringLiteral("param:TwoPiles.Zone"));
                 }
             } else if (key == QLatin1String("RememberChosen") && v != QLatin1String("True")) {
@@ -2236,6 +2249,22 @@ void checkParams(const ScriptAbility &ability,
                 reasons.append(QStringLiteral("param:Vote.StoreVoteNum"));
             }
             continue;
+        }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("VoteMessage")) {
+            if (value.trimmed().isEmpty()) {
+                reasons.append(QStringLiteral("param:Vote.VoteMessage"));
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("EachVote")) {
+            // EachVote$: every choice that got a vote runs, instead of only the most-voted one.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:Vote.EachVote"));
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("VoteSubAbility")) {
+            continue; // the sub-ability Svar is checked as a chain
         }
         if ((key == QLatin1String("Choices") || key == QLatin1String("VoteTiedAbility")) &&
             ability.api == QLatin1String("Vote")) {
@@ -3758,13 +3787,9 @@ void checkChain(const CardFace &face,
     if (ability.api == QLatin1String("Clash") || ability.api == QLatin1String("TwoPiles")) {
         // MINIGAMES-2: each sub-ability is checked on its own, like a Vote choice. Clash and TwoPiles expand while the
         // chain is planned, before any arrow could be drawn, so a targeted sub-ability stays manual.
+        // A TwoPiles without DefinedCards$ separates the cards an earlier link remembered (the handler's default), and
+        // one without Separator$ is separated by the activator (the handler's default).
         const bool clash = ability.api == QLatin1String("Clash");
-        if (!clash && !ability.has(QStringLiteral("DefinedCards"))) {
-            reasons.append(QStringLiteral("param:TwoPiles.DefinedCards"));
-        }
-        if (!clash && !ability.has(QStringLiteral("Separator"))) {
-            reasons.append(QStringLiteral("param:TwoPiles.Separator"));
-        }
         if (!clash && ability.has(QStringLiteral("ValidTgts"))) {
             reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
         }
@@ -3823,8 +3848,10 @@ void checkChain(const CardFace &face,
         if (ability.has(QStringLiteral("VoteTiedAbility"))) {
             choices.append(ability.param(QStringLiteral("VoteTiedAbility")));
         }
-        // A tie runs only VoteTiedAbility$ (voteexpand::splice), so with one the choices are alternatives.
-        const bool oneChoice = ability.has(QStringLiteral("VoteTiedAbility"));
+        // A tie runs only VoteTiedAbility$ (voteexpand::splice), so with one the choices are alternatives. EachVote$
+        // runs every choice that got a vote, so then several can follow one another.
+        const bool eachVote = ability.param(QStringLiteral("EachVote")).trimmed() == QLatin1String("True");
+        const bool oneChoice = ability.has(QStringLiteral("VoteTiedAbility")) && !eachVote;
         const ChainFlow before = flow;
         // StoreVoteNum$ True: a Choices$ branch reads its own vote count as `VoteNum`; the server inlines the number
         // into the branch's link, so here it is judged as a number. The tie ability has no count of its own.
@@ -3860,6 +3887,27 @@ void checkChain(const CardFace &face,
                 flow.board = choiceFlow.board;
             }
             flow.writes.merge(choiceFlow.writes);
+        }
+        // VoteSubAbility$ runs after the vote's branches (voteexpand::splice), so it is checked as the next chain.
+        if (ability.has(QStringLiteral("VoteSubAbility"))) {
+            const QString name = ability.param(QStringLiteral("VoteSubAbility")).trimmed();
+            if (!face.svars.contains(name)) {
+                reasons.append(QStringLiteral("svar-missing:") + name);
+            } else {
+                int subTargeted = 0;
+                bool subChosen = playerChosen;
+                ChainFlow subFlow = flowAfterLink(flow, ability);
+                subFlow.plain = plainHere;
+                checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, subTargeted, subChosen, subFlow,
+                           depth + 1, triggerScope);
+                if (flow.hand.isEmpty()) {
+                    flow.hand = subFlow.hand;
+                }
+                if (flow.board.isEmpty()) {
+                    flow.board = subFlow.board;
+                }
+                flow.writes.merge(subFlow.writes);
+            }
         }
     }
     if (ability.api == QLatin1String("Charm") || ability.api == QLatin1String("GenericChoice")) {
