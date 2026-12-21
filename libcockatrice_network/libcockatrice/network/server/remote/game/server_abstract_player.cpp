@@ -2669,7 +2669,9 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
             }
 
             targetCard->resetState();
-            card->setStashedCard(targetCard);
+            if (Server_Card *givenUp = card->setStashedCard(targetCard)) {
+                SnapshotRegistry::retire(game, givenUp); // parked, not freed, if a held snapshot names it (#2149)
+            }
             break;
         }
     }
