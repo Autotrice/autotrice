@@ -656,6 +656,7 @@ set(MOVECARD_STANDARD_TESTS
   t6_repl_count_events_test
   t6_etb_modifiers_a_test
   t6u_param_other_a_test
+  t6u_static_granted_c_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
