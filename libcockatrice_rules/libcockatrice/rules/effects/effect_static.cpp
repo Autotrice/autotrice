@@ -803,6 +803,9 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
                                         "IsPresent", "PresentCompare", "PresentZone", "SubAbility",
                                         "TriggerDescription", "Origin", "Destination", "ValidCard", "RememberNumber",
                                         "ConditionCompare", "ConditionZone", "DelayedTriggerDefinedPlayer", "Static",
+                                        // A marker, not part of the trigger it makes: Secondary$ True says the
+                                        // text is printed as a secondary part of the card.
+                                        "Secondary",
                                         // Read by the trigger the delayed line creates (TriggerSpec): the spell or
                                         // ability shape, the original controller of a changed permanent, the
                                         // attackers, the damage, and the zones the trigger watches.

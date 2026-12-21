@@ -515,8 +515,11 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
     }
     if (line.api == QLatin1String("GainControlVariant")) {
         const QString change = line.param(QStringLiteral("ChangeController")).trimmed();
+        // GAINCONTROL-DIRECTION reads the direction an earlier ChooseDirection link chose; Forge spells the
+        // parameter `ChooseNextPlayerInChosenDirection` on some cards and `NextPlayerInChosenDirection` on others.
         if (!line.param(QStringLiteral("AllValid")).trimmed().isEmpty() &&
-            (change == QLatin1String("NextPlayerInChosenDirection") || change == QLatin1String("CardOwner"))) {
+            (change == QLatin1String("NextPlayerInChosenDirection") ||
+             change == QLatin1String("ChooseNextPlayerInChosenDirection") || change == QLatin1String("CardOwner"))) {
             return parseGainControlAll(line);
         }
         return parseGainControl(line, allowX, ControlSpec::Api::GainControlVariant);

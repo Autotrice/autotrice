@@ -123,7 +123,12 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
 {
     static const QSet<QString> allowed = {"Execute",           "ConditionDefined", "ConditionPresent",
                                           "ConditionCompare",  "RememberObjects",  "TriggerAmount",
-                                          "RememberSVarAmount"};
+                                          "RememberSVarAmount",
+                                          // Markers that change nothing the server does: Secondary$ True only says
+                                          // the text is printed as a secondary part of the card, and
+                                          // XAnnounceTitle$ is the prompt title for the X the cost announces (the
+                                          // server has its own X prompt).
+                                          "Secondary", "XAnnounceTitle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
 
     if (ability.has(QStringLiteral("RememberSVarAmount"))) {

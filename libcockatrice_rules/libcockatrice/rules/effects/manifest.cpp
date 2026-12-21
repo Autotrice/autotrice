@@ -38,6 +38,8 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     // RememberManifested.
     if (cloak) {
         allowed.insert(QStringLiteral("RememberCloaked"));
+        // CLOAK-TAPPED: the cloaked card enters the battlefield tapped (it is always a battlefield entry).
+        allowed.insert(QStringLiteral("Tapped"));
     }
     // MANIFEST-DEFINED: `Defined$ Remembered` manifests (or cloaks) the cards an earlier link remembered instead of
     // the top of the library (the chain check in script_support.cpp insists a Remembered read has a producer). Only
@@ -50,6 +52,12 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         allowed.insert(QStringLiteral("Defined"));
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // CLOAK-TAPPED: a flag (True taps the cloaked card); any other value is not read.
+    const QString tapped = ability.param(QStringLiteral("Tapped")).trimmed();
+    if (cloak && ability.has(QStringLiteral("Tapped")) && tapped != QLatin1String("True") &&
+        tapped != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:Cloak.Tapped"));
+    }
     // RememberManifested is Manifest's and RememberCloaked is Cloak's: each stays manual on the other.
     if (cloak && ability.has(QStringLiteral("RememberManifested"))) {
         reasons.append(QStringLiteral("param:Cloak.RememberManifested"));

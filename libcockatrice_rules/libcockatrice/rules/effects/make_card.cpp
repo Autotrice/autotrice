@@ -4,7 +4,7 @@
 // triggering card), `Spellbook$` and `Booster$` stay manual. `Name$ ChosenName` conjures the name a NameCard link of
 // the same resolve chose (Q3c; ChooseSpec::parse accepts it as the only reader of that name). `Zone$ Battlefield` puts
 // the card onto the caster's battlefield; `Zone$ Library` puts it into their library at a random place
-// (`LibraryPosition$ 0`: on top).
+// (`LibraryPosition$ 0`: on top). `Tapped$ True` makes those battlefield cards enter tapped.
 
 #include "../effect_registry.h"
 #include "seek_make_card.h"
@@ -48,7 +48,7 @@ QStringList
 checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
     static const QSet<QString> allowed = {"Name",         "Amount",  "Zone",           "Conjure",
-                                          "RememberMade", "Defined", "LibraryPosition"};
+                                          "RememberMade", "Defined", "LibraryPosition", "Tapped"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:MakeCard"));
@@ -80,6 +80,16 @@ checkMakeCard(const ScriptAbility &ability, bool playerChosen, const QMap<QStrin
         (ability.param(QStringLiteral("Zone")).trimmed() != QLatin1String("Library") ||
          ability.param(QStringLiteral("LibraryPosition")).trimmed() != QLatin1String("0"))) {
         reasons.append(QStringLiteral("param:MakeCard.LibraryPosition"));
+    }
+    // TAPPED: a conjured permanent enters the battlefield tapped. Off the battlefield a tap flag changes nothing,
+    // so only the battlefield form is read; the handler taps the cards it makes there.
+    const QString tapped = ability.param(QStringLiteral("Tapped")).trimmed();
+    if (tapped == QLatin1String("True")) {
+        if (makeCardZone(ability.param(QStringLiteral("Zone")).trimmed()) != QLatin1String("table")) {
+            reasons.append(QStringLiteral("param:MakeCard.Tapped"));
+        }
+    } else if (!tapped.isEmpty() && tapped != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:MakeCard.Tapped"));
     }
     if (ability.has(QStringLiteral("Amount"))) {
         bool ok = false;
