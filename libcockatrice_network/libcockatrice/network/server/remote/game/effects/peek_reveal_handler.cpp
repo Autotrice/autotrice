@@ -126,7 +126,8 @@ public:
         if (optional && (players.size() != 1 || players.first() != ctx.caster)) {
             return QStringLiteral("an optional reveal from another player's library; resolve it by hand");
         }
-        const bool rememberPeeked = peek && isTrue(link, QStringLiteral("RememberPeeked"));
+        // Forge remembers the looked-at cards even when they are not shown (NoPeek$): later links read them.
+        const bool rememberPeeked = isTrue(link, QStringLiteral("RememberPeeked"));
         const bool rememberRevealed = reveal && isTrue(link, QStringLiteral("RememberRevealed"));
         if ((rememberPeeked || rememberRevealed) && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
