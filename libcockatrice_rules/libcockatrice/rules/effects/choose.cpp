@@ -13,6 +13,7 @@
 #include "../choose_spec.h"
 #include "../cost.h"
 #include "../count_expr.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../repeat_each.h"
@@ -757,7 +758,10 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         // controller of the targeted cards, a remembered player...). A trigger-scoped form that the trigger record
         // can't supply is still named by checkParams (param:ChooseCard.Defined), which knows the trigger; here only
         // a form the parser doesn't know at all stays manual.
-        if (PlayerSpec::parse(defined).kind != PlayerSpec::Kind::Unsupported) {
+        if (defined == QLatin1String("ParentTarget")) {
+            // H10a: the chain's targeted player, read by the handler from the parent link's arrows.
+            spec.chooserDefined = defined;
+        } else if (PlayerSpec::parse(defined).kind != PlayerSpec::Kind::Unsupported) {
             spec.chooserDefined = defined;
         } else {
             spec.reasons.append(QStringLiteral("choosecard:defined"));
@@ -766,6 +770,7 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     // Q3b2: `DefinedCards$ Targeted` chooses among the cards the link (or its parent) targeted; no `Choices$` is read.
     if (link.has(QStringLiteral("DefinedCards"))) {
         const QString cards = link.param(QStringLiteral("DefinedCards")).trimmed();
+        const DefinedSpec defined = DefinedSpec::parse(cards);
         if (cards == QLatin1String("Targeted") || cards == QLatin1String("TargetedCard")) {
             spec.definedCards = QStringLiteral("Targeted");
         } else if (cards == QLatin1String("ParentTarget")) {
@@ -773,6 +778,9 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         } else if (cards == QLatin1String("Remembered")) {
             // The pool is the cards this resolve remembered, read like the exile pick's remembered pool.
             spec.fromRemembered = true;
+        } else if (defined.kind == DefinedSpec::ExiledWith) {
+            // EXILED-WITH: the cards the source exiled that are still in exile (the handler reads the record).
+            spec.definedCards = QStringLiteral("ExiledWith");
         } else {
             spec.reasons.append(QStringLiteral("choosecard:definedcards.") + cards);
         }
@@ -815,14 +823,17 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     }
     const QString controlledBy = link.param(QStringLiteral("ControlledByPlayer")).trimmed();
     if (link.has(QStringLiteral("ControlledByPlayer"))) {
-        // "a permanent the chooser controls"; Left, Right, Remembered and several choosers stay by hand
+        // "a permanent the chooser controls"; Left and Right are the chooser's neighbours in turn order. A
+        // remembered player, a trigger's player and several choosers stay by hand.
         const bool chooser = controlledBy == QLatin1String("Chooser");
         const bool you = controlledBy == QLatin1String("You") && spec.chooserId < 0 && spec.chooserDefined.isEmpty() &&
                          !spec.targetedChooser;
-        if ((!chooser && !you) || !of.isEmpty()) {
+        const bool relative = controlledBy == QLatin1String("Left") || controlledBy == QLatin1String("Right");
+        if ((!chooser && !you && !relative) || !of.isEmpty()) {
             spec.reasons.append(QStringLiteral("choosecard:controlledby"));
         }
         spec.chooserCards = chooser || you;
+        spec.controlledByRelative = relative ? controlledBy : QString();
     }
     // StartingWith$ orders the choosers ("each player chooses, starting with you"); with no other chooser there is
     // no order to set. The words are RepeatEach's over players: You or Opponent (the next opponent).
@@ -876,14 +887,20 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     }
     spec.choices = link.param(QStringLiteral("Choices")).trimmed();
     if (fromDefined) {
-        // the pool is the targeted cards, on the battlefield, chosen by the caster or the one `Defined$` names
+        // The pool is the targeted cards, read where `ChoiceZone$` says (the battlefield by default, a graveyard for
+        // the cards an earlier link targeted there), or the cards exiled with the source in exile; chosen by the
+        // caster or the one `Defined$` names.
+        const QString poolZone = spec.zones.size() == 1 ? spec.zones.first() : QString();
+        const bool exiledWith = spec.definedCards == QLatin1String("ExiledWith");
+        const bool poolZoneOk = poolZone == QLatin1String("Battlefield") ||
+                                (poolZone == QLatin1String("Graveyard") && !exiledWith) ||
+                                (poolZone == QLatin1String("Exile") && exiledWith);
+        const bool hiddenZoneBad = spec.hand || spec.library || (spec.exile && !exiledWith);
         if (!spec.choices.isEmpty() || link.has(QStringLiteral("ChooseEach")) || !spec.greatest.isEmpty() ||
-            spec.hand || spec.exile || spec.library || spec.zones.size() != 1 ||
-            spec.zones.first() != QLatin1String("Battlefield") || link.has(QStringLiteral("ControlledByPlayer")) ||
-            !of.isEmpty() || spec.fromRemembered) {
+            hiddenZoneBad || !poolZoneOk || link.has(QStringLiteral("ControlledByPlayer")) || !of.isEmpty() ||
+            spec.fromRemembered) {
             spec.reasons.append(QStringLiteral("choosecard:definedcards-shape"));
         }
-        spec.graveyard = false;
     } else if (!spec.choices.isEmpty()) {
         // Q1a: `cmcEQX` and kin read an SVar X the resolve can compute (xPaid, the source's power, ...).
         for (const QString &part : ValidSelector::unsupportedWithSVars(spec.choices, svars)) {
@@ -966,9 +983,11 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         const QString text = link.param(QStringLiteral("Amount")).trimmed();
         spec.amount = text.toInt(&ok);
         if (!ok && svars) {
-            // J6a: a count worked out when the choice is made, like ChooseNumber's bounds.
+            // J6a: a count worked out when the choice is made, like ChooseNumber's bounds. A count reading the
+            // link's target (`TargetedPlayer$CreaturesInPlay`) is read too: the handler evaluates it at resolve,
+            // where the chain's target is known, and refuses when it can't.
             const CountExpr expr = CountExpr::parseAmount(text, *svars);
-            if (expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget()) {
+            if (expr.isSupported() && !expr.usesParentTarget()) {
                 spec.amountExpr = text;
                 spec.amount = 1;
                 ok = true;

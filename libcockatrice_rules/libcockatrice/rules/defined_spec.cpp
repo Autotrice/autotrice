@@ -408,8 +408,9 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     if (kind == DiscardedCards && api != QLatin1String("ChangeZone")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // the discarded card is read by ChangeZone only
     }
-    if (kind == ExiledWith && api != QLatin1String("ChangeZone")) {
-        return {QStringLiteral("defined:%1.%2").arg(api, form)}; // EXILED-WITH: only ChangeZone reads the record
+    if (kind == ExiledWith && api != QLatin1String("ChangeZone") && api != QLatin1String("ChooseCard")) {
+        // EXILED-WITH: ChangeZone moves the record's cards and ChooseCard offers them (DefinedCards$).
+        return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     // LKI-TRIGGERED: every Triggered* form reads the offer's record, which keeps the object (or its last-known
     // information), so no API's own live-object reader is required and there is no per-API allow list: the trigger
