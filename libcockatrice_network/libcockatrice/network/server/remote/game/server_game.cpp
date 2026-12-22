@@ -4213,6 +4213,8 @@ void Server_Game::untapForOtherPlayerStatics()
     QList<std::pair<Server_Player *, Server_Card *>> toUntap;
     {
         serverrules::BoardEvalScope evalScope(this, *library);
+        // GRANT-STATIC: a granted UntapOtherPlayer line (an Aura's "enchanted land has ...") is the holder's own.
+        const StaticGrants grants(this, *library);
         for (Server_Player *source : players) {
             if (source->getPlayerId() == activePlayer) {
                 continue; // "each other player's untap step": not the source controller's own
@@ -4221,43 +4223,45 @@ void Server_Game::untapForOtherPlayerStatics()
             if (!sourceTable) {
                 continue;
             }
+            const auto untapMatching = [&](const rules::UntapOtherStatic &spec, const Server_Card *holder) {
+                for (Server_Player *owner : players) {
+                    const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
+                    if (!table) {
+                        continue;
+                    }
+                    for (Server_Card *card : table->getCards()) {
+                        if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
+                            !serverrules::exists(card)) {
+                            continue;
+                        }
+                        const rules::CardFacts facts =
+                            serverrules::factsOf(*library, card, owner == source, card == holder, false, holder);
+                        if (spec.valid.matches(facts) != rules::Match::Yes) {
+                            continue;
+                        }
+                        const std::pair<Server_Player *, Server_Card *> entry{owner, card};
+                        if (!toUntap.contains(entry)) {
+                            toUntap.append(entry);
+                        }
+                    }
+                }
+            };
             for (const Server_Card *holder : sourceTable->getCards()) {
                 if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
                     continue;
                 }
-                const rules::CardFace *printed = serverrules::printedFaceOf(*library, holder);
-                if (!printed || printed->statics.isEmpty()) {
-                    continue;
-                }
-                const rules::CardFace *face = serverrules::faceOf(*library, holder);
-                if (!face) {
-                    continue;
-                }
-                for (const rules::ScriptAbility &ability : face->statics) {
-                    const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(ability);
-                    if (!spec.isSupported()) {
-                        continue;
+                if (const rules::CardFace *face = serverrules::faceOf(*library, holder)) {
+                    for (const rules::ScriptAbility &ability : face->statics) {
+                        const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(ability);
+                        if (spec.isSupported()) {
+                            untapMatching(spec, holder);
+                        }
                     }
-                    for (Server_Player *owner : players) {
-                        const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
-                        if (!table) {
-                            continue;
-                        }
-                        for (Server_Card *card : table->getCards()) {
-                            if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
-                                !serverrules::exists(card)) {
-                                continue;
-                            }
-                            const rules::CardFacts facts =
-                                serverrules::factsOf(*library, card, owner == source, card == holder, false, holder);
-                            if (spec.valid.matches(facts) != rules::Match::Yes) {
-                                continue;
-                            }
-                            const std::pair<Server_Player *, Server_Card *> entry{owner, card};
-                            if (!toUntap.contains(entry)) {
-                                toUntap.append(entry);
-                            }
-                        }
+                }
+                for (const GrantedStatic &granted : grants.of(holder)) {
+                    const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(granted.ability);
+                    if (spec.isSupported()) {
+                        untapMatching(spec, holder);
                     }
                 }
             }
@@ -5317,6 +5321,38 @@ bool Server_Game::releaseHandSizeHoldIfMet(GameEventStorage &ges)
     return true;
 }
 
+namespace
+{
+/// BEGIN-TURN-SKIP: whether a permanent on the board skips @p turnPlayerId's extra turn
+/// (rules::ReplacementSpec::ExtraTurnSkip: "if a player would begin an extra turn, that player skips that turn
+/// instead"). The line's controller may be that player, an opponent, or (unnamed) every player.
+bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibrary *library, int turnPlayerId)
+{
+    if (!library) {
+        return false;
+    }
+    for (Server_AbstractPlayer *each : game.getPlayers()) {
+        const auto *player = qobject_cast<const Server_Player *>(each);
+        const Server_CardZone *table =
+            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(*library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (spec.kind == rules::ReplacementSpec::ExtraTurnSkipLine &&
+                    spec.extraTurnSkip.appliesTo(turnPlayerId, player->getPlayerId())) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+} // namespace
+
 void Server_Game::nextTurn(bool force)
 {
     QMutexLocker locker(&gameMutex);
@@ -5417,13 +5453,17 @@ void Server_Game::nextTurn(bool force)
                     .allowed();
         }
     }
+    const rules::CardScriptLibrary *standingLibrary =
+        room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
     // CR 500.7: extra turns go first, the most recently added one before the others. A turn its player skips
     // (500.11) is not taken, and the next one in the queue is.
     while (beginTurnAllowed && !rules->extraTurnQueue.isEmpty()) {
         const RulesState::PendingExtraTurn extraTurn = rules->extraTurnQueue.takeLast();
         const int extraPlayer = extraTurn.playerId;
         Server_AbstractPlayer *extra = players.value(extraPlayer);
-        if (!extra || extra->getConceded() || takeSkippedTurn(extraPlayer)) {
+        // BEGIN-TURN-SKIP: a standing "that player skips that turn instead" line drops the extra turn.
+        if (standingSkipsExtraTurn(*this, standingLibrary, extraPlayer) || !extra || extra->getConceded() ||
+            takeSkippedTurn(extraPlayer)) {
             continue;
         }
         rolledFirstPlayer = -1;

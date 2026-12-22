@@ -7,11 +7,13 @@
 // `TriggeredSourceSA`, `Targeted` or `Remembered`, optionally "you may" (`Optional$ True`). `TargetRestriction$`
 // narrows the new target by player words and/or card selectors, `ChangeSingleTarget$ True` changes one target of a
 // multi-target spell, `RandomTarget$ True` has the server pick (with `RandomTargetRestriction$` narrowing that pick),
-// and `Chooser$ You` names the link's controller, who chooses anyway. Everything else (DefinedMagnet$, another
-// Chooser$, UnlessCost$, TargetValidTargeting$, numTargets / IsTargeting filters, other Defined$ forms) stays manual.
+// and `Chooser$ You` names the link's controller, who chooses anyway. `DefinedMagnet$ Self|Enchanted|...` makes the
+// named permanent the new target when it is legal, with no choice. Everything else (another Chooser$, UnlessCost$,
+// TargetValidTargeting$, numTargets / IsTargeting filters, other Defined$ forms) stays manual.
 
 #include "../change_targets.h"
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../script_support.h"
 
@@ -78,6 +80,14 @@ bool ChangeTargetsSpec::parse(const ScriptAbility &line, ChangeTargetsSpec &out)
             out.tgts = ValidSelector::parse(parts.join(QLatin1Char(',')));
             for (const QString &part : out.tgts.unsupported) {
                 refuse(QStringLiteral("valid:") + part);
+            }
+        } else if (key == QLatin1String("DefinedMagnet")) {
+            // The new target is a named permanent, not a choice: the server resolves the form (Self, Enchanted, ...)
+            // and changes the arrow only when that permanent is a legal target.
+            out.definedMagnet = value;
+            const DefinedSpec magnet = DefinedSpec::parse(value);
+            if (!magnet.isSupported() || magnet.hasPlayerPart()) {
+                refuse(QStringLiteral("definedmagnet:ChangeTargets.%1").arg(value));
             }
         } else if (key == QLatin1String("TargetType")) {
             out.targetType = value;

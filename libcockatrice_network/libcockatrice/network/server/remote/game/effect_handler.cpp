@@ -87,6 +87,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeMakeCardHandler());
     add(effecthandlers::makeCascadeHandler());
     add(effecthandlers::makeZoneAllHandler());
+    add(effecthandlers::makeBalanceHandler());
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeTokenAttachedHandler());
     add(effecthandlers::makeGainControlHandler());

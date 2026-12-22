@@ -1,6 +1,7 @@
-// LIFE-MANA-SMALL: the long-tail Forge APIs Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana,
-// ExchangeLifeVariant and ExchangePower. ExchangeLifeVariant and ExchangePower have handlers now; the others stay
-// manual (#2286) even in the shapes their parameter readers accept. Scripts are made-up cards.
+// LIFE-MANA-SMALL: the long-tail Forge APIs BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
+// ExchangePower. ExchangeLifeVariant and ExchangePower have handlers now; the others stay manual (#2286) even in the
+// shapes their parameter readers accept. Balance has its own family now (effects/balance.cpp). Scripts are made-up
+// cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -27,8 +28,6 @@ TEST(LifeManaSmall, ApisWithoutAHandlerStayManual)
         const char *ability;
         const char *extra;
     } cases[] = {
-        {"Balance", "Balance | Valid$ Land", ""},
-        {"Balance", "Balance | Zone$ Hand", ""},
         {"BidLife", "BidLife | StartBidding$ 0 | BidSubAbility$ DBLose", "SVar:DBLose:DB$ LoseLife | LifeAmount$ 1\n"},
         {"ChangeX", "ChangeX | Value$ 1", ""},
         {"ChooseEvenOdd", "ChooseEvenOdd | Defined$ You", ""},
@@ -71,7 +70,7 @@ TEST(LifeManaSmall, ChainedOrTriggeredApisStayManualToo)
 {
     // The API can sit behind an otherwise supported parent, or in a trigger's Execute$ chain: the whole card is
     // manual there too, so the removal from the whitelist must hold for every link of a chain (#2286).
-    for (const char *api : {"Balance", "BidLife", "ChangeX", "ChooseEvenOdd", "DrainMana"}) {
+    for (const char *api : {"BidLife", "ChangeX", "ChooseEvenOdd", "DrainMana"}) {
         const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\n"
                                             "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBTest\n"
                                             "SVar:DBTest:DB$ %1\n")
