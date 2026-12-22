@@ -1105,10 +1105,6 @@ NonManaCost nonManaCostOf(const rules::CardFace &face, const rules::ManaAbility 
 {
     NonManaCost out;
     if (!ability.source.startsWith(QLatin1String("A:"))) {
-        // MANA-LOYALTY-GRANT: a granted line has no printed ability to re-read, so its loyalty part comes from the
-        // ManaAbility record (mill and energy stay refused for granted lines).
-        out.loyalty = ability.loyaltyDelta;
-        out.loyaltyCost = ability.loyaltyCost;
         return out;
     }
     bool ok = false;

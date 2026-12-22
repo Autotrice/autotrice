@@ -225,8 +225,6 @@ struct CostShape
     /// `AddCounter<0/LOYALTY>` / `SubCounter<0/LOYALTY>`: a loyalty ability that changes nothing, but is still a cost
     /// (and still the turn's one loyalty activation).
     bool loyaltyNoop = false;
-    /// The signed loyalty change of those parts (0 for `+0` / `-0`), read back by the server from the ManaAbility.
-    int loyalty = 0;
     bool mill = false;
     bool energy = false;
     bool hasMana = false;
@@ -310,7 +308,6 @@ CostShape costShape(const ScriptAbility &ability)
                    ability.api == QLatin1String("Mana")) {
             // `SubCounter<N/LOYALTY>` (a minus loyalty ability that makes mana) is paid the same way, downwards
             shape.loyaltyGain = true;
-            shape.loyalty += *part.loyaltyDelta();
         } else if (part.kind == QLatin1String("Mill") && !shape.mill && isFixedAmount(part) &&
                    part.selector.isEmpty() && ability.api == QLatin1String("Mana")) {
             shape.mill = true;
@@ -675,12 +672,10 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     if (!shape.blocker.isEmpty()) {
         return false; // only the cost parts costShape() reads make a mana ability the server runs
     }
-    if ((shape.mill || shape.energy) && !source.startsWith(QLatin1String("A:"))) {
+    if ((shape.loyaltyGain || shape.mill || shape.energy) && !source.startsWith(QLatin1String("A:"))) {
         return false; // the server reads these from the printed line's cost; a granted line has none to read
     }
     mana.source = source;
-    mana.loyaltyCost = shape.loyaltyGain || shape.loyaltyNoop;
-    mana.loyaltyDelta = shape.loyalty;
     mana.lifeCost = shape.life;
     mana.taps = shape.tap;
     mana.untaps = shape.untap;
