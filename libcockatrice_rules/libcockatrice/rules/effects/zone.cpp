@@ -218,8 +218,8 @@ QStringList graveyardCounterReasons(const ScriptAbility &ability, const QMap<QSt
 /// chosen at resolve time (the only opponent, or asked when there is more than one; game/effects/zone_handler.cpp).
 /// Only for a move onto the battlefield, like Tapped$. `Attacking$ TriggeredDefender` (Kaalia of the Vast) is read
 /// only where @p triggeredDefenderOk says the resolver can find the trigger's defending player: a hand pick.
-QStringList attackingReasons(const ScriptAbility &ability, bool triggeredDefenderOk = false,
-                             bool triggeredTargetOk = false)
+QStringList
+attackingReasons(const ScriptAbility &ability, bool triggeredDefenderOk = false, bool triggeredTargetOk = false)
 {
     if (!ability.has(QStringLiteral("Attacking"))) {
         return {};
@@ -253,8 +253,8 @@ QStringList returnAttackingReasons(const ScriptAbility &ability, bool triggeredT
     // Q6b: remembering the card (`RememberChanged$`, Olivia, Crimson Bride) and counters put on as it enters
     // (Phoenix Chick) are planned before the attack, so they ride along.
     for (const char *key :
-         {"RememberTargets", "RememberLKI", "ForgetOtherRemembered", "ForgetOtherTargets", "Imprint",
-          "DefinedPlayer", "TargetsWithDefinedController", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
+         {"RememberTargets", "RememberLKI", "ForgetOtherRemembered", "ForgetOtherTargets", "Imprint", "DefinedPlayer",
+          "TargetsWithDefinedController", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
         plain = plain && !ability.has(QLatin1String(key));
     }
     if (!plain) {

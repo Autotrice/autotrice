@@ -979,9 +979,8 @@ bool plainReturnAttacks(const rules::ScriptAbility &link,
     }
     // Q6b: remembering the card (`RememberChanged$`, Olivia, Crimson Bride) and counters put on as it enters
     // (Phoenix Chick) are planned before the attack, so they ride along.
-    for (const char *key :
-         {"RememberTargets", "RememberLKI", "ForgetOtherRemembered", "Imprint", "DefinedPlayer",
-          "TargetsWithDefinedController", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
+    for (const char *key : {"RememberTargets", "RememberLKI", "ForgetOtherRemembered", "Imprint", "DefinedPlayer",
+                            "TargetsWithDefinedController", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
         if (link.has(QLatin1String(key))) {
             return false;
         }
@@ -3069,8 +3068,7 @@ public:
                     }
                     defenderPlayerId = named.first()->getPlayerId();
                 }
-            } else if (const QString reason =
-                           chooseAttackDefender(ctx, attackingPlayer, defenderPlayerId, pending);
+            } else if (const QString reason = chooseAttackDefender(ctx, attackingPlayer, defenderPlayerId, pending);
                        !reason.isEmpty()) {
                 return reason;
             }
@@ -3080,8 +3078,8 @@ public:
             for (const EffectTarget &each : targets) {
                 Server_Player *enterer = entererOfTarget(each);
                 if (defenderPlayerId >= 0 && enterer == attackingPlayer) {
-                    out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(
-                        ctx.game, each.card, enterer, defenderPlayerId));
+                    out.effects.append(
+                        std::make_shared<EnterAttackingDefenderEffect>(ctx.game, each.card, enterer, defenderPlayerId));
                 }
             }
         }

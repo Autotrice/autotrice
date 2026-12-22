@@ -14,8 +14,7 @@ namespace
 
 QStringList linkReasons(const QString &ability)
 {
-    const QString text =
-        QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + ability + QLatin1Char('\n');
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + ability + QLatin1Char('\n');
     return checkAbilityLink(CardScript::parse(text).faces[0].abilities[0]);
 }
 
@@ -70,8 +69,7 @@ TEST(T8ZoneMoveOptionsAttacking, UnknownAttackingValueStaysManual)
             linkReasons(QStringLiteral("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ "
                                        "Creature | Attacking$ ") +
                         QString::fromLatin1(value));
-        EXPECT_TRUE(has(reasons, "param:ChangeZone.Attacking"))
-            << value << ' ' << reasons.join(',').toStdString();
+        EXPECT_TRUE(has(reasons, "param:ChangeZone.Attacking")) << value << ' ' << reasons.join(',').toStdString();
     }
 }
 
