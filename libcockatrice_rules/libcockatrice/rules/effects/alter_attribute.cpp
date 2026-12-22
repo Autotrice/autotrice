@@ -55,12 +55,11 @@ QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("valid:Player"));
         }
     } else if (ability.has(QStringLiteral("Defined"))) {
+        // The shared Defined reader owns which forms a link can name: whatever it resolves (a trigger's card,
+        // the card a ChooseCard link chose, a filtered target...) is read by the handler through definedresolver,
+        // so no hand-written list of spellings is kept here.
         const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-        if (spec.kind != DefinedSpec::Self && spec.kind != DefinedSpec::Targeted &&
-            spec.kind != DefinedSpec::Enchanted && spec.kind != DefinedSpec::Equipped &&
-            spec.kind != DefinedSpec::Remembered && !(spec.kind == DefinedSpec::ValidCards && spec.isSupported())) {
-            reasons.append(QStringLiteral("defined:AlterAttribute"));
-        }
+        reasons.append(spec.reasons(ability.api, true));
     }
     return reasons;
 }
