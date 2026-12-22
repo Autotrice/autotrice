@@ -913,12 +913,13 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     // ZO1: `Defined$ TopOfLibrary` / `BottomOfLibrary` names the caster's top (or bottom) card as the line resolves,
     // so nothing earlier has to remember it (only a `ConditionDefined$ Remembered` gate reads the earlier link's
     // cards).
-    const bool named = spec.defined == QLatin1String("TopOfLibrary") || spec.defined == QLatin1String("BottomOfLibrary");
-    if (!named && (!ctx.remembered || !ctx.remembered->produced)) {
+    const bool namedCard =
+        spec.defined == QLatin1String("TopOfLibrary") || spec.defined == QLatin1String("BottomOfLibrary");
+    if (!namedCard && (!ctx.remembered || !ctx.remembered->produced)) {
         return QStringLiteral("this moves cards remembered by another effect, which the server doesn't keep; "
                               "resolve it by hand");
     }
-    if (named) {
+    if (namedCard) {
         const bool bottom = spec.destination == Zone::Library && spec.hasLibraryPosition && spec.libraryPosition == -1;
         const bool plain =
             spec.destination == Zone::Hand || spec.destination == Zone::Graveyard || spec.destination == Zone::Exile;
@@ -974,7 +975,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     QList<Server_Card *> moving;
     QHash<int, QString> manualTableReasons;
     QList<Server_Card *> named;
-    if (named) {
+    if (namedCard) {
         QList<EffectTarget> resolved;
         if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
                                                                  QString(ZoneNames::DECK), resolved);
@@ -1034,7 +1035,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
             ctx.remembered->movedFromLibrary.insert(card);
         }
     }
-    if (named) {
+    if (namedCard) {
         if (!moving.isEmpty()) {
             // The card is picked when the effect runs: an earlier link of the chain (a mill) may have changed the top
             // or bottom. Q6b: `RememberChanged$ True` remembers it for the later links of the resolve; the planning
