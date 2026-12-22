@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -490,8 +491,15 @@ private:
 
     static QString planRearrange(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
+        // RearrangePlayer$: the player who orders the cards. Only the targeted player is read (Tahngarth's Glare:
+        // the opponent looks at your library); their prompt is the one answered instead of the caster's.
+        Server_Player *responder = ctx.caster;
         if (link.has(QStringLiteral("RearrangePlayer"))) {
-            return QStringLiteral("someone else rearranging the cards; resolve it by hand");
+            const rules::PlayerSpec who = rules::PlayerSpec::parse(link.param(QStringLiteral("RearrangePlayer")));
+            if (who.kind != rules::PlayerSpec::Kind::TargetedPlayer || !ctx.targetPlayer) {
+                return QStringLiteral("someone else rearranging the cards; resolve it by hand");
+            }
+            responder = ctx.targetPlayer;
         }
         int count = 0;
         if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &count) || count < 1) {
@@ -531,7 +539,7 @@ private:
             const QString whose =
                 p == ctx.caster ? QStringLiteral("your") : QStringLiteral("%1's").arg(p->getPlayerName());
             PromptSpec spec;
-            spec.responderId = ctx.caster->getPlayerId();
+            spec.responderId = responder->getPlayerId();
             spec.options = options;
             if (n >= 2) {
                 spec.kind = PromptSpec::OrderCards;
@@ -566,7 +574,7 @@ private:
             if (mayShuffle) {
                 PromptSpec confirm;
                 confirm.kind = PromptSpec::Confirm;
-                confirm.responderId = ctx.caster->getPlayerId();
+                confirm.responderId = responder->getPlayerId();
                 confirm.text = QStringLiteral("Shuffle %1 library?").arg(whose);
                 confirm.options = {{QStringLiteral("yes"), QStringLiteral("Shuffle")},
                                    {QStringLiteral("no"), QStringLiteral("Keep this order")}};

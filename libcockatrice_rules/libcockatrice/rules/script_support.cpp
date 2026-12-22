@@ -510,11 +510,13 @@ bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
 }
 
 /// ACTOR-PARAMS: parameters that name who performs an action rather than what is acted on (the placer of a counter,
-/// the tapper, the flipper, the sacrificer, the decider, the player a delayed trigger is defined for).
+/// the tapper, the flipper, the sacrificer, the decider, the player a delayed trigger is defined for, the player who
+/// rearranges a library).
 const QSet<QString> &actorParams()
 {
     static const QSet<QString> params = {"Placer",     "Tapper",  "Flipper",
-                                         "Sacrificer", "Decider", "DelayedTriggerDefinedPlayer"};
+                                         "Sacrificer", "Decider", "DelayedTriggerDefinedPlayer",
+                                         "RearrangePlayer"};
     return params;
 }
 
@@ -1347,8 +1349,12 @@ static bool readsComputedAmount(const ScriptAbility &ability, const QString &key
     // TOKEN-AMOUNT-EXPR: the token planner reads `Token | TokenAmount$` through amountOf as well (planTokens), so its
     // expression is judged like the other computed amounts even though the token reader owns the parameter.
     const bool tokenAmount = ability.api == QLatin1String("Token") && key == QLatin1String("TokenAmount");
+    // Animate's `Power$ X` / `Toughness$ X` are worked out when the effect resolves, from the board and the link's
+    // target (game/effects/animate_handler.cpp); the chain check re-judges the expression with the chain's target.
+    const bool animatePt = (ability.api == QLatin1String("Animate") || ability.api == QLatin1String("AnimateAll")) &&
+                           (key == QLatin1String("Power") || key == QLatin1String("Toughness"));
     return computedAmountParams().contains(key) || sacrificeAmount || untapAmount || fixedTokenAmount || scalarAmount ||
-           registeredAmount || tokenAmount;
+           registeredAmount || tokenAmount || animatePt;
 }
 
 /// True when the non-integer amount @p value of @p key is one the server computes at resolve time. @p keyIsAmount

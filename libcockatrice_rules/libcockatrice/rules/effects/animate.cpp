@@ -22,7 +22,14 @@ QStringList checkAnimate(const ScriptAbility &ability, bool, const QMap<QString,
     const AnimateSpec spec = AnimateSpec::parse(ability, svars ? *svars : none);
     QStringList reasons = spec.unsupported;
     if (spec.targetPtUnavailable()) {
-        reasons.append(QStringLiteral("animate:target-count"));
+        // The count may read a target an earlier link of the chain chose: name the side so the chain check
+        // re-judges it with the chain's target (settleRegisteredReasons).
+        if (spec.powerIsExpr && spec.powerExpr.usesTarget() && !spec.defineTargeted) {
+            reasons.append(QStringLiteral("expr:Animate.Power"));
+        }
+        if (spec.toughnessIsExpr && spec.toughnessExpr.usesTarget() && !spec.defineTargeted) {
+            reasons.append(QStringLiteral("expr:Animate.Toughness"));
+        }
     }
     // One stat alone leaves the other as it is, read per card as the effect resolves: that needs named
     // permanents (not AnimateAll, not remembered cards).
