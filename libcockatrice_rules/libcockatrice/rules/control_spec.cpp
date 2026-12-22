@@ -369,11 +369,13 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     if (!s.defined.isEmpty() && !isCardRef(s.defined)) {
         addReason(s, QStringLiteral("defined:") + s.defined);
     }
-    // The dotless shared-type keys compare this link's target with the parent target, so they are read only
-    // beside `Defined$ ParentTarget` and only in the forms the exchange implements.
+    // The shared-type keys compare this link's target with the card the exchange names beside it, so both must name
+    // the same card: `Defined$ ParentTarget` (the earlier link's target) or `Defined$ TriggeredCard` (the permanent
+    // whose entry set the trigger off).
     s.sharedCardType = line.param(QStringLiteral("TargetsWithSharedCardType")).trimmed();
+    static const QSet<QString> sharedTypeRefs = {QStringLiteral("ParentTarget"), QStringLiteral("TriggeredCard")};
     if (!s.sharedCardType.isEmpty() &&
-        (s.sharedCardType != QLatin1String("ParentTarget") || s.defined != QLatin1String("ParentTarget"))) {
+        (s.sharedCardType != s.defined || !sharedTypeRefs.contains(s.sharedCardType))) {
         addReason(s, QStringLiteral("param:ExchangeControl.TargetsWithSharedCardType"));
     }
     for (const QString &raw :

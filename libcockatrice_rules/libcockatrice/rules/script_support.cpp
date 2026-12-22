@@ -689,6 +689,26 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
         }
         return trueFlag;
     }
+    if (key == QLatin1String("TargetsWithSameCreatureType")) {
+        // T5-TARGET-KEYS: every arrow of a several-target link names a creature sharing a creature type with the
+        // others (Secret Tunnel). The server checks the drawn targets against each other; ChangeZone reads its own
+        // copy in zone_move_spec.
+        if (ability.api == QLatin1String("ChangeZone") || !ability.has(QStringLiteral("ValidTgts")) ||
+            !takesSeveralTargets(ability.api)) {
+            shared = false;
+            return false;
+        }
+        return trueFlag;
+    }
+    if (key == QLatin1String("TargetsWithEqualToughness")) {
+        // T5-TARGET-KEYS: every arrow of a several-target link names a creature of one toughness (V.A.T.S.). The
+        // server checks the drawn targets against each other.
+        if (!ability.has(QStringLiteral("ValidTgts")) || !takesSeveralTargets(ability.api)) {
+            shared = false;
+            return false;
+        }
+        return trueFlag;
+    }
     if (key == QLatin1String("TargetsForEachPlayer") || key == QLatin1String("TargetsWithSameController") ||
         key == QLatin1String("TargetsWithDifferentControllers")) {
         // These constrain the arrows this link draws, so a link with no ValidTgts$ has none to constrain.

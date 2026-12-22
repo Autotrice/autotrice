@@ -1013,16 +1013,26 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
                            !link.has(QStringLiteral("ChoiceController")) &&
                            !link.has(QStringLiteral("ControlledByPlayer")) && !link.has(QStringLiteral("AtRandom")) &&
                            !link.has(QStringLiteral("Amount")) && !link.has(QStringLiteral("MinAmount")) &&
-                           !link.has(QStringLiteral("TgtZone")) &&
                            link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed() ==
                                QLatin1String("Battlefield") &&
-                           !spec.hand && !spec.library && !spec.graveyard && !spec.exile && !spec.fromRemembered &&
+                           !spec.hand && !spec.library && !spec.exile && !spec.fromRemembered &&
                            spec.definedCards.isEmpty();
-        if (oneTarget && clean) {
+        // `TgtZone$` says where those targets are: the shared route lists the zones this family reads
+        // (ChooseCard: battlefield and graveyard), and the targets are the choice wherever they are.
+        const bool zoneChoice = link.has(QStringLiteral("TgtZone")) && targetZonesSupported(link);
+        if (clean && !link.has(QStringLiteral("TgtZone")) && oneTarget) {
             // The pool is the link's own target; with one candidate the handler takes it without asking.
             spec.definedCards = QStringLiteral("Targeted");
             spec.ownTargets = true;
             spec.mandatory = true;
+        } else if (clean && zoneChoice) {
+            // Any number of targets the link's TargetMin$ / TargetMax$ allows (Command the Dreadhorde).
+            spec.definedCards = QStringLiteral("Targeted");
+            spec.ownTargets = true;
+            spec.mandatory = true;
+            spec.targetZoneChoice = true;
+            spec.zones = targetZoneNames(link);
+            spec.graveyard = spec.zones.contains(QLatin1String("Graveyard"));
         } else {
             spec.reasons.append(QStringLiteral("choosecard:validtgts"));
         }
