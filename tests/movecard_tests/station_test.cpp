@@ -38,13 +38,14 @@
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+// A grouped test: the `RNG_Abstract *rng` the server library references is defined once for the whole group in
+// movecard_rng.cpp.
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -110,6 +111,14 @@ S:Mode$ Continuous | AffectedDefined$ Self | Station$ 5 | AddStaticAbility$ Wing
 SVar:Wings:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AddPower$ 1 | AddToughness$ 1
 )";
 const char *kShip = "Name:Test Ship\nManaCost:2\nTypes:Artifact Spacecraft\nK:Station\n";
+// TAP-POWER-VALUE for the Station payment: a plain Station term, a Spacecraft-only one, and a non-Spacecraft
+// permanent with the Station keyword so the qualifier can be told apart.
+const char *kStationer = "Name:Test Stationer\nManaCost:1\nTypes:Creature Artificer\nPT:1/2\n"
+                         "S:Mode$ TapPowerValue | ValidSA$ Activated.Station | ValidCard$ Card.Self | Value$ 2\n";
+const char *kSpaceStationer =
+    "Name:Test Space Stationer\nManaCost:1\nTypes:Creature Artificer\nPT:1/2\n"
+    "S:Mode$ TapPowerValue | ValidSA$ Activated.Station+Spacecraft | ValidCard$ Card.Self | Value$ 2\n";
+const char *kRelic = "Name:Test Relic\nManaCost:2\nTypes:Artifact\nK:Station\n";
 
 QString realScript(const QString &file)
 {
@@ -121,8 +130,8 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Ship", "Test Flagship", "Galvanizing Sawship", "Test Giant", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Ship", "Test Flagship", "Galvanizing Sawship", "Test Giant", "Test Bear",
+                             "Test Bear", "Test Stationer", "Test Space Stationer", "Test Relic"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -146,6 +155,9 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("ship", kShip);
+        server.library.addScript("stationer", kStationer);
+        server.library.addScript("spacestationer", kSpaceStationer);
+        server.library.addScript("relic", kRelic);
         server.library.addScript("flagship", kFlagship);
         server.library.addScript("giant", kGiant);
         const QString sawship = realScript("g/galvanizing_sawship.txt");
@@ -487,6 +499,48 @@ TEST_F(StationTest, AGrantedStaticHoldsOnlyAtItsChargeThreshold)
     ASSERT_TRUE(ship->setCounterByType(QStringLiteral("charge"), 2));
     EXPECT_EQ(serverrules::maxLandPlays(game, id), 1);
     EXPECT_FALSE(flies());
+}
+
+// TAP-POWER-VALUE for Station: a creature stations as though its power were higher.
+TEST_F(StationTest, TapPowerValueRaisesThePowerAStationingCreaturePays)
+{
+    startGame();
+    Server_Card *ship = put(players[0], "Test Ship", ZoneNames::TABLE);
+    Server_Card *stationer = put(players[0], "Test Stationer", ZoneNames::TABLE);
+    ASSERT_TRUE(ship && stationer);
+    ASK_STATION(ship, prompt);
+    ASSERT_EQ(prompt.prompt().options_size(), 1); // the Spacecraft is not its own station
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_TRUE(stationer->getTapped());
+    EXPECT_EQ(charge(ship), 3); // its 1 power plus 2
+}
+
+// `Activated.Station+Spacecraft` is a Station term only for a Spacecraft permanent.
+TEST_F(StationTest, ASpacecraftOnlyTapPowerValueAppliesOnlyToAStationingSpacecraft)
+{
+    startGame();
+    Server_Card *ship = put(players[0], "Test Ship", ZoneNames::TABLE);
+    Server_Card *stationer = put(players[0], "Test Space Stationer", ZoneNames::TABLE);
+    ASSERT_TRUE(ship && stationer);
+    ASK_STATION(ship, prompt);
+    ASSERT_EQ(prompt.prompt().options_size(), 1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(charge(ship), 3);
+}
+
+TEST_F(StationTest, ASpacecraftOnlyTapPowerValueSkipsANonSpacecraft)
+{
+    startGame();
+    Server_Card *relic = put(players[0], "Test Relic", ZoneNames::TABLE);
+    Server_Card *stationer = put(players[0], "Test Space Stationer", ZoneNames::TABLE);
+    ASSERT_TRUE(relic && stationer);
+    ASK_STATION(relic, prompt);
+    ASSERT_EQ(prompt.prompt().options_size(), 1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(charge(relic), 1); // no bonus: the relic is no Spacecraft
 }
 
 } // namespace
