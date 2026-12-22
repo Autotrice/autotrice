@@ -781,6 +781,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::AttackerBlockedByCreature:
         case TriggerSpec::Event::AttackerUnblocked:
             scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCard = true; // the subject is the attacker: TriggeredObject(LKICopy) reads it too
             scope.hasTriggeredDefendingPlayer = true;
             scope.hasTriggeredAttackerController = true;
             scope.hasTriggeredCardController = true;
@@ -855,6 +856,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::BecomeMonstrous:
         case TriggerSpec::Event::RingTempts:
             scope.hasTriggeredCardFacts = true;
+            // The subject is the permanent the event happened to (the land played, the card the counters went on):
+            // TriggeredObject(LKICopy) and the counter APIs read it from the offer's record.
+            scope.hasTriggeredCard = true;
             scope.hasTriggeredCardController = true;
             break;
         case TriggerSpec::Event::BecomesTarget:
@@ -881,6 +885,14 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardController = true;
             scope.hasTriggeredTarget = true;
             scope.hasTriggeredTargetCard = true;
+            break;
+        case TriggerSpec::Event::Unattached:
+            // The attachment is the subject: it may have stayed on a battlefield (a re-attach) or left it (a moved
+            // host or attachment). TriggeredObject(LKICopy) reads the offer's record card, which keeps the zone
+            // count, so the resolver refuses a card that moved since instead of acting on a new object.
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCard = true;
+            scope.hasTriggeredCardController = true;
             break;
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
@@ -937,6 +949,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::FacesDilemma:
         case TriggerSpec::Event::TurnBegin:
         case TriggerSpec::Event::Shuffled:
+        case TriggerSpec::Event::SearchedLibrary: // the player who searched (library_search_handler.cpp)
             scope.hasTriggeredPlayer = true;
             break;
         case TriggerSpec::Event::ChangesController:
@@ -2078,7 +2091,10 @@ void checkParams(const ScriptAbility &ability,
             const DefinedSpec defined = DefinedSpec::parse(form);
             bool ok = false;
             if (form == QLatin1String("TriggeredSpellAbility")) {
-                ok = triggerScope.hasTriggeredSpell;
+                // SpellCast / SpellCopy / AbilityActivated: the offer's record.spell is the spell's card or the
+                // activated ability's token. BecomesTarget fills only the source SA, not the spell field.
+                ok = triggerScope.hasTriggeredSpell ||
+                     (triggerScope.hasTriggeredSourceSA && triggerScope.hasTriggeredActivator);
             } else if (form == QLatin1String("TriggeredSourceSA")) {
                 ok = triggerScope.hasTriggeredSourceSA;
             } else if (form == QLatin1String("Targeted")) {
@@ -2799,17 +2815,19 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             // way for every family (definedresolver::resolvePlayers). A form the card-defined APIs read as a card
             // (TriggeredTarget: the damaged permanent, not the damaged player) is left to their own judgment.
             const DefinedSpec named = DefinedSpec::parse(what);
-            const bool cardForm = named.isSupported() && takesDefinedCards(ability.api);
+            // LKI-TRIGGERED: the family checked the link without the trigger; the offer's record supplies the
+            // object the form names (the LKICopy spelling reads it like the plain one).
+            const bool supplied =
+                (named.kind == DefinedSpec::Triggered && triggerScope.readsTriggeredCard()) ||
+                (named.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
+                (named.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
+                (named.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
+                (named.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
+                (named.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource);
+            // A form the trigger's record supplies is settled whatever the API: the family judged the link with
+            // no trigger. Otherwise a card-defined API keeps its own judgment of the form.
+            const bool cardForm = named.isSupported() && takesDefinedCards(ability.api) && !supplied;
             if (!cardForm) {
-                // LKI-TRIGGERED: the family checked the link without the trigger; the offer's record supplies the
-                // object the form names (the LKICopy spelling reads it like the plain one).
-                const bool supplied =
-                    (named.kind == DefinedSpec::Triggered && triggerScope.readsTriggeredCard()) ||
-                    (named.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
-                    (named.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
-                    (named.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
-                    (named.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
-                    (named.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource);
                 settled = supplied || definedPlayerSupported(what, triggerScope) ||
                           chainTargetPlayerSupported(ability, what, hasTarget) ||
                           parentTargetPlayerSupported(what, hasTarget, ownTarget, loneParentTarget);
