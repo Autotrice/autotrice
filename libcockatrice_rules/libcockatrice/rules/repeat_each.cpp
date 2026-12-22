@@ -727,6 +727,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                          svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
                         r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                     }
+                } else if ((key == QLatin1String("Defined") || namesIterationPlayer(key)) &&
+                           PlayerSpec::parse(value).kind == PlayerSpec::Kind::RememberedOwner) {
+                    // The owner of the iteration card: the pass frames the card as the remembered one, so the
+                    // resolver's RememberedOwner read names its owner. Left as written: the controller is not it.
                 } else if (value.contains(QLatin1String("Remembered"))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 } else if (svars.contains(value.trimmed()) &&
@@ -786,6 +790,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                        PlayerSpec::parse(value).kind == PlayerSpec::Kind::IsRemembered) {
                 // A remembered player kept to a base (`Player.Opponent+IsRemembered`): the pass frames its player
                 // as a remembered one, so the resolver's IsRemembered read names them, filtered by the base.
+            } else if ((key == QLatin1String("Defined") || namesIterationPlayer(key)) &&
+                       PlayerSpec::parse(value).kind == PlayerSpec::Kind::RememberedOwner) {
+                // The owner of the iteration card: the pass frames the card as the remembered one, so the
+                // resolver's RememberedOwner read names its owner. Left as written: the controller is not the owner.
             } else if (sub.api == QLatin1String("Token") && key == QLatin1String("TokenAttacking") &&
                        (value.trimmed() == QLatin1String("Remembered") ||
                         value.trimmed().startsWith(QLatin1String("RememberedPlayer")))) {
