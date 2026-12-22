@@ -1076,6 +1076,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                                               .toStdString());
                     }
                     ges.enqueueGameEvent(notice, playerId);
+                    // Mode$ Foretell: the card really was foretold (it sits face down in exile), whether the {2}
+                    // was taken from the pool or the notice asked the player to pay it by hand.
+                    game->notePlayerEvent(rules::TriggerSpec::Event::Foretell, playerId, 1);
                 }
             }
         }

@@ -786,6 +786,13 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredPlayer = true;
             scope.hasLifeAmount = true;
             break;
+        case TriggerSpec::Event::PayLife:
+            scope.hasTriggeredPlayer = true;
+            scope.hasLifeAmount = true; // TriggerCount$LifeAmount
+            break;
+        case TriggerSpec::Event::Foretell:
+            scope.hasTriggeredPlayer = true;
+            break;
         case TriggerSpec::Event::RingTemptsPlayer:
             scope.hasTriggeredPlayer = true;
             break;
