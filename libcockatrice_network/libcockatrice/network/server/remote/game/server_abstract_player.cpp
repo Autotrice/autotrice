@@ -940,6 +940,11 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     // event (noted by setParentCard, which needs the card on a battlefield) names a card that is still there.
     const bool zoneChanging = startzone->getName() != targetzone->getName();
     if (zoneChanging && card->getParentCard()) {
+        if (startzone->getName() == ZoneNames::TABLE) {
+            // ATTACHED-BY-LKI: a card leaving the battlefield keeps the host it was attached to, for the leaves
+            // trigger's `Defined$ AttachedBy <card>` (read back at this zone-change count).
+            card->setDepartedAttachedTo(card->getParentCard());
+        }
         card->setParentCard(nullptr);
     }
     int position = startzone->removeCard(card, sourceBeingLookedAt);

@@ -152,6 +152,9 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
     return same(a.activeFace, b.activeFace) && same(a.summoningSick, b.summoningSick) &&
            same(a.hasteReported, b.hasteReported) && same(a.damage, b.damage) && same(a.copyOf, b.copyOf) &&
            same(a.departedCopyOf, b.departedCopyOf) && same(a.departedZoneChanges, b.departedZoneChanges) &&
+           same(a.departedAttachedTo, b.departedAttachedTo) &&
+           same(a.departedAttachedToZoneChanges, b.departedAttachedToZoneChanges) &&
+           same(a.departedAttachedToHostZoneChanges, b.departedAttachedToHostZoneChanges) &&
            same(a.copyMods, b.copyMods) && same(a.tempCopy, b.tempCopy) &&
            same(a.tempCopyUntilPlayer, b.tempCopyUntilPlayer) && same(a.tempBeforeCopyOf, b.tempBeforeCopyOf) &&
            same(a.tempBeforeNote, b.tempBeforeNote) && same(a.tempBeforeMods, b.tempBeforeMods) &&
@@ -179,6 +182,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.paidDiscardedObjects, b.paidDiscardedObjects) && same(a.paidExiledObjects, b.paidExiledObjects) &&
            same(a.loyaltyPaidEpoch, b.loyaltyPaidEpoch) && same(a.loyaltyPaidCount, b.loyaltyPaidCount) &&
            same(a.activationEpoch, b.activationEpoch) && same(a.activationCounts, b.activationCounts) &&
+           same(a.gameActivationCounts, b.gameActivationCounts) &&
            same(a.activationCountedEpoch, b.activationCountedEpoch) && same(a.activationCounted, b.activationCounted) &&
            same(a.activationCountedEffectKey, b.activationCountedEffectKey) && same(a.resolving, b.resolving) &&
            same(a.phasedOut, b.phasedOut) && same(a.phasedOutIndirectly, b.phasedOutIndirectly) &&

@@ -235,7 +235,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     for (const QString &name : result.replacements) {
         const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
         const ReplacementSpec spec = ReplacementSpec::parse(grantorFace, line);
-        const bool applied = line.isValid() && spec.isApplied();
+        const bool applied = line.isValid() && (spec.isApplied() || spec.bodySupported(grantorFace));
         result.replacementStatics = result.replacementStatics && applied;
         if (!applied) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddReplacementEffect"));
@@ -537,6 +537,30 @@ bool grantedCostPayable(const QString &costText)
     QList<CostPart> rest;
     int picks = 0;
     for (const CostPart &part : cost.parts) {
+        // UNATTACH-COST: the granting card comes off the permanent; the activation path pays it, asking nobody.
+        if (part.kind == QLatin1String("Unattach") &&
+            part.amountText.trimmed().startsWith(QLatin1String("OriginalHost"))) {
+            ++picks;
+            continue;
+        }
+        // A `;` in a pick selector is Forge's "or" (`Sac<1/Creature.Other;Artifact>`): each kind must be readable.
+        const QStringList alternatives = part.selector.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+        if (alternatives.size() > 1) {
+            bool everyKind = true;
+            for (const QString &alternative : alternatives) {
+                CostPart one = part;
+                one.selector = alternative.trimmed();
+                AltCostPick pick;
+                QStringList why;
+                everyKind = everyKind && AltCostPick::fromAbilityCostPart(one, pick, why) && why.isEmpty();
+            }
+            if (everyKind) {
+                ++picks;
+            } else {
+                rest.append(part);
+            }
+            continue;
+        }
         AltCostPick pick;
         QStringList why;
         if (AltCostPick::fromAbilityCostPart(part, pick, why) && why.isEmpty()) {

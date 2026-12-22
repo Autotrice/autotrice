@@ -74,11 +74,11 @@ TEST(TrigPhasePlayerParams, CheckDefinedPlayerReadsTheTrackedDesignations)
 
 TEST(TrigPhasePlayerParams, CheckDefinedPlayerKeepsWordsTheServerCannotJudge)
 {
-    // Not a designation: a remembered player's counters, a life count, a crime history or a type count stay manual.
+    // Not a designation: a remembered player's counters, a crime history or a type count stay manual (the most life
+    // is read since #2487).
     const QStringList unsupported = {
         "Mode$ Always | CheckDefinedPlayer$ Player.IsRemembered+counters_EQ0_Contract | IsPresent$ Card.Self | "
         "Execute$ X",
-        "Mode$ Attacks | ValidCard$ Card.Self | CheckDefinedPlayer$ You.withMostLife | Execute$ X",
         "Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CheckDefinedPlayer$ "
         "You.committedCrimeThisTurn | Execute$ X",
         "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckDefinedPlayer$ Player.withMostTypeWizardOnly | "

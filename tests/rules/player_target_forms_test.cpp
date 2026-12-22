@@ -56,9 +56,12 @@ TEST(PlayerTargetFormsTest, OpponentWhoseTurnItIs)
 
 TEST(PlayerTargetFormsTest, OtherPlayerQualifiersStayUnsupported)
 {
-    for (const char *form : {"Player.!CardOwner", "Player.wasDealtDamageThisTurn", "Opponent.IsCorrupted"}) {
+    for (const char *form : {"Player.wasDealtDamageThisTurn", "Opponent.IsCorrupted"}) {
         EXPECT_FALSE(TargetSpec::parse(form).isSupported()) << form;
     }
+    // `Player.!CardOwner` is a target restriction the picker enforces (Crown of Doom).
+    EXPECT_TRUE(TargetSpec::parse("Player.!CardOwner").isSupported());
+    EXPECT_TRUE(TargetSpec::parse("Player.!CardOwner").notCardOwner);
 }
 
 TEST(PlayerTargetFormsTest, ChoosePlayerAcceptsEverySpellingOfOpponents)
@@ -67,8 +70,8 @@ TEST(PlayerTargetFormsTest, ChoosePlayerAcceptsEverySpellingOfOpponents)
         const QByteArray text = QByteArray("DB$ ChoosePlayer | Defined$ You | Choices$ ") + choices;
         EXPECT_EQ(check(text.constData()), QStringList{}) << choices;
     }
-    EXPECT_EQ(check("DB$ ChoosePlayer | Defined$ You | Choices$ Player.Active"),
-              QStringList{"valid:ChoosePlayer.Choices.Player.Active"});
+    // `Player.Active` names the player whose turn it is, which the chooser already resolves.
+    EXPECT_EQ(check("DB$ ChoosePlayer | Defined$ You | Choices$ Player.Active"), QStringList{});
 }
 
 // S1a2: `TargetingPlayer$` names who picks the target; `TargetingPlayerControls$ True` limits the pick to what that

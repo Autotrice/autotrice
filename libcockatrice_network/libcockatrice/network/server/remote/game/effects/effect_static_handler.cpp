@@ -22,6 +22,7 @@
 #include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -759,7 +760,7 @@ public:
             }
         };
         applyDuration(entry);
-        entry.oneOff = spec.oneOff;
+        entry.oneOffTriggers = spec.oneOffTriggers;
         // F3-9/CE5: `ImprintCards$` keeps its cards in the imprinted set, read as `IsImprinted`, beside the remembered
         // set `RememberObjects$` makes (a link may do both).
         const QString form = spec.rememberObjects;
@@ -807,43 +808,57 @@ public:
             return {};
         }
         // M2-1: `ValidTgts$ Any` + `RememberObjects$ Targeted` remembers a targeted player as it would for a
-        // player-only target; a targeted card takes the card path below.
+        // player-only target; a targeted card takes the card path below. A `&` value may name both kinds: each goes
+        // into the one remembered set (cards and players).
         const bool targetedPlayerOnly = !spec.remembersPlayer && form == QLatin1String("Targeted") &&
                                         link.has(QStringLiteral("ValidTgts")) && !ctx.targets.isEmpty() &&
                                         std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
                                                     [](const EffectTarget &t) { return t.player && !t.card; });
-        if (spec.remembersPlayer || targetedPlayerOnly) {
-            // FX-S4-PLAYER: the effect remembers the triggering event's player (no card list to carry).
-            QList<int> playerIds;
-            if (form == QLatin1String("Targeted")) {
-                // F3-10: the player the link targets.
+        QStringList cardForms;
+        QStringList playerForms;
+        if (targetedPlayerOnly) {
+            playerForms.append(QStringLiteral("Targeted"));
+        } else {
+            for (const rules::RememberObjectPart &part : rules::rememberObjectParts(form)) {
+                if (part.player) {
+                    playerForms.append(part.form);
+                } else {
+                    cardForms.append(part.form);
+                }
+            }
+        }
+        QList<int> playerIds;
+        for (const QString &who : playerForms) {
+            if (who == QLatin1String("Targeted")) {
+                // F3-10: the players the link targets.
                 for (const EffectTarget &target : ctx.targets) {
-                    if (target.player && !target.card) {
+                    if (target.player && !target.card && !playerIds.contains(target.player->getPlayerId())) {
                         playerIds.append(target.player->getPlayerId());
                     }
                 }
-                if (playerIds.isEmpty()) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
-                                      {}, link.api, QStringLiteral("targets:none"), QStringLiteral("resolve"));
-                    return QStringLiteral("this effect remembers a targeted player, but there is none; apply it by "
-                                          "hand");
-                }
-            } else {
-                const int playerId =
-                    ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEventPlayer() : -1;
-                if (playerId < 0) {
-                    return QStringLiteral(
-                        "this effect remembers the triggering player, which is not known here; apply it by hand");
-                }
-                playerIds = {playerId};
+                continue;
             }
-            entry.remembersPlayer = true;
-            entry.rememberedPlayers = playerIds;
-            auto playerEffect = std::make_shared<EffectStaticEffect>(ctx.game, entry);
-            playerEffect->setEmblemCard(emblemName, emblemText);
-            out.effects.append(playerEffect);
-            return {};
+            QList<Server_Player *> named;
+            const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
+            if (!reason.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  link.api, QStringLiteral("param:Effect.RememberObjects.") + who,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            for (Server_Player *p : named) {
+                if (p && !playerIds.contains(p->getPlayerId())) {
+                    playerIds.append(p->getPlayerId());
+                }
+            }
         }
+        if (!playerForms.isEmpty() && playerIds.isEmpty()) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                              link.api, QStringLiteral("targets:none"), QStringLiteral("resolve"));
+            return QStringLiteral("this effect remembers a player, but none is known; apply it by hand");
+        }
+        entry.remembersPlayer = !playerIds.isEmpty();
+        entry.rememberedPlayers = playerIds;
 
         // The source is where its own effect can name it: on the battlefield, or (an ability that exiled it as its
         // cost) in exile.
@@ -991,8 +1006,8 @@ public:
         };
         QList<Server_Card *> cards;
         QList<Server_Card *> imprintCards;
-        if (!form.isEmpty()) {
-            if (const QString error = gather(form, true, cards); !error.isEmpty()) {
+        for (const QString &part : cardForms) {
+            if (const QString error = gather(part, true, cards); !error.isEmpty()) {
                 return error;
             }
         }
@@ -1001,7 +1016,7 @@ public:
                 return error;
             }
         }
-        entry.remembers = !form.isEmpty();
+        entry.remembers = !cardForms.isEmpty();
         entry.forgetCounter = spec.forgetCounter;
         // EFFECT-REMEMBERED: a "when it leaves" trigger must still see the card after it moved, so the set is not
         // pruned; the zone-change count keeps a card that came back from counting.

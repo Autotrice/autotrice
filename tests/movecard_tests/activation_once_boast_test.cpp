@@ -369,10 +369,18 @@ TEST(ActivationRestrictionSupport, SpellsTriggersAndGrantedLinesStayManual)
     // ActivationPhases$ on a spell is judged at the cast step (H4c); the once-per-game and boast words are not.
     EXPECT_FALSE(supportOf("A:SP$ GainLife | LifeAmount$ 1 | Boast$ True\n").abilities[0].supported);
     EXPECT_FALSE(supportOf("A:SP$ GainLife | LifeAmount$ 1 | GameActivationLimit$ 1\n").abilities[0].supported);
-    EXPECT_FALSE(supportOf("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-                           "Execute$ Trig | GameActivationLimit$ 1\nSVar:Trig:DB$ GainLife | LifeAmount$ 1\n")
-                     .abilities[0]
-                     .supported);
+    // #2513 reads a trigger's whole-number GameActivationLimit$ (offered N times a game); other values stay manual.
+    const auto trigger = [](const char *limit) {
+        return supportOf(QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                        "ValidCard$ Card.Self | Execute$ Trig | GameActivationLimit$ %1\n"
+                                        "SVar:Trig:DB$ GainLife | LifeAmount$ 1\n")
+                             .arg(QLatin1String(limit)))
+            .abilities[0];
+    };
+    EXPECT_TRUE(trigger("1").supported) << trigger("1").reasons.join(", ").toStdString();
+    EXPECT_FALSE(trigger("X").supported);
+    EXPECT_TRUE(trigger("X").reasons.contains(QStringLiteral("trigger-param:ChangesZone.GameActivationLimit")))
+        << trigger("X").reasons.join(", ").toStdString();
     const auto link = rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | LifeAmount$ 1 | Boast$ True"));
     EXPECT_FALSE(rules::checkAbilityLink(link).isEmpty());
     const auto granted = [](const QString &param) {

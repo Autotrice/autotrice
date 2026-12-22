@@ -148,8 +148,9 @@ struct TriggerSpec
     /// A player a trigger-level key names (`OptionalDecider$`, `TriggerController$`).
     enum class TriggerPlayer
     {
-        Watcher,                ///< the watcher's controller (the default, and `You`)
-        TriggeredCardController ///< the controller of the card the event is about
+        Watcher,                  ///< the watcher's controller (the default, and `You`)
+        TriggeredCardController,  ///< the controller of the card the event is about
+        TriggeredSourceController ///< the controller of the object that dealt the damage (`TriggeredSourceController`)
     };
 
     /// Once/All batch variants (AttackerBlockedOnce, TapAll, MilledAll, ...): several events of one command are one
@@ -170,6 +171,9 @@ struct TriggerSpec
     /// Event triggers: a `+Active` / `+!Active` qualifier on `ValidPlayer$` (1: only the turn player, -1: only
     /// someone else, 0: either), which the event's context answers beside the base filter.
     int playerActive = 0;
+    /// Every mode: a `controls<Type>...` qualifier on `ValidPlayer$` (controlsArtifact.namedWedding Ring): a
+    /// permanent the event player must control, judged against the board facts the event lists.
+    ValidSelector playerControls;
     int phaseCount = 0; ///< Phase triggers: `PhaseCount$ N`, only the Nth such phase of the turn; 0 for every one
     /// Phase triggers: `FirstUpkeepThisGame$ True`, only the game's first upkeep (the server keeps the count).
     bool firstUpkeepThisGame = false;
@@ -223,6 +227,10 @@ struct TriggerSpec
     /// Every mode but a Saga chapter: `ActivationLimit$ N`, the trigger is offered at most N times in a turn (0: no
     /// limit). The server counts the offers on the watcher per turn (see activationKey).
     int activationLimit = 0;
+    /// Every mode: `GameActivationLimit$ N`, the trigger is offered at most N times in the whole game (0: no limit),
+    /// counted on the watcher under the same activationKey but an epoch no turn change clears
+    /// (Server_Card::kGameEpoch).
+    int gameActivationLimit = 0;
     /// The key under which a watcher counts offers of its @p triggerIndex-th trigger (Server_Card::addActivation); it
     /// sits above every activated-ability index, so the two never share a count.
     static constexpr int kActivationKeyBase = 100000;
@@ -260,7 +268,10 @@ struct TriggerSpec
         YouAreMonarch,
         OpponentIsMonarch,
         YouHaveInitiative,
-        YouHaveMostLife ///< `You.withMostLife`: no other player has more life
+        YouHaveMostLife, ///< `You.withMostLife`: no other player has more life
+        /// `You.committedCrimeThisTurn`: the watcher's controller committed a crime this turn (CR 700.13), the turn
+        /// history's per-player count the CommitCrime trigger also reads.
+        YouCommittedCrimeThisTurn
     };
     DesignationCondition designation = DesignationCondition::None;
     /// Phase: `Revolt$ True`, an intervening "if" that a permanent you controlled left the battlefield this turn;
@@ -307,8 +318,6 @@ struct TriggerSpec
     /// BecomesSaddled: `FirstTimeSaddled$ True`, only the first time the Mount became saddled this turn.
     bool firstTimeSaddled = false;
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
-    bool damagedBySource =
-        false; ///< ChangesZone (dies): `DamagedBy` lifted out of `ValidCard$`; this turn's damage from the watcher
     /// Destroyed: only a Dies event whose card was destroyed (a Destroy effect, lethal damage or deathtouch) offers it,
     /// not a sacrifice, zero toughness or the legend rule (#2269, CR 701.8).
     bool destroyedOnly = false;
@@ -380,8 +389,8 @@ struct TriggerSpec
     bool activatorNotActive = false;
     /// SpellCast triggers: `ValidActivatingPlayer$ Player.Active`, the caster is the player whose turn it is.
     bool activatorActive = false;
-    /// SpellCast triggers: `ValidActivatingPlayer$ Player.EnchantedBy`, the caster is the player the watcher
-    /// (an Aura) enchants.
+    /// SpellCast / Drawn triggers: `ValidActivatingPlayer$ Player.EnchantedBy` (or a Drawn `ValidCard$`
+    /// `Card.OwnedBy Player.EnchantedBy`), the player is the one the watcher (an Aura) enchants.
     bool activatorEnchantedBy = false;
     /// BecomesTarget triggers: `ValidSource$ Spell[.YouCtrl|.OppCtrl]`, the source must be a spell, not an ability
     /// (TriggerContext::sourceIsSpell).

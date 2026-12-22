@@ -155,7 +155,8 @@ TEST(TrigStaticChain, BookkeepingFormsTheResolveCannotRunStayManual)
         return reasonsFor(kEnterLine, {"Trig:" + chain}).contains(staticReason("ChangesZone"));
     };
     EXPECT_TRUE(stays("DB$ Bookkeeping | NoteNumber$ X"));
-    EXPECT_TRUE(stays("DB$ Bookkeeping | RememberAll$ Creature.YouCtrl"));
+    // #2502: RememberAll$ is a memory form the resolve runs (the battlefield when RememberZone$ is not given).
+    EXPECT_FALSE(stays("DB$ Bookkeeping | RememberAll$ Creature.YouCtrl"));
     EXPECT_TRUE(stays("DB$ Bookkeeping | ForgetImprinted$ TriggeredCard"));
     EXPECT_TRUE(stays("DB$ Bookkeeping | ForgetObjects$ You"));
     EXPECT_TRUE(stays("DB$ Bookkeeping"));

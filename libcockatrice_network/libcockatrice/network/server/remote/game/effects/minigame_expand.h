@@ -274,6 +274,14 @@ public:
             return true;
         }
         if (word != QLatin1String("Opponent")) {
+            // A RepeatEach pass frames its player (`RepeatEachPlayer[:id]`, rewritten from `Remembered`), and the
+            // chain's own player lookup resolves it; a word that names exactly one player is read the same way.
+            const QList<Server_Player *> named =
+                ctx.definedPlayers ? ctx.definedPlayers(word) : QList<Server_Player *>();
+            if (named.size() == 1) {
+                out = named.first();
+                return true;
+            }
             why = QStringLiteral("this effect names its player as %1; resolve it by hand").arg(word);
             return false;
         }
