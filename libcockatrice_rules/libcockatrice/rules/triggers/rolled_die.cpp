@@ -45,9 +45,9 @@ bool parseResultTest(const QString &text, TriggerSpec::RollTest &out)
 void parseRolledDie(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::RolledDie;
-    eventparams::checkParams(
-        trigger, spec, QStringLiteral("RolledDie"),
-        {"ValidPlayer", "ValidResult", "ValidSides", "Natural", "Number", "Execute", "TriggerZones", "OptionalDecider"});
+    eventparams::checkParams(trigger, spec, QStringLiteral("RolledDie"),
+                             {"ValidPlayer", "ValidResult", "ValidSides", "Natural", "Number", "Execute",
+                              "TriggerZones", "OptionalDecider"});
     if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
         spec.unsupported.removeAll(QStringLiteral("trigger-param:RolledDie.TriggerZones"));
     } else {
