@@ -91,6 +91,7 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"cantrip", "Name:Test Cantrip\nManaCost:U\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"divination", "Name:Test Divination\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 2\n"},
     // Words of Worship, made up under another name: an Effect that replaces the next draw with 5 life, then ends.
     {"worship", "Name:Test Worship\nManaCost:1\nTypes:Sorcery\n"
                 "A:SP$ Effect | ReplacementEffects$ DrawReplace\n"
@@ -112,7 +113,7 @@ const char *kTokenScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Worship", "Test Wilding", "Test Cantrip"}) {
+    for (const char *name : {"Test Worship", "Test Wilding", "Test Cantrip", "Test Divination"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -326,6 +327,28 @@ TEST_F(OnceOnlyDrawBodyTest, AutomationOffKeepsTheEffectLineManual)
     Server_Card *worship = put(players[0], "Test Worship", ZoneNames::STACK);
     GameEventStorage cast;
     EXPECT_NE(resolve(players[0], worship, cast), Response::RespOk);
+    EXPECT_EQ(heldDrawReplacements(players[0]), 0);
+}
+
+TEST_F(OnceOnlyDrawBodyTest, MultiCardDrawRunsTheOnceOnlyBodyOnce)
+{
+    // Words of Worship active, then "draw two": the Effect replaces only the next draw and is used up, so one card
+    // is drawn normally (and only 5 life is gained, not 10).
+    startGame();
+    Server_Card *worship = put(players[0], "Test Worship", ZoneNames::STACK);
+    Server_Card *divination = put(players[0], "Test Divination", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+    const int lifeBefore = life(players[0]);
+
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], worship, cast), Response::RespOk);
+    ASSERT_EQ(heldDrawReplacements(players[0]), 1);
+    GameEventStorage draw;
+    ASSERT_EQ(resolve(players[0], divination, draw), Response::RespOk) << gaps().join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(life(players[0]), lifeBefore + 5);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 1) << "the second card is drawn normally";
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 1);
     EXPECT_EQ(heldDrawReplacements(players[0]), 0);
 }
 

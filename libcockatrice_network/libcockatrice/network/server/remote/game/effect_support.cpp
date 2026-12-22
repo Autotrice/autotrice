@@ -4878,14 +4878,24 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         if (!c.drawBody) {
             // `Event$ DrawCards` replaces the whole instruction: one body run that stands for all @c count cards.
             const int step = c.wholeCount ? std::max(1, count) : 1;
+            // D3: a once-only Effect body applies to the next draw only. It is used up by the first card, so the rest
+            // of a multi-card draw is drawn normally (CR 121.6: each card is a separate draw).
+            const bool onceOnly = c.chain && c.chain->retiresEffect;
+            int drawnNormally = 0;
             for (int i = 0; i < count; i += step) {
                 if (skipFirst && i == 0) {
                     out.outcomes.append({1, nullptr, nullptr, -1});
+                    drawnNormally += 1;
+                    continue;
+                }
+                if (onceOnly && i > 0) {
+                    out.outcomes.append({step, nullptr, nullptr, -1});
+                    drawnNormally += step;
                     continue;
                 }
                 out.outcomes.append(bodyOutcome(c, step));
             }
-            out.draws = skipFirst ? 1 : 0;
+            out.draws = drawnNormally;
             return out;
         }
         // C1-9: a body that draws is planned again for each new drawer with this line used up (CR 614.5), so the
