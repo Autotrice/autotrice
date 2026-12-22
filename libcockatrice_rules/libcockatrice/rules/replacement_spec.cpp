@@ -3018,29 +3018,6 @@ static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
     return false;
 }
 
-/// The first API in the body chain named @p bodyName that the DamageDone chain reader does not take, or empty when
-/// every link's API is one it reads (a failure inside an allowed link keeps the card's own SVar label).
-static QString failingDamageChainApi(const CardFace &face, const QString &bodyName)
-{
-    ScriptAbility link = ScriptAbility::parse(face.svars.value(bodyName));
-    QSet<QString> seen;
-    for (int count = 0; link.isValid() && count < 8; ++count) {
-        if (link.kind != QLatin1String("DB")) {
-            return {};
-        }
-        if (!damageChainApis().contains(link.api)) {
-            return link.api;
-        }
-        const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
-        if (next.isEmpty() || seen.contains(next)) {
-            return {};
-        }
-        seen.insert(next);
-        link = ScriptAbility::parse(face.svars.value(next));
-    }
-    return {};
-}
-
 /// t5b: APIs whose `Defined$` names a player (the rest name cards or objects).
 static bool isPlayerDefinedApi(const QString &api)
 {
@@ -3896,21 +3873,26 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         spec.enterRedirect = parseEnterRedirect(face, line);
     }
 
-    // Anything else is Unsupported; the label says what would be needed. A run-chain body is labelled by the first
-    // body API the event's allowlist does not take (the smaller key), so one event groups every SVar name.
+    // Anything else is Unsupported; the label says what would be needed. A body is labelled by the first API the
+    // event's allowlist does not take (`<Event>.body:<api>`): every card that needs the same body reader then
+    // groups together instead of one reason per card SVar.
     const QString with = line.param(QStringLiteral("ReplaceWith")).trimmed();
-    // A DamageDone body the chain reader stops on is named by that API (`DamageDone.body:<api>`): every card that
-    // needs the same body reader then groups together instead of one reason per card SVar.
-    if (spec.kind == Unsupported && (spec.events & DamageEvent) != 0) {
-        const QString failing = failingDamageChainApi(face, with);
-        if (!failing.isEmpty()) {
-            spec.label = line.api + QStringLiteral(".body:") + failing;
+    if (spec.kind == Unsupported && !with.isEmpty()) {
+        ReplacementSpec labelSpec = spec;
+        if (!labelSpec.runChain) {
+            labelSpec.runChain = ReplacementSpec::RunChain{with, ScriptAbility::parse(face.svars.value(with)), false};
+        }
+        const QString failedApi = labelSpec.firstUnsupportedBodyApi(face);
+        if (!failedApi.isEmpty()) {
+            // DamageDone names the body API after `.body:` so its chain reader groups on its own; every other
+            // event keeps the shorter `.<api>`.
+            spec.label = line.api +
+                         ((spec.events & DamageEvent) != 0 ? QStringLiteral(".body:") : QStringLiteral(".")) + failedApi;
             return spec;
         }
     }
     if (!with.isEmpty()) {
-        const QString failedApi = spec.firstUnsupportedBodyApi(face);
-        spec.label += QLatin1Char('.') + (failedApi.isEmpty() ? with : failedApi);
+        spec.label += QLatin1Char('.') + with;
     } else if (line.has(QStringLiteral("Prevent"))) {
         spec.label += QStringLiteral(".Prevent");
     }
