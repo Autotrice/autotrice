@@ -3516,6 +3516,16 @@ std::optional<int> costTally(const rules::CostModifier &mod,
     return total;
 }
 
+/// How a cost is being paid, for the shared `Spell.<cast mode>` filter: which optional or alternative costs are
+/// running. Small on purpose: it is passed down the pricing chain (a full SpellAbilityFacts copy there would grow
+/// every frame near the stack limit). A mode not listed is a plain No only when @ref known.
+struct CastFacts
+{
+    bool known = false;
+    QSet<QString> modes;
+    QSet<QString> unclear;
+};
+
 /// One cost static of @p source (on @p sourceZone, controlled by @p controller) looked at for @p spell cast by
 /// @p caster. Adds to @p out: applied when it applies and is plain, vetoes when it might apply but can't be
 /// computed (condition, amount counted at cast time, selector the server can't answer), nothing otherwise.
@@ -3531,7 +3541,8 @@ void considerCostStatic(CostChanges &out,
                         const Server_Card *spell,
                         const Server_Player *caster,
                         bool fromEffect = false,
-                        std::optional<int> chosenNumber = std::nullopt)
+                        std::optional<int> chosenNumber = std::nullopt,
+                        const CastFacts &castFacts = {})
 {
     if (s.kind != QLatin1String("Mode")) {
         return;
@@ -3633,6 +3644,9 @@ void considerCostStatic(CostChanges &out,
         rules::SpellAbilityFacts saFacts;
         saFacts.isSpell = true;
         saFacts.spell = facts;
+        saFacts.castModesKnown = castFacts.known;
+        saFacts.castModes = castFacts.modes;
+        saFacts.castModesUnclear = castFacts.unclear;
         const rules::Match held = mod.validSpellSelector.matches(saFacts);
         if (held == rules::Match::No) {
             return;
@@ -3768,7 +3782,8 @@ CostChanges costChanges(Server_Game *game,
                         const Server_Player *caster,
                         const rules::CardFace &spellFace,
                         bool optionalCostsChosen = false,
-                        bool forAbility = false)
+                        bool forAbility = false,
+                        const CastFacts &castFacts = {})
 {
     CostChanges out;
     QStringList keywords = forAbility ? QStringList() : spellFace.keywords;
@@ -3852,7 +3867,7 @@ CostChanges costChanges(Server_Game *game,
     if (!forAbility) {
         for (const rules::ScriptAbility &s : spellFace.statics) {
             considerCostStatic(out, game, forAbility, library, s, spellFace, spell, ZoneNames::STACK, caster, spell,
-                               caster);
+                               caster, false, std::nullopt, castFacts);
         }
     }
     for (Server_Player *other : serverrules::livePlayers(game)) {
@@ -3870,8 +3885,8 @@ CostChanges costChanges(Server_Game *game,
                     continue;
                 }
                 for (const rules::ScriptAbility &s : face->statics) {
-                    considerCostStatic(out, game, forAbility, library, s, *face, card, zoneName, other, subject,
-                                       caster);
+                    considerCostStatic(out, game, forAbility, library, s, *face, card, zoneName, other, subject, caster,
+                                       false, std::nullopt, castFacts);
                 }
             }
         }
@@ -3894,7 +3909,7 @@ CostChanges costChanges(Server_Game *game,
                     }
                     for (const GrantedStatic &entry : grants.of(card)) {
                         considerCostStatic(out, game, forAbility, library, entry.ability, *entry.face, card,
-                                           ZoneNames::TABLE, other, subject, caster);
+                                           ZoneNames::TABLE, other, subject, caster, false, std::nullopt, castFacts);
                         if (entry.uncertain && out.vetoer.isEmpty()) {
                             out.vetoer = card->getName();
                         }
@@ -3911,7 +3926,8 @@ CostChanges costChanges(Server_Game *game,
             continue;
         }
         considerCostStatic(out, game, forAbility, library, effect.ability, *effect.face, effect.card,
-                           ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber);
+                           ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber,
+                           castFacts);
     }
     // CS6: the cost statics of an effect bound to a spell (`ForgetOnCast$`) price that spell only.
     if (!forAbility) {
@@ -3921,7 +3937,8 @@ CostChanges costChanges(Server_Game *game,
                 continue;
             }
             considerCostStatic(out, game, forAbility, library, effect.ability, *effect.face, effect.card,
-                               ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber);
+                               ZoneNames::COMMAND, effect.controller, subject, caster, true, effect.chosenNumber,
+                               castFacts);
         }
     }
     return out;
@@ -4497,6 +4514,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     const rules::CardFace *spellFace = nullptr;
     rules::ScriptAbility spellAbility;
     CostChanges changes;
+    CastFacts castFacts; // how the spell is being cast (the cast modes a price can name)
+    castFacts.known = true;
     if (request.hasCost) {
         cost = request.cost;
     } else if (spell->getFaceDown()) {
@@ -4632,6 +4651,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     if (alt.kind != rules::AltCastSpec::None) {
                         keywordAltApplied = true;
                         cost = alt.cost;
+                        if (alt.kind == rules::AltCastSpec::Flashback) {
+                            castFacts.modes.insert(QStringLiteral("Flashback"));
+                        }
                         rules::AltCostPick exile;
                         if (alt.kind == rules::AltCastSpec::Escape && rules::escapeExilePick(alt, exile)) {
                             escapePick = exile;
@@ -4688,7 +4710,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     cost.empty = cost.mana.isEmpty() && cost.parts.isEmpty() && !cost.tap && !cost.untap;
                     result.issues << QStringLiteral("cast for the alternative mana cost %1").arg(staticPrice.altMana);
                 }
-                changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback);
+                if (request.buyback) {
+                    castFacts.modes.insert(QStringLiteral("Buyback"));
+                }
+                // Bargain is paid by hand and not recorded, so a bargained cast can't be told: the price is not
+                // guessed. Blitz and Dash casts are never offered by this server, so those modes are a plain No.
+                for (const QString &keyword : spellFace->keywords) {
+                    if (keyword.trimmed() == QLatin1String("Bargain")) {
+                        castFacts.unclear.insert(QStringLiteral("Bargain"));
+                    }
+                }
+                changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
+                                      false, castFacts);
                 if (!changes.vetoer.isEmpty()) {
                     result.costMayChange = true;
                     result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
