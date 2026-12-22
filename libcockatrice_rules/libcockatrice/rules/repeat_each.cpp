@@ -684,7 +684,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 params.append({key, value}); // prompt/title text: the resolver never reads it
                 continue;
             }
-            if (overCards) {
+            if (sub.api == QLatin1String("Branch") && key == QLatin1String("BranchConditionSVar")) {
+                // BranchConditionSVar names an SVar the Branch evaluates when it runs, with the pass frame in
+                // place; branch_spec checks the expression itself. The name may say Remembered (NumRememberedCard)
+                // without being a value of the iteration.
+            } else if (overCards) {
                 // The remembered thing is a card: only its controller and "it deals the damage" are read.
                 // L1a: `UnlessPayer$ RememberedController` is the same player: the card's controller pays.
                 const QString trimmed = value.trimmed();
@@ -697,6 +701,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 } else if (namesIterationPlayer(key) && isRememberedPlayerForm(trimmed)) {
                     // The iteration card's controller stands in for the remembered player (as Defined above).
                     value = QString::fromLatin1(kRememberedController);
+                } else if (key == QLatin1String("AlternativeDecider") &&
+                           (trimmed == QLatin1String("RememberedOwner") ||
+                            (plan.useImprinted && trimmed == QLatin1String("ImprintedOwner")))) {
+                    // The iteration card is what the body acts on: its owner decides where it goes, which the
+                    // zone handler reads as the owner of the moved card (TargetedOwner).
+                    value = QStringLiteral("TargetedOwner");
                 } else if (namesIterationCard(key) &&
                            (isRememberedCardForm(trimmed) || (plan.useImprinted && isImprintedCardForm(trimmed)))) {
                     // The iteration card is the remembered one (or, with UseImprinted$, the imprinted one); the
@@ -704,7 +714,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 } else if (readsIterationCard(key) &&
                            (isRememberedCardForm(trimmed) ||
                             (plan.useImprinted && key == QLatin1String("Defined") && isImprintedCardForm(trimmed)) ||
-                            (plan.useImprinted && key == QLatin1String("Choices") && readsRealRememberedSet(trimmed)) ||
+                            (plan.useImprinted && key != QLatin1String("Defined") &&
+                             trimmed.contains(QLatin1String("Imprinted"))) ||
+                            readsRealRememberedSet(trimmed) ||
                             (key != QLatin1String("Defined") && key != QLatin1String("DefinedCards") &&
                              trimmed.contains(QRegularExpression(QStringLiteral("\\bRemembered\\b")))))) {
                     // Defined/ValidCards/Choices/ChangeType... read Remembered: the pass is framed with the iteration
@@ -820,6 +832,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             } else if (key == QLatin1String("DefinedCards") && playerPassWords(value)) {
                 // A card set picked from the iteration player's cards (`ValidHand Card...RememberedPlayerCtrl`): the
                 // pass frames its player as the remembered one, and the discard reads it while the pass runs.
+            } else if ((key == QLatin1String("ChangeType") || key == QLatin1String("ValidCards")) &&
+                       playerPassWords(value)) {
+                // A selector over the iteration player's cards (`Creature.RememberedPlayerCtrl`): the pass frames
+                // its player as the remembered one, and the zone move reads the selector while the pass runs.
             } else if (value.contains(QLatin1String("Remembered"))) {
                 r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
             } else if (svars.contains(value.trimmed()) &&
