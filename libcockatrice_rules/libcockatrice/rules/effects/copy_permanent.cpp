@@ -61,14 +61,15 @@ bool countIsComputable(const CopySpec &spec)
 
 /// The `Defined$` subjects the CopyPermanent handler actually plans (copy_permanent_handler.cpp's plan): the
 /// ability's own permanent (`Self`), the trigger's card or batch (`TriggeredCard*`), the cards an earlier link
-/// remembered (`Remembered`), or a battlefield `Valid <selector>`. The shared reader (CopySpec::isSubjectForm)
-/// also knows Enchanted, Equipped, ChosenCard, ExiledWith, Imprinted, Sacrificed and the zone-scoped Valid forms;
+/// remembered (`Remembered`), a card an earlier link imprinted (`Imprinted`: a RepeatEach pass imprints its
+/// subject), or a battlefield `Valid <selector>`. The shared reader (CopySpec::isSubjectForm)
+/// also knows Enchanted, Equipped, ChosenCard, ExiledWith, Sacrificed and the zone-scoped Valid forms;
 /// CopyPermanent can't copy those yet, so they stay manual with a defined:CopyPermanent.<form> reason instead of
 /// being reported as supported (#2305). Keep in step with the handler.
 bool copyPermanentHandlesSubject(const QString &value)
 {
     return value == QLatin1String("Self") || value == QLatin1String("Remembered") ||
-           value.startsWith(QLatin1String("TriggeredCard")) ||
+           value == QLatin1String("Imprinted") || value.startsWith(QLatin1String("TriggeredCard")) ||
            DefinedSpec::parse(value).kind == DefinedSpec::ValidCards;
 }
 
