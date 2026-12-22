@@ -236,10 +236,16 @@ private:
     rules::ManaPool spend;
 };
 
-/// #2351: the answer keys of the re-ask after a "pay" the server couldn't take (kept apart from the first question's
-/// "pay" and "decline", so a stored re-ask answer is never read as another question's).
-constexpr const char *kUnlessRepay = "pay-again";
-constexpr const char *kUnlessRedecline = "decline-again";
+/// #2351: the answer keys of the re-ask after a "pay" the server couldn't take. They name the unless question (its
+/// place in the resolve) and the payer, so a stored re-ask answer is only ever read as that question's re-ask, never
+/// another unless cost's or another payer's.
+QString unlessRetryKey(bool pay, int question, int payerId)
+{
+    return QStringLiteral("%1-again:%2:%3")
+        .arg(pay ? QStringLiteral("pay") : QStringLiteral("decline"))
+        .arg(question)
+        .arg(payerId);
+}
 
 /// What an accepted UnlessCost$ takes from @p pool. Empty when the server can't choose (a hybrid, Phyrexian or snow
 /// shard, or a life payment): the caller falls back to unlessChosenSpend or asks again, never takes the effect for
@@ -299,72 +305,99 @@ unlessChosenSpend(const rules::Cost &cost, const rules::ManaPool &pool, const ru
     int generic = 0;
     // #2351: the fixed shards are paid first, then the ones with a choice (hybrid, twobrid, Phyrexian), so a choice
     // never takes the mana a fixed shard needs.
-    for (int round = 0; round < 2; ++round) {
-        for (const rules::ManaShard &shard : cost.mana.shards) {
-            if (shard.kind == rules::ManaShard::Generic) {
-                generic += round == 0 ? shard.generic : 0;
+    QList<const rules::ManaShard *> choices;
+    for (const rules::ManaShard &shard : cost.mana.shards) {
+        if (shard.kind == rules::ManaShard::Generic) {
+            generic += shard.generic;
+            continue;
+        }
+        if (shard.kind == rules::ManaShard::X) {
+            continue; // no X is left: the caller priced it (Cost::withX)
+        }
+        const bool fixed = shard.kind == rules::ManaShard::Colored || shard.kind == rules::ManaShard::Colorless;
+        const bool either = shard.kind == rules::ManaShard::Hybrid || shard.kind == rules::ManaShard::TwoBrid ||
+                            shard.kind == rules::ManaShard::Phyrexian;
+        if ((!fixed && !either) || shard.colors.isEmpty()) {
+            return {}; // snow: which mana is snow isn't known here
+        }
+        if (either) {
+            choices.append(&shard);
+            continue;
+        }
+        const int want = rules::ManaPool::indexOf(shard.colors.at(0));
+        int take = -1;
+        if (want >= 0 && rest.at(want) > 0 && conversion.pays(want, want)) {
+            take = want;
+        }
+        for (int i = 0; take < 0 && want >= 0 && i < rules::ManaPool::TypeCount; ++i) {
+            if (rest.at(i) > 0 && conversion.pays(i, want)) {
+                take = i;
+            }
+        }
+        if (take < 0) {
+            return {};
+        }
+        --rest.at(take);
+        ++spend.at(take);
+    }
+    // The generic part from what is left (colourless first), then the whole spend checked against the cost.
+    const auto finish = [&](rules::ManaPool left, rules::ManaPool taken, int owed) -> rules::ManaPool {
+        const int order[] = {5, 0, 1, 2, 3, 4}; // colourless first, then WUBRG
+        for (const int i : order) {
+            const int take = qMin(owed, left.at(i));
+            left.at(i) -= take;
+            taken.at(i) += take;
+            owed -= take;
+        }
+        rules::PaymentChoice chosen;
+        chosen.spend = taken;
+        chosen.life = 0;
+        if (owed > 0 || !rules::checkPayment(cost, pool, chosen, conversion).isEmpty()) {
+            return {};
+        }
+        return taken;
+    };
+    // Each choice shard tries its readings in turn, backtracking when a later shard or the generic part can't be
+    // paid, so one shard's pick never strands another's (W/U W/B with W and U floating). A hybrid shard reads as
+    // each of its colours, paid by that colour first and then by mana that converts to it; a twobrid one also as two
+    // generic; a Phyrexian one only as its colour (the server never takes the life: that stays the payer's to pay).
+    // The search is capped, so a long hybrid cost can't stall the resolve; past the cap the caller asks again.
+    int budget = 20000;
+    std::function<rules::ManaPool(int, rules::ManaPool &, rules::ManaPool &, int)> pick =
+        [&](int at, rules::ManaPool &left, rules::ManaPool &taken, int owed) -> rules::ManaPool {
+        if (--budget < 0) {
+            return {}; // every step counts, dead ends included
+        }
+        if (at == choices.size()) {
+            return finish(left, taken, owed);
+        }
+        const rules::ManaShard &shard = *choices.at(at);
+        for (const QChar letter : shard.colors) {
+            const int want = rules::ManaPool::indexOf(letter);
+            if (want < 0) {
                 continue;
             }
-            if (shard.kind == rules::ManaShard::X) {
-                continue; // no X is left: the caller priced it (Cost::withX)
-            }
-            const bool fixed = shard.kind == rules::ManaShard::Colored || shard.kind == rules::ManaShard::Colorless;
-            const bool either = shard.kind == rules::ManaShard::Hybrid || shard.kind == rules::ManaShard::TwoBrid ||
-                                shard.kind == rules::ManaShard::Phyrexian;
-            if ((!fixed && !either) || shard.colors.isEmpty()) {
-                return {}; // snow: which mana is snow isn't known here
-            }
-            if (fixed != (round == 0)) {
-                continue;
-            }
-            // A hybrid shard takes the first of its colours that is floating; a twobrid one its colour, or two
-            // generic; a Phyrexian one its colour (the server never takes the life: that stays the payer's to pay).
-            // Each colour is tried as itself before any conversion is.
-            int take = -1;
-            for (int pass = 0; take < 0 && pass < 2; ++pass) {
-                for (const QChar letter : shard.colors) {
-                    const int want = rules::ManaPool::indexOf(letter);
-                    if (want < 0) {
-                        continue;
-                    }
-                    if (pass == 0 && rest.at(want) > 0 && conversion.pays(want, want)) {
-                        take = want;
-                    }
-                    for (int i = 0; pass == 1 && take < 0 && i < rules::ManaPool::TypeCount; ++i) {
-                        if (rest.at(i) > 0 && conversion.pays(i, want)) {
-                            take = i;
-                        }
-                    }
-                    if (take >= 0) {
-                        break;
-                    }
+            for (int k = -1; k < rules::ManaPool::TypeCount && budget >= 0; ++k) {
+                const int i = k < 0 ? want : k; // the colour itself first
+                if ((k >= 0 && i == want) || left.at(i) <= 0 || !conversion.pays(i, want)) {
+                    continue;
+                }
+                --left.at(i);
+                ++taken.at(i);
+                const rules::ManaPool found = pick(at + 1, left, taken, owed);
+                ++left.at(i);
+                --taken.at(i);
+                if (!found.isEmpty()) {
+                    return found;
                 }
             }
-            if (take < 0 && shard.kind == rules::ManaShard::TwoBrid) {
-                generic += 2;
-                continue;
-            }
-            if (take < 0) {
-                return {};
-            }
-            --rest.at(take);
-            ++spend.at(take);
         }
-    }
-    const int order[] = {5, 0, 1, 2, 3, 4}; // colourless first, then WUBRG
-    for (const int i : order) {
-        const int take = qMin(generic, rest.at(i));
-        rest.at(i) -= take;
-        spend.at(i) += take;
-        generic -= take;
-    }
-    rules::PaymentChoice chosen;
-    chosen.spend = spend;
-    chosen.life = 0;
-    if (generic > 0 || !rules::checkPayment(cost, pool, chosen, conversion).isEmpty()) {
+        if (shard.kind == rules::ManaShard::TwoBrid && budget >= 0) {
+            return pick(at + 1, left, taken, owed + 2);
+        }
         return {};
-    }
-    return spend;
+    };
+    return pick(0, rest, spend, generic);
 }
 
 /// The ways @p payer may spend mana as though it were another kind on an unless cost or ward (MANA-CONVERT).
@@ -3239,6 +3272,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QList<std::shared_ptr<guardedeffect::BranchGate>> branchGates;
     QList<std::pair<Server_Player *, rules::ManaPool>> unlessPayments; // UnlessCost$ payments, in plan order
     QMap<int, rules::ManaPool> unlessPoolLeft; // payer id -> pool after the payments planned so far
+    int unlessQuestions = 0; // #2351: unless questions reached so far, in plan order (names their re-ask answers)
     auto ask = [&](const PromptSpec &spec, QStringList &keys) {
         if (prompts.ask(spec, keys)) {
             return true;
@@ -4793,6 +4827,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (payer->getConceded()) {
                         continue;
                     }
+                    // #2351: counted for every payer of every unless cost, whatever the pool says, so a replay names
+                    // the same question the same way.
+                    const int question = unlessQuestions++;
                     // UNLESS-VARIABLE-MANA: `UnlessCost$ X` is worked out now, from the spell as it was cast.
                     EffectPlanContext unlessContext;
                     unlessContext.game = game;
@@ -5059,13 +5096,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         // stored answers with the pool as it is now. So the answers to earlier re-asks are taken
                         // first, in order, and only the last one counts: an old "pay" is never judged against mana
                         // tapped after it, and no re-ask answer is left over for a later question.
+                        const QString repay = unlessRetryKey(true, question, payer->getPlayerId());
+                        const QString redecline = unlessRetryKey(false, question, payer->getPlayerId());
                         PromptSpec retry = spec;
-                        retry.options = {{QString(kUnlessRepay), QStringLiteral("Pay %1").arg(costText)},
-                                         {QString(kUnlessRedecline), QStringLiteral("Don't pay")}};
-                        const auto isRetryAnswer = [](const QStringList *stored) {
+                        retry.options = {{repay, QStringLiteral("Pay %1").arg(costText)},
+                                         {redecline, QStringLiteral("Don't pay")}};
+                        const auto isRetryAnswer = [&](const QStringList *stored) {
                             return stored != nullptr && stored->size() == 1 &&
-                                   (stored->first() == QLatin1String(kUnlessRepay) ||
-                                    stored->first() == QLatin1String(kUnlessRedecline));
+                                   (stored->first() == repay || stored->first() == redecline);
                         };
                         // After an X question the answers are a pay then an amount: re-asking the pay alone would
                         // put the amount question out of step, so that case keeps the plain fallback below.
@@ -5074,7 +5112,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             if (!ask(retry, keys)) {
                                 return;
                             }
-                            paid = keys.first() == QLatin1String(kUnlessRepay);
+                            paid = keys.first() == repay;
                         }
                         rules::ManaPool spend = paid ? spendNow() : rules::ManaPool{};
                         while (paid && !askedBefore && spend.isEmpty() && owedCost.mana.manaValue() > 0) {
@@ -5093,7 +5131,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             if (!ask(retry, keys)) {
                                 return;
                             }
-                            paid = keys.first() == QLatin1String(kUnlessRepay);
+                            paid = keys.first() == repay;
                             spend = paid ? spendNow() : rules::ManaPool{};
                         }
                         if (!spend.isEmpty()) {

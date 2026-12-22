@@ -150,6 +150,19 @@ const char *kScripts[][2] = {
     // #2351: the fixed W is paid before the hybrid chooses, so W/U takes the U.
     {"hybw", "Name:Test Hybw\nManaCost:1\nTypes:Sorcery\n"
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ W/U W | UnlessPayer$ You\n"},
+    // #2351: with more mana floating than the cost needs, the fixed W still keeps its W.
+    {"hybw1", "Name:Test Hybwone\nManaCost:1\nTypes:Sorcery\n"
+              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ W/U W 1 | UnlessPayer$ You\n"},
+    // #2351: one hybrid's pick must not strand the other (W/U takes U so W/B can take W).
+    {"hyb2", "Name:Test Hybtwo\nManaCost:1\nTypes:Sorcery\n"
+             "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ W/U W/B 1 | UnlessPayer$ You\n"},
+    // #2351: mana and a part; the ask gate judges the mana by the plan, not total vs mana value.
+    {"mixed", "Name:Test Mixed\nManaCost:1\nTypes:Sorcery\n"
+              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 W PayLife<2> | UnlessPayer$ You\n"},
+    // #2351: an unless cost followed by a question that isn't an unless cost.
+    {"thencolor", "Name:Test Thencolor\nManaCost:1\nTypes:Sorcery\n"
+                  "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 | UnlessPayer$ You | SubAbility$ DBColor\n"
+                  "SVar:DBColor:DB$ ChooseColor\n"},
     // #2351: two unless costs for the same payer, on the spell's link and on its sub-link.
     {"twice", "Name:Test Twice\nManaCost:1\nTypes:Sorcery\n"
               "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 | UnlessPayer$ You | SubAbility$ DBMore\n"
@@ -266,7 +279,8 @@ std::string makeDeck()
         deck.addCard(name, "main");
     }
     // #2351
-    for (const char *name : {"Test Hyb", "Test Hybw", "Test Twice", "Test Twice", "Test Phyx"}) {
+    for (const char *name : {"Test Hyb", "Test Hybw", "Test Twice", "Test Twice", "Test Phyx", "Test Hybwone",
+                             "Test Hybtwo", "Test Mixed", "Test Thencolor", "Test Thencolor"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -955,8 +969,9 @@ TEST_F(UnlessPaysTest, PayingWithAnEmptyPoolAsksAgain)
 TEST_F(UnlessPaysTest, ShortThenTappedThenDeclinedIsNotCharged)
 {
     startGame();
-    place(players[0], "Test Tithe", ZoneNames::TABLE);
+    ASSERT_NE(place(players[0], "Test Tithe", ZoneNames::TABLE), nullptr);
     ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
     Server_Card *offer = offers(players[0])[0];
     const int life = lifeOf(players[0]);
     ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
@@ -975,8 +990,9 @@ TEST_F(UnlessPaysTest, ShortThenTappedThenDeclinedIsNotCharged)
 TEST_F(UnlessPaysTest, ShortThenTappedThenPaidIsChargedOnce)
 {
     startGame();
-    place(players[0], "Test Tithe", ZoneNames::TABLE);
+    ASSERT_NE(place(players[0], "Test Tithe", ZoneNames::TABLE), nullptr);
     ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
     Server_Card *offer = offers(players[0])[0];
     const int life = lifeOf(players[0]);
     ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
@@ -1004,6 +1020,7 @@ TEST_F(UnlessPaysTest, TwoUnlessCostsKeepTheirAnswersApart)
 
     // Short, tapped, paid on the re-ask; the second question is then asked and declined.
     Server_Card *spell = place(players[0], "Test Twice", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     answer(0);
     ASSERT_NE(game->getPendingResolve(), nullptr);
@@ -1021,6 +1038,7 @@ TEST_F(UnlessPaysTest, TwoUnlessCostsKeepTheirAnswersApart)
 
     // Short, tapped, declined on the re-ask; the second question is then asked and paid.
     Server_Card *again = place(players[0], "Test Twice", ZoneNames::STACK);
+    ASSERT_NE(again, nullptr);
     EXPECT_TRUE(players[0]->getCounters().value(colorless)->setCount(0));
     ASSERT_EQ(resolveCmd(players[0], again), Response::RespOk);
     answer(0);
@@ -1112,6 +1130,7 @@ TEST_F(UnlessPaysTest, PayingAPhyrexianWithoutItsColourAsksAgain)
 
     // Tapping the colour and paying on the re-ask does pay.
     Server_Card *second = place(players[0], "Test Phyx", ZoneNames::STACK);
+    ASSERT_NE(second, nullptr);
     ASSERT_EQ(resolveCmd(players[0], second), Response::RespOk);
     answer(0);
     ASSERT_NE(game->getPendingResolve(), nullptr);
@@ -1129,6 +1148,7 @@ TEST_F(UnlessPaysTest, PayingAHybridWithBothColoursSpendsOne)
 {
     startGame();
     Server_Card *spell = place(players[0], "Test Hyb", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
     const int white = ManaTapper::counterIdFor(players[0], QLatin1Char('W'));
     const int blue = ManaTapper::counterIdFor(players[0], QLatin1Char('U'));
     ASSERT_GE(white, 0);
@@ -1149,6 +1169,7 @@ TEST_F(UnlessPaysTest, PayingAHybridLeavesTheFixedShardItsColour)
 {
     startGame();
     Server_Card *spell = place(players[0], "Test Hybw", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
     const int white = ManaTapper::counterIdFor(players[0], QLatin1Char('W'));
     const int blue = ManaTapper::counterIdFor(players[0], QLatin1Char('U'));
     ASSERT_GE(white, 0);
@@ -1169,6 +1190,7 @@ TEST_F(UnlessPaysTest, PayingAHybridWithItsSecondColourSpendsIt)
 {
     startGame();
     Server_Card *spell = place(players[0], "Test Hyb", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
     const int blue = ManaTapper::counterIdFor(players[0], QLatin1Char('U'));
     ASSERT_GE(blue, 0);
     EXPECT_TRUE(players[0]->getCounters().value(blue)->setCount(1));
@@ -1178,6 +1200,103 @@ TEST_F(UnlessPaysTest, PayingAHybridWithItsSecondColourSpendsIt)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(players[0]->getCounters().value(blue)->getCount(), 0);
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+// #2351: with surplus mana the fixed W keeps its W, the hybrid takes the U, and the generic something else.
+TEST_F(UnlessPaysTest, PayingAHybridWithSurplusLeavesTheFixedShardItsColour)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Hybwone", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    int ids[4] = {};
+    const char letters[] = {'W', 'U', 'G', 'R'};
+    for (int i = 0; i < 4; ++i) {
+        ids[i] = ManaTapper::counterIdFor(players[0], QLatin1Char(letters[i]));
+        ASSERT_GE(ids[i], 0);
+        EXPECT_TRUE(players[0]->getCounters().value(ids[i])->setCount(1));
+    }
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "payable: not asked again";
+    EXPECT_EQ(players[0]->getCounters().value(ids[0])->getCount(), 0) << "W paid the W";
+    EXPECT_EQ(players[0]->getCounters().value(ids[1])->getCount(), 0) << "U paid the W/U";
+    EXPECT_EQ(players[0]->getCounters().value(ids[2])->getCount() + players[0]->getCounters().value(ids[3])->getCount(),
+              1)
+        << "one of G and R paid the 1";
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+}
+
+// #2351: two hybrid shards: the first must not take the only mana the second can use.
+TEST_F(UnlessPaysTest, PayingTwoHybridsDoesNotStrandEither)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Hybtwo", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    int ids[4] = {};
+    const char letters[] = {'W', 'U', 'R', 'G'};
+    for (int i = 0; i < 4; ++i) {
+        ids[i] = ManaTapper::counterIdFor(players[0], QLatin1Char(letters[i]));
+        ASSERT_GE(ids[i], 0);
+        EXPECT_TRUE(players[0]->getCounters().value(ids[i])->setCount(1));
+    }
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "payable: not asked again";
+    EXPECT_EQ(players[0]->getCounters().value(ids[0])->getCount(), 0);
+    EXPECT_EQ(players[0]->getCounters().value(ids[1])->getCount(), 0);
+    EXPECT_EQ(players[0]->getCounters().value(ids[2])->getCount() + players[0]->getCounters().value(ids[3])->getCount(),
+              1);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+}
+
+// #2351: `1 W PayLife<2>` with W, U and G floating is payable, so the payer is asked rather than declined for them.
+TEST_F(UnlessPaysTest, MixedCostWithEnoughManaIsAsked)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Mixed", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    for (const char letter : {'W', 'U', 'G'}) {
+        const int id = ManaTapper::counterIdFor(players[0], QLatin1Char(letter));
+        ASSERT_GE(id, 0);
+        EXPECT_TRUE(players[0]->getCounters().value(id)->setCount(1));
+    }
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "the payer can pay, so they are asked";
+    EXPECT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
+    answer(1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 2) << "declined: the effect happens";
+}
+
+// #2351: an unless cost re-asked, then a question that isn't an unless cost. The re-ask answer is not left over for
+// that question, so it is asked and the resolve isn't refused.
+TEST_F(UnlessPaysTest, ReaskAnswerIsNotLeftForALaterQuestion)
+{
+    startGame();
+    const int colorless = ManaTapper::counterIdFor(players[0], QLatin1Char('C'));
+    ASSERT_GE(colorless, 0);
+    const int life = lifeOf(players[0]);
+    for (const int option : {0, 1}) {
+        Server_Card *spell = place(players[0], "Test Thencolor", ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        players[0]->getCounters().value(colorless)->setCount(0); // false when it is already 0
+        ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+        answer(0); // pay, with nothing floating
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        EXPECT_TRUE(players[0]->getCounters().value(colorless)->setCount(1));
+        answer(option); // pay or decline on the re-ask
+        const PendingResolve *next = game->getPendingResolve();
+        ASSERT_NE(next, nullptr) << "the colour is still asked";
+        EXPECT_NE(next->spec.kind, PromptSpec::UnlessPay);
+        answer();
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), option == 0 ? 0 : 1);
+    }
+    EXPECT_EQ(lifeOf(players[0]), life + 2) << "only the declined one gains life";
 }
 
 TEST_F(UnlessPaysTest, SwitchedHappensOnlyWhenPaid)
