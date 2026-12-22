@@ -143,16 +143,21 @@ TEST(T6TrigPhasePlayerParams, PhaseFirstUpkeepThisGameMatchesOnlyThatUpkeep)
 
 TEST(T6TrigPhasePlayerParams, CheckDefinedPlayerConditionsTheGateCannotJudgeStayManual)
 {
-    // Type counts and remembered players' counters are not designations the server holds: the reason stays until the
-    // gate (server_rules_support.cpp) can measure them. The most life is read since #2487, the crime history since
-    // #2541 (the turn history's per-player crime count).
-    for (const char *word : {"Player.withMostTypeWizardOnly", "Player.IsRemembered+counters_EQ0_Contract"}) {
+    // Remembered players' counters are not designations the server holds: the reason stays until the gate
+    // (server_rules_support.cpp) can measure them. The most life is read since #2487, the crime history since
+    // #2541 (the turn history's per-player crime count), the most-of-type gate since the player-filter slice.
+    for (const char *word : {"Player.IsRemembered+counters_EQ0_Contract"}) {
         EXPECT_TRUE(specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckDefinedPlayer$ %1 | "
                                           "Execute$ X")
                                .arg(QLatin1String(word)))
                         .unsupported.contains(QStringLiteral("trigger-param:Phase.CheckDefinedPlayer")))
             << word;
     }
+    const TriggerSpec mostType =
+        specOf("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckDefinedPlayer$ Player.withMostTypeWizardOnly | "
+               "Execute$ X");
+    EXPECT_EQ(mostType.designation, TriggerSpec::DesignationCondition::PlayerWithMostType);
+    EXPECT_FALSE(mostType.unsupported.contains(QStringLiteral("trigger-param:Phase.CheckDefinedPlayer")));
     const TriggerSpec crime =
         specOf("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckDefinedPlayer$ You.committedCrimeThisTurn | "
                "Execute$ X");
