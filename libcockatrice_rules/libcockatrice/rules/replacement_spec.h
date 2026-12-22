@@ -51,6 +51,14 @@ struct ReplacementSpec
         /// (Containment Protocol, Bind the Monster style "enchanted creature doesn't untap during its controller's
         /// untap step"). The server holds the matching tapped permanents of the active player through their untap step.
         UntapPrevention,
+        /// `Event$ TurnFaceUp | ValidCard$ <selector> | Layer$ CantHappen [| ActiveZones$ Battlefield]
+        /// [| PlayerTurn$ True]` on a permanent (Karlov Watchdog, Unable to Scream style "permanents can't be turned
+        /// face up"). The server refuses the flip of a matching face-down permanent.
+        TurnFaceUpPrevention,
+        /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
+        /// CounterType$ T[,T...] | CounterNum$ N>` (a morph or disguise permanent turned up with counters). The
+        /// server puts the counters as the permanent is turned face up.
+        TurnFaceUpCounterLine,
         /// `Event$ DamageDone | Prevent$ True` on a permanent whose filters the selector code reads
         /// (`prevention.permanentSupported()`). The server applies it to the damage it automates (combat, effect
         /// damage, fights).
@@ -988,6 +996,24 @@ struct ReplacementSpec
     /// own line goes through parse()).
     static bool parseEffectUntapBlock(const ScriptAbility &line, UntapBlock &out);
 
+    /// `Event$ TurnFaceUp | Layer$ CantHappen` on a permanent: which permanents can't be turned face up.
+    struct TurnFaceUpBlock
+    {
+        ValidSelector validCard;
+        /// The line's gate (`PlayerTurn$ True`, `CheckSVar$`, ...): the block holds only while it does. Judged from
+        /// the holder's controller, as the shared StaticCondition reader does everywhere else.
+        StaticCondition condition;
+    } turnFaceUpBlock;
+
+    /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ PutCounter | Defined$ Self |
+    /// CounterType$ T[,T...] | CounterNum$ N>`: the counters a face-down permanent gets as it is turned face up.
+    struct TurnFaceUpCounters
+    {
+        QStringList counterTypes; ///< CounterType$/CounterTypes$, one or more
+        int counterNum = 0;       ///< a literal amount; 0 when @ref counterExpr is set
+        QString counterExpr;      ///< a computed amount (`Count$...`), read against the permanent at apply time
+    } turnFaceUpCounters;
+
     /// GrantedCantBeCountered: the spells shielded. Each alternative is `ValidSA$` (leading `Spell` read as `Card`)
     /// and, when the line has one, ANDed with `ValidCard$`.
     struct CounterGrant
@@ -1044,7 +1070,8 @@ struct ReplacementSpec
     [[nodiscard]] bool isApplied() const
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
-               kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
+               kind == CounterAmountLine || kind == UntapPrevention || kind == TurnFaceUpPrevention ||
+               kind == TurnFaceUpCounterLine || kind == DamagePrevention ||
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == SelfEntersWithCounters ||
                kind == LifeGainAmountLine || kind == MillAmountLine || kind == RollDiceAdvantageLine ||
