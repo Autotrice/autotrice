@@ -104,6 +104,10 @@ const char *kScripts[][2] = {
     {"forest", "Name:Test Forest\nTypes:Land Forest\n"},
     {"island", "Name:Test Island\nTypes:Land Island\n"},
     {"landcreature", "Name:Test Land Creature\nTypes:Creature Land\nPT:2/2\n"},
+    {"sigarda", "Name:Test Sigarda\nManaCost:3 W W\nTypes:Creature Angel\nPT:4/4\n"
+                "S:Mode$ CantSacrifice | ValidCard$ Card.Self\n"},
+    {"nosac", "Name:Test No Sacrifice\nManaCost:2\nTypes:Artifact\n"
+              "S:Mode$ CantSacrifice | ValidCard$ Permanent.YouCtrl\n"},
 };
 
 std::string makeDeck()
@@ -117,7 +121,8 @@ std::string makeDeck()
     for (int i = 0; i < 2; ++i) {
         deck.addCard("Test Hand Balance", "main");
     }
-    for (const char *name : {"Test Bear", "Test Ogre", "Test Forest", "Test Island", "Test Land Creature"}) {
+    for (const char *name : {"Test Bear", "Test Ogre", "Test Forest", "Test Island", "Test Land Creature",
+                             "Test Sigarda", "Test No Sacrifice"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -396,7 +401,9 @@ TEST_F(BalanceHandlerTest, PermanentsAndHandsBalanceDownAndUndoRestores)
 
     // B has two hand cards over A's one: B picks two to discard.
     const Event_PromptRequest discardPrompt = lastPrompt(second);
-    ASSERT_NE(discardPrompt.prompt().prompt_id(), 0);
+    ASSERT_NE(discardPrompt.prompt().prompt_id(), 0)
+        << diagnostics(second).toStdString() << " / " << pendingInfo().toStdString() << " / A table "
+        << countIn(players[0], ZoneNames::TABLE) << ", B hand " << countIn(players[1], ZoneNames::HAND);
     ASSERT_EQ(discardPrompt.prompt().responder_player_id(), players[1]->getPlayerId());
     ASSERT_EQ(discardPrompt.prompt().min(), 2);
     EXPECT_EQ(countIn(players[0], ZoneNames::TABLE), 3) << "nothing runs before the last question is answered";
@@ -481,4 +488,64 @@ TEST_F(BalanceHandlerTest, EverythingIsTakenWithoutAskingWhenTheOtherPlayerHasNo
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countIn(players[0], ZoneNames::HAND), 2);
+}
+
+TEST_F(BalanceHandlerTest, ACantSacrificeStaticStillCountsAndRefusesWhenTheExcessCannotBePaid)
+{
+    startGame();
+    emptyHand(players[0]);
+    emptyHand(players[1]);
+    // A: 3 permanents. B: 5, every one covered by a CantSacrifice static.
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Forest", ZoneNames::TABLE);
+    put(players[0], "Test Ogre", ZoneNames::TABLE);
+    put(players[1], "Test No Sacrifice", ZoneNames::TABLE);
+    for (int i = 0; i < 4; ++i) {
+        put(players[1], "Test Bear", ZoneNames::TABLE);
+    }
+
+    Server_Card *spell = put(players[0], "Test Balance", ZoneNames::STACK);
+    GameEventStorage ges;
+    // The minimum is B's five against A's three, so A sacrifices nothing; B owes two it can't pay, so the
+    // resolve is refused instead of taking A's three.
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE), 3);
+    EXPECT_EQ(countIn(players[1], ZoneNames::TABLE), 5);
+}
+
+TEST_F(BalanceHandlerTest, ACantSacrificeStaticOnlyRestrictsThePick)
+{
+    startGame();
+    emptyHand(players[0]);
+    emptyHand(players[1]);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Forest", ZoneNames::TABLE);
+    put(players[0], "Test Ogre", ZoneNames::TABLE);
+    // B: five permanents, only Sigarda covered by CantSacrifice.
+    Server_Card *sigarda = put(players[1], "Test Sigarda", ZoneNames::TABLE);
+    QList<Server_Card *> bears;
+    for (int i = 0; i < 4; ++i) {
+        bears.append(put(players[1], "Test Bear", ZoneNames::TABLE));
+    }
+
+    Server_Card *spell = put(players[0], "Test Balance", ZoneNames::STACK);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], spell, first), Response::RespOk);
+    // B still has five permanents for the minimum (3), so it picks two, from the four it can sacrifice.
+    const Event_PromptRequest prompt = lastPrompt(first);
+    ASSERT_NE(prompt.prompt().prompt_id(), 0);
+    ASSERT_EQ(prompt.prompt().responder_player_id(), players[1]->getPlayerId());
+    ASSERT_EQ(prompt.prompt().min(), 2);
+    ASSERT_EQ(prompt.prompt().options_size(), 4);
+    for (int i = 0; i < prompt.prompt().options_size(); ++i) {
+        EXPECT_NE(prompt.prompt().options(i).card_id(), sigarda->getId());
+    }
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[1], prompt, {bears[0]->getId(), bears[1]->getId()}, second), Response::RespOk);
+
+    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE), 3);
+    EXPECT_EQ(countIn(players[1], ZoneNames::TABLE), 3);
+    EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, sigarda));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countIn(players[1], ZoneNames::TABLE), 5);
 }

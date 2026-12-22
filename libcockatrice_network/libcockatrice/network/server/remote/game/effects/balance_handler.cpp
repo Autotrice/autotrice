@@ -143,7 +143,7 @@ public:
             if (fromHand) {
                 if (Server_CardZone *hand = p->getZones().value(ZoneNames::HAND)) {
                     for (Server_Card *card : hand->getCards()) {
-                        if (!ctx.remembered->balanceLeaving.contains(card->getId())) {
+                        if (!ctx.remembered->balanceLeaving.contains(card)) {
                             cards.append(card);
                         }
                     }
@@ -151,9 +151,9 @@ public:
             } else if (Server_CardZone *table = p->getZones().value(ZoneNames::TABLE)) {
                 for (Server_Card *card : table->getCards()) {
                     // A card an earlier Balance link of this chain already takes leaves once (a land creature
-                    // sacrificed by the Land link is not counted again by the Creature link).
-                    if (!serverrules::exists(card) || ctx.remembered->balanceLeaving.contains(card->getId()) ||
-                        !serverrules::canSacrifice(card, false)) {
+                    // sacrificed by the Land link is not counted again by the Creature link). A permanent a
+                    // CantSacrifice static covers still counts: it is controlled, it just can't be picked.
+                    if (!serverrules::exists(card) || ctx.remembered->balanceLeaving.contains(card)) {
                         continue;
                     }
                     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, p == ctx.caster,
@@ -184,6 +184,20 @@ public:
             if (excess <= 0) {
                 continue;
             }
+            // Whoever can't give up the excess leaves the whole Balance to the players: taking fewer would leave
+            // the board wrong, and the count itself already includes what can't be sacrificed.
+            QList<Server_Card *> pickable;
+            for (Server_Card *card : list) {
+                if (fromHand || serverrules::canSacrifice(card, false)) {
+                    pickable.append(card);
+                }
+            }
+            if (pickable.size() < excess) {
+                return refuse(
+                    QStringLiteral("%1 can't %2 %3 card(s); resolve it by hand")
+                        .arg(p->getPlayerName(), fromHand ? QStringLiteral("discard") : QStringLiteral("sacrifice"))
+                        .arg(excess));
+            }
             QList<Server_Card *> chosen;
             if (excess == list.size()) {
                 chosen = list; // everything goes: nobody has a choice
@@ -199,7 +213,7 @@ public:
                 prompt.min = prompt.max = excess;
                 prompt.text = fromHand ? QStringLiteral("Choose %1 to discard").arg(excess)
                                        : QStringLiteral("Choose %1 to sacrifice").arg(excess);
-                for (Server_Card *card : list) {
+                for (Server_Card *card : pickable) {
                     PromptOption option;
                     option.key = QStringLiteral("c%1").arg(card->getId());
                     option.label = nameOf(card);
@@ -225,7 +239,7 @@ public:
                 }
             }
             for (Server_Card *card : chosen) {
-                ctx.remembered->balanceLeaving.insert(card->getId());
+                ctx.remembered->balanceLeaving.insert(card);
                 Server_Player *owner = p;
                 if (fromHand) {
                     picks.append({p, owner, card, true});
