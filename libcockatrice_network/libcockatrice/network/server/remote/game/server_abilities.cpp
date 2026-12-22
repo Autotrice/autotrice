@@ -1,5 +1,6 @@
 #include "server_abilities.h"
 
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -388,6 +389,10 @@ QString crewCandidates(Server_Player *player,
     qint64 available = 0;
     for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
         if (c == vehicle || c->getTapped() || c->getFaceDown() || !serverrules::exists(c)) {
+            continue;
+        }
+        // CANT-ACTION: a `CantCrew` static (e.g. "enchanted creature can't crew Vehicles") removes the candidate.
+        if (!serverrules::canCrew(c)) {
             continue;
         }
         const rules::CardFacts facts = serverrules::factsOf(library, c, true, false);
