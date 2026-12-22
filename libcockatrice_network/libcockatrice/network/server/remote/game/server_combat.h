@@ -83,6 +83,12 @@ private:
     QList<CombatIssue> issues_;
     QList<QPair<int, int>> attackOffers_;
     QList<QPair<int, int>> blockOffers_;
+    /// #2069: block events an effect raised before the blockers were confirmed (Noble Ox entering in the declare
+    /// attackers step, Dazzling Beauty before the defender confirms). Confirming the blockers offers the whole combat,
+    /// so it skips these to fire each event once: the attackers (player id, card id) that already offered "becomes
+    /// blocked", and the (attacker, blocker) pairs that already offered "blocked by" / "blocks". Per combat.
+    QSet<QPair<int, int>> effectBlockedOffered_;
+    QSet<QPair<QPair<int, int>, QPair<int, int>>> effectBlockPairsOffered_;
     /// KW-NINJUTSU / KW-SNEAK: (payer player id, card id) (an ability token on the activator's stack, or a spell cast
     /// for its Sneak cost) -> (defender player id, defender card id) of the attacker returned to pay for it; the card
     /// put onto the battlefield attacks the same defender. Card ids are only unique per player, so the payer is part of
@@ -107,6 +113,32 @@ public:
     void setBlockOffers(const QList<QPair<int, int>> &offers)
     {
         blockOffers_ = offers;
+    }
+    /// #2069: the block events an effect already offered before the blockers were confirmed.
+    bool effectOfferedBlocked(const QPair<int, int> &attacker) const
+    {
+        return effectBlockedOffered_.contains(attacker);
+    }
+    bool effectOfferedBlockPair(const QPair<int, int> &attacker, const QPair<int, int> &blocker) const
+    {
+        return effectBlockPairsOffered_.contains({attacker, blocker});
+    }
+    void noteEffectOfferedBlocked(const QPair<int, int> &attacker)
+    {
+        effectBlockedOffered_.insert(attacker);
+    }
+    void noteEffectOfferedBlockPair(const QPair<int, int> &attacker, const QPair<int, int> &blocker)
+    {
+        effectBlockPairsOffered_.insert({attacker, blocker});
+    }
+    /// A block taken back: its pair's events may fire again if it is made again, and an attacker left unblocked
+    /// may become blocked again (CR 509.3c).
+    void forgetEffectOffers(const QPair<int, int> &attacker, const QPair<int, int> &blocker, bool nowUnblocked)
+    {
+        effectBlockPairsOffered_.remove({attacker, blocker});
+        if (nowUnblocked) {
+            effectBlockedOffered_.remove(attacker);
+        }
     }
     bool isActive() const
     {

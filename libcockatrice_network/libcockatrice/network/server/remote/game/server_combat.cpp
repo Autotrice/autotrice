@@ -267,6 +267,7 @@ bool CombatState::removeBlock(int attackerPlayerId, int attackerCardId, int bloc
         if (attack.attackerPlayerId == attackerPlayerId && attack.attackerCardId == attackerCardId &&
             attack.blockers.removeAll({blockerPlayerId, blockerCardId}) > 0) {
             attack.blocked = !attack.blockers.isEmpty();
+            forgetEffectOffers({attackerPlayerId, attackerCardId}, {blockerPlayerId, blockerCardId}, !attack.blocked);
             return true;
         }
     }
@@ -303,6 +304,8 @@ bool CombatState::removeBlocker(int blockerPlayerId, int blockerCardId)
             changed = true;
             // A block taken back by its declaration leaves the attacker unblocked; one that left combat doesn't.
             attack.blocked = !attack.blockers.isEmpty();
+            forgetEffectOffers({attack.attackerPlayerId, attack.attackerCardId}, {blockerPlayerId, blockerCardId},
+                               !attack.blocked);
         }
     }
     return changed;
@@ -314,6 +317,7 @@ bool CombatState::removeAttack(int attackerPlayerId, int attackerCardId)
         if (attacks[i].attackerPlayerId == attackerPlayerId && attacks[i].attackerCardId == attackerCardId) {
             attacks.removeAt(i);
             tappedByDeclare_.remove({attackerPlayerId, attackerCardId});
+            effectBlockedOffered_.remove({attackerPlayerId, attackerCardId});
             return true;
         }
     }
@@ -394,6 +398,8 @@ bool CombatState::clear()
     issues_.clear();
     attackOffers_.clear();
     blockOffers_.clear();
+    effectBlockedOffered_.clear();
+    effectBlockPairsOffered_.clear();
     ninjutsuDefenders_.clear();
     return changed;
 }
@@ -653,6 +659,7 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
             if (sole && unblockSoleBlocked) {
                 attack.blocked = false;
             }
+            state.forgetEffectOffers({attack.attackerPlayerId, attack.attackerCardId}, key, !attack.blocked);
         }
         after.append(attack);
     }
@@ -1269,6 +1276,9 @@ void offerBlockTriggers(Server_Game *game,
     CombatState &state = game->getCombat();
     QList<TriggerEvent> events;
     QSet<QPair<int, int>> blockedOffered; // AttackerBlocked once per attacker, however many blockers it gained
+    // #2069: an effect's block events raised before the blockers are confirmed are noted, so the confirmation (which
+    // offers the whole combat) does not offer them a second time.
+    const bool early = !changes.isEmpty() && !state.getBlockersConfirmed();
     for (const CombatAttack &attack : state.getAttacks()) {
         QList<BlockChange> mine;
         for (const BlockChange &change : changes) {
@@ -1314,11 +1324,19 @@ void offerBlockTriggers(Server_Game *game,
             blockers.append(record);
         }
         event.blockers = blockers;
+        const QPair<int, int> attackerKey{attack.attackerPlayerId, attack.attackerCardId};
         // AttackerBlockedByCreature and Blocks for one blocker of the attacker.
         auto offerBlocker = [&](const TriggerEvent::BlockerRecord &record) {
             Server_Card *blocker = qobject_cast<Server_Card *>(record.card.data());
             if (!blocker) {
                 return;
+            }
+            const QPair<int, int> blockerKey{record.controllerId, blocker->getId()};
+            if (changes.isEmpty() && state.effectOfferedBlockPair(attackerKey, blockerKey)) {
+                return; // an effect already offered this pair's events before the blockers were confirmed
+            }
+            if (early) {
+                state.noteEffectOfferedBlockPair(attackerKey, blockerKey);
             }
             event.blockerCard = blocker;
             event.blockerControllerId = record.controllerId;
@@ -1347,17 +1365,22 @@ void offerBlockTriggers(Server_Game *game,
                 events.append(event);
                 continue;
             }
-            if (attack.blocked && blockers.isEmpty()) {
+            // An effect that made it blocked before the confirmation already offered "becomes blocked" (CR 509.3c:
+            // it triggers only if the attacker was unblocked at that time).
+            const bool blockedOfferedEarly = state.effectOfferedBlocked(attackerKey);
+            if (attack.blocked && blockers.isEmpty() && !blockedOfferedEarly) {
                 // Blocked with no blocker (an effect made it blocked): still a "becomes blocked" event.
                 event.kind = rules::TriggerSpec::Event::AttackerBlocked;
                 events.append(event);
             }
             for (const TriggerEvent::BlockerRecord &record : blockers) {
-                event.blockerCard = record.card;
-                event.blockerControllerId = record.controllerId;
-                event.blockerFacts = record.facts;
-                event.kind = rules::TriggerSpec::Event::AttackerBlocked;
-                events.append(event);
+                if (!blockedOfferedEarly) {
+                    event.blockerCard = record.card;
+                    event.blockerControllerId = record.controllerId;
+                    event.blockerFacts = record.facts;
+                    event.kind = rules::TriggerSpec::Event::AttackerBlocked;
+                    events.append(event);
+                }
                 offerBlocker(record);
             }
             continue;
@@ -1386,6 +1409,9 @@ void offerBlockTriggers(Server_Game *game,
                 event.kind = rules::TriggerSpec::Event::AttackerBlocked;
                 events.append(event);
                 blockedOffered.insert({attack.attackerPlayerId, attack.attackerCardId});
+                if (early) {
+                    state.noteEffectOfferedBlocked(attackerKey);
+                }
             }
             if (record) {
                 offerBlocker(*record);
@@ -1396,8 +1422,9 @@ void offerBlockTriggers(Server_Game *game,
     offerTriggers(game, events, ges, &created);
     if (changes.isEmpty()) {
         state.setBlockOffers(created);
-    } else {
-        // The offers made earlier stay withdrawable: keep their tokens with the new ones.
+    } else if (!early) {
+        // Offers made after the confirmation stay withdrawable: keep their tokens with the new ones. An early
+        // effect's offers are left out, since confirming again skips their events and withdrawing would lose them.
         QList<QPair<int, int>> offers = state.getBlockOffers();
         offers.append(created);
         state.setBlockOffers(offers);
