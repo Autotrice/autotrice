@@ -765,6 +765,7 @@ void Server_Player::clearZones()
     counters.clear();
 
     lastDrawList.clear();
+    drawOffers.clear();
     miracleCasts.clear();
     deferredMiracles.clear();
 }
@@ -1192,6 +1193,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     if (startzone->getName() == ZoneNames::HAND && targetzone->getName() != ZoneNames::HAND && !undoingDraw) {
         int index = lastDrawList.lastIndexOf(card->getId());
         if (index != -1) {
+            for (int i = 0; i < index; ++i) {
+                drawOffers.remove(lastDrawList.at(i)); // their draws can no longer be undone
+            }
             lastDrawList.erase(lastDrawList.begin(), lastDrawList.begin() + index);
         }
     }
@@ -1633,10 +1637,10 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
         return Response::RespContextError;
     }
 
-    const QList<QPair<int, int>> offers = game->takeLastDrawOffers(playerId);
+    const int cardId = lastDrawList.takeLast();
     Response::ResponseCode retVal;
     auto *cardToMove = new CardToMove;
-    cardToMove->set_card_id(lastDrawList.takeLast());
+    cardToMove->set_card_id(cardId);
     if (const Server_Card *undrawn = zones.value(ZoneNames::HAND)->getCard(cardToMove->card_id())) {
         game->noteCardDrawn(undrawn, true);
     }
@@ -1646,7 +1650,7 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
     if (retVal == Response::RespOk) {
         game->noteCardsDrawn(playerId, 1, true);
         // The trigger the draw offered goes with the undone draw (CR 603.2).
-        effectsupport::withdrawOffers(game, offers, ges);
+        effectsupport::withdrawOffers(game, takeDrawOffers(cardId), ges);
     }
 
     return retVal;
@@ -1963,6 +1967,27 @@ bool Server_Player::hasLifeCounter() const
 void Server_Player::forgetDrawnCard(int cardId)
 {
     lastDrawList.removeAll(cardId);
+    drawOffers.remove(cardId);
+}
+
+const QList<int> &Server_Player::getLastDrawList() const
+{
+    return lastDrawList;
+}
+
+void Server_Player::rememberDrawOffers(int cardId, const QList<QPair<int, int>> &offers)
+{
+    drawOffers.insert(cardId, offers);
+}
+
+QList<QPair<int, int>> Server_Player::takeDrawOffers(int cardId)
+{
+    return drawOffers.take(cardId);
+}
+
+void Server_Player::clearDrawOffers()
+{
+    drawOffers.clear();
 }
 
 int Server_Player::getSpeed() const

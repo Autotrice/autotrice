@@ -231,9 +231,6 @@ private:
     Server_Room *room;
     int nextPlayerId;
     std::atomic<qint64> nextArrowId = 1;
-    /// Offers the last single-card draw command made (see setLastDrawOffers), and who drew.
-    int lastDrawPlayerId = -1;
-    QList<QPair<int, int>> lastDrawOffers;
     int hostId;
     ServerInfo_User *creatorInfo;
     QMap<int, Server_AbstractParticipant *> participants;
@@ -1046,21 +1043,6 @@ public:
     /// Replaces a player's stops; bits above the last phase are dropped.
     void setPhaseStops(int playerId, quint32 mask);
     qint64 generateArrowId();
-    /// Offers the last single-card draw command made, so an undo draw can withdraw them (CR 603.2).
-    void setLastDrawOffers(int playerId, const QList<QPair<int, int>> &offers)
-    {
-        lastDrawPlayerId = playerId;
-        lastDrawOffers = offers;
-    }
-    /// The offers of @p playerId's last single-card draw (empty, and cleared, for anyone else's).
-    QList<QPair<int, int>> takeLastDrawOffers(int playerId)
-    {
-        const bool mine = lastDrawPlayerId == playerId;
-        lastDrawPlayerId = -1;
-        const QList<QPair<int, int>> offers = mine ? lastDrawOffers : QList<QPair<int, int>>();
-        lastDrawOffers.clear();
-        return offers;
-    }
     void removeArrows(int newPhase, bool force = false);
     /// A player's pass-turn: halts at the first skipped phase another player has a stop on, else nextTurn().
     /// Returns true when it halted.

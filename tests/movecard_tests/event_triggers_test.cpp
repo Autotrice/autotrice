@@ -1505,6 +1505,37 @@ TEST_F(EventTriggersTest, UndoDrawWithdrawsTheDrawTriggersOffer)
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "the offer goes with the undone draw";
 }
 
+// CR 603.2: a multi-card draw cannot take back an earlier draw's offer: only the card its undo returns is undone.
+TEST_F(EventTriggersTest, UndoDrawAfterAMultiCardDrawKeepsTheEarlierDrawsOffer)
+{
+    startGame();
+    place(players[0], "Test Draw Mine", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *firstOffer = offers(players[0])[0];
+    ASSERT_EQ(drawCmd(players[0], 2), Response::RespOk);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoDraw::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).contains(firstOffer)) << "the first draw's offer stays: its draw really happened";
+}
+
+// CR 603.2: each undo takes back its own draw's offer, so two undos withdraw both.
+TEST_F(EventTriggersTest, UndoDrawTwiceWithdrawsEachDrawsOffer)
+{
+    startGame();
+    place(players[0], "Test Draw Mine", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 2);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoDraw::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the second draw's offer goes with it";
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the first draw's offer goes with it too";
+}
+
 TEST_F(EventTriggersTest, FaerieMastermindOffersOnTheOpponentsSecondDrawAndUndoRestoresTheCount)
 {
     NEED_FORGE();
