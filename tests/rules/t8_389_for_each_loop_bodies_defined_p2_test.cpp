@@ -1,7 +1,8 @@
 // T8-389 (part 2): a RepeatEach body reads the subject the pass supplies: `Defined$ Imprinted` under
-// `UseImprinted$ True` (the iteration card), a combined `Imprinted & Remembered` (the iteration card and the real
-// remembered set the pass leaves alone), and `Defined$ RememberedOwner` (the owner of the iteration card). Scripts
-// are made-up cards.
+// `UseImprinted$ True` (the iteration card) and `Defined$ RememberedOwner` (the owner of the iteration card). A
+// combined `Imprinted & Remembered` stays manual: when the remembered cards are tokens made earlier in the same
+// resolve, they do not exist yet while the chain is planned and the server refuses the read. Scripts are made-up
+// cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -42,9 +43,12 @@ TEST(T8_389ForEachLoopBodiesDefinedP2, PlayDefinedImprintedIsTheIterationCard)
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
 }
 
-TEST(T8_389ForEachLoopBodiesDefinedP2, FightDefinedImprintedAndRememberedAreTheFighters)
+TEST(T8_389ForEachLoopBodiesDefinedP2, FightOfRememberedTokenStaysManual)
 {
-    // The shape of Ezuri's Predation: the iteration creature fights the token the previous link remembered.
+    // The shape of Ezuri's Predation: the iteration creature fights the token the previous link remembered. The
+    // whole chain is planned before it runs, so the remembered token group is still pending when Fight reads
+    // `Remembered` and the server refuses it (defined_resolver); the form stays manual until a fight can wait for
+    // the tokens to exist.
     const FaceSupport support =
         check(QStringLiteral("RepeatEach | RepeatCards$ Creature.OppCtrl | ChooseOrder$ True | UseImprinted$ True | "
                              "RepeatSubAbility$ DBToken"),
@@ -52,7 +56,9 @@ TEST(T8_389ForEachLoopBodiesDefinedP2, FightDefinedImprintedAndRememberedAreTheF
                              "RememberTokens$ True | SubAbility$ DBFight\n"
                              "SVar:DBFight:DB$ Fight | Defined$ Imprinted & Remembered\n"));
     ASSERT_EQ(support.abilities.size(), 1);
-    EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
+    EXPECT_FALSE(support.abilities[0].supported);
+    EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("repeat:Fight.Defined")))
+        << reasonsOf(support).toStdString();
 }
 
 TEST(T8_389ForEachLoopBodiesDefinedP2, LoseLifeDefinedRememberedOwnerIsTheIterationCardOwner)
