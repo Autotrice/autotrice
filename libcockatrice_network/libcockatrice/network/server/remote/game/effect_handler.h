@@ -531,6 +531,8 @@ std::shared_ptr<const EffectHandler> makeRegenerateHandler();
 std::shared_ptr<const EffectHandler> makePreventDamageHandler();
 /// API-SMALL-1: Debuff (effects/debuff_handler.cpp), Fog (effects/fog_handler.cpp), Goad (effects/goad_handler.cpp).
 std::shared_ptr<const EffectHandler> makeDebuffHandler();
+/// ExchangePower (effects/debuff_handler.cpp): the source permanent and a target permanent swap powers.
+std::shared_ptr<const EffectHandler> makeExchangePowerHandler();
 std::shared_ptr<const EffectHandler> makeFogHandler();
 std::shared_ptr<const EffectHandler> makeGoadHandler();
 /// CHARM-CHOICE-TAIL (effects/charm_memory_handler.cpp): a Charm's `ChoiceRestriction$` ("choose one that hasn't been

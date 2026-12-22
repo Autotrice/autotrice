@@ -1,6 +1,6 @@
 // LIFE-MANA-SMALL: the long-tail Forge APIs Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana,
-// ExchangeLifeVariant and ExchangePower. No server handler resolves them yet, so every card using one stays manual
-// (#2286), even in the shapes their parameter readers accept. Scripts are made-up cards.
+// ExchangeLifeVariant and ExchangePower. ExchangeLifeVariant and ExchangePower have handlers now; the others stay
+// manual (#2286) even in the shapes their parameter readers accept. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -33,8 +33,6 @@ TEST(LifeManaSmall, ApisWithoutAHandlerStayManual)
         {"ChangeX", "ChangeX | Value$ 1", ""},
         {"ChooseEvenOdd", "ChooseEvenOdd | Defined$ You", ""},
         {"DrainMana", "DrainMana | Defined$ You", ""},
-        {"ExchangeLifeVariant", "ExchangeLifeVariant | Defined$ You | Mode$ Power", ""},
-        {"ExchangePower", "ExchangePower | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2", ""},
     };
     for (const auto &c : cases) {
         const AbilitySupport support = abilitySupport(c.ability, c.extra);
@@ -44,12 +42,36 @@ TEST(LifeManaSmall, ApisWithoutAHandlerStayManual)
     }
 }
 
+TEST(LifeManaSmall, ExchangeShapesWithAHandlerAreSupported)
+{
+    EXPECT_TRUE(abilitySupport("ExchangeLifeVariant | Defined$ You | Mode$ Power").supported);
+    EXPECT_TRUE(abilitySupport("ExchangeLifeVariant | Defined$ You | Mode$ Toughness").supported);
+    EXPECT_TRUE(abilitySupport("ExchangeLifeVariant | ValidTgts$ Opponent | Mode$ Toughness").supported);
+    EXPECT_TRUE(
+        abilitySupport("ExchangePower | ValidTgts$ Creature | Defined$ Self | Duration$ UntilEndOfCombat").supported);
+    // Shapes the server can't run stay refused with their own reason.
+    const AbilitySupport defined = abilitySupport("ExchangeLifeVariant | Defined$ Opponent | Mode$ Power");
+    EXPECT_FALSE(defined.supported);
+    EXPECT_TRUE(defined.reasons.contains(QStringLiteral("param:ExchangeLifeVariant.Defined")));
+    const AbilitySupport mode = abilitySupport("ExchangeLifeVariant | Defined$ You | Mode$ Life");
+    EXPECT_FALSE(mode.supported);
+    EXPECT_TRUE(mode.reasons.contains(QStringLiteral("param:ExchangeLifeVariant.Mode")));
+    const AbilitySupport pair =
+        abilitySupport("ExchangePower | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | Defined$ Self | "
+                       "Duration$ UntilEndOfCombat");
+    EXPECT_FALSE(pair.supported) << pair.reasons.join(", ").toStdString();
+    EXPECT_TRUE(pair.reasons.contains(QStringLiteral("param:ExchangePower.TargetMin")));
+    const AbilitySupport perpetual = abilitySupport("ExchangePower | ValidTgts$ Creature | Defined$ Self | "
+                                                    "Duration$ Perpetual");
+    EXPECT_FALSE(perpetual.supported);
+    EXPECT_TRUE(perpetual.reasons.contains(QStringLiteral("param:ExchangePower.Duration")));
+}
+
 TEST(LifeManaSmall, ChainedOrTriggeredApisStayManualToo)
 {
     // The API can sit behind an otherwise supported parent, or in a trigger's Execute$ chain: the whole card is
     // manual there too, so the removal from the whitelist must hold for every link of a chain (#2286).
-    for (const char *api :
-         {"Balance", "BidLife", "ChangeX", "ChooseEvenOdd", "DrainMana", "ExchangeLifeVariant", "ExchangePower"}) {
+    for (const char *api : {"Balance", "BidLife", "ChangeX", "ChooseEvenOdd", "DrainMana"}) {
         const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\n"
                                             "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBTest\n"
                                             "SVar:DBTest:DB$ %1\n")
