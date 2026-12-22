@@ -62,7 +62,8 @@ TEST(SharedTargetKeysSmallerPart2, PumpReadsThisDefinedAndTgtsSelf)
     EXPECT_TRUE(supported(brawlers)) << joined(reasonsOf(brawlers)).toStdString();
 
     // Only Self is read.
-    const QString other = QStringLiteral("A:SP$ Pump | ValidTgts$ Creature | ThisDefinedAndTgts$ Targeted | NumAtt$ +1");
+    const QString other =
+        QStringLiteral("A:SP$ Pump | ValidTgts$ Creature | ThisDefinedAndTgts$ Targeted | NumAtt$ +1");
     EXPECT_TRUE(reasonsOf(other).contains(QStringLiteral("param:Pump.ThisDefinedAndTgts")))
         << joined(reasonsOf(other)).toStdString();
 
@@ -88,14 +89,12 @@ TEST(SharedTargetKeysSmallerPart2, AnimateAllReadsOneTargetedPlayer)
     // A card target stays manual: AnimateAll acts on a whole set, not on one card.
     const QString card = QStringLiteral("A:SP$ AnimateAll | ValidTgts$ Creature | ValidCards$ Creature | "
                                         "Power$ 1 | Toughness$ 1");
-    EXPECT_TRUE(reasonsOf(card).contains(QStringLiteral("target:unexpected")))
-        << joined(reasonsOf(card)).toStdString();
+    EXPECT_TRUE(reasonsOf(card).contains(QStringLiteral("target:unexpected"))) << joined(reasonsOf(card)).toStdString();
 
     // More than one arrow is not read either.
     const QString two = QStringLiteral("A:SP$ AnimateAll | ValidTgts$ Player | TargetMax$ 2 | ValidCards$ Creature | "
                                        "Power$ 1 | Toughness$ 1");
-    EXPECT_TRUE(reasonsOf(two).contains(QStringLiteral("target:unexpected")))
-        << joined(reasonsOf(two)).toStdString();
+    EXPECT_TRUE(reasonsOf(two).contains(QStringLiteral("target:unexpected"))) << joined(reasonsOf(two)).toStdString();
 }
 
 // Split Decision: a vote may name the spell it votes on. Vote routes TgtZone$ Stack; any other zone stays manual.

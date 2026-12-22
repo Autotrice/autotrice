@@ -433,8 +433,7 @@ QString planPumpArm(PlanArmContext &arm,
         // THIS-DEFINED: `ThisDefinedAndTgts$ Self` makes the source permanent one more subject of the pump beside
         // the arrows (Ballroom Brawlers: "CARDNAME and up to one other target creature both gain ..."). With no
         // arrow (TargetMin$ 0) only the source is pumped, so an empty target list is not a refusal then.
-        const bool thisDefined =
-            link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed() == QLatin1String("Self");
+        const bool thisDefined = link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed() == QLatin1String("Self");
         for (const Target &each : allTargets) {
             if (!each.card || !each.controller) {
                 return QStringLiteral("this spell targets a player, not a card");
