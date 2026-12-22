@@ -104,10 +104,10 @@ struct Parser
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
         static const QSet<QString> permanent = {
-            "NumCopies",        "TokenTapped",     "TokenAttacking",   "PumpKeywords",      "AddTypes",
-            "SetPower",         "SetToughness",    "PumpDuration",     "Populate",          "AddKeywords",
-            "NonLegendary",     "AtEOT",           "Controller",       "DefinedName",       "SetColor",
-            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",   "RememberTokens",    "TgtZone",
+            "NumCopies",        "TokenTapped",     "TokenAttacking",   "PumpKeywords",       "AddTypes",
+            "SetPower",         "SetToughness",    "PumpDuration",     "Populate",           "AddKeywords",
+            "NonLegendary",     "AtEOT",           "Controller",       "DefinedName",        "SetColor",
+            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",   "RememberTokens",     "TgtZone",
             "NewName",          "Choices",         "WithCountersType", "WithCountersAmount", "AtEOTTrig"};
         static const QSet<QString> clone = {
             "Choices",        "CloneTarget",  "Duration", "AddTypes",         "SetPower",        "SetToughness",
@@ -466,13 +466,15 @@ struct Parser
             return;
         }
         const bool exile = spec.atEotTrig == QLatin1String("Exile");
-        const QString name = exile ? QStringLiteral("AutotriceEndStepExile") : QStringLiteral("AutotriceEndStepSacrifice");
+        const QString name =
+            exile ? QStringLiteral("AutotriceEndStepExile") : QStringLiteral("AutotriceEndStepSacrifice");
         QStringList lines = spec.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
         lines.append(QStringLiteral("T:Mode$ Phase | Phase$ End of Turn | TriggerZones$ Battlefield | Execute$ %1 | "
                                     "TriggerDescription$ At the beginning of the end step, %2 CARDNAME.")
                          .arg(name, exile ? QStringLiteral("exile") : QStringLiteral("sacrifice")));
         lines.append(exile ? QStringLiteral("SVar:%1:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | "
-                                            "Destination$ Exile").arg(name)
+                                            "Destination$ Exile")
+                                 .arg(name)
                            : QStringLiteral("SVar:%1:DB$ Sacrifice | SacValid$ Self").arg(name));
         spec.grantedAbility = lines.join(QLatin1Char('\n'));
     }

@@ -73,8 +73,8 @@ TEST(T8_083Durations, CopyPermanentAtEotTrigSacrificeGrantsTheTokensOwnEndStepTr
 {
     // Electroduplicate / Kindle the Inner Flame / Minion Reflector / Chandra: the token has "At the beginning of the
     // end step, sacrifice this token", which repeats and follows the token's controller.
-    const CopySpec s =
-        copySpec(QStringLiteral("SP$ CopyPermanent | ValidTgts$ Creature.YouCtrl | AddKeywords$ Haste | AtEOTTrig$ Sacrifice"));
+    const CopySpec s = copySpec(
+        QStringLiteral("SP$ CopyPermanent | ValidTgts$ Creature.YouCtrl | AddKeywords$ Haste | AtEOTTrig$ Sacrifice"));
     EXPECT_TRUE(s.isSupported()) << s.unsupported.join(QLatin1Char(',')).toStdString();
     EXPECT_EQ(s.atEotTrig, QStringLiteral("Sacrifice"));
     EXPECT_TRUE(s.grantedAbility.contains(QStringLiteral("Phase$ End of Turn")));
@@ -118,8 +118,9 @@ TEST(T8_083Durations, EffectDurationEndOfTurnSpellingMatchesEot)
 TEST(T8_083Durations, CopyPermanentHasteUntilYourNextTurn)
 {
     // Offspring's Revenge: the token stays; only its haste lasts until your next turn.
-    const CopySpec s = copySpec(QStringLiteral("DB$ CopyPermanent | Defined$ Remembered | SetPower$ 1 | SetToughness$ 1 | "
-                                               "PumpKeywords$ Haste | PumpDuration$ UntilYourNextTurn"));
+    const CopySpec s =
+        copySpec(QStringLiteral("DB$ CopyPermanent | Defined$ Remembered | SetPower$ 1 | SetToughness$ 1 | "
+                                "PumpKeywords$ Haste | PumpDuration$ UntilYourNextTurn"));
     EXPECT_TRUE(s.isSupported()) << s.unsupported.join(QLatin1Char(',')).toStdString();
     EXPECT_TRUE(s.pumpIsHasteUntilNextTurn());
     EXPECT_FALSE(s.pumpIsHasteUntilEot());

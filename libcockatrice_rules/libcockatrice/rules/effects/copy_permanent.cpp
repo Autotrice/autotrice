@@ -116,16 +116,16 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     // this turn only outlives the pump by an end step it doesn't survive); otherwise it stays manual. A populate
     // copies with no exceptions (copy_permanent_handler.cpp modsOf), so its pump is never applied as keywords and
     // the end-of-turn haste allowance never applies to it (pumpIsHasteUntilEot is false for a populate).
-    const bool pumpAsKeywords = spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
-                                (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot() ||
-                                 spec.pumpIsHasteUntilNextTurn()) &&
-                                !spec.populate;
+    const bool pumpAsKeywords =
+        spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
+        (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot() || spec.pumpIsHasteUntilNextTurn()) &&
+        !spec.populate;
     // A Clone that lasts until end of turn is undone at cleanup (Server_Card::setTempCopy).
     const bool tempClone = spec.api == CopySpec::Api::Clone && (spec.duration == CopySpec::Duration::EndOfTurn ||
                                                                 spec.duration == CopySpec::Duration::UntilYourNextTurn);
     if (spec.duration != CopySpec::Duration::Permanent && !tempClone &&
-        !(pumpAsKeywords && (spec.duration == CopySpec::Duration::EndOfTurn ||
-                             spec.duration == CopySpec::Duration::UntilYourNextTurn))) {
+        !(pumpAsKeywords &&
+          (spec.duration == CopySpec::Duration::EndOfTurn || spec.duration == CopySpec::Duration::UntilYourNextTurn))) {
         reasons.append(QStringLiteral("duration:%1").arg(ability.api));
     }
     if (targeted && !spec.targetsController() && spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
@@ -170,7 +170,7 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         // a face-down token or a token without a script: the handler refuses those at resolve.)
         const bool tokenTarget = targeted && !spec.targetsController() && targetsOnlyTokens(spec);
         if ((tokenTarget && (exceptions || (!spec.pumpKeywords.isEmpty() && !spec.pumpIsHasteUntilEot() &&
-                                             !spec.pumpIsHasteUntilNextTurn()))) ||
+                                            !spec.pumpIsHasteUntilNextTurn()))) ||
             (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || (spec.populate && exceptions) ||
             (!spec.definedName.isEmpty() && (exceptions || !spec.pumpKeywords.isEmpty()))) {
             reasons.append(QStringLiteral("copy:exceptions"));
