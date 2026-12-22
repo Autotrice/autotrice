@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/lose_abilities.h>
@@ -2444,6 +2445,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.fullyUnlocked = card->getUnlockedDoors().size() >= 2;
                     facts.activePlayerKnown = true;
                     facts.controlledByActivePlayer = game->getActivePlayer() == zone->getPlayer()->getPlayerId();
+                    facts.activePlayerId = game->getActivePlayer();
                 }
                 if (!card->getEnteredCastFrom().isEmpty()) {
                     facts.keywords.append(rules::TriggerSelfState::castMarker());
@@ -2517,6 +2519,19 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     // player. The battlefield's owner is not tracked (a control change moves the card between battlefields) and a
     // spell on the stack is in its caster's zone: both stay unknown unless a caller resolves the owner.
     if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer()) {
+        if (Server_Game *zoneGame = zone->getPlayer()->getGame()) {
+            // OwnedBy Player.Active: the player whose turn it is, in every zone.
+            facts.activePlayerId = zoneGame->getActivePlayer();
+        }
+        // IsCorrupted: the poison counters of the card's controller (outside the battlefield, of the player
+        // whose zone holds it - its owner). Geth's Summons targets a creature card in a corrupted player's
+        // graveyard, so this is read in every zone, not only on the battlefield.
+        if (auto *controller = qobject_cast<Server_Player *>(zone->getPlayer())) {
+            facts.controllerIsCorruptedKnown = true;
+            const Server_Counter *poison =
+                controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
+            facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
+        }
         const QString &zoneName = zone->getName();
         if (zoneName != QLatin1String(ZoneNames::TABLE) && zoneName != QLatin1String(ZoneNames::STACK)) {
             facts.ownerId = zone->getPlayer()->getPlayerId();
@@ -2539,6 +2554,31 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             (source && source->getZone()) ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
         Server_Game *game = cardPlayer ? cardPlayer->getGame() : (sourcePlayer ? sourcePlayer->getGame() : nullptr);
         BoardEvalCache *cache = game ? activeEvalCache(game, library) : nullptr;
+        // ControllerControls<sel>: the permanents the card's controller controls, by type word, from one board
+        // pass cached per board read. Only a battlefield permanent has a controller, and a type-changing static
+        // makes every type count unreadable (the property then answers Unknown).
+        if (cache && cardPlayer && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+            !anyTypeChangingStatic(livePlayers(game), library)) {
+            if (!cache->printedTypeCountsBuilt.contains(cardPlayer)) {
+                QHash<QString, int> counts;
+                for (const Server_Card *perm : permanentsOf(cardPlayer)) {
+                    if (perm->getFaceDown() || !exists(perm) || perm->isOfferedTrigger()) {
+                        continue;
+                    }
+                    const rules::CardFace *face = printedFaceOf(library, perm);
+                    if (!face) {
+                        continue;
+                    }
+                    for (const QString &type : face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+                        ++counts[type];
+                    }
+                }
+                cache->printedTypeCounts.insert(cardPlayer, counts);
+                cache->printedTypeCountsBuilt.insert(cardPlayer);
+            }
+            facts.controllerPermanentCountsKnown = true;
+            facts.controllerPermanentCounts = cache->printedTypeCounts.value(cardPlayer);
+        }
         if (!baseHit && game) {
             if (cache) {
                 if (!cache->globalNamesBuilt) {
@@ -3268,6 +3308,49 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     return facts;
 }
 
+void fillDamagedByFacts(rules::CardFacts &facts,
+                        const rules::CardScriptLibrary &library,
+                        Server_Game *game,
+                        const Server_Card *card,
+                        int zoneChanges,
+                        const Server_Card *source,
+                        int sourceZoneChanges,
+                        const QList<const Server_Card *> *remembered)
+{
+    const auto history = game ? game->getTurnHistory() : nullptr;
+    if (!card || !history || history->damageTruncated) {
+        return; // damagedByKnown stays false: the question is unanswerable, never "no"
+    }
+    facts.damagedByKnown = true;
+    const QList<QPair<quintptr, int>> sources =
+        history->damagedBy.value(qMakePair(quintptr(card), zoneChanges >= 0 ? zoneChanges : card->getZoneChanges()));
+    const int youId = youPlayerIdOf(facts, facts.youControl);
+    // The resolving source as the history recorded it (a leaver's zone-change count is the one its event carries).
+    const QPair<quintptr, int> sourceKey =
+        source ? qMakePair(quintptr(source), sourceZoneChanges >= 0 ? sourceZoneChanges : source->getZoneChanges())
+               : qMakePair(quintptr(0), -1);
+    for (const QPair<quintptr, int> &entry : sources) {
+        // The identity is only compared, never followed: a source that left the game is looked up by pointer
+        // equality among the live zones, and one that is gone leaves the answer unknown.
+        const Server_Card *damager = findCardByObject(game, reinterpret_cast<const Server_Card *>(entry.first));
+        if (!damager) {
+            facts.damagedBySources.append(nullptr);
+            continue;
+        }
+        // `Self` is the resolving source, as the history recorded it; `Equipped` / `Enchanted` name the card the
+        // source is attached to.
+        const bool isSource = source && entry == sourceKey;
+        const bool attached = source && source->getParentCard() == damager;
+        auto nested = std::make_shared<rules::CardFacts>(relatedFacts(library, damager, youId, isSource, attached));
+        if (remembered) {
+            nested->rememberedKnown = true;
+            nested->isRemembered = std::any_of(remembered->cbegin(), remembered->cend(),
+                                              [damager](const Server_Card *each) { return each == damager; });
+        }
+        facts.damagedBySources.append(std::move(nested));
+    }
+}
+
 namespace
 {
 
@@ -3898,6 +3981,12 @@ rules::Match phaseGateHolds(Server_Game *game,
                 return rules::Match::No;
             }
         }
+    } else if (spec.designation == rules::TriggerSpec::DesignationCondition::YouCommittedCrimeThisTurn) {
+        // CR 700.13: the turn history counts each player's crimes this turn (the CommitCrime trigger reads it too).
+        const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+        if (!history || history->crimes.value(controller->getPlayerId()) <= 0) {
+            return rules::Match::No;
+        }
     } else if (spec.designation != rules::TriggerSpec::DesignationCondition::None) {
         const bool initiative = spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
         const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE
@@ -3925,6 +4014,26 @@ rules::Match gateConditionHolds(Server_Game *game,
     }
     const QList<Server_Player *> players = livePlayers(game);
     rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    // A gate count that looks inside the controller's own library (`Count$ValidLibrary ...`) gets the same listing the
+    // effect amounts get: only the count leaves this function, and the library is the controller's own.
+    const auto looksInLibrary = [&face](const QString &name) {
+        return !name.isEmpty() && rules::CountExpr::parseAmount(name, face.svars).usesLibraryCards();
+    };
+    if (looksInLibrary(condition.svarName) || looksInLibrary(condition.secondSvarName) ||
+        looksInLibrary(condition.thirdSvarName) || looksInLibrary(condition.svarCompare.operandSVar) ||
+        looksInLibrary(condition.secondSvarCompare.operandSVar) ||
+        looksInLibrary(condition.thirdSvarCompare.operandSVar)) {
+        QList<rules::CardFacts> libraryFacts;
+        if (const Server_CardZone *deck = controller->getZones().value(ZoneNames::DECK)) {
+            for (const Server_Card *card : deck->getCards()) {
+                rules::CardFacts facts = factsOf(library, card, true);
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+                libraryFacts.append(facts);
+            }
+        }
+        board.yourLibrary = libraryFacts;
+    }
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
         board.yourLife = life->getCount();
     }

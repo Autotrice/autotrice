@@ -2188,8 +2188,15 @@ public:
         }
         // DEFINED-ANYWHERE: a move that names its card with `Defined$ TriggeredNewCardLKICopy` and gives no `Origin$`
         // ("when enchanted creature dies, return that card to the battlefield under your control") moves it from
-        // wherever the trigger left it: planCards finds each card's zone when it runs.
-        const bool definedAnywhere = spec.origins.isEmpty() && !spec.defined.isEmpty();
+        // wherever the trigger left it: planCards finds each card's zone when it runs. A listed origin of the zones
+        // such a card can be in (Ashnod's Intervention: Graveyard,Exile; Malfegor Avatar: Exile) reads the same.
+        const bool definedOriginList =
+            !spec.defined.isEmpty() &&
+            std::all_of(spec.origins.cbegin(), spec.origins.cend(), [](rules::ZoneMoveSpec::Zone zone) {
+                return zone == rules::ZoneMoveSpec::Zone::Graveyard || zone == rules::ZoneMoveSpec::Zone::Exile ||
+                       zone == rules::ZoneMoveSpec::Zone::Hand;
+            });
+        const bool definedAnywhere = !spec.defined.isEmpty() && (spec.origins.isEmpty() || definedOriginList);
         if (!unsupported.isEmpty() ||
             (spec.origins.size() != 1 && !definedAnywhere && !stackLink && !graveOrExile && !handOrGrave &&
              !threeZone && !ownTwoZone && !otherTwoZonePick) ||
@@ -4770,6 +4777,15 @@ private:
                     origin = ZoneNames::EXILE;
                 } else {
                     return QStringLiteral("can't tell where %1 will be; resolve it by hand").arg(nameOf(card));
+                }
+            } else if (spec.origins.size() > 1) {
+                // A defined card whose origin list names several zones: address the one that holds it now.
+                const QString here = card->getZone() ? card->getZone()->getName() : QString();
+                if (here == QLatin1String(ZoneNames::GRAVE) || here == QLatin1String(ZoneNames::EXILE) ||
+                    here == QLatin1String(ZoneNames::HAND)) {
+                    origin = here;
+                } else {
+                    return QStringLiteral("can't tell where %1 is; resolve it by hand").arg(nameOf(card));
                 }
             }
             if (card->getDestroyOnZoneChange() || card->getFaceDown()) {

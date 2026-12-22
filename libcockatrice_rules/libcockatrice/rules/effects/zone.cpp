@@ -1599,6 +1599,23 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     // Necrogen Communion). The card is wherever the trigger left it (a graveyard, or exile), and the server finds it
     // there from the trigger record (planCards reads it as an "any zone" origin).
     const bool originFromDefined = !ability.has(QStringLiteral("Origin")) && kind == DefinedSpec::TriggeredNew;
+    // A trigger card, a chosen card or a plain remembered card moves out of whichever of the listed zones holds it
+    // (Ashnod's Intervention: Graveyard,Exile; Malfegor Avatar: Exile; Dreams of Steel and Oil: Graveyard,Hand). The
+    // server finds the named card in those zones and moves it from the one that holds it, like the origin-less form
+    // above.
+    QStringList originParts;
+    for (const QString &part : ability.param(QStringLiteral("Origin")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        originParts.append(part.trimmed());
+    }
+    const bool namedCard = kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew ||
+                           kind == DefinedSpec::ChosenCard ||
+                           (kind == DefinedSpec::Remembered && definedSpec.selector.source.isEmpty() &&
+                            definedSpec.selectorErrors.isEmpty());
+    static const QSet<QString> namedOriginZones = {"Graveyard", "Exile", "Hand"};
+    const bool originFromList = namedCard && !originParts.isEmpty() &&
+                                std::all_of(originParts.cbegin(), originParts.cend(),
+                                            [](const QString &part) { return namedOriginZones.contains(part); });
+    const bool definedAnywhere = originFromDefined || originFromList;
     // P4b: `Defined$ ValidGraveyard <selector>` moves every matching graveyard card (the server's planCards path).
     // The plain move reads Tapped, GainControl, Attacking and WithCounters; the rest stays manual.
     if (definedSpec.kind == DefinedSpec::ValidGraveyard) {
@@ -1644,9 +1661,9 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         static const QSet<QString> fromHand = {"Exile", "Graveyard", "Battlefield"};
         const bool zoneScopedHand =
             definedSpec.kind == DefinedSpec::ValidZone && definedSpec.zone == QLatin1String("Hand");
-        if (!self && !zoneScopedHand) {
+        if (!self && !zoneScopedHand && !originFromList) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.Hand"));
-        } else if (!fromHand.contains(destination)) {
+        } else if (!fromHand.contains(destination) && !(originFromList && destination == QLatin1String("Library"))) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
     } else if (origin == QLatin1String("Command")) {
@@ -1714,7 +1731,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                                   ability.param(QStringLiteral("ForgetChanged")).trimmed() == QLatin1String("True"));
         reasons.append(tappedReasons(ability));
         reasons.append(shuffleReasons(ability));
-    } else if (originFromDefined) {
+    } else if (definedAnywhere) {
         // The card comes from wherever the trigger left it. Returning it to the battlefield is the plain form;
         // returning it to its owner's library at a fixed position (the God-Eternal cycle, Gandalf) is read too, as
         // long as nothing reorders or shuffles it and the position is one the server can place: the top, the bottom,
@@ -1729,7 +1746,13 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         }
         const bool toLibraryAt = destination == QLatin1String("Library") && !ability.has(QStringLiteral("Shuffle")) &&
                                  !ability.has(QStringLiteral("Reorder"));
-        if (destination != QLatin1String("Battlefield") && !toLibraryAt) {
+        // A listed origin moves the named card to any zone the server's planCards reads: the battlefield, a hand,
+        // a graveyard, exile, or a library (shuffled in, or at a position).
+        static const QSet<QString> namedDestinations = {"Battlefield", "Hand", "Graveyard", "Exile"};
+        const bool destinationOk =
+            destination == QLatin1String("Battlefield") || toLibraryAt ||
+            (originFromList && (namedDestinations.contains(destination) || destination == QLatin1String("Library")));
+        if (!destinationOk) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         } else if (toLibraryAt && hasPosition && !positionOk) {
             reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));

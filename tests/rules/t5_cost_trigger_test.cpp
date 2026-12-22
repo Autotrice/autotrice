@@ -211,7 +211,7 @@ TEST(T5CostTrigger, TriggeredSourcesAreReturnedOrSacrificed)
 
 TEST(T5CostTrigger, ShapesThatNeedAnotherSeamStayManual)
 {
-    // Mana with a repeat count, an unannounced X, CollectEvidence, Forage, Behold and a loyalty counter amount need a
+    // Mana with a repeat count, an unannounced X, CollectEvidence, Forage and a loyalty counter amount need a
     // payment the Unless path does not plan yet: each keeps its own reason instead of running free.
     const QList<QPair<QString, QString>> refused = {
         {QStringLiteral("Mana<1 G\\NumTimes>"), QStringLiteral("SVar:NumTimes:Count$Valid Artifact.YouCtrl\n")},
@@ -220,7 +220,6 @@ TEST(T5CostTrigger, ShapesThatNeedAnotherSeamStayManual)
         {QStringLiteral("CollectEvidence<3>"), QString()},
         {QStringLiteral("CollectEvidence<4>"), QString()},
         {QStringLiteral("Forage"), QString()},
-        {QStringLiteral("Behold<1/Dragon>"), QString()},
         {QStringLiteral("SubCounter<X/LOYALTY>"), QStringLiteral("SVar:X:Count$Valid Artifact.YouCtrl\n")},
     };
     for (const auto &each : refused) {
