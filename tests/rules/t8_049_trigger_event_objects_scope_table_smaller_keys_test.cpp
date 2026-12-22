@@ -145,11 +145,11 @@ TEST(TriggerEventObjects, KnownManualKeysArePinned)
     EXPECT_TRUE(check(kSpellCast, "DB$ Pump | Defined$ TriggeredSpellAbilityTargets | NumDef$ 1").supported);
     // A spell-cast trigger also names the spell itself.
     EXPECT_TRUE(check(kSpellCast, "DB$ ChangeTargets | Defined$ TriggeredSpellAbility").supported);
-    // The TwoPiles handler resolves only You / Opponent for its players, so the triggered forms stay manual even
-    // though the trigger record would name them.
+    // TwoPiles reads its player words through the shared reader: an attack trigger names the defending player,
+    // not a plain TriggeredPlayer, so the first form stays manual and the second is read.
     EXPECT_FALSE(check(kAttacks, "DB$ TwoPiles | Defined$ TriggeredPlayer | Separator$ You | Chooser$ TriggeredPlayer")
                      .supported);
-    EXPECT_FALSE(check(kAttacks, "DB$ TwoPiles | Defined$ You | Separator$ TriggeredDefendingPlayer").supported);
+    EXPECT_TRUE(check(kAttacks, "DB$ TwoPiles | Defined$ You | Separator$ TriggeredDefendingPlayer").supported);
     // #2397 made Bookkeeping a card-Defined$ reader gated on the trigger record: the damage source is in it, an
     // attacker is not.
     EXPECT_TRUE(check(kDamageCard, "DB$ Bookkeeping | Defined$ TriggeredSourceLKICopy").supported);
