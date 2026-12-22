@@ -193,7 +193,10 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         }
     } else if (v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard") ||
                v == QLatin1String("RememberedLKI") || v == QLatin1String("DelayTriggerRemembered") ||
-               v == QLatin1String("DelayTriggerRememberedLKI")) {
+               v == QLatin1String("DelayTriggerRememberedLKI") ||
+               // REMEMBERED-PARTS: DirectRemembered is the remembered list itself, without the imprint
+               // indirection a RepeatEach's own reader distinguishes (repeat_each.cpp reads it first).
+               v == QLatin1String("DirectRemembered")) {
         // The same remembered set; the LKI spellings keep a remembered object readable after its card left.
         spec.kind = Remembered;
     } else if (v.startsWith(QLatin1String("Remembered."))) {
