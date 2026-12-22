@@ -321,6 +321,10 @@ struct MoveFollowUp
     QString svar;                          ///< the first link after the move (an SVar of @c face)
     const Server_Card *source = nullptr;   ///< the permanent or effect card holding the line
     const Server_Card *moved = nullptr;    ///< the card that moved; the links read it as `Remembered`
+    /// T8-003: counters the body puts on the card where it lands (`WithCountersType$` on its ChangeZone), run before
+    /// the links. Empty when the body puts none.
+    QString counterType;
+    int counterAmount = 0;
 };
 
 /// F2-5: one result of a move that several replacement lines can change in different ways.

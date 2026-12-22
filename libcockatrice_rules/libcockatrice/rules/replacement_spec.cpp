@@ -1359,9 +1359,9 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     }
     const ScriptAbility change =
         ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
-    static const QSet<QString> bodyKeys = {"Defined",    "Destination",    "Origin",    "Hidden",
-                                           "Reveal",     "Shuffle",        "NoShuffle", "LibraryPosition",
-                                           "SubAbility", "RememberChanged"};
+    static const QSet<QString> bodyKeys = {"Defined",    "Destination",     "Origin",           "Hidden",
+                                           "Reveal",     "Shuffle",         "NoShuffle",        "LibraryPosition",
+                                           "SubAbility", "RememberChanged", "WithCountersType", "WithCountersAmount"};
     if (!change.isValid() || change.kind != QLatin1String("DB") || change.api != QLatin1String("ChangeZone") ||
         !onlyKeys(change, bodyKeys) ||
         change.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard")) {
@@ -1403,6 +1403,31 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     out.newDestination = dest;
     const QString bodyOrigin = change.param(QStringLiteral("Origin")).trimmed();
     out.fromZone = bodyOrigin == QLatin1String("All") ? QString() : bodyOrigin;
+
+    // T8-003: `WithCountersType$` / `WithCountersAmount$`: the card keeps the counters where it lands. One literal
+    // counter type (a dynamic type such as `EachFromSource` is a different body) and a literal amount (1 by default).
+    const QString counterType = change.param(QStringLiteral("WithCountersType")).trimmed();
+    const QString counterAmount = change.param(QStringLiteral("WithCountersAmount")).trimmed();
+    if (counterType.isEmpty()) {
+        if (!counterAmount.isEmpty()) {
+            out.reasons.append(QStringLiteral("body.WithCountersAmount"));
+        }
+    } else {
+        bool amountOk = true;
+        int amount = 1;
+        if (!counterAmount.isEmpty()) {
+            amount = counterAmount.toInt(&amountOk);
+        }
+        const bool typeOk = dest == QLatin1String("Exile") && !counterType.contains(QLatin1Char(',')) &&
+                            !counterType.contains(QLatin1Char('$')) && !counterType.contains(QLatin1Char(' ')) &&
+                            !counterType.startsWith(QLatin1String("EACH"), Qt::CaseInsensitive);
+        if (!typeOk || !amountOk || amount < 1) {
+            out.reasons.append(QStringLiteral("body.WithCounters"));
+        } else {
+            out.counterType = counterType;
+            out.counterAmount = amount;
+        }
+    }
 
     const QString followReason = moveBodyFollowUps(face, change, out.followUpSvar);
     if (!followReason.isEmpty()) {

@@ -403,6 +403,40 @@ private:
     int amount;
 };
 
+/// T8-003: the counters a Moved body's ChangeZone puts on the card where it lands (`WithCountersType$`). They belong
+/// to the move itself, not to a counter-placing effect, so no AddCounter replacement applies; the step names the zone
+/// so the undo takes the counters back before the card is moved back.
+class MovedCountersBodyEffect : public PlannedEffect
+{
+public:
+    MovedCountersBodyEffect(Server_Card *_card, QString _counterType, int _amount)
+        : card(_card), counterType(std::move(_counterType)), amount(_amount)
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *zone = card ? card->getZone() : nullptr;
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!holder || amount <= 0) {
+            return;
+        }
+        const QString kind = Server_Card::normalizeCounterType(counterType);
+        const int before = card->getCounter(card->counterIdForType(kind));
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::CardCounter;
+        step.playerId = holder->getPlayerId();
+        if (mutators::setCardCounterByType(ges, holder->getPlayerId(), zone, card, kind, before + amount, &step)) {
+            step.counterZone = zone->getName();
+            undoSteps.append(step);
+        }
+    }
+
+private:
+    Server_Card *card;
+    QString counterType;
+    int amount;
+};
+
 /// S2b: deals the damage a redirect body (`ReplaceEffect | VarName$ Affected` or `ReplaceSplitDamage`) sent
 /// elsewhere. It is an ordinary damage event: prevention lines and shields apply, the amount lines are read and a
 /// DamageDone trigger is noted. Undo takes it back like any other damage step.
@@ -1221,8 +1255,17 @@ QString planMoveBodyFollowUp(Server_Game *game,
                              Server_Player *replacedPlayer,
                              QList<std::shared_ptr<PlannedEffect>> &out)
 {
-    if (!followUp.face || followUp.svar.isEmpty() || !followUp.source) {
+    if (!followUp.source || (!followUp.svar.isEmpty() && !followUp.face)) {
         return QStringLiteral("this replacement's follow-up is not known; resolve it by hand");
+    }
+    // T8-003: counters the move puts on the card where it lands run first, as part of the move itself.
+    if (!followUp.counterType.isEmpty() && followUp.counterAmount > 0 && followUp.moved) {
+        out.append(std::make_shared<BodyEffect>(
+            game, std::make_shared<MovedCountersBodyEffect>(const_cast<Server_Card *>(followUp.moved),
+                                                            followUp.counterType, followUp.counterAmount)));
+    }
+    if (followUp.svar.isEmpty()) {
+        return {};
     }
     // A replacement body names the moved card `Remembered`, and its controller `ReplacedPlayer`; the handlers read
     // the face's SVars with those names.
@@ -1253,7 +1296,13 @@ QString planMoveBodyFollowUp(Server_Game *game,
     if (followUp.moved) {
         request.seededRemembered = {const_cast<Server_Card *>(followUp.moved)};
     }
-    return planReplacementBody(request, out);
+    QList<std::shared_ptr<PlannedEffect>> links;
+    const QString reason = planReplacementBody(request, links);
+    if (!reason.isEmpty()) {
+        return reason;
+    }
+    out.append(links);
+    return {};
 }
 
 bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &library)

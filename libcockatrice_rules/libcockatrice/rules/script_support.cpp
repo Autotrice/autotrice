@@ -257,6 +257,11 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("ChooseCard") || // Q3b2: `DefinedCards$ Targeted` over several targeted cards
            // TGT-COUNT-BOUNDS: their handlers plan one action per arrow (multipleTargets).
            api == QLatin1String("Effect") || api == QLatin1String("GainControl") ||
+           // t8-023: the same declaration on the handlers for these families (each_damage_handler,
+           // animate_handler, copy_permanent_handler, tap_untap_handler, counter_pick_handler, zone_all_handler).
+           api == QLatin1String("EachDamage") || api == QLatin1String("Animate") ||
+           api == QLatin1String("AnimateAll") || api == QLatin1String("CopyPermanent") ||
+           api == QLatin1String("TapOrUntap") || api == QLatin1String("AddOrRemoveCounter") ||
            // t5b-api-combat-small: each arrow is one attacker that becomes blocked, or one of the two blockers.
            api == QLatin1String("BecomesBlocked") || api == QLatin1String("SwitchBlock");
 }
@@ -2950,7 +2955,9 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
          api == QLatin1String("DamageAll") || api == QLatin1String("DestroyAll")) &&
         ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-        if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() || spec.activeOnly || !spec.isSupported()) {
+        // t8-023: activeOnly (`Player.Opponent+Active`) and moreLandsThanYou are enforced by the shared picker
+        // (server_card_effects playerTargetLegality), so they don't keep the mass effect manual.
+        if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() || !spec.isSupported()) {
             reasons.append(QStringLiteral("targets:%1").arg(api));
         }
     }
@@ -5353,9 +5360,12 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         // F1: an Effect that remembers `Targeted` with no ValidTgts of its own keeps the parent link's target (the
         // handler reads the parent's targets); with no earlier target there is nothing to keep.
         // F3-7: `ParentTarget` names the same parent target.
+        // t8-023: ImprintCards$ Targeted is the same parent target (EffectStaticSpec::remembersParentTarget).
         const QString keptForm = ability.param(QStringLiteral("RememberObjects")).trimmed();
+        const QString imprintedForm = ability.param(QStringLiteral("ImprintCards")).trimmed();
         if (ability.api == QLatin1String("Effect") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
-            (keptForm == QLatin1String("Targeted") || keptForm == QLatin1String("ParentTarget"))) {
+            (keptForm == QLatin1String("Targeted") || keptForm == QLatin1String("ParentTarget") ||
+             imprintedForm == QLatin1String("Targeted"))) {
             registeredReasons.removeAll(QStringLiteral("targets:none"));
         }
         // GAINCONTROL-TRIGGERED: `NewController$ TriggeredPlayer / TriggeredTarget / TriggeredSourceController` is read

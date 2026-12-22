@@ -467,6 +467,42 @@ TEST_F(ReplacementBodyPlanTest, DigBodyMovesCardsAndUndoPutsThemBack)
     EXPECT_EQ(graveSize(players[0]), 0);
 }
 
+// T8-003: a Moved body that exiles a card with counters puts them on the exiled card, as one undoable step.
+TEST_F(ReplacementBodyPlanTest, MovedBodyCountersLandOnTheExiledCard)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    {
+        CardToMove move;
+        move.set_card_id(bear->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move},
+                                       zone(players[0], ZoneNames::EXILE), 0, 0),
+                  Response::RespOk);
+    }
+    ASSERT_EQ(bear->getZone(), zone(players[0], ZoneNames::EXILE));
+    effectsupport::MoveFollowUp followUp;
+    followUp.source = bear;
+    followUp.moved = bear;
+    followUp.counterType = QStringLiteral("P1P1");
+    followUp.counterAmount = 2;
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    ASSERT_EQ(effecthandlers::planMoveBodyFollowUp(game, server.library, playerList, {}, followUp, players[0],
+                                                   players[0], effects),
+              QString());
+    ASSERT_EQ(effects.size(), 1);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 0); // planning changed nothing
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undoSteps;
+    effects[0]->execute(ges, undoSteps);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 2);
+    ASSERT_EQ(undoSteps.size(), 1);
+    EXPECT_EQ(undoSteps[0].kind, ResolveUndoStep::CardCounter);
+    EXPECT_EQ(undoSteps[0].cardId, bear->getId());
+    EXPECT_EQ(undoSteps[0].delta, 2);
+    EXPECT_EQ(undoSteps[0].counterZone, QString::fromLatin1(ZoneNames::EXILE));
+}
+
 // C1-6: Dig bodies. The planner reads the real top of the library, so it must be the library the draw would take from.
 class DigBodyTest : public ReplacementBodyPlanTest
 {
