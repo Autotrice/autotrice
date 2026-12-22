@@ -149,7 +149,8 @@ struct TriggerSpec
     enum class TriggerPlayer
     {
         Watcher,                ///< the watcher's controller (the default, and `You`)
-        TriggeredCardController ///< the controller of the card the event is about
+        TriggeredCardController, ///< the controller of the card the event is about
+        TriggeredSourceController ///< the controller of the object that dealt the damage (`TriggeredSourceController`)
     };
 
     /// Once/All batch variants (AttackerBlockedOnce, TapAll, MilledAll, ...): several events of one command are one

@@ -49,6 +49,18 @@ TEST(T8_227TriggerPlayers, DamageDoneOptionalDeciderReadsTheTriggeredCardControl
     EXPECT_EQ(spec.optionalDecider, TriggerSpec::TriggerPlayer::TriggeredCardController);
 }
 
+TEST(T8_227TriggerPlayers, DamageDoneOptionalDeciderReadsTheTriggeredSourceController)
+{
+    // Brood Sliver, Synapse Sliver, Edric, Gix, Undercity Reaches: "its controller may ...", the controller of the
+    // damage source.
+    const QString line = QStringLiteral("Mode$ DamageDone | ValidSource$ Creature | ValidTarget$ Player | "
+                                        "Execute$ TrigDraw | OptionalDecider$ TriggeredSourceController");
+    EXPECT_TRUE(supported(line)) << joined(reasonsOf(line));
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+    EXPECT_TRUE(spec.optional);
+    EXPECT_EQ(spec.optionalDecider, TriggerSpec::TriggerPlayer::TriggeredSourceController);
+}
+
 TEST(T8_227TriggerPlayers, DamageDoneOptionalDeciderYouStaysTheWatcher)
 {
     const QString line = QStringLiteral("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | "

@@ -200,14 +200,16 @@ inline void readDesignation(const ScriptAbility &trigger, TriggerSpec &spec)
     }
 }
 
-/// The player a trigger-level key names, from its Forge word: `You` is the watcher's controller and
-/// `TriggeredCardController` the controller of the card the event is about. False for any other word (a later part
-/// of this mechanism adds forms here).
+/// The player a trigger-level key names, from its Forge word: `You` is the watcher's controller,
+/// `TriggeredCardController` the controller of the card the event is about and `TriggeredSourceController` the
+/// controller of the object that dealt the damage. False for any other word (a later part of this mechanism adds
+/// forms here).
 inline bool triggerPlayer(const QString &text, TriggerSpec::TriggerPlayer &out)
 {
     static const QHash<QString, TriggerSpec::TriggerPlayer> players = {
         {QStringLiteral("You"), TriggerSpec::TriggerPlayer::Watcher},
-        {QStringLiteral("TriggeredCardController"), TriggerSpec::TriggerPlayer::TriggeredCardController}};
+        {QStringLiteral("TriggeredCardController"), TriggerSpec::TriggerPlayer::TriggeredCardController},
+        {QStringLiteral("TriggeredSourceController"), TriggerSpec::TriggerPlayer::TriggeredSourceController}};
     const auto found = players.constFind(text.trimmed());
     if (found == players.constEnd()) {
         return false;
