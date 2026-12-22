@@ -7707,6 +7707,7 @@ QString runResolveSegment(SegmentContext &seg,
             const QString remember = link.param(QStringLiteral("RememberObjects")).trimmed();
             const QString rememberAll = link.param(QStringLiteral("RememberAll")).trimmed();
             const QString imprint = link.param(QStringLiteral("ImprintCards")).trimmed();
+            const QString forget = link.param(QStringLiteral("ForgetObjects")).trimmed();
             QList<Server_Card *> cards;
             QList<Server_Player *> players;
             if (!remember.isEmpty()) {
@@ -7800,6 +7801,43 @@ QString runResolveSegment(SegmentContext &seg,
                     remembered.imprinted.append(each);
                 }
             }
+            // ForgetObjects$: the named objects leave this resolve's memory (and the source permanent's). The
+            // ChosenCard / Imprinted forms read the sets the earlier links of this plan produced.
+            QList<Server_Card *> forgotten;
+            QList<Server_Player *> forgottenPlayers;
+            bool forgetImprinted = false;
+            bool forgetChosen = false;
+            if (!forget.isEmpty()) {
+                const rules::DefinedSpec spec = rules::DefinedSpec::parse(forget);
+                const rules::PlayerSpec who = rules::PlayerSpec::parse(forget);
+                if (spec.kind == rules::DefinedSpec::Imprinted) {
+                    forgetImprinted = true;
+                } else if (spec.kind == rules::DefinedSpec::ChosenCard) {
+                    forgetChosen = true;
+                } else if (who.usesTriggered()) {
+                    if (const QString reason = definedresolver::resolvePlayers(who, handlerContext, forgottenPlayers);
+                        !reason.isEmpty()) {
+                        return reason;
+                    }
+                } else {
+                    QList<EffectTarget> found;
+                    if (const QString reason = definedresolver::resolveCardsAnywhere(spec, handlerContext, found);
+                        !reason.isEmpty()) {
+                        return reason;
+                    }
+                    for (const EffectTarget &each : found) {
+                        if (each.card) {
+                            forgotten.append(each.card);
+                        }
+                    }
+                }
+            }
+            for (Server_Card *each : forgotten) {
+                remembered.cards.removeAll(each);
+            }
+            for (Server_Player *each : forgottenPlayers) {
+                remembered.players.removeAll(each);
+            }
             const bool holdsSource = sourcePermanent && sourcePermanent->getZone() &&
                                      sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
             const bool writesMemory = !remember.isEmpty() || !rememberAll.isEmpty() || !players.isEmpty();
@@ -7829,6 +7867,31 @@ QString runResolveSegment(SegmentContext &seg,
             if (holdsSource && !imprinted.isEmpty()) {
                 Step step{Step::Handler, {}, 0};
                 step.effect = effecthandlers::makeImprintEffect(sourcePermanent, imprinted);
+                steps.append(step);
+                ++supportedEffects;
+            }
+            if (holdsSource && forgetImprinted && !remembered.imprinted.isEmpty()) {
+                Step step{Step::Handler, {}, 0};
+                step.effect = effecthandlers::makeImprintEffect(sourcePermanent, remembered.imprinted, false,
+                                                                effecthandlers::RememberMode::Remove);
+                steps.append(step);
+                ++supportedEffects;
+                remembered.imprinted.clear();
+            }
+            if (holdsSource && forgetChosen && !remembered.chosen.isEmpty()) {
+                Step step{Step::Handler, {}, 0};
+                step.effect = effecthandlers::makeForgetChosenEffect(sourcePermanent, remembered.chosen);
+                steps.append(step);
+                ++supportedEffects;
+            }
+            if (holdsSource && (!forgotten.isEmpty() || !forgottenPlayers.isEmpty())) {
+                QList<int> ids;
+                for (const Server_Player *each : forgottenPlayers) {
+                    ids.append(each->getPlayerId());
+                }
+                Step step{Step::Handler, {}, 0};
+                step.effect = effecthandlers::makeRememberEffect(sourcePermanent, forgotten, ids,
+                                                                 effecthandlers::RememberMode::Remove);
                 steps.append(step);
                 ++supportedEffects;
             }
