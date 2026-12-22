@@ -1575,9 +1575,10 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
         expectedCards.append(item.card);
         controllers.append(item.controller);
     }
-    out.effects.append(std::make_shared<CommitZoneEnterEffect>(
-        ctx.game, ctx.library, std::move(expectedCards), std::move(controllers), std::move(enterPlans), atEot,
-        leaveExile, ctx.spell ? ctx.spell->getName() : QString()));
+    out.effects.append(std::make_shared<CommitZoneEnterEffect>(ctx.game, ctx.library, std::move(expectedCards),
+                                                               std::move(controllers), std::move(enterPlans), atEot,
+                                                               leaveExile,
+                                                               ctx.spell ? ctx.spell->getName() : QString()));
     return {};
 }
 
@@ -2023,36 +2024,6 @@ public:
             return planCraft(link, ctx, out);
         }
         rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
-        // T8-131: `DestAltSVar$ [MANDATORY] <expr> | DestinationAlternative$ <zone>`: the second destination is
-        // taken when the expression passes `DestAltSVarCompare$` (default: not zero). Without MANDATORY the player
-        // making the move chooses; a question is asked once and the stored answer is read on a re-plan.
-        if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
-            int value = 0;
-            if (!effectsupport::evalAmount(spec.destAltSVar, ctx, &value)) {
-                return QStringLiteral("can't work out the alternative destination; resolve it by hand");
-            }
-            bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
-            if (useAlternative && !spec.destAltSVarMandatory) {
-                PromptSpec may;
-                may.kind = PromptSpec::Confirm;
-                may.responderId = ctx.caster ? ctx.caster->getPlayerId() : 0;
-                may.text = QStringLiteral("Put the card(s) into the alternative zone instead?");
-                may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                               {QStringLiteral("no"), QStringLiteral("No")}};
-                QStringList keys;
-                if (!ctx.ask(may, keys)) {
-                    return {}; // the resolver reports the question
-                }
-                useAlternative = keys.value(0) == QLatin1String("yes");
-            }
-            if (useAlternative) {
-                spec.destination = *spec.alternativeDestination;
-                spec.hasDestination = true;
-                spec.hasAlternative = false; // the choice is made: nothing left to ask
-                spec.alternativeDecider.clear();
-                spec.libraryPositionAlternative = 0;
-            }
-        }
         // CHANGEZONE-V8: `LibraryPosition$ X` (an amount: the paid X, a board count) is worked out once, here, so
         // every path below reads it as a plain number. A position that can't be worked out stays manual.
         if (!spec.libraryPositionExpr.isEmpty()) {
@@ -3341,8 +3312,8 @@ public:
             // T6: a single card put N down from the top is addressed by that index.
             const int libraryIndex = step.data.value(QStringLiteral("libraryIndex"), -1).toInt();
             const int idx = step.data.value(QStringLiteral("bottom")).toBool() ? int(cards.size()) - 1 - depth
-                            : libraryIndex >= 0                                ? libraryIndex
-                                                                               : depth;
+                            : libraryIndex >= 0                               ? libraryIndex
+                                                                              : depth;
             if (idx < 0 || idx >= cards.size() || cards.at(idx)->getName() != name) {
                 QStringList fields;
                 for (auto it = step.data.cbegin(); it != step.data.cend(); ++it) {
@@ -3381,7 +3352,7 @@ public:
             // The library addresses cards by position. T6: a single card put N down from the top sits at index N.
             const int libraryIndex = step.data.value(QStringLiteral("libraryIndex"), -1).toInt();
             back.set_card_id(step.data.value(QStringLiteral("bottom")).toBool() ? int(from->getCards().size()) - 1
-                             : libraryIndex >= 0                                ? libraryIndex
+                              : libraryIndex >= 0                               ? libraryIndex
                                                                                 : 0);
         } else if (holder != owner) {
             // BLINK: a card that entered under another player's control goes back to its owner's battlefield first
@@ -3774,8 +3745,9 @@ private:
         // ZONE-EXILE-PICK: any other pick out of exile into a graveyard (Binding Negotiation, Memory Theft): the card
         // leaves a public zone for another, so every player's exile is searched and each card goes to its owner's
         // graveyard, as for the opponent-owned form above.
-        const bool graveExilePick = origin == QLatin1String(ZoneNames::EXILE) &&
-                                    destination == QLatin1String(ZoneNames::GRAVE) && !who && spec.origins.size() == 1;
+        const bool graveExilePick =
+            origin == QLatin1String(ZoneNames::EXILE) && destination == QLatin1String(ZoneNames::GRAVE) &&
+            !who && spec.origins.size() == 1;
         // A card of a graveyard or library may go to the hand even when the pick's first zone is the hand.
         const bool spansNonHand = spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) ||
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Library);
