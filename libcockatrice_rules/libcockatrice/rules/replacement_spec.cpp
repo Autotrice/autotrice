@@ -1119,34 +1119,13 @@ void readMovedSubject(const ScriptAbility &r,
                       ValidSelector &validCard,
                       bool &excludeHolder,
                       bool &ownerFilterOpponent,
-                      QStringList &reasons,
-                      ReplacementSpec::DamagedByFilter &damagedBy)
+                      QStringList &reasons)
 {
     const bool lki = r.has(QStringLiteral("ValidLKI"));
     if (lki && r.has(QStringLiteral("ValidCard"))) {
         reasons.append(QStringLiteral("param.ValidLKI"));
     }
     QString subject = r.param(lki ? QStringLiteral("ValidLKI") : QStringLiteral("ValidCard")).trimmed();
-    // T5B: `DamagedBy` / `DamagedBy Remembered` is this turn's damage history, which ValidSelector cannot judge:
-    // lift it out (for a single alternative) and let the server check it against the damage record.
-    if (!subject.contains(QLatin1Char(','))) {
-        const int dot = subject.indexOf(QLatin1Char('.'));
-        if (dot >= 0) {
-            QStringList props = subject.mid(dot + 1).split(QLatin1Char('+'));
-            for (int i = 0; i < props.size(); ++i) {
-                if (props[i] == QLatin1String("DamagedBy")) {
-                    damagedBy.present = true;
-                    damagedBy.byHolder = true;
-                    props.removeAt(i--);
-                } else if (props[i] == QLatin1String("DamagedBy Remembered")) {
-                    damagedBy.present = true;
-                    damagedBy.byRemembered = true;
-                    props.removeAt(i--);
-                }
-            }
-            subject = props.isEmpty() ? subject.left(dot) : subject.left(dot + 1) + props.join(QLatin1Char('+'));
-        }
-    }
     // A single alternative carrying the `Other` property ("another creature") is the global line minus the permanent
     // holding it; the server knows the holder, so it skips the holder itself. Several alternatives stay manual.
     if (subject.contains(QLatin1String("Other")) && !subject.contains(QLatin1Char(','))) {
@@ -1197,11 +1176,10 @@ bool parseMovePrevention(const ScriptAbility &r, ReplacementSpec::MovePrevention
     if (!zones.isEmpty() && zones != QLatin1String("Battlefield")) {
         return false;
     }
-    ReplacementSpec::DamagedByFilter damagedBy;
     bool ownerFilterOpponent = false;
     QStringList reasons;
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, ownerFilterOpponent, reasons, damagedBy);
-    if (!reasons.isEmpty() || damagedBy.present || !out.validCard.isSupported()) {
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, ownerFilterOpponent, reasons);
+    if (!reasons.isEmpty() || !out.validCard.isSupported()) {
         return false;
     }
     out.present = true;
@@ -1297,8 +1275,7 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
 
     // REPLACE-MOVED: `ValidLKI$` (the card as it last existed on the battlefield) names the dying card like ValidCard$
     // does; the server judges the card before it leaves, so the two read the same. Both on one line stay manual.
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons,
-                     out.damagedBy);
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons);
     return out;
 }
 
@@ -1463,8 +1440,7 @@ bool parseMoveBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec
     if (!followReason.isEmpty()) {
         out.reasons.append(followReason);
     }
-    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons,
-                     out.damagedBy);
+    readMovedSubject(r, out.selfOnly, out.validCard, out.excludeHolder, out.ownerFilterOpponent, out.reasons);
     out.present = true;
     return true;
 }

@@ -272,6 +272,8 @@ struct EffectStaticSpec
     QString rememberValid;
     /// True when @ref rememberObjects is `TriggeredPlayer`: the link remembers a player, not a card.
     bool remembersPlayer = false;
+    /// True when @ref rememberObjects carries cards (a card part beside a player one, e.g. `ChosenPlayer & Targeted`).
+    bool remembersCards = false;
     /// `RememberObjects$ TriggeredCard`: the link remembers the spell (or permanent) the trigger it is chained from was
     /// about. The server reads it from the offered trigger's event; the support check only lets it stand in the
     /// `Execute$` chain of a SpellCast trigger (where the event supplies that spell).
@@ -286,8 +288,9 @@ struct EffectStaticSpec
     /// its own read as Targeted): the cards the effect's statics and triggers read as `IsImprinted`. Empty when the
     /// link imprints nothing.
     QString imprintObjects;
-    /// `OneOff$ True` on the single trigger this link adds: the effect's trigger offers once, then is spent.
-    bool oneOff = false;
+    /// The `Triggers$` entries carrying `OneOff$ True`: each offers once, then is spent on its own (the Effect keeps
+    /// its other triggers and statics).
+    QStringList oneOffTriggers;
     /// `Boon$ True`: the single trigger this link adds is a one-shot boon. It offers once, and the effect is removed
     /// once that offer resolves (undo puts it back).
     bool boon = false;

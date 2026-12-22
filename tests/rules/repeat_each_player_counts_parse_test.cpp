@@ -165,7 +165,8 @@ TEST(RepeatEachImprinted, MissingRepeatPlayersStaysRefusedWithAReason)
     const auto plan = rules::RepeatEachPlan::parse(
         rules::ScriptAbility::parse("DB$ RepeatEach | RepeatTypesFrom$ Card | RepeatSubAbility$ DBA"), svars);
     EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(plan.reasons.contains("param:RepeatEach.RepeatTypesFrom")) << plan.reasons.join(",").toStdString();
+    // #2514 reads RepeatTypesFrom$ as a loop source; a pool it cannot read names itself.
+    EXPECT_TRUE(plan.reasons.contains("param:RepeatEach.RepeatTypesFrom:Card")) << plan.reasons.join(",").toStdString();
 }
 
 // Every real script with a RepeatEach that counts the iteration player's cards. Printed; the plain ones are asserted.

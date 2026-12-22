@@ -2716,9 +2716,18 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             }
             break;
         case Node::Adamant:
-            // At least `cmpN` (three, CR 207.2c, unless `Adamant_N` says otherwise) mana of the asked colour was spent.
-            if (board.manaSpent && node.number < board.manaSpent->size()) {
-                value = branch(node, board.manaSpent->at(node.number) >= node.cmpN, board);
+            // At least `cmpN` (three, CR 207.2c, unless `Adamant_N` says otherwise) mana of the asked colour was spent;
+            // `Any` asks that some one colour was.
+            if (board.manaSpent) {
+                if (node.number < 0) {
+                    bool any = false;
+                    for (const int spent : *board.manaSpent) {
+                        any = any || spent >= node.cmpN;
+                    }
+                    value = branch(node, any, board);
+                } else if (node.number < board.manaSpent->size()) {
+                    value = branch(node, board.manaSpent->at(node.number) >= node.cmpN, board);
+                }
             }
             break;
         case Node::TriggerRememberedCmc:
@@ -4248,12 +4257,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return node;
     }
     if (keyword.startsWith(QLatin1String("Adamant.")) && arg.isEmpty()) {
-        // Count$Adamant.<Color>.<if adamant>.<if not>
+        // Count$Adamant.<Color|Any>.<if adamant>.<if not>
         static const QStringList colorOrder = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
         const QStringList words = keyword.mid(8).split(QLatin1Char('.'));
-        const int color = static_cast<int>(colorOrder.indexOf(words[0]));
-        if (color < 0 || !parseResults(words.mid(1), "Adamant", svars, depth, reasons, *node)) {
-            if (color < 0) {
+        const bool anyColor = words[0] == QLatin1String("Any");
+        const int color = anyColor ? -1 : static_cast<int>(colorOrder.indexOf(words[0]));
+        if ((!anyColor && color < 0) || !parseResults(words.mid(1), "Adamant", svars, depth, reasons, *node)) {
+            if (!anyColor && color < 0) {
                 reasons.append(QStringLiteral("count:Adamant"));
             }
             return nullptr;

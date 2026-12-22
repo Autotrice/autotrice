@@ -73,6 +73,74 @@ Match both(Match a, Match b)
     return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
 }
 
+/// DAMAGED-BY: `DamagedBy` and `DamagedBy <selector>` name the cards that damaged this card this turn. Forge also
+/// glues the selector on (`DamagedBySpider.YouCtrl`), and a bare `DamagedBy` means the resolving source itself.
+bool parseDamagedByProp(const QString &prop, QString &nested)
+{
+    if (!prop.startsWith(QLatin1String("DamagedBy"))) {
+        return false;
+    }
+    const QString rest = prop.mid(9);
+    if (rest.isEmpty()) {
+        nested = QStringLiteral("Self");
+        return true;
+    }
+    if (rest.startsWith(QLatin1Char(' '))) {
+        nested = rest.trimmed();
+    } else if (rest.at(0).isUpper()) {
+        nested = rest;
+    } else {
+        return false;
+    }
+    return !nested.isEmpty();
+}
+
+/// DAMAGED-BY: the nested selector of `DamagedBy <selector>` in the words ValidSelector reads. `Equipped` /
+/// `Enchanted` name the creature the resolving source is attached to (the source-relative `EquippedBy` /
+/// `EnchantedBy`), and `RememberedLKI` is the remembered set as last known (`Remembered`).
+QString damagedByNested(const QString &nested)
+{
+    if (nested == QLatin1String("Equipped")) {
+        return QStringLiteral("EquippedBy");
+    }
+    if (nested == QLatin1String("Enchanted")) {
+        return QStringLiteral("EnchantedBy");
+    }
+    if (nested == QLatin1String("RememberedLKI")) {
+        return QStringLiteral("Remembered");
+    }
+    if (nested.startsWith(QLatin1String("RememberedLKI."))) {
+        return QStringLiteral("Remembered") + nested.mid(13);
+    }
+    return nested;
+}
+
+/// DAMAGED-BY: Yes when one of the damage sources the facts carry matches @p nested; Unknown when the history was
+/// not read or a source can't be judged; No when every source is a firm no (or there is no source).
+Match matchDamagedBy(const QString &nested, const CardFacts &card)
+{
+    if (!card.damagedByKnown) {
+        return Match::Unknown;
+    }
+    const ValidSelector selector = ValidSelector::parse(damagedByNested(nested));
+    Match result = Match::No;
+    for (const std::shared_ptr<const CardFacts> &source : card.damagedBySources) {
+        if (!source) {
+            result = Match::Unknown;
+            continue;
+        }
+        const Match m = selector.matches(*source);
+        if (m == Match::Yes) {
+            return Match::Yes;
+        }
+        if (m == Match::Unknown) {
+            result = Match::Unknown;
+        }
+    }
+    return result;
+}
+
+
 /// The creature types (CR 205.3d): the words a changeling is and a creature filter may name as a subtype
 /// (`Permanent.Sliver`). T5A-SEL-SUBTYPE-TABLE: the long tail names many more than a hand-picked few, so the
 /// whole official list lives here.
@@ -734,6 +802,35 @@ bool parseNumeric(const QString &prop,
     if (var) {
         *var = name;
     }
+    return true;
+}
+
+/// `ControllerControls<selector>[_<op><n>]`: the card's controller controls that many permanents matching the
+/// selector (Sheltering Prayers' `ControllerControlsLand_LE3`). Without a count suffix the property means at least
+/// one (`ControllerControlsIsland`). @p selectorText is the selector as written, the key the facts count under.
+bool parseControllerControlsProp(const QString &prop, QString &selectorText, QString &op, int &amount)
+{
+    static const QString prefix = QStringLiteral("ControllerControls");
+    if (!prop.startsWith(prefix) || prop.size() == prefix.size()) {
+        return false;
+    }
+    QString rest = prop.mid(prefix.size());
+    op.clear();
+    amount = 1;
+    const int underscore = rest.lastIndexOf(QLatin1Char('_'));
+    if (underscore > 0) {
+        static const QRegularExpression cmp(QStringLiteral("^(GE|LE|EQ|LT|GT|NE)([0-9]+)$"));
+        const QRegularExpressionMatch m = cmp.match(rest.mid(underscore + 1));
+        if (m.hasMatch()) {
+            op = m.captured(1);
+            amount = m.captured(2).toInt();
+            rest = rest.left(underscore);
+        }
+    }
+    if (rest.isEmpty()) {
+        return false;
+    }
+    selectorText = rest;
     return true;
 }
 
@@ -1847,6 +1944,9 @@ bool hasDroppedQualifier(const PlayerSpec &spec, bool spawnerOk)
 /// CONTROLLER-REFS: whether @p spec names players a `ControlledBy` property can resolve from the card facts.
 bool namesController(const PlayerSpec &spec)
 {
+    if (spec.kind == PlayerSpec::Kind::IsCorrupted) {
+        return true; // controllerMatch keeps the form's base, so `Opponent.IsCorrupted` is not dropped
+    }
     if (hasDroppedQualifier(spec, true)) {
         return false;
     }
@@ -1869,6 +1969,7 @@ bool namesController(const PlayerSpec &spec)
         case PlayerSpec::Kind::ActivePlayer:
         case PlayerSpec::Kind::EnchantedPlayer:
         case PlayerSpec::Kind::EnchantedController:
+        case PlayerSpec::Kind::IsCorrupted:
             return true;
         default:
             return spec.form == QLatin1String("ParentTarget");
@@ -2053,6 +2154,18 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
                 return Match::Unknown;
             }
             return facts.sourceHostControllerId < 0 ? Match::No : byId(facts.sourceHostControllerId);
+        case PlayerSpec::Kind::IsCorrupted:
+            // The base is kept: `Opponent.IsCorrupted` excludes the resolving player's own permanents.
+            if (spec.base == PlayerSpec::Kind::Opponents && facts.youControl) {
+                return Match::No;
+            }
+            if (spec.base == PlayerSpec::Kind::You && !facts.youControl) {
+                return Match::No;
+            }
+            if (!facts.controllerIsCorruptedKnown) {
+                return Match::Unknown;
+            }
+            return facts.controllerIsCorrupted ? Match::Yes : Match::No;
         default:
             return spec.form == QLatin1String("ParentTarget")
                        ? known(facts.parentTargetKnown, facts.controlledByParentTarget)
@@ -2445,14 +2558,23 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString attachNested;
             QString bottomZone;
             QString bottomType;
+            QString damagedNested;
+            QString controllerControlsSel;
+            QString controllerControlsOp;
+            int controllerControlsAmount = 0;
             int manaFromFact = 0;
             int manaFromAtLeast = 0;
             int kickCount = 0;
             return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
                    parseMostProminentCreatureTypeProp(p, mode) || stateProps.contains(p) ||
-                   parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
-                   !attachedToWord(p).isEmpty() || negType || !altCostKindWord(p).isEmpty() ||
-                   parseKickedCountProp(p, kickCount) || parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
+                   parseBottomTypeProp(p, bottomZone, bottomType) ||
+                   parseControllerControlsProp(p, controllerControlsSel, controllerControlsOp,
+                                               controllerControlsAmount) ||
+                   triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
+                   !altCostKindWord(p).isEmpty() || parseKickedCountProp(p, kickCount) ||
+                   parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
+                   (parseDamagedByProp(p, damagedNested) &&
+                    ValidSelector::parse(damagedByNested(damagedNested), xOk).isSupported()) ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                 allowSpellBase)) ||
@@ -2499,7 +2621,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                     prop = (negated ? QStringLiteral("!") : QString()) + inner;
                 }
                 if (prop.contains(QLatin1Char('.')) && !prop.startsWith(QLatin1String("named")) &&
-                    !prop.contains(QLatin1Char(' '))) {
+                    !prop.startsWith(QLatin1String("DamagedBy")) && !prop.contains(QLatin1Char(' '))) {
                     const QStringList pieces = prop.split(QLatin1Char('.'));
                     const bool allKnown = std::all_of(pieces.cbegin(), pieces.cend(),
                                                       [&known](const QString &piece) { return known(piece, true); });
@@ -3091,10 +3213,17 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         int attackedCombatCount = 0;
         QString controlledWho;
         bool controlledNegated = false;
+        QString controllerControlsSel;
+        QString controllerControlsOp;
+        int controllerControlsAmount = 0;
         QString enteredUnderWho;
         bool enteredUnderNegated = false;
+        QString damagedNested;
         // Games here have no teams: your team is you (Forge's `YourTeamCtrl`).
-        if (prop.startsWith(QLatin1String("greatestPower"))) {
+        if (parseDamagedByProp(prop, damagedNested)) {
+            // DAMAGED-BY: this turn's damage history, filled on the facts by the caller.
+            m = matchDamagedBy(damagedNested, card);
+        } else if (prop.startsWith(QLatin1String("greatestPower"))) {
             m = powerExtremeProp(prop, card, true);
         } else if (prop.startsWith(QLatin1String("leastPower"))) {
             m = powerExtremeProp(prop, card, false);
@@ -3168,6 +3297,24 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             // CONTROLLER-REFS: the controller is one of the players the spec names.
             const Match controlled = controllerMatch(controllerSpec(controlledWho), card);
             m = controlledNegated ? notType(controlled) : controlled;
+        } else if (parseControllerControlsProp(prop, controllerControlsSel, controllerControlsOp,
+                                               controllerControlsAmount)) {
+            // ControllerControls<sel>: how many permanents of that type the card's controller controls, counted by
+            // the board pass that built the facts. Without a count for the selector the answer is Unknown.
+            if (card.controllerId < 0 || !card.controllerPermanentCountsKnown) {
+                m = Match::Unknown;
+            } else {
+                // A type the controller has none of is simply absent from the counts.
+                const int n = card.controllerPermanentCounts.value(controllerControlsSel, 0);
+                const bool holds = controllerControlsOp == QLatin1String("GE")   ? n >= controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("LE") ? n <= controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("EQ") ? n == controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("LT") ? n < controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("GT") ? n > controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("NE") ? n != controllerControlsAmount
+                                                                                 : n >= 1;
+                m = holds ? Match::Yes : Match::No;
+            }
         } else if (parseEnteredUnderProp(prop, enteredUnderWho, enteredUnderNegated)) {
             // ENTERED-UNDER: the player it entered under is one of the players the spec names.
             const Match enteredUnder = enteredUnderMatch(PlayerSpec::parse(enteredUnderWho), card);

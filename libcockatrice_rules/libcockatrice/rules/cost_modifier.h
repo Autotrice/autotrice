@@ -6,6 +6,7 @@
 #include "card_script.h"
 #include "cost.h"
 #include "count_expr.h"
+#include "spell_ability_selector.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -54,6 +55,9 @@ struct CostModifier
     ValidSelector validCard; ///< `ValidCard$`; every card when absent
     QString validCardText;
     QString validSpell;   ///< `ValidSpell$` as written (`Activated.Equip`)
+    /// The shared spell/ability selector for `ValidSpell$ Spell.<prop>` / `Activated.<prop>` (and unions of them).
+    /// The server judges it against the spell or ability it is pricing; a form it cannot read keeps the reason.
+    SpellAbilitySelector validSpellSelector;
     QString affectedZone; ///< `AffectedZone$` as written; empty means the default
     /// Reduce: how many times `colors` (or one generic mana when there is none) is removed. Raise: the
     /// extra generic mana. Always 0 when amountReason is set.

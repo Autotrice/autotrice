@@ -212,6 +212,13 @@ struct CardRulesState
     /// U: yes (restore() copies the struct).
     QString departedCopyOf;
     int departedZoneChanges = -1;
+    /// ATTACHED-BY-LKI: the permanent this card was attached to when it last left the battlefield, with the
+    /// zone-change count of that leaving (the count before the move) and of the host then, so a card or host that
+    /// moved since is a new object (rule 400.7). Read by `Defined$ AttachedBy <card>`. Z: set at each leaving from a
+    /// battlefield, never cleared by the reset; R: no; U: yes (restore() copies the struct).
+    QPointer<Server_ArrowTarget> departedAttachedTo;
+    int departedAttachedToZoneChanges = -1;
+    int departedAttachedToHostZoneChanges = -1;
     /// ETB-CLONE-MODS: the exceptions a copy effect applied (CR 707.9), part of the copiable values: types and keywords
     /// added, set power/toughness, and "isn't legendary". Empty when there are none. Z: any reset (with copyOf);
     /// R: through the granted keywords, the "Copy of:" annotation and the copied P/T the server computes; U: yes
@@ -460,6 +467,11 @@ struct CardRulesState
     /// activationEpoch. Z: when the permanent enters the battlefield (automated games only); R: no; U: yes.
     int activationEpoch = -1;
     QMap<int, int> activationCounts;
+    /// The epoch a count that no turn change clears is kept under (a trigger's `GameActivationLimit$`).
+    static constexpr int kGameEpoch = -2;
+    /// ACTIVATION-LIMIT, server-only: the game-long counts (GameActivationLimit$), keyed like activationCounts but
+    /// kept for the whole game. Z: when the permanent enters the battlefield; R: no; U: yes.
+    QMap<int, int> gameActivationCounts;
     /// On an ability token: its activation was counted against its source and not taken back yet; `resolving` is set
     /// while the resolver runs, so the token leaving the stack then is not a decline. Z: activationCounted on leaving
     /// the stack (not while resolving); R: no; U: yes.
@@ -1066,13 +1078,26 @@ public:
             rules.loyaltyPaidCount = 0;
         }
     }
-    /// Activations of ability @p abilityIndex during turn @p epoch (0 in any other turn).
+    /// Activations of ability @p abilityIndex during turn @p epoch (0 in any other turn), or ever when @p epoch is
+    /// kGameEpoch (GameActivationLimit$).
     int getActivationCount(int abilityIndex, int epoch) const
     {
+        if (epoch == CardRulesState::kGameEpoch) {
+            return rules.gameActivationCounts.value(abilityIndex, 0);
+        }
         return rules.activationEpoch == epoch ? rules.activationCounts.value(abilityIndex, 0) : 0;
     }
     void addActivation(int abilityIndex, int epoch, int delta = 1)
     {
+        if (epoch == CardRulesState::kGameEpoch) {
+            const int now = qMax(0, rules.gameActivationCounts.value(abilityIndex, 0) + delta);
+            if (now == 0) {
+                rules.gameActivationCounts.remove(abilityIndex);
+            } else {
+                rules.gameActivationCounts.insert(abilityIndex, now);
+            }
+            return;
+        }
         if (rules.activationEpoch != epoch) {
             rules.activationEpoch = epoch;
             rules.activationCounts.clear();
@@ -1548,6 +1573,21 @@ public:
     {
         return zoneChangesThen >= 0 && rules.departedZoneChanges == zoneChangesThen ? rules.departedCopyOf : QString();
     }
+    /// ATTACHED-BY-LKI: the permanent this card was attached to when it left the battlefield at zone-change count
+    /// @p zoneChangesThen (the count its leaving event recorded); null when it was attached to nothing or either
+    /// object has moved since (rule 400.7).
+    Server_Card *departedAttachedToAt(int zoneChangesThen) const
+    {
+        auto *host = static_cast<Server_Card *>(rules.departedAttachedTo.data());
+        if (!host || zoneChangesThen < 0 || rules.departedAttachedToZoneChanges != zoneChangesThen ||
+            host->getZoneChanges() != rules.departedAttachedToHostZoneChanges) {
+            return nullptr;
+        }
+        return host;
+    }
+    /// Records @p host as the permanent this card is attached to as it leaves the battlefield: the zone-change
+    /// count is the one before the move, like departedMemoryAt.
+    void setDepartedAttachedTo(Server_Card *host);
     const CardRulesState::CopyMods &getCopyMods() const
     {
         return rules.copyMods;

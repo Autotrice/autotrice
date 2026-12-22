@@ -77,6 +77,39 @@ void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remember
     }
 }
 
+namespace
+{
+
+/// T8-439: the chain's memory (a RepeatEach pass frame among others) as card facts. Every zone's facts go through
+/// it, so a count that names the iteration's subject (`Remembered` / `IsRemembered`, `RememberedPlayerCtrl`) is
+/// judged wherever its cards are, not only on the battlefield.
+void applyRememberedFacts(rules::CardFacts &facts,
+                          const RememberedCards *remembered,
+                          const Server_Card *card,
+                          const Server_Player *controller)
+{
+    if (!remembered) {
+        return;
+    }
+    if (remembered->produced) {
+        facts.rememberedKnown = true;
+        facts.isRemembered = remembered->cards.contains(const_cast<Server_Card *>(card));
+    }
+    if (remembered->playersProduced) {
+        facts.rememberedPlayerKnown = true;
+        for (const Server_Player *player : remembered->players) {
+            if (player == controller) {
+                facts.controlledByRememberedPlayer = true;
+            }
+            if (player) {
+                facts.rememberedPlayerIds.append(player->getPlayerId());
+            }
+        }
+    }
+}
+
+} // namespace
+
 void showHand(Server_AbstractPlayer *owner,
               Server_CardZone *hand,
               const QList<int> &cardIds,
@@ -461,17 +494,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 (ctx.targetPlayer ? ctx.targetPlayer : ctx.targetController) == player;
             // A RepeatEach pass frames its player as the remembered one, so a selector's RememberedPlayerCtrl /
             // RememberedPlayerOwn reads that player's cards.
-            if (ctx.remembered && ctx.remembered->playersProduced) {
-                facts.rememberedPlayerKnown = true;
-                for (Server_Player *remembered : ctx.remembered->players) {
-                    if (remembered == player) {
-                        facts.controlledByRememberedPlayer = true;
-                    }
-                    if (remembered) {
-                        facts.rememberedPlayerIds.append(remembered->getPlayerId());
-                    }
-                }
-            }
+            applyRememberedFacts(facts, ctx.remembered, card, player);
             applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
             if (ctx.game) {
                 serverrules::fillCombatRelations(
@@ -490,6 +513,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 placeFacts(facts, card, player, ZoneNames::GRAVE);
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
+                applyRememberedFacts(facts, ctx.remembered, card, player);
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
             board.highestGraveyard = std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave.size()));
@@ -507,6 +531,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     facts.manaCostKnown = false;
                     facts.colorsKnown = false;
                 }
+                applyRememberedFacts(facts, ctx.remembered, card, player);
                 (mine ? board.yourExile : board.oppExiles).append(facts);
             }
             board.exileKnown = true;
@@ -992,6 +1017,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 facts.powerKnown = false;
                 facts.cmcKnown = false;
             }
+            applyRememberedFacts(facts, ctx.remembered, card,
+                                 card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer())
+                                                 : nullptr);
             list.append(facts);
         }
         board.remembered = list;
@@ -2489,6 +2517,11 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false);
             facts.ownerKnown = affectedOwner != nullptr;
             facts.youOwn = affectedOwner == p;
+            if (validCard.readsDamagedBy()) {
+                // DAMAGED-BY: this turn's damage history, with the line's holder as `Self` and the remembered
+                // cards (an Effect-held line) read by `Remembered`.
+                serverrules::fillDamagedByFacts(facts, library, p->getGame(), affected, -1, holder, -1, remembered);
+            }
             if (fromEffect) {
                 // EFFECT-REMEMBERED: `ValidCard$ <Type>.IsRemembered` is judged against the effect's own set.
                 facts.rememberedKnown = true;
@@ -2500,35 +2533,6 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                 return true;
             }
             if (match == rules::Match::No) {
-                return false;
-            }
-        }
-        // T5B: `DamagedBy` / `DamagedBy Remembered` is judged against this turn's damage record.
-        const rules::ReplacementSpec::DamagedByFilter &damagedBy =
-            graveyard ? spec.redirect.damagedBy : spec.moveBody.damagedBy;
-        if (damagedBy.present) {
-            Server_Game *game = players.isEmpty() ? nullptr : players.first()->getGame();
-            const auto history = game ? game->getTurnHistory() : nullptr;
-            if (!affected || !history || history->damageTruncated) {
-                verdict.blocker = holder; // the damage record is incomplete: can't tell
-                return true;
-            }
-            const QList<QPair<quintptr, int>> sources =
-                history->damagedBy.value(qMakePair(quintptr(affected), affected->getZoneChanges()));
-            bool matched = false;
-            if (damagedBy.byHolder) {
-                matched = sources.contains(qMakePair(quintptr(holder), holder->getZoneChanges()));
-            }
-            if (!matched && damagedBy.byRemembered) {
-                if (!remembered) {
-                    verdict.blocker = holder;
-                    return true;
-                }
-                for (const Server_Card *each : *remembered) {
-                    matched = matched || sources.contains(qMakePair(quintptr(each), each->getZoneChanges()));
-                }
-            }
-            if (!matched) {
                 return false;
             }
         }
@@ -4030,6 +4034,9 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     event.facts = serverrules::factsOf(library, source, true, true);
     event.facts.attacking = sourceAttacking;
     event.damagedPlayerId = victim->getPlayerId();
+    // The damaged player, or the controller of the damaged permanent: `Defined$ TriggeredDefendingPlayer`
+    // reads it from the offer's record (the attack events fill the same field).
+    event.defenderPlayerId = victim->getPlayerId();
     event.combatDamage = combat;
     if (victimCard) {
         event.damagedCard = victimCard;
@@ -4239,7 +4246,8 @@ bool offerNeedsSameWatcher(const rules::CardScriptLibrary &library, const Server
         return true; // unknown line: keep it apart
     }
     const rules::ScriptAbility &line = face->triggers[card->getOfferedTrigger()];
-    return line.has(QStringLiteral("ActivationLimit")) || line.has(QStringLiteral("ResolvedLimit"));
+    return line.has(QStringLiteral("ActivationLimit")) || line.has(QStringLiteral("GameActivationLimit")) ||
+           line.has(QStringLiteral("ResolvedLimit"));
 }
 
 bool offerNeverMerges(const rules::CardScriptLibrary &library, const Server_Card *card)

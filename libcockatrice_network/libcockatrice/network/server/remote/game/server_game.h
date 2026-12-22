@@ -974,7 +974,7 @@ public:
     /// DELAY-S1: whether the offer of delayed trigger @p effectId is still on some stack.
     bool delayedOfferPending(int effectId) const;
     /// DELAY-S1: the delayed trigger @p id made its offer; it offers nothing more.
-    void markEffectStaticFired(int id);
+    void markEffectStaticFired(int id, const QString &triggerSvar = QString());
     void removeEffectStaticById(int id);
     /// Total (power, toughness) the active buffs add to the card, and the keywords they grant it. The keyword list
     /// is what combat math should merge into the card's own keywords.
@@ -1053,8 +1053,8 @@ public:
     /// Bumped when each turn begins (PW-LOYALTY reads it for "once per turn").
     int getTurnEpoch() const;
     /// ActivationLimit$ of an Effect's trigger (no permanent to count on): offers made this turn under @p key.
-    int effectOfferCount(const QString &key) const;
-    void addEffectOffer(const QString &key);
+    int effectOfferCount(const QString &key, int epoch) const;
+    void addEffectOffer(const QString &key, int epoch);
     void removeEffectOffer(const QString &key, int epoch);
     int getActivePhase() const
     {
