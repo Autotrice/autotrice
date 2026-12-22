@@ -2353,6 +2353,9 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     }
     auto *card = new Server_Card(CardRef{cardRef.name, cardRef.providerId}, tokenId >= 0 ? tokenId : newCardId(),
                                  xCoord, yCoord);
+    // OWNED-BY: a token is owned by the player who creates it (CR 111.2), even when it enters under someone else's
+    // control (the zone then belongs to that other player, so the creator is read from this player, not the zone).
+    card->setOwnerPlayerId(getPlayerId());
     card->moveToThread(thread());
     // Marked before the create event goes out, so clients see an ability and not a copy of its source.
     if (mark.abilityIndex >= 0) {

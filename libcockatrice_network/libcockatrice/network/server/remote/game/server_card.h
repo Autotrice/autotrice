@@ -587,6 +587,9 @@ class Server_Card : public Server_ArrowTarget
 private:
     Server_CardZone *zone;
     int lastTablePlayerId = -1; ///< transient: tracks TABLE -> TABLE player transitions for ManualOverride detection
+    /// OWNED-BY: the player who owns this card, set once when it is created and never changed (a control change
+    /// moves it between battlefields, the owner stays). -1 means unknown, never "not yours".
+    int ownerPlayerId = -1;
     /// Fell off a permanent that left the battlefield (#1179); see getHostLeftBattlefield.
     bool hostLeftBattlefield = false;
     int id;
@@ -682,6 +685,14 @@ public:
     void setDefaultControllerId(int playerId)
     {
         rules.defaultControllerId = playerId;
+    }
+    int getOwnerPlayerId() const
+    {
+        return ownerPlayerId;
+    }
+    void setOwnerPlayerId(int playerId)
+    {
+        ownerPlayerId = playerId;
     }
 
     int getId() const
