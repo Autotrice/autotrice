@@ -202,8 +202,8 @@ struct GainedAbility
 {
     const Server_Card *grantor = nullptr;  ///< the static's source, not the card the ability is printed on
     const rules::CardFace *face = nullptr; ///< the face the ability is printed on
-    QString svar;                          ///< `#<n>`: the face's n-th printed ability (`#<letter>`: a basic type's; `#T<n>`: its n-th trigger)
-    QString key;                           ///< `G:<controllerId>:<sourceCardId>:<face name>#<n>`
+    QString svar; ///< `#<n>`: the face's n-th printed ability (`#<letter>`: a basic type's; `#T<n>`: its n-th trigger)
+    QString key;  ///< `G:<controllerId>:<sourceCardId>:<face name>#<n>`
     rules::ScriptAbility line;
     const Server_Card *printedOn = nullptr; ///< the card the ability is printed on (its provider id names the printing)
 };
@@ -215,9 +215,10 @@ struct GainedAbility
  * leaves. Printed abilities only: what a keyword or another static gives that card is not read. Two cards with the same
  * face give an ability once. A gate, a selector or a card that can't be decided gives nothing.
  */
-QList<GainedAbility>
-gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card,
-                  bool includeTriggers = false);
+QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       const Server_Card *card,
+                                       bool includeTriggers = false);
 
 /// The trigger a granted-trigger token stands for: @p svar names an SVar holding a `Mode$` trigger (`AddTrigger$`),
 /// or `#T<n>` the @p face's n-th printed trigger (`GainsTriggerAbsOf$`). Invalid when neither names one.

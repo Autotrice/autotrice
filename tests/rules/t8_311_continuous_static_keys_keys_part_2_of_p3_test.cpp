@@ -33,9 +33,9 @@ GainedAbilities gainsOf(const QString &line)
 TEST(T8_311ContinuousStaticKeysPart2, GainsTriggerAbsOfIsAKeyTheGainOwns)
 {
     EXPECT_TRUE(GainedAbilities::ownsKey(QStringLiteral("GainsTriggerAbsOf")));
-    const GainedAbilities gains = gainsOf(
-        QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | GainsAbilitiesOf$ Card.ChosenCard | "
-                       "GainsTriggerAbsOf$ Card.ChosenCard | GainsAbilitiesOfZones$ Exile"));
+    const GainedAbilities gains =
+        gainsOf(QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | GainsAbilitiesOf$ Card.ChosenCard | "
+                               "GainsTriggerAbsOf$ Card.ChosenCard | GainsAbilitiesOfZones$ Exile"));
     EXPECT_TRUE(gains.present);
     EXPECT_TRUE(gains.hasTriggersFrom);
     EXPECT_TRUE(gains.supported()) << gains.unsupported.join(',').toStdString();

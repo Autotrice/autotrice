@@ -126,8 +126,8 @@ protected:
         }
         // The host gains the printed triggered abilities of every other creature (Koh, the Face Stealer's shape).
         server.library.addScript("gain_host", "Name:Gain Host\nManaCost:2\nTypes:Artifact\n"
-                                             "S:Mode$ Continuous | AffectedDefined$ Self | "
-                                             "GainsTriggerAbsOf$ Creature.Other\n");
+                                              "S:Mode$ Continuous | AffectedDefined$ Self | "
+                                              "GainsTriggerAbsOf$ Creature.Other\n");
         server.library.addScript("trigger_bear",
                                  "Name:Trigger Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                                  "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ TrigGain | "
@@ -272,7 +272,8 @@ TEST_F(GainedTriggerTest, GainedTriggerFiresResolvesAndUndoes)
         }
     }
     ASSERT_NE(gained, nullptr);
-    EXPECT_EQ(gained->getName(), "Trigger Bear") << "the offer is named after the gained card, whose SVars hold the chain";
+    EXPECT_EQ(gained->getName(), "Trigger Bear")
+        << "the offer is named after the gained card, whose SVars hold the chain";
 
     const int life = lifeOf(players[0]);
     Command_ResolveCard cmd;

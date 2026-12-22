@@ -363,9 +363,9 @@ bool GainedAbilities::AbilityFilter::accepts(const ScriptAbility &line) const
 
 bool GainedAbilities::ownsKey(const QString &key)
 {
-    static const QSet<QString> owned = {"Affected",           "AffectedDefined",         "EffectZone",
-                                        "GainsAbilitiesOf",   "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
-                                        "GainsTriggerAbsOf",  "GainsValidAbilities"};
+    static const QSet<QString> owned = {"Affected",          "AffectedDefined",         "EffectZone",
+                                        "GainsAbilitiesOf",  "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
+                                        "GainsTriggerAbsOf", "GainsValidAbilities"};
     return owned.contains(key) || StaticCondition::isGateKey(key);
 }
 
@@ -388,9 +388,9 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         }
     };
     // Everything else on such a line (a per-turn limit, loyalty-only, spend-any-colour, triggers, P/T) is not read.
-    static const QSet<QString> allowed = {"Affected",           "AffectedDefined",         "EffectZone",
-                                          "GainsAbilitiesOf",   "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
-                                          "GainsTriggerAbsOf",  "GainsValidAbilities"};
+    static const QSet<QString> allowed = {"Affected",          "AffectedDefined",         "EffectZone",
+                                          "GainsAbilitiesOf",  "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
+                                          "GainsTriggerAbsOf", "GainsValidAbilities"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first)) {

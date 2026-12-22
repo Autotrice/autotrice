@@ -563,9 +563,10 @@ rules::ScriptAbility grantedTriggerLineOf(const rules::CardFace &face, const QSt
     return rules::effectTriggerLine(face.svars.value(svar));
 }
 
-QList<GainedAbility>
-gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card,
-                  bool includeTriggers)
+QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       const Server_Card *card,
+                                       bool includeTriggers)
 {
     QList<GainedAbility> result;
     const Server_CardZone *own = card ? card->getZone() : nullptr;
@@ -629,8 +630,8 @@ gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
                     gainsActivated = gains.from.matches(facts) == rules::Match::Yes;
                 }
             }
-            const bool gainsTriggered = includeTriggers && gains.hasTriggersFrom &&
-                                        gains.triggersFrom.matches(facts) == rules::Match::Yes;
+            const bool gainsTriggered =
+                includeTriggers && gains.hasTriggersFrom && gains.triggersFrom.matches(facts) == rules::Match::Yes;
             if (!gainsActivated && !gainsTriggered) {
                 return;
             }
