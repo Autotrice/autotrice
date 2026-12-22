@@ -204,7 +204,7 @@ public:
         const rules::CardFace *spellFace =
             ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
-        const rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes, svars, &landTypes);
+        rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes, svars, &landTypes);
         if (!spec.reasons.isEmpty()) {
             const QString reason = QStringLiteral("%1 can't be done by the server (%2); choose by hand")
                                        .arg(link.api, spec.reasons.join(QStringLiteral(", ")));
@@ -255,6 +255,24 @@ public:
             return QStringLiteral("the permanent that makes the choice has no controller; choose by hand");
         }
         const bool isColor = spec.kind == rules::ChooseSpec::Color;
+        // Opulent Clomper: `ExcludeColorsFrom$ Valid Card.Self` drops the source's own colours from the options,
+        // read now from the board (colours an earlier animation added count too) before the pick. Nothing left to
+        // pick means the link does nothing.
+        if (isColor && spec.excludeSourceColors) {
+            if (!ctx.library) {
+                return QStringLiteral("the card scripts are not available to read the source's colors; choose by hand");
+            }
+            const rules::CardFacts facts = serverrules::factsOf(*ctx.library, source, true, true);
+            if (!facts.colorsKnown) {
+                return QStringLiteral("the source's colors can't be read; choose by hand");
+            }
+            for (const QString &color : facts.colors) {
+                spec.options.removeAll(color);
+            }
+            if (spec.options.isEmpty()) {
+                return {};
+            }
+        }
         QString value;
         const bool randomName = isName && spec.random;
         if (randomName) {

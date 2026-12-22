@@ -2398,14 +2398,18 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (ability.api == QLatin1String("TwoPiles") && allowed.contains(key)) {
-            // MINIGAMES-2: the player words are You, Opponent and the RepeatEach iteration player (a pass frames its
-            // player as the remembered one); the sub-ability SVars are checked as chains.
+            // MINIGAMES-2: the player words are You, Opponent, the RepeatEach iteration player (a pass frames its
+            // player as the remembered one) and any word the trigger's record fills (TriggeredPlayer,
+            // TriggeredDefendingPlayer, ...): the handler resolves a word that names exactly one player through the
+            // chain's player lookup. The sub-ability SVars are checked as chains.
             const QString v = value.trimmed();
             const bool iterationPlayer = isRememberedPlayer(v);
-            if (key == QLatin1String("Defined") && v != QLatin1String("You") && !iterationPlayer) {
+            const bool triggerPlayer = definedPlayerSupported(v, triggerScope);
+            if (key == QLatin1String("Defined") && v != QLatin1String("You") && !iterationPlayer && !triggerPlayer) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if ((key == QLatin1String("Separator") || key == QLatin1String("Chooser")) &&
-                       v != QLatin1String("You") && v != QLatin1String("Opponent") && !iterationPlayer) {
+                       v != QLatin1String("You") && v != QLatin1String("Opponent") && !iterationPlayer &&
+                       !triggerPlayer) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if (key == QLatin1String("DefinedCards")) {
                 // TWOPILES-ZONES: the cards an earlier link remembered, or the battlefield / graveyard cards an earlier
@@ -4491,7 +4495,9 @@ void checkChain(const CardFace &face,
         }
         const bool carriesSpellCmc =
             ability.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("TriggeredCardLKICopy");
-        if (carriesSpellCmc && !flow.insideSpellCast) {
+        // The spell's mana value rides in only from a SpellCast event; an entering permanent is the event card the
+        // reflexive trigger can carry instead (Remnant of the Rising Star).
+        if (carriesSpellCmc && !flow.insideSpellCast && !triggerScope.hasTriggeredCard) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.RememberObjects"));
         }
         const QString execute = ability.param(QStringLiteral("Execute")).trimmed();
@@ -4522,6 +4528,7 @@ void checkChain(const CardFace &face,
             bool anyChosenCard = false;
             bool anySacrificed = false;
             bool anyDiscarded = false;
+            bool anyTriggeredCard = false;
             for (const QString &raw : carried.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
                 const QString form = raw.trimmed().section(QLatin1Char('.'), 0, 0);
                 anyRemembered = anyRemembered || form == QLatin1String("Remembered") ||
@@ -4536,6 +4543,7 @@ void checkChain(const CardFace &face,
                 anyChosenCard = anyChosenCard || form == QLatin1String("ChosenCard");
                 anySacrificed = anySacrificed || form == QLatin1String("Sacrificed");
                 anyDiscarded = anyDiscarded || form == QLatin1String("Discarded");
+                anyTriggeredCard = anyTriggeredCard || form == QLatin1String("TriggeredCardLKICopy");
             }
             if (anyRemembered) {
                 refFlow.remembers = flow.remembers || readsStoredMemory(face);
@@ -4545,6 +4553,10 @@ void checkChain(const CardFace &face,
             }
             if (anyAttacker) {
                 refFlow.remembers = refFlow.remembers || triggerScope.hasTriggeredAttacker;
+            }
+            if (anyTriggeredCard) {
+                // The entering permanent is the event card the reflexive chain reads as DelayTriggerRememberedLKI.
+                refFlow.remembers = refFlow.remembers || triggerScope.hasTriggeredCard;
             }
             if (anyChosenCard) {
                 refFlow.remembers = refFlow.remembers || flow.choseCard;

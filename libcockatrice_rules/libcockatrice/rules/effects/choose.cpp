@@ -225,9 +225,19 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         if ((spec.anyNumber && spec.random) || ((spec.anyNumber || spec.random) && unread)) {
             spec.reasons.append(QStringLiteral("choose:color-shape"));
         }
+        // Only the source's own colours are read (Opulent Clomper); every other colour source stays manual. The
+        // options are fixed here, so the server drops the source's colours at resolve.
+        if (link.has(QStringLiteral("ExcludeColorsFrom"))) {
+            if (link.param(QStringLiteral("ExcludeColorsFrom"))
+                    .trimmed()
+                    .compare(QLatin1String("Valid Card.Self"), Qt::CaseInsensitive) == 0) {
+                spec.excludeSourceColors = true;
+            } else {
+                spec.reasons.append(QStringLiteral("choose:color-shape"));
+            }
+        }
         if (link.has(QStringLiteral("TwoColors")) || link.has(QStringLiteral("ColorsFrom")) ||
-            link.has(QStringLiteral("ExcludeColorsFrom")) || link.has(QStringLiteral("Choices")) ||
-            link.has(QStringLiteral("UpTo"))) {
+            link.has(QStringLiteral("Choices")) || link.has(QStringLiteral("UpTo"))) {
             spec.reasons.append(QStringLiteral("choose:color-shape"));
         }
         for (const QString &excluded : splitList(link.param(QStringLiteral("Exclude")))) {
