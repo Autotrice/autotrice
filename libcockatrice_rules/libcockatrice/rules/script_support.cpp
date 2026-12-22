@@ -201,11 +201,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
           "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards"}},
-        // LIFE-MANA-SMALL (#2059) APIs BidLife, ChangeX, ChooseEvenOdd and DrainMana are not listed: no server
+        // LIFE-MANA-SMALL (#2059) APIs BidLife, ChangeX and DrainMana are not listed: no server
         // handler resolves them yet, so their cards stay manual (#2286). checkLifeManaSmallParam keeps their
         // parameter readers for when the handlers land. Balance is judged by its own family
-        // (effects/balance.cpp); ExchangeLifeVariant and ExchangePower are registered EffectCheck families now
-        // that their handlers exist (effect_registry.cpp).
+        // (effects/balance.cpp); ExchangeLifeVariant, ExchangePower and ChooseEvenOdd are registered EffectCheck
+        // families now that their handlers exist (effect_registry.cpp).
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
         {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
@@ -1544,7 +1544,7 @@ QStringList discardDefinedReasons(const ScriptAbility &ability)
     return reasons;
 }
 
-/// LIFE-MANA-SMALL: the parameters of the long-tail APIs BidLife, ChangeX, ChooseEvenOdd, DrainMana,
+/// LIFE-MANA-SMALL: the parameters of the long-tail APIs BidLife, ChangeX, DrainMana,
 /// ExchangeLifeVariant and ExchangePower. Unused until those APIs have handlers and rejoin the allowed set (#2286).
 /// Returns true when it judged @p key, adding a reason when the value is not one the effect reads.
 bool checkLifeManaSmallParam(const ScriptAbility &ability,
@@ -1587,15 +1587,6 @@ bool checkLifeManaSmallParam(const ScriptAbility &ability,
             }
         } else {
             return false;
-        }
-        return true;
-    }
-    if (api == QLatin1String("ChooseEvenOdd")) {
-        if (key != QLatin1String("Defined")) {
-            return false;
-        }
-        if (value.trimmed() != QLatin1String("You")) {
-            reasons.append(QStringLiteral("param:ChooseEvenOdd.Defined"));
         }
         return true;
     }

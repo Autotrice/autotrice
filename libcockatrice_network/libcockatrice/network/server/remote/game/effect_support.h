@@ -55,6 +55,10 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
         facts.sourceChosenKnown = true;
         facts.sourceChosenName = *remembered->plannedChosenName;
     }
+    // CHOOSE-EVEN-ODD: `cmcChosenEvenOdd` reads the parity choice a ChooseEvenOdd link made for this resolve.
+    if (remembered && remembered->chosenEvenOdd) {
+        facts.chosenEvenOdd = remembered->chosenEvenOdd;
+    }
 }
 
 /// MEMORY-REFS: the `Remembered` reference set for Forge's `Remembered.sameName`, read as `sharesNameWith Remembered`:
