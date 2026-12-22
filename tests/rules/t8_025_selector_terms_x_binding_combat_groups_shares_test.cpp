@@ -181,7 +181,12 @@ TEST(T8_025SelectorTerms, SharesRefsAreOneSharedSet)
              {"Creature.sharesNameWith ", "Creature.sharesCreatureTypeWith ", "Creature.sharesCardTypeWith ",
               "Creature.sharesColorWith ", "Creature.sharesLandTypeWith ", "Creature.sharesCMCWith "}) {
             const QString text = QString::fromLatin1(form) + QLatin1String(ref);
-            EXPECT_TRUE(ValidSelector::parse(text).isSupported()) << text.toStdString();
+            // #2288: the colour test reads only the references the facts carry colours for.
+            const bool colorOfASet = QLatin1String(form) == QLatin1String("Creature.sharesColorWith ") &&
+                                     QSet<QString>{"TriggeredAttacker", "TriggeredAttackerLKICopy", "TriggeredCards",
+                                                   "Remembered", "Sacrificed", "Exiled", "Discarded"}
+                                         .contains(QLatin1String(ref));
+            EXPECT_EQ(ValidSelector::parse(text).isSupported(), !colorOfASet) << text.toStdString();
         }
     }
     for (const char *ref :

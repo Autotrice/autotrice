@@ -2712,9 +2712,10 @@ rules::ScriptAbility offeredRoot(Server_Game *game,
             root = rules::ScriptAbility::parse(face.svars.value(execute));
         }
     } else if (index == rules::kGrantedTriggerOffer) {
-        const QString svar = card->getOfferedTriggerSvar().trimmed();
-        if (face.svars.contains(svar)) {
-            root = chainOf(rules::effectTriggerLine(face.svars.value(svar)));
+        // The SVar of an AddTrigger$ grant, or `#T<n>` for a gained printed trigger (GainsTriggerAbsOf).
+        const rules::ScriptAbility triggerLine = grantedTriggerLineOf(face, card->getOfferedTriggerSvar().trimmed());
+        if (triggerLine.isValid()) {
+            root = chainOf(triggerLine);
         }
     } else if (rules::isEffectTriggerOffer(index)) {
         for (const EffectStatic &candidate : game->getEffectStatics()) {
@@ -2860,21 +2861,24 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
     };
-    const FaceChoice choice =
-        syntheticInitiativeOffer || anonymousWardOffer ? FaceChoice{} : chooseFace(library, card, faceName);
-    if (!syntheticInitiativeOffer && !anonymousWardOffer && !choice.script) {
-        return QStringLiteral("no card script for this card");
-    }
-    if (!syntheticInitiativeOffer && !anonymousWardOffer && !choice) {
-        return QStringLiteral("split card: resolve the half you cast by hand");
-    }
-    // CONT-ADDABILITY: a granted ability's line and chain are SVars of the grantor's face, not of the token's own.
+    // CONT-ADDABILITY: a granted ability's line and chain are SVars of the grantor's face, not of the token's own. It is
+    // read before the token's script: an Effect's ability is carried by a card with no script of its own.
     GrantedAbilityLine grantedLine;
     if (card->isOfferedAbility() && card->getOfferedAbility() == rules::kGrantedAbilityOffer) {
         grantedLine = grantedAbilityLineOf(library, card);
         if (!grantedLine.face || grantedLine.line.kind != QLatin1String("AB")) {
             return QStringLiteral("the ability this came from is no longer on its card; move it away");
         }
+    }
+    const bool grantedSource = grantedLine.face != nullptr;
+    const FaceChoice choice = syntheticInitiativeOffer || anonymousWardOffer || grantedSource
+                                  ? FaceChoice{}
+                                  : chooseFace(library, card, faceName);
+    if (!syntheticInitiativeOffer && !anonymousWardOffer && !grantedSource && !choice.script) {
+        return QStringLiteral("no card script for this card");
+    }
+    if (!syntheticInitiativeOffer && !anonymousWardOffer && !grantedSource && !choice) {
+        return QStringLiteral("split card: resolve the half you cast by hand");
     }
     rules::CardFace syntheticFace;
     if (syntheticInitiativeOffer || anonymousWardOffer) {
@@ -2904,7 +2908,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     int resolvedLimitCardId = -1;
     int resolvedLimitKey = 0;
     if (grantedLine.face) {
-        if (const QStringList why = rules::checkAbilityChain(face, grantedLine.line); !why.isEmpty()) {
+        // A host that keeps cards (an Effect's emblem) hands its stored set to the chain as `Remembered`.
+        const Server_Card *host = card->getOfferedTriggerSource();
+        const bool remembers = host && host->isRememberedKnown();
+        if (const QStringList why = rules::checkAbilityChain(face, grantedLine.line, remembers); !why.isEmpty()) {
             return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
         }
         firstLink = grantedLine.line;
@@ -3061,11 +3068,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         } else if (index == rules::kGrantedTriggerOffer) {
             // ANIM-TRIG: a trigger an Animate granted to a permanent; the token is the granting card, and its SVar
             // holds the trigger line and (through Execute$) the chain. It resolves even if the grant has ended.
-            const QString triggerSvar = card->getOfferedTriggerSvar().trimmed();
-            if (triggerSvar.isEmpty() || !face.svars.contains(triggerSvar)) {
+            // GRANTED-ABILITIES-REST: `#T<n>` is a gained printed trigger (GainsTriggerAbsOf$).
+            const rules::ScriptAbility triggerLine =
+                grantedTriggerLineOf(face, card->getOfferedTriggerSvar().trimmed());
+            if (!triggerLine.isValid()) {
                 return QStringLiteral("the trigger this came from is no longer on the card; move it away");
             }
-            const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar));
             if (const QStringList why = rules::checkTriggerLine(face, triggerLine); !why.isEmpty()) {
                 return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
             }
@@ -8661,8 +8669,10 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                     const rules::CardFace *bodyFace = faceOf(library, bodyCard);
-                    if (!bodyController || !bodyFace || outcome.lineIndex < 0 ||
-                        outcome.lineIndex >= bodyFace->replacements.size()) {
+                    const bool effectHeld = outcome.effectId >= 0;
+                    if (!bodyController || !bodyFace ||
+                        (effectHeld ? !outcome.line.isValid()
+                                    : (outcome.lineIndex < 0 || outcome.lineIndex >= bodyFace->replacements.size()))) {
                         const QString reason =
                             QStringLiteral("%1 may change this draw; draw by hand").arg(nameOf(bodyCard));
                         gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
@@ -8689,10 +8699,21 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                     const rules::ReplacementSpec bodySpec =
-                        rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
+                        effectHeld
+                            ? rules::ReplacementSpec::parse(*bodyFace, outcome.line)
+                            : rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
                     effecthandlers::ReplacementBodyRequest request{handlerContext, bodyCard, bodyController, p,
                                                                    *bodyFace,      bodySpec};
-                    request.lineIndex = outcome.lineIndex; // #2054: a Draw link of the body skips this line
+                    request.lineIndex =
+                        effectHeld ? -1 : outcome.lineIndex; // #2054: a Draw link of the body skips this line
+                    if (effectHeld) {
+                        // The Effect's memory lives in its EffectStatic, not on the source card: seed it as the body's
+                        // Remembered set (Mangara's Tome puts the top card of the pile it exiled into its owner's
+                        // hand).
+                        for (const Server_Card *held : outcome.remembered) {
+                            request.seededRemembered.append(const_cast<Server_Card *>(held));
+                        }
+                    }
                     request.usedReplacements = &dctx.usedReplacements;
                     request.chainUse = &chainUse;
                     request.libraryTakenBefore = &milledSoFar;
@@ -8721,6 +8742,12 @@ QString runResolveSegment(SegmentContext &seg,
                         Step step{Step::Handler, {}, 0};
                         step.effect = effect;
                         steps.append(step);
+                    }
+                    if (effectHeld) {
+                        // D3: the once-only Effect is used up after its body ran; undo puts it back.
+                        Step retire{Step::Handler, {}, 0};
+                        retire.effect = std::make_shared<RetireEffectEffect>(game, outcome.effectId);
+                        steps.append(retire);
                     }
                     if (halted) {
                         return prompts.refusal; // the body asked a question; empty when the cursor holds it
@@ -12291,12 +12318,13 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 return;
             }
         } else if (index == rules::kGrantedTriggerOffer) {
-            const QString triggerSvar = spell->getOfferedTriggerSvar().trimmed();
-            if (triggerSvar.isEmpty() || !face.svars.contains(triggerSvar)) {
+            // An AddTrigger$ grant's SVar, or `#T<n>` for a gained printed trigger (GainsTriggerAbsOf$).
+            const rules::ScriptAbility triggerLine =
+                grantedTriggerLineOf(face, spell->getOfferedTriggerSvar().trimmed());
+            if (!triggerLine.isValid()) {
                 refuse(Response_ValidTargets::NO_TARGETS, QStringLiteral("this trigger has no effect"));
                 return;
             }
-            const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar));
             if (!checkExecute(triggerLine.param(QStringLiteral("Execute")).trimmed())) {
                 return;
             }
