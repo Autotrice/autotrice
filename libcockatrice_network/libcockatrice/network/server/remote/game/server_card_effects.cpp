@@ -10288,7 +10288,7 @@ QString runResolveSegment(SegmentContext &seg,
             } else if (const rules::DefinedSpec named =
                            rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
                        (named.kind != rules::DefinedSpec::Self || definedBesidePlayerTarget) &&
-                           named.kind != rules::DefinedSpec::Unsupported) {
+                       named.kind != rules::DefinedSpec::Unsupported) {
                 // COUNTERS-DEFINED: Targeted, Remembered, Enchanted and Equipped through the Defined resolver.
                 QList<EffectTarget> subjects;
                 if (named.kind == rules::DefinedSpec::Remembered && !remembered.pendingTokenGroups.isEmpty() &&

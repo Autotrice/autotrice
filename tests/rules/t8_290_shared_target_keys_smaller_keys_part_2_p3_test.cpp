@@ -33,7 +33,8 @@ TEST(T8290SharedTargetKeysPart2P3, PutCounterReadsSelfBesideATargetedPlayer)
                        "count | Planeswalker$ True\n"
                        "SVar:X:TargetedPlayer$CreaturesInPlay");
     const QStringList reasons = reasonsOf(gideon);
-    EXPECT_FALSE(reasons.contains(QStringLiteral("defined:PutCounter.with-ValidTgts"))) << joined(reasons).toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("defined:PutCounter.with-ValidTgts")))
+        << joined(reasons).toStdString();
     EXPECT_FALSE(reasons.contains(QStringLiteral("valid:Player"))) << joined(reasons).toStdString();
 }
 
@@ -48,7 +49,8 @@ TEST(T8290SharedTargetKeysPart2P3, ChangeZoneReadsTheTriggeredCardBesideAnOppone
                        "Destination$ Hand | UnlessCost$ PayLife<3> | UnlessPayer$ Targeted | ValidTgts$ Opponent | "
                        "IsCurse$ True | Hidden$ True");
     const QStringList reasons = reasonsOf(athreos);
-    EXPECT_FALSE(reasons.contains(QStringLiteral("defined:ChangeZone.with-ValidTgts"))) << joined(reasons).toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("defined:ChangeZone.with-ValidTgts")))
+        << joined(reasons).toStdString();
 }
 
 // Razorgrass Invoker: "CARDNAME and up to one other target creature each get +3/+3". ThisDefinedAndTgts$ Self makes
@@ -63,7 +65,8 @@ TEST(T8290SharedTargetKeysPart2P3, PumpReadsSelfCoveredByThisDefinedAndTgts)
 
     // Without ThisDefinedAndTgts$ the handler pumps only the target, so Defined$ Self stays manual.
     const QString bare = QStringLiteral("A:AB$ Pump | Defined$ Self | ValidTgts$ Creature | NumAtt$ +1");
-    EXPECT_TRUE(reasonsOf(bare).contains(QStringLiteral("defined:Pump.with-ValidTgts"))) << joined(reasonsOf(bare)).toStdString();
+    EXPECT_TRUE(reasonsOf(bare).contains(QStringLiteral("defined:Pump.with-ValidTgts")))
+        << joined(reasonsOf(bare)).toStdString();
 }
 
 // U.S.S. Defiant, Mirror Migrant: "it and up to one target creature you control phase out". Phases reads the parts

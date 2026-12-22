@@ -2600,8 +2600,7 @@ public:
         QList<EffectTarget> named;
         // AUX-PLAYER-TARGET: a player named by ValidTgts$ may only feed a count or an unless-cost (UnlessPayer$
         // Targeted, TargetedPlayer$...): Defined$ stays the moved subject, as the support check accepts it.
-        const bool definedSubject =
-            !spec.defined.isEmpty() && !rules::DefinedSpec::parse(spec.defined).needsTarget();
+        const bool definedSubject = !spec.defined.isEmpty() && !rules::DefinedSpec::parse(spec.defined).needsTarget();
         const bool auxiliaryPlayerTarget =
             ctx.targeted && definedSubject && !ctx.targets.isEmpty() &&
             std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
