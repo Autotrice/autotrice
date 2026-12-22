@@ -365,7 +365,7 @@ bool GainedAbilities::ownsKey(const QString &key)
 {
     static const QSet<QString> owned = {"Affected",           "AffectedDefined",         "EffectZone",
                                         "GainsAbilitiesOf",   "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
-                                        "GainsValidAbilities"};
+                                        "GainsTriggerAbsOf",  "GainsValidAbilities"};
     return owned.contains(key) || StaticCondition::isGateKey(key);
 }
 
@@ -373,7 +373,8 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
 {
     GainedAbilities result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
-        (!ability.has(QStringLiteral("GainsAbilitiesOf")) && !ability.has(QStringLiteral("GainsAbilitiesOfDefined")))) {
+        (!ability.has(QStringLiteral("GainsAbilitiesOf")) && !ability.has(QStringLiteral("GainsAbilitiesOfDefined")) &&
+         !ability.has(QStringLiteral("GainsTriggerAbsOf")))) {
         return result;
     }
     result.present = true;
@@ -389,7 +390,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     // Everything else on such a line (a per-turn limit, loyalty-only, spend-any-colour, triggers, P/T) is not read.
     static const QSet<QString> allowed = {"Affected",           "AffectedDefined",         "EffectZone",
                                           "GainsAbilitiesOf",   "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
-                                          "GainsValidAbilities"};
+                                          "GainsTriggerAbsOf",  "GainsValidAbilities"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first)) {
@@ -463,7 +464,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
             refuse(QStringLiteral("GainsAbilitiesOfDefined"),
                    {attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesOfDefined"))});
         }
-    } else {
+    } else if (hasFrom) {
         const QString from = ability.param(QStringLiteral("GainsAbilitiesOf")).trimmed();
         result.from = ValidSelector::parse(from);
         QStringList why;
@@ -481,6 +482,27 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         why.removeDuplicates();
         if (!why.isEmpty()) {
             refuse(QStringLiteral("GainsAbilitiesOf"), why);
+        }
+    }
+    // GainsTriggerAbsOf$: the same card set, for its triggered abilities. It is its own selector (a line may gain
+    // activated abilities of one card and triggered abilities of another) and is judged like GainsAbilitiesOf$.
+    if (ability.has(QStringLiteral("GainsTriggerAbsOf"))) {
+        const QString text = ability.param(QStringLiteral("GainsTriggerAbsOf")).trimmed();
+        result.hasTriggersFrom = true;
+        result.triggersFrom = ValidSelector::parse(text);
+        QStringList why;
+        for (const QString &part : result.triggersFrom.unsupported) {
+            why.append(QStringLiteral("valid:") + part);
+        }
+        for (const char *link : {"ExiledWith", "Imprinted", "Remembered", "TopLibrary"}) {
+            if (text.contains(QLatin1String(link))) {
+                why.append(QStringLiteral("valid:") + text);
+                break;
+            }
+        }
+        why.removeDuplicates();
+        if (!why.isEmpty()) {
+            refuse(QStringLiteral("GainsTriggerAbsOf"), why);
         }
     }
     static const QSet<QString> readable = {"Battlefield", "Graveyard", "Exile"};
