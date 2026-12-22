@@ -1,0 +1,66 @@
+{
+    "cards": [
+        "Vraska, Betrayal's Sting"
+    ],
+    "name": "vraska-betrayal-s-sting-support-mismatch-10ea6b53",
+    "origin": "found by sim_runner --probe-card \"Vraska, Betrayal's Sting\" --policy first --seed 1: support_mismatch (ability 1 \"SubCounter<2/LOYALTY>\" refused, code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+            ],
+            "hand": [
+                "Vraska, Betrayal's Sting"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 32,
+        "steps": 30
+    },
+    "steps": [
+        {
+            "card": "Vraska, Betrayal's Sting",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Vraska, Betrayal's Sting",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Vraska, Betrayal's Sting",
+            "do": "resolve"
+        },
+        {
+            "card": "Vraska, Betrayal's Sting",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Vraska, Betrayal's Sting"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                1
+            ]
+        }
+    ],
+    "xfail": "10ea6b53"
+}

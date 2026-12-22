@@ -1,0 +1,48 @@
+{
+    "cards": [
+        "Chulane, Teller of Tales"
+    ],
+    "name": "chulane-teller-of-tales-support-mismatch-dfda3cc3",
+    "origin": "found by sim_runner --probe-card \"Chulane, Teller of Tales\" --policy first --seed 1: support_mismatch (unpaid: PAY_REFUSED: Chulane, Teller of Tales code 11 )",
+    "setup": {
+        "A": {
+            "battlefield": [
+            ],
+            "hand": [
+                "Chulane, Teller of Tales"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 32,
+        "steps": 23
+    },
+    "steps": [
+        {
+            "card": "Chulane, Teller of Tales",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Chulane, Teller of Tales",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "g": 1,
+                "u": 1,
+                "w": 3
+            }
+        }
+    ],
+    "xfail": "dfda3cc3"
+}

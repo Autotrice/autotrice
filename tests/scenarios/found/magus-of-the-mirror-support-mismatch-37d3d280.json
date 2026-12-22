@@ -1,0 +1,59 @@
+{
+    "cards": [
+        "Magus of the Mirror"
+    ],
+    "name": "magus-of-the-mirror-support-mismatch-37d3d280",
+    "origin": "found by sim_runner --probe-card \"Magus of the Mirror\" --policy first --seed 1: support_mismatch (ability 0 \"T Sac<1/CARDNAME>\" refused, code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+            ],
+            "hand": [
+                "Magus of the Mirror"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 32,
+        "steps": 24
+    },
+    "steps": [
+        {
+            "card": "Magus of the Mirror",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Magus of the Mirror",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Magus of the Mirror",
+            "do": "resolve"
+        },
+        {
+            "card": "Magus of the Mirror",
+            "do": "activate",
+            "expect": {
+                "accepted": true
+            },
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "37d3d280"
+}

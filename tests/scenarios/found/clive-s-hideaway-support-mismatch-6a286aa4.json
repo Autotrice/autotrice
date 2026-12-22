@@ -1,0 +1,67 @@
+{
+    "cards": [
+        "Clive's Hideaway",
+        "Plains"
+    ],
+    "name": "clive-s-hideaway-support-mismatch-6a286aa4",
+    "origin": "found by sim_runner --probe-card \"Clive's Hideaway\" --policy first --seed 1: support_mismatch (ability 1 \"2 T\": the cost {T} was not paid by the server (tap it by hand), though support says automated)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains"
+            ],
+            "hand": [
+                "Clive's Hideaway"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 31,
+        "steps": 4
+    },
+    "steps": [
+        {
+            "card": "Clive's Hideaway",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Clive's Hideaway",
+            "do": "activate",
+            "expect": {
+                "accepted": true,
+                "cards": [
+                    {
+                        "name": "Clive's Hideaway",
+                        "tapped": true,
+                        "zone": "battlefield"
+                    }
+                ]
+            },
+            "index": 1,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "6a286aa4"
+}

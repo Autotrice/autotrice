@@ -1,0 +1,47 @@
+{
+    "cards": [
+        "Boseiju, Who Endures"
+    ],
+    "name": "boseiju-who-endures-support-mismatch-18402bc2",
+    "origin": "found by sim_runner --probe-card \"Boseiju, Who Endures\" --policy first --seed 1: support_mismatch (ability 1 \"1 G Discard<1/CARDNAME>\" refused, code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+            ],
+            "hand": [
+                "Boseiju, Who Endures"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 31,
+        "steps": 4
+    },
+    "steps": [
+        {
+            "card": "Boseiju, Who Endures",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "card": "Boseiju, Who Endures",
+            "do": "activate",
+            "expect": {
+                "accepted": true
+            },
+            "index": 1,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "18402bc2"
+}
