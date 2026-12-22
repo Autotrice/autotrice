@@ -111,6 +111,8 @@ struct BoardEvalCache
     std::optional<bool> typesMutable;
     std::optional<bool> hasKeywordLine;
     std::optional<bool> hasKeywordGrant;
+    /// Some `Event$ ProduceMana` line on the board may change the type of mana a permanent makes (CR 106.7).
+    std::optional<bool> manaTypeReplaced;
 
     bool staticIndexBuilt = false;
     QList<StaticCardRef> cardsWithStatics;

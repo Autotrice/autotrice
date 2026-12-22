@@ -141,6 +141,26 @@ const char *kScripts[][2] = {
     {"tomb", "Name:Test Tomb\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ 2\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Land.nonBasic | AddType$ Mountain | RemoveLandTypes$ True\n"},
+    // Song of the Dryads, as a static that needs no attaching
+    {"song", "Name:Test Song\nManaCost:2 G\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Artifact | AddType$ Land & Forest | RemoveCardTypes$ True | "
+             "RemoveLandTypes$ True\n"},
+    {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C\n"},
+    // Contamination, Damping Sphere, Mana Reflection
+    {"taint", "Name:Test Taint\nManaCost:2 B\nTypes:Enchantment\n"
+              "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land | ReplaceWith$ ProduceB\n"
+              "SVar:ProduceB:DB$ ReplaceMana | ReplaceMana$ B\n"},
+    {"double", "Name:Test Double\nManaCost:4 G G\nTypes:Enchantment\n"
+               "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidActivator$ You | ValidCard$ Permanent | "
+               "ReplaceWith$ ProduceTwice\nSVar:ProduceTwice:DB$ ReplaceMana | ReplaceAmount$ 2\n"},
+    // Blood Sun, and a land with an ability that makes no mana
+    {"sun", "Name:Test Sun\nManaCost:2 R\nTypes:Enchantment\n"
+            "S:Mode$ Continuous | Affected$ Land | RemoveNonManaAbilities$ True\n"},
+    {"mill", "Name:Test Mill\nTypes:Land\nA:AB$ Draw | Cost$ 2 T | NumCards$ 1\n"},
+    {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
+    // Ashiok, Dream Render's static, with a keyword no list has
+    {"gag", "Name:Test Gag\nManaCost:2\nTypes:Enchantment\n"
+            "S:Mode$ Continuous | Affected$ Opponent | AddKeyword$ NobodyKnowsThis\n"},
     // A keyword lord, so that keyword walks read every creature's facts
     {"banner", "Name:Test Banner\nManaCost:3\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Haste\n"},
@@ -545,6 +565,58 @@ TEST_F(ManaAbilityFactsTest, BloodMoonTakesThePrintedManaAbility)
     EXPECT_EQ(is("Land.canProduceManaColor Colorless", second), rules::Match::No);
     EXPECT_NE(castAt(players[0], "Test Thaw", players[1], second), Response::RespOk);
     EXPECT_TRUE(onTable(players[1], second));
+}
+
+// Song of the Dryads and Break the Ice: Sol Ring is a Forest that makes only {G}.
+TEST_F(ManaAbilityFactsTest, BecomingALandTakesThePrintedManaAbility)
+{
+    startGame();
+    Server_Card *rock = put(players[1], "Test Rock");
+    EXPECT_EQ(is("Card.canProduceManaColor Colorless", rock), rules::Match::Yes);
+    ASSERT_NE(put(players[1], "Test Song"), nullptr);
+    EXPECT_EQ(is("Land.canProduceManaColor Green", rock), rules::Match::Yes);
+    EXPECT_EQ(is("Land.canProduceManaColor Colorless", rock), rules::Match::No);
+    EXPECT_NE(castAt(players[0], "Test Thaw", players[1], rock), Response::RespOk);
+    EXPECT_TRUE(onTable(players[1], rock));
+}
+
+// Contamination (CR 106.7): what the land's own text makes says nothing, so nothing is destroyed on a guess.
+TEST_F(ManaAbilityFactsTest, ReplacedManaTypeStaysManual)
+{
+    startGame();
+    Server_Card *tomb = put(players[1], "Test Tomb");
+    ASSERT_NE(put(players[1], "Test Double"), nullptr);
+    EXPECT_EQ(is("Land.canProduceManaColor Colorless", tomb), rules::Match::Yes); // more of it is the same type
+    EXPECT_EQ(is("Land.canProduceManaColor Black", tomb), rules::Match::No);
+    ASSERT_NE(put(players[2], "Test Taint"), nullptr);
+    EXPECT_EQ(is("Land.canProduceManaColor Colorless", tomb), rules::Match::Unknown);
+    EXPECT_EQ(is("Land.canProduceManaColor Black", tomb), rules::Match::Unknown);
+    EXPECT_EQ(is("Land.hasManaAbility", tomb), rules::Match::Yes);
+    EXPECT_NE(castAt(players[0], "Test Thaw", players[1], tomb), Response::RespOk);
+    EXPECT_TRUE(onTable(players[1], tomb));
+}
+
+// Blood Sun: a land keeps its mana abilities; the others are not claimed any more.
+TEST_F(ManaAbilityFactsTest, LostNonManaAbilitiesAreNotClaimed)
+{
+    startGame();
+    Server_Card *mill = put(players[0], "Test Mill");
+    Server_Card *forest = put(players[0], "Test Forest");
+    Server_Card *dork = put(players[0], "Test Dork");
+    EXPECT_EQ(is("Land.hasAbility Activated", mill), rules::Match::Yes);
+    ASSERT_NE(put(players[1], "Test Sun"), nullptr);
+    EXPECT_EQ(is("Land.hasAbility Activated", mill), rules::Match::Unknown);
+    EXPECT_EQ(is("Land.hasManaAbility", mill), rules::Match::No);
+    EXPECT_EQ(is("Land.hasAbility Activated.hasTapCost", forest), rules::Match::Yes);
+    EXPECT_EQ(is("Land.hasManaAbility", forest), rules::Match::Yes);
+    EXPECT_EQ(is("Creature.hasAbility Activated", dork), rules::Match::Yes);
+}
+
+TEST_F(ManaAbilityFactsTest, PlayerKeywordLeavesCardsKnown)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Gag"), nullptr);
+    EXPECT_EQ(is("Artifact.hasManaAbility", put(players[1], "Test Wall")), rules::Match::No);
 }
 
 // The answer doesn't depend on the cache, nor on a keyword walk reading the same card first.

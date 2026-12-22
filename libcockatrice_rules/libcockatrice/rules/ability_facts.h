@@ -50,6 +50,9 @@ struct AbilityFacts
     /// listed and the answers it could change become unknown.
     void addLine(const CardFace &face, const ScriptAbility &line, bool certain = true);
     void addKeyword(const QString &keyword, bool certain = true);
+    /// The activated abilities that make no mana are gone (RemoveNonManaAbilities$); which ones those are is not kept,
+    /// so none is listed any more. The mana abilities stay.
+    void dropActivated();
     /// An ability that can't be read may be there: no answer is complete any more.
     void addUnread();
 
@@ -57,7 +60,8 @@ struct AbilityFacts
 };
 
 /// Whether a static @p line of @p face can add an activated or mana ability to a card or take one away: AddAbility$,
-/// GainsAbilitiesOf$, an AddKeyword$ that is (or may be) an activated ability, a change of land types, or an
+/// GainsAbilitiesOf$, an AddKeyword$ that is (or may be) an activated ability, a change of land types,
+/// RemoveNonManaAbilities$, or an
 /// AddStaticAbility$ naming such a line. RemoveAllAbilities$ is not included (abilityLossOf reads it).
 bool changesAbilityFacts(const CardFace &face, const ScriptAbility &line);
 /// The AddStaticAbility$ half of the above: a static the line grants can itself change these facts.

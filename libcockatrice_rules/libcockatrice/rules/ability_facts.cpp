@@ -5,6 +5,7 @@
 #include "cost.h"
 
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -112,12 +113,23 @@ bool isLoyaltyLine(const ScriptAbility &line)
            line.param(QStringLiteral("Cost")).contains(QLatin1String("/LOYALTY>"));
 }
 
+/// `Affected$ You` / `Player.Opponent`: a keyword a player has gives no card an ability.
+bool affectsPlayersOnly(const ScriptAbility &line)
+{
+    const QStringList parts = line.param(QStringLiteral("Affected")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+    static const QSet<QString> players = {"You", "Opponent", "Player"};
+    return !parts.isEmpty() && std::all_of(parts.cbegin(), parts.cend(), [](const QString &part) {
+        return players.contains(part.section(QLatin1Char('.'), 0, 0).trimmed());
+    });
+}
+
 bool grantsAbilityChangingStatic(const CardFace &face, const ScriptAbility &line, int depth)
 {
     for (const QString &name : namesIn(line, QStringLiteral("AddStaticAbility"))) {
         const ScriptAbility granted = ScriptAbility::parse(face.svars.value(name));
         if (depth > 3 || granted.has(QStringLiteral("AddAbility")) || granted.has(QStringLiteral("GainsAbilitiesOf")) ||
-            granted.has(QStringLiteral("GainsAbilitiesOfDefined")) || changesLandTypes(granted) ||
+            granted.has(QStringLiteral("GainsAbilitiesOfDefined")) ||
+            granted.has(QStringLiteral("RemoveNonManaAbilities")) || changesLandTypes(granted) ||
             grantsAbilityChangingStatic(face, granted, depth + 1)) {
             return true;
         }
@@ -239,6 +251,7 @@ KeywordAbility keywordAbility(const QString &keyword)
         "horsemanship",
         "impending",
         "improvise",
+        "increment",
         "indestructible",
         "infect",
         "ingest",
@@ -275,6 +288,7 @@ KeywordAbility keywordAbility(const QString &keyword)
         "offspring",
         "onlyuntapchosen",
         "overload",
+        "paradigm",
         "partner",
         "partner with",
         "paylifeinsteadof",
@@ -310,6 +324,8 @@ KeywordAbility keywordAbility(const QString &keyword)
         "squad",
         "start your engines",
         "starting intensity",
+        "stickersheet",
+        "storied",
         "storm",
         "strive",
         "sunburst",
@@ -328,6 +344,7 @@ KeywordAbility keywordAbility(const QString &keyword)
         "untapadjust",
         "vanishing",
         "vigilance",
+        "visit",
         "ward",
         "warp",
         "web-slinging",
@@ -464,6 +481,14 @@ void AbilityFacts::addKeyword(const QString &keyword, bool certain)
     }
 }
 
+void AbilityFacts::dropActivated()
+{
+    hasActivated = false;
+    hasTap = false;
+    hasNonTap = false;
+    activatedKnown = false;
+}
+
 void AbilityFacts::addUnread()
 {
     manaKnown = false;
@@ -502,9 +527,12 @@ bool grantsAbilityChangingStatic(const CardFace &face, const ScriptAbility &line
 
 bool changesAbilityFacts(const CardFace &face, const ScriptAbility &line)
 {
+    if (affectsPlayersOnly(line)) {
+        return false;
+    }
     if (line.has(QStringLiteral("AddAbility")) || line.has(QStringLiteral("GainsAbilitiesOf")) ||
-        line.has(QStringLiteral("GainsAbilitiesOfDefined")) || changesLandTypes(line) ||
-        grantsAbilityChangingStatic(face, line)) {
+        line.has(QStringLiteral("GainsAbilitiesOfDefined")) || line.has(QStringLiteral("RemoveNonManaAbilities")) ||
+        changesLandTypes(line) || grantsAbilityChangingStatic(face, line)) {
         return true;
     }
     for (const QString &keyword : namesIn(line, QStringLiteral("AddKeyword"))) {

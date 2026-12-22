@@ -134,6 +134,11 @@ TEST(AbilityFacts, StaticsThatChangeAbilitiesAreFound)
     EXPECT_TRUE(changes("Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Nested"));
     EXPECT_TRUE(changes("Mode$ Continuous | Affected$ Land | AddType$ Swamp"));
     EXPECT_TRUE(changes("Mode$ Continuous | Affected$ Card.Self | GainsAbilitiesOf$ Creature"));
+    EXPECT_TRUE(changes("Mode$ Continuous | Affected$ Land | RemoveNonManaAbilities$ True"));
+    // Ashiok, Dream Render: the player has the keyword, no card does.
+    EXPECT_FALSE(changes("Mode$ Continuous | Affected$ Opponent | AddKeyword$ NobodyKnowsThis"));
+    EXPECT_FALSE(changes("Mode$ Continuous | Affected$ You,Player.Opponent | AddKeyword$ NobodyKnowsThis"));
+    EXPECT_TRUE(changes("Mode$ Continuous | Affected$ You,Permanent.YouCtrl | AddKeyword$ NobodyKnowsThis"));
     EXPECT_FALSE(changes("Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Plain"));
     EXPECT_FALSE(changes("Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying & Ward:2 | AddPower$ 1"));
     EXPECT_FALSE(changes("Mode$ Continuous | Affected$ Creature | AddType$ Angel"));
