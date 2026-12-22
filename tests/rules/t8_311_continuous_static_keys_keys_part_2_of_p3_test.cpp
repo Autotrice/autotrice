@@ -81,3 +81,19 @@ TEST(T8_311ContinuousStaticKeysPart2, AnUnsupportedTriggerSelectorPartNamesItsel
     EXPECT_FALSE(gains.supported());
     EXPECT_TRUE(gains.unreadKeys.contains(QStringLiteral("GainsTriggerAbsOf")));
 }
+
+TEST(T8_311ContinuousStaticKeysPart2, ATypeGrantFromACommandZoneHostIsRead)
+{
+    // Nyx: the type grant is hosted from the command zone, a zone the walk reads, so EffectZone$ is not a reason.
+    const QStringList veto = vetoOf(cardText(
+        QStringLiteral("Mode$ Continuous | EffectZone$ Command | Affected$ Creature.!token | AddType$ Enchantment")));
+    EXPECT_FALSE(veto.contains(QStringLiteral("static-param:Continuous.EffectZone"))) << veto.join(',').toStdString();
+}
+
+TEST(T8_311ContinuousStaticKeysPart2, APtStaticFromTheStackKeepsItsHostZoneReason)
+{
+    // The walk hosts a stack static, but a P/T change on a stack card is not applied: the zone stays the reason.
+    const QStringList veto = vetoOf(cardText(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | "
+                                                            "AddPower$ 1 | AddToughness$ 1 | EffectZone$ Stack")));
+    EXPECT_TRUE(veto.contains(QStringLiteral("static-param:Continuous.EffectZone"))) << veto.join(',').toStdString();
+}

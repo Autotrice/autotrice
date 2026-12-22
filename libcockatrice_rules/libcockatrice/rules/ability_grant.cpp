@@ -451,6 +451,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     }
     const bool hasFrom = ability.has(QStringLiteral("GainsAbilitiesOf"));
     const bool hasDefined = ability.has(QStringLiteral("GainsAbilitiesOfDefined"));
+    result.hasFrom = hasFrom || hasDefined;
     if (hasFrom && hasDefined) {
         refuse(QStringLiteral("GainsAbilitiesOfDefined"),
                {attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesOfDefined"))});

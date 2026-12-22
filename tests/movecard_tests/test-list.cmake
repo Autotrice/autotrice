@@ -801,6 +801,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_185_balance_handler_test
   t8_196_combat_history_across_turns_test
   t8_187_chooseevenodd_handler_test
+  t8_311_continuous_static_keys_keys_part_2_of_p3_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test
