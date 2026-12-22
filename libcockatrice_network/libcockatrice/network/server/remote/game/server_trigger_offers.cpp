@@ -2049,13 +2049,13 @@ void offerTriggers(Server_Game *game,
                     // order). The watcher's own controller when they are the same player.
                     Server_Player *offerController = watcher.controller;
                     if (spec.triggerController == rules::TriggerSpec::TriggerPlayer::TriggeredCardController) {
-                        if (auto *moved = qobject_cast<Server_Player *>(
-                                game->getPlayers().value(event.controllerId, nullptr))) {
+                        if (auto *moved =
+                                qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId, nullptr))) {
                             offerController = moved;
                         }
                     }
-                    candidates.append({e, w, i, rankOf(offerController->getPlayerId()), -1, dealtAmount,
-                                       matchedBatch, opponentsAttacked});
+                    candidates.append({e, w, i, rankOf(offerController->getPlayerId()), -1, dealtAmount, matchedBatch,
+                                       opponentsAttacked});
                     candidates.last().offerController =
                         offerController == watcher.controller ? nullptr : offerController;
                     const int originalCandidate = int(candidates.size()) - 1;

@@ -28,7 +28,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 // RNG_Abstract *rng is provided by movecard_rng.cpp (every movecard test links it).
 
 namespace
@@ -90,11 +89,10 @@ const char *kMoth =
     "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ TriggeredNewCardLKICopy | Tapped$ True\n";
 
 // An enchantment watching any opponent's creature enter; the trigger belongs to that creature's controller.
-const char *kWatch =
-    "Name:Test Watch\nManaCost:1\nTypes:Enchantment\n"
-    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
-    "TriggerZones$ Battlefield | TriggerController$ TriggeredCardController | Execute$ TrigDraw\n"
-    "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n";
+const char *kWatch = "Name:Test Watch\nManaCost:1\nTypes:Enchantment\n"
+                     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
+                     "TriggerZones$ Battlefield | TriggerController$ TriggeredCardController | Execute$ TrigDraw\n"
+                     "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n";
 
 std::string makeDeck()
 {
@@ -301,11 +299,11 @@ TEST_F(ChangeZoneTriggerControllerTest, ParsesTriggeredCardControllerForAnyCard)
     }
     for (const char *valid : {"Creature.YouCtrl,Creature.OppCtrl", "Creature.YouCtrl,Creature", "Creature.YouCtrl,Card.Self", "Creature.OppCtrl"}) {
         EXPECT_TRUE(parse(QString("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ %1 | "
-                                   "TriggerController$ TriggeredCardController | Execute$ X")
-                               .arg(valid)
-                               .toUtf8()
-                               .constData())
-                         .unsupported.isEmpty())
+                                  "TriggerController$ TriggeredCardController | Execute$ X")
+                              .arg(valid)
+                              .toUtf8()
+                              .constData())
+                        .unsupported.isEmpty())
             << valid;
     }
     EXPECT_TRUE(parse("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Other | "
