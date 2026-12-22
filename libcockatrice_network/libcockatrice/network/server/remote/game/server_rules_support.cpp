@@ -2185,6 +2185,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                         break;
                     }
                 }
+                // SHARES-REFS `LastCastThisTurn`: the colours of the spell cast most recently this turn. With no
+                // cast yet the reference is known and empty: nothing shares a colour with it.
+                facts.lastCastColorRef.known = true;
+                if (!history->casts.isEmpty()) {
+                    const rules::SpellFacts &lastCast = history->casts.last().spell;
+                    facts.lastCastColorRef.known = lastCast.colorsKnown;
+                    facts.lastCastColorRef.colors = lastCast.colors;
+                }
             }
             // CAST-RECORD `activated`: a planeswalker's activated abilities are its loyalty abilities, recorded per
             // turn epoch.
