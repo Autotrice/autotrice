@@ -24,13 +24,20 @@ struct DamageParty
     /// `Player.TriggeredDefendingPlayer`: the player the damage was dealt to as the defending player. Combat
     /// damage to a player can only be dealt to the player the source attacks, so the damaged player is that one.
     bool triggeredDefendingPlayer = false;
+    /// `Player.attackedYouTheirLastTurn` / `Opponent.attackedYouTheirLastTurn`: the damaged player attacked the
+    /// trigger's controller during that player's own last turn. The Opponent form additionally requires the damaged
+    /// player not to be the controller.
+    bool attackedYouTheirLastTurn = false;
+    bool attackedYouTheirLastTurnOpponent = false;
     bool cards = false;    ///< at least one card alternative is written
     ValidSelector card;    ///< the card alternatives only, judged against the source or the damaged card
     bool selfOnly = false; ///< the card alternatives are exactly `Card.Self`
 
     /// True when a player target is accepted. @p controlledByYou: the damaged player is the trigger's controller.
     /// @p isDefendingPlayer: the damaged player is the defending player (combat damage dealt to a player).
-    [[nodiscard]] bool acceptsPlayer(bool controlledByYou, bool isDefendingPlayer = false) const;
+    /// @p attackedYouLastTurn: the damaged player attacked the controller during their own last turn.
+    [[nodiscard]] bool
+    acceptsPlayer(bool controlledByYou, bool isDefendingPlayer = false, bool attackedYouLastTurn = false) const;
 };
 
 /// The `Mode$ DamageDone` / `DamageDoneOnce` / `DamageDealtOnce` / `DamageAll` part of a `T:` line. Parsed by

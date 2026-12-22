@@ -367,10 +367,10 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         const bool block = modes.contains(QLatin1String("CantBlock"));
         if (attack || block) {
             for (const QString &part : modes) {
-                if (part == QLatin1String("CantBeActivated") || part == QLatin1String("CantCrew") ||
-                    part == QLatin1String("CantTransform")) {
+                if (part == QLatin1String("CantBeActivated")) {
                     result.manualModes.append(part);
-                } else if (part != QLatin1String("CantAttack") && part != QLatin1String("CantBlock")) {
+                } else if (part != QLatin1String("CantAttack") && part != QLatin1String("CantBlock") &&
+                           part != QLatin1String("CantCrew") && part != QLatin1String("CantTransform")) {
                     result.reasons.append(QStringLiteral("mode:") + part);
                 }
             }
