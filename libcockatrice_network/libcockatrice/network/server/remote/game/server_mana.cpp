@@ -3854,10 +3854,12 @@ bool discardCostBlocked(Server_Game *game,
 /// ALT-COST-PICK: the cards an alternative cost's card part may take: matching cards in the payer's hand, or matching
 /// permanents the payer controls that can leave the battlefield the way the cost says. A Tap pick takes untapped
 /// permanents; one that came under the payer's control this turn may pay (CR 302.6 is only about {T} costs).
+/// @p spell is the card being cast: the source a filter's `Self` names (a bare `SharesColorWith`, #2289).
 QList<Server_Card *> altPickCards(Server_Game *game,
                                   Server_Player *player,
                                   const rules::CardScriptLibrary &library,
-                                  const rules::AltCostPick &pick)
+                                  const rules::AltCostPick &pick,
+                                  const Server_Card *spell)
 {
     QList<Server_Card *> result;
     const bool fromHand = pick.kind == rules::AltCostPick::ExileFromHand || pick.kind == rules::AltCostPick::Discard;
@@ -3876,7 +3878,7 @@ QList<Server_Card *> altPickCards(Server_Game *game,
         if (pick.kind == rules::AltCostPick::Tap && card->getTapped()) {
             continue;
         }
-        rules::CardFacts facts = serverrules::factsOf(library, card, true);
+        rules::CardFacts facts = serverrules::factsOf(library, card, true, false, false, spell);
         facts.ownerKnown = !fromTable;
         facts.youOwn = true;
         if (pick.selector.matches(facts) != rules::Match::Yes) {
@@ -3970,7 +3972,7 @@ QList<Server_Card *> beholdCards(Server_Game *game,
     rules::AltCostPick fromHand;
     fromHand.kind = rules::AltCostPick::ExileFromHand;
     fromHand.selector = behold.selector;
-    QList<Server_Card *> result = altPickCards(game, player, library, fromHand);
+    QList<Server_Card *> result = altPickCards(game, player, library, fromHand, spell);
     result.removeAll(const_cast<Server_Card *>(spell));
     for (const Server_Card *card : result) {
         inHand.insert(card->getId());
@@ -4698,7 +4700,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                 }
             } else {
-                QList<Server_Card *> candidates = altPickCards(game, player, *library, pick);
+                QList<Server_Card *> candidates = altPickCards(game, player, *library, pick, spell);
                 candidates.removeAll(spell); // a spell can't pay for itself
                 if (pick.kind == rules::AltCostPick::Tap) {
                     // A permanent this payment taps for mana (or convoke) can't be tapped for the cost as well.
@@ -4841,7 +4843,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (escapePick && !request.altCost && !request.hasCost && costProblems.isEmpty() && library && !altPickSpec) {
         // Escape (CR 702.138): the other graveyard cards are exiled as part of the cost. Too few of them, and the cast
         // stays as it was (priced, the exile left to the player).
-        const QList<Server_Card *> candidates = altPickCards(game, player, *library, *escapePick);
+        const QList<Server_Card *> candidates = altPickCards(game, player, *library, *escapePick, spell);
         if (candidates.size() < escapePick->count) {
             result.issues
                 << QStringLiteral("Escape: %1 isn't there to exile; exile the cards by hand").arg(escapePick->raw);
@@ -4905,7 +4907,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     altChosen << source->getId();
                 } else {
-                    QList<Server_Card *> candidates = altPickCards(game, player, *library, pick);
+                    QList<Server_Card *> candidates = altPickCards(game, player, *library, pick, spell);
                     if (pick.kind == rules::AltCostPick::Tap) {
                         // A permanent this payment taps for mana (or convoke) can't be tapped for the cost as well.
                         QSet<int> tappedForMana(request.convokePicks.cbegin(), request.convokePicks.cend());

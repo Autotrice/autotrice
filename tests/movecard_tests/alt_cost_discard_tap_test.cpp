@@ -129,14 +129,19 @@ const char *kScripts[][2] = {
                "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ tapXType<2/Creature> | "
                "Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"mayhem", "Name:Test Mayhem\nManaCost:5 R\nTypes:Instant\nK:Mayhem:R\nA:SP$ Draw | NumCards$ 1\n"},
+    // #2289: discard a card that shares a colour with the spell (a bare SharesColorWith names the spell itself).
+    {"dischue",
+     "Name:Test Discard Hue\nManaCost:5 U\nTypes:Instant\n"
+     "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ "
+     "Discard<1/Card.SharesColorWith/card that shares a color> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Ox", "Test Elf", "Test Rock", "Test Cache", "Test Pit", "Test Voidstone", "Test Limbo",
-          "Test Discard", "Test Discard Instant", "Test Discard Two", "Test Tap", "Test Tap Two", "Test Mayhem"}) {
+    for (const char *name : {"Test Bear", "Test Ox", "Test Elf", "Test Rock", "Test Cache", "Test Pit",
+                             "Test Voidstone", "Test Limbo", "Test Discard", "Test Discard Instant", "Test Discard Two",
+                             "Test Tap", "Test Tap Two", "Test Mayhem", "Test Discard Hue"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -517,6 +522,35 @@ TEST_F(AltCostDiscardTapTest, DiscardAsksForACardOfTheTypeAndUndoReturnsIt)
     EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(id), nullptr);
     EXPECT_EQ(discardsThisTurn(p), discards);
     EXPECT_NE(zone(p, ZoneNames::STACK)->getCard(spell->getId()), nullptr);
+}
+
+// #2289: `Discard<1/Card.SharesColorWith>` offers the cards that share a colour with the spell being cast, and only
+// those: the spell is the filter's source.
+TEST_F(AltCostDiscardTapTest, ADiscardThatSharesAColorWithTheSpellIsOffered)
+{
+    startGame();
+    Server_Player *p = players[0];
+    for (const char *name : {"Test Discard", "Test Discard Instant", "Test Discard Two", "Test Tap", "Test Tap Two",
+                             "Test Bear", "Test Discard Hue"}) {
+        emptyHandOf(p, name);
+    }
+    Server_Card *blue = put(p, "Test Discard Instant", ZoneNames::HAND);
+    ASSERT_NE(blue, nullptr);
+    ASSERT_NE(put(p, "Test Bear", ZoneNames::HAND), nullptr); // green: shares no colour with a blue spell
+    const int id = blue->getId();
+    CAST(spell, "Test Discard Hue", p);
+    GameEventStorage ges;
+    EXPECT_FALSE(pay(p, spell, ges, Pay{.alt = true}).response.paid());
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr) << "a card sharing a colour can pay, so the player is asked";
+    EXPECT_EQ(prompt->spec.kind, PromptSpec::PickCards);
+    ASSERT_EQ(prompt->spec.options.size(), 1) << "only the blue card shares a colour with the blue spell";
+    EXPECT_EQ(prompt->spec.options.first().cardId, id);
+    answer(p, 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_NE(zone(p, ZoneNames::GRAVE)->getCard(id), nullptr);
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(id), nullptr);
 }
 
 TEST_F(AltCostDiscardTapTest, TheSpellItselfCannotBeDiscardedForIt)
