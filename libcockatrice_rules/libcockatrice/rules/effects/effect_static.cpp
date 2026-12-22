@@ -31,6 +31,7 @@
 #include "../lose_abilities.h"
 #include "../mana_ability.h"
 #include "../mana_convert_spec.h"
+#include "../memory_spec.h"
 #include "../play_permission_static.h"
 #include "../player_spec.h"
 #include "../pt_static.h"
@@ -56,6 +57,24 @@ bool endOfTurnDuration(const QString &value)
     const QString duration = value.trimmed();
     return duration.isEmpty() || duration == QLatin1String("EOT") || duration == QLatin1String("EndOfTurn") ||
            duration == QLatin1String("End of Turn") || duration == QLatin1String("UntilEndOfTurn");
+}
+
+/// The player-valued `RememberObjects$` forms an Effect carries: the ones the resolve side can name from the
+/// effect's own context (definedresolver reads each).
+bool effectRememberPlayerForm(const QString &form)
+{
+    switch (PlayerSpec::parse(form).kind) {
+        case PlayerSpec::Kind::You:
+        case PlayerSpec::Kind::TargetedController:
+        case PlayerSpec::Kind::IsRemembered:
+        case PlayerSpec::Kind::ChosenPlayer:
+        // FX-S4-PARTS: the chain's targeted player (a `TargetedPlayer` part), and the offered trigger's activator.
+        case PlayerSpec::Kind::TargetedPlayer:
+        case PlayerSpec::Kind::TriggeredActivator:
+            return true;
+        default:
+            return false;
+    }
 }
 
 /// Whether @p line reads the number an Effect stamped with `SetChosenNumber$`: the word `Chosen` / `ChosenNumber`
@@ -311,19 +330,6 @@ bool onlyExcludes(const ScriptAbility &trigger, const QString &word)
     return named;
 }
 
-/// FX-S4-PARTS: whether @p form is a `RememberObjects$` player part the server resolves: the chain's targeted
-/// player, or a player of the offered trigger's record (its event player or its activator). `Targeted` alone is a
-/// card form: the caller treats it as a player only when the link's one target is a player.
-bool rememberedPlayerForm(const QString &form)
-{
-    if (form == QLatin1String("Targeted") || form.startsWith(QLatin1String("Targeted."))) {
-        return false;
-    }
-    const PlayerSpec who = PlayerSpec::parse(form);
-    return who.kind == PlayerSpec::Kind::TargetedPlayer || who.kind == PlayerSpec::Kind::TriggeredPlayer ||
-           who.kind == PlayerSpec::Kind::TriggeredActivator;
-}
-
 /// FX-S4-PARTS: whether the `Execute$` chain of @p trigger reads the remembered set as a player
 /// (`Defined$ Player.IsRemembered`, `ValidPlayer$ ...IsRemembered`), which a remembered player serves.
 bool chainReadsRememberedPlayer(const ScriptAbility &trigger, const QMap<QString, QString> &svars)
@@ -337,7 +343,8 @@ bool chainReadsRememberedPlayer(const ScriptAbility &trigger, const QMap<QString
         }
         seen.insert(name);
         const QString value = svars.value(name);
-        if (value.contains(QLatin1String("Player.IsRemembered")) || value.contains(QLatin1String("RememberedPlayer"))) {
+        if (value.contains(QLatin1String("Player.IsRemembered")) ||
+            value.contains(QLatin1String("RememberedPlayer"))) {
             return true;
         }
         for (const auto &pair : ScriptAbility::parse(value).params) {
@@ -1267,6 +1274,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
 
     // FX-S4: the cards the effect remembers, and what happens when one of them moves.
     spec.rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
+    // `TargetedSource` is the source of what the link targeted. A targeted card is its own source (a permanent on
+    // the battlefield, a spell on the stack), which `Targeted` reads; a target that may be a player keeps the form.
+    if (spec.rememberObjects == QLatin1String("TargetedSource") && link.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec sourceTarget = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+        if (sourceTarget.hasCards && sourceTarget.players == TargetSpec::None) {
+            spec.rememberObjects = QStringLiteral("Targeted");
+        }
+    }
     spec.exileOnMoved = link.param(QStringLiteral("ExileOnMoved")).trimmed();
     spec.forgetOnMoved = link.param(QStringLiteral("ForgetOnMoved")).trimmed();
     // `ThisTargetedCard` is this link's own target, which is what `Targeted` means on a link with ValidTgts.
@@ -1333,63 +1348,36 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         const ValidSelector selector = ValidSelector::parse(spec.rememberValid);
         if (spec.rememberValid.isEmpty() || !selector.isSupported() || selector.usesDefender()) {
             spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.Valid"));
-        }
-    } else if (link.has(QStringLiteral("RememberObjects"))) {
-        // FX-S4: a remembered object is a Defined subject, so the shared reader decides which forms exist (the
-        // server gathers them with the same reader). FX-S4-PARTS: one value may name several subjects joined by
-        // `&`, a card form and/or a player form; the player is kept beside the cards. A form either reader can't
-        // name, or one whose zone or cost-paid record only another API resolves, stays manual with the value's own
-        // reason.
-        QStringList cardParts;
-        QString playerPart;
-        bool refusedPart = false;
-        for (const QString &raw :
-             link.param(QStringLiteral("RememberObjects")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
-            const QString part = [&] {
-                const QString text = raw.trimmed();
-                // The same aliases as the whole value above, applied per part.
-                if (text == QLatin1String("ThisTargetedCard")) {
-                    return QStringLiteral("Targeted");
-                }
-                if (text == QLatin1String("ParentTarget") && !link.has(QStringLiteral("ValidTgts"))) {
-                    return QStringLiteral("Targeted");
-                }
-                return text;
-            }();
-            if (part.isEmpty()) {
-                continue;
-            }
-            // `Targeted` is a player only when the link's one target is a player (the rewrite above kept it).
-            const bool targetIsPlayer =
-                remembersTargetedPlayer && !spec.remembersSelfToo &&
-                (part == QLatin1String("Targeted") || part.startsWith(QLatin1String("Targeted.")));
-            if (targetIsPlayer || rememberedPlayerForm(part)) {
-                refusedPart = refusedPart || !playerPart.isEmpty(); // one remembered player set
-                if (playerPart.isEmpty()) {
-                    playerPart = part;
-                }
-                continue;
-            }
-            const DefinedSpec remembered = DefinedSpec::parse(part);
-            if (!remembered.isSupported() || remembered.hasPlayerPart() ||
-                remembered.kind == DefinedSpec::ValidGraveyard || remembered.kind == DefinedSpec::DiscardedCards) {
-                refusedPart = true;
-            } else {
-                cardParts.append(part);
-            }
-        }
-        if (refusedPart || (cardParts.isEmpty() && playerPart.isEmpty())) {
-            spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") +
-                                link.param(QStringLiteral("RememberObjects")).trimmed());
         } else {
-            spec.rememberObjects = cardParts.join(QStringLiteral(" & "));
-            spec.rememberPlayerForm = playerPart;
-            spec.remembersPlayer = spec.remembersPlayer || !playerPart.isEmpty();
+            spec.remembersCards = true;
+        }
+    } else if (link.has(QStringLiteral("RememberObjects")) && !spec.remembersPlayer) {
+        // FX-S4: a remembered object is a Defined subject (cards) or a PlayerSpec (players); the server gathers each
+        // with the same readers. A form neither reader can name, or one whose zone or cost-paid record only another
+        // API resolves, stays manual with the form's own reason. `&` joins both kinds in the one remembered set.
+        for (const RememberObjectPart &part : rememberObjectParts(spec.rememberObjects)) {
+            if (part.player) {
+                if (!effectRememberPlayerForm(part.form)) {
+                    spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
+                }
+                spec.remembersPlayer = true;
+                continue;
+            }
+            const DefinedSpec remembered = DefinedSpec::parse(part.form);
+            if (!part.supported || remembered.kind == DefinedSpec::ValidGraveyard ||
+                remembered.kind == DefinedSpec::DiscardedCards) {
+                spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
+            } else {
+                spec.remembersCards = true;
+            }
         }
     }
     if (spec.remembersPlayer &&
         (link.has(QStringLiteral("ExileOnMoved")) || link.has(QStringLiteral("ForgetOnMoved")))) {
-        spec.reasons.append(QStringLiteral("param:Effect.ExileOnMoved.remembers-player"));
+        if (!spec.remembersCards) {
+            // A player has no card to watch leaving a zone.
+            spec.reasons.append(QStringLiteral("param:Effect.ExileOnMoved.remembers-player"));
+        }
     }
     if (spec.rememberObjects == QLatin1String("Targeted") || imprintsTargeted) {
         if (!link.has(QStringLiteral("ValidTgts"))) {
@@ -1405,8 +1393,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 spec.reasons.append(QStringLiteral("valid:Player"));
             }
         }
-    } else if (link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("EffectOwner")) &&
-               !spec.remembersPlayer) {
+    } else if (link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("EffectOwner"))) {
         spec.reasons.append(QStringLiteral("param:Effect.ValidTgts")); // a target nothing reads
     }
     // CE7: `EffectOwner$` is a player reference (PlayerSpec), resolved by the server with
@@ -1519,6 +1506,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (watchText.contains(QLatin1String("ChosenCard"))) {
                 // The chosen card is watched like a remembered one: the handler keeps it in the set.
                 spec.rememberObjects = QStringLiteral("ChosenCard");
+                spec.remembersCards = true;
                 continue;
             }
         }
@@ -1750,11 +1738,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     const bool chainNames = linkKeeps && chainMentionsRemembered(trigger, svars, word);
                     // FX-S4-PARTS: a chain that names the set as a player reads the player a player part
                     // remembered; the cards are still the only thing a card read may name.
-                    const bool chainReadsPlayer =
-                        chainNames && word == QLatin1String("Remembered") && spec.remembersPlayer &&
-                        chainReadsRememberedPlayer(trigger, svars);
-                    const bool chainReads = chainNames && word == QLatin1String("Remembered") &&
-                                            !spec.rememberObjects.isEmpty();
+                    const bool chainReadsPlayer = chainNames && word == QLatin1String("Remembered") &&
+                                                  spec.remembersPlayer &&
+                                                  chainReadsRememberedPlayer(trigger, svars);
+                    const bool chainReads =
+                        chainNames && word == QLatin1String("Remembered") && spec.remembersCards;
                     chainReadsRemembered = chainReadsRemembered || chainReads;
                     chainReadsPlayers = chainReadsPlayers || chainReadsPlayer;
                     refused = refused || (chainNames && !chainReads && !chainReadsPlayer);
@@ -1775,7 +1763,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     // A Phase trigger reads a remembered player; every other mode reads a remembered card.
                     const bool readsPlayer = trigger.api == QLatin1String("Phase");
                     const bool keepsWhatItReads =
-                        readsPlayer ? spec.remembersPlayer : !spec.rememberObjects.isEmpty();
+                        readsPlayer ? spec.remembersPlayer : spec.remembersCards;
                     refused = refused || !keepsWhatItReads || !marksRememberedSubject(trigger.api) || badMention;
                     if (trigger.api == QLatin1String("ChangesZone")) {
                         // Only leaving the battlefield. A remembered source would take the effect with it, and a
@@ -2068,7 +2056,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         if ((staticSvar.contains(QLatin1String("IsRemembered")) ||
              staticSvar.contains(QLatin1String("ExiledWithSource"))) &&
-            !readsRememberedPlayer && spec.rememberObjects.isEmpty()) {
+            !readsRememberedPlayer && !spec.remembersCards) {
             spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembered card this link never made
         }
         if (staticSvar.contains(QLatin1String("Imprinted")) &&
@@ -2117,7 +2105,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // pruning and undo are the effect's own (server_play_permissions.cpp addEffectPermissions).
                 continue;
             }
-            if (spec.rememberObjects.isEmpty() && spec.rememberPlayerForm.isEmpty()) {
+            if (spec.rememberObjects.isEmpty()) {
                 spec.reasons.append(QStringLiteral("static:MayPlay:not-remembered")); // nothing this link remembers
             }
             spec.mayPlay.append(name);

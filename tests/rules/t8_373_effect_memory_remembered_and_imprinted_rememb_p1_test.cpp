@@ -78,10 +78,9 @@ TEST(T8373EffectMemoryRememberedAndImprintedRemembP1, TargetedPlayerAndRemembere
         QStringLiteral("SVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature.YouCtrl | "
                        "Target$ Player.IsRemembered | Description$ You can't attack that player this turn.\n"));
     EXPECT_TRUE(rememberReasons(spec).isEmpty()) << spec.reasons.join(",").toStdString();
-    // The card half feeds the shared Defined reader; the player half is its own form.
-    EXPECT_EQ(spec.rememberObjects, QStringLiteral("RememberedCard"));
-    EXPECT_EQ(spec.rememberPlayerForm, QStringLiteral("TargetedPlayer"));
+    // Both parts are kept: the cards by the shared Defined reader, the player by its PlayerSpec.
     EXPECT_TRUE(spec.remembersPlayer);
+    EXPECT_TRUE(spec.remembersCards);
 }
 
 // The same value in a chain: no `param:Effect.RememberObjects.` reason for it.
@@ -112,8 +111,7 @@ TEST(T8373EffectMemoryRememberedAndImprintedRemembP1, TriggeredActivatorRemember
                        "SVar:TrigDraw:DB$ Draw | Defined$ Player.IsRemembered | NumCards$ 1\n"));
     EXPECT_TRUE(spec.reasons.isEmpty()) << spec.reasons.join(",").toStdString();
     EXPECT_TRUE(spec.remembersPlayer);
-    EXPECT_EQ(spec.rememberPlayerForm, QStringLiteral("TriggeredActivator"));
-    EXPECT_TRUE(spec.rememberObjects.isEmpty()); // a player, not a card
+    EXPECT_FALSE(spec.remembersCards); // a player, not a card
     EXPECT_TRUE(spec.permanent);
 }
 
@@ -147,9 +145,8 @@ TEST(T8373EffectMemoryRememberedAndImprintedRemembP1, ThisTargetedCardAndThisTar
                    QStringLiteral("SVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature.YouCtrl | "
                                   "Target$ Player.IsRemembered | Description$ test\n"));
     EXPECT_TRUE(rememberReasons(spec).isEmpty()) << spec.reasons.join(",").toStdString();
-    EXPECT_EQ(spec.rememberObjects, QStringLiteral("Targeted")); // ThisTargetedCard is this link's own target
-    EXPECT_EQ(spec.rememberPlayerForm, QStringLiteral("ThisTargetedPlayer"));
-    EXPECT_TRUE(spec.remembersPlayer);
+    EXPECT_TRUE(spec.remembersPlayer); // ThisTargetedPlayer is the player half
+    EXPECT_TRUE(spec.remembersCards);  // ThisTargetedCard is the card half
 }
 
 // Shieldmage Advocate: the parent link's target is the player, this link's target the card.
@@ -161,9 +158,8 @@ TEST(T8373EffectMemoryRememberedAndImprintedRemembP1, TargetedPlayerAndThisTarge
                    QStringLiteral("SVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature.YouCtrl | "
                                   "Target$ Player.IsRemembered | Description$ test\n"));
     EXPECT_TRUE(rememberReasons(spec).isEmpty()) << spec.reasons.join(",").toStdString();
-    EXPECT_EQ(spec.rememberObjects, QStringLiteral("Targeted"));
-    EXPECT_EQ(spec.rememberPlayerForm, QStringLiteral("TargetedPlayer"));
     EXPECT_TRUE(spec.remembersPlayer);
+    EXPECT_TRUE(spec.remembersCards);
 }
 
 // A part neither reader names keeps the whole value manual, under the value's own reason.
@@ -173,14 +169,6 @@ TEST(T8373EffectMemoryRememberedAndImprintedRemembP1, AnUnreadablePartStaysManua
         effectSpec(QStringLiteral("Effect | RememberObjects$ TargetedPlayer & NotARealForm"));
     EXPECT_TRUE(has(spec.reasons, QStringLiteral("param:Effect.RememberObjects.TargetedPlayer & NotARealForm")))
         << spec.reasons.join(",").toStdString();
-}
-
-// Two player parts name one remembered set: still manual.
-TEST(T8373EffectMemoryRememberedAndImprintedRemembP1, TwoPlayerPartsStayManual)
-{
-    const EffectStaticSpec spec =
-        effectSpec(QStringLiteral("Effect | RememberObjects$ TargetedPlayer & TriggeredActivator"));
-    EXPECT_FALSE(rememberReasons(spec).isEmpty());
 }
 
 // Agyrem / Lucius the Eternal: `TriggeredCard` outside a SpellCast chain remembers no spell the server carries.

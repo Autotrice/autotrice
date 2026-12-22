@@ -89,13 +89,19 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
         remember != QLatin1String("False")) {
         reasons.append(QStringLiteral("param:TargetOnly.RememberTargets"));
     }
-    // Other values (`TargetedController`, ...) or player targets remember players or other objects, which are not kept.
+    // `RememberObjects$` keeps this link's own targets: `Targeted` / `ThisTargetedCard` (cards, and the players a
+    // player target made) and `TargetedController` (the player whose zone the target is in). Other values name
+    // objects the link doesn't hold.
     const QString objects = ability.param(QStringLiteral("RememberObjects")).trimmed();
+    const bool bareYou =
+        !ability.has(QStringLiteral("ValidTgts")) &&
+        PlayerSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind == PlayerSpec::Kind::You;
     if (ability.has(QStringLiteral("RememberObjects")) &&
-        ((objects != QLatin1String("Targeted") && objects != QLatin1String("ThisTargetedCard")) ||
-         targetsAnyPlayer(ability.param(QStringLiteral("ValidTgts"))) ||
-         (!ability.has(QStringLiteral("ValidTgts")) &&
-          PlayerSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind == PlayerSpec::Kind::You))) {
+        (objects != QLatin1String("Targeted") && objects != QLatin1String("ThisTargetedCard") &&
+         objects != QLatin1String("TargetedController"))) {
+        reasons.append(QStringLiteral("param:TargetOnly.RememberObjects"));
+    } else if (ability.has(QStringLiteral("RememberObjects")) && bareYou) {
+        // A bare `You` with no `ValidTgts$` names a player to pick nothing from: there is nothing to remember.
         reasons.append(QStringLiteral("param:TargetOnly.RememberObjects"));
     }
     // The imprinted set holds cards only: a player target (or a bare `You`) has none to keep.
