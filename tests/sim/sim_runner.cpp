@@ -3037,6 +3037,7 @@ struct Issue
 QString normalizeDetail(const QString &detail, const QString &card)
 {
     QString d = detail;
+    d.remove(QRegularExpression("goo\\.gle/debug\\w*")); // protobuf DebugString markers (debugstr/debugonly) vary between builds
     d.replace(QRegularExpression(":\\s*[^:]*?#\\d+(?= in )"), ": <card>"); // "3 lifecycle hygiene: <any name>#12 in A's rfg"
     d.replace(card, "<card>");
     d.replace("Grizzly Bears", "<card>");
@@ -3065,7 +3066,8 @@ Issue issueOf(const Options &opt, const Result &r)
     is.cls = r.outcome;
     is.api = apiOf(opt, r);
     is.detail = normalizeDetail(r.outcomeDetail, opt.probeCard);
-    is.id = QString::fromLatin1(QCryptographicHash::hash((is.cls + "|" + is.api + "|" + is.detail).toUtf8(), QCryptographicHash::Sha1).toHex().left(8));
+    // the raw detail is cut at 400 chars before normalizing, so its length varies with digits stripped: hash a fixed prefix
+    is.id = QString::fromLatin1(QCryptographicHash::hash((is.cls + "|" + is.api + "|" + is.detail.left(200)).toUtf8(), QCryptographicHash::Sha1).toHex().left(8));
     return is;
 }
 

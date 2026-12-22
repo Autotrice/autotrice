@@ -7,7 +7,7 @@
         "Island",
         "Forest"
     ],
-    "name": "urza-s-saga-undo-mismatch-b9ec9cd7",
+    "name": "urza-s-saga-undo-mismatch-aa201e7e",
     "origin": "found by sim_runner --probe-card \"Urza's Saga\" --policy first --seed 1 --probe-lore 2: undo_mismatch (5 undo probe: redo-resolve of Urza's Saga did not restore the state:\n  + (extra) A.stack#45 goo.gle/debugstr  id: 45 name: \"Urza\\'s Saga\" x: 0 y: 0 tapped: fals)",
     "setup": {
         "A": {
@@ -169,5 +169,5 @@
     "tokens": [
         "c_0_0_a_construct_total_artifacts"
     ],
-    "xfail": "b9ec9cd7"
+    "xfail": "aa201e7e"
 }
