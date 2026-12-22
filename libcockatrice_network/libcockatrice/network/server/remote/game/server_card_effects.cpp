@@ -60,6 +60,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/cant_regenerate.h>
@@ -433,11 +434,30 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             // X prompt above; price the mana with it.
             cost = cost.withX(ctx.spell ? qMax(0, ctx.spell->getXPaid()) : 0);
         }
+        // t8-318: `DefinedCost_Self` is the source permanent's own mana cost ("pay its mana cost"), read now from
+        // the card that bears the cost.
+        bool ownManaCost = false;
+        for (const rules::CostPart &each : unless.allParts()) {
+            ownManaCost = ownManaCost || each.kind == QLatin1String("DefinedCost_Self");
+        }
+        if (ownManaCost) {
+            const rules::CardFace *face = ctx.sourcePermanent && ctx.library
+                                              ? serverrules::printedFaceOf(*ctx.library, ctx.sourcePermanent)
+                                              : nullptr;
+            if (!face) {
+                return false; // the card that bears the cost is gone: its mana cost can't be read
+            }
+            for (const rules::ManaShard &shard : rules::ManaCost::parse(face->manaCost).shards) {
+                cost.mana.shards.append(shard);
+            }
+        }
         text = literalText;
         if (unless.hasPart) {
             // G9c: the mana (when the cost has some) and every part, as one cost.
             QStringList pieces;
-            for (const rules::ManaShard &shard : unless.hasMana ? unless.cost.mana.shards : QList<rules::ManaShard>()) {
+            const QList<rules::ManaShard> shards =
+                ownManaCost ? cost.mana.shards : (unless.hasMana ? unless.cost.mana.shards : QList<rules::ManaShard>());
+            for (const rules::ManaShard &shard : shards) {
                 pieces.append(QStringLiteral("{%1}").arg(shard.text));
             }
             const QString mana = pieces.join(QString());
@@ -454,6 +474,18 @@ bool unlessOwed(const rules::UnlessSpec &unless,
     cost = rules::Cost::parse(QString::number(qMax(0, amount)));
     text = QStringLiteral("{%1}").arg(qMax(0, amount));
     return true;
+}
+
+/// t8-318: a part priced from the board when the cost is planned (`DefinedCost_Self`: the source's own mana cost)
+/// has no effect link but still owes mana, so the payer is asked like a mana-only cost.
+bool unlessPricesOwnMana(const rules::UnlessSpec &unless)
+{
+    for (const rules::CostPart &each : unless.allParts()) {
+        if (each.kind == QLatin1String("DefinedCost_Self")) {
+            return true;
+        }
+    }
+    return false;
 }
 
 using resolvearms::Target;
@@ -1446,6 +1478,56 @@ QList<Target> pickRandomTargets(QList<Target> pool, int count)
     return picked;
 }
 
+/// T5-TARGET-CONSTRAINTS: `TargetsWithoutSameCreatureType$ True`: no two arrows may name creatures that share a
+/// creature type (Rivals' Duel: "choose two target creatures that share no creature types"). Reading a target's
+/// creature types is a battlefield fact: a card whose types can't be read refuses, never passes.
+QString sharedCreatureTypeReason(const rules::CardScriptLibrary &library,
+                                 Server_Player *caster,
+                                 const rules::ScriptAbility &link,
+                                 const QList<Target> &targets)
+{
+    if (link.param(QStringLiteral("TargetsWithoutSameCreatureType")).trimmed() != QLatin1String("True") ||
+        targets.size() < 2) {
+        return {};
+    }
+    QList<QPair<QStringList, bool>> seen; // creature subtypes, changeling
+    for (const Target &each : targets) {
+        if (!each.card || !each.controller) {
+            return QStringLiteral("can't tell the creature types of one of the targets; resolve it by hand");
+        }
+        const rules::CardFacts facts = factsOf(library, each.card, each.controller == caster);
+        if (!facts.typesKnown) {
+            return QStringLiteral("can't tell the creature types of %1; resolve it by hand").arg(nameOf(each.card));
+        }
+        QStringList subtypes;
+        for (const QString &word : facts.types) {
+            if (!rules::isCardTypeWord(word) && rules::subtypeOwner(word) == QLatin1String("Creature")) {
+                subtypes.append(word);
+            }
+        }
+        seen.append({subtypes, facts.changeling});
+    }
+    for (int i = 0; i < seen.size(); ++i) {
+        for (int j = i + 1; j < seen.size(); ++j) {
+            const QStringList &a = seen.at(i).first;
+            const QStringList &b = seen.at(j).first;
+            const bool aAny = seen.at(i).second || !a.isEmpty();
+            const bool bAny = seen.at(j).second || !b.isEmpty();
+            if (!aAny || !bAny) {
+                continue; // no creature type on one side: nothing can be shared
+            }
+            bool shares = seen.at(i).second || seen.at(j).second;
+            for (const QString &type : a) {
+                shares = shares || b.contains(type);
+            }
+            if (shares) {
+                return QStringLiteral("this spell's targets must share no creature type; change an arrow");
+            }
+        }
+    }
+    return {};
+}
+
 /// The refusal for @p count arrows on a link that takes @p min..@p max, or an empty string.
 QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int count)
 {
@@ -1597,6 +1679,10 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
         if (same && controllers.size() > 1) {
             return QStringLiteral("this spell's targets must share one controller; change an arrow");
         }
+    }
+    // TargetsWithoutSameCreatureType$ True: the arrows name creatures of pairwise different creature types.
+    if (const QString reason = sharedCreatureTypeReason(library, caster, link, targets); !reason.isEmpty()) {
+        return reason;
     }
     return {};
 }
@@ -5237,7 +5323,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                     {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
                     if (askedBefore) {
                         // G9c: a free X was asked above; keys hold the answer.
-                    } else if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty())) {
+                    } else if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty() &&
+                                            !unlessPricesOwnMana(unless))) {
                         keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                         owedFree = true;
                     } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent) ||

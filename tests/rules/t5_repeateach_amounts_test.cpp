@@ -123,11 +123,13 @@ TEST(RepeatEachAmounts, ATurnHistoryCountOnTheLeadingLinkIgnoresLaterLinks)
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
 }
 
-TEST(RepeatEachAmounts, AnUnreadableExpressionIsStillRefused)
+TEST(RepeatEachAmounts, ACountSumOfTheFrameIsLeftToTheResolver)
 {
+    // `Count$Valid <sel>$CardPower` sums a property over the matching cards: the plan cannot bake it, but the
+    // resolver reads it while the pass runs, with the pass player framed.
     QMap<QString, QString> svars{{"DBA", "DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X"},
                                  {"X", "Count$Valid Creature.RememberedPlayerCtrl$CardPower"}};
     const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(rules::ScriptAbility::parse(kRepeat), svars);
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("repeat:Draw.NumCards.expr")));
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.amounts.isEmpty());
 }

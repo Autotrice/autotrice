@@ -77,6 +77,39 @@ void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remember
     }
 }
 
+namespace
+{
+
+/// T8-439: the chain's memory (a RepeatEach pass frame among others) as card facts. Every zone's facts go through
+/// it, so a count that names the iteration's subject (`Remembered` / `IsRemembered`, `RememberedPlayerCtrl`) is
+/// judged wherever its cards are, not only on the battlefield.
+void applyRememberedFacts(rules::CardFacts &facts,
+                          const RememberedCards *remembered,
+                          const Server_Card *card,
+                          const Server_Player *controller)
+{
+    if (!remembered) {
+        return;
+    }
+    if (remembered->produced) {
+        facts.rememberedKnown = true;
+        facts.isRemembered = remembered->cards.contains(const_cast<Server_Card *>(card));
+    }
+    if (remembered->playersProduced) {
+        facts.rememberedPlayerKnown = true;
+        for (const Server_Player *player : remembered->players) {
+            if (player == controller) {
+                facts.controlledByRememberedPlayer = true;
+            }
+            if (player) {
+                facts.rememberedPlayerIds.append(player->getPlayerId());
+            }
+        }
+    }
+}
+
+} // namespace
+
 void showHand(Server_AbstractPlayer *owner,
               Server_CardZone *hand,
               const QList<int> &cardIds,
@@ -470,17 +503,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 (ctx.targetPlayer ? ctx.targetPlayer : ctx.targetController) == player;
             // A RepeatEach pass frames its player as the remembered one, so a selector's RememberedPlayerCtrl /
             // RememberedPlayerOwn reads that player's cards.
-            if (ctx.remembered && ctx.remembered->playersProduced) {
-                facts.rememberedPlayerKnown = true;
-                for (Server_Player *remembered : ctx.remembered->players) {
-                    if (remembered == player) {
-                        facts.controlledByRememberedPlayer = true;
-                    }
-                    if (remembered) {
-                        facts.rememberedPlayerIds.append(remembered->getPlayerId());
-                    }
-                }
-            }
+            applyRememberedFacts(facts, ctx.remembered, card, player);
             applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
             if (ctx.game) {
                 serverrules::fillCombatRelations(
@@ -499,6 +522,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 placeFacts(facts, card, player, ZoneNames::GRAVE);
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
+                applyRememberedFacts(facts, ctx.remembered, card, player);
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
             board.highestGraveyard = std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave.size()));
@@ -516,6 +540,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     facts.manaCostKnown = false;
                     facts.colorsKnown = false;
                 }
+                applyRememberedFacts(facts, ctx.remembered, card, player);
                 (mine ? board.yourExile : board.oppExiles).append(facts);
             }
             board.exileKnown = true;
@@ -1001,6 +1026,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 facts.powerKnown = false;
                 facts.cmcKnown = false;
             }
+            applyRememberedFacts(facts, ctx.remembered, card,
+                                 card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer())
+                                                 : nullptr);
             list.append(facts);
         }
         board.remembered = list;

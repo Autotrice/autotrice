@@ -829,8 +829,17 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     Amount amount;
                     // T8-011: the shared amount table decides which keys read a per-iteration amount, so every API
                     // takesCountAmount() lists is measured the same way instead of a local two-entry list.
-                    if (!takesCountAmount(sub.api, key) || !parseCardAmount(svars.value(value.trimmed()), amount)) {
-                        r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                    // T8-439: a count the plan cannot bake is left to the resolver when the ordinary amount reader
+                    // can work it out while the pass runs (the pass frame supplies the remembered subject):
+                    // RememberedLKI, TriggeredCard totals, a colour chosen earlier in the chain. A plain
+                    // Remembered$Amount stays with the remembered-set machinery below.
+                    const QString amountText = svars.value(value.trimmed());
+                    const bool deferred = takesCountAmount(sub.api, key) && !rememberedAmountText(amountText) &&
+                                          CountExpr::parseAmount(value, svars).isSupported();
+                    if (!takesCountAmount(sub.api, key) || !parseCardAmount(amountText, amount)) {
+                        if (!deferred) {
+                            r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                        }
                     } else {
                         amount.link = linkIndex;
                         amount.key = key;
@@ -931,10 +940,18 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // The gate is an amount too: measured from the iteration's own count, it is written into the link
                 // per iteration instead of being read from the SVar's text.
                 const bool condition = key == QLatin1String("ConditionCheckSVar");
-                if (!parseAmount(svars.value(value.trimmed()), amount) &&
-                    !((takesCountAmount(sub.api, key) || condition) &&
-                      parseCountAmount(svars.value(value.trimmed()), svars, amount))) {
-                    r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                const QString amountText = svars.value(value.trimmed());
+                if (!parseAmount(amountText, amount) &&
+                    !((takesCountAmount(sub.api, key) || condition) && parseCountAmount(amountText, svars, amount))) {
+                    // T8-439: a count the plan cannot bake is left to the resolver when the ordinary amount reader
+                    // can work it out while the pass runs (the pass frame supplies the remembered player or card):
+                    // RememberedLKI, TriggeredCard totals, a colour chosen earlier in the chain. A plain
+                    // Remembered$Amount stays with the remembered-set machinery above.
+                    const bool deferred = takesCountAmount(sub.api, key) && !rememberedAmountText(amountText) &&
+                                          CountExpr::parseAmount(value, svars).isSupported();
+                    if (!deferred) {
+                        r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                    }
                 } else if (linkIndex != 0 && !amount.count) {
                     // A count is checked against every link of the iteration below (.after-iteration), so it may sit
                     // on any link; a player stat (life, hand size) is read before the iteration and must lead.

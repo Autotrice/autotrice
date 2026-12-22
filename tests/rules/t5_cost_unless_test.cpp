@@ -158,13 +158,10 @@ TEST(T5CostUnless, ShapesThatNeedAnotherSeamStayManual)
 {
     // Each keeps its own reason instead of running free; they need a payment the unless path does not plan yet.
     const QList<QPair<QString, QString>> refused = {
-        {QStringLiteral("DefinedCost_Self"), QStringLiteral("unless:cost:DefinedCost_Self")},
         {QStringLiteral("DefinedCost_Remembered_Minus2"), QStringLiteral("unless:cost:DefinedCost_Remembered_Minus2")},
         {QStringLiteral("DefinedCost_ChosenCard"), QStringLiteral("unless:cost:DefinedCost_ChosenCard")},
         {QStringLiteral("DefinedSACost_TriggeredSpellAbility"),
          QStringLiteral("unless:cost:DefinedSACost_TriggeredSpellAbility")},
-        {QStringLiteral("AddMana<1/R>"), QStringLiteral("unless:cost:AddMana<1/R>")},
-        {QStringLiteral("Behold<1/Elf>"), QStringLiteral("unless:cost:Behold<1/Elf>")},
         {QStringLiteral("CollectEvidence<9>"), QStringLiteral("unless:cost:CollectEvidence<9>")},
         {QStringLiteral("Waterbend<2>"), QStringLiteral("unless:cost:Waterbend<2>")},
         {QStringLiteral("ExileFromTop<1/Card>"), QStringLiteral("unless:cost:ExileFromTop<1/Card>")},
@@ -183,6 +180,6 @@ TEST(T5CostUnless, FaceSupportReportsTheSameShapes)
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ Draw<1/Player.Activator>")).isEmpty());
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ 1 PayLife<1>")).isEmpty());
     EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ PutCardToLibFromHand<1/0/Card>")).isEmpty());
-    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ Behold<1/Elf>"))
-                    .contains(QStringLiteral("unless:cost:Behold<1/Elf>")));
+    EXPECT_TRUE(faceReasons(QStringLiteral("SP$ Draw | UnlessCost$ CollectEvidence<9>"))
+                    .contains(QStringLiteral("unless:cost:CollectEvidence<9>")));
 }

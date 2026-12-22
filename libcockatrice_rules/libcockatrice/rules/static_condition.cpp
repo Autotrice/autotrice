@@ -201,6 +201,16 @@ std::optional<bool> uniqueHighest(const QList<PlayerStats> &players, bool life)
 /// The named Forge conditions, from the controller's side of the board. Unset when a needed fact is unknown.
 std::optional<bool> measureNamed(const QString &name, const BoardView &board)
 {
+    if (const int kicks = StaticCondition::kickedCount(name); kicks > 0) {
+        // A cast flag: the count the spell recorded. A manual cast leaves it unknown, never unkicked.
+        return board.timesKicked ? std::optional<bool>(*board.timesKicked >= kicks) : std::nullopt;
+    }
+    if (name == QLatin1String("Revolt")) {
+        // A permanent you controlled left the battlefield this turn: the same count as `Count$Revolt.A.B`.
+        const CountExpr expr = CountExpr::parseAmount(QStringLiteral("Count$Revolt.1.0"), {});
+        const std::optional<int> left = expr.evaluate(board);
+        return left ? std::optional<bool>(*left != 0) : std::nullopt;
+    }
     if (name == QLatin1String("PlayerTurn") || name == QLatin1String("NotPlayerTurn")) {
         if (!board.yourTurn) {
             return std::nullopt;
@@ -384,6 +394,17 @@ bool ConditionCompare::test(int left, int right) const
     return false;
 }
 
+int StaticCondition::kickedCount(const QString &name)
+{
+    const QString text = name.trimmed();
+    if (!text.startsWith(QLatin1String("Kicked "))) {
+        return 0;
+    }
+    bool ok = false;
+    const int count = text.mid(7).toInt(&ok);
+    return ok && count >= 1 ? count : 0;
+}
+
 bool StaticCondition::isGateKey(const QString &key)
 {
     static const QSet<QString> keys = {"Condition",         "CheckSVar",       "SVarCompare",      "CheckSecondSVar",
@@ -437,7 +458,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
                                           "Delirium",      "Monarch",       "FatefulHour",    "Blessing", "MaxSpeed",
                                           "EnduringStory", "MostLife",      "MostCardsInHand"};
         result.conditional = true;
-        if (known.contains(name)) {
+        if (known.contains(name) || name == QLatin1String("Revolt") || kickedCount(name) > 0) {
             result.named = name;
         } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Condition")));

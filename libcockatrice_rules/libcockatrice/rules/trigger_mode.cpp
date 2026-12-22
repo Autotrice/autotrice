@@ -240,11 +240,19 @@ bool parseEventPhases(const QString &text, QList<int> &out)
     return !out.isEmpty();
 }
 
-/// The shared `ValidPlayer$` shape of a player-subject event: You, Opponent or any player.
+/// The shared `ValidPlayer$` shape of a player-subject event: the base words plus the player properties
+/// (monarch, enchanted, remembered) every mode shares. A `controls<Type>` qualifier is kept in the spec and judged
+/// by the mode's match against the board facts the event lists.
 bool playerSubjectMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    return spec.player == TriggerSpec::PlayerFilter::Any ||
-           (spec.player == TriggerSpec::PlayerFilter::You) == context.subjectIsController;
+    eventparams::PlayerFacts facts;
+    facts.isController = context.subjectIsController;
+    facts.isTurnPlayer = context.subjectIsTurnPlayer;
+    facts.isMonarch = context.subjectIsMonarch;
+    facts.isEnchantedPlayer = context.subjectIsEnchantedPlayer;
+    facts.isRemembered = context.subjectIsRemembered;
+    facts.controlsRememberedCard = context.subjectControlsRemembered;
+    return eventparams::playerFilterAccepts(spec, facts, context.subjectControlled);
 }
 
 /// Mode$ Crewed: a creature crewed a Vehicle. ValidCrew$ judges the crewing creature (TriggerContext::crew); the
@@ -782,7 +790,8 @@ void parsePlayerSubject(const ScriptAbility &trigger,
         known.insert(key);
     }
     eventparams::checkParams(trigger, spec, mode, known);
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, nullptr,
+                                   &spec.playerControls)) {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".ValidPlayer"));
     }
     spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
