@@ -577,8 +577,9 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     if (!eventparams::watchZonesSupported(zones)) {
         spec.unsupported.append(QStringLiteral("trigger-zone:TriggerZones.") + zones);
     }
-    if (trigger.has(QStringLiteral("OptionalDecider")) &&
-        trigger.param(QStringLiteral("OptionalDecider")).trimmed() != QLatin1String("You")) {
+    // OptionalDecider$: the shared reader takes the players a cast's event names (the caster, the spell's
+    // controller ...); any other word keeps its reason.
+    if (!eventparams::readOptionalDecider(trigger, spec)) {
         spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.OptionalDecider"));
     }
     const bool yourTurn = trigger.param(QStringLiteral("PlayerTurn")).trimmed() == QLatin1String("True");
@@ -591,7 +592,6 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     } else if (theirTurn) {
         spec.turn = TriggerSpec::TurnFilter::OpponentTurn;
     }
-    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
     spec.execute = trigger.param(QStringLiteral("Execute")).trimmed();
 }
 
