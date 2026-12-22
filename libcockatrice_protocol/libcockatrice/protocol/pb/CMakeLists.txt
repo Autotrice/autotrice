@@ -85,6 +85,7 @@ set(PROTO_FILES
     command_query_valid_targets.proto
     command_activate_ability.proto
     command_tap_for_mana.proto
+    command_keep_hand_size.proto
     command_rewind_vote.proto
     command_test_player.proto
     command_undo_mana.proto

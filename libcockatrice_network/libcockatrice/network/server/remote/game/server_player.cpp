@@ -1822,7 +1822,7 @@ Server_Player::cmdNextTurn(const Command_NextTurn & /*cmd*/, ResponseContainer &
         return Response::RespContextError;
     }
 
-    game->passTurn();
+    game->passTurn(isJudge()); // a judge's pass is not held by an oversized hand
     return Response::RespOk;
 }
 
