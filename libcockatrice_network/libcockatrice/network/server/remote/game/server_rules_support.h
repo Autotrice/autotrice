@@ -265,7 +265,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          bool needKeywords = true);
 
 /// Re-reads the `YouCtrl` / `AttachedTo You` answers of @p facts' nested attachment facts (the host and the cards
-/// attached to it) for the player @p youId, after factsOf built them for the card's own controller.
+/// attached to it, and the source's facts) for the player @p youId, after factsOf built them for the card's own
+/// controller.
 void rebaseNestedYou(rules::CardFacts &facts, int youId);
 
 /// The cards imprinted on @p source as count facts (`Imprinted$Amount`, `Imprinted$CardManaCost`, ...), owned

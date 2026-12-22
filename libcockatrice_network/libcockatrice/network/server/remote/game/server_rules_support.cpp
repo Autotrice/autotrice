@@ -3190,6 +3190,13 @@ void rebaseNestedYou(rules::CardFacts &facts, int youId)
     for (std::shared_ptr<const rules::CardFacts> &attached : facts.attachedCardFacts) {
         attached = rebased(attached);
     }
+    if (facts.sourceFacts) {
+        auto source = std::make_shared<rules::CardFacts>(*rebased(facts.sourceFacts));
+        if (source->attachedToFacts) {
+            source->attachedToFacts = rebased(source->attachedToFacts);
+        }
+        facts.sourceFacts = std::move(source);
+    }
     if (facts.attachedToPlayerKnown) {
         facts.attachedToPlayerIsYouKnown = youId >= 0;
         facts.attachedToPlayerIsYou = youId >= 0 && facts.attachedToPlayerId == youId;

@@ -1659,6 +1659,7 @@ void offerTriggers(Server_Game *game,
                 if (rule->subjectHasBlocker) {
                     context.blocker = event.blockerFacts;
                     context.blocker.youControl = event.blockerControllerId == watcher.controller->getPlayerId();
+                    serverrules::rebaseNestedYou(context.blocker, watcher.controller->getPlayerId());
                     context.blocker.sourceAttachedTo = attachedToWatcher(event.blockerFacts);
                     context.blocker.isSource = watcher.card && watcher.card.data() == event.blockerCard.data();
                     if (event.kind == rules::TriggerSpec::Event::Exploited && watcher.leaverEvent >= 0) {
@@ -1671,6 +1672,7 @@ void offerTriggers(Server_Game *game,
                     for (const TriggerEvent::BlockerRecord &blocker : event.blockers) {
                         rules::CardFacts seen = blocker.facts;
                         seen.youControl = blocker.controllerId == watcher.controller->getPlayerId();
+                        serverrules::rebaseNestedYou(seen, watcher.controller->getPlayerId());
                         seen.sourceAttachedTo = attachedToWatcher(blocker.facts);
                         seen.isSource = watcher.card && watcher.card.data() == blocker.card.data();
                         context.blockers.append(seen);
@@ -1682,6 +1684,7 @@ void offerTriggers(Server_Game *game,
             if (event.kind == rules::TriggerSpec::Event::Crewed) {
                 context.crew = event.crewFacts;
                 context.crew.youControl = event.crewControllerId == watcher.controller->getPlayerId();
+                serverrules::rebaseNestedYou(context.crew, watcher.controller->getPlayerId());
                 context.crew.isSource = watcher.card && watcher.card.data() == event.crewCard.data();
                 context.crewCount = event.crewCount;
             } else if (event.kind == rules::TriggerSpec::Event::BecomesCrewed) {
@@ -1693,6 +1696,7 @@ void offerTriggers(Server_Game *game,
                 // by ValidCrew$ as this watcher sees it (Card.Self: the watcher did it).
                 context.crew = event.crewFacts;
                 context.crew.youControl = event.crewControllerId == watcher.controller->getPlayerId();
+                serverrules::rebaseNestedYou(context.crew, watcher.controller->getPlayerId());
                 context.crew.isSource = watcher.card && watcher.card.data() == event.crewCard.data();
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
             } else if (event.kind == rules::TriggerSpec::Event::BecomesSaddled) {
@@ -1703,6 +1707,7 @@ void offerTriggers(Server_Game *game,
                 context.explored = event.exploredFacts;
                 context.exploredKnown = event.exploredKnown;
                 context.explored.youControl = subjectController == watcherId;
+                serverrules::rebaseNestedYou(context.explored, watcherId);
                 context.explored.ownerKnown = true;
                 context.explored.youOwn = subjectController == watcherId;
             }
