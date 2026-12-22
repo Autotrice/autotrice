@@ -29,6 +29,8 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every movecard test links it).
+
 namespace
 {
 
@@ -348,9 +350,15 @@ TEST_F(ChangeZoneTriggerControllerTest, OpponentsCreatureEnteringOffersToThatPla
     for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
         EXPECT_FALSE(c->isOfferedTrigger());
     }
-    // Resolving it draws for that player (the trigger's controller), not for the watcher's controller.
+    // Resolving it draws for that player (the trigger's controller), not for the watcher's controller; undoing
+    // takes the draw back as one unit.
     ASSERT_EQ(resolve(players[1], offer), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handBefore);
 }
 
 TEST_F(ChangeZoneTriggerControllerTest, DiesAndReturnsTappedThenUndoes)
