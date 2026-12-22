@@ -173,6 +173,13 @@ public:
                 rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                if (ctx.remembered && ctx.remembered->produced) {
+                    // EFFECT-REMEMBERED: `IsRemembered` is judged against the resolve's remembered cards.
+                    facts.rememberedKnown = true;
+                    facts.isRemembered =
+                        std::any_of(ctx.remembered->cards.cbegin(), ctx.remembered->cards.cend(),
+                                    [permanent](const Server_Card *held) { return held == permanent; });
+                }
                 if (selector.readsDamagedBy()) {
                     // DAMAGED-BY: this turn's damage history, with the resolving source (a trigger's permanent, or
                     // the spell itself) as `Self` and the resolve's remembered cards read by `Remembered`.
