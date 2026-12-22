@@ -75,7 +75,8 @@ bool copyPermanentHandlesSubject(const QString &value)
 {
     const DefinedSpec kind = DefinedSpec::parse(value);
     return value == QLatin1String("Self") || value.startsWith(QLatin1String("Remembered")) ||
-           value == QLatin1String("Imprinted") || value.startsWith(QLatin1String("TriggeredCard")) ||
+           value == QLatin1String("Imprinted") || value == QLatin1String("Imprinted.ExiledWithSource") ||
+           value.startsWith(QLatin1String("TriggeredCard")) ||
            kind.kind == DefinedSpec::ValidCards || kind.kind == DefinedSpec::ValidGraveyard ||
            kind.kind == DefinedSpec::ValidZone || kind.kind == DefinedSpec::Enchanted ||
            kind.kind == DefinedSpec::Equipped || kind.kind == DefinedSpec::ExiledWith ||
