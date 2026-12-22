@@ -118,6 +118,11 @@ struct ManaAbility
     /// it is tapped for mana. Empty `counterCostType` when the cost has none.
     QString counterCostType;
     int counterCostAmount = 0;
+    /// MANA-LOYALTY-GRANT: a `+N` / `-N` loyalty part in the cost (`AddCounter<N/LOYALTY>`, `SubCounter<N/LOYALTY>`),
+    /// with `loyaltyDelta` its signed change. The server pays it on the permanent that has the ability; a granted line
+    /// has no printed ability index to re-read the cost from, so the record carries it.
+    bool loyaltyCost = false;
+    int loyaltyDelta = 0;
     bool hasManaCost = false; ///< the cost has a mana part (`1 T`): paid from the pool when it is used
     Cost manaCost;            ///< that mana part alone (no `T`, no parts), for planPayment
     QStringList unsupported;  ///< why the server cannot run it (`produced:Chosen`, `amount:X`, ...)
