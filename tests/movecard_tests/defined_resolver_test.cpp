@@ -1639,11 +1639,28 @@ TEST_F(DefinedResolverTest, ResolvePlayersRefusesAnUnknownFormInsteadOfNamingEve
     ctx.game = game;
     ctx.caster = players[0];
     ctx.players = {players[0], players[1], players[2]};
-    for (const char *form : {"Player.Active", "TargetedOwnerX", "Targeted & You", "Teammate"}) {
+    // #2511 reads Player.Active (the player whose turn it is), so it is no longer one of these.
+    for (const char *form : {"Player.Bogus", "TargetedOwnerX", "Targeted & You", "Teammate"}) {
         QList<Server_Player *> out;
         const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out);
         EXPECT_TRUE(reason.contains(QString(form))) << form;
         EXPECT_TRUE(out.isEmpty()) << form;
+    }
+}
+
+TEST_F(DefinedResolverTest, ResolvePlayersNamesTheActivePlayer)
+{
+    // #2511: Player.Active is the player whose turn it is.
+    startGame();
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.players = {players[0], players[1], players[2]};
+    for (int active = 0; active < 3; ++active) {
+        game->setActivePlayer(players[active]->getPlayerId());
+        QList<Server_Player *> out;
+        EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse("Player.Active"), ctx, out).isEmpty());
+        EXPECT_EQ(out, (QList<Server_Player *>{players[active]})) << active;
     }
 }
 
