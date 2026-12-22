@@ -108,6 +108,13 @@ const char *kReturnRemember = "Name:Test Remember Return\nManaCost:2 B\nTypes:So
 const char *kReturnGain = "Name:Test Gain Return\nManaCost:2 B\nTypes:Sorcery\n"
                           "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
                           "Tapped$ True | Attacking$ True | GainControl$ True\n";
+// T8-136: a damage trigger returns a creature card attacking the player the damage went to.
+const char *kRetaliator = "Name:Test Retaliator\nManaCost:1 R\nTypes:Enchantment\n"
+                          "T:Mode$ DamageDone | ValidSource$ Card | ValidTarget$ Player | Execute$ TrigReturn | "
+                          "TriggerZones$ Battlefield\n"
+                          "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | "
+                          "ValidTgts$ Creature | Tapped$ True | Attacking$ TriggeredTarget\n";
+const char *kBolt = "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n";
 // Jocasta, Automaton Avenger: the card returns itself when its controller attacks.
 const char *kPhoenix = "Name:Test Phoenix\nManaCost:3 R\nTypes:Creature Phoenix\nPT:2/2\n"
                        "T:Mode$ AttackersDeclared | ValidAttackers$ Creature | AttackingPlayer$ You | "
@@ -120,7 +127,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Return", "Test Untapped Return", "Test Remember Return", "Test Gain Return",
-                             "Test Phoenix", "Test Bear", "Test Bear"}) {
+                             "Test Retaliator", "Test Bolt", "Test Phoenix", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -147,6 +154,8 @@ protected:
         server.library.addScript("untappedreturn", kReturnUntapped);
         server.library.addScript("rememberreturn", kReturnRemember);
         server.library.addScript("gainreturn", kReturnGain);
+        server.library.addScript("retaliator", kRetaliator);
+        server.library.addScript("bolt", kBolt);
         server.library.addScript("phoenix", kPhoenix);
         server.library.addScript("bear", kBear);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
@@ -314,6 +323,25 @@ protected:
         return resolveWith(caster, spell, ges);
     }
 
+    /// Points @p source (on the stack) at @p target, a card or a player.
+    static Response::ResponseCode arrowTo(Server_Player *from, Server_Card *source, Server_ArrowTarget *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(from->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(source->getId());
+        if (auto *card = dynamic_cast<Server_Card *>(target)) {
+            cmd.set_target_player_id(card->getZone()->getPlayer()->getPlayerId());
+            cmd.set_target_zone(card->getZone()->getName().toStdString());
+            cmd.set_target_card_id(card->getId());
+        } else {
+            cmd.set_target_player_id(dynamic_cast<Server_Player *>(target)->getPlayerId());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return from->cmdCreateArrow(cmd, rc, ges);
+    }
+
     /// The attack @p card makes, or null when it is not attacking.
     const CombatAttack *attackOf(Server_Player *controller, Server_Card *card)
     {
@@ -473,6 +501,31 @@ TEST_F(ChangeZoneAttackingReturnTest, GainControlReturnAttacksForTheTaker)
     EXPECT_EQ(attack->defenderPlayerId, players[1]->getPlayerId());
 }
 
+// T8-136: `Attacking$ TriggeredTarget` attacks the player the trigger's target was, read from the offered event.
+TEST_F(ChangeZoneAttackingReturnTest, TriggeredTargetAttacksTheDamagedPlayer)
+{
+    startGame(2);
+    makeCombatActive(players[0], put(players[0], "Test Bear", ZoneNames::TABLE), players[1]->getPlayerId());
+    put(players[0], "Test Retaliator", ZoneNames::TABLE);
+    Server_Card *victim = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
+    ASSERT_NE(bolt, nullptr);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1]), Response::RespOk);
+    GameEventStorage boltGes;
+    ASSERT_EQ(resolveWith(players[0], bolt, boltGes), Response::RespOk);
+    Server_Card *offer = offerOf(players[0]);
+    ASSERT_NE(offer, nullptr) << "the damage trigger is offered";
+    ASSERT_EQ(arrowTo(players[0], offer, victim), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], offer, ges), Response::RespOk);
+    ASSERT_TRUE(onTable(players[0], victim));
+    EXPECT_TRUE(victim->getTapped());
+    EXPECT_TRUE(victim->getAttacking());
+    const CombatAttack *attack = attackOf(players[0], victim);
+    ASSERT_NE(attack, nullptr);
+    EXPECT_EQ(attack->defenderPlayerId, players[1]->getPlayerId());
+}
+
 TEST(ChangeZoneAttackingReturnSupport, OnlyThePlainReturnIsSupported)
 {
     const auto manual = [](const QString &rest) {
@@ -496,6 +549,8 @@ TEST(ChangeZoneAttackingReturnSupport, OnlyThePlainReturnIsSupported)
     // T8-136: a combat-damage trigger names the player it attacks, for a targeted move.
     EXPECT_FALSE(manual(targeted + "Attacking$ TriggeredTarget"));
     EXPECT_TRUE(manual(self + "Attacking$ TriggeredTarget"));
+    // ... and only a graveyard return: the resolver joins the combat from there.
+    EXPECT_TRUE(manual("Origin$ Exile | ValidTgts$ Creature.YouCtrl | Attacking$ TriggeredTarget"));
     EXPECT_FALSE(manual("Origin$ Graveyard | Attacking$ True")) << "the implicit self return (Interceptor)";
     // Q6b: the card itself returning from exile attacks (Senu, Keen-Eyed Protector).
     EXPECT_FALSE(manual("Origin$ Exile | Defined$ Self | Attacking$ True"));

@@ -62,6 +62,16 @@ TEST(T8ZoneMoveOptionsAttacking, TriggeredTargetStillNeedsTheBattlefield)
     EXPECT_TRUE(has(reasons, "param:ChangeZone.Attacking")) << reasons.join(',').toStdString();
 }
 
+TEST(T8ZoneMoveOptionsAttacking, TriggeredTargetIsOnlyReadFromAGraveyard)
+{
+    // The resolver only joins the combat from a graveyard return, so the support check must not accept another
+    // origin (it would report the card automated while the resolve refuses it).
+    const QStringList reasons =
+        linkReasons(QStringLiteral("ChangeZone | Origin$ Exile | Destination$ Battlefield | ValidTgts$ Creature | "
+                                   "Attacking$ TriggeredTarget"));
+    EXPECT_TRUE(has(reasons, "param:ChangeZone.Attacking")) << reasons.join(',').toStdString();
+}
+
 TEST(T8ZoneMoveOptionsAttacking, UnknownAttackingValueStaysManual)
 {
     for (const char *value : {"DefendingPlayer", "RememberedPlayer", "TargetedPlayer"}) {

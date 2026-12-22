@@ -227,8 +227,10 @@ attackingReasons(const ScriptAbility &ability, bool triggeredDefenderOk = false,
     const QString attacking = ability.param(QStringLiteral("Attacking")).trimmed();
     const bool triggeredDefender = triggeredDefenderOk && attacking == QLatin1String("TriggeredDefender");
     // ATTACKING-TRIGGERED-TARGET: `Attacking$ TriggeredTarget` attacks the player the trigger's target was (a
-    // combat-damage trigger); the server reads that player from the offered event (defined_resolver.cpp).
-    const bool triggeredTarget = triggeredTargetOk && attacking == QLatin1String("TriggeredTarget");
+    // combat-damage trigger); the server reads that player from the offered event (defined_resolver.cpp). It only
+    // resolves for a targeted graveyard return, so any other origin stays manual here.
+    const bool triggeredTarget = triggeredTargetOk && attacking == QLatin1String("TriggeredTarget") &&
+                                  ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
     const bool fromTrigger = triggeredDefender || triggeredTarget;
     if ((!fromTrigger && attacking != QLatin1String("True") && attacking != QLatin1String("False")) ||
         ((fromTrigger || attacking == QLatin1String("True")) &&
