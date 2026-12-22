@@ -399,27 +399,50 @@ QString planPumpArm(PlanArmContext &arm,
             }
         }
         // A card is in one zone: the value is read in each pumped zone, and fails only if it fails in all of them.
+        // A Combined value may name cards in different zones (`Self & ValidLibrary ...`): each part is read on its
+        // own, and a zone-scoped part only where the pump reaches that zone.
         QString failure;
-        bool resolved = false;
-        for (const QString &zoneName : pumpZones) {
+        auto readIn = [&](const rules::DefinedSpec &one, const QString &zoneName) -> bool {
             QList<EffectTarget> found;
             // The resolving spell is its own card on the stack, which no named zone holds while it resolves.
             const QString reason = zoneName == QLatin1String(ZoneNames::STACK)
-                                       ? definedresolver::resolveCardsAnywhere(definedSpec, handlerContext, found)
-                                       : definedresolver::resolveCards(definedSpec, handlerContext, zoneName, found);
+                                       ? definedresolver::resolveCardsAnywhere(one, handlerContext, found)
+                                       : definedresolver::resolveCards(one, handlerContext, zoneName, found);
             if (!reason.isEmpty()) {
                 failure = reason;
-                continue;
+                return false;
             }
-            resolved = true;
             for (const EffectTarget &each : found) {
                 if (std::none_of(subjects.cbegin(), subjects.cend(),
                                  [&](const EffectTarget &have) { return have.card == each.card; })) {
                     subjects.append(each);
                 }
             }
-        }
-        if (!resolved) {
+            return true;
+        };
+        auto readPart = [&](const rules::DefinedSpec &one, const QStringList &zones) -> bool {
+            bool any = false;
+            for (const QString &zoneName : zones) {
+                any = readIn(one, zoneName) || any;
+            }
+            return any;
+        };
+        if (definedSpec.kind == rules::DefinedSpec::Combined) {
+            for (const rules::DefinedSpec &part : definedSpec.parts) {
+                QString zone;
+                if (part.kind == rules::DefinedSpec::ValidZone) {
+                    zone = part.zone == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
+                           : part.zone == QLatin1String("Hand")  ? QString::fromLatin1(ZoneNames::HAND)
+                                                                : QString::fromLatin1(ZoneNames::EXILE);
+                    if (!pumpZones.contains(zone)) {
+                        continue; // the pump doesn't reach it; the checker refuses this pairing
+                    }
+                }
+                if (!readPart(part, zone.isEmpty() ? pumpZones : QStringList{zone})) {
+                    return failure;
+                }
+            }
+        } else if (!readPart(definedSpec, pumpZones)) {
             return failure;
         }
         for (const EffectTarget &each : subjects) {
