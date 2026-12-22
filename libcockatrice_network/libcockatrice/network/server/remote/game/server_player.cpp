@@ -944,12 +944,17 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                     continue;
                 }
                 const bool typeForetell = st.param(QStringLiteral("Type")).trimmed() == QLatin1String("Foretell");
-                const bool spellForetelling =
-                    st.param(QStringLiteral("ValidSpell")).contains(QLatin1String("Foretelling"));
+                const rules::CostModifier mod = rules::CostModifier::parse(st, face->svars);
+                // `ValidSpell$ Static.Foretelling`: the shared spell/ability selector says whether this static prices
+                // foretelling. A static that names another special action (or a spell) does not.
+                rules::SpellAbilityFacts foretelling;
+                foretelling.isSpecialAction = true;
+                foretelling.specialAction = rules::SpellAbilityFacts::SpecialAction::Foretell;
+                const bool spellForetelling = mod.validSpellSelector.isSupported() &&
+                                              mod.validSpellSelector.matches(foretelling) == rules::Match::Yes;
                 if (!typeForetell && !spellForetelling) {
                     continue;
                 }
-                const rules::CostModifier mod = rules::CostModifier::parse(st, face->svars);
                 const bool activatorApplies =
                     mod.activator == rules::CostModifier::Activator::Any ||
                     (mod.activator == rules::CostModifier::Activator::You && participant == player) ||

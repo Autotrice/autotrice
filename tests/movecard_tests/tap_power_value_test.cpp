@@ -43,7 +43,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -421,10 +420,11 @@ TEST_F(TapPowerValueTest, OnlyTheReadFormsAreSupported)
             QStringLiteral(
                 "ValidSA$ Activated.Crew+Vehicle,Activated.Saddle+Mount | ValidCard$ Card.Self | Value$ Toughness\n")),
         QString());
-    EXPECT_NE(supportReasons(
+    EXPECT_EQ(supportReasons(
                   head + QStringLiteral(
                              "ValidSA$ Activated.Crew+Vehicle,Activated.Station | ValidCard$ Card.Self | Value$ 2\n")),
               QString());
+    // The Station term is read, but `Value$ X` is not.
     EXPECT_NE(
         supportReasons(
             head +
