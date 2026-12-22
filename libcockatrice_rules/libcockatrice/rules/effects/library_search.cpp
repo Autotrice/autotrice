@@ -90,6 +90,12 @@ QStringList destAltSVarReasons(const ScriptAbility &ability, const QMap<QString,
     if (text.startsWith(QLatin1String("MANDATORY "))) {
         text = text.mid(10).trimmed();
     }
+    // Only a library search runs the destination choice today: a targeted return's plan is in the zone handler,
+    // which this slice doesn't own.
+    if (ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Library")) {
+        reasons.append(QStringLiteral("param:ChangeZone.DestAltSVar"));
+        return reasons;
+    }
     const CountExpr expr = svars ? CountExpr::parseAmount(text, *svars) : CountExpr();
     // The move reads the expression itself; a target term would read this link's own target, which the planner
     // measures before it picks.

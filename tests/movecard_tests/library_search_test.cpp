@@ -207,16 +207,13 @@ const char *kScripts[][2] = {
     {"altmay", "Name:Test Alt May\nManaCost:G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
                "Hand | DestinationAlternative$ Battlefield | DestAltSVar$ X | ChangeType$ Land.Basic\n"
                "SVar:X:1\n"},
-    {"altreturn", "Name:Test Alt Return\nManaCost:W\nTypes:Instant\nA:SP$ ChangeZone | Origin$ Graveyard | "
-                  "Destination$ Hand | DestinationAlternative$ Battlefield | DestAltSVar$ MANDATORY X | "
-                  "ValidTgts$ Creature.YouCtrl\nSVar:X:1\n"},
 };
 
 std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker = false, bool altCards = false)
 {
     DeckList deck;
     if (altCards) {
-        for (const char *name : {"Test Alt True", "Test Alt False", "Test Alt May", "Test Alt Return"}) {
+        for (const char *name : {"Test Alt True", "Test Alt False", "Test Alt May"}) {
             deck.addCard(name, "main");
         }
     }
@@ -1668,31 +1665,4 @@ TEST_F(LibrarySearchTest, DestAltSVarMayAsksTheMover)
     ASSERT_EQ(answer(players[0], pendingId(), {0}, done), Response::RespOk);
     EXPECT_EQ(hand->getCards().size(), handBefore + 1);
     EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
-}
-
-TEST_F(LibrarySearchTest, DestAltSVarOnATargetedReturnPutsTheCardOntoTheBattlefield)
-{
-    altCards = true;
-    startGame();
-    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
-    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
-    Server_Card *bear = nullptr;
-    const QList<Server_Card *> cards = deck->getCards();
-    for (int i = 0; i < cards.size() && !bear; ++i) {
-        if (cards[i]->getName() == QLatin1String("Test Bear")) {
-            bear = cards[i];
-            CardToMove move;
-            move.set_card_id(i);
-            GameEventStorage ges;
-            ASSERT_EQ(players[0]->moveCard(ges, deck, {&move}, grave, 0, 0), Response::RespOk);
-        }
-    }
-    ASSERT_NE(bear, nullptr);
-    Server_Card *spell = cast(players[0], "Test Alt Return");
-    pointAt(players[0], spell, players[0], bear);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(pendingId(), 0u);
-    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().contains(bear));
-    EXPECT_FALSE(grave->getCards().contains(bear));
 }

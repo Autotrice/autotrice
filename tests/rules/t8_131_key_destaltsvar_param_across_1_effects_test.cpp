@@ -56,16 +56,16 @@ TEST(T8_131KeyDestaltsvarParam, LibrarySearchReadsTheAlternative)
                   "SVar:X:Count$xPaid\n"));
 }
 
-TEST(T8_131KeyDestaltsvarParam, TargetedReturnReadsTheAlternative)
+TEST(T8_131KeyDestaltsvarParam, TargetedReturnStaysManual)
 {
-    // Zuko's Conviction: a targeted graveyard return, tapped on the battlefield.
-    EXPECT_TRUE(supported("SP$ ChangeZone | ValidTgts$ Creature.YouOwn | Origin$ Graveyard | Destination$ Hand | "
+    // A targeted return's destination choice is planned in the zone handler, which this slice doesn't own.
+    EXPECT_TRUE(hasReason("SP$ ChangeZone | ValidTgts$ Creature.YouOwn | Origin$ Graveyard | Destination$ Hand | "
                           "DestinationAlternative$ Battlefield | DestAltSVar$ MANDATORY X | Tapped$ True",
-                          "SVar:X:Count$Kicked.1.0\n"));
-    // Emeria Shepherd: the triggering card is a Plains.
-    EXPECT_TRUE(supported("DB$ ChangeZone | ValidTgts$ Permanent.YouOwn+nonLand | Origin$ Graveyard | "
+                          "param:ChangeZone.DestAltSVar", "SVar:X:Count$Kicked.1.0\n"));
+    EXPECT_TRUE(hasReason("DB$ ChangeZone | ValidTgts$ Permanent.YouOwn+nonLand | Origin$ Graveyard | "
                           "Destination$ Hand | DestinationAlternative$ Battlefield | "
-                          "DestAltSVar$ TriggeredCard$Valid Plains"));
+                          "DestAltSVar$ TriggeredCard$Valid Plains",
+                          "param:ChangeZone.DestAltSVar"));
 }
 
 TEST(T8_131KeyDestaltsvarParam, UnreadableSVarStaysManual)
