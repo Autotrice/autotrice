@@ -233,8 +233,7 @@ struct LinkGate
             return false;
         }
         const QString name = link.param(QStringLiteral("Condition")).trimmed();
-        if (name.isEmpty() || name == QLatin1String("Kicked") || name == QLatin1String("Kicked 1") ||
-            name == QLatin1String("Kicked 2") || name == QLatin1String("Evoked") ||
+        if (name.isEmpty() || name == QLatin1String("Kicked") || name == QLatin1String("Evoked") ||
             name == QLatin1String("OptionalCost")) {
             return false;
         }
@@ -422,7 +421,10 @@ struct LinkGate
                 out.named = StaticCondition::parseParams(namedOnly);
                 out.reasons.append(out.named.reasons);
                 // A named condition counts the board (graveyard, artifacts, hand ...): an earlier link may change it.
-                out.reads.facts.add(linkfacts::Facts::everything());
+                // A cast flag (`Kicked <n>`) is fixed when the spell was cast, so no link of the resolve can.
+                if (StaticCondition::kickedCount(out.named.named) == 0) {
+                    out.reads.facts.add(linkfacts::Facts::everything());
+                }
             }
             if (link.has(QStringLiteral("ConditionOpponentTurn"))) {
                 out.opponentTurn = link.param(QStringLiteral("ConditionOpponentTurn"))

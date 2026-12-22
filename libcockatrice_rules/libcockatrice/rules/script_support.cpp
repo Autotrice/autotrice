@@ -12,6 +12,7 @@
 #include "class_spec.h"
 #include "combat_restriction.h"
 #include "copy_spec.h"
+#include "cost.h"
 #include "cost_modifier.h"
 #include "cost_payment.h"
 #include "count_expr.h"
@@ -140,7 +141,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "ValidCard", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration",
-          "KWChoice", "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped"}},
+          "KWChoice", "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped",
+          "ThisDefinedAndTgts"}},
         {"PumpAll",
          {"ValidCards", "ValidTgts", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice",
           "RememberPumped"}},
@@ -170,10 +172,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
         // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secretly$ True hides the votes so far.
         // VoteMessage$ is the prompt's text. EachVote$ True runs a choice once per vote for it, the voter remembered.
-        // VoteSubAbility$ is spliced in after the vote's branches. Card and player votes stay manual.
+        // VoteSubAbility$ is spliced in after the vote's branches. A vote may name the spell it votes on
+        // (`ValidTgts$ Instant,Sorcery | TgtZone$ Stack | TargetType$ Spell`): its arrow is read like any other
+        // link's, in the zones the shared TgtZone$ reader routes for Vote. Card and player votes stay manual.
         {"Vote",
          {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
-          "VoteSubAbility"}},
+          "VoteSubAbility", "ValidTgts", "TargetType"}},
         // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); Defined$
         // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
@@ -687,6 +691,15 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
             return false;
         }
         return parseControllerProperty(ability.param(key)) != ControllerProperty::None;
+    }
+    if (key == QLatin1String("TargetsWithoutSameCreatureType")) {
+        // T5-TARGET-KEYS: no two arrows of a several-target link may name creatures that share a creature type
+        // (Rivals' Duel). The server checks the drawn targets against each other (server_card_effects).
+        if (!ability.has(QStringLiteral("ValidTgts")) || !takesSeveralTargets(ability.api)) {
+            shared = false;
+            return false;
+        }
+        return trueFlag;
     }
     if (key == QLatin1String("TargetsForEachPlayer") || key == QLatin1String("TargetsWithSameController") ||
         key == QLatin1String("TargetsWithDifferentControllers")) {
@@ -2697,6 +2710,14 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("ThisDefinedAndTgts") && allowed.contains(key)) {
+            // THIS-DEFINED: the effect acts on its source as well as on its targets. Only `Self` is read, and only
+            // beside a ValidTgts$ the source can join (the handler appends the source permanent).
+            if (value.trimmed() != QLatin1String("Self") || !ability.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
         if (key == QLatin1String("AtEOT") && allowed.contains(key)) {
             // The end-step duty a link leaves on a permanent (Server_Game's EndStepDuty): an action the duty runner
             // knows. Hand, Library, ... stay manual. Pump read this first; ChangeZoneAll reads it too.
@@ -4070,7 +4091,9 @@ void checkChain(const CardFace &face,
             if (choiceLink.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("param:Vote.targetedChoice"));
             }
-            int choiceTargeted = 0;
+            // The vote's own arrow is available to its choices as `Defined$ Targeted` (the resolver keeps the
+            // chain's targets), so a choice is checked with it counted.
+            int choiceTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
             bool choiceChosen = playerChosen;
             ChainFlow choiceFlow = flowAfterLink(oneChoice ? before : flow, ability);
             choiceFlow.plain = plainHere; // T6: the voted choice is spliced into the chain
@@ -4098,7 +4121,7 @@ void checkChain(const CardFace &face,
             if (!face.svars.contains(name)) {
                 reasons.append(QStringLiteral("svar-missing:") + name);
             } else {
-                int subTargeted = 0;
+                int subTargeted = targeted + (ability.has(QStringLiteral("ValidTgts")) ? 1 : 0);
                 bool subChosen = playerChosen;
                 ChainFlow subFlow = flowAfterLink(flow, ability);
                 subFlow.plain = plainHere;
@@ -6428,6 +6451,14 @@ bool isIgnoredParam(const QString &key)
         "RoomName", "NextRoom"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) || ignored.contains(key);
+}
+
+bool ignoreEffectCostReadable(const QString &text)
+{
+    // The cost is the affected player's option to ignore the static until end of turn; the server never pays it, so
+    // only its shape is judged (a known cost part or mana, no unknown token).
+    const Cost cost = Cost::parse(text.trimmed());
+    return !cost.empty && cost.unknownTokens.isEmpty();
 }
 
 QString attributedParamReason(const QString &api, const QString &reason)
