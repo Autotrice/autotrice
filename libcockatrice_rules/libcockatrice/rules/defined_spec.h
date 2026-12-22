@@ -26,7 +26,9 @@ namespace rules
  *  - `ParentTarget`: the targets of the targeted link just before this one (`parent`); `ParentTarget.<selector>`
  *    filters them.
  *  - `Enchanted`, `Equipped`, `AttachedTo`: the permanent the source is attached to. `AttachedTo <selector>`
- *    keeps it only when the host matches the selector.
+ *    keeps it only when the host matches the selector. `AttachedTo <defined>.<selector>` names the cards attached
+ *    to the object `<defined>` names (`AttachedTo Targeted.Equipment`: the Equipment attached to the target),
+ *    kept only when they match the selector.
  *  - `AttachedBy <card>`: the permanent that card was attached to (Forge's spelling). Only the trigger-subject
  *    forms are read: the offer's record keeps the host of the card that set the trigger off as it left.
  *  - `Remembered`, `RememberedCard`, `RememberedLKI`, `DelayTriggerRemembered` / `DelayTriggerRememberedLKI`,
@@ -78,7 +80,8 @@ struct DefinedSpec
         Enchanted,
         Equipped,
         /// `AttachedTo` / `AttachedTo <selector>`: the permanent the source is attached to, kept only when the
-        /// selector (if any) matches it.
+        /// selector (if any) matches it. `AttachedTo <defined>.<selector>`: the cards attached to the object the
+        /// nested `<defined>` names (kept in `parts`), filtered by the selector.
         AttachedTo,
         /// ATTACHED-BY-LKI: `AttachedBy <card>`: the permanent that card was attached to. The parts hold the one
         /// card form; only the trigger-subject forms are read (an offer's record keeps the host of its card).
@@ -113,6 +116,9 @@ struct DefinedSpec
         /// ZO1: the top card of the source controller's library when the line resolves (none if empty). Only
         /// `ChangeZone | Origin$ Library` reads it (checkChangeZone); reasons() refuses it for every other API.
         TopOfLibrary,
+        /// ZO1: the bottom card of the caster's library when the line resolves (none if empty). Only
+        /// `ChangeZone | Origin$ Library` reads it; reasons() refuses it for every other API.
+        BottomOfLibrary,
         /// `ValidGraveyard <selector>`: every card in any player's graveyard matching the selector when the link
         /// resolves. Only `ChangeZone | Origin$ Graveyard` reads it (reasons() refuses it for every other API).
         ValidGraveyard,
@@ -154,7 +160,7 @@ struct DefinedSpec
     ValidSelector selector;     ///< for ValidCards, ValidGraveyard, ValidZone and the filtered forms
     QStringList selectorErrors; ///< what ValidSelector could not read, for ValidCards and the filtered forms
     QString zone;               ///< for ValidZone: the zone the form names (Exile, Hand, Library)
-    QList<DefinedSpec> parts;   ///< for Combined: the supported parts, in order
+    QList<DefinedSpec> parts;   ///< for Combined: the supported parts, in order; for AttachedTo with a named host: it
     PlayerSpec player;          ///< for PlayerPart
     /// `ParentTarget`: the target of the targeted link just before this one, not this link's own target.
     bool parent = false;
@@ -187,7 +193,7 @@ struct DefinedSpec
     [[nodiscard]] bool isSupported() const
     {
         return kind != Unsupported && kind != StackObject && kind != TopOfLibrary &&
-               (!readsSelector() || selectorErrors.isEmpty());
+               kind != BottomOfLibrary && (!readsSelector() || selectorErrors.isEmpty());
     }
     /// Reads the chain's one target, so an earlier link must have drawn an arrow.
     [[nodiscard]] bool needsTarget() const

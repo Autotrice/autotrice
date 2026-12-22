@@ -153,12 +153,23 @@ DefinedSpec DefinedSpec::parse(const QString &value)
     } else if (v == QLatin1String("Equipped")) {
         spec.kind = Equipped;
     } else if (v == QLatin1String("AttachedTo") || v.startsWith(QLatin1String("AttachedTo "))) {
-        // The host the source is attached to; a trailing selector (`AttachedTo Targeted.Aura`) filters the host.
+        // The host the source is attached to, or the cards attached to a named object
+        // (`AttachedTo Targeted.Equipment`): a trailing selector keeps only the matching ones.
         spec.kind = AttachedTo;
         const QString rest = v.mid(10).trimmed(); // past "AttachedTo"
         if (!rest.isEmpty()) {
-            spec.selector = ValidSelector::parse(rest);
-            spec.selectorErrors = spec.selector.unsupported;
+            const int dot = rest.indexOf(QLatin1Char('.'));
+            const DefinedSpec host = parse(dot < 0 ? rest : rest.left(dot));
+            if (host.isSupported()) {
+                // `AttachedTo <defined>.<selector>`: read the attachments of what <defined> names.
+                spec.parts = {host};
+                if (dot >= 0) {
+                    parseFilter(spec, QStringLiteral("h.") + rest.mid(dot + 1));
+                }
+            } else {
+                spec.selector = ValidSelector::parse(rest);
+                spec.selectorErrors = spec.selector.unsupported;
+            }
         }
     } else if (v.startsWith(QLatin1String("AttachedBy "))) {
         // ATTACHED-BY-LKI: `AttachedBy <card>` is the permanent that card was attached to (Forge's spelling; the
@@ -235,6 +246,9 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         }
     } else if (v == QLatin1String("TopOfLibrary")) {
         spec.kind = TopOfLibrary;
+    } else if (v == QLatin1String("BottomOfLibrary")) {
+        // ZO1: the other end of the same named library card; ChangeZone reads it where it reads TopOfLibrary.
+        spec.kind = BottomOfLibrary;
     } else if (v == QLatin1String("Imprinted") || v == QLatin1String("Imprinted.ExiledWithSource")) {
         // MEMORY-REFS: Imprinted is the cards exiled with the source; ExiledWithSource names that same record
         // (the imprint forget trigger drops a card that leaves exile), so both read the one set.
@@ -400,9 +414,11 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     // information), so no API's own live-object reader is required and there is no per-API allow list: the trigger
     // scope in script_support gates each form on the event that fills its record field, and a handler that can't act on
     // the object refuses at resolve.
-    // TopOfLibrary is read by Play (the top card of the caster's library is cast).
+    // TopOfLibrary is read by Play (the top card of the caster's library is cast); BottomOfLibrary by ChangeZone
+    // (the bottom card of the caster's library moves).
     if (kind == Unsupported || kind == ValidCards || kind == AllCards || kind == PlayerPart ||
-        (kind == TopOfLibrary && api != QLatin1String("Play"))) {
+        (kind == TopOfLibrary && api != QLatin1String("Play")) ||
+        (kind == BottomOfLibrary && api != QLatin1String("ChangeZone"))) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     return {};
