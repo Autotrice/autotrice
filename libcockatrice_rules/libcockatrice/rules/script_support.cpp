@@ -264,6 +264,8 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("EachDamage") || api == QLatin1String("Animate") ||
            api == QLatin1String("AnimateAll") || api == QLatin1String("CopyPermanent") ||
            api == QLatin1String("TapOrUntap") || api == QLatin1String("AddOrRemoveCounter") ||
+           // t8-023: play_handler plans one play per arrowed card (TargetMax$ OneEach over several graveyards).
+           api == QLatin1String("Play") ||
            // t5b-api-combat-small: each arrow is one attacker that becomes blocked, or one of the two blockers.
            api == QLatin1String("BecomesBlocked") || api == QLatin1String("SwitchBlock");
 }
