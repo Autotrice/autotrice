@@ -390,6 +390,19 @@ TEST_F(TurnFaceUpReplacementsTest, SelfCounterLinePutsCountersAndUndoTakesThemOf
     EXPECT_EQ(plusOneCounters(morph), 0) << counterDump(morph);
 }
 
+// A computed amount of zero is still a legal turn-up, with no counters (Crowd-Control Warden alone).
+TEST_F(TurnFaceUpReplacementsTest, ComputedCounterAmountZeroStillTurnsUp)
+{
+    startGame();
+    Server_Player *p = players[0];
+    NEED_MORPH_ONTO_TABLE(morph, "Test Morph X Counters", p);
+    setPool(p, "g", 1);
+    setPool(p, "x", 1);
+    ASSERT_EQ(turnFaceUp(p, morph, true), Response::RespOk);
+    EXPECT_FALSE(morph->getFaceDown());
+    EXPECT_EQ(plusOneCounters(morph), 0);
+}
+
 // A computed amount is read from the board: X counts the other creatures the controller has.
 TEST_F(TurnFaceUpReplacementsTest, ComputedCounterAmountCountsTheBoard)
 {

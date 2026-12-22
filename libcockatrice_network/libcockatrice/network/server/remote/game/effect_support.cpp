@@ -4106,8 +4106,11 @@ std::optional<QList<std::pair<QString, int>>> turnFaceUpCounters(Server_Game *ga
             ctx.sourcePermanent = card;
             ctx.svars = &face->svars;
             ctx.players = live;
-            if (!evalAmount(spec.turnFaceUpCounters.counterExpr, ctx, &base) || base <= 0) {
-                return std::nullopt;
+            if (!evalAmount(spec.turnFaceUpCounters.counterExpr, ctx, &base)) {
+                return std::nullopt; // unreadable: the turn-up is refused, never run with the counters dropped
+            }
+            if (base <= 0) {
+                continue; // a readable zero puts no counters; the permanent still turns face up
             }
         }
         for (const QString &type : spec.turnFaceUpCounters.counterTypes) {
