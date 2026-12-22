@@ -5016,6 +5016,11 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         // prohibition already holds. Only the known shape is vouched for: a card selector in ValidCard$ and a
         // selector in ValidSA$; anything else stays manual.
         for (const auto &[key, value] : ability.params) {
+            if (key == QLatin1String("ValidSA") && value.trimmed() == QLatin1String("Spell.KeywordSource")) {
+                // Nothing in the engine beams a permanent up, so this filter is never tested; the exact word is
+                // vouched for instead of being read as a card selector (which has no KeywordSource property).
+                continue;
+            }
             if (key == QLatin1String("ValidCard") || key == QLatin1String("ValidSA")) {
                 const QString family =
                     key == QLatin1String("ValidCard") ? QStringLiteral("valid:") : QStringLiteral("valid_sa:");

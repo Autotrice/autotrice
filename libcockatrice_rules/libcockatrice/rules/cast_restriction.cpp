@@ -244,6 +244,10 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             out.sa = SaKind::Loyalty;
         } else if (sa == QLatin1String("Activated.hasTapCost") && out.kind == CantBeActivated) {
             out.sa = SaKind::ActivatedTapCost;
+        } else if (sa == QLatin1String("Activated.Equip") && out.kind == CastWithFlash) {
+            // Leonin Shikari: equip abilities at instant speed. The server asks activationHasFlash when an equip is
+            // activated, exactly as it does for loyalty abilities.
+            out.sa = SaKind::Equip;
         } else {
             // The shared spell/ability selector: a CastWithFlash naming spell properties is judged when the
             // spell is cast (CastRestrictionStatic::saSelector). The other kinds keep their own server check,
