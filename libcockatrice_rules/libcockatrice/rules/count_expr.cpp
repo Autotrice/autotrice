@@ -3260,6 +3260,12 @@ bool parsePlayerCountFamily(const QString &head,
         if (rest.startsWith(QLatin1String("Valid "))) {
             parsed.playerMode = highest ? QStringLiteral("HighestValid") : QStringLiteral("LowestValid");
             known = parseCountSelector(rest.mid(6).trimmed(), false, parsed, reasons);
+        } else if (rest == QLatin1String("ValidHand Card.YouOwn")) {
+            // A hand's cards are its holder's, so the extreme over the matching hand cards is the extreme hand size
+            // (the same reading the Library form above takes, and hands are hidden: only their sizes are known).
+            parsed.playerMode = highest ? QStringLiteral("Highest") : QStringLiteral("Lowest");
+            parsed.listProp = QStringLiteral("Hand");
+            known = true;
         } else {
             const QString stat = playerCountStat(rest);
             if (!stat.isEmpty() && stat != QLatin1String("LifeLostThisTurn") &&
@@ -3735,20 +3741,20 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::OpponentCount;
         return node;
     }
-    if (head.startsWith(QLatin1String("PlayerCountPlayers$HighestValid"))) {
+    // The two `PlayerCountPlayers$HighestValid` forms that read a list the board keeps as one node. Every other
+    // extreme over a `Valid <selector>` is one entry of the family table (parsePlayerCountFamily), so it is not
+    // refused here.
+    if (head == QLatin1String("PlayerCountPlayers$HighestValidGraveyard Card.YouOwn")) {
         // The most cards of the remembered (discarded) set any one player owns: Windfall. Only the remembered set is
         // understood; the zone list in front of it names where Forge looks for the cards and does not change the count.
-        if (head == QLatin1String("PlayerCountPlayers$HighestValidGraveyard Card.YouOwn")) {
-            // Every card in a graveyard is its owner's, so the count is the size of the biggest graveyard.
-            node->kind = Node::HighestGraveyard;
-            return node;
-        }
-        if (head.endsWith(QLatin1String(" Card.IsRemembered+YouOwn"))) {
-            node->kind = Node::HighestDiscarded;
-            return node;
-        }
-        reasons.append(QStringLiteral("count:PlayerCountPlayers$HighestValid"));
-        return nullptr;
+        // Every card in a graveyard is its owner's, so the count is the size of the biggest graveyard.
+        node->kind = Node::HighestGraveyard;
+        return node;
+    }
+    if (head.startsWith(QLatin1String("PlayerCountPlayers$HighestValid")) &&
+        head.endsWith(QLatin1String(" Card.IsRemembered+YouOwn"))) {
+        node->kind = Node::HighestDiscarded;
+        return node;
     }
     {
         static const QRegularExpression moreLands{
