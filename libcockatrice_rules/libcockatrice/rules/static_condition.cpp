@@ -395,7 +395,10 @@ bool StaticCondition::isGateKey(const QString &key)
 
 StaticCondition StaticCondition::parse(const ScriptAbility &ability)
 {
-    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
+    // COMBINED-STATIC: a `Continuous`-led combined line (`Continuous,CantAttack,CantBlock`) is still a Continuous
+    // static, so its gate is read the same way.
+    const QStringList modes = ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || !modes.contains(QLatin1String("Continuous"))) {
         return {};
     }
     StaticCondition result = parseParams(ability);
