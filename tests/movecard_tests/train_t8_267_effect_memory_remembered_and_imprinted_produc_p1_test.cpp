@@ -46,11 +46,10 @@ TEST(T8_267MemorySupport, ChangeZoneForgetChangedOnADefinedPickIsRead)
                   "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n")),
               QStringList{});
     // A value the server does not read changes nothing: the card stays manual.
-    EXPECT_TRUE(faceReasons(QStringLiteral(
-                                "Name:Test Forget Pick No\nManaCost:1\nTypes:Sorcery\n"
-                                "A:SP$ ChangeZone | Defined$ ValidHand Land.IsRemembered | Origin$ Hand "
-                                "| Destination$ Battlefield | ForgetChanged$ False | SubAbility$ DBClean\n"
-                                "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"))
+    EXPECT_TRUE(faceReasons(QStringLiteral("Name:Test Forget Pick No\nManaCost:1\nTypes:Sorcery\n"
+                                           "A:SP$ ChangeZone | Defined$ ValidHand Land.IsRemembered | Origin$ Hand "
+                                           "| Destination$ Battlefield | ForgetChanged$ False | SubAbility$ DBClean\n"
+                                           "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"))
                     .contains(QStringLiteral("param:ChangeZone.ForgetChanged")));
 }
 
