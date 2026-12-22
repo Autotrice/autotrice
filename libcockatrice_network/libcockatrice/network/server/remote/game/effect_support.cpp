@@ -4434,6 +4434,7 @@ bool drawLineMayApply(const Server_Game *game,
                       const DrawCheckContext &ctx,
                       int drawerHandSize,
                       int drawerLibrarySize,
+                      const QList<int> &rememberedPlayers,
                       bool &deferredDrawerEmptyLib)
 {
     deferredDrawerEmptyLib = false;
@@ -4465,6 +4466,11 @@ bool drawLineMayApply(const Server_Game *game,
     }
     const QString validPlayer = line.param(QStringLiteral("ValidPlayer")).trimmed();
     const bool holderIsDrawer = holder == drawer;
+    if (validPlayer == QLatin1String("Player.IsRemembered") || validPlayer == QLatin1String("RememberedPlayer")) {
+        // t8-341: the line replaces the draws of the player the holder remembered (Plagiarize). A printed line has no
+        // remembered set, so it never applies; an Effect's line is checked against what it remembered.
+        return rememberedPlayers.contains(drawer->getPlayerId());
+    }
     if (validPlayer == QLatin1String("You") && !holderIsDrawer) {
         return false;
     }
@@ -4683,6 +4689,9 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         /// D3: the EffectStatic that holds the line (-1: a permanent's own line); it is retired after the body.
         int effectId = -1;
         QList<const Server_Card *> remembered; ///< D3: what that Effect remembers (the body may read it)
+        QList<int> rememberedPlayers;          ///< t8-341: the players it remembered (ValidPlayer$ Player.IsRemembered)
+        const rules::CardFace *face = nullptr; ///< the face the line was read from
+        bool lineHeld = false; ///< t8-341: the line is granted by a static, not one of @ref face replacements
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;
@@ -4723,7 +4732,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                     if (da.prevent) {
                         bool deferred = false;
                         applies = drawLineMayApply(game, r, holder, drawer, count, !lines.isEmpty(), ctx,
-                                                   initialHandSize, initialLibrarySize, deferred);
+                                                   initialHandSize, initialLibrarySize, {}, deferred);
                         if (deferred) {
                             deferredPrevent = permanent;
                         }
@@ -4754,6 +4763,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                     const bool bodyOk = bodies == DrawBodies::Allow && spec.runChain &&
                                         (g_drawBodiesTrusted || spec.bodySupported(*face));
                     Candidate cand{permanent, holder, r, lineIndex, bodyOk, bodyOk && spec.runChain->optional};
+                    cand.face = face;
                     cand.conditionHolds = conditionHolds;
                     if (bodyOk) {
                         cand.chain = spec.runChain;
@@ -4784,6 +4794,9 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             Candidate cand{source.card, source.controller, r};
             cand.effectId = source.effectId;
             cand.remembered = source.remembered;
+            cand.rememberedPlayers = source.rememberedPlayers;
+            cand.face = source.face;
+            cand.lineHeld = source.effectId < 0;
             if (spec.runChain) {
                 cand.chain = spec.runChain;
                 cand.bodyOk = bodies == DrawBodies::Allow && (g_drawBodiesTrusted || spec.bodySupported(*source.face));
@@ -4813,7 +4826,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         }
         bool deferred = false;
         if (drawLineMayApply(game, c.line, c.controller, drawer, count, !lines.isEmpty(), ctx, initialHandSize,
-                             initialLibrarySize, deferred)) {
+                             initialLibrarySize, c.rememberedPlayers, deferred)) {
             if (c.bodyOk) {
                 // C1-9: `Number$ GE2` is a minimum on the whole instruction's original count.
                 if (c.chain && c.chain->number == QLatin1String("GE2") && count < 2) {
@@ -4860,12 +4873,14 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         DrawOutcome outcome;
         outcome.body = c.card;
         outcome.bodyController = c.controller;
-        outcome.lineIndex = c.effectId >= 0 ? -1 : c.lineIndex;
+        const bool held = c.effectId >= 0 || c.lineHeld;
+        outcome.lineIndex = held ? -1 : c.lineIndex;
         outcome.optional = c.optional;
         outcome.replacedDraws = replaced;
         outcome.effectId = c.effectId;
-        if (c.effectId >= 0) {
+        if (held) {
             outcome.line = c.line;
+            outcome.lineFace = c.face;
             outcome.remembered = c.remembered;
         }
         return outcome;

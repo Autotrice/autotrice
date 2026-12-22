@@ -725,7 +725,9 @@ QString planChainDraw(const ReplacementBodyRequest &request,
         if (request.usedReplacements) {
             dctx.usedReplacements = *request.usedReplacements;
         }
-        if (request.source && request.lineIndex >= 0) {
+        if (request.source) {
+            // The line this body came from is used for the new draw too, whether it is one of the face's
+            // replacements or a held line (-1: an Effect's or a static's grant).
             dctx.usedReplacements.insert({request.source, request.source->getZoneChanges(), request.lineIndex});
         }
         dctx.bodyDepth = 1;
@@ -1224,8 +1226,11 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
         Server_Card *bodyCard = const_cast<Server_Card *>(outcome.body);
         Server_Player *bodyController = playerNamed(outcome.bodyController);
         const rules::CardFace *bodyFace = ctx.library ? serverrules::faceOf(*ctx.library, bodyCard) : nullptr;
-        if (!bodyController || !bodyFace || outcome.lineIndex < 0 ||
-            outcome.lineIndex >= bodyFace->replacements.size()) {
+        // t8-341: a line a static granted is not in the face's replacements; it carries its own line and face.
+        const bool lineHeld = outcome.lineIndex < 0 && outcome.line.isValid();
+        const rules::CardFace *readFace = lineHeld && outcome.lineFace ? outcome.lineFace : bodyFace;
+        if (!bodyController || !bodyFace ||
+            (!lineHeld && (outcome.lineIndex < 0 || outcome.lineIndex >= bodyFace->replacements.size()))) {
             return refuseDraw(nameOf(bodyCard),
                               QStringLiteral("%1 may change this draw; draw by hand").arg(nameOf(bodyCard)));
         }
@@ -1255,10 +1260,11 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
             }
         }
         const rules::ReplacementSpec bodySpec =
-            rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
-        ReplacementBodyRequest request{ctx, bodyCard, bodyController, drawer, *bodyFace, bodySpec};
+            lineHeld ? rules::ReplacementSpec::parse(*readFace, outcome.line)
+                     : rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
+        ReplacementBodyRequest request{ctx, bodyCard, bodyController, drawer, *readFace, bodySpec};
         request.enforceAllowList = false; // planDrawReplacement already checked the body against the allow-list
-        request.lineIndex = outcome.lineIndex;
+        request.lineIndex = lineHeld ? -1 : outcome.lineIndex;
         request.chainUse = &chainUse;
         request.libraryChangedBefore = libraryUsed;
         request.libraryTouchedLater = ctx.libraryTouchedLater || index + 1 < plan.outcomes.size();
