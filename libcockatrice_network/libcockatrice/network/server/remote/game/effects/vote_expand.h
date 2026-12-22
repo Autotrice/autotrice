@@ -15,6 +15,11 @@
 // voter as the remembered player (Forge's VoteEffect): the passes go in Choices$ order, each choice's votes in voting
 // order, and the caller plans each pass the way it plans a RepeatEach iteration over that one player.
 // VoteMessage$ replaces the prompt's text, and VoteSubAbility$ is spliced in after the vote's branches.
+//
+// ASSIGN-GROUP: AssignGroup puts every player in one of two groups instead of voting. The caster (only the caster)
+// answers one PICK_MODE prompt per player ("<player>: friend or foe"), then each Choices$ SVar runs once per player
+// assigned to it, in turn order, with that player remembered (the same pass a vote's EachVote plans). No votes are
+// counted and nothing is stored: planning again reads the same answers.
 
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -113,7 +118,7 @@ bool splice(const rules::ScriptAbility &link,
             bool &halted,
             QString &refusal)
 {
-    if (link.api != QLatin1String("Vote")) {
+    if (link.api != QLatin1String("Vote") && link.api != QLatin1String("AssignGroup")) {
         return false;
     }
     QStringList keys;
@@ -132,6 +137,44 @@ bool splice(const rules::ScriptAbility &link,
         options.append(option);
     }
     QList<Server_Player *> voters = votersFrom(caster, players);
+    if (link.api == QLatin1String("AssignGroup")) {
+        // ASSIGN-GROUP: the caster sorts every player into one group; each choice then runs once per player of its
+        // group, with that player as the remembered one (the pass an EachVote$ vote plans).
+        QList<QList<Server_Player *>> members(options.size());
+        for (Server_Player *player : std::as_const(voters)) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.responderId = caster->getPlayerId();
+            spec.text = QStringLiteral("%1: friend or foe").arg(QString::fromStdString(player->getUserInfo()->name()));
+            spec.options = options;
+            if (!ask(spec, keys)) {
+                return true;
+            }
+            int picked = -1;
+            for (int i = 0; i < options.size(); ++i) {
+                if (options.at(i).key == keys.value(0)) {
+                    picked = i;
+                }
+            }
+            if (picked < 0) {
+                halted = true;
+                refusal = QStringLiteral("this group assignment can't be read; resolve it by hand");
+                return true;
+            }
+            members[picked].append(player);
+        }
+        QList<VotePass> passes;
+        for (int i = 0; i < options.size(); ++i) {
+            // A choice that is itself a RepeatEach over the group is unwrapped: the pass runs its inner chain.
+            const QString key = options.at(i).key;
+            const QString pass = rules::assignGroupPassLink(rules::ScriptAbility::parse(face.svars.value(key)));
+            for (Server_Player *player : std::as_const(members.at(i))) {
+                passes.append(VotePass{player, pass.isEmpty() ? key : pass, -1});
+            }
+        }
+        splicePasses(passes);
+        return true;
+    }
     const QString who = link.param(QStringLiteral("Defined")).trimmed();
     if (!who.isEmpty() && who != QLatin1String("Player")) {
         // Defined$ Opponent (every player but the caster) or You, the forms the rules side accepts.
