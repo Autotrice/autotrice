@@ -3749,9 +3749,9 @@ void checkChain(const CardFace &face,
             const bool targetMoveStable =
                 !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
                 linkfacts::selectorSurvivesMove(ability.param(QStringLiteral("ConditionPresent")));
-            const bool targetMovedGate =
-                !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted && !targetMoveStable &&
-                !ownTargetLink && (flow.targetMoved || flow.writes.targetLinks > 1);
+            const bool targetMovedGate = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
+                                         !targetMoveStable && !ownTargetLink &&
+                                         (flow.targetMoved || flow.writes.targetLinks > 1);
             const bool isPausingLink = pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                        ability.api == QLatin1String("Surveil");
             const bool pausesConditionHere = flow.plain && !flow.paused && !ability.has(QStringLiteral("Optional")) &&
@@ -3760,13 +3760,11 @@ void checkChain(const CardFace &face,
             // earlier links have run (the target is then as it was before it moved, CR 608.2h), and the saved link
             // carries no gate. Only the first pause of a chain does that (flow.plain); a later one stays manual. What
             // the earlier links write still refuses through `disturbed` above.
-            const bool guardOk =
-                guardedWhenReached(face, ability,
-                                   ownTargetLink || ((!flow.targetMoved || targetMoveStable) &&
-                                                     flow.writes.targetLinks <= 1 &&
-                                                     !ability.has(QStringLiteral("ValidTgts"))),
-                                   rememberedGate, imprintedGate,
-                                   flow.rememberedPlanned && !flow.rememberedPending);
+            const bool guardOk = guardedWhenReached(
+                face, ability,
+                ownTargetLink || ((!flow.targetMoved || targetMoveStable) && flow.writes.targetLinks <= 1 &&
+                                  !ability.has(QStringLiteral("ValidTgts"))),
+                rememberedGate, imprintedGate, flow.rememberedPlanned && !flow.rememberedPending);
             if ((disturbed || xMayChange) &&
                 !((guardOk && (!remembered || rememberedGate) && (!imprinted || imprintedGate) && !targetMovedGate) ||
                   pausesConditionHere)) {

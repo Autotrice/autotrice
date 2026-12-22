@@ -54,7 +54,8 @@ const QMap<QString, QString> &inScopeCards()
         {QStringLiteral("Desperate Plea"),
          QStringLiteral(
              "Name:Desperate Plea\nManaCost:1 B\nTypes:Sorcery Lesson\n"
-             "A:SP$ Charm | Cost$ 1 B Sac<1/Creature> | MinCharmNum$ 1 | CharmNum$ 2 | Choices$ DBChangeZone,DBDestroy\n"
+             "A:SP$ Charm | Cost$ 1 B Sac<1/Creature> | MinCharmNum$ 1 | CharmNum$ 2 | Choices$ "
+             "DBChangeZone,DBDestroy\n"
              "SVar:DBChangeZone:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | "
              "ValidTgts$ Creature.YouOwn | TgtPrompt$ Select target creature card in your graveyard | "
              "ConditionDefined$ ThisTargetedCard | ConditionPresent$ Card.powerLEX | "
@@ -138,13 +139,12 @@ const QMap<QString, QString> &inScopeCards()
              "SubAbility$ DBCleanup\n"
              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n")},
         {QStringLiteral("Wanderwine Farewell"),
-         QStringLiteral(
-             "Name:Wanderwine Farewell\nManaCost:5 U U\nTypes:Kindred Sorcery Merfolk\nK:Convoke\n"
-             "A:SP$ ChangeZone | TargetMin$ 1 | TargetMax$ 2 | ValidTgts$ Permanent.nonLand | "
-             "Origin$ Battlefield | Destination$ Hand | RememberChanged$ True | SubAbility$ DBToken\n"
-             "SVar:DBToken:DB$ Token | TokenAmount$ Remembered$Amount | TokenScript$ wu_1_1_merfolk | "
-             "ConditionPresent$ Merfolk.YouCtrl | SubAbility$ DBCleanup\n"
-             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n")},
+         QStringLiteral("Name:Wanderwine Farewell\nManaCost:5 U U\nTypes:Kindred Sorcery Merfolk\nK:Convoke\n"
+                        "A:SP$ ChangeZone | TargetMin$ 1 | TargetMax$ 2 | ValidTgts$ Permanent.nonLand | "
+                        "Origin$ Battlefield | Destination$ Hand | RememberChanged$ True | SubAbility$ DBToken\n"
+                        "SVar:DBToken:DB$ Token | TokenAmount$ Remembered$Amount | TokenScript$ wu_1_1_merfolk | "
+                        "ConditionPresent$ Merfolk.YouCtrl | SubAbility$ DBCleanup\n"
+                        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n")},
     };
     return cards;
 }
@@ -234,4 +234,3 @@ TEST(T8_220ConditionGates, ImprintGateWithoutAnImprintProducerStaysManual)
                        "ConditionDefined$ Imprinted | ConditionPresent$ Card.YouCtrl\n");
     EXPECT_TRUE(afterReason(reasonsFor(script))) << reasonsFor(script).join(' ').toStdString();
 }
-
