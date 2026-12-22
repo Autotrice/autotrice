@@ -860,6 +860,10 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 }
                 game->noteTriggerEvent(zcEv);
             }
+            if (fromTable && !toTable) {
+                // Mode$ Sacrificed Origin$/Destination$: where the sacrificed permanent went, known only here.
+                game->noteSacrificeMove(card.card, startzone->getName(), targetzone->getName());
+            }
         }
         return processMoveCard(ges, startzone, targetzone, card, xCoord, cardY, xIndex, revealTopStart, revealTopTarget,
                                isReversed, undoingDraw);

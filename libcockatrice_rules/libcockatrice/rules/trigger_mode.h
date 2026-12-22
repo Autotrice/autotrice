@@ -141,6 +141,8 @@ struct TriggerContext
     QStringList activationKinds;  ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
     int rolledResult = -1;        ///< RolledDie events: the number rolled; FlippedCoin: 1 won, 2 lost, 0 uncalled
     int rolledSides = 0;          ///< RolledDie events: sides of the die rolled
+    int rollNumber = -1;          ///< RolledDie events: this is the Nth die the player rolled this turn; -1 unknown
+    int lifeLostAmount = 0;       ///< LifeLost events: the life the player lost (LifeAmount$)
     bool clashWon = false;        ///< Clashed events: whether the player this event is about won the clash
     bool firstTokenBatch = false; ///< TokenCreatedOnce: true for the creating player's first token batch this turn
     int expendBefore = 0;         ///< ManaExpend: mana spent casting spells this turn before paying this cost

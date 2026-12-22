@@ -433,8 +433,8 @@ struct TriggerSpec
     /// DamageDone / DamageDoneOnce triggers: the parsed shape (triggers/damage_done.h); the server offers it from the
     /// combat damage deal and the Damage effect.
     DamageDoneSpec damageDone;
-    /// ChangesZone (ZoneChanged) / ChangesZoneAll triggers: `Origin$` and `Destination$` as zone names ("table",
-    /// "grave", ...); empty means any.
+    /// ChangesZone (ZoneChanged) / ChangesZoneAll / Sacrificed triggers: `Origin$` and `Destination$` as zone names
+    /// ("table", "grave", ...); empty means any.
     QStringList originZones;
     QStringList destinationZones;
     /// ChangesZone: `ExcludedDestinations$` as zone names; a card that moves to one of these does not trigger it.
@@ -474,8 +474,14 @@ struct TriggerSpec
     };
     QList<RollTest> rolledResults; ///< empty: any result
     int rolledSides = 0;           ///< RolledDie: `ValidSides$ N`, only a die with N sides; 0 for any die
+    /// RolledDie: `Number$ N`, only the Nth die that player rolled this turn (TriggerContext::rollNumber); 0 any.
+    int rolledNumber = 0;
     /// RolledDie: `ValidResult$ Highest`, only a die's highest face (the result equals its sides).
     bool rolledHighest = false;
+    /// LifeLost: `LifeAmount$ <compare>` on the life lost, the literal compare the event settles (TriggerContext::
+    /// lifeLostAmount); hasLifeAmount is false when the key is absent or names an SVar operand.
+    bool hasLifeAmount = false;
+    ConditionCompare lifeAmount;
     /// FlippedCoin: `ValidResult$ Win` / `Lose`, narrowing to a won or lost called flip; Any matches every flip.
     enum class CoinResult
     {
