@@ -895,6 +895,10 @@ public:
         // Q3b2: the cards a link targeted: its own arrows, or the parent link's.
         const QList<EffectTarget> &definedFrom = spec.ownTargets ? ctx.targets : ctx.parentTargets;
         if (fromDefined && definedFrom.isEmpty()) {
+            if (!link.has(QStringLiteral("TargetMin")) ||
+                link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                return {}; // nothing was targeted and none was required: choose nothing
+            }
             const QString reason = QStringLiteral("no cards were targeted to choose from; choose by hand");
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                               QStringLiteral("resolve"));
@@ -1017,9 +1021,12 @@ public:
             }
             if (fromDefined) {
                 for (const EffectTarget &each : definedFrom) {
-                    if (each.card && each.card->getZone() &&
-                        each.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
-                        !pool.contains(each.card)) {
+                    // The targeted cards: on the battlefield, or wherever the link's TgtZone$ had them read
+                    // (a graveyard choice takes the graveyard cards as they are).
+                    const bool where =
+                        spec.targetZoneChoice || (each.card && each.card->getZone() &&
+                                                  each.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE));
+                    if (each.card && where && !pool.contains(each.card)) {
                         pool.append(each.card);
                     }
                 }
@@ -1159,6 +1166,15 @@ public:
                         }
                     }
                 }
+            }
+            if (spec.targetZoneChoice) {
+                // The link's targets already are the choice: nothing is asked again (Command the Dreadhorde).
+                for (Server_Card *card : pool) {
+                    if (!chosen.contains(card)) {
+                        chosen.append(card);
+                    }
+                }
+                continue;
             }
             if (!spec.greatest.isEmpty()) {
                 const bool power = spec.greatest == QLatin1String("Power");

@@ -689,6 +689,26 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
         }
         return trueFlag;
     }
+    if (key == QLatin1String("TargetsWithSameCreatureType")) {
+        // T5-TARGET-KEYS: every arrow of a several-target link names a creature sharing a creature type with the
+        // others (Secret Tunnel). The server checks the drawn targets against each other; ChangeZone reads its own
+        // copy in zone_move_spec.
+        if (ability.api == QLatin1String("ChangeZone") || !ability.has(QStringLiteral("ValidTgts")) ||
+            !takesSeveralTargets(ability.api)) {
+            shared = false;
+            return false;
+        }
+        return trueFlag;
+    }
+    if (key == QLatin1String("TargetsWithEqualToughness")) {
+        // T5-TARGET-KEYS: every arrow of a several-target link names a creature of one toughness (V.A.T.S.). The
+        // server checks the drawn targets against each other.
+        if (!ability.has(QStringLiteral("ValidTgts")) || !takesSeveralTargets(ability.api)) {
+            shared = false;
+            return false;
+        }
+        return trueFlag;
+    }
     if (key == QLatin1String("TargetsForEachPlayer") || key == QLatin1String("TargetsWithSameController") ||
         key == QLatin1String("TargetsWithDifferentControllers")) {
         // These constrain the arrows this link draws, so a link with no ValidTgts$ has none to constrain.
@@ -2908,7 +2928,9 @@ void checkParams(const ScriptAbility &ability,
         // RememberZone$ (the battlefield when the zone is not given).
         for (const QString &key : {QStringLiteral("ForgetObjects"), QStringLiteral("ImprintCards")}) {
             if (ability.has(key)) {
-                reasons.append(DefinedSpec::parse(ability.param(key)).reasons(ability.api, false));
+                // The resolve reads both through the shared Defined reader over the whole game (ValidAll) or a
+                // named zone (ValidHand...), so a Valid selector is a form this API reads.
+                reasons.append(DefinedSpec::parse(ability.param(key)).reasons(ability.api, true));
             }
         }
         const QString rememberAll = ability.param(QStringLiteral("RememberAll")).trimmed();
@@ -4524,6 +4546,17 @@ void checkChain(const CardFace &face,
     for (const auto &[key, value] : ability.params) {
         if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False")) {
             flow.remembers = true;
+            if (key == QLatin1String("RememberObjects")) {
+                // PLAYER-SUBJECTS: RememberObjects$ may name a player (TargetOnly's TargetedController, a
+                // trigger's player, a chosen player). The resolve keeps those in its remembered-player set, so a
+                // later `Player.IsRemembered` link reads them. Only the forms that name a player and nothing else
+                // count: `Targeted` is a card in most links.
+                const PlayerSpec who = PlayerSpec::parse(value);
+                flow.remembersPlayers =
+                    flow.remembersPlayers || who.kind == PlayerSpec::Kind::TargetedController ||
+                    who.kind == PlayerSpec::Kind::TargetedOwner || who.kind == PlayerSpec::Kind::TriggeredPlayer ||
+                    who.kind == PlayerSpec::Kind::TriggeredActivator || who.kind == PlayerSpec::Kind::ChosenPlayer;
+            }
             if (key == QLatin1String("RememberSacrificed")) {
                 flow.rememberedSacrificed = true;
             }

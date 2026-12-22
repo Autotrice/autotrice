@@ -122,6 +122,9 @@ struct ChooseCardSpec
     /// its parent targeted, not `Choices$`. `Targeted` or `ParentTarget`; empty otherwise.
     QString definedCards;
     bool ownTargets = false; ///< the link's own `ValidTgts$` cards are the pool
+    /// `TgtZone$` beside those targets: the cards are read where the route says (ChooseCard: battlefield or
+    /// graveyard), and the targets themselves are the choice, taken without asking again.
+    bool targetZoneChoice = false;
     QStringList reasons;     ///< why the choice can't be automated; empty when it can
 
     static ChooseCardSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);

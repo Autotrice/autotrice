@@ -684,6 +684,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_112_replacement_bodies_createtoken_test
   t8_251_spell_and_ability_property_selector_selector_p1_test
   t8_340_replacement_bodies_draw_p2_test
+  t8_436_host_tied_durations_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test

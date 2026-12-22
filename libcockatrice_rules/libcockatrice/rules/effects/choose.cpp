@@ -1008,21 +1008,30 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         const bool oneTarget = bounds.amounts.isEmpty() && bounds.min == 1 && bounds.max == 1;
         // The choice is the target itself, so nothing else may narrow or re-ask it, and the whole shape must be
         // one the handler can execute.
-        const bool clean = !link.has(QStringLiteral("Choices")) && !link.has(QStringLiteral("ChooseEach")) &&
-                           !link.has(QStringLiteral("ChoiceGreatest")) &&
-                           !link.has(QStringLiteral("ChoiceController")) &&
-                           !link.has(QStringLiteral("ControlledByPlayer")) && !link.has(QStringLiteral("AtRandom")) &&
-                           !link.has(QStringLiteral("Amount")) && !link.has(QStringLiteral("MinAmount")) &&
-                           !link.has(QStringLiteral("TgtZone")) &&
-                           link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed() ==
-                               QLatin1String("Battlefield") &&
-                           !spec.hand && !spec.library && !spec.graveyard && !spec.exile && !spec.fromRemembered &&
-                           spec.definedCards.isEmpty();
-        if (oneTarget && clean) {
+        const bool clean =
+            !link.has(QStringLiteral("Choices")) && !link.has(QStringLiteral("ChooseEach")) &&
+            !link.has(QStringLiteral("ChoiceGreatest")) && !link.has(QStringLiteral("ChoiceController")) &&
+            !link.has(QStringLiteral("ControlledByPlayer")) && !link.has(QStringLiteral("AtRandom")) &&
+            !link.has(QStringLiteral("Amount")) && !link.has(QStringLiteral("MinAmount")) &&
+            link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed() ==
+                QLatin1String("Battlefield") &&
+            !spec.hand && !spec.library && !spec.exile && !spec.fromRemembered && spec.definedCards.isEmpty();
+        // `TgtZone$` says where those targets are: the shared route lists the zones this family reads
+        // (ChooseCard: battlefield and graveyard), and the targets are the choice wherever they are.
+        const bool zoneChoice = link.has(QStringLiteral("TgtZone")) && targetZonesSupported(link);
+        if (clean && !link.has(QStringLiteral("TgtZone")) && oneTarget) {
             // The pool is the link's own target; with one candidate the handler takes it without asking.
             spec.definedCards = QStringLiteral("Targeted");
             spec.ownTargets = true;
             spec.mandatory = true;
+        } else if (clean && zoneChoice) {
+            // Any number of targets the link's TargetMin$ / TargetMax$ allows (Command the Dreadhorde).
+            spec.definedCards = QStringLiteral("Targeted");
+            spec.ownTargets = true;
+            spec.mandatory = true;
+            spec.targetZoneChoice = true;
+            spec.zones = targetZoneNames(link);
+            spec.graveyard = spec.zones.contains(QLatin1String("Graveyard"));
         } else {
             spec.reasons.append(QStringLiteral("choosecard:validtgts"));
         }
