@@ -58,6 +58,38 @@ bool endOfTurnDuration(const QString &value)
            duration == QLatin1String("UntilEndOfTurn");
 }
 
+/// Whether @p line reads the number an Effect stamped with `SetChosenNumber$`: the word `Chosen` / `ChosenNumber`
+/// itself, or a helper SVar it names (`Amount$ Num`, `Num:Count$ChosenNumber`) followed transitively. Description text
+/// and AI hints are skipped: they talk about the number without reading it.
+bool readsChosenNumber(const ScriptAbility &line, const QMap<QString, QString> &svars)
+{
+    static const QRegularExpression word(QStringLiteral("[A-Za-z0-9_]+"));
+    static const QRegularExpression chosen(QStringLiteral("(^|[^A-Za-z0-9_])Chosen(Number)?([^A-Za-z0-9_]|$)"));
+    QStringList queue;
+    for (const auto &[key, value] : line.params) {
+        if (!key.endsWith(QLatin1String("Description")) && !key.startsWith(QLatin1String("AI"))) {
+            queue.append(value);
+        }
+    }
+    QSet<QString> seen;
+    while (!queue.isEmpty()) {
+        const QString text = queue.takeFirst();
+        if (chosen.match(text).hasMatch()) {
+            return true;
+        }
+        auto it = word.globalMatch(text);
+        while (it.hasNext()) {
+            const QString token = it.next().captured(0);
+            if (seen.contains(token) || !svars.contains(token)) {
+                continue;
+            }
+            seen.insert(token);
+            queue.append(svars.value(token));
+        }
+    }
+    return false;
+}
+
 /// The text an Effect link's own lines read: the SVars it names, and what their Execute / ReplaceWith / SubAbility
 /// name, so an object named inside a helper SVar (`Defined$ EffectSource` in a replacement body) is found too.
 QString effectLinesText(const ScriptAbility &link, const QMap<QString, QString> &svars)
@@ -1417,12 +1449,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         bool read = false;
         for (const QString &name : link.param(QStringLiteral("StaticAbilities")).split(QLatin1Char(','))) {
             const QString line = svars.value(name.trimmed());
-            const bool mentions =
-                line.contains(QLatin1String("ChosenNumber")) || line.contains(QLatin1String("Chosen"));
+            const ScriptAbility staticLine = ScriptAbility::parse(line);
+            const bool mentions = readsChosenNumber(staticLine, svars);
             // A combat restriction reading the chosen number as its cost (`Cost$ XChosen`) is a reader the server runs.
-            const bool combatCost =
-                CombatRestriction::parse(ScriptAbility::parse(line)).costVar.contains(QLatin1String("Chosen"));
-            if (mentions && !CostModifier::isCostModifier(ScriptAbility::parse(line)) && !combatCost) {
+            const bool combatCost = CombatRestriction::parse(staticLine).costVar.contains(QLatin1String("Chosen"));
+            if (mentions && !CostModifier::isCostModifier(staticLine) && !combatCost) {
                 readerOk = false;
             }
             read = read || mentions;
@@ -1628,8 +1659,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
 
     int untapLines = 0; // C4: the Untap lines among the replacements
     // ReplacementEffects$: each named SVar is a replacement line. Only a global graveyard redirect, Moved body,
-    // remembered enter-with-counters or enter-(un)tapped line (the shapes the server applies for an effect) is run;
-    // any other event or shape keeps the link manual.
+    // remembered enter-with-counters, enter-(un)tapped line or token-amount line (the shapes the server applies for
+    // an effect) is run; any other event or shape keeps the link manual.
     if (link.has(QStringLiteral("ReplacementEffects"))) {
         const QStringList names =
             link.param(QStringLiteral("ReplacementEffects")).split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -1742,6 +1773,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         parsed.kind != ReplacementSpec::EntersUntappedLine &&
                         parsed.kind != ReplacementSpec::GameLossShieldLine &&
                         parsed.kind != ReplacementSpec::LifeReducedLine &&
+                        parsed.kind != ReplacementSpec::TokenAmountLine &&
                         parsed.kind != ReplacementSpec::DamageAmountLine && !rememberedRedirect) ||
                        (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
                        (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {

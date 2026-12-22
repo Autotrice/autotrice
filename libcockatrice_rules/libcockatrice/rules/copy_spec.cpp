@@ -467,13 +467,15 @@ struct Parser
     void targetType(const QString &value)
     {
         spec.targetType = value;
-        static const QSet<QString> bases = {"Spell", "Activated", "Triggered"};
-        for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QStringList pieces = part.trimmed().split(QLatin1Char('.'));
-            if (!bases.contains(pieces.first()) || pieces.size() > 2 ||
-                (pieces.size() == 2 && pieces.at(1) != QLatin1String("YouCtrl"))) {
-                refuse(QStringLiteral("targettype:") + part.trimmed());
-            }
+        // The shared stack-target reader (target_spec.h): kinds (`SpellAbility` = all three), whose object it is,
+        // `.singleTarget` / `.numTargets EQ1` and card words on a spell. `+IsTargeting` is not enforced by the copy
+        // handler, so it stays refused here.
+        StackTargetKinds::Options options;
+        options.spellAbilityBase = true;
+        options.singleTarget = true;
+        spec.targetTypeSpec = StackTargetKinds::parse(value, options);
+        for (const QString &part : spec.targetTypeSpec.unsupported) {
+            refuse(QStringLiteral("targettype:") + part);
         }
     }
 

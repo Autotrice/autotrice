@@ -92,25 +92,21 @@ bool ChangeTargetsSpec::parse(const ScriptAbility &line, ChangeTargetsSpec &out)
         } else if (key == QLatin1String("TargetType")) {
             out.targetType = value;
             sawType = true;
-            static const QSet<QString> bases = {"Spell", "Activated", "Triggered", "SpellAbility"};
-            bool all = true;
-            for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                const QStringList pieces = part.trimmed().split(QLatin1Char('.'));
-                bool single = false;
-                bool ok = bases.contains(pieces.first());
-                for (int i = 1; ok && i < pieces.size(); ++i) {
-                    if (pieces.at(i) == QLatin1String("singleTarget")) {
-                        single = true;
-                    } else if (pieces.at(i) == QLatin1String("numTargets EQ1")) {
-                        single = true;
-                    } else if (pieces.at(i) != QLatin1String("YouCtrl")) {
-                        ok = false;
-                    }
-                }
-                if (!ok) {
-                    refuse(QStringLiteral("targettype:") + part.trimmed());
-                }
-                all = all && single;
+            // The shared stack-target reader (target_spec.h) reads the shape once for every effect: kinds, whose
+            // object it is, `.singleTarget` / `.numTargets EQ1`, card words on a spell, and `+IsTargeting Self|You`.
+            StackTargetKinds::Options options;
+            options.spellAbilityBase = true;
+            options.singleTarget = true;
+            options.isTargeting = true;
+            out.targetTypeSpec = StackTargetKinds::parse(value, options);
+            for (const QString &part : out.targetTypeSpec.unsupported) {
+                refuse(QStringLiteral("targettype:") + part);
+            }
+            // The early "several targets" refusal is safe only when every alternative restricts to one target;
+            // targetTypeMatches() judges each alternative on its own when the arrows are known.
+            bool all = !out.targetTypeSpec.terms.isEmpty();
+            for (const StackTargetKinds::Term &term : out.targetTypeSpec.terms) {
+                all = all && term.singleTarget;
             }
             out.singleTarget = all;
         } else if (key == QLatin1String("TargetValidTargeting")) {
@@ -213,18 +209,7 @@ bool ChangeTargetsSpec::playerAdmitted(const QList<ValidSelector::PlayerWord> &w
 
 bool ChangeTargetsSpec::allowsKind(const QString &kind, bool youControl) const
 {
-    const QString written = targetType.isEmpty() ? QStringLiteral("Spell") : targetType;
-    for (const QString &part : written.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QStringList pieces = part.trimmed().split(QLatin1Char('.'));
-        if (pieces.first() != kind && pieces.first() != QLatin1String("SpellAbility")) {
-            continue;
-        }
-        if (pieces.contains(QLatin1String("YouCtrl")) && !youControl) {
-            continue;
-        }
-        return true;
-    }
-    return false;
+    return targetTypeSpec.allowsKind(kind, youControl);
 }
 
 void registerChangeTargetsChecks(EffectRegistry &registry)

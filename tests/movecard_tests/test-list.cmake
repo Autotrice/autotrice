@@ -673,9 +673,11 @@ set(MOVECARD_STANDARD_TESTS
   t6u_mech_mutate_test
   t6u_param_other_a_test
   t6u_static_granted_c_test
+  t8_027_new_mechanics_small_single_effect_pieces_manar_test
   t8_056_zone_moves_small_single_effect_pieces_option_test
   t8_005_selector_terms_x_binding_combat_groups_shares_test
   t8_060_effect_options_small_single_effect_pieces_4_test
+  t8_112_replacement_bodies_createtoken_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -792,6 +794,8 @@ set(MOVECARD_STANDARD_TESTS
   t6u_choice_apis_b_test
   t8_008_zone_move_options_smaller_keys_part_1_test
   t8_279_static_abilities_small_single_effect_pieces_1_p1_test
+  t8_188_changex_and_drainmana_handlers_two_single_rule_test
+  train_t8_031_effect_memory_small_single_effect_pieces_2_test
   train_t8_267_effect_memory_remembered_and_imprinted_produc_p1_test
   t8_185_balance_handler_test
   t8_196_combat_history_across_turns_test

@@ -122,6 +122,10 @@ const char *kScripts[][2] = {
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"twin", "Name:Test Twin\nManaCost:U U\nTypes:Instant\n"
              "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | MayChooseTarget$ True\n"},
+    {"twinstant",
+     "Name:Test Twin Instant\nManaCost:U U\nTypes:Instant\n"
+     "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Instant | MayChooseTarget$ True\n"},
+    {"rite", "Name:Test Rite\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"twin_ctrl",
      "Name:Test Twin Ctrl\nManaCost:U U\nTypes:Instant\n"
      "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | Controller$ NextOpponentToYourLeft\n"},
@@ -156,8 +160,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Twin", "Test Twin Ctrl", "Test Mimic", "Test Echo", "Test Gainer",
-                             "Test Resonator", "Test Herald", "Test Bear"}) {
+    for (const char *name :
+         {"Test Bolt", "Test Twin", "Test Twin Instant", "Test Twin Instant", "Test Rite", "Test Twin Ctrl",
+          "Test Mimic", "Test Echo", "Test Gainer", "Test Resonator", "Test Herald", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -456,6 +461,33 @@ TEST_F(CopySpellTest, TargetedSpellCopyKeepsTargetsAndResolves)
     EXPECT_TRUE(copiesOn(players[0]).isEmpty()) << "a resolved copy ceases to exist";
     ASSERT_EQ(resolveCmd(players[0], bolt), Response::RespOk);
     EXPECT_EQ(life(players[1]), 34);
+}
+
+// t8-120: TargetType$ Instant copies an instant spell, and refuses a sorcery (the card word is judged on the face).
+TEST_F(CopySpellTest, TargetTypeCardWordLimitsWhatIsCopied)
+{
+    startGame();
+    Server_Card *rite = place(players[0], "Test Rite", ZoneNames::HAND);
+    Server_Card *firstTwin = place(players[0], "Test Twin Instant", ZoneNames::HAND);
+    ASSERT_TRUE(rite && firstTwin);
+    ASSERT_EQ(moveCmd(players[0], {rite}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {firstTwin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], firstTwin, players[0], rite), Response::RespOk);
+    resolveCmd(players[0], firstTwin);
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty()) << "a sorcery is not an Instant";
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(firstTwin)) << "refused, so it stays";
+
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *secondTwin = place(players[0], "Test Twin Instant", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && secondTwin);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {secondTwin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], secondTwin, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], secondTwin), Response::RespOk);
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1) << "an instant spell is an Instant";
+    EXPECT_EQ(copies.first()->getName(), "Test Bolt");
 }
 
 TEST_F(CopySpellTest, UndoTakesTheCopyOffTheStack)
