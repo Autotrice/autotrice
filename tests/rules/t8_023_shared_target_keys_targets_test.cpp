@@ -56,16 +56,16 @@ TEST(T8_023SharedTargetKeysTargetsTest, SeveralTargetsTableMatchesTheHandlers)
 TEST(T8_023SharedTargetKeysTargetsTest, EffectKeepsTheParentTargetItImprints)
 {
     // effect_static_handler reads ImprintCards$ Targeted from the parent link's target, like RememberObjects$.
-    const QString unblockable = QStringLiteral(
-        "SVar:Unblockable:Mode$ CantBlockBy | ValidAttacker$ Card.IsImprinted | Description$ x\n");
+    const QString unblockable =
+        QStringLiteral("SVar:Unblockable:Mode$ CantBlockBy | ValidAttacker$ Card.IsImprinted | Description$ x\n");
     const QStringList chainReasons = reasonsFor(
         "TargetOnly | ValidTgts$ Creature | SubAbility$ DBEffect",
         QStringLiteral("SVar:DBEffect:DB$ Effect | ImprintCards$ Targeted | StaticAbilities$ Unblockable\n") +
             unblockable);
     EXPECT_TRUE(chainReasons.isEmpty()) << chainReasons.join(QStringLiteral("|")).toStdString();
     // With no earlier target there is nothing to keep.
-    EXPECT_TRUE(hasReason("Effect | ImprintCards$ Targeted | StaticAbilities$ Unblockable", "targets:none",
-                          unblockable));
+    EXPECT_TRUE(
+        hasReason("Effect | ImprintCards$ Targeted | StaticAbilities$ Unblockable", "targets:none", unblockable));
 }
 
 TEST(T8_023SharedTargetKeysTargetsTest, EachDamageReadsDefinedTargetedBesideItsArrow)
