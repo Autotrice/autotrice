@@ -813,8 +813,7 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     }
     const QString ownerOf = link.param(QStringLiteral("ChoiceOwner")).trimmed();
     spec.ownerId = rememberedPlayerId(ownerOf);
-    if (!ownerOf.isEmpty() &&
-        (!isRememberedPlayer(ownerOf) || !spec.chooserDefined.isEmpty() || !of.isEmpty())) {
+    if (!ownerOf.isEmpty() && (!isRememberedPlayer(ownerOf) || !spec.chooserDefined.isEmpty() || !of.isEmpty())) {
         // Only the iteration player's cards by owner, and not together with another chooser or controller filter.
         spec.reasons.append(QStringLiteral("choosecard:choiceowner"));
     }

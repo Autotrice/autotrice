@@ -3504,8 +3504,7 @@ void considerCostStatic(CostChanges &out,
         // from a graveyard or another zone, not only from the battlefield.
         const Server_CardZone *pricedZone = spell ? spell->getZone() : nullptr;
         const QString pricedZoneName =
-            pricedZone ? pricedZone->getName()
-                       : QString::fromLatin1(forAbility ? ZoneNames::TABLE : ZoneNames::STACK);
+            pricedZone ? pricedZone->getName() : QString::fromLatin1(forAbility ? ZoneNames::TABLE : ZoneNames::STACK);
         if (!zoneListHas(mod.affectedZone, pricedZoneName)) {
             return;
         }

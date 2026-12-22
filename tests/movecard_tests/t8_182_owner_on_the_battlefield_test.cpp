@@ -195,8 +195,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (!before.contains(moved)) {
                         return moved;
@@ -326,8 +325,7 @@ TEST(OwnerOnBattlefieldParse, BecomeMonarchGateReadsTheOwner)
     const rules::ScriptAbility link =
         rules::ScriptAbility::parse("AB$ BecomeMonarch | Cost$ T | IsPresent$ Card.IsCommander+YouOwn+YouCtrl");
     const QStringList reasons = rules::checkAbilityLink(link, false);
-    EXPECT_FALSE(reasons.contains(QStringLiteral("param:BecomeMonarch.IsPresent")))
-        << reasons.join(',').toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("param:BecomeMonarch.IsPresent"))) << reasons.join(',').toStdString();
 }
 
 // Expropriate: the RepeatEach pass writes ChoiceOwner (not ChoiceController), so the pool is every battlefield and

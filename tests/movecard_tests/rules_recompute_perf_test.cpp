@@ -1272,7 +1272,7 @@ TEST_F(RulesRecomputePerfTest, StolenPermanentOwnerParity)
         move.set_card_id(bear->getId());
         GameEventStorage ges;
         ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move},
-                                      zone(players[0], ZoneNames::TABLE), 0, 0),
+                                       zone(players[0], ZoneNames::TABLE), 0, 0),
                   Response::RespOk);
     }
     const auto count = [&](bool cacheEnabled) {
@@ -1281,8 +1281,8 @@ TEST_F(RulesRecomputePerfTest, StolenPermanentOwnerParity)
         if (cacheEnabled) {
             scope.emplace(game, server.library);
         }
-        const rules::BoardView board = serverrules::buildBoard(
-            {players[0], players[1], players[2], players[3]}, server.library, players[0], nullptr, false);
+        const rules::BoardView board = serverrules::buildBoard({players[0], players[1], players[2], players[3]},
+                                                               server.library, players[0], nullptr, false);
         const rules::ValidSelector selector =
             rules::ValidSelector::parse(QStringLiteral("Permanent.YouDontOwn+YouCtrl"));
         int yes = 0;
