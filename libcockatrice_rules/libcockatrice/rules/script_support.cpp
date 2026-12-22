@@ -5608,6 +5608,13 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             !triggerScope.hasTriggeredDefendingPlayer) {
             registeredReasons.append(QStringLiteral("param:ChangeZone.Attacking"));
         }
+        // BLOCKING-TRIGGERED-ATTACKER: `Blocking$ TriggeredAttacker` (Aetherplasm) reads the attacking creature of
+        // the trigger's event, so it stands only in a trigger chain whose event names one.
+        if (ability.api == QLatin1String("ChangeZone") &&
+            ability.param(QStringLiteral("Blocking")).trimmed() == QLatin1String("TriggeredAttacker") &&
+            !triggerScope.hasTriggeredAttacker) {
+            registeredReasons.append(QStringLiteral("param:ChangeZone.Blocking"));
+        }
         // REG-COND-SVAR: the resolver's generic ConditionCheckSVar$ gate is read for every registered family
         // (hasRegisteredCondition); SetState's gate is the same one. Judge it as for any built-in effect.
         if (ability.api == QLatin1String("SetState") || hasRegisteredCondition(ability)) {
@@ -5731,6 +5738,13 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     } else {
         checkParams(ability, api.value(), reasons, playerChosen, svars, triggerScope, hasTarget, loneParentTarget);
         checkTargets(ability, reasons);
+        // TGTS-NOT-TRIGGERED-ACTIVATOR: `ValidTgts$ Player.!TriggeredActivator` (The Lord of Pain) drops the player
+        // who activated the trigger, which only a trigger event that names the activator supplies.
+        if (ability.has(QStringLiteral("ValidTgts")) &&
+            TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).notTriggeredActivator &&
+            !triggerScope.hasTriggeredActivator) {
+            reasons.append(QStringLiteral("valid:ValidTgts.Player.!TriggeredActivator"));
+        }
         reasons.append(triggeredReasons);
     }
     dropCostAnnounceReasons(ability, reasons, svars, triggerScope, hasTarget);

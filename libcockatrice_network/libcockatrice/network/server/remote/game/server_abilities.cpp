@@ -688,6 +688,9 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                 annotationFor(ability, source->getName()), true, ges, false, QString(), QString(),
                                 AbilityTokenMark{source, abilityIndex, -1});
     token->setActiveFace(source->getActiveFace());
+    // The source's chosen values stay readable on the ability after a cost sacrifices it (Floating Shield's
+    // `Gains$ ChosenColor` reads the colour chosen for the permanent that is gone by resolve time).
+    token->setChosenColor(source->getChosenColor());
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
     if (restriction.limit > 0 || !restriction.limitText.isEmpty() || restriction.boast) {
