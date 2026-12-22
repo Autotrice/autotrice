@@ -220,8 +220,12 @@ struct EffectStaticSpec
     QStringList
         statics; ///< the SVars `StaticAbilities$` names (one or several), empty for an effect with only triggers
     QList<ScriptAbility> abilities; ///< those SVars' static lines, parsed, in the same order
-    QStringList replacements;   ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
-    QStringList triggers;       ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
+    QStringList replacements; ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
+    QStringList triggers;     ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
+    /// EFFECT-ABILITIES: the SVars `Abilities$` names, each an `AB$` line the effect object itself carries as an
+    /// activated ability (an emblem with "{T}: ..."). The object lives in its controller's command zone, so each line
+    /// must be activatable there and its chain must run.
+    QStringList effectAbilities;
     bool permanent = false;     ///< `Duration$ Permanent`: lasts for the rest of the game
     bool untilNextTurn = false; ///< `Duration$ UntilYourNextTurn`: lapses when its controller's next turn begins
     /// `Duration$ UntilEndOfCombat`: lapses as the game leaves the combat phase (never later than the turn's end).
@@ -316,7 +320,8 @@ struct EffectStaticSpec
 
     [[nodiscard]] bool supported() const
     {
-        return reasons.isEmpty() && (!statics.isEmpty() || !triggers.isEmpty() || !replacements.isEmpty());
+        return reasons.isEmpty() &&
+               (!statics.isEmpty() || !triggers.isEmpty() || !replacements.isEmpty() || !effectAbilities.isEmpty());
     }
 
     /// FX-REPL: `ReplacementEffects$` names are supported when each line is a replacement the server applies for an

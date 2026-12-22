@@ -5228,7 +5228,7 @@ bool Server_Game::passTurn(bool force)
                     // board with no grant).
                     for (const GrantedTriggerSet::Line &grant : grantedTriggersOf(this, *library, card).lines) {
                         for (const QString &name : grant.svars) {
-                            addSpec(rules::TriggerSpec::parse(rules::effectTriggerLine(grant.face->svars.value(name))));
+                            addSpec(rules::TriggerSpec::parse(grantedTriggerLineOf(*grant.face, name)));
                         }
                     }
                 }

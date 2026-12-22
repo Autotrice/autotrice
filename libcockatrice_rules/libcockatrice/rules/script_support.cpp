@@ -795,6 +795,13 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredPlayer = true;
             scope.hasLifeAmount = true;
             break;
+        case TriggerSpec::Event::PayLife:
+            scope.hasTriggeredPlayer = true;
+            scope.hasLifeAmount = true; // TriggerCount$LifeAmount
+            break;
+        case TriggerSpec::Event::Foretell:
+            scope.hasTriggeredPlayer = true;
+            break;
         case TriggerSpec::Event::RingTemptsPlayer:
             scope.hasTriggeredPlayer = true;
             break;
@@ -5838,10 +5845,16 @@ bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger,
 
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability)
 {
+    return checkAbilityChain(face, ability, false);
+}
+
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, bool remembers)
+{
     QStringList reasons;
     int targeted = 0;
     bool playerChosen = false;
     ChainFlow flow;
+    flow.remembers = remembers; // a host that keeps cards: the chain reads them as an earlier link's
     checkChain(face, ability, reasons, targeted, playerChosen, flow);
     return attributedZoneReasons(reasons);
 }

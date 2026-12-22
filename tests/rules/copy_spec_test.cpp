@@ -108,9 +108,10 @@ TEST(CopyPermanent, ReasonsForEverythingElse)
     EXPECT_EQ(xPower.unsupported, (QStringList{"expr:CopyPermanent.SetPower"}));
     const CopySpec longPump =
         parseLine("DB$ CopyPermanent | Defined$ Self | PumpKeywords$ Haste | PumpDuration$ UntilYourNextTurn");
-    EXPECT_EQ(longPump.duration, CopySpec::Duration::Other);
+    EXPECT_EQ(longPump.duration, CopySpec::Duration::UntilYourNextTurn);
     EXPECT_EQ(longPump.durationText, "UntilYourNextTurn");
-    EXPECT_EQ(longPump.unsupported, (QStringList{"duration:UntilYourNextTurn"}));
+    EXPECT_EQ(longPump.unsupported, QStringList{});
+    EXPECT_TRUE(longPump.pumpIsHasteUntilNextTurn());
     const CopySpec protection = parseLine("DB$ CopyPermanent | Defined$ Self | PumpKeywords$ Frobnicate");
     EXPECT_FALSE(protection.isSupported());
     const CopySpec colorSelector = parseLine("SP$ CopyPermanent | ValidTgts$ Creature.Unreadable");
