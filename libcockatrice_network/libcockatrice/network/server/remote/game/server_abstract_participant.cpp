@@ -21,6 +21,7 @@
 #include "server_game.h"
 #include "server_journal.h"
 #include "server_keyword_statics.h"
+#include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_capabilities.h"
 #include "server_rules_support.h"
@@ -1035,8 +1036,11 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     Server_Game *const g = game;
     g->clearTriggerEvents(); // only events of this command may be offered triggers
     if (type != GameCommand::DRAW_CARDS && type != GameCommand::UNDO_DRAW) {
-        g->setLastDrawOffers(-1, {}); // only a draw right before its undo may withdraw offers
+        g->clearDrawOffers(); // only draws right before their undos may withdraw offers
     }
+    // The drawer's undo-draw list before the command, to find the card a single-card draw added to it.
+    const auto *drawer = qobject_cast<const Server_Player *>(this);
+    const QList<int> drawsBefore = drawer && type == GameCommand::DRAW_CARDS ? drawer->getLastDrawList() : QList<int>();
     g->markCommandStart();
     g->clearSagaReadAhead();
     SagaLoreWatch sagaLore(g); // lore counters before the command, whoever changes them
@@ -1090,8 +1094,14 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         QList<QPair<int, int>> made;
         const bool withdrawable = getManaActionsRecorded() > manaBefore || (movedSpell.card && recordedMove);
         g->offerTriggers(ges, withdrawable ? &sagaOffers : &made);
-        if (type == GameCommand::DRAW_CARDS && command.GetExtension(Command_DrawCards::ext).number() == 1) {
-            g->setLastDrawOffers(getPlayerId(), made); // a single-card draw's offers, for its undo (CR 603.2)
+        if (type == GameCommand::DRAW_CARDS && drawer) {
+            // A single-card draw's offers, kept with the card for its undo (CR 603.2). A multi-card draw's offers
+            // can't be told apart per card, so its undos withdraw none.
+            const QList<int> &drawsAfter = drawer->getLastDrawList();
+            if (command.GetExtension(Command_DrawCards::ext).number() == 1 &&
+                drawsAfter.size() == drawsBefore.size() + 1 && drawsAfter.first(drawsBefore.size()) == drawsBefore) {
+                g->setDrawOffers(getPlayerId(), drawsAfter.last(), made);
+            }
         }
     } else if (commandOffersZoneBatches(type) && response == Response::RespOk) {
         // A Resolve of a permanent spell is a card entering by the same move Play makes: its enters replacements

@@ -41,7 +41,10 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
         }
     }
     if (targetedStore) {
-        for (const QString &part : TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).unsupported) {
+        // COMBAT-REFS: the target is chosen with the same legality check as any other, which fills the combat
+        // relations; a cost that sacrifices the source is still refused by the ValidTgts branch.
+        for (const QString &part :
+             TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), false, true).unsupported) {
             reasons.append(QStringLiteral("valid:") + part);
         }
     }

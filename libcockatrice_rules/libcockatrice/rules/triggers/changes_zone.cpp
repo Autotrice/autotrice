@@ -207,7 +207,9 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = ValidSelector::parse(valid);
+    // COMBAT-REFS: a card that changes zone is judged with the combat-reference forms the facts can answer
+    // (goaded, blocked this turn, ...); one no fact fills matches Unknown and the trigger is not offered.
+    spec.validCard = ValidSelector::parse(valid, false, false, true);
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
     if (valid.isEmpty() || !spec.validCard.isSupported()) {
         eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
