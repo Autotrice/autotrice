@@ -110,12 +110,16 @@ TEST(T8_029PlayerChoices, ChooseSourceByActivationColorStaysManual)
     EXPECT_TRUE(spec.reasons.contains("choosesource:choices"));
 }
 
-// choose:color-shape (Opulent Clomper): a random colour excluding the source's own colours. The options are
-// fixed when parsed, so the source's colours are only known at resolve.
-TEST(T8_029PlayerChoices, ChooseColorExcludingTheSourcesColorsStaysManual)
+// choose:color-shape (Opulent Clomper): a random colour excluding the source's own colours is read; the server
+// drops the source's colours from the options at resolve. Other colour sources stay manual.
+TEST(T8_029PlayerChoices, ChooseColorExcludingTheSourcesColorsIsRead)
 {
     const QMap<QString, QString> svars = {{"DBAnimate", "DB$ Animate | Colors$ ChosenColor"}};
     EXPECT_TRUE(chooseReasons("DB$ ChooseColor | Random$ True | ExcludeColorsFrom$ Valid Card.Self | "
+                              "SubAbility$ DBAnimate",
+                              &svars)
+                    .isEmpty());
+    EXPECT_TRUE(chooseReasons("DB$ ChooseColor | Random$ True | ExcludeColorsFrom$ Valid Permanent.YouCtrl | "
                               "SubAbility$ DBAnimate",
                               &svars)
                     .contains("choose:color-shape"));
