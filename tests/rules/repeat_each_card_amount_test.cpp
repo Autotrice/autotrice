@@ -55,7 +55,6 @@ TEST(RepeatEachCardAmount, UnsupportedExpressionsAndKeysRefuse)
                      .isSupported());
     EXPECT_FALSE(planFor("DB$ LoseLife | Defined$ RememberedController | LifeAmount$ X", "Remembered$Colors")
                      .isSupported());
-    EXPECT_FALSE(planFor("DB$ Draw | Defined$ RememberedController | NumCards$ X", "Remembered$CardPower")
-                     .isSupported())
-        << "only LoseLife and DealDamage amounts are read";
+    EXPECT_FALSE(planFor("DB$ Tap | Defined$ RememberedController | Amount$ X", "Remembered$CardPower").isSupported())
+        << "a key outside the shared amount table is not read";
 }

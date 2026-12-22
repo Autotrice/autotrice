@@ -4,7 +4,8 @@
 // Supported: the two "replace one word with another" forms that name no card: `ChangeColorWord$ Choose Choose` (one
 // colour word for another) and `ChangeTypeWord$ ChooseBasicLandType ChooseBasicLandType` (one basic land type for
 // another), on one targeted spell or permanent (`ValidTgts$ Card|Permanent`, `TgtZone$` limited to the stack and the
-// battlefield), `Duration$ Permanent`. The caster is asked for both words when the link resolves.
+// battlefield), `Duration$ Permanent` (or no `Duration$`: Forge's default is permanent). The caster is asked for both
+// words when the link resolves.
 // Everything else stays manual: creature types (`ChooseCreatureType`), fixed words, `Defined$` subjects other than
 // the targeted parent link, other durations.
 
@@ -40,7 +41,11 @@ QStringList checkChangeText(const ScriptAbility &ability, bool playerChosen, con
         reasons.append(QStringLiteral("param:ChangeText.%1")
                            .arg(ability.has(QStringLiteral("ChangeColorWord")) ? "ChangeColorWord" : "ChangeTypeWord"));
     }
-    if (ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) {
+    // Duration$ Permanent is the only span the server keeps: the text change is an annotation on the card, kept as
+    // long as the object stays where it is, and nothing reverts it at end of turn. An absent Duration is Forge's
+    // default, Permanent (Crystal Spray, Trait Doctoring, Whim of Volrath name none).
+    const QString duration = ability.param(QStringLiteral("Duration")).trimmed();
+    if (!duration.isEmpty() && duration != QLatin1String("Permanent")) {
         reasons.append(QStringLiteral("param:ChangeText.Duration"));
     }
     if (ability.has(QStringLiteral("TgtZone"))) {
