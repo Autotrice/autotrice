@@ -57,11 +57,11 @@ TEST(T8330EffectMemoryRememberedAndImprintedRemembP1, ExiledCardsIsTheCostExileR
 TEST(T8330EffectMemoryRememberedAndImprintedRemembP1, ExiledCardsFromAGraveyardCostIsRead)
 {
     // Primordial Mist's shape: a face-down permanent exiled as the cost.
-    const QStringList reasons = effectReasons(
-        QStringLiteral("Effect | Cost$ Exile<1/Permanent.faceDown> | RememberObjects$ ExiledCards | "
-                       "StaticAbilities$ ST | ExileOnMoved$ Exile"),
-        QStringLiteral("SVar:ST:Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
-                       "MayPlay$ True | Description$ You may play that card.\n"));
+    const QStringList reasons =
+        effectReasons(QStringLiteral("Effect | Cost$ Exile<1/Permanent.faceDown> | RememberObjects$ ExiledCards | "
+                                     "StaticAbilities$ ST | ExileOnMoved$ Exile"),
+                      QStringLiteral("SVar:ST:Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
+                                     "MayPlay$ True | Description$ You may play that card.\n"));
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
 
