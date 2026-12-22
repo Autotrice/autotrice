@@ -68,7 +68,7 @@ struct CountExpr::Node
         ManaSpentColors,
         ManaSpentTotal,
         ManaSpentFrom, ///< CS9: Count$CastTotalManaSpent <Snow|Treasure|...>: `number` is the ManaOrigin fact index
-        TriggeredSpellManaSpent, ///< TriggeredCard$CastTotalManaSpent: mana spent on the triggering spell
+        TriggeredSpellManaSpent,  ///< TriggeredCard$CastTotalManaSpent: mana spent on the triggering spell
         TriggeredSpellManaColors, ///< TriggeredCard$Converge: colours of mana spent on the triggering spell
         PromisedGift,
         Kicked,

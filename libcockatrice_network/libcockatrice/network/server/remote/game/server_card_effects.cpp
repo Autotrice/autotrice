@@ -3631,7 +3631,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QHash<int, std::pair<int, int>> repeatPass; // chain index -> its RepeatEach and the pass: all passes are one part
     QHash<int, QList<Server_Card *>> repeatPassCards;     // RepeatEach group -> its pass subjects, in pass order
     QSet<int> repeatPassImprinted;                        // RepeatEach groups whose subject is the imprinted one
-    QSet<int> repeatPassClear;                           // RepeatEach groups that clear the remembered set
+    QSet<int> repeatPassClear;                            // RepeatEach groups that clear the remembered set
     QHash<int, QList<Server_Player *>> repeatPassPlayers; // RepeatEach group -> its pass players, in pass order
     int repeatGroups = 0;
     const auto tagPass = [&](int from, int to, int group, int pass) {

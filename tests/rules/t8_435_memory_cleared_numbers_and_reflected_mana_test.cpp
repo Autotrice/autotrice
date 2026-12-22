@@ -40,8 +40,7 @@ TEST(T8_435_MemoryNumbers, EffectTriggerHostedReaderCountsChosenNumber)
         QStringLiteral("DB$ Effect | Boon$ True | Duration$ Permanent | Triggers$ SpellCast | SetChosenNumber$ "
                        "NotedPower"),
         svars);
-    EXPECT_FALSE(hasReason(reasons, "param:Effect.SetChosenNumber.reader"))
-        << reasons.join(',').toStdString();
+    EXPECT_FALSE(hasReason(reasons, "param:Effect.SetChosenNumber.reader")) << reasons.join(',').toStdString();
 }
 
 TEST(T8_435_MemoryNumbers, EffectTriggerHostedReaderFollowsSVarChain)
@@ -51,24 +50,21 @@ TEST(T8_435_MemoryNumbers, EffectTriggerHostedReaderFollowsSVarChain)
         {QStringLiteral("NextSpell"),
          QStringLiteral("Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | "
                         "Execute$ TrigDamage")},
-        {QStringLiteral("TrigDamage"),
-         QStringLiteral("DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ X")},
+        {QStringLiteral("TrigDamage"), QStringLiteral("DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ X")},
         {QStringLiteral("X"), QStringLiteral("Count$ChosenNumber")}};
     const QStringList reasons = effectReasons(
         QStringLiteral("DB$ Effect | SetChosenNumber$ Excess | Triggers$ NextSpell | Duration$ Permanent"), svars);
-    EXPECT_FALSE(hasReason(reasons, "param:Effect.SetChosenNumber.reader"))
-        << reasons.join(',').toStdString();
+    EXPECT_FALSE(hasReason(reasons, "param:Effect.SetChosenNumber.reader")) << reasons.join(',').toStdString();
 }
 
 TEST(T8_435_MemoryNumbers, EffectTriggerHostedWithoutReaderStaysManual)
 {
     // A trigger that never reads the number is not a reader: the Effect's number would do nothing.
     const QMap<QString, QString> svars = {
-        {QStringLiteral("SpellCast"),
-         QStringLiteral("Mode$ SpellCast | ValidCard$ Creature | Execute$ TrigDraw")},
+        {QStringLiteral("SpellCast"), QStringLiteral("Mode$ SpellCast | ValidCard$ Creature | Execute$ TrigDraw")},
         {QStringLiteral("TrigDraw"), QStringLiteral("DB$ Draw | NumCards$ 1")}};
-    const QStringList reasons = effectReasons(
-        QStringLiteral("DB$ Effect | Triggers$ SpellCast | SetChosenNumber$ X"), svars);
+    const QStringList reasons =
+        effectReasons(QStringLiteral("DB$ Effect | Triggers$ SpellCast | SetChosenNumber$ X"), svars);
     EXPECT_TRUE(hasReason(reasons, "param:Effect.SetChosenNumber.reader")) << reasons.join(',').toStdString();
 }
 
@@ -91,11 +87,11 @@ TEST(T8_435_MemoryNumbers, TriggeredCardConvergeIsAComputableAmount)
 TEST(T8_435_MemoryNumbers, ReflectedManaFromExiledWithIsRead)
 {
     // Pit of Offerings: add one mana of any of the exiled cards' colours.
-    const CardFace face = CardScript::parse(
-                              QStringLiteral("Name:Test\nTypes:Land\n"
-                                             "A:AB$ ManaReflected | Cost$ T | Valid$ Defined.ExiledWith | "
-                                             "ColorOrType$ Color | ReflectProperty$ Is\n"))
-                              .faces[0];
+    const CardFace face =
+        CardScript::parse(QStringLiteral("Name:Test\nTypes:Land\n"
+                                         "A:AB$ ManaReflected | Cost$ T | Valid$ Defined.ExiledWith | "
+                                         "ColorOrType$ Color | ReflectProperty$ Is\n"))
+            .faces[0];
     const QList<ManaAbility> abilities = manaAbilities(face);
     ASSERT_EQ(abilities.size(), 1);
     EXPECT_TRUE(abilities[0].reflectExiledWith);
@@ -105,11 +101,11 @@ TEST(T8_435_MemoryNumbers, ReflectedManaFromExiledWithIsRead)
 TEST(T8_435_MemoryNumbers, ReflectedManaFromSacrificedStaysManual)
 {
     // Squandered Resources: the sacrificed land's last-known mana abilities are not kept, so it stays manual.
-    const CardFace face = CardScript::parse(
-                              QStringLiteral("Name:Test\nTypes:Enchantment\n"
-                                             "A:AB$ ManaReflected | Cost$ Sac<1/Land> | Valid$ Defined.Sacrificed | "
-                                             "ColorOrType$ Type | ReflectProperty$ Produce\n"))
-                              .faces[0];
+    const CardFace face =
+        CardScript::parse(QStringLiteral("Name:Test\nTypes:Enchantment\n"
+                                         "A:AB$ ManaReflected | Cost$ Sac<1/Land> | Valid$ Defined.Sacrificed | "
+                                         "ColorOrType$ Type | ReflectProperty$ Produce\n"))
+            .faces[0];
     const QList<ManaAbility> abilities = manaAbilities(face);
     ASSERT_EQ(abilities.size(), 1);
     EXPECT_FALSE(abilities[0].isSupported());
@@ -134,12 +130,11 @@ TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOnMemoryLoopIsPlanned)
 TEST(T8_435_MemoryNumbers, RepeatEachClearRememberedOffMemoryStaysManual)
 {
     // Not over memory: clearing would leave later links with stale or missing cards, so it stays refused.
-    const QMap<QString, QString> svars = {
-        {QStringLiteral("Body"), QStringLiteral("DB$ Draw | NumCards$ 1")}};
-    const RepeatEachPlan plan = RepeatEachPlan::parse(
-        ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | RepeatCards$ Creature | "
-                                            "ClearRemembered$ True | RepeatSubAbility$ Body")),
-        svars);
+    const QMap<QString, QString> svars = {{QStringLiteral("Body"), QStringLiteral("DB$ Draw | NumCards$ 1")}};
+    const RepeatEachPlan plan =
+        RepeatEachPlan::parse(ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | RepeatCards$ Creature | "
+                                                                  "ClearRemembered$ True | RepeatSubAbility$ Body")),
+                              svars);
     EXPECT_FALSE(plan.clearRemembered);
     EXPECT_TRUE(hasReason(plan.reasons, "param:RepeatEach.ClearRemembered")) << plan.reasons.join(',').toStdString();
 }
