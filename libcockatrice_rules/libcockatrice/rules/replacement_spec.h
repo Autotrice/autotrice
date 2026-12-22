@@ -689,6 +689,8 @@ struct ReplacementSpec
         bool hellbent = false;           ///< `Hellbent$ True`
         /// t5b: `Prevent$ True`: the draw is skipped instead of drawn (numCards is then 0).
         bool prevent = false;
+        /// t8-339: `Prevent$ True | Optional$ True`: the controller is asked whether to skip this draw.
+        bool optional = false;
     } drawAmount;
 
     /// C1-2: a `ReplaceWith$ <DB$ ...>` body on a Draw/DrawCards line that no other parser took. `kind` stays

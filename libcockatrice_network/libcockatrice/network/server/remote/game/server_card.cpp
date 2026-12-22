@@ -245,6 +245,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidExiled.reset();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
+        paidExiledObjects.clear();
         castModes.clear();
         castModesChosen = false;
     } else if (!toStack) {
@@ -270,6 +271,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidExiled.reset();
         paidSacrificedObjects.clear();
         paidDiscardedObjects.clear();
+        paidExiledObjects.clear();
     }
     if (!toTable) {
         unearthed = false;

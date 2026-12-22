@@ -176,10 +176,10 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.buybackPaid, b.buybackPaid) && same(a.evoked, b.evoked) && same(a.overloaded, b.overloaded) &&
            same(a.paidSacrificed, b.paidSacrificed) && same(a.paidDiscarded, b.paidDiscarded) &&
            same(a.paidExiled, b.paidExiled) && same(a.paidSacrificedObjects, b.paidSacrificedObjects) &&
-           same(a.paidDiscardedObjects, b.paidDiscardedObjects) && same(a.loyaltyPaidEpoch, b.loyaltyPaidEpoch) &&
-           same(a.loyaltyPaidCount, b.loyaltyPaidCount) && same(a.activationEpoch, b.activationEpoch) &&
-           same(a.activationCounts, b.activationCounts) && same(a.activationCountedEpoch, b.activationCountedEpoch) &&
-           same(a.activationCounted, b.activationCounted) &&
+           same(a.paidDiscardedObjects, b.paidDiscardedObjects) && same(a.paidExiledObjects, b.paidExiledObjects) &&
+           same(a.loyaltyPaidEpoch, b.loyaltyPaidEpoch) && same(a.loyaltyPaidCount, b.loyaltyPaidCount) &&
+           same(a.activationEpoch, b.activationEpoch) && same(a.activationCounts, b.activationCounts) &&
+           same(a.activationCountedEpoch, b.activationCountedEpoch) && same(a.activationCounted, b.activationCounted) &&
            same(a.activationCountedEffectKey, b.activationCountedEffectKey) && same(a.resolving, b.resolving) &&
            same(a.phasedOut, b.phasedOut) && same(a.phasedOutIndirectly, b.phasedOutIndirectly) &&
            same(a.doesntUntapOnce, b.doesntUntapOnce) && same(a.exerted, b.exerted) && same(a.renowned, b.renowned) &&

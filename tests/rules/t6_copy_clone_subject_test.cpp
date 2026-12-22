@@ -49,16 +49,15 @@ bool supported(const char *ability, const char *extra = "")
 } // namespace
 
 // The forms the first pass read stay read (Enchanted, Exiled / ExiledWith, Valid <sel>, Triggered*LKICopy).
-// #2348 narrowed CopyPermanent's check to the subjects its handler plans, so Enchanted and Exiled are read but stay
-// manual there with a defined reason.
+// t8-183: CopyPermanent's handler plans Enchanted and Exiled / ExiledWith too, so the support check claims them.
 TEST(CopyCloneSubjectT6, KeepsTheFirstPassForms)
 {
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Enchanted").isEmpty());
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Exiled").isEmpty());
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ Enchanted"));
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ Exiled"));
-    EXPECT_TRUE(faceReasons(QString::fromLatin1(kCreature) + "A:SP$ CopyPermanent | Defined$ Enchanted\n")
-                    .contains(QStringLiteral("defined:CopyPermanent.Enchanted")));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Enchanted"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Exiled"));
+    EXPECT_FALSE(faceReasons(QString::fromLatin1(kCreature) + "A:SP$ CopyPermanent | Defined$ Enchanted\n")
+                     .contains(QStringLiteral("defined:CopyPermanent.Enchanted")));
     EXPECT_TRUE(supported("Clone | Defined$ ExiledWith"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature"));
     EXPECT_TRUE(supported("Clone | Defined$ Self | CloneTarget$ TriggeredTargetLKICopy"));

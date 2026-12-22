@@ -96,6 +96,9 @@ struct Candidate
     /// the first event's). Filled where an offer merges several events (DamageDoneOnce, DamageAll, AttackerBlocked)
     /// and for an AttackersDeclared offer, whose record names no single attacker.
     TriggerEventRecord extraObjects;
+    /// `TriggerController$ TriggeredCardController`: the moved card's controller, whose stack the offer belongs on
+    /// when it is not the watcher's own controller (null: the watcher's controller owns the offer).
+    Server_Player *offerController = nullptr;
 };
 
 /// The name CARDNAME and NICKNAME stand for in an offer's text: the face that is up (a transformed or modal card's
@@ -1450,6 +1453,7 @@ void offerTriggers(Server_Game *game,
                 context.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
+                serverrules::rebaseNestedYou(context.facts, watcher.controller->getPlayerId());
                 context.facts.isSource = isSource;
                 // ChangesController: ValidOriginalController$ judges the controller the card had before the change.
                 context.originalControllerKnown =
@@ -1618,6 +1622,7 @@ void offerTriggers(Server_Game *game,
                         }
                         rules::CardFacts seen = other.facts;
                         seen.youControl = other.controllerId == watcher.controller->getPlayerId();
+                        serverrules::rebaseNestedYou(seen, watcher.controller->getPlayerId());
                         seen.isSource = watcher.card && watcher.card.data() == other.card.data();
                         seen.attacking = true;
                         context.declared.append(seen);
@@ -1657,6 +1662,7 @@ void offerTriggers(Server_Game *game,
                 if (rule->subjectHasBlocker) {
                     context.blocker = event.blockerFacts;
                     context.blocker.youControl = event.blockerControllerId == watcher.controller->getPlayerId();
+                    serverrules::rebaseNestedYou(context.blocker, watcher.controller->getPlayerId());
                     context.blocker.sourceAttachedTo = attachedToWatcher(event.blockerFacts);
                     context.blocker.isSource = watcher.card && watcher.card.data() == event.blockerCard.data();
                     if (event.kind == rules::TriggerSpec::Event::Exploited && watcher.leaverEvent >= 0) {
@@ -1669,6 +1675,7 @@ void offerTriggers(Server_Game *game,
                     for (const TriggerEvent::BlockerRecord &blocker : event.blockers) {
                         rules::CardFacts seen = blocker.facts;
                         seen.youControl = blocker.controllerId == watcher.controller->getPlayerId();
+                        serverrules::rebaseNestedYou(seen, watcher.controller->getPlayerId());
                         seen.sourceAttachedTo = attachedToWatcher(blocker.facts);
                         seen.isSource = watcher.card && watcher.card.data() == blocker.card.data();
                         context.blockers.append(seen);
@@ -1680,6 +1687,7 @@ void offerTriggers(Server_Game *game,
             if (event.kind == rules::TriggerSpec::Event::Crewed) {
                 context.crew = event.crewFacts;
                 context.crew.youControl = event.crewControllerId == watcher.controller->getPlayerId();
+                serverrules::rebaseNestedYou(context.crew, watcher.controller->getPlayerId());
                 context.crew.isSource = watcher.card && watcher.card.data() == event.crewCard.data();
                 context.crewCount = event.crewCount;
             } else if (event.kind == rules::TriggerSpec::Event::BecomesCrewed) {
@@ -1691,6 +1699,7 @@ void offerTriggers(Server_Game *game,
                 // by ValidCrew$ as this watcher sees it (Card.Self: the watcher did it).
                 context.crew = event.crewFacts;
                 context.crew.youControl = event.crewControllerId == watcher.controller->getPlayerId();
+                serverrules::rebaseNestedYou(context.crew, watcher.controller->getPlayerId());
                 context.crew.isSource = watcher.card && watcher.card.data() == event.crewCard.data();
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
             } else if (event.kind == rules::TriggerSpec::Event::BecomesSaddled) {
@@ -1701,6 +1710,7 @@ void offerTriggers(Server_Game *game,
                 context.explored = event.exploredFacts;
                 context.exploredKnown = event.exploredKnown;
                 context.explored.youControl = subjectController == watcherId;
+                serverrules::rebaseNestedYou(context.explored, watcherId);
                 context.explored.ownerKnown = true;
                 context.explored.youOwn = subjectController == watcherId;
             }
@@ -2044,8 +2054,20 @@ void offerTriggers(Server_Game *game,
                         }
                         dealtAmount = static_cast<int>(matchedBatch.size()); // TriggerCount$Amount
                     }
-                    candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1, dealtAmount,
-                                       matchedBatch, opponentsAttacked});
+                    // TriggerController$ TriggeredCardController: the trigger belongs to the controller of the card
+                    // the event is about, so the offer goes on that player's stack (and takes their place in APNAP
+                    // order). The watcher's own controller when they are the same player.
+                    Server_Player *offerController = watcher.controller;
+                    if (spec.triggerController == rules::TriggerSpec::TriggerPlayer::TriggeredCardController) {
+                        if (auto *moved =
+                                qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId, nullptr))) {
+                            offerController = moved;
+                        }
+                    }
+                    candidates.append({e, w, i, rankOf(offerController->getPlayerId()), -1, dealtAmount, matchedBatch,
+                                       opponentsAttacked});
+                    candidates.last().offerController =
+                        offerController == watcher.controller ? nullptr : offerController;
                     const int originalCandidate = int(candidates.size()) - 1;
                     if (event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
                         event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
@@ -2205,9 +2227,12 @@ void offerTriggers(Server_Game *game,
                                     } else {
                                         candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1,
                                                            dealtAmount, matchedBatch, opponentsAttacked});
-                                        // The copy names the same objects (TriggeredAttackers, the attackers list).
+                                        // The copy names the same objects (TriggeredAttackers, the attackers list)
+                                        // and belongs to the same player.
                                         candidates.last().attackers = candidates[originalCandidate].attackers;
                                         candidates.last().extraObjects = candidates[originalCandidate].extraObjects;
+                                        candidates.last().offerController =
+                                            candidates[originalCandidate].offerController;
                                         if (!onceKey.isEmpty()) {
                                             onceSeen[onceKey].append(int(candidates.size()) - 1);
                                         }
@@ -2439,7 +2464,8 @@ void offerTriggers(Server_Game *game,
         }
         const TriggerEvent &event = c.amount >= 0 ? dealtCopy : events[c.event];
         const Watcher &watcher = watchers[c.watcher];
-        Server_Player *controller = watcher.controller;
+        // TriggerController$ TriggeredCardController: the offer belongs to the moved card's controller.
+        Server_Player *controller = c.offerController ? c.offerController : watcher.controller;
         const bool fromEffect = watcher.effectId >= 0 && c.ward < 0;
         const bool granted = watcher.granted && c.ward < 0;
         // The trigger's limits and the face its line is on (a ward offer has none of these).
