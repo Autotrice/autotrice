@@ -91,8 +91,8 @@ TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaRiderStaysManual)
 {
     // Under-Construction Skyscraper: a rider's SVar lives on the grantor's face while the mana path
     // reads the receiver's.
-    const ScriptAbility granted = ScriptAbility::parse(
-        QStringLiteral("AB$ Mana | Cost$ T | Produced$ Combo W B G C | SubAbility$ DBScry"));
+    const ScriptAbility granted =
+        ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ Combo W B G C | SubAbility$ DBScry"));
     const CardFace grantor =
         CardScript::parse(QStringLiteral("Name:Test\nTypes:Artifact\nSVar:DBScry:DB$ Scry | ScryNum$ 1\n")).faces[0];
     const ManaAbility mana = parseGrantedMana(grantor, granted, QStringLiteral("G:0:0:Rider"));
