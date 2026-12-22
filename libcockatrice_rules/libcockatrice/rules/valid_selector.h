@@ -101,7 +101,9 @@ struct CardFacts
     bool controllerIsCorruptedKnown = false;
     bool controllerIsCorrupted = false;
     /// `ControllerControls<sel>[_<cmp><n>]`: how many permanents of each type word the card's controller controls,
-    /// from one board pass. A selector not in the map answers Unknown, never No.
+    /// from one board pass. A selector not in the map counts as zero once the counts are known; without them the
+    /// property answers Unknown, never No.
+    bool controllerPermanentCountsKnown = false;
     QHash<QString, int> controllerPermanentCounts;
     /// CONTROLLER-REFS: the players a `ControlledBy <player spec>` / `OwnedBy <player spec>` /
     /// `EnteredUnder <player spec>` property names beyond OwnedByIds. Empty / -1 means the caller did not resolve

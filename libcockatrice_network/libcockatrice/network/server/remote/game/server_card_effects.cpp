@@ -862,23 +862,14 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
         }
     }
     if (spec.notEnchantedBy) {
-        // `Player.!EnchantedBy` (Curse of Surveillance): another player than one an Aura is attached to.
-        bool enchanted = false;
-        if (Server_Game *game = player->getGame()) {
-            for (const Server_Player *p : serverrules::livePlayers(game)) {
-                for (const Server_Card *perm : serverrules::permanentsOf(p)) {
-                    if (perm->getEnchantedPlayerId() == player->getPlayerId()) {
-                        enchanted = true;
-                        break;
-                    }
-                }
-                if (enchanted) {
-                    break;
-                }
-            }
+        // `Player.!EnchantedBy` (Curse of Surveillance): another player than the one the source Aura enchants
+        // ("target players other than that player"), not every player some Aura is attached to.
+        if (!targeting) {
+            reason = QStringLiteral("can't tell which player the source Aura enchants; resolve it by hand");
+            return Legality::Unknown;
         }
-        if (enchanted) {
-            reason = QStringLiteral("this spell targets a player who isn't enchanted");
+        if (targeting->getEnchantedPlayerId() == player->getPlayerId()) {
+            reason = QStringLiteral("this spell targets a player other than the enchanted one");
             return Legality::Illegal;
         }
     }

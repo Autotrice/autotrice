@@ -3226,11 +3226,11 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
                                                controllerControlsAmount)) {
             // ControllerControls<sel>: how many permanents of that type the card's controller controls, counted by
             // the board pass that built the facts. Without a count for the selector the answer is Unknown.
-            const auto count = card.controllerPermanentCounts.constFind(controllerControlsSel);
-            if (card.controllerId < 0 || count == card.controllerPermanentCounts.cend()) {
+            if (card.controllerId < 0 || !card.controllerPermanentCountsKnown) {
                 m = Match::Unknown;
             } else {
-                const int n = *count;
+                // A type the controller has none of is simply absent from the counts.
+                const int n = card.controllerPermanentCounts.value(controllerControlsSel, 0);
                 const bool holds = controllerControlsOp == QLatin1String("GE")   ? n >= controllerControlsAmount
                                    : controllerControlsOp == QLatin1String("LE") ? n <= controllerControlsAmount
                                    : controllerControlsOp == QLatin1String("EQ") ? n == controllerControlsAmount

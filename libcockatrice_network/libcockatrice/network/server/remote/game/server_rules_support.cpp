@@ -2445,13 +2445,6 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.activePlayerKnown = true;
                     facts.controlledByActivePlayer = game->getActivePlayer() == zone->getPlayer()->getPlayerId();
                     facts.activePlayerId = game->getActivePlayer();
-                    // IsCorrupted: the controller's poison counters (three or more make the player corrupted).
-                    if (auto *controller = qobject_cast<Server_Player *>(zone->getPlayer())) {
-                        facts.controllerIsCorruptedKnown = true;
-                        const Server_Counter *poison =
-                            controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
-                        facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
-                    }
                 }
                 if (!card->getEnteredCastFrom().isEmpty()) {
                     facts.keywords.append(rules::TriggerSelfState::castMarker());
@@ -2529,6 +2522,15 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             // OwnedBy Player.Active: the player whose turn it is, in every zone.
             facts.activePlayerId = zoneGame->getActivePlayer();
         }
+        // IsCorrupted: the poison counters of the card's controller (outside the battlefield, of the player
+        // whose zone holds it - its owner). Geth's Summons targets a creature card in a corrupted player's
+        // graveyard, so this is read in every zone, not only on the battlefield.
+        if (auto *controller = qobject_cast<Server_Player *>(zone->getPlayer())) {
+            facts.controllerIsCorruptedKnown = true;
+            const Server_Counter *poison =
+                controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
+            facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
+        }
         const QString &zoneName = zone->getName();
         if (zoneName != QLatin1String(ZoneNames::TABLE) && zoneName != QLatin1String(ZoneNames::STACK)) {
             facts.ownerId = zone->getPlayer()->getPlayerId();
@@ -2573,6 +2575,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 cache->printedTypeCounts.insert(cardPlayer, counts);
                 cache->printedTypeCountsBuilt.insert(cardPlayer);
             }
+            facts.controllerPermanentCountsKnown = true;
             facts.controllerPermanentCounts = cache->printedTypeCounts.value(cardPlayer);
         }
         if (!baseHit && game) {
