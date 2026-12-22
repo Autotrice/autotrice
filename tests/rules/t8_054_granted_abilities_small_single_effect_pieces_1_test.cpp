@@ -66,6 +66,16 @@ TEST(T8_054GrantedAbilities, CombatRestrictionNamedCostMustBeDefined)
     EXPECT_FALSE(restriction.isSupported());
 }
 
+TEST(T8_054GrantedAbilities, AnimateCombatStaticCostSVarIsReadFromTheAnimatingFace)
+{
+    const AnimateSpec spec =
+        parseAnimate(QStringLiteral("Animate | ValidTgts$ Creature | staticAbilities$ St"),
+                     QStringLiteral("SVar:St:Mode$ CantAttackUnless | ValidCard$ Card.Self | Cost$ ClericNum\n"
+                                    "SVar:ClericNum:Count$Valid Cleric.YouCtrl"));
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(",").toStdString();
+    EXPECT_TRUE(spec.statics.contains(QStringLiteral("St")));
+}
+
 TEST(T8_054GrantedAbilities, AnimateGrantsAOncePerGameAbility)
 {
     const AnimateSpec spec =

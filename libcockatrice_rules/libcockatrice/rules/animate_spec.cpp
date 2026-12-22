@@ -4,6 +4,7 @@
 
 #include "ability_grant.h"
 #include "attach_spec.h"
+#include "combat_restriction.h"
 #include "cost_modifier.h"
 #include "defined_spec.h"
 #include "effect_registry.h"
@@ -285,6 +286,12 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             // face, so it needs the animation on that card (checked once the target is known).
             for (const auto &param : line.params) {
                 if (isIgnoredParam(param.first)) {
+                    continue;
+                }
+                // A cost SVar the combat reader prices is read from this same face (CombatRestriction::costVar),
+                // so it does not name a second face's SVar.
+                if (param.first == QLatin1String("Cost") &&
+                    !CombatRestriction::parse(line, svars).costVar.isEmpty()) {
                     continue;
                 }
                 static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));
