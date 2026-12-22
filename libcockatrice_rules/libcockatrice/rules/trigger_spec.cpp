@@ -513,6 +513,15 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
                 // (the trap cards remember the countered card): both are one-shot notes of a command.
                 case TriggerSpec::Event::Blocks:
                 case TriggerSpec::Event::Countered:
+                // An ability activated, a player becoming the monarch and an attack declaration are one-shot
+                // notes of a command too (Vodalian War Machine, Palace Jailer, Territorial Hellkite).
+                case TriggerSpec::Event::AbilityActivated:
+                case TriggerSpec::Event::ExhaustActivated:
+                case TriggerSpec::Event::BecomeMonarch:
+                case TriggerSpec::Event::Attacks:
+                // Mode$ Always is a state trigger: the gate is looked at again after the run, and the state
+                // latch keeps a line whose condition stays true from running twice for one resolve.
+                case TriggerSpec::Event::State:
                     spec.staticRuns = true;
                     break;
                 default:
