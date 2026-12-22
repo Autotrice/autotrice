@@ -140,7 +140,6 @@ Match matchDamagedBy(const QString &nested, const CardFacts &card)
     return result;
 }
 
-
 /// The creature types (CR 205.3d): the words a changeling is and a creature filter may name as a subtype
 /// (`Permanent.Sliver`). T5A-SEL-SUBTYPE-TABLE: the long tail names many more than a hand-picked few, so the
 /// whole official list lives here.
@@ -1207,10 +1206,14 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
         // MostProminentColor is a colour reference (the most common colours among the battlefield's permanents).
         // #2288: only the references the facts carry colours for (colorRefFor); a card set such as `Remembered`
         // would answer Unknown forever, so it stays manual.
-        static const QSet<QString> colorRefs = {QStringLiteral("Self"),          QStringLiteral("Enchanted"),
-                                                QStringLiteral("Equipped"),      QStringLiteral("ChosenCard"),
-                                                QStringLiteral("Imprinted"),     QStringLiteral("Targeted"),
-                                                QStringLiteral("TriggeredCard"), QStringLiteral("TriggeredCardLKICopy"),
+        static const QSet<QString> colorRefs = {QStringLiteral("Self"),
+                                                QStringLiteral("Enchanted"),
+                                                QStringLiteral("Equipped"),
+                                                QStringLiteral("ChosenCard"),
+                                                QStringLiteral("Imprinted"),
+                                                QStringLiteral("Targeted"),
+                                                QStringLiteral("TriggeredCard"),
+                                                QStringLiteral("TriggeredCardLKICopy"),
                                                 QStringLiteral("MostProminentColor")};
         if (!colorRefs.contains(ref)) {
             return false;

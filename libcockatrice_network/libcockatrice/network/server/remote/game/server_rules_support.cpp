@@ -2529,8 +2529,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // graveyard, so this is read in every zone, not only on the battlefield.
         if (auto *controller = qobject_cast<Server_Player *>(zone->getPlayer())) {
             facts.controllerIsCorruptedKnown = true;
-            const Server_Counter *poison =
-                controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
+            const Server_Counter *poison = controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
             facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
         }
         const QString &zoneName = zone->getName();
@@ -3397,7 +3396,7 @@ void fillDamagedByFacts(rules::CardFacts &facts,
         if (remembered) {
             nested->rememberedKnown = true;
             nested->isRemembered = std::any_of(remembered->cbegin(), remembered->cend(),
-                                              [damager](const Server_Card *each) { return each == damager; });
+                                               [damager](const Server_Card *each) { return each == damager; });
         }
         facts.damagedBySources.append(std::move(nested));
     }
