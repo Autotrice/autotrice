@@ -220,15 +220,22 @@ QStringList graveyardCounterReasons(const ScriptAbility &ability, const QMap<QSt
 /// chosen at resolve time (the only opponent, or asked when there is more than one; game/effects/zone_handler.cpp).
 /// Only for a move onto the battlefield, like Tapped$. `Attacking$ TriggeredDefender` (Kaalia of the Vast) is read
 /// only where @p triggeredDefenderOk says the resolver can find the trigger's defending player: a hand pick.
-QStringList attackingReasons(const ScriptAbility &ability, bool triggeredDefenderOk = false)
+QStringList
+attackingReasons(const ScriptAbility &ability, bool triggeredDefenderOk = false, bool triggeredTargetOk = false)
 {
     if (!ability.has(QStringLiteral("Attacking"))) {
         return {};
     }
     const QString attacking = ability.param(QStringLiteral("Attacking")).trimmed();
     const bool triggeredDefender = triggeredDefenderOk && attacking == QLatin1String("TriggeredDefender");
-    if ((!triggeredDefender && attacking != QLatin1String("True") && attacking != QLatin1String("False")) ||
-        ((triggeredDefender || attacking == QLatin1String("True")) &&
+    // ATTACKING-TRIGGERED-TARGET: `Attacking$ TriggeredTarget` attacks the player the trigger's target was (a
+    // combat-damage trigger); the server reads that player from the offered event (defined_resolver.cpp). It only
+    // resolves for a targeted graveyard return, so any other origin stays manual here.
+    const bool triggeredTarget = triggeredTargetOk && attacking == QLatin1String("TriggeredTarget") &&
+                                  ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
+    const bool fromTrigger = triggeredDefender || triggeredTarget;
+    if ((!fromTrigger && attacking != QLatin1String("True") && attacking != QLatin1String("False")) ||
+        ((fromTrigger || attacking == QLatin1String("True")) &&
          ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield"))) {
         return {QStringLiteral("param:ChangeZone.Attacking")};
     }
@@ -236,11 +243,13 @@ QStringList attackingReasons(const ScriptAbility &ability, bool triggeredDefende
 }
 
 /// param:ChangeZone.Attacking: `Attacking$ True` on a targeted or Defined$ Self return from a graveyard (Alesha,
-/// Warcry Phoenix). Only the plain return, tapped or not: a parameter that remembers the card or changes how or under
-/// whom it enters stays manual. The resolver (plainReturnAttacks in game/effects/zone_handler.cpp) reads the same list.
-QStringList returnAttackingReasons(const ScriptAbility &ability)
+/// Warcry Phoenix). Only the plain return, tapped or not: a parameter that remembers the card or changes how it
+/// enters stays manual. `GainControl$` rides along: the card enters under the taker's control and that taker is the
+/// attacking player (game/effects/zone_handler.cpp). The resolver (plainReturnAttacks in game/effects/zone_handler.cpp)
+/// reads the same list.
+QStringList returnAttackingReasons(const ScriptAbility &ability, bool triggeredTargetOk = false)
 {
-    QStringList reasons = attackingReasons(ability);
+    QStringList reasons = attackingReasons(ability, false, triggeredTargetOk);
     if (!reasons.isEmpty() || ability.param(QStringLiteral("Attacking")).trimmed() != QLatin1String("True")) {
         return reasons;
     }
@@ -248,8 +257,8 @@ QStringList returnAttackingReasons(const ScriptAbility &ability)
     // Q6b: remembering the card (`RememberChanged$`, Olivia, Crimson Bride) and counters put on as it enters
     // (Phoenix Chick) are planned before the attack, so they ride along.
     for (const char *key :
-         {"RememberTargets", "RememberLKI", "ForgetOtherRemembered", "ForgetOtherTargets", "Imprint", "GainControl",
-          "DefinedPlayer", "TargetsWithDefinedController", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
+         {"RememberTargets", "RememberLKI", "ForgetOtherRemembered", "ForgetOtherTargets", "Imprint", "DefinedPlayer",
+          "TargetsWithDefinedController", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
         plain = plain && !ability.has(QLatin1String(key));
     }
     if (!plain) {
@@ -2199,7 +2208,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     }
     reasons.append(shuffleReasons(ability)); // CHANGEZONE-V4
     reasons.append(tappedReasons(ability));
-    reasons.append(returnAttackingReasons(ability)); // param:ChangeZone.Attacking
+    reasons.append(returnAttackingReasons(ability, true)); // param:ChangeZone.Attacking
     // The two-destination forms are checked centrally in checkChangeZone (they ride several shapes).
     reasons.append(faceDownReasons(ability, ability.param(QStringLiteral("Origin")).trimmed(),
                                    ability.param(QStringLiteral("Destination")).trimmed())); // FACEDOWN
