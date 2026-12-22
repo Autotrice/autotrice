@@ -3908,16 +3908,22 @@ void checkChain(const CardFace &face,
             anyRememberedSize = anyRememberedSize || rememberedSize(operand);
             scopeRemembered = scopeRemembered || readsResolveScope(operand);
         }
+        // F3-5: when no earlier link of this chain remembered, another ability of the face may have stored the
+        // cards on the source permanent; the resolver reads that stored set at step time like a planned one.
+        const bool storedMemory = readsStoredMemory(face);
         // F1-3 / F1-7: the guard re-reads the condition; Level 3 pause evaluates Scry/Surveil/pausedPick live.
-        const bool reread = guardedWhenReached(face, ability);
+        // A Remembered read is handed the planned (or stored) cards, so it is readable by the guard too.
+        const bool reread = guardedWhenReached(face, ability, false, false, false,
+                                               (flow.rememberedPlanned && !flow.rememberedPending) || storedMemory);
         // T5b: a planned remembered list is handed to the guard, so any property of its cards (their power, the cards
         // matching a selector, how many different mana values they have) is read when the step runs, not guessed at
         // planning. A pending set (Token's groups), a selector on the resolve's references, or a guard that is not
         // re-read stays manual, as does a size after damage that may have hit players (the list holds permanents only).
         const bool rememberedReadable =
-            flow.remembers &&
-            (rememberedOnlyBySize ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
-                                  : !scopeRemembered && flow.rememberedPlanned && !flow.rememberedPending && reread);
+            (flow.remembers || storedMemory) &&
+            (rememberedOnlyBySize
+                 ? !(flow.rememberedMayMissPlayers && anyRememberedSize)
+                 : !scopeRemembered && (storedMemory || (flow.rememberedPlanned && !flow.rememberedPending)) && reread);
         if (readsRemembered && !rememberedReadable) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
@@ -4334,11 +4340,15 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("Repeat") || ability.api == QLatin1String("RepeatEach")) {
         // REPEAT-MEMORY: the subchain runs in this resolve, so what it remembers feeds the links after the Repeat
-        // (Dance with Calamity: exiling cards in a Repeat, then casting them from Remembered).
+        // (Dance with Calamity: exiling cards in a Repeat, then casting them from Remembered). The subchain's
+        // remember forms plan the cards themselves, so a later gate may read them at step time.
         const QString sub = ability.param(QStringLiteral("RepeatSubAbility")).trimmed();
         const ScriptAbility subLink = ScriptAbility::parse(face.svars.value(sub));
         if (subLink.isValid() && chainRemembers(face, subLink)) {
             flow.remembers = true;
+            if (plansRememberedCards(subLink)) {
+                flow.rememberedPlanned = true;
+            }
         }
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -4369,9 +4379,15 @@ void checkChain(const CardFace &face,
             ChainFlow refFlow;
             refFlow.plain = false; // F1-6: the resolver never pauses an immediate trigger
             refFlow.hasRememberedCmc = carriesSpellCmc && flow.insideSpellCast;
-            // RememberSVarAmount$: the carried number is the reflex chain's remembered amount
-            // (`Count$TriggerRememberAmount`).
-            refFlow.remembers = ability.has(QStringLiteral("RememberSVarAmount"));
+            // The reflexive chain runs inside the same resolve and reads the same resolve memory (the handler is
+            // handed the holder's remembered cards), so what the parent chain already remembered is in hand.
+            // RememberSVarAmount$ carries a number into the reflex trigger as its remembered amount.
+            refFlow.remembers = flow.remembers || ability.has(QStringLiteral("RememberSVarAmount"));
+            // The parent chain's cards are stored on the holder when it runs and the reflex guard reads them from
+            // there, so a planned set's properties are readable too; a pending one stays pending.
+            refFlow.rememberedPlanned = flow.rememberedPlanned;
+            refFlow.rememberedPending = flow.rememberedPending;
+            refFlow.rememberedMayMissPlayers = flow.rememberedMayMissPlayers;
             // The reflexive trigger carries the remembered cards themselves (checkImmediateTrigger vets the chain).
             // DR2j: so does the parent link's target (Targeted), the attacker that set the trigger off, the card
             // chosen earlier (ChosenCard), the sacrificed / discarded cards and the named players; each needs the
