@@ -98,6 +98,9 @@ struct BoardView
     /// KW-BARGAIN: whether the bargain additional cost was paid for the spell being resolved
     /// (`Count$Bargained.A.B`, `Condition$ Bargain`); unset when the server has no answer, so it stays manual.
     std::optional<bool> bargained;
+    /// KW-FORETELL: whether the spell being resolved was cast from exile after being foretold
+    /// (`Condition$ Foretold`, CR 702.143); unset when the server has no record, so it stays manual.
+    std::optional<bool> foretold;
     /// CS3: whether the spell being resolved was cast for an alternative cost (`Count$AltCost.A.B`: A if so, else B);
     /// unset when the server did not charge the cost (a manual cast), so the amount stays manual.
     std::optional<bool> altCostPaid;

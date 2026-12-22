@@ -27,6 +27,13 @@ bool isRememberedPlayer(const QString &defined);
 /// The id in `RepeatEachPlayer:<id>`, or -1 when there is none.
 int rememberedPlayerId(const QString &defined);
 
+/// ASSIGN-GROUP: the `RepeatSubAbility$` a choice of an AssignGroup link runs once per player, when the choice is
+/// itself a `RepeatEach | RepeatPlayers$ Remembered` over the assigned group. The server plans one pass per player
+/// anyway, so it plans that inner chain instead of nesting the two loops. `ClearRememberedBeforeLoop$ True`,
+/// `DamageMap$ True` and `ChangeZoneTable$ True` are read as no-ops: a pass starts with its player remembered,
+/// damage waits for the resolve to end, and the zone table is display only. Empty when the choice is not that shape.
+QString assignGroupPassLink(const ScriptAbility &choice);
+
 /**
  * RepeatEach over players (REPEAT-EACH). The sub-ability chain named by `RepeatSubAbility$` runs once for each
  * player (`RepeatPlayers$ Player`, `Opponent` or `Player.Opponent`), with the player the iteration is on standing in
