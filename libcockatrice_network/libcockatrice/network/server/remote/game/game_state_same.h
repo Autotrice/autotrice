@@ -211,6 +211,7 @@ inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMo
            same(a.addKeywords, b.addKeywords) &&
            same(a.setsColor, b.setsColor) &&
            same(a.colors, b.colors) &&
+           same(a.addColors, b.addColors) &&
            same(a.removeCardTypes, b.removeCardTypes) &&
            same(a.removeSubTypes, b.removeSubTypes) &&
            same(a.setsCreatureTypes, b.setsCreatureTypes) &&
