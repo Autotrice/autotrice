@@ -63,6 +63,28 @@ bool isAura(const rules::CardFace *face)
     return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Aura"));
 }
 
+/// Moves @p card from @p from to @p to at position @p x (table row @p row). ZONE-MOVE-OPTIONS `ExileFaceDown$ True`
+/// sends the cards to exile face down: moveCards() has no way to set face_down, so that move goes through the move
+/// primitive directly, as every other face-down move does (zone_handler.cpp, library_look_handler.cpp).
+void moveOneCard(GameEventStorage &ges,
+                 Server_Player *mover,
+                 Server_CardZone *from,
+                 Server_Card *card,
+                 Server_CardZone *to,
+                 int x,
+                 int row,
+                 bool exileFaceDown)
+{
+    if (exileFaceDown && to && to->getName() == QLatin1String(ZoneNames::EXILE)) {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        move.set_face_down(true);
+        mutators::moveCard(mover, ges, from, {&move}, to, x, row);
+        return;
+    }
+    effectsupport::moveCards(ges, mover, from, {card}, to, x);
+}
+
 class ZoneAllEffect : public PlannedEffect
 {
 public:
@@ -79,10 +101,12 @@ public:
                   QString _spellName,
                   bool _tapped = false,
                   int _libraryX = -1,
-                  rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None)
+                  rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None,
+                  bool _exileFaceDown = false)
         : moves(std::move(_moves)), origin(std::move(_origin)), gainControl(_gainControl), isSacrifice(_isSacrifice),
           destination(std::move(_destination)), omitted(_omitted), auras(_auras), game(_game), library(_library),
-          caster(_caster), spellName(std::move(_spellName)), tapped(_tapped), libraryX(_libraryX), atEot(_atEot)
+          caster(_caster), spellName(std::move(_spellName)), tapped(_tapped), libraryX(_libraryX), atEot(_atEot),
+          exileFaceDown(_exileFaceDown)
     {
     }
 
@@ -222,9 +246,10 @@ private:
                 effectsupport::moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), {permanent},
                                          owner->getZones().value(ZoneNames::TABLE), 0);
             }
-            effectsupport::moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), {permanent},
-                                     owner->getZones().value(destination),
-                                     destination == ZoneNames::TABLE ? 0 : (toLibrary ? libraryX : -1));
+            moveOneCard(ges, owner, owner->getZones().value(ZoneNames::TABLE), permanent,
+                        owner->getZones().value(destination),
+                        destination == ZoneNames::TABLE ? 0 : (toLibrary ? libraryX : -1),
+                        destination == ZoneNames::TABLE ? kAutoTableRow : 0, exileFaceDown);
             if (!snaps[i].wasToken) {
                 snaps[i].movedCardId = permanent->getId();
             }
@@ -268,10 +293,14 @@ private:
                 // Hidden zones address cards by 0-based slot rather than card id.
                 CardToMove move;
                 move.set_card_id(slot);
+                if (exileFaceDown && to->getName() == QLatin1String(ZoneNames::EXILE)) {
+                    move.set_face_down(true); // ZONE-MOVE-OPTIONS: the exiled cards are face down
+                }
                 mutators::moveCard(destPlayer, ges, from, {&move}, to, destX,
                                    destination == ZoneNames::TABLE ? kAutoTableRow : 0);
             } else {
-                effectsupport::moveCards(ges, destPlayer, from, {m.card}, to, destX);
+                moveOneCard(ges, destPlayer, from, m.card, to, destX,
+                            destination == ZoneNames::TABLE ? kAutoTableRow : 0, exileFaceDown);
             }
             if (tapped && destination == ZoneNames::TABLE && m.card->getZone() == to && !m.card->getTapped()) {
                 // `Tapped$ True`: state of this battlefield visit, so undo moving the card back clears it.
@@ -324,6 +353,7 @@ private:
     bool tapped;
     int libraryX;
     rules::TokenEffect::EndStep atEot;
+    bool exileFaceDown; ///< ZONE-MOVE-OPTIONS `ExileFaceDown$ True`: the cards arrive in exile face down.
 };
 
 QString zoneNamed(rules::ZoneMoveSpec::Zone zone)
@@ -629,6 +659,7 @@ public:
         int libraryX = -1;
         bool gainControl = false;
         bool tapped = false;
+        bool exileFaceDown = false;
         QString destination = ZoneNames::GRAVE;
         if (link.api == QLatin1String("SacrificeAll")) {
             valid = link.param(QStringLiteral("ValidCards"));
@@ -652,6 +683,8 @@ public:
         } else {
             const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
             destination = zoneNamed(spec.destination);
+            // ZONE-MOVE-OPTIONS: `ExileFaceDown$ True`, already checked to end in exile.
+            exileFaceDown = spec.exileFaceDown;
             // ZoneMoveSpec reads Shuffle$ for ChangeZone only.
             QStringList unsupported = spec.unsupported;
             unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
@@ -1149,7 +1182,7 @@ public:
         }
         out.effects.append(std::make_shared<ZoneAllEffect>(
             moves, originZone, gainControl, isSacrifice, destination, omitted, auras, ctx.game, ctx.library, ctx.caster,
-            ctx.spell ? ctx.spell->getName() : QString(), tapped, libraryX, atEot));
+            ctx.spell ? ctx.spell->getName() : QString(), tapped, libraryX, atEot, exileFaceDown));
         if (untilHost) {
             for (const Move &m : moves) {
                 if (m.card != host) {

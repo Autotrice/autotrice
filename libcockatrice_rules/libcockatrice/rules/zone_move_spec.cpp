@@ -290,8 +290,10 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             if (!spec.faceDownSetType.contains(QStringLiteral("Creature"))) {
                 refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
             }
-        } else if (key == QLatin1String("ExileFaceDown") && !spec.all) {
-            isTrue(key, value, spec.exileFaceDown); // the exiled cards are face down
+        } else if (key == QLatin1String("ExileFaceDown")) {
+            // ZONE-MOVE-OPTIONS: the cards go to exile face down, for every variant that can exile (ChangeZone,
+            // ChangeZoneAll, Dig). Only a move into exile reads it (checked below).
+            isTrue(key, value, spec.exileFaceDown);
         } else if (key == QLatin1String("StaticEffect") && !spec.all) {
             spec.staticEffect = value; // CHANGEZONE-STATIC
         } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
@@ -451,7 +453,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
     }
     if (spec.exileFaceDown && spec.destination != Zone::Exile) {
-        refuse(QStringLiteral("param:ChangeZone.ExileFaceDown")); // only an exile can be face down
+        // only an exile can be face down
+        refuse(QStringLiteral("param:%1.ExileFaceDown").arg(ability.api));
     }
     return spec;
 }
