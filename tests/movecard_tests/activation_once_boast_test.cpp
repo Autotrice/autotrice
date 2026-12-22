@@ -385,7 +385,9 @@ TEST(ActivationRestrictionSupport, SpellsTriggersAndGrantedLinesStayManual)
         return rules::AbilityGrant::parse(face.statics.first(), face).activatedAbilities.size();
     };
     EXPECT_EQ(granted(QString()), 1);
-    for (const char *param : {" | Boast$ True", " | GameActivationLimit$ 1", " | ActivationPhases$ Upkeep",
+    // #2469 offers a granted once-per-game ability and marks its key when it is activated.
+    EXPECT_EQ(granted(QStringLiteral(" | GameActivationLimit$ 1")), 1);
+    for (const char *param : {" | Boast$ True", " | ActivationPhases$ Upkeep",
                               " | ActivationPhases$ Upkeep | ActivationFirstCombat$ True"}) {
         EXPECT_EQ(granted(QString::fromLatin1(param)), 0) << param;
     }

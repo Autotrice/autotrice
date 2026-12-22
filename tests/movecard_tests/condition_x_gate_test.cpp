@@ -417,9 +417,13 @@ TEST(PhaseStepList, FirstUpkeepIsTheFirstUpkeepOfTheTurn)
     EXPECT_TRUE(phaseRule()->matches(spec, context));
     context.phaseCount = 2; // an extra upkeep
     EXPECT_FALSE(phaseRule()->matches(spec, context));
-    // The game-wide first upkeep needs a count the server does not keep: still a reason.
+    // #2209: the game-wide first upkeep is read; the server knows it from the turn number and the phase tally.
     const TriggerSpec game = phaseSpec("FirstUpkeepThisGame$ True | Execute$ X");
-    EXPECT_TRUE(game.unsupported.contains(QStringLiteral("trigger-param:Phase.FirstUpkeepThisGame")));
+    EXPECT_TRUE(game.unsupported.isEmpty()) << game.unsupported.join(' ').toStdString();
+    EXPECT_TRUE(game.firstUpkeepThisGame);
+    // Any other value is not read: still a reason.
+    const TriggerSpec other = phaseSpec("FirstUpkeepThisGame$ False | Execute$ X");
+    EXPECT_TRUE(other.unsupported.contains(QStringLiteral("trigger-param:Phase.FirstUpkeepThisGame")));
 }
 
 TEST(PhaseStepList, EffectZoneIsWhereAWatcherWaits)

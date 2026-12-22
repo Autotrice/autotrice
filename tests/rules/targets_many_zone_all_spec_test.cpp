@@ -34,11 +34,19 @@ TEST(TargetsManyZoneAllSpecTest, SingleTargetStillSupported)
                           "Destination$ Exile"));
 }
 
+// #2395 judges ChangeZoneAll's bounds by the shared target planner: a count the server works out from the board is
+// read, while a bound that reads the target it bounds (or an unreadable count) stays manual.
 TEST(TargetsManyZoneAllSpecTest, ComputedBoundStaysManual)
 {
+    EXPECT_TRUE(supported("ChangeZoneAll | ValidTgts$ Player | TargetMin$ X | TargetMax$ X | ChangeType$ Card | "
+                          "Origin$ Graveyard | Destination$ Exile",
+                          "SVar:X:Count$Valid Creature\n"));
     EXPECT_FALSE(supported("ChangeZoneAll | ValidTgts$ Player | TargetMin$ X | TargetMax$ X | ChangeType$ Card | "
                            "Origin$ Graveyard | Destination$ Exile",
-                           "SVar:X:Count$Valid Creature\n"));
+                           "SVar:X:Targeted$CardPower\n"));
+    EXPECT_FALSE(supported("ChangeZoneAll | ValidTgts$ Player | TargetMin$ X | TargetMax$ X | ChangeType$ Card | "
+                           "Origin$ Graveyard | Destination$ Exile",
+                           "SVar:X:Count$Bogus\n"));
 }
 
 TEST(TargetsManyZoneAllSpecTest, CardTargetsStayManual)

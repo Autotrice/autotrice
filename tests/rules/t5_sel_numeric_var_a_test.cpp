@@ -102,11 +102,14 @@ TEST(T5SelNumericVarA, SacValidReadsTheSVarScope)
 
 TEST(T5SelNumericVarA, GroupValidCardsStaysManualWithoutABinding)
 {
-    // PumpAll (like TapAll / DamageAll / PutCounterAll / ProtectionAll) parses its selector without X and never
-    // binds it, so an SVar-valued filter is still reported manual even when the SVar is readable.
+    // #2390 made PumpAll (and TapAll / UntapAll / DamageAll / PutCounterAll) bind the selector's SVar at resolve, so
+    // it now accepts the filter. ProtectionAll still parses its selector without X and never binds it, so an
+    // SVar-valued filter there is still reported manual even when the SVar is readable.
     const char *pump = "A:SP$ PumpAll | ValidCards$ Creature.YouCtrl+powerLTX | NumAtt$ +1";
-    EXPECT_FALSE(supported(pump, "SVar:X:Count$ChosenNumber"));
-    EXPECT_TRUE(reasonsOf(pump, "SVar:X:Count$ChosenNumber").contains(QStringLiteral("valid:powerLTX")));
+    EXPECT_TRUE(supported(pump, "SVar:X:Count$ChosenNumber"));
+    const char *protection = "A:SP$ ProtectionAll | ValidCards$ Creature.YouCtrl+powerLTX | Gains$ red";
+    EXPECT_FALSE(supported(protection, "SVar:X:Count$ChosenNumber"));
+    EXPECT_TRUE(reasonsOf(protection, "SVar:X:Count$ChosenNumber").contains(QStringLiteral("valid:powerLTX")));
 }
 
 TEST(T5SelNumericVarA, DestroyAllReadsTheSVarScope)

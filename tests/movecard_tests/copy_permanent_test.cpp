@@ -314,18 +314,20 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ ValidExile Card.YouOwn").isEmpty());
     // #2305: the shared subject reader knows more forms than this handler copies (Enchanted, Equipped, ChosenCard,
-    // ExiledWith, Imprinted, Sacrificed, zone-scoped Valid). They stay manual with a defined:CopyPermanent reason.
-    for (const char *line : {"SP$ CopyPermanent | Defined$ Enchanted", "SP$ CopyPermanent | Defined$ Equipped",
-                             "SP$ CopyPermanent | Defined$ ChosenCard", "SP$ CopyPermanent | Defined$ ExiledWith",
-                             "SP$ CopyPermanent | Defined$ Imprinted", "SP$ CopyPermanent | Defined$ Sacrificed",
-                             "SP$ CopyPermanent | Defined$ ValidExile Card.YouOwn",
-                             "SP$ CopyPermanent | Defined$ ValidGraveyard Creature"}) {
+    // ExiledWith, Sacrificed, zone-scoped Valid). They stay manual with a defined:CopyPermanent reason.
+    for (const char *line :
+         {"SP$ CopyPermanent | Defined$ Enchanted", "SP$ CopyPermanent | Defined$ Equipped",
+          "SP$ CopyPermanent | Defined$ ChosenCard", "SP$ CopyPermanent | Defined$ ExiledWith",
+          "SP$ CopyPermanent | Defined$ Sacrificed", "SP$ CopyPermanent | Defined$ ValidExile Card.YouOwn",
+          "SP$ CopyPermanent | Defined$ ValidGraveyard Creature"}) {
         const QStringList why = reasons(line);
         EXPECT_FALSE(why.isEmpty()) << line;
         EXPECT_TRUE(why.join(',').contains(QStringLiteral("defined:CopyPermanent."))) << line;
     }
     // The subjects the handler does plan stay supported.
     EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ Remembered").isEmpty());
+    // #2415 made the handler plan Defined$ Imprinted (token copies of the imprinted cards).
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ Imprinted").isEmpty());
     // A Clone's exceptions are applied as copy mods.
     EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion | AddKeywords$ Haste | SetPower$ 4 | "
                         "SetToughness$ 4")
@@ -349,7 +351,8 @@ TEST_F(CopyTest, UncopyableSubjectIsRefusedWithAReason)
     ctx.caster = players[0];
     ctx.library = &server.library;
     ctx.players = {players[0], players[1]};
-    for (const char *defined : {"Enchanted", "Equipped", "ChosenCard", "ExiledWith", "Imprinted", "Sacrificed",
+    // #2415 made Defined$ Imprinted a planned subject (copies of the imprinted cards), so it is no longer listed here.
+    for (const char *defined : {"Enchanted", "Equipped", "ChosenCard", "ExiledWith", "Sacrificed",
                                 "ValidExile Card.YouOwn", "ValidGraveyard Creature"}) {
         EffectPlan plan;
         const QString line = QStringLiteral("SP$ CopyPermanent | Defined$ %1").arg(QString::fromLatin1(defined));

@@ -651,14 +651,25 @@ TEST_F(ControlChangePreserveTest, EotBuffsFollowControlChangeWithoutDepartedTrig
     EXPECT_TRUE(sawGrowthBuffOnP2);
     EXPECT_TRUE(sawTrigBuffOnP2);
 
-    // 4. Undoing Giant Growth still removes the synced EOT buff even after three control changes.
+    // 4. Since #2131 every command is its own undo entry, so the hand moves are taken back, newest first, before
+    // Giant Growth can be: player 1's move to player 2, then player 0's aura move, which hands the bear back to the
+    // aura's controller. Undoing Giant Growth then still removes the EOT buff that followed the control change.
+    GameEventStorage undoMoveGes;
+    ASSERT_EQ(undoResolve(players[1], undoMoveGes), Response::RespOk);
+    EXPECT_EQ(bear->getZone(), zone(players[1], ZoneNames::TABLE));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("5/5"));
+    GameEventStorage undoAuraGes;
+    ASSERT_EQ(undoResolve(players[0], undoAuraGes), Response::RespOk);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("5/5"));
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[1], undoGes), Response::RespOk);
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
 
-// G14: undo finds the stolen permanent by object, not by the table slot it was put in, so it still works after the
-// card changed hands again by hand.
+// G14: undo finds the stolen permanent by object, not by the table slot it was put in. Since #2131 the hand move is
+// its own undo entry and is taken back first, so by the time the steal is undone the bear is back in its slot: through
+// commands, a card that "changed hands again" can no longer reach the steal's undo, and this now checks only the
+// ordinary newest-first order. The by-object lookup is no longer exercised here.
 TEST_F(ControlChangePreserveTest, UndoFindsTheStolenCardAfterItChangedHandsAgain)
 {
     startGame();
@@ -674,10 +685,13 @@ TEST_F(ControlChangePreserveTest, UndoFindsTheStolenCardAfterItChangedHandsAgain
     ASSERT_EQ(moveCmd(players[0], bear, players[2], ZoneNames::TABLE, 0, 0, moveGes), Response::RespOk);
     ASSERT_EQ(bear->getZone(), zone(players[2], ZoneNames::TABLE));
 
+    GameEventStorage undoMoveGes;
+    ASSERT_EQ(undoResolve(players[0], undoMoveGes), Response::RespOk);
+    EXPECT_EQ(bear->getZone(), zone(players[0], ZoneNames::TABLE));
     GameEventStorage undoGes;
-    EXPECT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
-    // The control effect is gone; the hand-made move stays as it is, and the spell is back on the stack.
-    EXPECT_EQ(bear->getZone(), zone(players[2], ZoneNames::TABLE));
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    // The control effect is gone: the bear is back with its owner, and the spell is back on the stack.
+    EXPECT_EQ(bear->getZone(), zone(players[1], ZoneNames::TABLE));
     EXPECT_EQ(steal->getZone(), zone(players[0], ZoneNames::STACK));
 }
 

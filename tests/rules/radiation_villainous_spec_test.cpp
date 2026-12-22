@@ -63,9 +63,11 @@ TEST(RadiationVillainousSpecTest, VillainousChoiceIsAChoiceBetweenSVars)
 
 TEST(RadiationVillainousSpecTest, BookkeepingReadsRememberObjectsOnly)
 {
-    // RememberObjects$ is read by the bookkeeping memory links; ImprintCards$ is not a parameter the server keeps.
+    // RememberObjects$ is read by the bookkeeping memory links. #2251 made ImprintCards$ one of them too; the
+    // NoteCards$ note store is still not kept by the server.
     EXPECT_TRUE(supported("Bookkeeping | RememberObjects$ You"));
-    EXPECT_FALSE(supported("Bookkeeping | ImprintCards$ Self"));
+    EXPECT_TRUE(supported("Bookkeeping | ImprintCards$ Self"));
+    EXPECT_FALSE(supported("Bookkeeping | NoteCards$ Self"));
 }
 
 TEST(RadiationVillainousSpecTest, BothOpponentFormsAreSupported)

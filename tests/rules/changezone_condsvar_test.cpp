@@ -59,9 +59,18 @@ TEST(ChangeZoneCondSVar, SelfMoveAcceptsMandatory)
 
 TEST(ChangeZoneCondSVar, ActivatedMoveWithGateStaysManual)
 {
+    // #2218: the link resolver measures an activated ChangeZone's gate before the move, so a readable gate is
+    // supported.
     const QStringList r = reasonsOf("Name:Test Act\nManaCost:2\nTypes:Artifact\n"
                                     "A:AB$ ChangeZone | Cost$ T | Origin$ Graveyard | Destination$ Hand | "
                                     "ValidTgts$ Creature.YouOwn | ConditionCheckSVar$ X | ConditionSVarCompare$ LT7\n"
                                     "SVar:X:Count$LifeYouGainedThisTurn\n");
-    EXPECT_FALSE(r.isEmpty());
+    EXPECT_TRUE(r.isEmpty()) << r.join(',').toStdString();
+    // A gate whose count the server can't read keeps the activated move manual.
+    const QStringList unread = reasonsOf("Name:Test Act\nManaCost:2\nTypes:Artifact\n"
+                                         "A:AB$ ChangeZone | Cost$ T | Origin$ Graveyard | Destination$ Hand | "
+                                         "ValidTgts$ Creature.YouOwn | ConditionCheckSVar$ X | "
+                                         "ConditionSVarCompare$ LT7\n"
+                                         "SVar:X:Count$Intensity\n");
+    EXPECT_FALSE(unread.isEmpty());
 }

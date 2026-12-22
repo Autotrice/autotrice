@@ -479,10 +479,13 @@ TEST_F(ControlLayer2TimestampTest, UndoOfGainControlRestoresEarlierStaticAuraOrD
     ASSERT_EQ(undoCmd(players[2]), Response::RespOk);
     EXPECT_EQ(controllerOf(bear), 0);
 
-    // Re-cast T2, destroy Test Mind Aura, then undo T2 -> falls back to defaultControllerId (P1).
-    ASSERT_EQ(castAt(players[2], "Test Steal", bear), Response::RespOk);
-    EXPECT_EQ(controllerOf(bear), 2);
+    // Destroy Test Mind Aura, re-cast T2, then undo T2 -> falls back to defaultControllerId (P1). Since #2131 every
+    // command is its own undo entry, so the aura must leave before T2: a later aura move would be taken back first
+    // (and P2's undo of P0's move asks P0 instead of running). With the aura gone before T2, the undo restores the
+    // controller T2 saw (P1); the recompute after a mid-history aura departure is no longer reachable by commands.
     ASSERT_EQ(moveCmd(players[0], aura, players[0], ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(controllerOf(bear), 1);
+    ASSERT_EQ(castAt(players[2], "Test Steal", bear), Response::RespOk);
     EXPECT_EQ(controllerOf(bear), 2);
     ASSERT_EQ(undoCmd(players[2]), Response::RespOk);
     EXPECT_EQ(controllerOf(bear), 1);
