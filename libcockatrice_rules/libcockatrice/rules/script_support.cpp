@@ -2826,13 +2826,12 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             const DefinedSpec named = DefinedSpec::parse(what);
             // LKI-TRIGGERED: the family checked the link without the trigger; the offer's record supplies the
             // object the form names (the LKICopy spelling reads it like the plain one).
-            const bool supplied =
-                (named.kind == DefinedSpec::Triggered && triggerScope.readsTriggeredCard()) ||
-                (named.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
-                (named.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
-                (named.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
-                (named.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
-                (named.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource);
+            const bool supplied = (named.kind == DefinedSpec::Triggered && triggerScope.readsTriggeredCard()) ||
+                                  (named.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
+                                  (named.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
+                                  (named.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
+                                  (named.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
+                                  (named.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource);
             // A form the trigger's record supplies is settled whatever the API: the family judged the link with
             // no trigger. Otherwise a card-defined API keeps its own judgment of the form.
             const bool cardForm = named.isSupported() && takesDefinedCards(ability.api) && !supplied;

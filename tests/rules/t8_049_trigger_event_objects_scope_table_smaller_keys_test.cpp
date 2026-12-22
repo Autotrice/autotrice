@@ -53,9 +53,9 @@ TEST(TriggerEventScopeTable, AttackAndCounterEventsFillTheEventCard)
     EXPECT_TRUE(attacks.readsTriggeredCard());
     EXPECT_TRUE(attacks.hasTriggeredAttacker);
     // A counter change's subject is the permanent the counters went on.
-    for (const TriggerSpec::Event event : {TriggerSpec::Event::CounterAddedOnce, TriggerSpec::Event::CounterAdded,
-                                           TriggerSpec::Event::CounterRemovedOnce,
-                                           TriggerSpec::Event::CounterRemoved}) {
+    for (const TriggerSpec::Event event :
+         {TriggerSpec::Event::CounterAddedOnce, TriggerSpec::Event::CounterAdded,
+          TriggerSpec::Event::CounterRemovedOnce, TriggerSpec::Event::CounterRemoved}) {
         EXPECT_TRUE(triggerScopeFor(event).readsTriggeredCard());
     }
     // An unattached attachment is the subject too (it may have stayed on the battlefield).
@@ -139,8 +139,8 @@ TEST(TriggerEventObjects, TheLargerKeysKeepTheirOwnGates)
 TEST(TriggerEventObjects, KnownManualKeysArePinned)
 {
     // PutCounter reads the damaged permanent of a damage trigger.
-    EXPECT_TRUE(check(kDamageCard, "DB$ PutCounter | Defined$ TriggeredTarget | CounterType$ P1P1 | CounterNum$ 1")
-                    .supported);
+    EXPECT_TRUE(
+        check(kDamageCard, "DB$ PutCounter | Defined$ TriggeredTarget | CounterType$ P1P1 | CounterNum$ 1").supported);
     // The spell's targets reach Pump through the same record.
     EXPECT_TRUE(check(kSpellCast, "DB$ Pump | Defined$ TriggeredSpellAbilityTargets | NumDef$ 1").supported);
     // A spell-cast trigger also names the spell itself.
@@ -149,8 +149,7 @@ TEST(TriggerEventObjects, KnownManualKeysArePinned)
     // though the trigger record would name them.
     EXPECT_FALSE(check(kAttacks, "DB$ TwoPiles | Defined$ TriggeredPlayer | Separator$ You | Chooser$ TriggeredPlayer")
                      .supported);
-    EXPECT_FALSE(check(kAttacks, "DB$ TwoPiles | Defined$ You | Separator$ TriggeredDefendingPlayer")
-                     .supported);
+    EXPECT_FALSE(check(kAttacks, "DB$ TwoPiles | Defined$ You | Separator$ TriggeredDefendingPlayer").supported);
     // Bookkeeping's Defined$ is not gated on the trigger record yet.
     EXPECT_FALSE(check(kDamageCard, "DB$ Bookkeeping | Defined$ TriggeredSourceLKICopy").supported);
 }
