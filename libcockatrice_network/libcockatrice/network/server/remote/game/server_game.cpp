@@ -7160,9 +7160,8 @@ void Server_Game::noteBlocksLocked(bool locked)
             }
         }
     }
-    eachBlocked([&history](int playerId, QPair<quintptr, int> key) {
-        history.blockedSinceUpkeep[playerId].insert(key);
-    });
+    eachBlocked(
+        [&history](int playerId, QPair<quintptr, int> key) { history.blockedSinceUpkeep[playerId].insert(key); });
     serverrules::invalidateActiveEvalCache(this);
 }
 

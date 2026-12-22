@@ -2099,9 +2099,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                          .isEmpty();
             }
             // ATTACKED-THIS-COMBAT: how many creatures the combat now going on has declared (`attackersByCombat`).
-            facts.combat.attackersThisCombat =
-                history && !history->attackersTruncated ? history->attackersByCombat.value(history->combatsBegun, 0)
-                                                        : -1;
+            facts.combat.attackersThisCombat = history && !history->attackersTruncated
+                                                   ? history->attackersByCombat.value(history->combatsBegun, 0)
+                                                   : -1;
             // BLOCKED-THIS-TURN: the blockers recorded when the blocks locked, kept past the combat. Unknown only
             // when there is no history (automation off), never a guess.
             facts.blockedThisTurnKnown = true;

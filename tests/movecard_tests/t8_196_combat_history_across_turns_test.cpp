@@ -254,10 +254,8 @@ protected:
     }
 
     /// A combat where @p attacker (of @p attackerPlayer) is blocked by @p blocker (of @p blockerPlayer).
-    void noteBlock(Server_Player *attackerPlayer,
-                   Server_Card *attacker,
-                   Server_Player *blockerPlayer,
-                   Server_Card *blocker)
+    void
+    noteBlock(Server_Player *attackerPlayer, Server_Card *attacker, Server_Player *blockerPlayer, Server_Card *blocker)
     {
         CombatAttack attack;
         attack.attackerPlayerId = attackerPlayer->getPlayerId();
@@ -293,9 +291,9 @@ TEST(CombatHistoryDamageDone, AttackedYouTheirLastTurnParsesOnTheTargetOnly)
                   .unsupported,
               QStringList{"trigger-valid:ValidSource.Player.attackedYouTheirLastTurn"});
     // Every other player property is still unread.
-    EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player.EnchantedBy | Execute$ X")
-                  .unsupported,
-              QStringList{"trigger-valid:ValidTarget.Player.EnchantedBy"});
+    EXPECT_EQ(
+        specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player.EnchantedBy | Execute$ X").unsupported,
+        QStringList{"trigger-valid:ValidTarget.Player.EnchantedBy"});
 }
 
 TEST(CombatHistoryDamageDone, AttackedYouTheirLastTurnMatchesTheDamagedPlayer)
@@ -312,8 +310,8 @@ TEST(CombatHistoryDamageDone, AttackedYouTheirLastTurnMatchesTheDamagedPlayer)
     EXPECT_FALSE(damageRule().matches(spec, context));
 
     // The Opponent form also requires the damaged player not to be you.
-    const rules::TriggerSpec opponent =
-        specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Opponent.attackedYouTheirLastTurn | Execute$ X");
+    const rules::TriggerSpec opponent = specOf(
+        "Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Opponent.attackedYouTheirLastTurn | Execute$ X");
     context.damageTargetAttackedYouLastTurn = true;
     context.damageTargetYours = true;
     EXPECT_FALSE(damageRule().matches(opponent, context));
@@ -330,8 +328,8 @@ TEST(CombatHistorySelectors, AttackedThisCombatCount)
     EXPECT_TRUE(rules::ValidSelector::parse("Creature.attackedThisCombat GE3", false, false, true).isSupported());
     for (const char *op : {"GE", "GT", "EQ", "NE", "LE", "LT"}) {
         EXPECT_TRUE(rules::ValidSelector::parse(QStringLiteral("Creature.attackedThisCombat ") + QLatin1String(op) +
-                                                   QStringLiteral("3"),
-                                               false, false, true)
+                                                    QStringLiteral("3"),
+                                                false, false, true)
                         .isSupported())
             << op;
     }
@@ -398,10 +396,12 @@ TEST_F(CombatHistoryTest, AttackersThisCombatCountsDeclarations)
     EXPECT_EQ(facts.combat.attackersThisCombat, 2);
     rules::CardFacts attackingFacts = facts;
     attackingFacts.attacking = true;
-    EXPECT_EQ(rules::ValidSelector::parse("Creature.attackedThisCombat GE3", false, false, true).matches(attackingFacts),
-              rules::Match::No);
-    EXPECT_EQ(rules::ValidSelector::parse("Creature.attackedThisCombat GE2", false, false, true).matches(attackingFacts),
-              rules::Match::Yes);
+    EXPECT_EQ(
+        rules::ValidSelector::parse("Creature.attackedThisCombat GE3", false, false, true).matches(attackingFacts),
+        rules::Match::No);
+    EXPECT_EQ(
+        rules::ValidSelector::parse("Creature.attackedThisCombat GE2", false, false, true).matches(attackingFacts),
+        rules::Match::Yes);
 }
 
 TEST_F(CombatHistoryTest, BlocksSinceUpkeepClearsWhenThatPlayersUpkeepEnds)

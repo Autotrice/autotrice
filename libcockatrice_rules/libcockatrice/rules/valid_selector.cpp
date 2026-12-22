@@ -2266,17 +2266,16 @@ ValidSelector ValidSelector::parse(const QString &text,
         "CanEnchantSource", "CanBeEnchantedBy", "CanEnchantEquippedBy", "EquippedByEnchanted", "!EquippedBy",
         "!EnchantedBy", "!AttachedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf", "attacking",
         "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl", "nonToken",
-        "blockedOrBeenBlockedSinceYourLastUpkeep",
-        "!token", "token", "kicked", "evoked", "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou",
-        "!wasCastFromYourHand", "wasCastFromExile", "wasCastFromGraveyard", "wasCast", "wasCastByYou",
-        "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou",
-        "wasCastFromTheirHand", "wasCastFromYourLibrary", "wasCastFromCommand", "hasXCost", "IsCommander",
-        "IsNotCommander", "ChosenType", "IsNotChosenType", "ChosenColor", "NamedCard", "Remembered", "IsRemembered",
-        "IsTriggerRemembered", "TriggeredCards", "!IsRemembered", "ChosenCard", "ChosenCardStrict", "!ChosenCard",
-        "nonChosenCard", "ChosenCtrl", "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget", "DrawnThisTurn",
-        "ThisTurnEnteredYourHand", "suspended", "AdventureCard", "CrewedThisTurn", "inZoneBattlefield", "inZoneHand",
-        "inZoneGraveyard", "inZoneExile", "inZoneLibrary", "IsImprinted", "!IsImprinted", "ExiledWithSource",
-        "!ExiledWithSource",
+        "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "evoked", "wasCastFromHand",
+        "wasCastFromYourHand", "wasCastFromYourHandByYou", "!wasCastFromYourHand", "wasCastFromExile",
+        "wasCastFromGraveyard", "wasCast", "wasCastByYou", "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou",
+        "wasCastFromGraveyardByYou", "wasCastFromTheirHand", "wasCastFromYourLibrary", "wasCastFromCommand", "hasXCost",
+        "IsCommander", "IsNotCommander", "ChosenType", "IsNotChosenType", "ChosenColor", "NamedCard", "Remembered",
+        "IsRemembered", "IsTriggerRemembered", "TriggeredCards", "!IsRemembered", "ChosenCard", "ChosenCardStrict",
+        "!ChosenCard", "nonChosenCard", "ChosenCtrl", "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget",
+        "DrawnThisTurn", "ThisTurnEnteredYourHand", "suspended", "AdventureCard", "CrewedThisTurn", "inZoneBattlefield",
+        "inZoneHand", "inZoneGraveyard", "inZoneExile", "inZoneLibrary", "IsImprinted", "!IsImprinted",
+        "ExiledWithSource", "!ExiledWithSource",
         // T6U-VALID-B: the LKI and effect-source spellings name the same exile record.
         "ExiledWithSourceLKI", "!ExiledWithSourceLKI", "ExiledWithEffectSource", "!ExiledWithEffectSource",
         "StrictlyOther", "inZoneStack", "hasABasicLandType", "hasANonBasicLandType", "Historic", "Outlaw", "nonOutlaw",
@@ -3346,10 +3345,10 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         } else if (parseAttackedThisCombatCount(prop, attackedCombatOp, attackedCombatCount)) {
             // ATTACKED-THIS-COMBAT: a card that is not attacking is not part of the combat; without the history the
             // count is unknown, never zero.
-            m = !card.attacking                         ? Match::No
-                : card.combat.attackersThisCombat < 0   ? Match::Unknown
+            m = !card.attacking                       ? Match::No
+                : card.combat.attackersThisCombat < 0 ? Match::Unknown
                 : compareNumbers(attackedCombatOp, card.combat.attackersThisCombat, attackedCombatCount) ? Match::Yes
-                                                                                                       : Match::No;
+                                                                                                         : Match::No;
         } else if (prop == QLatin1String("attackedThisCombat")) {
             // The combat state still lists the attacker through the end of combat step (before it is reset).
             m = card.attacking ? Match::Yes : Match::No;
@@ -3368,7 +3367,7 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         } else if (prop == QLatin1String("blockedThisTurn")) {
             m = !card.blockedThisTurnKnown ? Match::Unknown : card.blockedThisTurn ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockedOrBeenBlockedSinceYourLastUpkeep")) {
-            m = !card.blockedSinceUpkeepKnown            ? Match::Unknown
+            m = !card.blockedSinceUpkeepKnown          ? Match::Unknown
                 : card.blockedOrBeenBlockedSinceUpkeep ? Match::Yes
                                                        : Match::No;
         } else if (prop == QLatin1String("blockingRemembered")) {
