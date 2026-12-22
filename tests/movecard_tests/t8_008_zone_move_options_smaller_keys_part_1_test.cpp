@@ -100,8 +100,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Exile Down", "Test Exile Up", "Test Grave Down", "Test Field Down",
-                             "Test Library Down"}) {
+    for (const char *name :
+         {"Test Exile Down", "Test Exile Up", "Test Grave Down", "Test Field Down", "Test Library Down"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -262,9 +262,9 @@ TEST_F(ZoneMoveOptionsTest, ExileFaceDownIsSharedWithChangeZoneAll)
                                       "Exile | ExileFaceDown$ True")}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(ok)), QStringList{}) << ok.toStdString();
     }
-    for (const QString &manual : {hand + "Destination$ Exile | ExileFaceDown$ False",
-                                  hand + "Destination$ Hand | ExileFaceDown$ True",
-                                  hand + "Destination$ Graveyard | ExileFaceDown$ True"}) {
+    for (const QString &manual :
+         {hand + "Destination$ Exile | ExileFaceDown$ False", hand + "Destination$ Hand | ExileFaceDown$ True",
+          hand + "Destination$ Graveyard | ExileFaceDown$ True"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(manual)).isEmpty()) << manual.toStdString();
     }
 }
