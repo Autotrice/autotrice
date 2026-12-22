@@ -109,7 +109,8 @@ const char *kTokenScripts[][2] = {
     {"g_2_2_bear", "Name:Bear\nManaCost:no cost\nColors:green\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
-std::string makeDeck(){
+std::string makeDeck()
+{
     DeckList deck;
     for (const char *name : {"Test Worship", "Test Wilding", "Test Cantrip"}) {
         deck.addCard(name, "main");

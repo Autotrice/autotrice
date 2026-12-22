@@ -27,8 +27,8 @@ EffectLine effectLine(const QStringList &svars)
         const int colon = svar.indexOf(QLatin1Char(':'));
         out.face.svars.insert(svar.left(colon), svar.mid(colon + 1));
     }
-    const EffectReplacementLine read = effectReplacementLine(out.face.svars.value(QStringLiteral("DrawReplace")),
-                                                             out.face.svars);
+    const EffectReplacementLine read =
+        effectReplacementLine(out.face.svars.value(QStringLiteral("DrawReplace")), out.face.svars);
     out.line = read.line;
     out.spec = ReplacementSpec::parse(out.face, out.line);
     return out;
@@ -54,9 +54,9 @@ Line line(const QString &text, const QStringList &svars = {})
 
 const QString kDrawLine = QStringLiteral("R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ");
 const QString kSelfExile = QStringLiteral("ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | "
-                                         "Destination$ Exile");
+                                          "Destination$ Exile");
 const QString kDrawReplace = QStringLiteral("DrawReplace:Event$ Draw | ValidPlayer$ You | ReplaceWith$ %1 | "
-                                           "Description$ x");
+                                            "Description$ x");
 } // namespace
 
 TEST(T8340ReplacementBodiesDrawP2Spec, WordsOfWorshipGainsLifeThenRetires)

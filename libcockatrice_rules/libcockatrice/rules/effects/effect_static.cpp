@@ -478,7 +478,8 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
     // S5b: any DamageDone line may read the held sets in its source / target selector, with or without a body; the
     // flags tell the server to check them against what the Effect remembers. The prevention-only form keeps its
     // meaning (a plain `Prevent$ True` line).
-    if (out.line.api == QLatin1String("DamageDone")) {        for (auto &[key, value] : out.line.params) {
+    if (out.line.api == QLatin1String("DamageDone")) {
+        for (auto &[key, value] : out.line.params) {
             bool rem = false;
             bool imp = false;
             if (key == QLatin1String("ValidSource") && stripHeldSets(value, rem, imp)) {
@@ -1764,8 +1765,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             // D3: a once-only Draw body (self-exile tail) whose links the draw gate can run is kept: the gate plans
             // the body and retires the Effect after it.
             const bool onceOnlyDrawBody = read.retiresEffect && parsed.runChain &&
-                                          (parsed.events & ReplacementSpec::DrawEvent) &&
-                                          parsed.bodySupported(scratch);
+                                          (parsed.events & ReplacementSpec::DrawEvent) && parsed.bodySupported(scratch);
             if (onceOnlyDrawBody) {
                 // kept below
             } else if (parsed.prevention.present) {

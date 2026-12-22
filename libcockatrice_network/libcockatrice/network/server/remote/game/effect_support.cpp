@@ -4771,8 +4771,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             cand.remembered = source.remembered;
             if (spec.runChain) {
                 cand.chain = spec.runChain;
-                cand.bodyOk =
-                    bodies == DrawBodies::Allow && (g_drawBodiesTrusted || spec.bodySupported(*source.face));
+                cand.bodyOk = bodies == DrawBodies::Allow && (g_drawBodiesTrusted || spec.bodySupported(*source.face));
                 cand.optional = cand.bodyOk && spec.runChain->optional;
                 if (spec.runChain->condition.conditional) {
                     // T6: an Effect line's board gate is not measured here; refuse rather than ignore it.
