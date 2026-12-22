@@ -3174,6 +3174,35 @@ void attachNestedFacts(const rules::CardScriptLibrary &library,
 }
 } // namespace
 
+void rebaseNestedYou(rules::CardFacts &facts, int youId)
+{
+    // #2284: the nested facts were built with "you" as the card's own controller; a watcher's `YouCtrl` on an
+    // attachment (`EnchantedBy Aura.YouCtrl`) names the watcher's controller.
+    const auto rebased = [youId](const std::shared_ptr<const rules::CardFacts> &nested) {
+        auto copy = std::make_shared<rules::CardFacts>(*nested);
+        copy->youControlKnown = youId >= 0 && copy->controllerId >= 0;
+        copy->youControl = copy->youControlKnown && copy->controllerId == youId;
+        return std::shared_ptr<const rules::CardFacts>(std::move(copy));
+    };
+    if (facts.attachedToFacts) {
+        facts.attachedToFacts = rebased(facts.attachedToFacts);
+    }
+    for (std::shared_ptr<const rules::CardFacts> &attached : facts.attachedCardFacts) {
+        attached = rebased(attached);
+    }
+    if (facts.sourceFacts) {
+        auto source = std::make_shared<rules::CardFacts>(*rebased(facts.sourceFacts));
+        if (source->attachedToFacts) {
+            source->attachedToFacts = rebased(source->attachedToFacts);
+        }
+        facts.sourceFacts = std::move(source);
+    }
+    if (facts.attachedToPlayerKnown) {
+        facts.attachedToPlayerIsYouKnown = youId >= 0;
+        facts.attachedToPlayerIsYou = youId >= 0 && facts.attachedToPlayerId == youId;
+    }
+}
+
 rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *card,
                          bool youControl,
@@ -3808,7 +3837,19 @@ rules::Match phaseGateHolds(Server_Game *game,
     if (!spec.selfZone.isEmpty() && source && source->getZone() && source->getZone()->getName() != spec.selfZone) {
         return rules::Match::No;
     }
-    if (spec.designation != rules::TriggerSpec::DesignationCondition::None) {
+    if (spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveMostLife) {
+        // "the player with the most life or tied for most": no other player has more than you.
+        const auto lifeOf = [](const Server_Player *player) {
+            const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr);
+            return life ? life->getCount() : 0;
+        };
+        const int mine = lifeOf(controller);
+        for (const Server_Player *other : livePlayers(game)) {
+            if (other != controller && lifeOf(other) > mine) {
+                return rules::Match::No;
+            }
+        }
+    } else if (spec.designation != rules::TriggerSpec::DesignationCondition::None) {
         const bool initiative = spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
         const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE
                                                                  : Command_SetDesignation::MONARCH);

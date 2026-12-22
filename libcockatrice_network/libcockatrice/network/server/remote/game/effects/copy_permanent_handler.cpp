@@ -963,6 +963,27 @@ QString planValidCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx,
     return planCopiesOfCards(spec, ctx, out, cards, false);
 }
 
+/// A `Defined$` subject the shared card resolver names for the copy: the host of the source's attachment
+/// (`Enchanted`, a battlefield permanent) or the cards a cost exiled (`Exiled` / `ExiledWith`, in exile).
+QString planDefinedSubjectCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    const rules::DefinedSpec defined = rules::DefinedSpec::parse(spec.defined);
+    const QString zone = defined.kind == rules::DefinedSpec::ExiledWith ? QString::fromLatin1(ZoneNames::EXILE)
+                                                                        : QString::fromLatin1(ZoneNames::TABLE);
+    QList<EffectTarget> named;
+    if (const QString reason = definedresolver::resolveCards(defined, ctx, zone, named); !reason.isEmpty()) {
+        return reason;
+    }
+    QList<Server_Card *> cards;
+    for (const EffectTarget &each : named) {
+        if (each.card && !cards.contains(each.card)) {
+            cards.append(each.card);
+        }
+    }
+    // A cost-exiled card is in exile, which planCopiesOfCards reads as a public zone (remembered).
+    return planCopiesOfCards(spec, ctx, out, cards, defined.kind == rules::DefinedSpec::ExiledWith);
+}
+
 QString planRememberedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
 {
     if (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty()) {
@@ -1535,6 +1556,13 @@ public:
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Imprinted")) {
             return planImprintedCopy(spec, ctx, out);
+        }
+        if (spec.api == rules::CopySpec::Api::CopyPermanent) {
+            // The host of the source's attachment, or the cards a cost exiled, read by the shared resolver.
+            const rules::DefinedSpec::Kind subject = rules::DefinedSpec::parse(spec.defined).kind;
+            if (subject == rules::DefinedSpec::Enchanted || subject == rules::DefinedSpec::ExiledWith) {
+                return planDefinedSubjectCopy(spec, ctx, out);
+            }
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined.startsWith(QLatin1String("Valid "))) {
             return planValidCopy(spec, ctx, out);
