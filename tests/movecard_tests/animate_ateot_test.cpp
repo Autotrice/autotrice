@@ -38,6 +38,7 @@
 namespace
 {
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -98,6 +99,12 @@ const char *kScripts[][2] = {
     {"hnd",
      "Name:Doom Hand\nManaCost:1 B\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | Power$ 4 | Toughness$ 4 | "
      "Duration$ Permanent | AtEOT$ Hand\n"},
+    {"upk",
+     "Name:Doom Upkeep\nManaCost:1 B\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | Power$ 4 | Toughness$ 4 | "
+     "Duration$ Permanent | AtEOT$ SacrificeUpkeep\n"},
+    {"mass",
+     "Name:Doom Mass\nManaCost:1 B\nTypes:Instant\nA:SP$ AnimateAll | ValidCards$ Creature | Power$ 4 | "
+     "Toughness$ 4 | AtEOT$ Exile\n"},
     {"rush", "Name:Reckless Rush\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +2 | "
              "AtEOT$ Sacrifice\n"},
     {"bear", "Name:Grizzly Test\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -108,7 +115,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Doom Sac", "Doom Exile", "Doom Destroy", "Doom Hand", "Reckless Rush", "Grizzly Test", "Statue Test"}) {
+         {"Doom Sac", "Doom Exile", "Doom Destroy", "Doom Hand", "Doom Upkeep", "Doom Mass", "Reckless Rush",
+          "Grizzly Test", "Statue Test"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -366,15 +374,51 @@ TEST_F(AnimateAteotTest, UndoLeavesAnEarlierDutyAlone)
     EXPECT_EQ(game->getEndStepDuties().size(), 1); // the pump's duty is still there
 }
 
-TEST_F(AnimateAteotTest, HandStaysManual)
+TEST_F(AnimateAteotTest, HandReturnsThePermanentAtTheEndStep)
 {
     startGame();
     Server_Card *bear = put(players[0], "Grizzly Test", kTable);
     Server_Card *spell = put(players[0], "Doom Hand", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
-    resolve(players[0], spell);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    game->setActivePhase(10);
+    EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 0);
+    EXPECT_TRUE(ZONE(0, ZoneNames::HAND)->getCards().contains(bear));
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(AnimateAteotTest, SacrificeUpkeepWaitsForTheNextUpkeep)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Grizzly Test", kTable);
+    Server_Card *spell = put(players[0], "Doom Upkeep", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    game->setActivePhase(10); // the end step is not the upkeep
+    EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 1);
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    game->nextTurn(); // player 1's turn: the next upkeep is theirs
+    game->setActivePhase(1);
+    EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 0);
+    EXPECT_EQ(ZONE(0, ZoneNames::GRAVE)->getCards().size(), 2); // the bear and the spell
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+TEST_F(AnimateAteotTest, AnimateAllLeavesOneDutyPerPermanent)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Grizzly Test", kTable);
+    Server_Card *second = put(players[0], "Statue Test", kTable);
+    Server_Card *spell = put(players[0], "Doom Mass", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(game->getEndStepDuties().size(), 2);
+    game->setActivePhase(10);
+    EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 0);
+    EXPECT_EQ(ZONE(0, ZoneNames::EXILE)->getCards().size(), 2);
+    EXPECT_TRUE(ZONE(0, ZoneNames::EXILE)->getCards().contains(first));
+    EXPECT_TRUE(ZONE(0, ZoneNames::EXILE)->getCards().contains(second));
 }
 
 TEST_F(AnimateAteotTest, AutomationOffLeavesEverythingManual)

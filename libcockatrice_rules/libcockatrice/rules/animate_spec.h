@@ -132,8 +132,9 @@ struct AnimateSpec
         return duration == UntilUntaps || duration == AsLongAsControl || duration == AsLongAsInPlay ||
                duration == UntilHostLeavesPlay;
     }
-    /// `AtEOT$ Sacrifice|Exile|Destroy` with `Duration$ Permanent`: each animated permanent is dealt with at the
-    /// beginning of the next end step (an EndStepDuty kept by Server_Game). Other values and other durations refuse.
+    /// `AtEOT$ Sacrifice|Exile|Destroy|Hand|...` with `Duration$ Permanent`: each animated permanent is dealt with at
+    /// the beginning of the next end step (an EndStepDuty kept by Server_Game, one per permanent, AnimateAll too).
+    /// Other values and other durations refuse.
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
     /// `Optional$ True`: the animation is asked about as it resolves ("you may have it become...") and the answer is
     /// part of the plan, so undo and a replayed resolve see the same choice.
