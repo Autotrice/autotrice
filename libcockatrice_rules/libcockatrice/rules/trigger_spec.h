@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_TRIGGER_SPEC_H
 #define COCKATRICE_RULES_TRIGGER_SPEC_H
 
@@ -43,6 +45,8 @@ struct TriggerSpec
         Untaps,                     ///< a permanent became untapped (triggers/untaps.cpp)
         LifeGained,                 ///< a player's life total went up (triggers/life_gained.cpp)
         LifeLost,                   ///< a player's life total went down (triggers/life_lost.cpp)
+        PayLife,                    ///< a player paid life as a cost (trigger_mode.cpp; the amount is LifeAmount)
+        Foretell,                   ///< a player foretold a card: exiled it face down from hand (trigger_mode.cpp)
         BecomesTarget, ///< a permanent became the target of a spell or ability on a stack (triggers/becomes_target.cpp)
         ChapterResolved,  ///< a Saga's final chapter ability resolved (Mode$ AbilityResolves;
                           ///< triggers/final_chapter.cpp)
@@ -141,6 +145,14 @@ struct TriggerSpec
                                ///< controls a card the effect remembered
     };
 
+    /// A player a trigger-level key names (`OptionalDecider$`, `TriggerController$`).
+    enum class TriggerPlayer
+    {
+        Watcher,                  ///< the watcher's controller (the default, and `You`)
+        TriggeredCardController,  ///< the controller of the card the event is about
+        TriggeredSourceController ///< the controller of the object that dealt the damage (`TriggeredSourceController`)
+    };
+
     /// Once/All batch variants (AttackerBlockedOnce, TapAll, MilledAll, ...): several events of one command are one
     /// offer, either per watcher or per player the events happened to.
     enum class BatchScope
@@ -159,6 +171,9 @@ struct TriggerSpec
     /// Event triggers: a `+Active` / `+!Active` qualifier on `ValidPlayer$` (1: only the turn player, -1: only
     /// someone else, 0: either), which the event's context answers beside the base filter.
     int playerActive = 0;
+    /// Every mode: a `controls<Type>...` qualifier on `ValidPlayer$` (controlsArtifact.namedWedding Ring): a
+    /// permanent the event player must control, judged against the board facts the event lists.
+    ValidSelector playerControls;
     int phaseCount = 0; ///< Phase triggers: `PhaseCount$ N`, only the Nth such phase of the turn; 0 for every one
     /// Phase triggers: `FirstUpkeepThisGame$ True`, only the game's first upkeep (the server keeps the count).
     bool firstUpkeepThisGame = false;
@@ -212,6 +227,13 @@ struct TriggerSpec
     /// Every mode but a Saga chapter: `ActivationLimit$ N`, the trigger is offered at most N times in a turn (0: no
     /// limit). The server counts the offers on the watcher per turn (see activationKey).
     int activationLimit = 0;
+    /// Every mode: `GameActivationLimit$ N`, the trigger is offered at most N times in the whole game (0: no limit),
+    /// counted on the watcher under the same activationKey but an epoch no turn change clears
+    /// (Server_Card::kGameEpoch).
+    int gameActivationLimit = 0;
+    /// Every mode: `BoonAmount$ N` on a trigger a boon Effect carries: the boon offers N times before it is spent
+    /// (0: absent or not a count). Read by EffectStaticSpec as the boon's count; the trigger itself runs normally.
+    int boonAmount = 0;
     /// The key under which a watcher counts offers of its @p triggerIndex-th trigger (Server_Card::addActivation); it
     /// sits above every activated-ability index, so the two never share a count.
     static constexpr int kActivationKeyBase = 100000;
@@ -248,7 +270,11 @@ struct TriggerSpec
         None,
         YouAreMonarch,
         OpponentIsMonarch,
-        YouHaveInitiative
+        YouHaveInitiative,
+        YouHaveMostLife, ///< `You.withMostLife`: no other player has more life
+        /// `You.committedCrimeThisTurn`: the watcher's controller committed a crime this turn (CR 700.13), the turn
+        /// history's per-player count the CommitCrime trigger also reads.
+        YouCommittedCrimeThisTurn
     };
     DesignationCondition designation = DesignationCondition::None;
     /// Phase: `Revolt$ True`, an intervening "if" that a permanent you controlled left the battlefield this turn;
@@ -295,8 +321,6 @@ struct TriggerSpec
     /// BecomesSaddled: `FirstTimeSaddled$ True`, only the first time the Mount became saddled this turn.
     bool firstTimeSaddled = false;
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
-    bool damagedBySource =
-        false; ///< ChangesZone (dies): `DamagedBy` lifted out of `ValidCard$`; this turn's damage from the watcher
     /// Destroyed: only a Dies event whose card was destroyed (a Destroy effect, lethal damage or deathtouch) offers it,
     /// not a sacrifice, zero toughness or the legend rule (#2269, CR 701.8).
     bool destroyedOnly = false;
@@ -368,8 +392,8 @@ struct TriggerSpec
     bool activatorNotActive = false;
     /// SpellCast triggers: `ValidActivatingPlayer$ Player.Active`, the caster is the player whose turn it is.
     bool activatorActive = false;
-    /// SpellCast triggers: `ValidActivatingPlayer$ Player.EnchantedBy`, the caster is the player the watcher
-    /// (an Aura) enchants.
+    /// SpellCast / Drawn triggers: `ValidActivatingPlayer$ Player.EnchantedBy` (or a Drawn `ValidCard$`
+    /// `Card.OwnedBy Player.EnchantedBy`), the player is the one the watcher (an Aura) enchants.
     bool activatorEnchantedBy = false;
     /// BecomesTarget triggers: `ValidSource$ Spell[.YouCtrl|.OppCtrl]`, the source must be a spell, not an ability
     /// (TriggerContext::sourceIsSpell).
@@ -402,6 +426,13 @@ struct TriggerSpec
     /// SpellCast triggers: `SnowSpentForCardsColor$ True`, snow mana of one of the spell's colours was spent.
     bool snowSpentForCardsColor = false;
     bool optional = false;        ///< SpellCast triggers: `OptionalDecider$ You`
+    /// Every mode: who decides an optional trigger (`OptionalDecider$`): the watcher's controller (the default) or
+    /// the controller of the card the event is about (`TriggeredCardController`). Read by
+    /// eventparams::readOptionalDecider; a mode that does not read the key keeps its reason.
+    TriggerPlayer optionalDecider = TriggerPlayer::Watcher;
+    /// Every mode: who controls the trigger (`TriggerController$`): the watcher's controller (the default) or the
+    /// controller of the card the event is about (`TriggeredCardController`), whose stack the offer belongs on.
+    TriggerPlayer triggerController = TriggerPlayer::Watcher;
     QString execute;              ///< SpellCast triggers: the `Execute$` SVar name
     ScriptAbility executeAbility; ///< SpellCast triggers: that SVar parsed, set by parseSpellCastTrigger
     QString mode;                 ///< the Mode$ value, or "(unparsed)"

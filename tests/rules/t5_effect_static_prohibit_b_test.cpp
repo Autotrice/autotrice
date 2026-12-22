@@ -97,6 +97,20 @@ TEST(T5EffectStaticProhibitB, CantPutCounterAndIgnoreLegendRuleAreSupported)
     EXPECT_TRUE(unheld.reasons.contains(QStringLiteral("static:remembered"))) << joined(unheld).toStdString();
 }
 
+TEST(T5EffectStaticProhibitB, CantPhaseIsSupported)
+{
+    // #2483: CantPhaseIn / CantPhaseOut are read from an Effect's lines like CantSacrifice.
+    for (const char *mode : {"CantPhaseIn", "CantPhaseOut"}) {
+        const EffectStaticSpec spec =
+            parseOne(QStringLiteral("Mode$ %1 | ValidCard$ Card.IsRemembered").arg(QLatin1String(mode)),
+                     QStringLiteral("RememberObjects$ Targeted"));
+        EXPECT_TRUE(spec.supported()) << mode << ": " << joined(spec).toStdString();
+        const EffectStaticSpec unheld =
+            parseOne(QStringLiteral("Mode$ %1 | ValidCard$ Card.IsRemembered").arg(QLatin1String(mode)));
+        EXPECT_FALSE(unheld.supported()) << mode;
+    }
+}
+
 TEST(T5EffectStaticProhibitB, UnspentManaKnownShapeIsSupported)
 {
     // server_game.cpp unspentManaFor reads an Effect's UnspentMana line: only the shape it can run is accepted.
@@ -119,19 +133,23 @@ TEST(T5EffectStaticProhibitB, ModesTheServerAlreadyReadsStaySupported)
     EXPECT_TRUE(parseOne(QStringLiteral("Mode$ CantPlayLand | Player$ You")).supported());
 }
 
+TEST(T5EffectStaticProhibitB, EffectHostedUntapOtherPlayerIsRead)
+{
+    // #2379: the untap step reads UntapOtherPlayer from Effect statics as well as printed ones.
+    const EffectStaticSpec spec = parseOne(QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl"));
+    EXPECT_TRUE(spec.supported()) << joined(spec).toStdString();
+}
+
 TEST(T5EffectStaticProhibitB, ModesWithoutAServerReaderStayManual)
 {
     // No server reader enforces these from an Effect's statics yet, so hosting them stays manual with the mode reason
     // rather than running a static nothing applies.
     const QList<QPair<QString, QString>> cases = {
-        {QStringLiteral("CantPhaseIn"), QStringLiteral("Mode$ CantPhaseIn")},
-        {QStringLiteral("CantPhaseOut"), QStringLiteral("Mode$ CantPhaseOut")},
         {QStringLiteral("IgnoreHexproof"), QStringLiteral("Mode$ IgnoreHexproof")},
         {QStringLiteral("IgnoreShroud"), QStringLiteral("Mode$ IgnoreShroud")},
         {QStringLiteral("CantTransform"), QStringLiteral("Mode$ CantTransform")},
         {QStringLiteral("CanAdapt"), QStringLiteral("Mode$ CanAdapt")},
         {QStringLiteral("CantBecomeMonarch"), QStringLiteral("Mode$ CantBecomeMonarch")},
-        {QStringLiteral("UntapOtherPlayer"), QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl")},
         {QStringLiteral("Panharmonicon"),
          QStringLiteral("Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Creature.YouCtrl")},
         {QStringLiteral("AlternativeCost"),

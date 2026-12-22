@@ -721,6 +721,14 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
                                                 controlsTestPlayer(recipient, rules->pendingResolve->responderId))));
     }
     rules->combatState.fillInfo(event.mutable_combat());
+    if (rules->handSizeHold != -1) {
+        const Server_AbstractPlayer *held = getPlayers().value(rules->handSizeHold, nullptr);
+        const Server_CardZone *hand = held ? held->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
+        HandSizeHold *hold = event.mutable_hand_size_hold();
+        hold->set_player_id(rules->handSizeHold);
+        hold->set_hand_size(hand ? hand->getCards().size() : 0);
+        hold->set_limit(rules->handSizeHoldLimit);
+    }
     if (recipient && getPhaseStops(recipient->getPlayerId()) != 0) {
         event.set_phase_stops(getPhaseStops(recipient->getPlayerId()));
     }
@@ -1128,6 +1136,8 @@ void Server_Game::stopGameIfFinished()
     drawOfferedBy = -1;
     flushGaps(QStringLiteral("ended"));
     gameStarted = false;
+    rules->handSizeHold = -1; // a game that ended holds no cleanup
+    rules->handSizeHoldLimit = -1;
     rules->monarchId = -1;
     rules->initiativeId = -1;
     rules->pendingDesignations.clear();
@@ -2900,6 +2910,8 @@ EndStepDuty::What EndStepDuty::what() const
             return What::Exile;
         case EndStep::Destroy:
             return What::Destroy;
+        case EndStep::ReturnToHand:
+            return What::ReturnToHand;
         default:
             return What::Sacrifice;
     }
@@ -2918,6 +2930,8 @@ EndStepDuty::When EndStepDuty::when() const
         case EndStep::YourSacrificeUpkeep:
         case EndStep::YourExileUpkeep:
             return When::YourUpkeep;
+        case EndStep::SacrificeUpkeep:
+            return When::Upkeep;
         default:
             return When::EndStep;
     }
@@ -2978,6 +2992,9 @@ QList<EndStepDuty> Server_Game::takeDueEndStepDuties(DutyMoment moment)
                 break;
             case EndStepDuty::When::YourUpkeep:
                 isDue = moment == DutyMoment::Upkeep && duty.creatorId == activePlayer;
+                break;
+            case EndStepDuty::When::Upkeep:
+                isDue = moment == DutyMoment::Upkeep; // the next upkeep, whoever's it is
                 break;
         }
         if (isDue) {
@@ -3765,6 +3782,8 @@ void Server_Game::setActivePlayer(int _activePlayer)
 {
     QMutexLocker locker(&gameMutex);
 
+    rules->handSizeHold = -1; // whichever way the turn changes, a cleanup that was waiting is over
+    rules->handSizeHoldLimit = -1;
     removeArrows(0, true);
 
     releaseUntapHolds();
@@ -3817,6 +3836,8 @@ void Server_Game::setActivePlayer(int _activePlayer)
     // attackedYouTheirLastTurn: the outgoing player's attacks are now their last turn's; every other player keeps
     // what their own last turn left.
     rules->turnHistory->attackedPlayersLastTurn = rules->lastTurnHistory->attackedPlayersLastTurn;
+    // blockedSinceUpkeep: each player's window runs from the end of their own last upkeep, kept across turns.
+    rules->turnHistory->blockedSinceUpkeep = rules->lastTurnHistory->blockedSinceUpkeep;
     // attackedLastTurn: the outgoing player's attackers are now their last turn's; every other player keeps what their
     // own last turn left.
     rules->turnHistory->attackersLastTurnByController = rules->lastTurnHistory->attackersLastTurnByController;
@@ -3888,7 +3909,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
         phaseInActivePlayer();
         holdUntapRestricted();
     }
-    setActivePhase(skipUntap ? UPKEEP_PHASE : 0);
+    setActivePhase(skipUntap ? UPKEEP_PHASE : 0, /*turnChange=*/true);
     if (!skipUntap) {
         untapActivePlayer();
         untapForOtherPlayerStatics();
@@ -4194,6 +4215,8 @@ void Server_Game::untapForOtherPlayerStatics()
     QList<std::pair<Server_Player *, Server_Card *>> toUntap;
     {
         serverrules::BoardEvalScope evalScope(this, *library);
+        // GRANT-STATIC: a granted UntapOtherPlayer line (an Aura's "enchanted land has ...") is the holder's own.
+        const StaticGrants grants(this, *library);
         for (Server_Player *source : players) {
             if (source->getPlayerId() == activePlayer) {
                 continue; // "each other player's untap step": not the source controller's own
@@ -4202,43 +4225,45 @@ void Server_Game::untapForOtherPlayerStatics()
             if (!sourceTable) {
                 continue;
             }
+            const auto untapMatching = [&](const rules::UntapOtherStatic &spec, const Server_Card *holder) {
+                for (Server_Player *owner : players) {
+                    const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
+                    if (!table) {
+                        continue;
+                    }
+                    for (Server_Card *card : table->getCards()) {
+                        if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
+                            !serverrules::exists(card)) {
+                            continue;
+                        }
+                        const rules::CardFacts facts =
+                            serverrules::factsOf(*library, card, owner == source, card == holder, false, holder);
+                        if (spec.valid.matches(facts) != rules::Match::Yes) {
+                            continue;
+                        }
+                        const std::pair<Server_Player *, Server_Card *> entry{owner, card};
+                        if (!toUntap.contains(entry)) {
+                            toUntap.append(entry);
+                        }
+                    }
+                }
+            };
             for (const Server_Card *holder : sourceTable->getCards()) {
                 if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
                     continue;
                 }
-                const rules::CardFace *printed = serverrules::printedFaceOf(*library, holder);
-                if (!printed || printed->statics.isEmpty()) {
-                    continue;
-                }
-                const rules::CardFace *face = serverrules::faceOf(*library, holder);
-                if (!face) {
-                    continue;
-                }
-                for (const rules::ScriptAbility &ability : face->statics) {
-                    const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(ability);
-                    if (!spec.isSupported()) {
-                        continue;
+                if (const rules::CardFace *face = serverrules::faceOf(*library, holder)) {
+                    for (const rules::ScriptAbility &ability : face->statics) {
+                        const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(ability);
+                        if (spec.isSupported()) {
+                            untapMatching(spec, holder);
+                        }
                     }
-                    for (Server_Player *owner : players) {
-                        const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
-                        if (!table) {
-                            continue;
-                        }
-                        for (Server_Card *card : table->getCards()) {
-                            if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
-                                !serverrules::exists(card)) {
-                                continue;
-                            }
-                            const rules::CardFacts facts =
-                                serverrules::factsOf(*library, card, owner == source, card == holder, false, holder);
-                            if (spec.valid.matches(facts) != rules::Match::Yes) {
-                                continue;
-                            }
-                            const std::pair<Server_Player *, Server_Card *> entry{owner, card};
-                            if (!toUntap.contains(entry)) {
-                                toUntap.append(entry);
-                            }
-                        }
+                }
+                for (const GrantedStatic &granted : grants.of(holder)) {
+                    const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(granted.ability);
+                    if (spec.isSupported()) {
+                        untapMatching(spec, holder);
                     }
                 }
             }
@@ -4413,7 +4438,7 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
 }
 } // namespace
 
-void Server_Game::setActivePhase(int newPhase)
+void Server_Game::setActivePhase(int newPhase, bool turnChange)
 {
     QMutexLocker locker(&gameMutex);
 
@@ -4451,6 +4476,16 @@ void Server_Game::setActivePhase(int newPhase)
         emptyManaPools(this);
     }
     activePhase = newPhase;
+    // blockedSinceUpkeep: a player's window runs from the end of their last upkeep (the upkeep trigger still reads
+    // it), so their record is dropped as the upkeep step ends. A turn change has already made the incoming player
+    // active, so the upkeep that ends is the outgoing one's.
+    if (gameStarted && newPhase != previousPhase && previousPhase == 1 && newPhase != 1) {
+        const int upkeepPlayer = turnChange ? rules->turnChange.outgoingPlayer : activePlayer;
+        if (upkeepPlayer >= 0) {
+            editTurnHistory().blockedSinceUpkeep.remove(upkeepPlayer);
+            serverrules::invalidateActiveEvalCache(this);
+        }
+    }
     // The draw step's first card (`FirstCardInDrawStep$`): snapshot every player's draw count as it begins, so a draw
     // made earlier in the turn (an upkeep draw) does not hide the step's own first card.
     if (gameStarted && newPhase != previousPhase) {
@@ -4981,14 +5016,19 @@ void Server_Game::runEndStepHooks()
     ges.sendToGame(this);
 }
 
-void Server_Game::runCleanupHooks(GameEventStorage &ges)
+bool Server_Game::runCleanupHooks(GameEventStorage &ges)
 {
     auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer));
     if (!player || player->getConceded()) {
-        return;
+        return false;
     }
     // M1-3: the cleanup step began; `Static$ True` lines of Phase$ Cleanup run (their own undo record) before it acts.
     offerPhaseTriggers(END_PHASE, CLEANUP_PHASE, activePlayer);
+    return announceHandSize(player, ges);
+}
+
+int Server_Game::handSizeLimit(Server_Player *player)
+{
     int maxHandSize = MAXIMUM_HAND_SIZE;
     bool unlimitedHandSize = false;
     if (automateCardEffects) {
@@ -5056,17 +5096,27 @@ void Server_Game::runCleanupHooks(GameEventStorage &ges)
             }
         }
     }
-    if (unlimitedHandSize) {
-        return;
+    return unlimitedHandSize ? -1 : maxHandSize;
+}
+
+bool Server_Game::announceHandSize(Server_Player *player, GameEventStorage &ges)
+{
+    const int maxHandSize = handSizeLimit(player);
+    if (maxHandSize < 0) {
+        return false;
     }
-    Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+    const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
     const int handSize = hand ? hand->getCards().size() : 0;
-    if (handSize > maxHandSize) {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::HAND_SIZE_EXCEEDED);
-        notice.set_value(handSize);
-        ges.enqueueGameEvent(notice, activePlayer);
+    if (handSize <= maxHandSize) {
+        return false;
     }
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::HAND_SIZE_EXCEEDED);
+    notice.set_value(handSize);
+    notice.set_limit(maxHandSize);
+    ges.enqueueGameEvent(notice, player->getPlayerId());
+    rules->handSizeHoldLimit = maxHandSize;
+    return true;
 }
 
 qint64 Server_Game::generateArrowId()
@@ -5091,9 +5141,15 @@ void Server_Game::removeArrows(int newPhase, bool force)
     }
 }
 
-bool Server_Game::passTurn()
+bool Server_Game::passTurn(bool force)
 {
     QMutexLocker locker(&gameMutex);
+
+    // A held cleanup is not a phase to stop at: the pass either finishes it (forced, or the hand fits) or re-sends it.
+    if (rules->handSizeHold != -1 && rules->handSizeHold == activePlayer) {
+        nextTurn(force);
+        return false;
+    }
 
     // A pass-turn halts at the first phase it would skip on which another player has a stop. Each phase halts at
     // most once per turn (stopsNotifiedThisTurn), so the next pass goes through. Independent of automateCardEffects:
@@ -5172,7 +5228,7 @@ bool Server_Game::passTurn()
                     // board with no grant).
                     for (const GrantedTriggerSet::Line &grant : grantedTriggersOf(this, *library, card).lines) {
                         for (const QString &name : grant.svars) {
-                            addSpec(rules::TriggerSpec::parse(rules::effectTriggerLine(grant.face->svars.value(name))));
+                            addSpec(rules::TriggerSpec::parse(grantedTriggerLineOf(*grant.face, name)));
                         }
                     }
                 }
@@ -5233,7 +5289,83 @@ void Server_Game::endTurnToCleanup()
     nextTurn();
 }
 
-void Server_Game::nextTurn()
+int Server_Game::handSizeHeldPlayer() const
+{
+    return rules->handSizeHold;
+}
+
+bool Server_Game::keepHandSize(int playerId, GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    if (rules->handSizeHold == -1 || rules->handSizeHold != playerId || playerId != activePlayer) {
+        return false;
+    }
+    const auto *hand =
+        getPlayers().value(playerId) ? getPlayers().value(playerId)->getZones().value(ZoneNames::HAND) : nullptr;
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::HAND_SIZE_KEPT);
+    notice.set_value(hand ? hand->getCards().size() : 0);
+    notice.set_limit(rules->handSizeHoldLimit);
+    ges.enqueueGameEvent(notice, playerId);
+    ges.flushToGame(this);
+    nextTurn(true);
+    return true;
+}
+
+bool Server_Game::releaseHandSizeHoldIfMet(GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    if (rules->handSizeHold == -1 || !gameStarted) {
+        return false;
+    }
+    auto *player = qobject_cast<Server_Player *>(getPlayers().value(rules->handSizeHold));
+    if (!player || player->getConceded() || rules->handSizeHold != activePlayer) {
+        nextTurn(); // clears the hold and goes on
+        return true;
+    }
+    const int limit = handSizeLimit(player);
+    const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+    if (limit >= 0 && hand && hand->getCards().size() > limit) {
+        return false; // still over (the limit may have changed: the next notice names it)
+    }
+    ges.flushToGame(this);
+    nextTurn();
+    return true;
+}
+
+namespace
+{
+/// BEGIN-TURN-SKIP: whether a permanent on the board skips @p turnPlayerId's extra turn
+/// (rules::ReplacementSpec::ExtraTurnSkip: "if a player would begin an extra turn, that player skips that turn
+/// instead"). The line's controller may be that player, an opponent, or (unnamed) every player.
+bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibrary *library, int turnPlayerId)
+{
+    if (!library) {
+        return false;
+    }
+    for (Server_AbstractPlayer *each : game.getPlayers()) {
+        const auto *player = qobject_cast<const Server_Player *>(each);
+        const Server_CardZone *table =
+            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(*library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (spec.kind == rules::ReplacementSpec::ExtraTurnSkipLine &&
+                    spec.extraTurnSkip.appliesTo(turnPlayerId, player->getPlayerId())) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+} // namespace
+
+void Server_Game::nextTurn(bool force)
 {
     QMutexLocker locker(&gameMutex);
 
@@ -5243,13 +5375,23 @@ void Server_Game::nextTurn()
     }
 
     auto players = getPlayers();
-    if (gameStarted && activePlayer != -1) {
+    // A held cleanup resumes here: the end step and the cleanup hooks ran when it began and do not run again.
+    const bool resumingCleanup = rules->handSizeHold != -1;
+    if (resumingCleanup) {
+        Server_AbstractPlayer *held = players.value(rules->handSizeHold);
+        if (!gameStarted || rules->handSizeHold != activePlayer || !held || held->getConceded()) {
+            rules->handSizeHold = -1; // the held player conceded or left, or the game moved on: nothing to wait for
+            rules->handSizeHoldLimit = -1;
+        }
+    }
+    const bool resuming = rules->handSizeHold != -1;
+    if (gameStarted && activePlayer != -1 && !resuming) {
         undoentries::captureKeyframe(this); // the table as this turn ends: a rewind to the Next turn entry restores it
     }
 
     // A turn passed before its end step still had one: offer the phases it skipped, for the outgoing player.
     // Game start (no active player), leaving and conceding don't get here with a live outgoing player.
-    if (gameStarted && activePlayer != -1) {
+    if (gameStarted && activePlayer != -1 && !resuming) {
         Server_AbstractPlayer *outgoing = players.value(activePlayer);
         if (outgoing && !outgoing->getConceded()) {
             offerPhaseTriggers(activePhase, END_PHASE, activePlayer);
@@ -5263,14 +5405,40 @@ void Server_Game::nextTurn()
     if (commanderRules && gameStarted && activePlayer != -1) {
         Server_AbstractPlayer *outgoing = players.value(activePlayer);
         if (outgoing && !outgoing->getConceded()) {
-            if (!rules->endStepHandled) {
-                runEndStepHooks();
-            }
             GameEventStorage ges;
-            runCleanupHooks(ges);
+            bool held = false;
+            if (resuming) {
+                // The held cleanup: the hand is judged again against the limit as it is now.
+                auto *player = qobject_cast<Server_Player *>(outgoing);
+                const int limit = player ? handSizeLimit(player) : -1;
+                const Server_CardZone *hand = outgoing->getZones().value(ZoneNames::HAND);
+                held = !force && limit >= 0 && hand && hand->getCards().size() > limit;
+                if (held) {
+                    announceHandSize(player, ges);
+                }
+            } else {
+                if (!rules->endStepHandled) {
+                    runEndStepHooks();
+                }
+                held = runCleanupHooks(ges) && !force;
+            }
+            if (held) {
+                // Cockatrice has no cleanup phase: the turn waits at its last one (the end step).
+                if (activePhase != END_PHASE) {
+                    activePhase = END_PHASE;
+                    Event_SetActivePhase phaseEvent;
+                    phaseEvent.set_phase(activePhase);
+                    ges.enqueueGameEvent(phaseEvent, -1);
+                }
+                rules->handSizeHold = activePlayer;
+                ges.sendToGame(this);
+                return;
+            }
             ges.sendToGame(this);
         }
     }
+    rules->handSizeHold = -1;
+    rules->handSizeHoldLimit = -1;
 
     // Advance in seat order, not id order, so shuffles/reorders change the
     // turn sequence while ids stay stable.
@@ -5297,13 +5465,17 @@ void Server_Game::nextTurn()
                     .allowed();
         }
     }
+    const rules::CardScriptLibrary *standingLibrary =
+        room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
     // CR 500.7: extra turns go first, the most recently added one before the others. A turn its player skips
     // (500.11) is not taken, and the next one in the queue is.
     while (beginTurnAllowed && !rules->extraTurnQueue.isEmpty()) {
         const RulesState::PendingExtraTurn extraTurn = rules->extraTurnQueue.takeLast();
         const int extraPlayer = extraTurn.playerId;
         Server_AbstractPlayer *extra = players.value(extraPlayer);
-        if (!extra || extra->getConceded() || takeSkippedTurn(extraPlayer)) {
+        // BEGIN-TURN-SKIP: a standing "that player skips that turn instead" line drops the extra turn.
+        if (standingSkipsExtraTurn(*this, standingLibrary, extraPlayer) || !extra || extra->getConceded() ||
+            takeSkippedTurn(extraPlayer)) {
             continue;
         }
         rolledFirstPlayer = -1;
@@ -6942,6 +7114,84 @@ void Server_Game::noteAttackedPlayer(QPair<quintptr, int> source, int playerId, 
     }
 }
 
+void Server_Game::forgetDeclaredAttackers()
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    // The attackers of this combat were unconfirmed: a re-confirm offers their Attacks events again, so the count
+    // starts over instead of adding a second time.
+    editTurnHistory().attackersByCombat.remove(rules->turnHistory->combatsBegun);
+    serverrules::invalidateActiveEvalCache(this);
+}
+
+void Server_Game::noteAttackersConfirmed(int count)
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    rules::TurnHistory &history = editTurnHistory();
+    if (count > 0) {
+        history.attackersByCombat[history.combatsBegun] = count;
+    } else {
+        history.attackersByCombat.remove(history.combatsBegun);
+    }
+    serverrules::invalidateActiveEvalCache(this);
+}
+
+void Server_Game::noteBlocksLocked(bool locked)
+{
+    rules::TurnHistory &history = editTurnHistory();
+    const int combat = history.combatsBegun;
+    auto onTable = [this](int playerId, int cardId) -> Server_Card * {
+        Server_AbstractPlayer *owner = getPlayers().value(playerId, nullptr);
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+        return table ? table->getCard(cardId) : nullptr;
+    };
+    // BLOCKED-SINCE-UPKEEP: both parties of a block, each under its own controller.
+    auto eachBlocked = [&](auto &&visit) {
+        for (const CombatAttack &attack : getCombat().getAttacks()) {
+            if (attack.blockers.isEmpty()) {
+                continue;
+            }
+            if (Server_Card *attacker = onTable(attack.attackerPlayerId, attack.attackerCardId)) {
+                visit(attack.attackerPlayerId, qMakePair(quintptr(attacker), attacker->getZoneChanges()));
+            }
+            for (const auto &entry : attack.blockers) {
+                if (Server_Card *blocker = onTable(entry.first, entry.second)) {
+                    visit(entry.first, qMakePair(quintptr(blocker), blocker->getZoneChanges()));
+                }
+            }
+        }
+    };
+    if (!locked) {
+        history.blockersByCombat.remove(combat);
+        eachBlocked([&history](int playerId, QPair<quintptr, int> key) {
+            auto it = history.blockedSinceUpkeep.find(playerId);
+            if (it != history.blockedSinceUpkeep.end()) {
+                it->remove(key);
+                if (it->isEmpty()) {
+                    history.blockedSinceUpkeep.erase(it);
+                }
+            }
+        });
+        serverrules::invalidateActiveEvalCache(this);
+        return;
+    }
+    // Union, never shrink: a blocker that leaves combat still blocked this turn (rule 509.1h).
+    QSet<QPair<quintptr, int>> &blockers = history.blockersByCombat[combat];
+    for (const auto &attack : getCombat().getAttacks()) {
+        for (const auto &entry : attack.blockers) {
+            if (Server_Card *blocker = onTable(entry.first, entry.second)) {
+                blockers.insert(qMakePair(quintptr(blocker), blocker->getZoneChanges()));
+            }
+        }
+    }
+    eachBlocked(
+        [&history](int playerId, QPair<quintptr, int> key) { history.blockedSinceUpkeep[playerId].insert(key); });
+    serverrules::invalidateActiveEvalCache(this);
+}
+
 int Server_Game::getTurnHistoryEpoch() const
 {
     return rules->turnHistoryEpoch;
@@ -7394,12 +7644,37 @@ void Server_Game::removeEffectStatic(const EffectStatic &entry)
     rules->effectStatics.removeOne(entry);
 }
 
-void Server_Game::markEffectStaticFired(int id)
+void Server_Game::markEffectStaticFired(int id, const QString &triggerSvar)
 {
     for (EffectStatic &entry : rules->effectStatics) {
-        if (entry.id == id && (entry.delayed || entry.oneOff || entry.boon)) {
+        if (entry.id != id) {
+            continue;
+        }
+        if (entry.delayed) {
+            entry.fired = true; // offered once, then lapses
+            return;
+        }
+        if (entry.boon) {
+            // A boon offers BoonAmount$ times (once without it): this offer spends one use and the last one closes
+            // it. The Effect is retired when that last offer resolves (BOON in server_card_effects).
+            entry.fired = entry.boonRemaining <= 1;
+            if (entry.boonRemaining > 0) {
+                --entry.boonRemaining;
+            }
+            return;
+        }
+        if (!entry.oneOffTriggers.contains(triggerSvar)) {
+            return;
+        }
+        // OneOff$ is per trigger: spend this one only, the entry's other triggers keep running. The trigger stays
+        // in the list so a pending offer keeps its ordinal.
+        entry.spentTriggers.insert(triggerSvar);
+        const bool anyLeft = std::any_of(entry.triggers.cbegin(), entry.triggers.cend(),
+                                         [&entry](const QString &name) { return !entry.spentTriggers.contains(name); });
+        if (!anyLeft) {
             entry.fired = true;
         }
+        return;
     }
 }
 
@@ -7437,16 +7712,16 @@ int Server_Game::getTurnEpoch() const
     return rules->turnHistoryEpoch;
 }
 
-int Server_Game::effectOfferCount(const QString &key) const
+int Server_Game::effectOfferCount(const QString &key, int epoch) const
 {
     const auto it = rules->effectOffers.constFind(key);
-    return it != rules->effectOffers.constEnd() && it->first == rules->turnHistoryEpoch ? it->second : 0;
+    return it != rules->effectOffers.constEnd() && it->first == epoch ? it->second : 0;
 }
 
-void Server_Game::addEffectOffer(const QString &key)
+void Server_Game::addEffectOffer(const QString &key, int epoch)
 {
     auto &entry = rules->effectOffers[key];
-    entry = {rules->turnHistoryEpoch, (entry.first == rules->turnHistoryEpoch ? entry.second : 0) + 1};
+    entry = {epoch, (entry.first == epoch ? entry.second : 0) + 1};
 }
 
 void Server_Game::removeEffectOffer(const QString &key, int epoch)

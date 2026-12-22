@@ -87,7 +87,12 @@ TEST(RepeatEachHistoryAmount, ATokenSubLeavesAGraveyardCountAlone)
 
 TEST(RepeatEachHistoryAmount, ATokenSubStillWritesTheBattlefieldCount)
 {
-    const auto plan = planFor("DB$ Token | TokenAmount$ X | TokenScript$ tombspawn | TokenOwner$ Player.IsRemembered",
+    // #2239: tokens for the iteration player only change that player's count, which its pass read before running.
+    const auto scoped = planFor("DB$ Token | TokenAmount$ X | TokenScript$ tombspawn | TokenOwner$ Player.IsRemembered",
+                                "Count$Valid Creature.RememberedPlayerCtrl", "Player");
+    EXPECT_TRUE(scoped.isSupported()) << scoped.reasons.join(",").toStdString();
+    // Tokens for the caster land on a board another pass counts.
+    const auto plan = planFor("DB$ Token | TokenAmount$ X | TokenScript$ tombspawn",
                               "Count$Valid Creature.RememberedPlayerCtrl", "Player");
     EXPECT_FALSE(plan.isSupported()) << "the tokens would change the battlefield count";
     ASSERT_TRUE(plan.reasons.join(",").contains("after-iteration")) << plan.reasons.join(",").toStdString();

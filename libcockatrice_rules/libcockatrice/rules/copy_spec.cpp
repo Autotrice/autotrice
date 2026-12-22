@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "copy_spec.h"
 
 #include "defined_spec.h"
@@ -102,11 +104,11 @@ struct Parser
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
         static const QSet<QString> permanent = {
-            "NumCopies",        "TokenTapped",     "TokenAttacking",   "PumpKeywords",      "AddTypes",
-            "SetPower",         "SetToughness",    "PumpDuration",     "Populate",          "AddKeywords",
-            "NonLegendary",     "AtEOT",           "Controller",       "DefinedName",       "SetColor",
-            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",   "RememberTokens",    "TgtZone",
-            "NewName",          "Choices",         "WithCountersType", "WithCountersAmount"};
+            "NumCopies",        "TokenTapped",     "TokenAttacking",   "PumpKeywords",       "AddTypes",
+            "SetPower",         "SetToughness",    "PumpDuration",     "Populate",           "AddKeywords",
+            "NonLegendary",     "AtEOT",           "Controller",       "DefinedName",        "SetColor",
+            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",   "RememberTokens",     "TgtZone",
+            "NewName",          "Choices",         "WithCountersType", "WithCountersAmount", "AtEOTTrig"};
         static const QSet<QString> clone = {
             "Choices",        "CloneTarget",  "Duration", "AddTypes",         "SetPower",        "SetToughness",
             "AddKeywords",    "NonLegendary", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
@@ -222,7 +224,10 @@ struct Parser
             spec.duration = CopySpec::Duration::Permanent;
         } else if (value == QLatin1String("UntilEndOfTurn") || value == QLatin1String("EOT")) {
             spec.duration = CopySpec::Duration::EndOfTurn;
-        } else if (value == QLatin1String("UntilYourNextTurn") && spec.api == CopySpec::Api::Clone) {
+        } else if (value == QLatin1String("UntilYourNextTurn") &&
+                   (spec.api == CopySpec::Api::Clone || spec.api == CopySpec::Api::CopyPermanent)) {
+            // A Clone reverts at its controller's next turn; a CopyPermanent's token stays and only a haste
+            // `PumpDuration$` ends then (effects/copy_permanent.cpp refuses any other pump keyword).
             spec.duration = CopySpec::Duration::UntilYourNextTurn;
         } else {
             spec.duration = CopySpec::Duration::Other;
@@ -453,6 +458,27 @@ struct Parser
         spec.grantedAbility = lines.join(QLatin1Char('\n'));
     }
 
+    /// `AtEOTTrig$ Sacrifice|Exile`: the token's own end-step trigger, granted the way AddTriggers$ lines are. The
+    /// SVar name is ours (a copied face never defines it), so the merged face runs our trigger, not one of its own.
+    void atEotTrig()
+    {
+        if (spec.atEotTrig.isEmpty()) {
+            return;
+        }
+        const bool exile = spec.atEotTrig == QLatin1String("Exile");
+        const QString name =
+            exile ? QStringLiteral("AutotriceEndStepExile") : QStringLiteral("AutotriceEndStepSacrifice");
+        QStringList lines = spec.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        lines.append(QStringLiteral("T:Mode$ Phase | Phase$ End of Turn | TriggerZones$ Battlefield | Execute$ %1 | "
+                                    "TriggerDescription$ At the beginning of the end step, %2 CARDNAME.")
+                         .arg(name, exile ? QStringLiteral("exile") : QStringLiteral("sacrifice")));
+        lines.append(exile ? QStringLiteral("SVar:%1:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | "
+                                            "Destination$ Exile")
+                                 .arg(name)
+                           : QStringLiteral("SVar:%1:DB$ Sacrifice | SacValid$ Self").arg(name));
+        spec.grantedAbility = lines.join(QLatin1Char('\n'));
+    }
+
     static QString lineText(const ScriptAbility &line)
     {
         QString text = line.kind + QStringLiteral("$ ") + line.api;
@@ -465,13 +491,15 @@ struct Parser
     void targetType(const QString &value)
     {
         spec.targetType = value;
-        static const QSet<QString> bases = {"Spell", "Activated", "Triggered"};
-        for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QStringList pieces = part.trimmed().split(QLatin1Char('.'));
-            if (!bases.contains(pieces.first()) || pieces.size() > 2 ||
-                (pieces.size() == 2 && pieces.at(1) != QLatin1String("YouCtrl"))) {
-                refuse(QStringLiteral("targettype:") + part.trimmed());
-            }
+        // The shared stack-target reader (target_spec.h): kinds (`SpellAbility` = all three), whose object it is,
+        // `.singleTarget` / `.numTargets EQ1` and card words on a spell. `+IsTargeting` is not enforced by the copy
+        // handler, so it stays refused here.
+        StackTargetKinds::Options options;
+        options.spellAbilityBase = true;
+        options.singleTarget = true;
+        spec.targetTypeSpec = StackTargetKinds::parse(value, options);
+        for (const QString &part : spec.targetTypeSpec.unsupported) {
+            refuse(QStringLiteral("targettype:") + part);
         }
     }
 
@@ -581,6 +609,15 @@ struct Parser
             spec.atEot = TokenEffect::endStepFromName(value);
             if (spec.atEot == TokenEffect::EndStep::None) {
                 refuse(QStringLiteral("param:%1.AtEOT").arg(api)); // Hand, Library, ...
+            }
+        } else if (key == QLatin1String("AtEOTTrig")) {
+            // The token itself gets "At the beginning of the end step, sacrifice/exile this": a repeating trigger
+            // that follows its controller, unlike AtEOT$'s one-shot duty bound to the creator. Other values
+            // (`You_Sacrifice`, ...) act at a different moment and stay manual.
+            if (value == QLatin1String("Sacrifice") || value == QLatin1String("Exile")) {
+                spec.atEotTrig = value;
+            } else {
+                refuse(QStringLiteral("param:%1.AtEOTTrig").arg(api));
             }
         } else if (key == QLatin1String("NonLegendary")) {
             boolFlag(key, value, spec.nonLegendary);
@@ -834,6 +871,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     p.gainThisAbility(line, svars);
     p.grantedModifiers(line, svars);
+    p.atEotTrig();
     p.targets();
     p.controller();
     if (!out.withCountersType.isEmpty() && out.withCountersAmount == 0) {

@@ -1,5 +1,6 @@
 #include "server_abilities.h"
 
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -19,6 +20,7 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -389,6 +391,10 @@ QString crewCandidates(Server_Player *player,
         if (c == vehicle || c->getTapped() || c->getFaceDown() || !serverrules::exists(c)) {
             continue;
         }
+        // CANT-ACTION: a `CantCrew` static (e.g. "enchanted creature can't crew Vehicles") removes the candidate.
+        if (!serverrules::canCrew(c)) {
+            continue;
+        }
         const rules::CardFacts facts = serverrules::factsOf(library, c, true, false);
         // A creature that is not one yet (an unanimated Vehicle) is not a candidate; a Vehicle animated earlier this
         // turn reads as one through factsOf (EOT types), so it can crew another.
@@ -508,7 +514,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     rules::ScriptAbility ability;
     rules::AttachSpec::activatedAbility(face, abilityIndex, ability);
-    const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(ability);
+    const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(ability, &face.svars);
     if (ability.has(QStringLiteral("ActivationGameTypes")) && !player->getGame()->getCommanderRules()) {
         // FORMAT-ACTIVATION: the line is legal only in Commander (the one format the server models).
         return refused(result, QStringLiteral("%1 can only be activated in a Commander game").arg(source->getName()),
@@ -575,12 +581,30 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                        false);
     }
     const int epoch = player->getGame()->getTurnEpoch();
-    if (restriction.limit > 0 && source->getActivationCount(abilityIndex, epoch) >= restriction.limit) {
+    int activationLimit = restriction.limit;
+    if (!restriction.limitText.isEmpty()) {
+        // ACTIVATION-LIMIT: a count limit is worked out against the board as it is now.
+        const QList<Server_Player *> players = serverrules::livePlayers(player->getGame());
+        rules::BoardView board = serverrules::buildBoard(players, library, player, source,
+                                                         serverrules::anyTypeChangingStatic(players, library));
+        const std::optional<int> computed =
+            rules::CountExpr::parseAmount(restriction.limitText, face.svars).evaluate(board);
+        if (!computed) {
+            return refused(result,
+                           QStringLiteral("%1 can only be activated by hand: its activation limit can't be counted "
+                                          "now")
+                               .arg(source->getName()),
+                           false);
+        }
+        activationLimit = qMax(0, *computed);
+    }
+    if ((activationLimit > 0 || !restriction.limitText.isEmpty()) &&
+        source->getActivationCount(abilityIndex, epoch) >= activationLimit) {
         // ACTIVATION-LIMIT: refused like the loyalty limit; the counters are not touched, and play by hand still works.
         return refused(result,
                        QStringLiteral("%1 can only activate this ability %2 time(s) each turn")
                            .arg(source->getName())
-                           .arg(restriction.limit),
+                           .arg(activationLimit),
                        false);
     }
     const QString exhaustKey = QStringLiteral("A:%1").arg(abilityIndex);
@@ -664,9 +688,12 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                 annotationFor(ability, source->getName()), true, ges, false, QString(), QString(),
                                 AbilityTokenMark{source, abilityIndex, -1});
     token->setActiveFace(source->getActiveFace());
+    // The source's chosen values stay readable on the ability after a cost sacrifices it (Floating Shield's
+    // `Gains$ ChosenColor` reads the colour chosen for the permanent that is gone by resolve time).
+    token->setChosenColor(source->getChosenColor());
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
-    if (restriction.limit > 0 || restriction.boast) {
+    if (restriction.limit > 0 || !restriction.limitText.isEmpty() || restriction.boast) {
         source->addActivation(abilityIndex, epoch);
         token->setActivationCounted(true,
                                     epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)
@@ -717,6 +744,10 @@ QString grantedAbilityRefusal(Server_Game *game,
     if (restriction.exhaust && source->isExhausted(granted.key)) {
         return QStringLiteral("%1 already used that exhaust ability").arg(source->getName());
     }
+    if (restriction.oncePerGame && source->isExhausted(QStringLiteral("G:%1").arg(granted.key))) {
+        // ONCE-PER-GAME: "Activate only once" on a granted ability is once per receiving permanent, like Exhaust.
+        return QStringLiteral("%1 can only activate this ability once").arg(source->getName());
+    }
     if (restriction.blessing && !game->hasCitysBlessing(activatorId)) {
         return QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName());
     }
@@ -766,10 +797,6 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (!serverrules::exists(source)) {
         return refused(result, QStringLiteral("%1 is phased out").arg(source->getName()), false);
     }
-    if (!source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
-        return refused(result, QStringLiteral("%1 can only be activated from the battlefield").arg(source->getName()),
-                       false);
-    }
     Server_Game *game = player->getGame();
     GrantedActivatedAbility granted;
     bool found = false;
@@ -782,6 +809,20 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     }
     if (!found) {
         return refused(result, QStringLiteral("%1 does not have that ability right now").arg(source->getName()), false);
+    }
+    // ACTIVATION-ZONE: an Effect's carried ability (key `E:`) lives on its emblem card and reads the line's own
+    // ActivationZone$; every other granted ability is offered from the battlefield only, as before.
+    const QString sourceZone = source->getZone() ? source->getZone()->getName() : QString();
+    const bool effectCarried = granted.key.startsWith(QLatin1String("E:"));
+    if (sourceZone.isEmpty() || (effectCarried ? !activationZoneAllows(granted.line, sourceZone)
+                                               : sourceZone != QLatin1String(ZoneNames::TABLE))) {
+        return refused(
+            result,
+            QStringLiteral("%1 can only be activated from %2")
+                .arg(source->getName(), granted.line.param(QStringLiteral("ActivationZone")).trimmed().isEmpty()
+                                            ? QStringLiteral("the battlefield")
+                                            : granted.line.param(QStringLiteral("ActivationZone")).trimmed().toLower()),
+            false);
     }
     if (const QString refusal = grantedAbilityRefusal(game, library, player->getPlayerId(), source, granted);
         !refusal.isEmpty()) {
@@ -820,6 +861,9 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (restriction.exhaust) {
         source->exhaust(key, token);
         player->getGame()->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
+    }
+    if (restriction.oncePerGame) {
+        source->exhaust(QStringLiteral("G:%1").arg(key), token);
     }
     noteActivation(player, library, source, token, granted.line, restriction);
     if (loyaltyAbility || restriction.sorcerySpeed) {

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // ChooseType and ChooseColor: the support side. The resolve side is game/effects/choose_handler.cpp in the network
 // library. The player picks one value from a closed list through the prompt protocol and the value is stored on the
 // source permanent (ServerInfo_Card.chosen), where statics read it as `ChosenType`. Random choices, secret choices, a
@@ -822,6 +824,18 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         }
         spec.chooserCards = chooser || you;
     }
+    // StartingWith$ orders the choosers ("each player chooses, starting with you"); with no other chooser there is
+    // no order to set. The words are RepeatEach's over players: You or Opponent (the next opponent).
+    if (link.has(QStringLiteral("StartingWith"))) {
+        const QString first = link.param(QStringLiteral("StartingWith")).trimmed();
+        if (spec.chooserDefined.isEmpty()) {
+            spec.reasons.append(QStringLiteral("param:ChooseCard.StartingWith"));
+        } else if (first == QLatin1String("You") || first == QLatin1String("Opponent")) {
+            spec.startingWith = first;
+        } else {
+            spec.reasons.append(QStringLiteral("param:ChooseCard.StartingWith"));
+        }
+    }
     spec.greatest = link.param(QStringLiteral("ChoiceGreatest")).trimmed();
     // The zones the pool is read from. `ChoiceZone$` may name several (`Hand,Graveyard`) and the default is the
     // battlefield; an unknown zone is refused by name. The hand is the chooser's own, the library the caster's (see
@@ -994,21 +1008,30 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         const bool oneTarget = bounds.amounts.isEmpty() && bounds.min == 1 && bounds.max == 1;
         // The choice is the target itself, so nothing else may narrow or re-ask it, and the whole shape must be
         // one the handler can execute.
-        const bool clean = !link.has(QStringLiteral("Choices")) && !link.has(QStringLiteral("ChooseEach")) &&
-                           !link.has(QStringLiteral("ChoiceGreatest")) &&
-                           !link.has(QStringLiteral("ChoiceController")) &&
-                           !link.has(QStringLiteral("ControlledByPlayer")) && !link.has(QStringLiteral("AtRandom")) &&
-                           !link.has(QStringLiteral("Amount")) && !link.has(QStringLiteral("MinAmount")) &&
-                           !link.has(QStringLiteral("TgtZone")) &&
-                           link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed() ==
-                               QLatin1String("Battlefield") &&
-                           !spec.hand && !spec.library && !spec.graveyard && !spec.exile && !spec.fromRemembered &&
-                           spec.definedCards.isEmpty();
-        if (oneTarget && clean) {
+        const bool clean =
+            !link.has(QStringLiteral("Choices")) && !link.has(QStringLiteral("ChooseEach")) &&
+            !link.has(QStringLiteral("ChoiceGreatest")) && !link.has(QStringLiteral("ChoiceController")) &&
+            !link.has(QStringLiteral("ControlledByPlayer")) && !link.has(QStringLiteral("AtRandom")) &&
+            !link.has(QStringLiteral("Amount")) && !link.has(QStringLiteral("MinAmount")) &&
+            link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed() ==
+                QLatin1String("Battlefield") &&
+            !spec.hand && !spec.library && !spec.exile && !spec.fromRemembered && spec.definedCards.isEmpty();
+        // `TgtZone$` says where those targets are: the shared route lists the zones this family reads
+        // (ChooseCard: battlefield and graveyard), and the targets are the choice wherever they are.
+        const bool zoneChoice = link.has(QStringLiteral("TgtZone")) && targetZonesSupported(link);
+        if (clean && !link.has(QStringLiteral("TgtZone")) && oneTarget) {
             // The pool is the link's own target; with one candidate the handler takes it without asking.
             spec.definedCards = QStringLiteral("Targeted");
             spec.ownTargets = true;
             spec.mandatory = true;
+        } else if (clean && zoneChoice) {
+            // Any number of targets the link's TargetMin$ / TargetMax$ allows (Command the Dreadhorde).
+            spec.definedCards = QStringLiteral("Targeted");
+            spec.ownTargets = true;
+            spec.mandatory = true;
+            spec.targetZoneChoice = true;
+            spec.zones = targetZoneNames(link);
+            spec.graveyard = spec.zones.contains(QLatin1String("Graveyard"));
         } else {
             spec.reasons.append(QStringLiteral("choosecard:validtgts"));
         }
@@ -1032,7 +1055,8 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, con
                                        "ChoiceGreatest",   // written by RepeatEachPlan
                                        "AILogic",          "ForgetOtherRemembered",
                                        "ForgetChosen",     "ControlledByPlayer",
-                                       "AtRandom",         "Secretly"};
+                                       "AtRandom",         "Secretly",
+                                       "StartingWith"};
     const ChooseCardSpec spec = ChooseCardSpec::parse(ability, svars);
     QSet<QString> allowed = keys;
     if (!spec.definedCards.isEmpty()) {
@@ -1129,6 +1153,19 @@ QStringList checkChooseDirection(const ScriptAbility &ability, bool playerChosen
                                      QLatin1String("NextPlayerInChosenDirection"));
     if (!read) {
         reasons.append(QStringLiteral("choosedirection:unused"));
+    }
+    return reasons;
+}
+
+QStringList checkChooseEvenOdd(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    // CHOOSE-EVEN-ODD: the caster picks odd or even. The choice lasts for the rest of this resolve, for any later
+    // link reading `cmcChosenEvenOdd`; another player choosing stays manual.
+    static const QSet<QString> keys = {"Defined", "SubAbility", "StackDescription", "SpellDescription", "AILogic"};
+    QStringList reasons = checkLinkParams(ability, keys, playerChosen, svars);
+    const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    if (defined != QLatin1String("You")) {
+        reasons.append(QStringLiteral("param:ChooseEvenOdd.Defined"));
     }
     return reasons;
 }
@@ -1274,6 +1311,12 @@ void registerChooseChecks(EffectRegistry &registry)
     };
     direction.checkWithSvars = checkChooseDirection;
     registry.add(QStringLiteral("ChooseDirection"), direction);
+    EffectCheck evenOdd;
+    evenOdd.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkChooseEvenOdd(ability, playerChosen, nullptr);
+    };
+    evenOdd.checkWithSvars = checkChooseEvenOdd;
+    registry.add(QStringLiteral("ChooseEvenOdd"), evenOdd);
     EffectCheck number;
     number.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkChooseNumber(ability, playerChosen, nullptr);

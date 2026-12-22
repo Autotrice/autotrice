@@ -10,6 +10,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -21,6 +22,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -237,15 +239,23 @@ TEST_F(BargainkwTest, KeywordSpellThatIgnoresBargainResolvesAndUndoes)
     EXPECT_EQ(life(players[0]), 40);
 }
 
-TEST_F(BargainkwTest, SpellReadingBargainedStateIsRefusedAndChangesNothing)
+TEST_F(BargainkwTest, SpellReadingBargainedStateAsksAndReadsTheAnswer)
 {
     startGame();
     Server_Card *spell = put(players[0], "Test Reads", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr); // "Was the bargain cost paid?"
     EXPECT_EQ(life(players[0]), 40);
-    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    Command_PromptResponse answer;
+    answer.set_prompt_id(prompt->promptId);
+    answer.add_option(0); // paid: Count$Bargained.5.2 is 5
+    ResponseContainer rc(0);
+    GameEventStorage answerGes;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, answerGes), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 45);
 }
 
 TEST_F(BargainkwTest, AutomationOffLeavesBargainSpellsAlone)

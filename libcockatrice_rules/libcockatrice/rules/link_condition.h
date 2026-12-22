@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_LINK_CONDITION_H
 #define COCKATRICE_RULES_LINK_CONDITION_H
 
@@ -231,8 +233,7 @@ struct LinkGate
             return false;
         }
         const QString name = link.param(QStringLiteral("Condition")).trimmed();
-        if (name.isEmpty() || name == QLatin1String("Kicked") || name == QLatin1String("Kicked 1") ||
-            name == QLatin1String("Kicked 2") || name == QLatin1String("Evoked") ||
+        if (name.isEmpty() || name == QLatin1String("Kicked") || name == QLatin1String("Evoked") ||
             name == QLatin1String("OptionalCost")) {
             return false;
         }
@@ -420,7 +421,11 @@ struct LinkGate
                 out.named = StaticCondition::parseParams(namedOnly);
                 out.reasons.append(out.named.reasons);
                 // A named condition counts the board (graveyard, artifacts, hand ...): an earlier link may change it.
-                out.reads.facts.add(linkfacts::Facts::everything());
+                // A cast flag (`Kicked <n>`, `Bargain`) is fixed when the spell was cast, so no link of the resolve
+                // can.
+                if (!StaticCondition::isCastFlag(out.named.named)) {
+                    out.reads.facts.add(linkfacts::Facts::everything());
+                }
             }
             if (link.has(QStringLiteral("ConditionOpponentTurn"))) {
                 out.opponentTurn = link.param(QStringLiteral("ConditionOpponentTurn"))
@@ -536,7 +541,12 @@ struct LinkGate
                     Kind::TriggeredSource, Kind::TriggeredSpellAbilityTargets, Kind::ChosenCard, Kind::Imprinted,
                     // T6u: the grantor of a granted ability, named by the shared Defined reader on the token.
                     Kind::OriginalHost};
-                if (!out.parentTarget && (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
+                // STACK-OBJECTS: `ConditionDefined$ TriggeredSpellAbility` reads the spell a SpellCast trigger is
+                // about (the link gate names it from the offer's record).
+                const bool stackSpell = out.defined.kind == Kind::StackObject &&
+                                        out.defined.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
+                if (!out.parentTarget && !stackSpell &&
+                    (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
                     out.reasons.append(QStringLiteral("defined:") + form);
                 }
                 out.reads.onTargeted =
@@ -640,7 +650,11 @@ struct LinkGate
                 Kind::TriggeredSource, Kind::TriggeredSpellAbilityTargets, Kind::ChosenCard, Kind::Imprinted,
                 // T6u: the grantor of a granted ability, named by the shared Defined reader on the token.
                 Kind::OriginalHost};
-            if (!out.parentTarget && !out.sacrificed &&
+            // STACK-OBJECTS: `ConditionDefined$ TriggeredSpellAbility` reads the spell a SpellCast trigger is about
+            // (the link gate names it from the offer's record).
+            const bool stackSpell = out.defined.kind == Kind::StackObject &&
+                                    out.defined.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
+            if (!out.parentTarget && !out.sacrificed && !stackSpell &&
                 (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
@@ -715,12 +729,13 @@ struct LinkGate
     }
 
     /// Whether the `X` of the selector (the SVar's text @p svar) still reads the same after the earlier links of the
-    /// resolve: a count fixed when the spell was cast never changes, and the controller's player counters survive
-    /// plain card moves.
-    static bool xStableAfter(const QString &svar, bool onlyMovesEarlier)
+    /// resolve: a count fixed when the spell was cast never changes, the controller's player counters survive plain
+    /// card moves, and a count over the board stands when no earlier link writes what it reads.
+    static bool xStableAfter(const QString &svar, bool onlyMovesEarlier, const linkfacts::Writes &writes)
     {
         const QString expr = svar.trimmed();
         return linkfacts::castFixedCount(expr) || // P6a: counts fixed at cast read no board fact
+               linkfacts::svarStableAfter(expr, writes) ||
                (onlyMovesEarlier && expr.startsWith(QLatin1String("Count$YourCounters")));
     }
 

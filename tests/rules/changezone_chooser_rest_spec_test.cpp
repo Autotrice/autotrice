@@ -98,9 +98,13 @@ TEST(ChangezoneChooserRestSpecTest, ChangeZoneAllReadsTheEarlierTargetsPlayer)
     // A link that has its own target keeps the form manual.
     EXPECT_FALSE(faceReasons(face(QStringLiteral("SP$ ChangeZoneAll | Defined$ Targeted | ValidTgts$ Player") + tail))
                      .isEmpty());
+    // #2217 reads TargetedOwner (the target card's owner) after a target too.
+    EXPECT_TRUE(faceReasons(parent + QStringLiteral("SVar:DBMove:DB$ ChangeZoneAll | Defined$ TargetedOwner") + tail)
+                    .isEmpty());
     // Forms the slice does not cover stay manual even after a target.
-    EXPECT_FALSE(faceReasons(parent + QStringLiteral("SVar:DBMove:DB$ ChangeZoneAll | Defined$ TargetedOwner") + tail)
-                     .isEmpty());
+    EXPECT_FALSE(
+        faceReasons(parent + QStringLiteral("SVar:DBMove:DB$ ChangeZoneAll | Defined$ EnchantedController") + tail)
+            .isEmpty());
 }
 
 // Q2a 1): ChangeZoneAll `Defined$ TriggeredCardOwner | TriggeredCardController | TriggeredDefendingPlayer` reads the

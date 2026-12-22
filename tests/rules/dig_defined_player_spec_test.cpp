@@ -28,8 +28,8 @@ AbilitySupport triggerOf(const char *trigger, const char *subLine, const char *e
 TEST(DigDefinedPlayerSpecTest, UnscopedPlayerFormsSupportedOnDigUntilAndDig)
 {
     for (const char *who :
-         {"You", "Player", "Opponent", "Player.Opponent", "Player.Other", "EnchantedPlayer", "Player.EnchantedBy",
-          "EnchantedController", "EnchantedOwner", "EquippedController", "EquippedOwner"}) {
+         {"You", "Player", "Opponent", "Player.Opponent", "Player.Other", "Player.Active", "EnchantedPlayer",
+          "Player.EnchantedBy", "EnchantedController", "EnchantedOwner", "EquippedController", "EquippedOwner"}) {
         const QString digUntil = QStringLiteral("SP$ DigUntil | Defined$ %1 | Valid$ Card.Land").arg(who);
         EXPECT_TRUE(abilityOf(digUntil.toUtf8().constData()).supported) << who;
 
@@ -161,14 +161,14 @@ TEST(DigDefinedPlayerSpecTest, TriggeredPlayerFormsFollowTriggerScope)
     EXPECT_FALSE(triggerOf(dies, "DB$ DigUntil | Defined$ TriggeredPlayer | Valid$ Card.Land").supported);
     EXPECT_FALSE(triggerOf(dies, "DB$ Dig | Defined$ TriggeredAttackingPlayer | DigNum$ 3 | ChangeNum$ 1").supported);
     EXPECT_FALSE(triggerOf(dmgCard, "DB$ DigUntil | Defined$ TriggeredTarget | Valid$ Card.Land").supported);
-    EXPECT_TRUE(triggerOf(dmgCard, "DB$ Dig | Defined$ TriggeredTarget | DigNum$ 3 | ChangeNum$ 1").supported);
+    EXPECT_FALSE(triggerOf(dmgCard, "DB$ Dig | Defined$ TriggeredTarget | DigNum$ 3 | ChangeNum$ 1").supported);
     EXPECT_FALSE(triggerOf(attacks, "DB$ DigUntil | Defined$ TriggeredBlockerController | Valid$ Card.Land").supported);
 }
 
 TEST(DigDefinedPlayerSpecTest, UnsupportedPlayerFormsStayManual)
 {
-    for (const char *bad : {"TriggeredController", "NonTriggeredCardController", "NextOpponentToYourLeft",
-                            "Player.Active", "BogusPlayer"}) {
+    for (const char *bad :
+         {"TriggeredController", "NonTriggeredCardController", "NextOpponentToYourLeft", "BogusPlayer"}) {
         const AbilitySupport untilSup =
             abilityOf(QStringLiteral("SP$ DigUntil | Defined$ %1 | Valid$ Card.Land").arg(bad).toUtf8().constData());
         EXPECT_FALSE(untilSup.supported) << bad;

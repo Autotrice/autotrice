@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "ability_grant.h"
 
 #include "alt_cast_spec.h"
@@ -51,11 +53,14 @@ bool grantsMore(const ScriptAbility &line)
 /// P/T statics, land plays). Anything else (types, play permissions, control) is not expanded, so it stays manual.
 bool readAsLiveStatic(const ScriptAbility &line)
 {
-    static const QSet<QString> read = {"Affected",       "AffectedDefined", "AffectedZone",   "AddKeyword",
-                                       "AddPower",       "AddToughness",    "SetPower",       "SetToughness",
-                                       "Condition",      "CheckSVar",       "SVarCompare",    "IsPresent",
-                                       "PresentCompare", "PresentZone",     "AdjustLandPlays"};
-    if (line.kind != QLatin1String("Mode") || line.api != QLatin1String("Continuous")) {
+    static const QSet<QString> read = {"Affected", "AffectedDefined", "AffectedZone", "AddKeyword", "AddPower",
+                                       "AddToughness", "SetPower", "SetToughness", "Condition", "CheckSVar",
+                                       "SVarCompare", "IsPresent", "PresentCompare", "PresentZone", "AdjustLandPlays",
+                                       // UNTAP-GRANT: the untap step reads a granted UntapOtherPlayer line from
+                                       // the walk (Server_Game::untapForOtherPlayerStatics).
+                                       "ValidCard"};
+    if (line.kind != QLatin1String("Mode") ||
+        (line.api != QLatin1String("Continuous") && line.api != QLatin1String("UntapOtherPlayer"))) {
         return false;
     }
     for (const auto &param : line.params) {
@@ -230,7 +235,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     for (const QString &name : result.replacements) {
         const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
         const ReplacementSpec spec = ReplacementSpec::parse(grantorFace, line);
-        const bool applied = line.isValid() && spec.isApplied();
+        const bool applied = line.isValid() && (spec.isApplied() || spec.bodySupported(grantorFace));
         result.replacementStatics = result.replacementStatics && applied;
         if (!applied) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddReplacementEffect"));
@@ -330,6 +335,10 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
     for (const QString &reason : restriction.reasons) {
         const bool turnGate =
             reason.endsWith(QLatin1String(".PlayerTurn")) || reason.endsWith(QLatin1String(".OpponentTurn"));
+        // ONCE-PER-GAME: a `GameActivationLimit$ 1` is counted on the receiving permanent by the activate path.
+        if (reason.endsWith(QLatin1String(".GameActivationLimit")) && restriction.oncePerGame) {
+            continue;
+        }
         if (!turnGate || !gate.conditional) {
             return false;
         }
@@ -354,9 +363,9 @@ bool GainedAbilities::AbilityFilter::accepts(const ScriptAbility &line) const
 
 bool GainedAbilities::ownsKey(const QString &key)
 {
-    static const QSet<QString> owned = {"Affected",           "AffectedDefined",         "EffectZone",
-                                        "GainsAbilitiesOf",   "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
-                                        "GainsValidAbilities"};
+    static const QSet<QString> owned = {"Affected",          "AffectedDefined",         "EffectZone",
+                                        "GainsAbilitiesOf",  "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
+                                        "GainsTriggerAbsOf", "GainsValidAbilities"};
     return owned.contains(key) || StaticCondition::isGateKey(key);
 }
 
@@ -364,7 +373,8 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
 {
     GainedAbilities result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
-        (!ability.has(QStringLiteral("GainsAbilitiesOf")) && !ability.has(QStringLiteral("GainsAbilitiesOfDefined")))) {
+        (!ability.has(QStringLiteral("GainsAbilitiesOf")) && !ability.has(QStringLiteral("GainsAbilitiesOfDefined")) &&
+         !ability.has(QStringLiteral("GainsTriggerAbsOf")))) {
         return result;
     }
     result.present = true;
@@ -378,9 +388,9 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         }
     };
     // Everything else on such a line (a per-turn limit, loyalty-only, spend-any-colour, triggers, P/T) is not read.
-    static const QSet<QString> allowed = {"Affected",           "AffectedDefined",         "EffectZone",
-                                          "GainsAbilitiesOf",   "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
-                                          "GainsValidAbilities"};
+    static const QSet<QString> allowed = {"Affected",          "AffectedDefined",         "EffectZone",
+                                          "GainsAbilitiesOf",  "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
+                                          "GainsTriggerAbsOf", "GainsValidAbilities"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first)) {
@@ -441,6 +451,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     }
     const bool hasFrom = ability.has(QStringLiteral("GainsAbilitiesOf"));
     const bool hasDefined = ability.has(QStringLiteral("GainsAbilitiesOfDefined"));
+    result.hasFrom = hasFrom || hasDefined;
     if (hasFrom && hasDefined) {
         refuse(QStringLiteral("GainsAbilitiesOfDefined"),
                {attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesOfDefined"))});
@@ -454,7 +465,7 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
             refuse(QStringLiteral("GainsAbilitiesOfDefined"),
                    {attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesOfDefined"))});
         }
-    } else {
+    } else if (hasFrom) {
         const QString from = ability.param(QStringLiteral("GainsAbilitiesOf")).trimmed();
         result.from = ValidSelector::parse(from);
         QStringList why;
@@ -472,6 +483,27 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         why.removeDuplicates();
         if (!why.isEmpty()) {
             refuse(QStringLiteral("GainsAbilitiesOf"), why);
+        }
+    }
+    // GainsTriggerAbsOf$: the same card set, for its triggered abilities. It is its own selector (a line may gain
+    // activated abilities of one card and triggered abilities of another) and is judged like GainsAbilitiesOf$.
+    if (ability.has(QStringLiteral("GainsTriggerAbsOf"))) {
+        const QString text = ability.param(QStringLiteral("GainsTriggerAbsOf")).trimmed();
+        result.hasTriggersFrom = true;
+        result.triggersFrom = ValidSelector::parse(text);
+        QStringList why;
+        for (const QString &part : result.triggersFrom.unsupported) {
+            why.append(QStringLiteral("valid:") + part);
+        }
+        for (const char *link : {"ExiledWith", "Imprinted", "Remembered", "TopLibrary"}) {
+            if (text.contains(QLatin1String(link))) {
+                why.append(QStringLiteral("valid:") + text);
+                break;
+            }
+        }
+        why.removeDuplicates();
+        if (!why.isEmpty()) {
+            refuse(QStringLiteral("GainsTriggerAbsOf"), why);
         }
     }
     static const QSet<QString> readable = {"Battlefield", "Graveyard", "Exile"};
@@ -505,6 +537,30 @@ bool grantedCostPayable(const QString &costText)
     QList<CostPart> rest;
     int picks = 0;
     for (const CostPart &part : cost.parts) {
+        // UNATTACH-COST: the granting card comes off the permanent; the activation path pays it, asking nobody.
+        if (part.kind == QLatin1String("Unattach") &&
+            part.amountText.trimmed().startsWith(QLatin1String("OriginalHost"))) {
+            ++picks;
+            continue;
+        }
+        // A `;` in a pick selector is Forge's "or" (`Sac<1/Creature.Other;Artifact>`): each kind must be readable.
+        const QStringList alternatives = part.selector.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+        if (alternatives.size() > 1) {
+            bool everyKind = true;
+            for (const QString &alternative : alternatives) {
+                CostPart one = part;
+                one.selector = alternative.trimmed();
+                AltCostPick pick;
+                QStringList why;
+                everyKind = everyKind && AltCostPick::fromAbilityCostPart(one, pick, why) && why.isEmpty();
+            }
+            if (everyKind) {
+                ++picks;
+            } else {
+                rest.append(part);
+            }
+            continue;
+        }
         AltCostPick pick;
         QStringList why;
         if (AltCostPick::fromAbilityCostPart(part, pick, why) && why.isEmpty()) {

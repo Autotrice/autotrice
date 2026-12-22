@@ -94,6 +94,8 @@ TEST(ManaConvertSpec, RefusesWhatItDoesNotRead)
 {
     for (const char *line : {"ManaConversion$ AnyType->Purple", "ValidPlayer$ You",
                              "ValidPlayer$ Opponent | ManaConversion$ AnyType->AnyColor",
+                             // #2151 reads a command-zone host (a conspiracy); a graveyard host stays manual.
+                             "ValidPlayer$ You | EffectZone$ Graveyard | ManaConversion$ AnyType->AnyColor",
                              "ValidSA$ Triggered | ManaConversion$ AnyType->AnyColor",
                              "Optional$ True | ManaConversion$ AnyType->AnyColor"}) {
         EXPECT_FALSE(convert(QString::fromLatin1(line)).isSupported()) << line;

@@ -1277,7 +1277,8 @@ TEST_F(SagaChaptersTest, AnUrzaStyleChapterTwoGrantsATokenAbilityThatActivatesPa
     EXPECT_EQ(granted[0].svar, QStringLiteral("ABToken"));
 
     bool listed = false;
-    const Response_CardSupport support = query(players[0], saga); // kept alive: abilities() reads into it
+    // Keep the answer alive: a range-for over a member of the temporary would read it after it is destroyed.
+    const Response_CardSupport support = query(players[0], saga);
     for (const auto &ability : support.abilities()) {
         if (ability.ability_key() == granted[0].key.toStdString()) {
             listed = true;
@@ -1306,7 +1307,9 @@ TEST_F(SagaChaptersTest, AnUrzaStyleChapterTwoGrantsATokenAbilityThatActivatesPa
         }
     }
     ASSERT_NE(ability, nullptr);
-    EXPECT_TRUE(saga->getTapped()) << "{T} is paid";
+    // pay_cost pays the mana part only (command_activate_ability.proto): CostPayer leaves {T} to the player and says
+    // "the cost includes {T}; tap it by hand", as for every activated ability.
+    EXPECT_FALSE(saga->getTapped()) << "{T} is left to the player";
     EXPECT_EQ(manaOf(players[0], QLatin1Char('C')), 0) << "{2} is paid";
 
     const QString constructName = QStringLiteral("Construct Token");

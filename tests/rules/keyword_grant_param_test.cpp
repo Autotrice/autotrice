@@ -44,9 +44,10 @@ TEST(KeywordGrantParam, UnreadableOrUnimplementedFormsStayManual)
         face.statics.append(
             ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1")
                                      .arg(QString::fromLatin1(k))));
-        // Continuous AddKeyword reads these forms since J2a (#1523).
+        // Continuous AddKeyword reads these forms since J2a (#1523); #2205 reads a granted Ward:Sac<1/Permanent>
+        // (paid through the ordinary unless payment).
         const bool readNow = QStringLiteral("Protection:Card.Black:black:Card.CardUID_HostCardUID Afterlife:1 "
-                                            "Annihilator:2 Flanking")
+                                            "Annihilator:2 Flanking Ward:Sac<1/Permanent>")
                                  .split(' ')
                                  .contains(QString::fromLatin1(k));
         EXPECT_EQ(checkSupport(face).vetoedByStatic, !readNow) << k;

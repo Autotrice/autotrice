@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Debuff: the support side. The resolve side is game/effects/debuff_handler.cpp in the network library.
 //
 // "Target creature loses flying until end of turn." A permanent (the ability's own when `Defined$` is Self or absent,
@@ -102,6 +104,32 @@ QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
     return reasons;
 }
 
+/// ExchangePower: the source permanent and one target permanent swap powers (CR 701.12) until end of combat. The
+/// server runs only the one-target form with a known duration: no second target, no `BasePower$`, no other duration.
+QStringList checkExchangePower(const ScriptAbility &ability, bool playerChosen)
+{
+    const QSet<QString> allowed = {"ValidTgts", "Defined", "Duration"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        reasons.append(QStringLiteral("param:ExchangePower.Defined"));
+    }
+    if (ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("UntilEndOfCombat")) {
+        reasons.append(QStringLiteral("param:ExchangePower.Duration"));
+    }
+    if (!ability.has(QStringLiteral("ValidTgts"))) {
+        reasons.append(QStringLiteral("param:ExchangePower.ValidTgts"));
+    } else {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (spec.players != TargetSpec::None) {
+            reasons.append(QStringLiteral("valid:Player"));
+        }
+        for (const QString &part : spec.unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
+        }
+    }
+    return reasons;
+}
+
 } // namespace
 
 void registerDebuffChecks(EffectRegistry &registry)
@@ -110,6 +138,10 @@ void registerDebuffChecks(EffectRegistry &registry)
     check.check = checkDebuff;
     check.changesBoard = true;
     registry.add(QStringLiteral("Debuff"), check);
+    EffectCheck power;
+    power.check = checkExchangePower;
+    power.changesBoard = true;
+    registry.add(QStringLiteral("ExchangePower"), power);
 }
 
 } // namespace rules

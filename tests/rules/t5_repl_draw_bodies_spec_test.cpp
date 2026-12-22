@@ -55,13 +55,14 @@ TEST(T5ReplDrawBodies, PreventLineSkipsTheDraw)
     EXPECT_FALSE(checkSupport(any.face).vetoedByReplacement);
 }
 
-TEST(T5ReplDrawBodies, OptionalOrConditionedPreventStaysManual)
+TEST(T5ReplDrawBodies, OptionalPreventIsKeptForTheMayPrompt)
 {
-    // Obstinate Familiar: "you may skip that draw" asks its controller, which the amount line does not do.
+    // Obstinate Familiar: "you may skip that draw" is asked by the draw gate, so the line is read (t8-339).
     const Line may = line(QStringLiteral("R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | "
                                          "Optional$ True | Prevent$ True"));
-    EXPECT_FALSE(may.spec.drawAmount.prevent);
-    EXPECT_TRUE(checkSupport(may.face).vetoedByReplacement);
+    EXPECT_TRUE(may.spec.drawAmount.prevent);
+    EXPECT_TRUE(may.spec.drawAmount.optional);
+    EXPECT_FALSE(checkSupport(may.face).vetoedByReplacement);
 
     // A condition the draw gate cannot measure.
     const Line present = line(QStringLiteral("R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | "

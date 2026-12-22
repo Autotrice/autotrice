@@ -484,7 +484,33 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // later link does it.
     bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
     Zone destinationZone = spec.destination;
-    if (spec.hasAlternative && spec.alternativeGraveyard && spec.destination == Zone::Hand) {
+    if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
+        // T8-131: `DestAltSVar$ [MANDATORY] <expr>` picks between the two destinations when the search is planned.
+        // Without MANDATORY the searcher chooses; the answer is kept, so a re-plan asks nothing again.
+        int value = 0;
+        if (!effectsupport::evalAmount(spec.destAltSVar, ctx, &value)) {
+            return manual;
+        }
+        bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
+        if (useAlternative && !spec.destAltSVarMandatory) {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.responderId = searcher ? searcher->getPlayerId() : 0;
+            prompt.min = 1;
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Put the found card(s) into the alternative zone?");
+            prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                              {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the question is pending
+            }
+            useAlternative = keys.value(0) == QLatin1String("yes");
+        }
+        if (useAlternative) {
+            destinationZone = *spec.alternativeDestination;
+        }
+    } else if (spec.hasAlternative && spec.alternativeGraveyard && spec.destination == Zone::Hand) {
         // Q6c `DestinationAlternative$ Graveyard` ("put it into your hand or graveyard"): the searcher picks now.
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickMode;
@@ -540,19 +566,34 @@ QString planSearchBy(const rules::ScriptAbility &link,
             return QStringLiteral("the permanent to attach to is gone or can't be told; resolve it by hand");
         }
     }
-    // B5 `AttachedToPlayer$ Targeted`: the player the parent link targeted. Every card the search can find must be a
-    // Curse that can enchant them (checked against the candidates below).
+    // B5 `AttachedToPlayer$ Targeted`: the player the parent link targeted; `EnchantedPlayer`: the player the source
+    // Aura (a Curse) is attached to. Every card the search can find must be a Curse that can enchant them (checked
+    // against the candidates below).
     Server_Player *attachPlayer = nullptr;
     if (!spec.attachedToPlayer.isEmpty()) {
         if (spec.destination != Zone::Battlefield || otherChooser || !spec.originAlternatives.isEmpty() ||
-            wanted != 1 || !spec.attachedTo.isEmpty() || spec.attachedToPlayer != QLatin1String("Targeted")) {
+            wanted != 1 || !spec.attachedTo.isEmpty() ||
+            (spec.attachedToPlayer != QLatin1String("Targeted") &&
+             spec.attachedToPlayer != QLatin1String("EnchantedPlayer"))) {
             return manual;
         }
-        if (ctx.parentTargets.size() == 1) {
-            attachPlayer = ctx.parentTargets.first().player;
-        }
-        if (!attachPlayer || ctx.parentTargets.first().card) {
-            return QStringLiteral("the player to attach to is gone or can't be told; resolve it by hand");
+        if (spec.attachedToPlayer == QLatin1String("Targeted")) {
+            if (ctx.parentTargets.size() == 1) {
+                attachPlayer = ctx.parentTargets.first().player;
+            }
+            if (!attachPlayer || ctx.parentTargets.first().card) {
+                return QStringLiteral("the player to attach to is gone or can't be told; resolve it by hand");
+            }
+        } else {
+            const int enchantedId = ctx.sourcePermanent ? ctx.sourcePermanent->getEnchantedPlayerId() : -1;
+            for (Server_Player *p : ctx.players) {
+                if (p->getPlayerId() == enchantedId) {
+                    attachPlayer = p;
+                }
+            }
+            if (!attachPlayer || attachPlayer->getConceded()) {
+                return QStringLiteral("the player to attach to is gone or can't be told; resolve it by hand");
+            }
         }
     }
     const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;

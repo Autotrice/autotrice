@@ -292,20 +292,35 @@ TEST_F(CopyTest, UndoRemovesTokenAndHaste)
     EXPECT_EQ(table->getCards().size(), 1);
 }
 
-TEST_F(CopyTest, OtherKeywordsAndDurationsStayManual)
+TEST_F(CopyTest, OtherKeywordsStayManualAndHasteUntilNextTurnOutlivesTheTurn)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    const char *names[2] = {"Test Fancy", "Test Mirror"};
-    for (int i = 0; i < 2; ++i) {
-        Server_Card *spell = put(players[i], names[i], ZoneNames::STACK);
-        ASSERT_EQ(arrow(players[i], spell, bear), Response::RespOk);
+    // Flying until end of turn is not a keyword the token can just have: still manual.
+    Server_Card *fancy = put(players[0], "Test Fancy", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], fancy, bear), Response::RespOk);
+    {
         GameEventStorage ges;
-        EXPECT_NE(resolve(players[i], spell, ges), Response::RespOk) << names[i];
+        EXPECT_NE(resolve(players[0], fancy, ges), Response::RespOk);
         EXPECT_FALSE(refusalOf(ges).isEmpty());
     }
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
-    EXPECT_TRUE(players[1]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
+    // Haste until your next turn is a buff on a permanent token: it runs, and ends on the caster's turn instead.
+    Server_Card *mirror = put(players[1], "Test Mirror", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[1], mirror, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], mirror, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    Server_CardZone *table = players[1]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    Server_Card *token = table->getCards().last();
+    EXPECT_TRUE(hasHasteBuff(token));
+    bool untilNextTurn = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.targetCardId == token->getId() && buff.addKeywords.contains("Haste")) {
+            untilNextTurn = buff.duration.kind == serverrules::Duration::Kind::UntilPlayerTurn;
+        }
+    }
+    EXPECT_TRUE(untilNextTurn) << "the haste buff lasts until the caster's next turn";
 }
 
 } // namespace

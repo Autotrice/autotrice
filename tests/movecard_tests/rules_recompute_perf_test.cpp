@@ -965,12 +965,13 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
     int totalPerms = 0;
     int totalTriggerOffers = 0;
     int totalTriggers = 0;
+    int totalMembers = 0;
     for (int p = 0; p < 4; ++p) {
         totalPerms += int(zone(players[p], ZoneNames::TABLE)->getCards().size());
         for (const Server_Card *c : zone(players[p], ZoneNames::STACK)->getCards()) {
             if (c->isOfferedTrigger()) {
-                ++totalTriggerOffers;
-                totalTriggers += c->getOfferCount(); // G1a: one token stands for a whole group
+                ++totalTriggers;
+                totalMembers += c->getOfferCount();
             }
         }
     }
@@ -982,9 +983,10 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
               << " grouped offers (" << totalTriggers << " triggers)): resolve50=" << floodMs
               << " ms, postTap=" << tapMs << " ms, validTargets=" << targetsMs << " ms\n";
     EXPECT_GE(totalPerms, 130);
-    // G1a groups one script's simultaneous triggers into one offer token, so count the members, not the tokens: the
-    // four Watchers each see all 50 entering Soldiers.
-    EXPECT_GE(totalTriggers, 25);
+    // #1562 groups one watcher's offers into one token (the cap counts groups): one token per player's Test Watcher,
+    // standing for every token that entered.
+    EXPECT_EQ(totalTriggers, 4);
+    EXPECT_GE(totalMembers, 25) << totalMembers;
     EXPECT_LT(floodMs, 2000.0);
     EXPECT_LT(tapMs, 200.0);
     EXPECT_LT(targetsMs, 200.0);

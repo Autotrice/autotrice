@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_ANIMATE_SPEC_H
 #define COCKATRICE_RULES_ANIMATE_SPEC_H
 
@@ -132,8 +134,9 @@ struct AnimateSpec
         return duration == UntilUntaps || duration == AsLongAsControl || duration == AsLongAsInPlay ||
                duration == UntilHostLeavesPlay;
     }
-    /// `AtEOT$ Sacrifice|Exile|Destroy` with `Duration$ Permanent`: each animated permanent is dealt with at the
-    /// beginning of the next end step (an EndStepDuty kept by Server_Game). Other values and other durations refuse.
+    /// `AtEOT$ Sacrifice|Exile|Destroy|Hand|...` with `Duration$ Permanent`: each animated permanent is dealt with at
+    /// the beginning of the next end step (an EndStepDuty kept by Server_Game, one per permanent, AnimateAll too).
+    /// Other values and other durations refuse.
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
     /// `Optional$ True`: the animation is asked about as it resolves ("you may have it become...") and the answer is
     /// part of the plan, so undo and a replayed resolve see the same choice.
@@ -167,11 +170,13 @@ struct AnimateSpec
 
     /// True when `Power$`/`Toughness$` reads a target (`Targeted$CardManaCost`) the line can't be sure to have: it
     /// needs its own `ValidTgts$` target or `Defined$ Targeted`. `ParentTargeted$` needs the latter, as a link with
-    /// its own targets may have no earlier one. Such a line stays manual.
-    [[nodiscard]] bool targetPtUnavailable() const
+    /// its own targets may have no earlier one. Such a line stays manual. @p targetReadable says the resolver has an
+    /// earlier link's target at hand (the chain check knows it, a bare support check of one link does not).
+    [[nodiscard]] bool targetPtUnavailable(bool targetReadable = false) const
     {
-        const auto unavailable = [this](bool isExpr, const CountExpr &expr) {
-            return isExpr && expr.usesTarget() && !defineTargeted && (!hasTargets || expr.usesParentTarget());
+        const auto unavailable = [this, targetReadable](bool isExpr, const CountExpr &expr) {
+            return isExpr && expr.usesTarget() && !defineTargeted && !targetReadable &&
+                   (!hasTargets || expr.usesParentTarget());
         };
         return unavailable(powerIsExpr, powerExpr) || unavailable(toughnessIsExpr, toughnessExpr);
     }

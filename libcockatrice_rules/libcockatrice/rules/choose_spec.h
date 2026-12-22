@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_CHOOSE_SPEC_H
 #define COCKATRICE_RULES_CHOOSE_SPEC_H
 
@@ -96,7 +98,10 @@ struct ChooseCardSpec
     bool ofRememberedPlayer = false; ///< only the iteration player's cards are candidates
     int controllerId = -1;           ///< that player; -1 in the support check
     bool chooserCards = false; ///< `ControlledByPlayer$ Chooser`/`You`: only the chooser's own cards are candidates
-    QString greatest;          ///< `Power` or `CMC`: only the candidates with the most of it
+    /// `StartingWith$ You|Opponent`: which chooser answers first when several choose ("each player chooses, starting
+    /// with you"); the others follow. Empty when the script doesn't say (or no other player chooses).
+    QString startingWith;
+    QString greatest; ///< `Power` or `CMC`: only the candidates with the most of it
     /// Every `ChoiceZone$` entry, in script order (default `Battlefield`). A list (`Hand,Graveyard`) pools the cards
     /// of each zone; an unknown zone is named in @ref reasons and left out.
     QStringList zones;
@@ -117,6 +122,9 @@ struct ChooseCardSpec
     /// its parent targeted, not `Choices$`. `Targeted` or `ParentTarget`; empty otherwise.
     QString definedCards;
     bool ownTargets = false; ///< the link's own `ValidTgts$` cards are the pool
+    /// `TgtZone$` beside those targets: the cards are read where the route says (ChooseCard: battlefield or
+    /// graveyard), and the targets themselves are the choice, taken without asking again.
+    bool targetZoneChoice = false;
     QStringList reasons;     ///< why the choice can't be automated; empty when it can
 
     static ChooseCardSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Fog: the support side. The resolve side is game/effects/fog_handler.cpp in the network library.
 //
 // "Prevent all combat damage that would be dealt this turn." Takes no other parameter.

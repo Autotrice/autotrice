@@ -41,4 +41,21 @@ message Response_ValidTargets {
     repeated string target_zones = 9;
     // Whether the same object may be picked more than once for this targeting clause (CR 115.3: false).
     optional bool allow_duplicate_targets = 10 [default = false];
+
+    // Per-link targeting information for chained or cast-mode-chosen modal spells.
+    // Top-level fields mirror slots[0] for backwards compatibility.
+    message TargetSlot {
+        repeated CardRef legal_cards = 1;
+        repeated CardRef unknown_cards = 2;
+        repeated sint32 legal_player_ids = 3;
+        optional sint32 min_targets = 4 [default = 1];
+        optional sint32 max_targets = 5 [default = 1];
+        optional string prompt_text = 6;
+        repeated string target_zones = 7;
+        optional bool allow_duplicate_targets = 8 [default = false];
+        // TargetUnique$ True ("another target"): exclude objects chosen in earlier slots.
+        optional bool target_unique = 9 [default = false];
+    }
+
+    repeated TargetSlot target_slots = 11;
 }

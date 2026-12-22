@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "static_condition.h"
 
 #include "gap_report.h"
@@ -199,6 +201,28 @@ std::optional<bool> uniqueHighest(const QList<PlayerStats> &players, bool life)
 /// The named Forge conditions, from the controller's side of the board. Unset when a needed fact is unknown.
 std::optional<bool> measureNamed(const QString &name, const BoardView &board)
 {
+    if (const int kicks = StaticCondition::kickedCount(name); kicks > 0) {
+        // A cast flag: the count the spell recorded. A manual cast leaves it unknown, never unkicked.
+        return board.timesKicked ? std::optional<bool>(*board.timesKicked >= kicks) : std::nullopt;
+    }
+    if (name == QLatin1String("Revolt")) {
+        // A permanent you controlled left the battlefield this turn: the same count as `Count$Revolt.A.B`.
+        const CountExpr expr = CountExpr::parseAmount(QStringLiteral("Count$Revolt.1.0"), {});
+        const std::optional<int> left = expr.evaluate(board);
+        return left ? std::optional<bool>(*left != 0) : std::nullopt;
+    }
+    if (name == QLatin1String("Bargain")) {
+        // KW-BARGAIN: a cast flag, whether the bargain additional cost was paid; the server records the answer.
+        return board.bargained;
+    }
+    if (name == QLatin1String("Evolve")) {
+        // CR 702.100b: the entering creature has greater power or greater toughness than the source.
+        if (!board.triggeredCard || !board.sourcePower || !board.sourceToughness || !board.triggeredCard->powerKnown) {
+            return std::nullopt;
+        }
+        return board.triggeredCard->power > *board.sourcePower ||
+               board.triggeredCard->toughness > *board.sourceToughness;
+    }
     if (name == QLatin1String("PlayerTurn") || name == QLatin1String("NotPlayerTurn")) {
         if (!board.yourTurn) {
             return std::nullopt;
@@ -381,6 +405,22 @@ bool ConditionCompare::test(int left, int right) const
     return false;
 }
 
+int StaticCondition::kickedCount(const QString &name)
+{
+    const QString text = name.trimmed();
+    if (!text.startsWith(QLatin1String("Kicked "))) {
+        return 0;
+    }
+    bool ok = false;
+    const int count = text.mid(7).toInt(&ok);
+    return ok && count >= 1 ? count : 0;
+}
+
+bool StaticCondition::isCastFlag(const QString &name)
+{
+    return kickedCount(name) > 0 || name.trimmed() == QLatin1String("Bargain");
+}
+
 bool StaticCondition::isGateKey(const QString &key)
 {
     static const QSet<QString> keys = {"Condition",         "CheckSVar",       "SVarCompare",      "CheckSecondSVar",
@@ -392,7 +432,10 @@ bool StaticCondition::isGateKey(const QString &key)
 
 StaticCondition StaticCondition::parse(const ScriptAbility &ability)
 {
-    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
+    // COMBINED-STATIC: a `Continuous`-led combined line (`Continuous,CantAttack,CantBlock`) is still a Continuous
+    // static, so its gate is read the same way.
+    const QStringList modes = ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || !modes.contains(QLatin1String("Continuous"))) {
         return {};
     }
     StaticCondition result = parseParams(ability);
@@ -431,7 +474,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
                                           "Delirium",      "Monarch",       "FatefulHour",    "Blessing", "MaxSpeed",
                                           "EnduringStory", "MostLife",      "MostCardsInHand"};
         result.conditional = true;
-        if (known.contains(name)) {
+        if (known.contains(name) || name == QLatin1String("Revolt") || name == QLatin1String("Bargain") ||
+            name == QLatin1String("Evolve") || kickedCount(name) > 0) {
             result.named = name;
         } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Condition")));
@@ -587,7 +631,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         if (selector == QLatin1String("Card.StrictlySelf")) {
             selector = QStringLiteral("Card.Self");
         }
-        result.presentSelector = ValidSelector::parse(selector, /*allowX=*/false, /*allowY=*/false,
+        // The X of `counters_GEX_CHARGE` reads the face's own SVar, which measure() binds from svars.
+        result.presentSelector = ValidSelector::parse(selector, /*allowX=*/true, /*allowY=*/false,
                                                       /*allowCombatRefs=*/true);
         for (const QString &part : result.presentSelector.unsupported) {
             result.reasons.append(QStringLiteral("selector:") + part);
@@ -681,6 +726,9 @@ QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars, b
             check(thirdSvarCompare.operandSVar);
         }
     }
+    if (hasPresence && presentSelector.usesX()) {
+        check(presentSelector.xVar); // `counters_GEX_CHARGE`: the value must be computable from svars
+    }
     if (hasPresence && !presentCompare.operandSVar.isEmpty()) {
         check(presentCompare.operandSVar);
     }
@@ -717,9 +765,17 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
     if (hasPresence) {
         int total = 0;
         bool known = true;
+        // `counters_GEX_CHARGE`: the selector's X is the face's SVar, evaluated on this board like CheckSVar$.
+        ValidSelector selector = presentSelector;
+        if (selector.usesX()) {
+            const std::optional<int> x = evalSVar(selector.xVar, board, svars);
+            if (x) {
+                selector.bindX(*x);
+            }
+        }
         const auto scan = [&](const QList<CardFacts> &cards) {
             for (const CardFacts &card : cards) {
-                const Match m = presentSelector.matches(card);
+                const Match m = selector.matches(card);
                 if (m == Match::Unknown) {
                     known = false;
                 } else if (m == Match::Yes) {

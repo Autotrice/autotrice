@@ -125,6 +125,9 @@ const char *kScripts[][2] = {
     {"magnet",
      "Name:Test Magnet\nManaCost:U U\nTypes:Instant\n"
      "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self | ChangeSingleTarget$ True\n"},
+    {"magnetizer", "Name:Test Magnetizer\nManaCost:1 U\nTypes:Creature Human Wizard\nPT:1/1\n"
+                   "A:AB$ ChangeTargets | Cost$ T | TargetType$ Spell,Activated,Triggered | ValidTgts$ Card | "
+                   "DefinedMagnet$ Self\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"pest", "Name:Test Pest\nManaCost:X X G\nTypes:Sorcery\n"
              "A:SP$ Destroy | TargetMin$ 0 | TargetMax$ X | ValidTgts$ Artifact,Enchantment | TgtPrompt$ x\n"
@@ -154,15 +157,19 @@ const char *kScripts[][2] = {
                   "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | RandomTarget$ True\n"},
     {"narrow", "Name:Test Narrow\nManaCost:U U\nTypes:Instant\n"
                "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | ChangeSingleTarget$ True\n"},
+    {"mirror", "Name:Test Mirror\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ ChangeTargets | Cost$ T | TargetType$ Spell.singleTarget+IsTargeting You | ValidTgts$ Card | "
+               "TargetRestriction$ Player | ChangeSingleTarget$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bolt", "Test Deflect", "Test Redirect", "Test Magnet", "Test Bear", "Test Rebound", "Test Pest",
-          "Test Relic", "Test Relic", "Test Relic", "Test Swat", "Test Swat", "Test Pinger", "Test Flametongue",
-          "Test Bounce", "Test Chef", "Test Meddle", "Test Wild Magic", "Test Narrow"}) {
+         {"Test Bolt",       "Test Deflect", "Test Redirect",    "Test Magnet", "Test Magnetizer", "Test Bear",
+          "Test Rebound",    "Test Pest",    "Test Relic",       "Test Relic",  "Test Relic",      "Test Swat",
+          "Test Swat",       "Test Pinger",  "Test Flametongue", "Test Bounce", "Test Chef",       "Test Meddle",
+          "Test Wild Magic", "Test Narrow",  "Test Mirror",      "Test Mirror"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -443,9 +450,19 @@ TEST(ChangeTargetsSpecTest, ParsesTheSupportedShapesAndRefusesTheRest)
     ASSERT_TRUE(ChangeTargetsSpec::parse(rules::ScriptAbility::parse("DB$ ChangeTargets | Defined$ Remembered"), spec));
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_EQ(spec.defined, QStringLiteral("Remembered"));
+    ASSERT_TRUE(ChangeTargetsSpec::parse(
+        rules::ScriptAbility::parse("SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self"),
+        spec));
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_EQ(spec.definedMagnet, QStringLiteral("Self"));
+    ASSERT_TRUE(ChangeTargetsSpec::parse(
+        rules::ScriptAbility::parse(
+            "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Enchanted"),
+        spec));
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_EQ(spec.definedMagnet, QStringLiteral("Enchanted"));
     for (const char *text :
-         {"SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self",
-          "DB$ ChangeTargets | Defined$ SourceFirstSpell | Optional$ True",
+         {"DB$ ChangeTargets | Defined$ SourceFirstSpell | Optional$ True",
           "SP$ ChangeTargets | TargetType$ Spell.numTargets EQ2 | ValidTgts$ Card",
           "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature.cmcLEX",
           "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetRestriction$ Creature.cmcLEX",
@@ -755,6 +772,34 @@ TEST_F(ChangeTargetsTest, MagnetVariantStaysManual)
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(magnet)) << "refused, so it stays on the stack";
 }
 
+TEST_F(ChangeTargetsTest, MagnetOnAPermanentRetargetsASpellToItAndUndoRestores)
+{
+    startGame();
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *magnetizer = place(players[0], "Test Magnetizer", ZoneNames::TABLE);
+    ASSERT_TRUE(bolt && magnetizer);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(activateCmd(players[0], magnetizer), Response::RespOk);
+    Server_Card *abilityToken = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedAbility()) {
+            abilityToken = c;
+            break;
+        }
+    }
+    ASSERT_NE(abilityToken, nullptr);
+    ASSERT_EQ(arrowTo(players[0], abilityToken, players[0], bolt), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], abilityToken), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "DefinedMagnet$ decides, so there is no prompt";
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), magnetizer);
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[1]);
+}
+
 TEST_F(ChangeTargetsTest, ReboundRedirectsAPlayerTargetToAPlayerAndUndoRestoresIt)
 {
     startGame();
@@ -963,6 +1008,65 @@ TEST_F(ChangeTargetsTest, SeveralArrowsAreEachChangedAndUndoRestoresEveryArrow)
     ASSERT_EQ(restored.size(), 2);
     EXPECT_TRUE(restored.contains(first));
     EXPECT_TRUE(restored.contains(second));
+}
+
+// t8-120: TargetType$ Spell.singleTarget+IsTargeting You redirects only a spell that targets the source's controller.
+TEST_F(ChangeTargetsTest, MirrorRedirectsOnlyASpellThatTargetsYou)
+{
+    startGame();
+    Server_Card *mirror = place(players[0], "Test Mirror", ZoneNames::TABLE);
+    Server_Card *secondMirror = place(players[0], "Test Mirror", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_TRUE(mirror && secondMirror && bolt);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[0], nullptr), Response::RespOk); // the bolt targets you
+
+    const auto activateMirror = [&](Server_Card *artifact) {
+        EXPECT_EQ(activateCmd(players[0], artifact), Response::RespOk);
+        Server_Card *abilityToken = nullptr;
+        for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+            if (c->isOfferedAbility()) {
+                abilityToken = c;
+                break;
+            }
+        }
+        EXPECT_NE(abilityToken, nullptr);
+        if (abilityToken) {
+            EXPECT_EQ(arrowTo(players[0], abilityToken, players[0], bolt), Response::RespOk);
+        }
+        return abilityToken;
+    };
+
+    Server_Card *abilityToken = activateMirror(mirror);
+    ASSERT_NE(abilityToken, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], abilityToken), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the bolt targets you, so its target is offered";
+    const PromptSpec &spec = game->getPendingResolve()->spec;
+    EXPECT_EQ(spec.kind, PromptSpec::PickPlayer) << "TargetRestriction$ Player offers no creature";
+    int index = -1;
+    for (int i = 0; i < spec.options.size(); ++i) {
+        EXPECT_LT(spec.options[i].cardId, 0);
+        if (spec.options[i].playerId == players[2]->getPlayerId()) {
+            index = i;
+        }
+    }
+    ASSERT_GE(index, 0);
+    Command_PromptResponse pick;
+    pick.set_prompt_id(game->getPendingResolve()->promptId);
+    pick.add_option(unsigned(index));
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, done), Response::RespOk);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[2]);
+
+    // The bolt now targets someone else: the ability refuses and stays on the stack.
+    Server_Card *refused = activateMirror(secondMirror);
+    ASSERT_NE(refused, nullptr);
+    resolveCmd(players[0], refused);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(refused))
+        << "refused, so it stays on the stack";
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[2]);
 }
 
 TEST_F(ChangeTargetsTest, FaceDownSpellChangesItsArrowWithoutReadingItsFace)

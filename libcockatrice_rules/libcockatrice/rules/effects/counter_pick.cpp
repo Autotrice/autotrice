@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // RemoveCounter and MoveCounter where the player picks the kind of counter (CNT-S5): the support side. The resolve
 // side is game/effects/counter_pick_handler.cpp in the network library.
 //
@@ -328,6 +330,11 @@ void registerCounterPickChecks(EffectRegistry &registry)
                 ability.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("False")) ||
                (ability.api == QLatin1String("RemoveCounter") && ability.has(QStringLiteral("RememberAmount")) &&
                 ability.param(QStringLiteral("RememberAmount")).trimmed() != QLatin1String("False"));
+    };
+    // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); counters on a
+    // Defined$ player stay manual.
+    check.readsDefined = [](const ScriptAbility &, const QString &form) {
+        return DefinedSpec::parse(form).isSupported();
     };
     registry.add(QStringLiteral("RemoveCounter"), check);
     registry.add(QStringLiteral("MoveCounter"), check);

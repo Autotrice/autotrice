@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // DigUntil: the support side. The resolve side is game/effects/dig_until_handler.cpp in the network library.
 // The caster, each player or each opponent (`Defined$`) reveals cards from the top of their own library until one
 // matches `Valid$`; that card goes to the hand, the battlefield (tapped with `Tapped$ True`), exile, the graveyard or
@@ -20,6 +22,7 @@
 #include "../effect_registry.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
+#include "../zone_move_spec.h"
 
 #include <QSet>
 
@@ -132,11 +135,7 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
          found != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:DigUntil.Attacking"));
     }
-    if (ability.has(QStringLiteral("GainControl")) &&
-        (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
-         found != QLatin1String("Battlefield"))) {
-        reasons.append(QStringLiteral("param:DigUntil.GainControl"));
-    }
+    reasons.append(gainControlReasons(ability, found, QStringLiteral("DigUntil"), GainControlForms::TrueOnly));
     const QString rest = ability.param(QStringLiteral("RevealedDestination"), QStringLiteral("Library")).trimmed();
     static const QSet<QString> restTo = {"Library", "Graveyard", "Exile", "Hand"};
     if (!restTo.contains(rest)) {

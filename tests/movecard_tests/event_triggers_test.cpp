@@ -1505,6 +1505,63 @@ TEST_F(EventTriggersTest, UndoDrawWithdrawsTheDrawTriggersOffer)
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "the offer goes with the undone draw";
 }
 
+// #2367: an undo after a multi-card draw never withdraws an earlier single-card draw's offer.
+TEST_F(EventTriggersTest, UndoAfterAMultiCardDrawKeepsTheEarlierDrawsOffer)
+{
+    startGame();
+    place(players[0], "Test Draw Mine", ZoneNames::TABLE);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoDraw::ext);
+
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int first = offers(players[0])[0]->getId();
+    ASSERT_EQ(memberCount(players[0]), 1);
+
+    ASSERT_EQ(drawCmd(players[0], 2), Response::RespOk);
+    ASSERT_EQ(memberCount(players[0]), 3) << "one more per card drawn";
+
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(memberCount(players[0]), 3) << "the multi-card draw's offers aren't tracked per card: none withdrawn";
+    bool firstKept = false;
+    for (Server_Card *offer : offers(players[0])) {
+        firstKept = firstKept || offer->getId() == first;
+    }
+    EXPECT_TRUE(firstKept) << "the first draw really happened: its offer stays";
+
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(memberCount(players[0]), 3) << "the second card of the multi-card draw: none withdrawn either";
+
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(memberCount(players[0]), 2) << "undoing the first draw withdraws its offer";
+    for (Server_Card *offer : offers(players[0])) {
+        EXPECT_NE(offer->getId(), first);
+    }
+}
+
+// #2367: each undo withdraws the offer of the draw it undoes, however many undos follow one another.
+TEST_F(EventTriggersTest, RepeatedUndoDrawsWithdrawEachDrawsOffer)
+{
+    startGame();
+    place(players[0], "Test Draw Mine", ZoneNames::TABLE);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoDraw::ext);
+
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int first = offers(players[0])[0]->getId();
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 2);
+    ASSERT_EQ(memberCount(players[0]), 2);
+
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the second draw's offer goes with it";
+    EXPECT_EQ(offers(players[0])[0]->getId(), first) << "the first draw's offer stays";
+
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the first draw's offer goes with its undo";
+}
+
 TEST_F(EventTriggersTest, FaerieMastermindOffersOnTheOpponentsSecondDrawAndUndoRestoresTheCount)
 {
     NEED_FORGE();
@@ -1625,6 +1682,9 @@ TEST_F(EventTriggersTest, EffectTriggerActivationLimitCapsOfferKeepsUseOnDecline
     ASSERT_EQ(resolveCmd(players[0], cantrip), Response::RespOk);
     ASSERT_EQ(triggerOffers(players[0]).size(), 1);
     ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(triggerOffers(players[0]).size(), 1);
+    // #2131: the capped draw is an undo entry of its own; undoing it leaves the cantrip's offer.
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(triggerOffers(players[0]).size(), 1);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_TRUE(triggerOffers(players[0]).isEmpty());

@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -652,7 +653,22 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, DamageAllNamesAMergedSourceOnce)
     ASSERT_EQ(block(players[1], first, brute), Response::RespOk);
     ASSERT_EQ(block(players[1], second, brute), Response::RespOk);
     ASSERT_EQ(confirm(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
-    ASSERT_EQ(deal(), Response::RespOk);
+    // #2347: the attacking player divides a multi-blocker attack; the deal waits for the answer, which deals.
+    ASSERT_EQ(deal(), Response::RespContextError) << "the division question waits";
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    int division = -1;
+    for (int i = 0; i < game->getPendingResolve()->spec.options.size(); ++i) {
+        if (game->getPendingResolve()->spec.options[i].label == QStringLiteral("2 to Test Bear, 3 to Test Bear")) {
+            division = i;
+        }
+    }
+    ASSERT_GE(division, 0) << "the division that damages both blockers is on offer";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(game->getPendingResolve()->promptId);
+    answer.add_option(unsigned(division));
+    GameEventStorage dealt;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, dealt), Response::RespOk);
+    dealt.sendToGame(game);
     ASSERT_EQ(offers(players[0]).size(), 1);
     Server_Card *offer = offers(players[0]).first();
     EXPECT_EQ(offer->getOfferedEvent().eventSources.size(), 1) << "the two hits name their one source once";

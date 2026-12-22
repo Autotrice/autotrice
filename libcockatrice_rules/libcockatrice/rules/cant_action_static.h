@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_CANT_ACTION_STATIC_H
 #define COCKATRICE_RULES_CANT_ACTION_STATIC_H
 
@@ -89,6 +91,9 @@ struct CantSacrificeStatic
     ValidSelector card;   ///< ValidCard$: what can't be sacrificed
     bool hasCard = false; ///< no ValidCard$ means any permanent
     Cause cause = Cause::Any;
+    /// `ValidCause$ SpellAbility.OppCtrl`: only a sacrifice caused by an opponent's spell or ability. The server
+    /// compares the causing player with the static's controller.
+    bool causeOpponent = false;
     StaticCondition condition;
     QStringList reasons;
 
@@ -97,6 +102,24 @@ struct CantSacrificeStatic
         return present && reasons.isEmpty();
     }
     static CantSacrificeStatic parse(const ScriptAbility &ability);
+};
+
+/// `Mode$ CantPhaseIn|CantPhaseOut | ValidCard$ ...`: the matching cards can't phase in or out. A card being phased
+/// in is already phased out, so `phasedOutPermanent` only restates that and `phasedOutIsRemembered` is `IsRemembered`.
+struct CantPhaseStatic
+{
+    bool present = false;
+    bool phaseOut = false; ///< CantPhaseOut; false is CantPhaseIn
+    ValidSelector card;    ///< ValidCard$: which cards can't phase; absent means every card
+    bool hasCard = false;
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    static CantPhaseStatic parse(const ScriptAbility &ability);
 };
 
 /// `Mode$ CantPutCounter | ValidCard$ ... | CounterType$ ... | ValidPlayer$ ...`: counters can't be put on the matching

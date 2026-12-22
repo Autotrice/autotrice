@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // TimeTravel: the support side. The resolve side is game/effects/time_travel_handler.cpp in the network library.
 
 #include "../effect_registry.h"

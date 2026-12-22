@@ -626,6 +626,61 @@ public:
     }
 };
 
+const QString kEvenOddFamily = QStringLiteral("ChooseEvenOdd");
+
+/// CHOOSE-EVEN-ODD: asks the caster for odd or even and notes it for the later links of this resolve (a mass move or
+/// destroy reading `cmcChosenEvenOdd`). Nothing on the board changes, so there is nothing to undo.
+class ChooseEvenOddHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kEvenOddFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("ChooseEvenOdd")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const rules::EffectCheck *check = rules::EffectRegistry::instance().find(kEvenOddFamily);
+        if (!check || !check->checkWithSvars || !check->checkWithSvars(link, false, ctx.svars).isEmpty() ||
+            !ctx.caster || !ctx.remembered) {
+            return QStringLiteral("choose odd or even by hand");
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickMode;
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Choose odd or even");
+        PromptOption odd;
+        odd.key = QStringLiteral("odd");
+        odd.label = QStringLiteral("Odd");
+        PromptOption even;
+        even.key = QStringLiteral("even");
+        even.label = QStringLiteral("Even");
+        prompt.options = {odd, even};
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {};
+        }
+        ctx.remembered->chosenEvenOdd = keys.value(0) == even.key;
+        out.counts = false; // a choice alone changes nothing on the board
+        return {};
+    }
+
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+};
+
 const QString kStateFamily = QStringLiteral("ChosenState");
 const QString kKind = QStringLiteral("kind"); // F3-3: a CardStateEffect::Kind
 const QString kBefore = QStringLiteral("before");
@@ -708,11 +763,30 @@ public:
                                                                  : source->getChosenCards();
         const QList<int> beforePlayers = source->getRememberedPlayers();
         const bool beforeKnown = source->isRememberedKnown();
+        const bool removes = mode == effecthandlers::RememberMode::Remove;
         const bool keepsBefore =
-            kind == Imprinted || (kind == Remembered && mode == effecthandlers::RememberMode::Append);
+            !removes && (kind == Imprinted || (kind == Remembered && mode == effecthandlers::RememberMode::Append));
         QList<Server_Card *> after = keepsBefore ? before : QList<Server_Card *>();
+        QList<int> afterPlayers =
+            !removes && mode == effecthandlers::RememberMode::Append ? beforePlayers : QList<int>();
+        bool afterKnown = !removes && mode == effecthandlers::RememberMode::Append ? beforeKnown : true;
+        if (removes) {
+            // ForgetObjects$: the named objects leave the set; the rest stays as it was.
+            after = before;
+            afterPlayers = beforePlayers;
+            afterKnown = beforeKnown;
+            for (Server_Card *card : cards) {
+                after.removeAll(card);
+            }
+            for (int id : players) {
+                afterPlayers.removeAll(id);
+            }
+        }
         bool added = false;
         for (Server_Card *card : cards) {
+            if (removes) {
+                break;
+            }
             if (kind == Remembered && mode == effecthandlers::RememberMode::Clear) {
                 break;
             }
@@ -731,16 +805,14 @@ public:
         if (kind == Imprinted) {
             source->setImprintedCards(after);
         } else if (kind == Remembered) {
-            QList<int> afterPlayers = mode == effecthandlers::RememberMode::Append ? beforePlayers : QList<int>();
-            if (mode != effecthandlers::RememberMode::Clear) {
+            if (!removes) {
                 for (int id : players) {
                     if (!afterPlayers.contains(id)) {
                         afterPlayers.append(id);
                     }
                 }
             }
-            source->setRemembered(after, afterPlayers,
-                                  mode == effecthandlers::RememberMode::Append ? beforeKnown : true);
+            source->setRemembered(after, afterPlayers, afterKnown);
         } else {
             source->setChosenCards(after);
         }
@@ -763,7 +835,7 @@ public:
 
     void finish() override
     {
-        if (kind == Imprinted && source->getZone()) {
+        if (kind == Imprinted && mode != effecthandlers::RememberMode::Remove && source->getZone()) {
             source->rerecordImprintedCards(cards);
         }
     }
@@ -823,6 +895,10 @@ public:
         // Q3b2: the cards a link targeted: its own arrows, or the parent link's.
         const QList<EffectTarget> &definedFrom = spec.ownTargets ? ctx.targets : ctx.parentTargets;
         if (fromDefined && definedFrom.isEmpty()) {
+            if (!link.has(QStringLiteral("TargetMin")) ||
+                link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                return {}; // nothing was targeted and none was required: choose nothing
+            }
             const QString reason = QStringLiteral("no cards were targeted to choose from; choose by hand");
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                               QStringLiteral("resolve"));
@@ -898,6 +974,21 @@ public:
                     break;
                 }
             }
+            // StartingWith$: the script names who answers first ("starting with you", "starting with the opponent");
+            // the others follow in turn order. It overrides the active-player order above.
+            if (!spec.startingWith.isEmpty() && choosers.size() > 1) {
+                const bool you = spec.startingWith == QLatin1String("You");
+                int start = -1;
+                for (int i = 0; i < choosers.size(); ++i) {
+                    if ((choosers.at(i) == ctx.caster) == you) {
+                        start = i;
+                        break;
+                    }
+                }
+                if (start > 0) {
+                    std::rotate(choosers.begin(), choosers.begin() + start, choosers.end());
+                }
+            }
         } else if (spec.targetedChooser) {
             // "target opponent chooses": the player the caster's arrow names answers.
             if (!ctx.targeted || !ctx.targetPlayer) {
@@ -930,9 +1021,12 @@ public:
             }
             if (fromDefined) {
                 for (const EffectTarget &each : definedFrom) {
-                    if (each.card && each.card->getZone() &&
-                        each.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
-                        !pool.contains(each.card)) {
+                    // The targeted cards: on the battlefield, or wherever the link's TgtZone$ had them read
+                    // (a graveyard choice takes the graveyard cards as they are).
+                    const bool where =
+                        spec.targetZoneChoice || (each.card && each.card->getZone() &&
+                                                  each.card->getZone()->getName() == QLatin1String(ZoneNames::TABLE));
+                    if (each.card && where && !pool.contains(each.card)) {
                         pool.append(each.card);
                     }
                 }
@@ -1072,6 +1166,15 @@ public:
                         }
                     }
                 }
+            }
+            if (spec.targetZoneChoice) {
+                // The link's targets already are the choice: nothing is asked again (Command the Dreadhorde).
+                for (Server_Card *card : pool) {
+                    if (!chosen.contains(card)) {
+                        chosen.append(card);
+                    }
+                }
+                continue;
             }
             if (!spec.greatest.isEmpty()) {
                 const bool power = spec.greatest == QLatin1String("Power");
@@ -1484,10 +1587,25 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeChooseDirectionHandler(
     return std::make_shared<ChooseDirectionHandler>();
 }
 
-std::shared_ptr<PlannedEffect>
-effecthandlers::makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards, bool skipUnmoved)
+std::shared_ptr<const EffectHandler> effecthandlers::makeChooseEvenOddHandler()
 {
-    return std::make_shared<CardStateEffect>(source, CardStateEffect::Imprinted, cards, skipUnmoved);
+    return std::make_shared<ChooseEvenOddHandler>();
+}
+
+std::shared_ptr<PlannedEffect> effecthandlers::makeImprintEffect(Server_Card *source,
+                                                                 const QList<Server_Card *> &cards,
+                                                                 bool skipUnmoved,
+                                                                 RememberMode mode)
+{
+    return std::make_shared<CardStateEffect>(source, CardStateEffect::Imprinted, cards, skipUnmoved, QList<int>(),
+                                             mode);
+}
+
+std::shared_ptr<PlannedEffect> effecthandlers::makeForgetChosenEffect(Server_Card *source,
+                                                                      const QList<Server_Card *> &cards)
+{
+    return std::make_shared<CardStateEffect>(source, CardStateEffect::Chosen, cards, false, QList<int>(),
+                                             RememberMode::Remove);
 }
 
 std::shared_ptr<PlannedEffect> effecthandlers::makeRememberEffect(Server_Card *source,

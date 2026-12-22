@@ -501,39 +501,41 @@ TEST_F(ZoneAllShuffleTest, ShuffleNonMandatorySupportCheck)
             .isEmpty());
 }
 
-TEST_F(ZoneAllShuffleTest, SearchShuffleQuestionCanBeDeclined)
+// #2181 made `ShuffleNonMandatory$` on a library search a mark of a conditional shuffle, never a question: the
+// search goes straight to the pick and the library is shuffled afterwards.
+TEST_F(ZoneAllShuffleTest, SearchAsksNoShuffleQuestionAndShuffles)
 {
     startGame();
     Server_Card *spell = put(players[0], "Test Finds", ZoneNames::STACK);
     GameEventStorage ask;
     ASSERT_EQ(resolveInto(players[0], spell, ask), Response::RespOk) << refusalReason(ask).toStdString();
     const Event_PromptRequest question = requestOf(ask);
-    ASSERT_EQ(question.prompt().options_size(), 2) << "the shuffle question comes first";
-    ASSERT_EQ(optionWithLabel(question, "Don't shuffle"), 1);
-    GameEventStorage pick;
-    ASSERT_EQ(answer(players[0], pendingId(), {1u}, pick), Response::RespOk);
-    const int bear = optionWithLabel(requestOf(pick), "Test Bear");
-    ASSERT_GE(bear, 0);
+    EXPECT_EQ(optionWithLabel(question, "Don't shuffle"), -1) << "no shuffle question";
+    EXPECT_EQ(optionWithLabel(question, "Shuffle your library"), -1) << "no shuffle question";
+    const int bear = optionWithLabel(question, "Test Bear");
+    ASSERT_GE(bear, 0) << "the search pick comes first";
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], pendingId(), {unsigned(bear)}, done), Response::RespOk);
     EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), 1);
-    EXPECT_FALSE(hasShuffle(ask) || hasShuffle(pick) || hasShuffle(done)) << "the shuffle was declined";
+    EXPECT_TRUE(hasShuffle(done)) << "the library was shuffled after the search";
 }
 
-TEST_F(ZoneAllShuffleTest, SearchShuffleQuestionCanBeAccepted)
+// A targeted move into a library with `ShuffleNonMandatory$ True` still asks (see
+// TargetedMoveShuffleQuestionCanBeDeclined); accepting shuffles.
+TEST_F(ZoneAllShuffleTest, TargetedMoveShuffleQuestionCanBeAccepted)
 {
     startGame();
-    Server_Card *spell = put(players[0], "Test Finds", ZoneNames::STACK);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    const int inLibrary = countNamed(players[0], ZoneNames::DECK, "Test Bear");
+    Server_Card *spell = castAt(players[0], "Test Recycle", bear);
+    ASSERT_NE(spell, nullptr);
     GameEventStorage ask;
     ASSERT_EQ(resolveInto(players[0], spell, ask), Response::RespOk) << refusalReason(ask).toStdString();
     ASSERT_EQ(optionWithLabel(requestOf(ask), "Shuffle your library"), 0);
-    GameEventStorage pick;
-    ASSERT_EQ(answer(players[0], pendingId(), {0u}, pick), Response::RespOk);
-    const int bear = optionWithLabel(requestOf(pick), "Test Bear");
-    ASSERT_GE(bear, 0);
     GameEventStorage done;
-    ASSERT_EQ(answer(players[0], pendingId(), {unsigned(bear)}, done), Response::RespOk);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), 1);
+    ASSERT_EQ(answer(players[0], pendingId(), {0u}, done), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, "Test Bear"), inLibrary + 1);
     EXPECT_TRUE(hasShuffle(done)) << "the library was shuffled";
 }
 
@@ -622,7 +624,8 @@ TEST_F(ZoneAllShuffleTest, DestinationAlternativeSupportCheck)
                   ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | "
                                        "DestinationAlternative$ Graveyard")),
               QStringList{});
-    // A conditional alternative (DestAltSVar) and a destination the server doesn't read stay manual.
+    // A conditional alternative whose expression can't be read without the face's SVars, and a destination the
+    // server doesn't read, stay manual.
     for (const char *manual :
          {"SP$ ChangeZone | Origin$ Library | Destination$ Hand | DestinationAlternative$ Battlefield | DestAltSVar$ X",
           "SP$ ChangeZone | Origin$ Hand | Destination$ Library | DestinationAlternative$ Exile"}) {

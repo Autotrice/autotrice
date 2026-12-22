@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // PeekAndReveal: the support side. The resolve side is game/effects/peek_reveal_handler.cpp in the network library.
 // Automated: the caster looks at the top N cards (N a number up to kMaxPeek) of their own library, or of each library
 // `Defined$` names, in private, reveals them to everyone (`NoPeek$ True`), or both, and the cards can be remembered
@@ -90,6 +92,7 @@ void registerPeekAndRevealChecks(EffectRegistry &registry)
         return checkPeekAndReveal(ability, playerChosen, nullptr);
     };
     check.checkWithSvars = checkPeekAndReveal;
+    check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("PeekAndReveal"), check);
 }
 

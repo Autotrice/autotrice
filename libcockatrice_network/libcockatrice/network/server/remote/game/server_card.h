@@ -134,6 +134,10 @@ struct TriggerEventRecord
     /// ability (BecomesTarget): last known, kept after the source leaves or changes hands (CR 608.2h); -1 unknown.
     /// Defined$ TriggeredSourceController. Z: n/a (on the offer token); R: no; U: yes (whole record).
     int damageSourceController = -1;
+    /// The controller of the spell or ability that caused the event (the discard a Discarded trigger is about),
+    /// recorded when it happened; -1 unknown. Defined$ TriggeredCauseController. Z: n/a (on the offer token);
+    /// R: no; U: yes (whole record).
+    int causeController = -1;
 
     /// COPY-BATCH: a ChangesZoneAll trigger's own matching cards (Defined$ TriggeredCards), as they were when the
     /// event fired. Parallel to batchZoneChanges. Z: n/a (on the offer token); R: no; U: yes (whole record).
@@ -208,6 +212,13 @@ struct CardRulesState
     /// U: yes (restore() copies the struct).
     QString departedCopyOf;
     int departedZoneChanges = -1;
+    /// ATTACHED-BY-LKI: the permanent this card was attached to when it last left the battlefield, with the
+    /// zone-change count of that leaving (the count before the move) and of the host then, so a card or host that
+    /// moved since is a new object (rule 400.7). Read by `Defined$ AttachedBy <card>`. Z: set at each leaving from a
+    /// battlefield, never cleared by the reset; R: no; U: yes (restore() copies the struct).
+    QPointer<Server_ArrowTarget> departedAttachedTo;
+    int departedAttachedToZoneChanges = -1;
+    int departedAttachedToHostZoneChanges = -1;
     /// ETB-CLONE-MODS: the exceptions a copy effect applied (CR 707.9), part of the copiable values: types and keywords
     /// added, set power/toughness, and "isn't legendary". Empty when there are none. Z: any reset (with copyOf);
     /// R: through the granted keywords, the "Copy of:" annotation and the copied P/T the server computes; U: yes
@@ -407,6 +418,9 @@ struct CardRulesState
     /// STATIC-OPTIONAL-COST, server-only: the caster's answer, asked as the spell resolves, to whether its optional
     /// additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
     int optionalCostPaid = -1;
+    /// KW-BARGAIN, server-only: the caster's answer, asked as the spell with K:Bargain resolves, to whether the
+    /// bargain additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
+    int bargained = -1;
     /// GIFT, server-only: who the caster promised the gift to when CostPayer asked (-2: unknown, a manual cast; -1: no
     /// gift; otherwise the opponent's player id). Z, R, U as timesKicked; copied by a copied spell (707.10).
     int giftPromisedTo = -2;
@@ -443,6 +457,9 @@ struct CardRulesState
     /// them. Recorded after the cost moved them. Z, R, U: as paidSacrificed.
     QList<RememberedObject> paidSacrificedObjects;
     QList<RememberedObject> paidDiscardedObjects;
+    /// The cards an ExileFromGrave / Exile cost exiled, as objects, so `Defined$ Exiled` names them (Forge's
+    /// spelling of the cost-exiled card). Z, R, U: as paidSacrificed.
+    QList<RememberedObject> paidExiledObjects;
     /// PW-LOYALTY, server-only: the game's turn epoch when a loyalty cost was last paid (-1: never). Z: when the
     /// permanent enters the battlefield (resetOnEnterBattlefield, automated games only); R: no; U: yes.
     int loyaltyPaidEpoch = -1;
@@ -453,6 +470,11 @@ struct CardRulesState
     /// activationEpoch. Z: when the permanent enters the battlefield (automated games only); R: no; U: yes.
     int activationEpoch = -1;
     QMap<int, int> activationCounts;
+    /// The epoch a count that no turn change clears is kept under (a trigger's `GameActivationLimit$`).
+    static constexpr int kGameEpoch = -2;
+    /// ACTIVATION-LIMIT, server-only: the game-long counts (GameActivationLimit$), keyed like activationCounts but
+    /// kept for the whole game. Z: when the permanent enters the battlefield; R: no; U: yes.
+    QMap<int, int> gameActivationCounts;
     /// On an ability token: its activation was counted against its source and not taken back yet; `resolving` is set
     /// while the resolver runs, so the token leaving the stack then is not a decline. Z: activationCounted on leaving
     /// the stack (not while resolving); R: no; U: yes.
@@ -1059,13 +1081,26 @@ public:
             rules.loyaltyPaidCount = 0;
         }
     }
-    /// Activations of ability @p abilityIndex during turn @p epoch (0 in any other turn).
+    /// Activations of ability @p abilityIndex during turn @p epoch (0 in any other turn), or ever when @p epoch is
+    /// kGameEpoch (GameActivationLimit$).
     int getActivationCount(int abilityIndex, int epoch) const
     {
+        if (epoch == CardRulesState::kGameEpoch) {
+            return rules.gameActivationCounts.value(abilityIndex, 0);
+        }
         return rules.activationEpoch == epoch ? rules.activationCounts.value(abilityIndex, 0) : 0;
     }
     void addActivation(int abilityIndex, int epoch, int delta = 1)
     {
+        if (epoch == CardRulesState::kGameEpoch) {
+            const int now = qMax(0, rules.gameActivationCounts.value(abilityIndex, 0) + delta);
+            if (now == 0) {
+                rules.gameActivationCounts.remove(abilityIndex);
+            } else {
+                rules.gameActivationCounts.insert(abilityIndex, now);
+            }
+            return;
+        }
         if (rules.activationEpoch != epoch) {
             rules.activationEpoch = epoch;
             rules.activationCounts.clear();
@@ -1179,13 +1214,15 @@ public:
                       std::optional<QList<rules::CardFacts>> discarded,
                       QList<RememberedObject> sacrificedObjects = {},
                       QList<RememberedObject> discardedObjects = {},
-                      std::optional<QList<rules::CardFacts>> exiled = std::nullopt)
+                      std::optional<QList<rules::CardFacts>> exiled = std::nullopt,
+                      QList<RememberedObject> exiledObjects = {})
     {
         rules.paidSacrificed = std::move(sacrificed);
         rules.paidDiscarded = std::move(discarded);
         rules.paidExiled = std::move(exiled);
         rules.paidSacrificedObjects = std::move(sacrificedObjects);
         rules.paidDiscardedObjects = std::move(discardedObjects);
+        rules.paidExiledObjects = std::move(exiledObjects);
     }
     const QList<RememberedObject> &getPaidSacrificedObjects() const
     {
@@ -1194,6 +1231,10 @@ public:
     const QList<RememberedObject> &getPaidDiscardedObjects() const
     {
         return rules.paidDiscardedObjects;
+    }
+    const QList<RememberedObject> &getPaidExiledObjects() const
+    {
+        return rules.paidExiledObjects;
     }
     std::optional<int> getRolledResult(int rollNumber) const
     {
@@ -1241,6 +1282,14 @@ public:
     void setOptionalCostPaid(int paid)
     {
         rules.optionalCostPaid = paid;
+    }
+    int getBargained() const
+    {
+        return rules.bargained;
+    }
+    void setBargained(int bargained)
+    {
+        rules.bargained = bargained;
     }
     void setKickerPaid(int kicks, bool buyback)
     {
@@ -1535,6 +1584,21 @@ public:
     {
         return zoneChangesThen >= 0 && rules.departedZoneChanges == zoneChangesThen ? rules.departedCopyOf : QString();
     }
+    /// ATTACHED-BY-LKI: the permanent this card was attached to when it left the battlefield at zone-change count
+    /// @p zoneChangesThen (the count its leaving event recorded); null when it was attached to nothing or either
+    /// object has moved since (rule 400.7).
+    Server_Card *departedAttachedToAt(int zoneChangesThen) const
+    {
+        auto *host = static_cast<Server_Card *>(rules.departedAttachedTo.data());
+        if (!host || zoneChangesThen < 0 || rules.departedAttachedToZoneChanges != zoneChangesThen ||
+            host->getZoneChanges() != rules.departedAttachedToHostZoneChanges) {
+            return nullptr;
+        }
+        return host;
+    }
+    /// Records @p host as the permanent this card is attached to as it leaves the battlefield: the zone-change
+    /// count is the one before the move, like departedMemoryAt.
+    void setDepartedAttachedTo(Server_Card *host);
     const CardRulesState::CopyMods &getCopyMods() const
     {
         return rules.copyMods;

@@ -15,8 +15,8 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <climits>
 #include <QString>
+#include <climits>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
@@ -35,13 +35,14 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/room_event.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
-#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/protocol/pb/session_event.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/card_ref.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -449,7 +450,8 @@ TEST_F(CommanderRulesTest, CommanderNamesInCommentsTrailerSeedWhenNoCardIsFlagge
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
     }
-    deck.setComments(QString("Notes\n\n[webatrice] {\"v\":1,\"commanders\":[\"%1\",\"%2\"]}").arg(COMMANDER_A, COMMANDER_C));
+    deck.setComments(
+        QString("Notes\n\n[webatrice] {\"v\":1,\"commanders\":[\"%1\",\"%2\"]}").arg(COMMANDER_A, COMMANDER_C));
     playerADeck = deck.writeToString_Native().toStdString();
     startGame(true);
 
@@ -511,8 +513,8 @@ TEST_F(CommanderRulesTest, SideboardLegendsAreTheCommandersWhenScriptsSayWhichCa
     server.hasLibrary = true;
     server.library.addScript("atraxa",
                              QString("Name:%1\nTypes:Legendary Creature Phyrexian Angel Horror\n").arg(COMMANDER_A));
-    server.library.addScript("belief", "Name:Resurgent Belief\nTypes:Sorcery\n");
-    playerADeck = sideboardDeck({COMMANDER_A, "Resurgent Belief"});
+    server.library.addScript("belief", "Name:Test Sorcery Alpha\nTypes:Sorcery\n");
+    playerADeck = sideboardDeck({COMMANDER_A, "Test Sorcery Alpha"});
     startGame(true);
 
     Server_CardZone *command = zone(playerA, ZoneNames::COMMAND);
@@ -524,7 +526,7 @@ TEST_F(CommanderRulesTest, SideboardLegendsAreTheCommandersWhenScriptsSayWhichCa
 TEST_F(CommanderRulesTest, AmbiguousSideboardStaysManual)
 {
     // Two names and no scripts to tell them apart: nothing is guessed.
-    playerADeck = sideboardDeck({COMMANDER_A, "Resurgent Belief"});
+    playerADeck = sideboardDeck({COMMANDER_A, "Test Sorcery Alpha"});
     startGame(true);
     EXPECT_TRUE(zone(playerA, ZoneNames::COMMAND)->getCards().isEmpty());
     EXPECT_EQ(zone(playerA, ZoneNames::SIDEBOARD)->getCards().size(), 2);
@@ -742,7 +744,7 @@ TEST_F(CommanderRulesTest, HandSizeNoticeWhenTurnEndsAboveSeven)
     player->drawCards(ges, 8);
     ASSERT_EQ(handSize(player), 8);
     uiA->notices.clear();
-    game->nextTurn();
+    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(uiA->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 1);
 
     // Seven is fine.
@@ -840,8 +842,8 @@ TEST_F(CommanderRulesTest, StolenCommanderInOpponentCommandZoneIsNotReregistered
     CardToMove toCommand;
     toCommand.set_card_id(commanderA->getId());
     const QList<const CardToMove *> toCommandCards = {&toCommand};
-    ASSERT_EQ(playerB->moveCard(ges, zone(playerB, ZoneNames::TABLE), toCommandCards,
-                                zone(playerB, ZoneNames::COMMAND), 0, 0, false, false, false),
+    ASSERT_EQ(playerB->moveCard(ges, zone(playerB, ZoneNames::TABLE), toCommandCards, zone(playerB, ZoneNames::COMMAND),
+                                0, 0, false, false, false),
               Response::RespOk);
     EXPECT_FALSE(playerB->ownsCommander(commanderA));
     EXPECT_EQ(playerB->getCommanderTaxCounterId(commanderA), -1);

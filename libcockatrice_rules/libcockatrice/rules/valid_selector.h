@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_VALID_SELECTOR_H
 #define COCKATRICE_RULES_VALID_SELECTOR_H
 
@@ -91,6 +93,18 @@ struct CardFacts
         int triggeredDefender = -1; ///< the player an attacker is attacking
     };
     OwnedByIds ownedBy;
+    /// OWNED-BY: the player whose turn it is, for `OwnedBy Player.Active` / `ControlledBy Player.Active`. -1 where
+    /// the caller did not read the game's active player.
+    int activePlayerId = -1;
+    /// CONTROLLER-REFS: whether the card's controller has three or more poison counters (`ControlledBy
+    /// Opponent.IsCorrupted`, `Player.IsCorrupted`). Known only where the caller read the controller's counters.
+    bool controllerIsCorruptedKnown = false;
+    bool controllerIsCorrupted = false;
+    /// `ControllerControls<sel>[_<cmp><n>]`: how many permanents of each type word the card's controller controls,
+    /// from one board pass. A selector not in the map counts as zero once the counts are known; without them the
+    /// property answers Unknown, never No.
+    bool controllerPermanentCountsKnown = false;
+    QHash<QString, int> controllerPermanentCounts;
     /// CONTROLLER-REFS: the players a `ControlledBy <player spec>` / `OwnedBy <player spec>` /
     /// `EnteredUnder <player spec>` property names beyond OwnedByIds. Empty / -1 means the caller did not resolve
     /// that player, which answers Unknown, never No.
@@ -218,6 +232,10 @@ struct CardFacts
     /// it. Each Known flag is set only by a caller that has the remembered cards and can read the combat state.
     bool blockedThisTurnKnown = false;
     bool blockedThisTurn = false;
+    /// BLOCKED-SINCE-UPKEEP: `blockedOrBeenBlockedSinceYourLastUpkeep`: the card blocked or was blocked since the end
+    /// of a player's last upkeep (TurnHistory::blockedSinceUpkeep). Known where the turn history is read.
+    bool blockedSinceUpkeepKnown = false;
+    bool blockedOrBeenBlockedSinceUpkeep = false;
     bool blockingRememberedKnown = false;
     bool blockingRemembered = false;
     bool blockedRememberedKnown = false;
@@ -235,6 +253,10 @@ struct CardFacts
     /// both, as the server keeps them). bottomOfZoneKnown is false in other zones.
     bool bottomOfZoneKnown = false;
     bool isBottomOfZone = false;
+    /// `Above`: the card is above the selector's source in the same ordered zone (a graveyard, where the server
+    /// keeps the top card first). aboveSourceKnown is false where the facts were built without a source in that zone.
+    bool aboveSourceKnown = false;
+    bool aboveSource = false;
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
@@ -262,6 +284,9 @@ struct CardFacts
         bool isTriggeredAttacker = false;
         bool attackedYouThisTurnKnown = false;
         bool attackedYouThisTurn = false;
+        /// ATTACKED-THIS-COMBAT: how many creatures were declared as attackers in the combat now going on
+        /// (`attackedThisCombat <op><n>`), from the turn history's per-combat count. -1 where the history is not read.
+        int attackersThisCombat = -1;
         /// T6-SEL-COMBAT-REFS: the card blocks an attacker controlled by the resolving player
         /// (`blockingCreatureYouCtrl`), or an attacker the source is attached to (`blockingEnchanted` /
         /// `blockingEquipped`; the facts carry one attachment relation, the call site's source).
@@ -273,6 +298,11 @@ struct CardFacts
     CombatRefs combat;
     bool tokenKnown = false; ///< isToken is meaningful
     bool isToken = false;
+    /// `copiedSpell` / `!copiedSpell`: the object is a copy of a spell (a token on the stack that is not an offered
+    /// ability or trigger). Known wherever the server read the card's zone: a copy ceases to exist when it leaves the
+    /// stack (CR 111.7), so a card anywhere else is not one.
+    bool copiedSpellKnown = false;
+    bool copiedSpell = false;
     bool isEmblem = false; ///< CR 114.5: an emblem rather than a card or permanent
     /// ALT-S3: `kicked`: the spell was cast with its kicker paid. kickedKnown is false for a card whose cast the server
     /// did not see paid (manual play), which makes the property unanswerable.
@@ -396,6 +426,12 @@ struct CardFacts
     /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
     bool dealtDamageByKnown = false;
     bool dealtDamageByThisTurn = false;
+    /// DAMAGED-BY: the cards that damaged this card this turn (`DamagedBy <selector>`), as facts of those cards so
+    /// the nested selector is judged like any other card (a bare `DamagedBy` is `DamagedBy Self`). damagedByKnown is
+    /// false where the turn history is not read (automation off, or truncated), which makes the property
+    /// unanswerable rather than "no".
+    bool damagedByKnown = false;
+    QList<std::shared_ptr<const CardFacts>> damagedBySources;
     /// `equipped`: an Equipment is attached to the card. equippedKnown is false when an attached card's types are
     /// unknown.
     bool equippedKnown = false;
@@ -425,6 +461,13 @@ struct CardFacts
     /// attachedCardFacts is the complete list of this card's attachments (an empty list then means "none"), so an
     /// attachment selector can answer No instead of Unknown.
     bool attachedCardsKnown = false;
+    /// `Spell.IsTargeting <selector>`: the targets of a stack object, read from the arrows drawn from it.
+    /// stackTargetsKnown is false away from the stack or where the caller did not read the arrows, which makes the
+    /// property unanswerable rather than "targets nothing".
+    bool stackTargetsKnown = false;
+    QList<std::shared_ptr<const CardFacts>> targetCardFacts; ///< the card targets, as facts
+    QList<int> targetPlayerIds;                              ///< the player targets, by player id
+    int stackCasterId = -1; ///< who cast the stack object, for the `You` / `Opponent` target forms
     /// The resolving source's facts, for the source-relative attachment properties (`CanEnchantSource`,
     /// `CanBeEnchantedBy`, `CanEnchantEquippedBy`). Null where the caller did not read the source.
     std::shared_ptr<const CardFacts> sourceFacts;
@@ -781,6 +824,12 @@ public:
     [[nodiscard]] bool usesDefender() const
     {
         return source.contains(QLatin1String("DefenderCtrl"));
+    }
+    /// DAMAGED-BY: the selector reads this turn's damage history (`DamagedBy`), so the caller has to fill
+    /// CardFacts::damagedBySources (serverrules::fillDamagedByFacts) before matching.
+    [[nodiscard]] bool readsDamagedBy() const
+    {
+        return source.contains(QLatin1String("DamagedBy"));
     }
 
     [[nodiscard]] Match matches(const CardFacts &card) const;

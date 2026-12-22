@@ -195,8 +195,15 @@ TEST(T5ReplCountEvents, OtherReadsStayManualForNow)
                          {"X", "ReplaceCount$CounterNum/Plus.1"}})
                   .kind,
               ReplacementSpec::Unsupported);
-    // "Instead lose that much life" is another event, not an amount of life gained.
-    EXPECT_EQ(parseLine("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RLoseLife",
+    // #2144 reads "instead lose that much life" (Plague Drone, Tainted Remedy) as a life-gain line with loseInstead.
+    EXPECT_NE(parseLine("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RLoseLife",
+                        {{"RLoseLife", "DB$ LoseLife | LifeAmount$ X | Defined$ ReplacedPlayer"},
+                         {"X", "ReplaceCount$LifeGained"}})
+                  .kind,
+              ReplacementSpec::Unsupported);
+    // Rain of Gore's source filter is not carried by a life change, so that line stays manual.
+    EXPECT_EQ(parseLine("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Player | "
+                        "ValidSource$ SpellAbility | ReplaceWith$ RLoseLife",
                         {{"RLoseLife", "DB$ LoseLife | LifeAmount$ X | Defined$ ReplacedPlayer"},
                          {"X", "ReplaceCount$LifeGained"}})
                   .kind,

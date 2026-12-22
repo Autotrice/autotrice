@@ -103,8 +103,14 @@ TEST(T6SelSpellBase, TargetSpecBlamesTheValidTgtsParameter)
     EXPECT_FALSE(ability.isSupported());
     EXPECT_EQ(ability.unsupported, QStringList{QStringLiteral("ValidTgts.!hasManaAbility")});
     // The player forms keep their own single reason (the whole form, not just its property).
-    EXPECT_EQ(TargetSpec::parse(QStringLiteral("Player.!CardOwner")).unsupported,
-              QStringList{QStringLiteral("ValidTgts.Player.!CardOwner")});
+    // `Player.!CardOwner` is enforced now (Crown of Doom); a property the target reader can't judge is still named.
+    const TargetSpec notOwner = TargetSpec::parse(QStringLiteral("Player.!CardOwner"));
+    EXPECT_TRUE(notOwner.isSupported());
+    EXPECT_TRUE(notOwner.notCardOwner);
+    EXPECT_EQ(TargetSpec::parse(QStringLiteral("Player.LostLifeThisTurn")).unsupported,
+              QStringList{QStringLiteral("ValidTgts.Player.LostLifeThisTurn")});
+    EXPECT_EQ(TargetSpec::parse(QStringLiteral("Player.Bogus")).unsupported,
+              QStringList{QStringLiteral("ValidTgts.Player.Bogus")});
 }
 
 TEST(T6SelSpellBase, SpellTargetIsACardTarget)

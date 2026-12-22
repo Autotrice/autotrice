@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_REPLACEMENT_SPEC_H
 #define COCKATRICE_RULES_REPLACEMENT_SPEC_H
 
@@ -164,6 +166,10 @@ struct ReplacementSpec
         /// (EtbDevour::parseFace, EtbCopySpec::parse, EtbChooseSpec::parse) read @ref enterPrompt and the server
         /// asks and applies it in EnterPromptQueue / EnterBatch.
         EnterPromptLine,
+        /// `Event$ BeginTurn | ActiveZones$ Battlefield | [ValidPlayer$ <You|Opponent>] | ExtraTurn$ True |
+        /// Skip$ True` ("if a player would begin an extra turn, that player skips that turn instead"). The server
+        /// drops that extra turn from the queue when it would begin (see @ref extraTurnSkip).
+        ExtraTurnSkipLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -255,19 +261,6 @@ struct ReplacementSpec
     } enterTapped;
 
     /**
-     * T5B: `DamagedBy` / `DamagedBy Remembered` lifted out of a Moved subject. ValidSelector knows the shape
-     * but cannot judge it (it needs this turn's damage history), so the server checks it: the card moving must
-     * have been damaged this turn by the line's holder (@ref byHolder) or by one of the remembered cards
-     * (@ref byRemembered, an Effect-held line).
-     */
-    struct DamagedByFilter
-    {
-        bool present = false;
-        bool byHolder = false;
-        bool byRemembered = false;
-    };
-
-    /**
      * Description of a "would go to the graveyard, goes elsewhere instead" line (self "would die ->
      * exile / hand / library", or Rest in Peace / Leyline of the Void style global redirects). When
      * supported() the kind is GraveyardRedirect and the server applies it to automated moves to a
@@ -282,7 +275,6 @@ struct ReplacementSpec
         ValidSelector validCard;          ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
         bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
-        DamagedByFilter damagedBy;        ///< `DamagedBy` / `DamagedBy Remembered` on the subject
         /// `Discard$ True | EffectOnly$ True`: only a card discarded by an effect (not a cost, not a state move)
         bool effectDiscardOnly = false;
         /// `Optional$ True`: the card's owner may decline, and the card then goes to the graveyard as usual
@@ -308,7 +300,6 @@ struct ReplacementSpec
         ValidSelector validCard;          ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
         bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
-        DamagedByFilter damagedBy;        ///< `DamagedBy` / `DamagedBy Remembered` on the subject
         QString newDestination;           ///< `Exile` or `Library` (Forge names)
         int libraryPosition = 0;          ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
         bool shuffle = false;             ///< `Shuffle$ True`: the card is shuffled in (no position)
@@ -441,6 +432,45 @@ struct ReplacementSpec
             return count;
         }
     } tokenAmount;
+
+    /**
+     * BEGIN-TURN-SKIP: a `Event$ BeginTurn | ActiveZones$ Battlefield | [ValidPlayer$ <You|Opponent>] | ExtraTurn$
+     * True | Skip$ True` line ("if a player would begin an extra turn, that player skips that turn instead").
+     * The server drops that extra turn from the queue when it would begin. Any other key (IsPresent$, Optional$,
+     * ReplaceWith$, a body) is not read.
+     */
+    struct ExtraTurnSkip
+    {
+        /// Whose extra turn the line skips, judged against the permanent's controller. Every player when none is named.
+        enum class Who
+        {
+            EveryPlayer,
+            Holder,   ///< `ValidPlayer$ You`: only the controller's extra turn
+            Opponent, ///< `ValidPlayer$ Opponent`: only an opponent's extra turn
+        };
+        bool present = false;
+        Who who = Who::EveryPlayer;
+
+        /// Whether the permanent carrying this line, controlled by @p holderPlayerId, skips @p turnPlayerId's extra
+        /// turn.
+        [[nodiscard]] bool appliesTo(int turnPlayerId, int holderPlayerId) const
+        {
+            if (!present) {
+                return false;
+            }
+            switch (who) {
+                case Who::EveryPlayer:
+                    return true;
+                case Who::Holder:
+                    return holderPlayerId == turnPlayerId;
+                case Who::Opponent:
+                    return holderPlayerId != turnPlayerId;
+            }
+            return false;
+        }
+
+        static ExtraTurnSkip parse(const ScriptAbility &line);
+    } extraTurnSkip;
 
     /**
      * FX-PREVENT: a "prevent all damage" line (`Event$ DamageDone | Prevent$ True`), applied only when an Effect holds
@@ -644,6 +674,8 @@ struct ReplacementSpec
         bool hellbent = false;           ///< `Hellbent$ True`
         /// t5b: `Prevent$ True`: the draw is skipped instead of drawn (numCards is then 0).
         bool prevent = false;
+        /// t8-339: `Prevent$ True | Optional$ True`: the controller is asked whether to skip this draw.
+        bool optional = false;
     } drawAmount;
 
     /// C1-2: a `ReplaceWith$ <DB$ ...>` body on a Draw/DrawCards line that no other parser took. `kind` stays
@@ -668,6 +700,9 @@ struct ReplacementSpec
         /// six or more quest counters"). The draw gate measures it against the holder's board before the line applies;
         /// an unmeasurable gate keeps the line manual.
         StaticCondition condition;
+        /// D3: the body ended with the self-exile tail (`ChangeZone | Defined$ Self | Origin$ Command | Destination$
+        /// Exile`), which @ref body no longer follows: the Effect that holds the line is used up when the body runs.
+        bool retiresEffect = false;
     };
     std::optional<RunChain> runChain;
 

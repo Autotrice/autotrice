@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // ChangeZoneAll and SacrificeAll: the support side. The resolve side is game/effects/zone_all_handler.cpp in the
 // network library.
 
@@ -130,7 +132,9 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "RememberLKI",
                                           "Imprint",
                                           "ExileFaceDown",
-                                          "Hidden"};
+                                          "Hidden",
+                                          "WithCountersType",
+                                          "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
     // nothing. Any other value would name them to the table.
@@ -216,6 +220,14 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
          spec.origins.first() == ZoneMoveSpec::Zone::Battlefield)) {
         reasons.append(QStringLiteral("param:ChangeZoneAll.Tapped"));
     }
+    // ZONE-MOVE-OPTIONS: `WithCountersType$` / `WithCountersAmount$` on a mass move onto the battlefield. The shared
+    // reader judges the counter names and the amount; the origin is any zone the batch moves out of (the origin shape
+    // itself is checked above).
+    reasons.append(
+        counterShapeReasons(ability,
+                            {QStringLiteral("Hand"), QStringLiteral("Graveyard"), QStringLiteral("Battlefield"),
+                             QStringLiteral("Exile"), QStringLiteral("Library")},
+                            QStringLiteral("Battlefield"), svars, QStringLiteral("ChangeZoneAll")));
     if (ability.has(QStringLiteral("GainControl"))) {
         const QString val = ability.param(QStringLiteral("GainControl")).trimmed();
         if ((val != QLatin1String("True") && val != QLatin1String("False")) ||
@@ -233,23 +245,13 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     bool playerTargeted = false;
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-        // Several targets (TargetMin$ / TargetMax$ above 1): each target player's zone is acted on in turn. Only
-        // fixed bounds are read; a computed one (TargetMax$ X) stays manual.
-        // A bound that does not parse, or a minimum above the maximum, stays manual.
-        const auto fixedBound = [&](const char *key, int &value) {
-            if (!ability.has(QLatin1String(key))) {
-                return true;
-            }
-            bool ok = false;
-            value = ability.param(QLatin1String(key)).trimmed().toInt(&ok);
-            return ok;
-        };
-        int minTargets = 0;
-        int maxTargets = 1;
+        // Several targets (TargetMin$ / TargetMax$ above 1): each target player's zone is acted on in turn
+        // (zone_all_handler declares multipleTargets). The shared target planner judges the bounds: a plain
+        // integer, or an amount the server works out at resolve (TargetMax$ MaxTgt from an SVar). An amount it
+        // can't count, or a minimum above the maximum, stays manual.
+        const QMap<QString, QString> noSvars;
         playerTargeted = target.players != TargetSpec::None && !target.hasCards && target.isSupported() &&
-                         fixedBound("TargetMin", minTargets) && fixedBound("TargetMax", maxTargets) &&
-                         (!ability.has(QStringLiteral("TargetMin")) || !ability.has(QStringLiteral("TargetMax")) ||
-                          minTargets <= maxTargets);
+                         targetCountReasons(ability, svars ? *svars : noSvars).isEmpty();
     }
     // A missing ChangeType$ is every card, as the resolver reads it (zone_all_handler.cpp).
     for (const QString &alt :
@@ -369,9 +371,11 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
         // Remembered / Targeted: cards an earlier link remembered or targeted (the chain check keeps them manual when
         // no earlier link produces them); each goes to its owner's graveyard from its controller's battlefield.
+        // AttachedBy: the permanent the named card is attached to (definedresolver reads the host).
         const bool readable = spec.kind == DefinedSpec::Self || spec.kind == DefinedSpec::Enchanted ||
                               spec.kind == DefinedSpec::Equipped || spec.kind == DefinedSpec::Remembered ||
-                              spec.kind == DefinedSpec::Targeted || spec.kind == DefinedSpec::ChosenCard;
+                              spec.kind == DefinedSpec::Targeted || spec.kind == DefinedSpec::ChosenCard ||
+                              spec.kind == DefinedSpec::AttachedBy;
         if (!readable) {
             // checkLinkParams may already have named it as defined:SacrificeAll.<form>.
             const QString reason = QStringLiteral("defined:SacrificeAll.") + spec.form;

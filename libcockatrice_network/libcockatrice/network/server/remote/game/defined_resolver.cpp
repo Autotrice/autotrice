@@ -1,6 +1,7 @@
 #include "defined_resolver.h"
 
 #include "effect_support.h"
+#include "effects/exiled_with.h"
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -71,8 +72,14 @@ bool leftSinceRemembered(const EffectPlanContext &ctx, const Server_Card *card)
 const Server_Card *memoryHolder(const EffectPlanContext &ctx)
 {
     const Server_Card *source = ctx.sourcePermanent;
-    if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-        !source->isRememberedKnown()) {
+    if (!source || !source->getZone() || !source->isRememberedKnown()) {
+        return nullptr;
+    }
+    // An activated ability of an Effect object reads that object's memory wherever the object is: its emblem card
+    // lives in the command zone, never on the battlefield.
+    const bool carried = ctx.spell && ctx.spell->isOfferedAbility() && ctx.spell->getOfferedTriggerSource() == source &&
+                         serverrules::isEffectEmblemCard(ctx.game, source);
+    if (!carried && source->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
         return nullptr;
     }
     return source;
@@ -328,9 +335,50 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             return add(deck->getCards().first());
         }
+        case Kind::BottomOfLibrary: {
+            // ZO1: the bottom card of the caster's library as the line resolves; nothing when it is empty.
+            Server_CardZone *deck = ctx.caster ? ctx.caster->getZones().value(ZoneNames::DECK) : nullptr;
+            if (zoneName != QLatin1String(ZoneNames::DECK) || !deck) {
+                return QStringLiteral("this effect needs the caster's library; resolve it by hand");
+            }
+            if (deck->getCards().isEmpty()) {
+                return {};
+            }
+            return add(deck->getCards().last());
+        }
         case Kind::AttachedTo:
         case Kind::Enchanted:
         case Kind::Equipped: {
+            if (spec.kind == Kind::AttachedTo && !spec.parts.isEmpty()) {
+                // `AttachedTo <defined>.<selector>`: the cards attached to the object <defined> names, kept when they
+                // match the selector. The host need not stay: a link after a destroy reads what was attached when
+                // the chain was planned.
+                EffectPlanContext hostCtx = ctx;
+                hostCtx.isLeaving = {};
+                QList<EffectTarget> hosts;
+                if (const QString reason = resolveCardsIn(spec.parts.first(), hostCtx, zoneName, anywhere, hosts);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                for (const EffectTarget &each : hosts) {
+                    if (!each.card) {
+                        continue;
+                    }
+                    for (Server_Card *attached : each.card->getAttachedCards()) {
+                        const std::optional<QString> kept = keep(attached);
+                        if (!kept) {
+                            continue;
+                        }
+                        if (!kept->isEmpty()) {
+                            return *kept;
+                        }
+                        if (const QString reason = add(attached); !reason.isEmpty()) {
+                            return reason;
+                        }
+                    }
+                }
+                return {};
+            }
             // The permanent the source is attached to. `AttachedTo <selector>` keeps it only when it matches.
             Server_Card *host = ctx.sourcePermanent ? ctx.sourcePermanent->getParentCard() : nullptr;
             if (!host) {
@@ -348,6 +396,40 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 }
             }
             return add(host);
+        }
+        case Kind::AttachedBy: {
+            // ATTACHED-BY-LKI: the permanent the named card is attached to. The card is found wherever it is (a
+            // trigger card that left the battlefield sits in its new zone), and the host is read from the board
+            // while the card is there, else from the record its leaving kept.
+            if (spec.parts.size() != 1) {
+                return QStringLiteral("this effect needs the card something is attached to; resolve it by hand");
+            }
+            QList<EffectTarget> attached;
+            if (const QString reason = resolveCardsIn(spec.parts.first(), ctx, zoneName, true, attached);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            if (attached.isEmpty()) {
+                return QStringLiteral("nothing is attached to the card this effect names; resolve it by hand");
+            }
+            for (const EffectTarget &each : attached) {
+                Server_Card *card = each.card;
+                if (!card) {
+                    return QStringLiteral("this effect names a player, not a card; resolve it by hand");
+                }
+                Server_CardZone *cardZone = card->getZone();
+                Server_Card *host = cardZone && cardZone->getName() == QLatin1String(ZoneNames::TABLE)
+                                        ? card->getParentCard()
+                                        : card->departedAttachedToAt(card->getZoneChanges() - 1);
+                if (!host) {
+                    return QStringLiteral("%1 is attached to nothing the server recorded; resolve it by hand")
+                        .arg(nameOf(card));
+                }
+                if (const QString reason = add(host); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
         }
         case Kind::Triggered: {
             // DR2a: a discard or sacrifice names the card where it went (the graveyard), the object it became; nothing
@@ -696,6 +778,20 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             return {};
         }
         case Kind::ExiledWith: {
+            // Forge's `Exiled`: the card a cost exiled, recorded as an object on the ability token. Only the same
+            // object is read (CR 400.7). `ExiledWith` keeps reading the source's exile record below.
+            if (spec.form == QLatin1String("Exiled") && ctx.spell && !ctx.spell->getPaidExiledObjects().isEmpty()) {
+                for (const RememberedObject &object : ctx.spell->getPaidExiledObjects()) {
+                    Server_Card *card = sameObject(object);
+                    if (!card) {
+                        return QStringLiteral("the exiled card has moved since it was paid; resolve it by hand");
+                    }
+                    if (const QString reason = add(card); !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+                return {};
+            }
             // EXILED-WITH: read from the ability's source object, which may have left the battlefield since.
             const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
             const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : nullptr;
@@ -755,16 +851,20 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
         }
         case Kind::ValidCards:
         case Kind::ValidGraveyard:
-        case Kind::ValidZone: {
+        case Kind::ValidZone:
+        case Kind::AllCards: {
             const Kind kind = spec.kind;
             // The zone the form names. A plain `Valid <sel>` always names battlefield permanents (Forge: Valid is
             // the battlefield), read only where the effect works on the battlefield. The `Valid<Zone>` forms name
-            // their zone outright.
+            // their zone outright, and `ValidAll` names every zone of the game.
+            const bool everyZone = kind == Kind::AllCards;
             const QString scanZone = kind == Kind::ValidGraveyard ? QString::fromLatin1(ZoneNames::GRAVE)
                                      : kind == Kind::ValidZone    ? zoneKeyOf(spec.zone)
                                                                   : QString::fromLatin1(ZoneNames::TABLE);
-            const bool zoneOk = kind == Kind::ValidCards ? anywhere || zoneName == scanZone : zoneName == scanZone;
-            if (!spec.isSupported() || !ctx.library || scanZone.isEmpty() || !zoneOk) {
+            // A caller that reads anywhere (a combined `Defined$` that moves the card from wherever it is) does not
+            // know the zone: each form scans the zone it names itself (the battlefield for a plain `Valid`).
+            const bool zoneOk = everyZone || anywhere || zoneName == scanZone;
+            if (!spec.isSupported() || !ctx.library || (!everyZone && scanZone.isEmpty()) || !zoneOk) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
             }
             // The selector's memory references: the cards this resolve remembered, chose or imprinted. Tokens an
@@ -774,6 +874,17 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             if (spec.form.contains(QLatin1String("IsRemembered")) &&
                 !(ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty())) {
                 remembered = rememberedCardsOf(ctx);
+            }
+            // `Card.ExiledWithSource` in a zone scan: the cards the source exiled that are still in exile, the
+            // record the ExiledWith subject reads (effecthandlers::exiledWithSourceCards).
+            QSet<const Server_Card *> exiledWithSource;
+            const bool readsExiledWithSource =
+                kind == Kind::ValidZone && spec.form.contains(QLatin1String("ExiledWithSource"));
+            if (readsExiledWithSource) {
+                if (const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiledWithSource);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
             }
             std::optional<QList<Server_Card *>> chosen;
             if (ctx.remembered && ctx.remembered->chosenProduced) {
@@ -787,61 +898,82 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             } else if (ctx.sourcePermanent) {
                 imprinted = ctx.sourcePermanent->getImprintedCards();
             }
-            const bool battlefield = scanZone == QLatin1String(ZoneNames::TABLE);
+            // Judges one card of one zone; a reason stops the scan, nullopt keeps going.
+            const auto scanCard = [&](Server_Player *player, Server_Card *card,
+                                      bool battlefield) -> std::optional<QString> {
+                if (battlefield && !serverrules::exists(card)) {
+                    return std::nullopt;
+                }
+                rules::CardFacts facts = serverrules::factsOf(
+                    *ctx.library, card, player == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
+                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card, ctx.sourcePermanent);
+                if (battlefield) {
+                    // COMBAT-SELECTOR-PROPS: `blockedBySource` and kin read the current combat and the
+                    // remembered cards.
+                    serverrules::fillCombatRelations(facts, card, ctx.sourcePermanent, nullptr, ctx.game->getCombat(),
+                                                     ctx.caster, remembered ? &*remembered : nullptr);
+                } else {
+                    // A card outside the battlefield sits in its owner's zone.
+                    facts.ownerKnown = true;
+                    facts.ownerId = player->getPlayerId();
+                    facts.youOwn = player == ctx.caster;
+                    // OWNED-BY: the ids an `OwnedBy <spec>` word can name in this resolve; an id it does not
+                    // have stays -1, which answers Unknown rather than No.
+                    facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
+                    facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                    facts.ownedBy.parentTarget =
+                        ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
+                    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+                        const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+                        facts.ownedBy.triggered = event.player;
+                        facts.ownedBy.triggeredTarget = event.damagedPlayer;
+                        facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                    }
+                }
+                if (remembered) {
+                    facts.rememberedKnown = true;
+                    facts.isRemembered = remembered->contains(card);
+                }
+                if (readsExiledWithSource) {
+                    facts.exiledWithSourceKnown = true;
+                    facts.exiledWithSource = exiledWithSource.contains(card);
+                }
+                if (chosen) {
+                    facts.chosenCardKnown = true;
+                    facts.isChosenCard = chosen->contains(card);
+                }
+                if (imprinted) {
+                    facts.imprintedKnown = true;
+                    facts.isImprinted = imprinted->contains(card);
+                }
+                const rules::Match m = spec.selector.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(card), spec.form);
+                }
+                if (m == rules::Match::Yes && !(ctx.isLeaving && ctx.isLeaving(card))) {
+                    out.append({nullptr, card, player});
+                }
+                return std::nullopt;
+            };
             bool zoneKnown = false;
             for (Server_Player *player : ctx.players) {
-                Server_CardZone *zone = player->getZones().value(scanZone);
-                zoneKnown = zoneKnown || zone != nullptr;
-                for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                    if (battlefield && !serverrules::exists(card)) {
+                if (!player) {
+                    continue;
+                }
+                const auto zones = player->getZones();
+                const QList<QString> keys = everyZone ? zones.keys() : QList<QString>{scanZone};
+                for (const QString &key : keys) {
+                    Server_CardZone *zone = zones.value(key);
+                    if (!zone) {
                         continue;
                     }
-                    rules::CardFacts facts = serverrules::factsOf(
-                        *ctx.library, card, player == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
-                        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card, ctx.sourcePermanent);
-                    if (battlefield) {
-                        // COMBAT-SELECTOR-PROPS: `blockedBySource` and kin read the current combat and the
-                        // remembered cards.
-                        serverrules::fillCombatRelations(facts, card, ctx.sourcePermanent, nullptr,
-                                                         ctx.game->getCombat(), ctx.caster,
-                                                         remembered ? &*remembered : nullptr);
-                    } else {
-                        // A card outside the battlefield sits in its owner's zone.
-                        facts.ownerKnown = true;
-                        facts.ownerId = player->getPlayerId();
-                        facts.youOwn = player == ctx.caster;
-                        // OWNED-BY: the ids an `OwnedBy <spec>` word can name in this resolve; an id it does not
-                        // have stays -1, which answers Unknown rather than No.
-                        facts.ownedBy.chosen = ctx.chosenPlayer ? ctx.chosenPlayer->getPlayerId() : -1;
-                        facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
-                        facts.ownedBy.parentTarget =
-                            ctx.parentTargetController ? ctx.parentTargetController->getPlayerId() : -1;
-                        if (ctx.spell && ctx.spell->isOfferedTrigger()) {
-                            const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
-                            facts.ownedBy.triggered = event.player;
-                            facts.ownedBy.triggeredTarget = event.damagedPlayer;
-                            facts.ownedBy.triggeredDefender = event.defendingPlayer;
+                    zoneKnown = true;
+                    const bool battlefield = zone->getName() == QLatin1String(ZoneNames::TABLE);
+                    for (Server_Card *card : zone->getCards()) {
+                        if (const auto reason = scanCard(player, card, battlefield)) {
+                            return *reason;
                         }
-                    }
-                    if (remembered) {
-                        facts.rememberedKnown = true;
-                        facts.isRemembered = remembered->contains(card);
-                    }
-                    if (chosen) {
-                        facts.chosenCardKnown = true;
-                        facts.isChosenCard = chosen->contains(card);
-                    }
-                    if (imprinted) {
-                        facts.imprintedKnown = true;
-                        facts.isImprinted = imprinted->contains(card);
-                    }
-                    const rules::Match m = spec.selector.matches(facts);
-                    if (m == rules::Match::Unknown) {
-                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                            .arg(nameOf(card), spec.form);
-                    }
-                    if (m == rules::Match::Yes && !(ctx.isLeaving && ctx.isLeaving(card))) {
-                        out.append({nullptr, card, player});
                     }
                 }
             }
@@ -993,6 +1125,12 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 byId(offer->getOfferedEvent().blockerController);
             }
             return {};
+        case Kind::TriggeredCauseController:
+            // The controller of the spell or ability that caused the event, recorded when it happened.
+            if (offer) {
+                byId(offer->getOfferedEvent().causeController);
+            }
+            return {};
         case Kind::TriggeredTargetController: {
             // The controller of the thing the trigger was aimed at: the damaged player, the controller of the damaged
             // permanent (or the host an Aura became attached to). The record keeps the object as it was; a card that
@@ -1122,8 +1260,30 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         // parentCard); EnchantedController/EnchantedOwner and EquippedController/EquippedOwner read the host
         // permanent's current controller/owner (K:Enchant:<permanent type> / Equipment, the common case).
         case Kind::EnchantedPlayer:
-            if (ctx.sourcePermanent) {
+            if (ctx.sourcePermanent && !spec.negated) {
                 byId(ctx.sourcePermanent->getEnchantedPlayerId());
+                return {};
+            }
+            if (spec.negated) {
+                // `Player.Opponent+!EnchantedBy` (Maddening Hex): every player of the base except the one the source
+                // Aura is attached to. Without the source the exclusion is unanswerable, never every player.
+                if (!ctx.sourcePermanent) {
+                    return QStringLiteral("Defined$ %1 needs the source Aura; resolve it by hand").arg(spec.form);
+                }
+                const int enchantedId = ctx.sourcePermanent->getEnchantedPlayerId();
+                for (Server_Player *p : ctx.players) {
+                    if (!p || p->getConceded()) {
+                        continue;
+                    }
+                    const bool you = p == ctx.caster;
+                    if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                        continue;
+                    }
+                    if (p->getPlayerId() != enchantedId) {
+                        out.append(p);
+                    }
+                }
+                return {};
             }
             return {};
         case Kind::EnchantedController:
@@ -1245,6 +1405,25 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 if (history->lifeLost.value(p->getPlayerId()) > 0) {
                     out.append(p);
                 }
+            }
+            return {};
+        }
+        case Kind::AttackedBySourceThisTurn: {
+            // The players the source attacked this turn, from the turn history (kept only while the game
+            // automates). The attacker is recorded by identity and zone-change count, so a source that left and
+            // came back is a new object and names nobody.
+            if (!ctx.game || !ctx.game->getAutomateCardEffects() || !ctx.sourcePermanent) {
+                return QStringLiteral("Defined$ %1 needs this turn's history and the source; resolve it by hand")
+                    .arg(spec.form);
+            }
+            const auto history = ctx.game->getTurnHistory();
+            if (!history) {
+                return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
+            }
+            const QSet<int> attacked = history->attackedPlayersBySource.value(
+                {quintptr(ctx.sourcePermanent), ctx.sourcePermanent->getZoneChanges()});
+            for (const int id : attacked) {
+                byId(id);
             }
             return {};
         }
@@ -1479,6 +1658,13 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                     QStringLiteral("resolve"));
                 return QStringLiteral(
                     "Defined$ ParentTarget names a player, but the earlier target is a card; resolve it by hand");
+            }
+            // T5-TARGET-KEYS: the controller of the latest targeted link's target, named explicitly
+            // (`TargetsWithDefinedController$ ParentTargetedController`). The planner sets it from that link's one
+            // target, and the rules check accepts the form only when it took exactly one.
+            if (spec.form == QLatin1String("ParentTargetedController") && ctx.parentTargetController) {
+                one(ctx.parentTargetController);
+                return {};
             }
             break;
     }

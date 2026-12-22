@@ -466,8 +466,15 @@ TEST(TriggerFiltersParse, AbilityCastControllerPropsNarrowTheActivator)
 
 TEST(TriggerFiltersParse, AbilityCastWithoutAKindOrManaExclusionStaysManual)
 {
-    for (const char *sa :
-         {"Activated.OppCtrl", "Activated", "SpellAbility", "Activated.Loyalty+Bogus", "SpellAbility.Loyalty"}) {
+    // #2172 reads the bare forms: `Activated[.OppCtrl]` is any activated ability, mana abilities included (as with no
+    // ValidSA$), and `SpellAbility` never names a mana ability.
+    for (const char *sa : {"Activated.OppCtrl", "Activated", "SpellAbility"}) {
+        const rules::TriggerSpec spec =
+            specOf(QStringLiteral("Mode$ AbilityCast | ValidSA$ %1 | ValidCard$ Card | Execute$ X").arg(sa));
+        EXPECT_TRUE(spec.unsupported.isEmpty()) << sa;
+        EXPECT_EQ(spec.activationIncludesMana, QString(sa).startsWith("Activated")) << sa;
+    }
+    for (const char *sa : {"Activated.Outlast", "Spell.OppCtrl", "Activated.Loyalty+Bogus", "SpellAbility.Loyalty"}) {
         const rules::TriggerSpec spec =
             specOf(QStringLiteral("Mode$ AbilityCast | ValidSA$ %1 | ValidCard$ Card | Execute$ X").arg(sa));
         EXPECT_TRUE(spec.unsupported.contains("trigger-param:AbilityCast.ValidSA")) << sa;
@@ -492,8 +499,13 @@ TEST_F(TriggerFiltersTest, LifeGainedFirstTimeOffersOnlyTheFirstGainOfTheTurn)
     const int hand = handSize(players[0]);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
     EXPECT_EQ(handSize(players[0]), hand + 1);
+    const int life = players[0]->getLifeTotal();
     ASSERT_EQ(gain(1), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "a second gain the same turn is not the first time";
+    // #2131 made a manual life change its own undo entry: the first undo takes back the second gain.
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+    EXPECT_EQ(handSize(players[0]), hand + 1);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(handSize(players[0]), hand) << "one undo unit";
 }

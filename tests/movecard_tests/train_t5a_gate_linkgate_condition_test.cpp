@@ -117,10 +117,11 @@ const char *kScripts[][2] = {
      "2 | ConditionPlayerDefined$ You | ConditionPlayerContains$ You | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
     // #1911: a Self presence count over a zone list that includes the stack: the resolving spell is skipped.
+    // #2142 made a spell line's IsPresent$ its cast restriction, so the resolve gate sits on the DB link.
     {"Test Stack Self Gate",
-     "Name:Test Stack Self Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 2 "
-     "| IsPresent$ Card.Self | PresentZone$ Stack,Graveyard | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | "
-     "NumCards$ 1\n"},
+     "Name:Test Stack Self Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBGain\n"
+     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2 | IsPresent$ Card.Self | PresentZone$ "
+     "Stack,Graveyard\n"},
     // #1924: the second compare reads its SVar operand.
     {"Test Compare2 Gate",
      "Name:Test Compare2 Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 2 "

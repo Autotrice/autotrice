@@ -131,7 +131,7 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"rule", "Name:Rule of Law\nManaCost:2 W\nTypes:Enchantment\n"
+    {"rule", "Name:Test Enchantment Alpha\nManaCost:2 W\nTypes:Enchantment\n"
              "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | NumLimitEachTurn$ 1 | Description$ Each player "
              "can't cast more than one spell each turn.\n"},
     {"creatureban", "Name:Test Creature Ban\nManaCost:2\nTypes:Enchantment\n"
@@ -148,7 +148,7 @@ const char *kScripts[][2] = {
     {"flashy", "Name:Flash Walker\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
                "S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You | Description$ You may cast "
                "creature spells as though they had flash.\n"},
-    {"orrery", "Name:Vedalken Orrery\nManaCost:4\nTypes:Artifact\n"
+    {"orrery", "Name:Test Artifact Bravo\nManaCost:4\nTypes:Artifact\n"
                "S:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You | Description$ You may cast "
                "spells as though they had flash.\n"},
     {"cage", "Name:Test Cage\nManaCost:1\nTypes:Artifact\n"
@@ -213,7 +213,7 @@ std::string makeDeck()
     for (const char *name : {"Test Bear",
                              "Test Bear",
                              "Test Creature Ban",
-                             "Rule of Law",
+                             "Test Enchantment Alpha",
                              "Null Lock",
                              "Test Rock",
                              "Combo Pin",
@@ -225,7 +225,7 @@ std::string makeDeck()
                              "Serra Pin",
                              "Loyalty Lock",
                              "Test Walker",
-                             "Vedalken Orrery",
+                             "Test Artifact Bravo",
                              "Tap Curse",
                              "Test Binder",
                              "Test Chill",
@@ -512,7 +512,7 @@ TEST_F(CastRestrictTest, SecondSpellUnderACastLimitPostsAnAdvisoryAndStaysOnTheS
     startGame();
     Server_Player *p = activePlayer();
     auto *ui = uis[p->getPlayerId()];
-    ASSERT_NE(place(p, "Rule of Law", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(p, "Test Enchantment Alpha", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     Server_Card *first = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     Server_Card *second = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     ASSERT_NE(first, nullptr);
@@ -537,7 +537,7 @@ TEST_F(CastRestrictTest, AFaceDownCastsAdvisoryKeepsItsNameHidden)
     // anyone.
     startGame();
     Server_Player *p = activePlayer();
-    ASSERT_NE(place(p, "Rule of Law", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(p, "Test Enchantment Alpha", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     Server_Card *first = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     Server_Card *second = place(p, "Flash Walker", ZoneNames::DECK, ZoneNames::HAND);
     ASSERT_NE(first, nullptr);
@@ -708,7 +708,7 @@ TEST_F(FlashTimingTest, VedalkenOrreryStyleStaticCoversEverySpellOfItsController
 {
     startGame();
     Server_Player *p = activePlayer();
-    ASSERT_NE(place(p, "Vedalken Orrery", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(p, "Test Artifact Bravo", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     Server_Card *rock = place(p, "Test Rock", ZoneNames::DECK, ZoneNames::HAND);
     ASSERT_NE(rock, nullptr);
     setPhase(p, 4);
@@ -725,7 +725,7 @@ TEST_F(FlashTimingTest, AutomationOffNeverRefuses)
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), bear).isEmpty());
 }
 
-/// Real Forge scripts, when FORGE_CARDSFOLDER is set: the parse reasons of three real static lines are empty.
+/// Forge-syntax scripts, when FORGE_CARDSFOLDER is set: the parse reasons of three static lines are empty.
 TEST(CastRestrictRealCards, RealScriptsParseWithoutReasons)
 {
     const QString root = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
@@ -754,7 +754,7 @@ TEST_F(CastRestrictTest, AutomationOffAdvisesNothing)
     startGame(false);
     Server_Player *p = activePlayer();
     auto *ui = uis[p->getPlayerId()];
-    ASSERT_NE(place(p, "Rule of Law", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(p, "Test Enchantment Alpha", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     Server_Card *first = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     Server_Card *second = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     EXPECT_EQ(play(p, ZoneNames::HAND, first, ZoneNames::STACK), Response::RespOk);
@@ -952,7 +952,7 @@ TEST_F(CastRestrictTest, NumLimitCountsHandCastAgainstSecondCastFromGraveyard)
     startGame();
     Server_Player *p = activePlayer();
     auto *ui = uis[p->getPlayerId()];
-    ASSERT_NE(place(p, "Rule of Law", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    ASSERT_NE(place(p, "Test Enchantment Alpha", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     Server_Card *first = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     Server_Card *second = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
     ASSERT_NE(first, nullptr);

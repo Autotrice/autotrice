@@ -182,6 +182,12 @@ const char *kScripts[][2] = {
               "| Static$ True\n"
               "SVar:TrigMana:DB$ Mana | Produced$ B | Amount$ 1\n"},
     {"marsh", "Name:Test Marsh\nTypes:Land Swamp\n"},
+    {"gift", "Name:Test Gift\nManaCost:2\nTypes:Artifact\n"
+             "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ TrigMana | Static$ True | IsPresent$ Creature.YouCtrl\n"
+             "SVar:TrigMana:DB$ Mana | Produced$ G\n"},
+    {"counting", "Name:Test Counting\nManaCost:2\nTypes:Artifact\n"
+                 "T:Mode$ TapsForMana | ValidCard$ Forest | Execute$ TrigMana | Static$ True\n"
+                 "SVar:TrigMana:DB$ Mana | Produced$ G | Amount$ X\nSVar:X:Count$Valid Forest.YouCtrl\n"},
     {"scorch", "Name:Test Scorch\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ TapsForMana | ValidCard$ Land | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 2\n"},
@@ -206,18 +212,19 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tundra",       "Test Tower",        "Test Twins",      "Test Ring",
-                             "Test Prism",        "Test Dual",         "Test Elf",        "Test Cabal",
-                             "Test Vault",        "Test Pain",         "Test Drawland",   "Test Verge",
-                             "Test Brass",        "Test Furnace",      "Test Altar",      "Test Gate",
-                             "Test Leader",       "Test Moon",         "Test Urn",        "Test Fog",
-                             "Test Reflector",    "Test Blood",        "Test Dune",       "Test Cradle",
-                             "Test Crypt",        "Test Marsh",        "Test Scorch",     "Test Brand",
-                             "Test Fount",        "Test Dimir Signet", "Test Worship",    "Test Damage Watcher",
-                             "Test Dimir Signet", "Test Bauble",       "Test Mill",       "Test Heart",
-                             "Test Banner",       "Test Ashnod",       "Test PTower",     "Test PAltar",
-                             "Test Prospector",   "Test Discardland",  "Test GraveExile", "Test HandExile",
-                             "Test Charger",      "Test Sylex",        "Test Shockland",  "Test Life Act"}) {
+    for (const char *name : {"Test Tundra",     "Test Tower",          "Test Twins",        "Test Ring",
+                             "Test Prism",      "Test Dual",           "Test Elf",          "Test Cabal",
+                             "Test Vault",      "Test Pain",           "Test Drawland",     "Test Verge",
+                             "Test Brass",      "Test Furnace",        "Test Altar",        "Test Gate",
+                             "Test Leader",     "Test Moon",           "Test Urn",          "Test Fog",
+                             "Test Reflector",  "Test Blood",          "Test Dune",         "Test Cradle",
+                             "Test Crypt",      "Test Marsh",          "Test Scorch",       "Test Brand",
+                             "Test Gift",       "Test Counting",       "Test Fount",        "Test Dimir Signet",
+                             "Test Worship",    "Test Damage Watcher", "Test Dimir Signet", "Test Bauble",
+                             "Test Mill",       "Test Heart",          "Test Banner",       "Test Ashnod",
+                             "Test PTower",     "Test PAltar",         "Test Prospector",   "Test Discardland",
+                             "Test GraveExile", "Test HandExile",      "Test Charger",      "Test Sylex",
+                             "Test Shockland",  "Test Life Act"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -462,7 +469,7 @@ TEST(ManaAbilityTest, ParsesTheForgeProducedForms)
     EXPECT_EQ(forest[0].fixed, "G");
     EXPECT_FALSE(forest[0].choose);
 
-    auto tundra = abilities("Name:Tundra\nTypes:Land Plains Island\n");
+    auto tundra = abilities("Name:Test Dual Land\nTypes:Land Plains Island\n");
     ASSERT_EQ(tundra.size(), 2);
     EXPECT_EQ(tundra[0].fixed, "W");
     EXPECT_EQ(tundra[1].fixed, "U");
@@ -1002,6 +1009,32 @@ TEST_F(ManaTest, ATapsForManaBonusIsAddedToTheTap)
     EXPECT_EQ(tap(players[0], forest, g3).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 1); // not a Swamp
     EXPECT_EQ(pool(players[0], "b"), 2);
+}
+
+TEST_F(ManaTest, ATapsForManaBonusAppliesOnlyWhileItsGateHolds)
+{
+    startGame();
+    put(players[0], "Test Gift");
+    Server_Card *first = put(players[0], "Forest");
+    GameEventStorage g1;
+    EXPECT_EQ(tap(players[0], first, g1).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1); // no creature: the IsPresent$ gate holds nothing
+    put(players[0], "Test Elf");
+    Server_Card *second = put(players[0], "Forest");
+    GameEventStorage g2;
+    EXPECT_EQ(tap(players[0], second, g2).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1 + 2); // the Forest's own G and the additional G
+}
+
+TEST_F(ManaTest, ATapsForManaBonusRepeatsACountedAmount)
+{
+    startGame();
+    put(players[0], "Test Counting");
+    put(players[0], "Forest");
+    Server_Card *forest = put(players[0], "Forest");
+    GameEventStorage ges;
+    EXPECT_EQ(tap(players[0], forest, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 3); // the Forest's own G and one more per Forest
 }
 
 TEST_F(ManaTest, CommandTowerUsesTheCommandersIdentity)

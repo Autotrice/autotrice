@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "combat_restriction.h"
 
 #include "count_expr.h"
@@ -357,18 +359,27 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     QString blockerKey;
     QSet<QString> allowed = {"EffectZone"};
     QString mode = ability.api;
+    // COMBINED-STATIC: a `Continuous`-led line (`Continuous,CantAttack,CantBlock,CantBeActivated`) hosts one static
+    // per mode, all sharing the parameters; its Affected$/AffectedDefined$ belong to the Continuous part.
+    bool hosted = false;
     if (mode.contains(QLatin1Char(','))) {
-        // Combined statics: `CantAttack,CantBlock` (+ CantBeActivated / CantCrew / CantTransform). Only the
-        // combat modes are enforced; the others stay manual.
+        // Combined statics: `CantAttack,CantBlock` (+ CantBeActivated / CantCrew / CantTransform), optionally led
+        // by `Continuous`. Only the combat modes are enforced here; the others stay manual (CantBeActivated is read
+        // by CastRestriction) or are named.
         const QStringList modes = mode.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        hosted = modes.contains(QLatin1String("Continuous"));
         const bool attack = modes.contains(QLatin1String("CantAttack"));
         const bool block = modes.contains(QLatin1String("CantBlock"));
         if (attack || block) {
             for (const QString &part : modes) {
-                if (part == QLatin1String("CantBeActivated") || part == QLatin1String("CantCrew") ||
+                if (part == QLatin1String("Continuous") || part == QLatin1String("CantAttack") ||
+                    part == QLatin1String("CantBlock") || part == QLatin1String("CantCrew") ||
                     part == QLatin1String("CantTransform")) {
+                    continue;
+                }
+                if (part == QLatin1String("CantBeActivated")) {
                     result.manualModes.append(part);
-                } else if (part != QLatin1String("CantAttack") && part != QLatin1String("CantBlock")) {
+                } else {
                     result.reasons.append(QStringLiteral("mode:") + part);
                 }
             }
@@ -376,6 +387,9 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             result.alsoCantBlock = attack && block;
             if (!result.manualModes.isEmpty()) {
                 allowed |= {"ValidSA", "AffectedZone"};
+            }
+            if (hosted) {
+                allowed |= {"Affected", "AffectedDefined", "IgnoreEffectCost"};
             }
         }
     }
@@ -478,6 +492,17 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     }
     if (result.kind == CantAttack) {
         allowed.insert(QStringLiteral("UnlessDefender"));
+    }
+    if (hosted) {
+        // The Continuous part's affected set must be one the server can name; the optional ignore-cost is read as a
+        // rider (its payment is not offered) but an unnameable cost is a reason.
+        if (rest.has(QStringLiteral("Affected")) || rest.has(QStringLiteral("AffectedDefined"))) {
+            continuousAffectedSelector(rest, result.reasons);
+        }
+        if (rest.has(QStringLiteral("IgnoreEffectCost")) &&
+            !ignoreEffectCostReadable(rest.param(QStringLiteral("IgnoreEffectCost")))) {
+            result.reasons.append(QStringLiteral("param:Continuous.IgnoreEffectCost"));
+        }
     }
     for (const auto &[key, value] : rest.params) {
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key)) {
@@ -655,8 +680,9 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const Q
 {
     CombatRestriction result = parse(ability);
     const QString var = ability.param(QStringLiteral("Cost")).trimmed();
-    if ((result.kind != AttackCost && result.kind != BlockCost) ||
-        (var != QLatin1String("X") && var != QLatin1String("Y") && var != QLatin1String("Z"))) {
+    // COST-VAR: `Cost$ X/Y/Z` (War Cadence) and any named SVar the card defines as a count (Whipgrass Entangler's
+    // `Cost$ WhipgrassClericNum`). The server prices it from the same SVar when the attack is declared.
+    if ((result.kind != AttackCost && result.kind != BlockCost) || var.isEmpty() || !svars.contains(var)) {
         return result;
     }
     // Counts of the board, the hand size (public; what is in the hand is not) or the source's own counters; an

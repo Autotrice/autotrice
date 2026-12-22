@@ -309,6 +309,12 @@ message GameCommand {
         /// Response_AddTestPlayer
         ADD_TEST_PLAYER = 1370;
         REMOVE_TEST_PLAYER = 1371;
+
+        /// Commander rules: the active player keeps a hand over their maximum hand size; the held cleanup ends and the
+        /// turn goes on. Refused (RespContextError) when no cleanup of theirs is held.
+        /// Server: Server_AbstractParticipant::cmdKeepHandSize
+        /// Client: Event_GameLogNotice HAND_SIZE_KEPT, then the turn change
+        KEEP_HAND_SIZE = 1372;
     }
 
     extensions 100 to max;

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Phase: offered by the server when the turn reaches the phase (TRIG-S3b).
 
 #include "../effects/effect_static.h"
@@ -160,24 +162,7 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     // Player.Active: a phase belongs to the active player, so every phase's player already is the active one.
     if (who == QLatin1String("Player.Active")) {
         spec.player = TriggerSpec::PlayerFilter::Any;
-    } else if (eventparams::playerFilter(who, spec.player)) {
-        // Any / You / Opponent (Player.Opponent and Player.Other name the opponents too).
-    } else if (who == QLatin1String("Player.isMonarch")) {
-        spec.player = TriggerSpec::PlayerFilter::Monarch;
-    } else if (who == QLatin1String("Player.EnchantedBy")) {
-        spec.player = TriggerSpec::PlayerFilter::EnchantedPlayer;
-    } else if (who == QLatin1String("Opponent.EnchantedBy")) {
-        spec.player = TriggerSpec::PlayerFilter::EnchantedOpponent;
-    } else if (who == QLatin1String("Player.EnchantedController")) {
-        spec.player = TriggerSpec::PlayerFilter::EnchantedController;
-    } else if (who == QLatin1String("Player.IsRemembered") || who == QLatin1String("Player.IsTriggerRemembered")) {
-        // Only an Effect's own trigger knows the player (a delayed trigger writes IsTriggerRemembered).
-        spec.player = TriggerSpec::PlayerFilter::Remembered;
-    } else if (who == QLatin1String("Player.controlsCard.IsRemembered") ||
-               who == QLatin1String("Player.controlsCard.IsTriggerRemembered")) {
-        // Only an Effect's own trigger knows its remembered cards.
-        spec.player = TriggerSpec::PlayerFilter::ControlsRememberedCard;
-    } else {
+    } else if (!eventparams::playerFilter(who, spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.ValidPlayer"));
         ready = false;
     }
@@ -258,27 +243,15 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
             return false;
         }
     }
-    switch (spec.player) {
-        case TriggerSpec::PlayerFilter::Any:
-            return true;
-        case TriggerSpec::PlayerFilter::You:
-            return context.controllerIsTurnPlayer;
-        case TriggerSpec::PlayerFilter::Opponent:
-            return !context.controllerIsTurnPlayer;
-        case TriggerSpec::PlayerFilter::Monarch:
-            return context.turnPlayerIsMonarch;
-        case TriggerSpec::PlayerFilter::EnchantedPlayer:
-            return context.turnPlayerIsEnchanted;
-        case TriggerSpec::PlayerFilter::EnchantedOpponent:
-            return context.turnPlayerIsEnchanted && !context.controllerIsTurnPlayer;
-        case TriggerSpec::PlayerFilter::EnchantedController:
-            return context.turnPlayerControlsEnchanted;
-        case TriggerSpec::PlayerFilter::Remembered:
-            return context.turnPlayerIsRemembered;
-        case TriggerSpec::PlayerFilter::ControlsRememberedCard:
-            return context.turnPlayerControlsRemembered;
-    }
-    return false;
+    eventparams::PlayerFacts facts;
+    facts.isController = context.controllerIsTurnPlayer;
+    facts.isTurnPlayer = true; // a phase belongs to the turn player
+    facts.isMonarch = context.turnPlayerIsMonarch;
+    facts.isEnchantedPlayer = context.turnPlayerIsEnchanted;
+    facts.controlsEnchanted = context.turnPlayerControlsEnchanted;
+    facts.isRemembered = context.turnPlayerIsRemembered;
+    facts.controlsRememberedCard = context.turnPlayerControlsRemembered;
+    return eventparams::playerAccepts(spec.player, spec.playerActive, facts);
 }
 
 } // namespace

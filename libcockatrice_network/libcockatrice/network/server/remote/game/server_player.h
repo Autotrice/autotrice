@@ -38,6 +38,8 @@ class Server_Player : public Server_AbstractPlayer
 private:
     QMap<int, Server_Counter *> counters;
     QList<int> lastDrawList;
+    /// Offers the draw of each card in lastDrawList made, by card id: an undo draw withdraws exactly its card's.
+    QMap<int, QList<QPair<int, int>>> drawOffers;
     /// Mana actions this player can undo, oldest first. Per player, not per game (plan-mana-costs.md decision 10).
     QList<ManaRecord> manaHistory;
     int manaActionsRecorded = 0;
@@ -240,6 +242,14 @@ public:
     /// not.
     bool undoLastPaymentFor(int spellId, GameEventStorage &ges);
     void forgetDrawnCard(int cardId);
+    /// The cards drawn and still undoable, oldest first (undo draw takes the newest).
+    const QList<int> &getLastDrawList() const;
+    /// Keeps the offers the draw of @p cardId made, so its undo can withdraw them (CR 603.2: no event, no trigger).
+    void rememberDrawOffers(int cardId, const QList<QPair<int, int>> &offers);
+    /// The offers of @p cardId's draw, dropped: its undo withdraws them, a move out of hand forgets them.
+    QList<QPair<int, int>> takeDrawOffers(int cardId);
+    /// Drops every kept draw offer: another command made them stale.
+    void clearDrawOffers();
     /// Adds @p delta to the life counter, with the same events and loss checks as a manual change.
     void changeLife(int delta, GameEventStorage &ges);
     /// Adds @p delta to the counter with the same events and checks as a manual change (commander damage

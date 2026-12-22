@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_SET_STATE_SPEC_H
 #define COCKATRICE_RULES_SET_STATE_SPEC_H
 
@@ -65,6 +67,8 @@ struct SetStateSpec
     QString defined;            ///< `Defined$` as written
     QString validTgts;          ///< `ValidTgts$`
     ValidSelector tgts;
+    QString choices; ///< `Choices$`: pick the permanent from this selector instead of targeting
+    ValidSelector choicesSelector;
     Cost cost;                  ///< AB only (via Cost::parse); empty otherwise
     QString costText;
     bool sorcerySpeed = false;  ///< `SorcerySpeed$ True`

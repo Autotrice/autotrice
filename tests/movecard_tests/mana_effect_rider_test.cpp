@@ -402,10 +402,17 @@ TEST_F(ManaEffectRiderTest, XAbilityIsCopied)
     ASSERT_EQ(offers(players[0]).size(), 1) << "an ability with {X} in its cost sets the effect off";
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     const int before = life(players[0]);
+    // Pick the ability and its copy first: resolving one moves it off the stack, so iterating the live zone list
+    // while resolving skips or reads past cards.
+    QList<Server_Card *> toResolve;
     for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
         if (card->isOfferedAbility() || (card->getDestroyOnZoneChange() && !card->isOfferedTrigger())) {
-            resolveCmd(players[0], card);
+            toResolve.append(card);
         }
+    }
+    ASSERT_EQ(toResolve.size(), 2) << "the ability and its copy";
+    for (Server_Card *card : toResolve) {
+        EXPECT_EQ(resolveCmd(players[0], card), Response::RespOk);
     }
     EXPECT_EQ(life(players[0]), before + 4) << "the ability and its copy each gain 2";
 }

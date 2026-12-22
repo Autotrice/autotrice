@@ -145,16 +145,19 @@ struct EndStepDuty
     {
         Exile,
         Sacrifice,
-        Destroy
+        Destroy,
+        ReturnToHand
     };
     What what() const;
-    /// The moment it is due: an end step (anyone's, or the creator's) or end of combat or the creator's upkeep.
+    /// The moment it is due: an end step (anyone's, or the creator's) or end of combat or an upkeep (anyone's, or the
+    /// creator's).
     enum class When
     {
         EndStep,
         YourEndStep,
         EndOfCombat,
-        YourUpkeep
+        YourUpkeep,
+        Upkeep
     };
     When when() const;
 };
@@ -191,7 +194,7 @@ namespace gamestate
 {
 struct GameStateDelta;
 struct RulesAccess;
-}
+} // namespace gamestate
 namespace undoentries
 {
 struct State;
@@ -201,7 +204,7 @@ class Server_Game : public QObject
 {
     Q_OBJECT
     friend struct gamestate::RulesAccess; // game_state_rules.cpp: whole game and rules state capture and restore
-    friend struct SimGameAccess; // tests/sim/sim_runner reads the reconnect snapshot
+    friend struct SimGameAccess;          // tests/sim/sim_runner reads the reconnect snapshot
 public:
     /// S2a2: the game's day/night state (CR 730). Only a `DayTime$ Neither` enter line changes it so far; it is kept
     /// for the game and taken back with the resolve that set it.
@@ -232,9 +235,6 @@ private:
     Server_Room *room;
     int nextPlayerId;
     std::atomic<qint64> nextArrowId = 1;
-    /// Offers the last single-card draw command made (see setLastDrawOffers), and who drew.
-    int lastDrawPlayerId = -1;
-    QList<QPair<int, int>> lastDrawOffers;
     int hostId;
     ServerInfo_User *creatorInfo;
     QMap<int, Server_AbstractParticipant *> participants;
@@ -243,7 +243,7 @@ private:
     // only permutes this list so old clients, ISL routes and persistent
     // references (all keyed by player id) keep working.
     QList<int> seatOrder;
-    QList<int> seatHistory; ///< seatOrder including the seats of players who left or conceded
+    QList<int> seatHistory;                          ///< seatOrder including the seats of players who left or conceded
     QSet<QString> allPlayersEver, allSpectatorsEver; ///< real users only: test players (#2325) are never stored
     int testPlayersAdded = 0;
     int testPlayerCascade = 0; ///< #2325: >0 while an admin's test players leave with them                        ///<
@@ -256,9 +256,9 @@ private:
     int maxPlayers;
     QList<int> gameTypes;
     int activePlayer, activePhase;
-    int serverUntapTurn = -1;                        ///< #2013: the turn whose untap step the server ran
-    QSet<int> serverUntapKeptTapped;                 ///< #2013: ids of the active player's permanents it left tapped
-    int turnNumber = 0; ///< turns the current game has had, the current one included (0 before the first)
+    int serverUntapTurn = -1;        ///< #2013: the turn whose untap step the server ran
+    QSet<int> serverUntapKeptTapped; ///< #2013: ids of the active player's permanents it left tapped
+    int turnNumber = 0;              ///< turns the current game has had, the current one included (0 before the first)
     /// S2a2: day or night (CR 730), set by a `DayTime$ Neither` enter line; neither before the first such card.
     DayTime dayTime = DayTime::Neither;
     int startingPlayerId = -1;  ///< S2a2: who took the first turn (Forge `Count$StartingPlayer`)
@@ -318,7 +318,13 @@ private:
     /// M1-3: the cleanup step has no Cockatrice phase; Phase$ Cleanup lines use this number.
     static constexpr int CLEANUP_PHASE = 11;
     static constexpr int MAXIMUM_HAND_SIZE = 7;
-    void runCleanupHooks(GameEventStorage &ges);
+    /// Cleanup step: the Phase$ Cleanup hooks, then the hand-size check. True when the active player's hand is over
+    /// their limit (HAND_SIZE_EXCEEDED sent): the caller holds the turn.
+    bool runCleanupHooks(GameEventStorage &ges);
+    /// The maximum hand size of @p player now (statics included); -1 when unlimited.
+    int handSizeLimit(Server_Player *player);
+    /// Sends HAND_SIZE_EXCEEDED (with the limit) when @p player's hand is over their limit; true when it is.
+    bool announceHandSize(Server_Player *player, GameEventStorage &ges);
     /// UntapOtherPlayer statics: untaps what they name during the new active player's untap step (cards on the
     /// active player's own side untap through the player's own untap).
     void untapForOtherPlayerStatics();
@@ -381,6 +387,7 @@ private:
     QScopedPointer<Server_MatchResultStrategy> matchResultStrategy;
 
     friend class StackOrderTest_StateEventsCarryTheOrder_Test;
+    friend class HandSizeHoldTest_ARejoiningClientIsToldTheHoldIsOn_Test;
     /// The rules part of a game state event, shared by the state broadcast and the join/reconnect snapshot: turn
     /// direction, stack order, last resolve, the pending prompt (its choices only for the responder or an omniscient
     /// recipient) and combat.
@@ -650,6 +657,15 @@ public:
     /// attack against @p playerId (`Target$ Player.attackedBySourceThisTurn`), and tracks per-player distinct
     /// opponents attacked this turn when @p attackerPlayerId >= 0.
     void noteAttackedPlayer(QPair<quintptr, int> source, int playerId, bool attacked, int attackerPlayerId = -1);
+    /// BLOCKED-THIS-TURN: records the current combat's blockers in the turn history when @p locked, or drops them when
+    /// the blocks are unconfirmed. The record outlives the combat so `blockedThisTurn` stays readable in later phases.
+    void noteBlocksLocked(bool locked);
+    /// ATTACKED-THIS-COMBAT: the current combat's attackers were unconfirmed, so their declaration count starts over
+    /// (a re-confirm offers the Attacks events again).
+    void forgetDeclaredAttackers();
+    /// ATTACKED-THIS-COMBAT: sets the current combat's declared-attacker count from the confirmed combat state (a
+    /// re-confirm replaces it, it never adds).
+    void noteAttackersConfirmed(int count);
     int getTurnHistoryEpoch() const;
     /// L1: this turn's command journal and the state of a shortcut run (server_journal.h, server_shortcut.h).
     ServerJournal &getJournal()
@@ -958,7 +974,7 @@ public:
     /// DELAY-S1: whether the offer of delayed trigger @p effectId is still on some stack.
     bool delayedOfferPending(int effectId) const;
     /// DELAY-S1: the delayed trigger @p id made its offer; it offers nothing more.
-    void markEffectStaticFired(int id);
+    void markEffectStaticFired(int id, const QString &triggerSvar = QString());
     void removeEffectStaticById(int id);
     /// Total (power, toughness) the active buffs add to the card, and the keywords they grant it. The keyword list
     /// is what combat math should merge into the card's own keywords.
@@ -1037,15 +1053,17 @@ public:
     /// Bumped when each turn begins (PW-LOYALTY reads it for "once per turn").
     int getTurnEpoch() const;
     /// ActivationLimit$ of an Effect's trigger (no permanent to count on): offers made this turn under @p key.
-    int effectOfferCount(const QString &key) const;
-    void addEffectOffer(const QString &key);
+    int effectOfferCount(const QString &key, int epoch) const;
+    void addEffectOffer(const QString &key, int epoch);
     void removeEffectOffer(const QString &key, int epoch);
     int getActivePhase() const
     {
         return activePhase;
     }
     void setActivePlayer(int newPlayer);
-    void setActivePhase(int newPhase);
+    /// @p turnChange: the phase is being left as part of a turn change, so the phase that is ending belonged to
+    /// `turnChange.outgoingPlayer`, not to the player set as active first.
+    void setActivePhase(int newPhase, bool turnChange = false);
     /// Step auto-advance (not priority auto-pass): after a hand draw in the draw step, a confirm of the attackers or
     /// blockers, or combat damage, moves on to the next step when nothing waits on a player; unconfirming moves back.
     /// Only with automated card effects. @p handDraw is true right after the active player drew by hand;
@@ -1099,26 +1117,21 @@ public:
     /// Replaces a player's stops; bits above the last phase are dropped.
     void setPhaseStops(int playerId, quint32 mask);
     qint64 generateArrowId();
-    /// Offers the last single-card draw command made, so an undo draw can withdraw them (CR 603.2).
-    void setLastDrawOffers(int playerId, const QList<QPair<int, int>> &offers)
-    {
-        lastDrawPlayerId = playerId;
-        lastDrawOffers = offers;
-    }
-    /// The offers of @p playerId's last single-card draw (empty, and cleared, for anyone else's).
-    QList<QPair<int, int>> takeLastDrawOffers(int playerId)
-    {
-        const bool mine = lastDrawPlayerId == playerId;
-        lastDrawPlayerId = -1;
-        const QList<QPair<int, int>> offers = mine ? lastDrawOffers : QList<QPair<int, int>>();
-        lastDrawOffers.clear();
-        return offers;
-    }
     void removeArrows(int newPhase, bool force = false);
     /// A player's pass-turn: halts at the first skipped phase another player has a stop on, else nextTurn().
     /// Returns true when it halted.
-    bool passTurn();
-    void nextTurn();
+    bool passTurn(bool force = false);
+    /// Ends the turn. Commander rules: cleanup runs once and holds the turn while the active player's hand is over
+    /// their limit (see handSizeHeldPlayer()), unless @p force (a judge's pass) says to go on anyway.
+    void nextTurn(bool force = false);
+    /// The player whose cleanup is held for discarding down to their maximum hand size; -1 when none.
+    int handSizeHeldPlayer() const;
+    /// A player's choice to keep an oversized hand: lifts the hold and finishes the turn. False when @p playerId is
+    /// not the held player.
+    bool keepHandSize(int playerId, GameEventStorage &ges);
+    /// After a command: releases the hold once the held player's hand is within their (re-evaluated) limit.
+    /// True when the turn went on.
+    bool releaseHandSizeHoldIfMet(GameEventStorage &ges);
     /// EndTurn (CR 723): ends the turn at once and goes to the cleanup step, so neither the end step's triggers nor
     /// its stops come up. Anything still unfinished of the turn is skipped; cleanup and the next turn run as
     /// nextTurn().

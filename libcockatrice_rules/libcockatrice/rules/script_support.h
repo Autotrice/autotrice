@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_SCRIPT_SUPPORT_H
 #define COCKATRICE_RULES_SCRIPT_SUPPORT_H
 
@@ -95,6 +97,9 @@ struct TriggerScope
     /// STACK-OBJECTS: Defined$ TriggeredSourceSA: the trigger's event has a source spell ability (a spell cast, a
     /// copied spell, a targeting spell or ability, an activated ability).
     bool hasTriggeredSourceSA = false;
+    /// Defined$ TriggeredCauseController: the event recorded the controller of the spell or ability that caused it
+    /// (a discard).
+    bool hasTriggeredCauseController = false;
     bool hasTriggeredAbilityCard = false; ///< TriggeredSpellAbility$CardManaCost: the Saga of a final chapter
     bool hasTriggeredCardFacts =
         false; ///< TriggeredCard$CardPower and kin: the event card's last-known facts (kept after it leaves)
@@ -150,9 +155,20 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
                              const TriggerScope &triggerScope = {},
                              bool hasTarget = false);
 
+/// ZONE-MOVE-OPTIONS `MaxTotalTargetCMC$` / `MaxTotalTargetPower$` (@p key) on a targeted card move (ChangeZone,
+/// Destroy): the targets' total value may not pass the limit. An integer, or an `X` / `Count$...` amount the server
+/// works out when it plans the move (needs the face's @p svars). A limit reading a target or a trigger value, or one
+/// that does not parse, stays manual. Empty when the key is absent or readable.
+QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars, const QString &key);
+
 /// True for a parameter whose value is prompt/title text or an advisory marker: the resolver never reads it, so a
 /// value that mentions Remembered/Imprinted there changes no rule.
 bool isIgnoredParam(const QString &key);
+
+/// COMBINED-STATIC: `IgnoreEffectCost$ <cost>` on a static is the affected player's optional payment to ignore it
+/// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
+/// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
+bool ignoreEffectCostReadable(const QString &text);
 
 /// True for a Continuous static that adds, removes or sets types (AddType$, RemoveType$, SetType$,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
@@ -222,6 +238,9 @@ struct ActivationRestriction
 {
     bool sorcerySpeed = false;
     int limit = 0; ///< 0 = no limit
+    /// `ActivationLimit$` that is not a number but a count expression the server works out when the ability is
+    /// activated (set only when parse() is given the face's SVars). Empty when the limit is a number or unread.
+    QString limitText;
     bool exhaust = false;
     bool powerUp = false;
     bool blessing = false; ///< `Activation$ Blessing`: only while controller has the city's blessing
@@ -248,7 +267,9 @@ struct ActivationRestriction
     /// The part of `reasons` that only a printed ability gets past: these restrictions were read, but only the
     /// activation of a printed ability enforces them, so a granted or animated line carrying one stays manual.
     QStringList printedOnly;
-    static ActivationRestriction parse(const ScriptAbility &ability);
+    /// @param svars the face's SVars, when the caller has them: an `ActivationLimit$` count is then read into
+    /// limitText instead of being refused.
+    static ActivationRestriction parse(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr);
 };
 
 } // namespace rules

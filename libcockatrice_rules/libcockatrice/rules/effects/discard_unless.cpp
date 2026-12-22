@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "../effect_registry.h"
 #include "../script_support.h"
 #include "../valid_selector.h"
@@ -51,6 +53,7 @@ void registerDiscardUnlessChecks(EffectRegistry &registry)
         return checkDiscardUnless(ability, playerChosen, nullptr);
     };
     check.checkWithSvars = checkDiscardUnless;
+    check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("Discard"), check);
 }
 

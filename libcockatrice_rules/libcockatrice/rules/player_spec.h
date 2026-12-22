@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef RULES_PLAYER_SPEC_H
 #define RULES_PLAYER_SPEC_H
 
@@ -68,6 +70,9 @@ struct PlayerSpec
         /// `TriggeredSourceController`: the controller of the object that dealt a DamageDone trigger's damage, or of
         /// the spell or ability a BecomesTarget trigger is about, as recorded when it happened (last known, CR 608.2h)
         TriggeredSourceController,
+        /// `TriggeredCauseController`: the controller of the spell or ability that caused the event (the discard a
+        /// Discarded trigger is about), recorded when it happened.
+        TriggeredCauseController,
         /// `TriggeredBlockerController`: the controller of the creature that blocked, as recorded when the block was
         /// declared (last-known: the blocker may have left or changed controller since)
         TriggeredBlockerController,
@@ -91,6 +96,9 @@ struct PlayerSpec
         OpponentOf,
         /// `Player.LostLifeThisTurn`: the players who lost life this turn, read from the turn history.
         LostLifeThisTurn,
+        /// `Player.attackedBySourceThisTurn`: the players the ability's source attacked this turn, read from the
+        /// turn history (an attacker is recorded by its identity and zone-change count).
+        AttackedBySourceThisTurn,
         /// `Player.lifeEQ<N>`: the players whose life total is exactly N. (`lifeEQX` is HighestLife above: the SVar
         /// is what names X, which the parser cannot see.)
         LifeEquals,
@@ -162,10 +170,33 @@ struct PlayerSpec
     };
     CountCompare countCompare = CountCompare::None;
     int countAmount = 0;
+    /// A count a player form compares with another player's (`Player.OpponentOf TriggeredPlayer+
+    /// withMoreCreaturesThanTriggeredPlayer`): what is counted on each side.
+    enum class CompareCount
+    {
+        None,
+        Creatures,          ///< creatures on the battlefield
+        Lands,              ///< lands on the battlefield
+        Life,               ///< life total
+        CardsInHand,        ///< cards in hand
+        CreatureCardsInYard ///< creature cards in the graveyard
+    };
+    /// The count the form compares, or None.
+    CompareCount compareCount = CompareCount::None;
+    /// True for the `hasFewer...` spelling: the player must have fewer than the reference, not more.
+    bool compareFewer = false;
+    /// The player form the count is compared with (`...ThanTriggeredPlayer` -> `TriggeredPlayer`).
+    QString compareToForm;
     /// Combined: the parts, in the order written.
     QList<PlayerSpec> parts;
 
     static PlayerSpec parse(const QString &value);
+    /// True when the form carries a count comparison. The plain player resolver (definedresolver) ignores it, so
+    /// only the target picker, which enforces it, reads such a form.
+    bool hasPlayerCompare() const
+    {
+        return compareCount != CompareCount::None;
+    }
     /// True for the Triggered* kinds, which read the offered trigger's event record.
     bool usesTriggered() const;
     /// OWNED-BY: true for the forms matchesOwner answers; any other form stays unsupported in `OwnedBy <spec>`.

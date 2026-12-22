@@ -59,13 +59,19 @@ TEST(StaticCostMod, PlainSpellFilterIsSupported)
 
 TEST(StaticCostMod, SpellFiltersTheServerCannotTestStayManual)
 {
-    // A cast mode or action is not something a spell's facts carry at pricing time.
-    EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | ValidCard$ Card | ValidSpell$ Spell.Flashback | Activator$ "
-                                  "Opponent | Amount$ 2"),
-                          "static:RaiseCost:validSpell:Spell.Flashback"));
-    EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | ValidCard$ Creature.faceDown | ValidSpell$ Static.MorphUp | "
-                                  "Amount$ 2"),
-                          "static:RaiseCost:validSpell:Static.MorphUp"));
+    // A cast mode the pricing seam knows (Flashback is offered) is read by the shared selector.
+    EXPECT_TRUE(reasons("Mode$ RaiseCost | ValidCard$ Card | ValidSpell$ Spell.Flashback | Activator$ Opponent | "
+                        "Amount$ 2")
+                    .isEmpty());
+    EXPECT_EQ(mod("Mode$ RaiseCost | ValidCard$ Card | ValidSpell$ Spell.Flashback | Activator$ Opponent | Amount$ 2")
+                  .applies,
+              CostModifier::Applies::Spell);
+    // `Static.MorphUp` is a special action (turning a morph face up), not a spell: it gets its own kind so it never
+    // prices an ordinary spell.
+    const CostModifier morph =
+        mod("Mode$ RaiseCost | ValidCard$ Creature.faceDown | ValidSpell$ Static.MorphUp | Amount$ 2");
+    EXPECT_TRUE(morph.isSupported()) << morph.reasons.join(',').toStdString();
+    EXPECT_EQ(morph.applies, CostModifier::Applies::SpecialAction);
     // A mixed list is not half-applied: the Activated alternative is not checked when pricing a spell.
     EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | ValidSpell$ "
                                   "Spell,Activated.!ManaAbility | Amount$ 1 | Condition$ PlayerTurn"),
@@ -98,9 +104,10 @@ TEST(StaticCostMod, PricingSeamLeftoversStayManual)
     // Each of these needs a fact the pricing seam (server_mana.cpp) owns, so it is listed rather than half-read.
 
     // The spell was cast through the static's own play permission: the play book knows it, the rules library does not.
+    // #2177 reads `CastSa Spell.<prop>` as `<prop>` on the cast card, so the reason names the inner property.
     EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | ValidCard$ Card.IsRemembered+CastSa Spell.MayPlaySource | "
                                   "AffectedZone$ Exile | Type$ Spell | Amount$ 2"),
-                          "static:RaiseCost:valid:CastSa Spell.MayPlaySource"));
+                          "static:RaiseCost:valid:MayPlaySource"));
 
     // The activator is the player the Aura enchants: decided from the source card by the server.
     EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | ValidCard$ Card.NamedCard | Type$ Spell | Activator$ "

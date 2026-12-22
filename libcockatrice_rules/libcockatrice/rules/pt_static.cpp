@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "pt_static.h"
 
 #include "combat_restriction.h"
@@ -14,7 +16,8 @@ namespace rules
 namespace
 {
 
-/// An integer, `X` or `-X`. Records why when it can't be used.
+/// An integer, a named SVar (`X`), inline `Count$...` text, or either negated (`-X`). Records why when it can't be
+/// used.
 bool parseAmount(const ScriptAbility &ability,
                  const QString &key,
                  const QMap<QString, QString> &svars,
@@ -33,8 +36,8 @@ bool parseAmount(const ScriptAbility &ability,
         return true;
     }
     const bool negate = text.startsWith(QLatin1Char('-'));
-    if (negate) {
-        text = text.mid(1);
+    if (negate || text.startsWith(QLatin1Char('+'))) {
+        text = text.mid(1).trimmed();
     }
     bool perAffected = false;
     if (text.startsWith(QLatin1String("Affected"))) {
@@ -64,11 +67,8 @@ bool parseAmount(const ScriptAbility &ability,
         }
         perAffected = true;
     }
-    if (!svars.contains(text)) {
-        reasons.append(QStringLiteral("svar-missing:") + text);
-        return false;
-    }
-    const CountExpr expr = CountExpr::parse(svars.value(text), svars);
+    // A named SVar, or inline Count$ text (which Forge also allows where an amount is expected).
+    const CountExpr expr = CountExpr::parseAmount(text, svars);
     if (!expr.isSupported()) {
         reasons.append(expr.unsupported);
         return false;
@@ -202,10 +202,10 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
                                                                        : QStringLiteral("Card"));
     // CanBlock*, AddType, Add{Ability,Trigger}: other readers. Gate keys are StaticCondition's.
     static const QSet<QString> additiveKeys = {
-        "Affected",     "AffectedDefined", "AddPower",          "AddToughness", "AddKeyword",
-        "AffectedZone", "AddType",         "CanBlockAmount",    "CanBlockAny",  "Station",
-        "AddAbility",   "AddTrigger",      "AddSVar",           "EffectZone",   "SetColor",
-        "Goad",         "Secondary",       "TopCardOfLibraryIs"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
+        "Affected", "AffectedDefined", "AddPower", "AddToughness", "AddKeyword", "AffectedZone", "AddType",
+        "CanBlockAmount", "CanBlockAny", "Station", "AddAbility", "AddTrigger", "AddSVar", "EffectZone", "SetColor",
+        // AddColor$ is the colour layer's; a line that changes P/T and colour applies both.
+        "AddColor", "Goad", "Secondary", "TopCardOfLibraryIs"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected",          "SetPower",
                                                "SetToughness",           "SetColor",   "TopCardOfLibraryIs"};
     // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It

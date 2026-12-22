@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_STATIC_CONDITION_H
 #define COCKATRICE_RULES_STATIC_CONDITION_H
 
@@ -87,7 +89,8 @@ struct StaticCondition
     /// `Condition$
     /// PlayerTurn|NotPlayerTurn|Threshold|Hellbent|Metalcraft|Delirium|Monarch|FatefulHour|Blessing|MaxSpeed` (the
     /// controller's turn, 7+ cards in their graveyard, no cards in hand, 3+ artifacts, 4+ card types in the graveyard,
-    /// they are the monarch, 5 or less life, they have the city's blessing); empty for none.
+    /// they are the monarch, 5 or less life, they have the city's blessing), plus `Revolt`, `Bargain` (a cast flag)
+    /// and `Evolve` (the entering creature against the source); empty for none.
     QString named;
 
     [[nodiscard]] bool isSupported() const
@@ -97,6 +100,14 @@ struct StaticCondition
 
     /// Whether @p key is a gate parameter this type reads, so a static's reader may leave it to condition.
     static bool isGateKey(const QString &key);
+
+    /// `Kicked <n>` (`n` >= 1): how many times the spell must have been kicked for the condition to hold; 0 when
+    /// @p name is not that form. A cast flag: the kick count is fixed when the spell is cast.
+    static int kickedCount(const QString &name);
+
+    /// Whether @p name is a cast flag (the kick count, `Bargain`): it is fixed when the spell was cast, so no
+    /// earlier link of the resolve can change it.
+    static bool isCastFlag(const QString &name);
 
     /// Parses the condition of a Continuous static. A static without condition parameters (or any other
     /// line) gives conditional == false, which evaluates to Yes.

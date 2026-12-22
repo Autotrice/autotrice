@@ -5,6 +5,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/rewind_vote.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -23,21 +24,15 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
@@ -51,16 +46,18 @@
 #include <libcockatrice/protocol/pb/event_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_zone.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_zone.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -202,7 +199,8 @@ const char *kScripts[][2] = {
      "Name:Test Cull\nManaCost:B\nTypes:Sorcery\n"
      "A:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ TgtChoose | DiscardValid$ Card.Creature\n"},
     {"churner", "Name:Test Churner\nManaCost:B\nTypes:Sorcery\n"
-                "A:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ RevealTgtChoose\n"},
+                // #2413 made Mode$ RevealTgtChoose supported; NotRemembered still has no reader.
+                "A:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ NotRemembered\n"},
     {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\n"
               "A:SP$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature\n"},
     {"mandate", "Name:Test Mandate\nManaCost:2 B\nTypes:Sorcery\n"
@@ -2067,11 +2065,20 @@ TEST_F(CardEffectsTest, EntersReplacementsDoNotBlockMovesOutOfPlay)
 TEST_F(CardEffectsTest, OptionalTargetWithoutAnArrowIsRefused)
 {
     startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Maybe", ZoneNames::STACK);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(ges).contains("no target")) << refusalOf(ges).toStdString();
-    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Maybe"), 1);
+    // #2273: a TargetMin$ 0 link with no arrow is legal and resolves doing nothing (CR 601.2c, 608.2b).
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Maybe"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Maybe"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    // A link that needs its target is still refused without an arrow.
+    Server_Card *smite = put(players[0], "Test Smite", ZoneNames::STACK);
+    GameEventStorage smiteGes;
+    EXPECT_EQ(resolve(players[0], smite, smiteGes), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(smiteGes).contains("draw an arrow")) << refusalOf(smiteGes).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Smite"), 1);
 }
 
 TEST_F(CardEffectsTest, ArrowDeletedByAPhaseChangeIsNoTarget)
@@ -2241,7 +2248,7 @@ TEST_F(CardEffectsTest, UndoRefusesAtomicallyWhenAffectedCardMoved)
     EXPECT_EQ(noticesOf(undoGes, Event_GameLogNotice::UNDO_RESOLVE_FAILED).size(), 1);
 }
 
-TEST_F(CardEffectsTest, UndoRefusedForNonCasterNonJudgeAndWhenNothingPending)
+TEST_F(CardEffectsTest, OtherPlayersUndoOpensARewindVoteInsteadOfUndoing)
 {
     startGame();
     GameEventStorage emptyGes;
@@ -2252,9 +2259,12 @@ TEST_F(CardEffectsTest, UndoRefusedForNonCasterNonJudgeAndWhenNothingPending)
     GameEventStorage resolveGes;
     ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk);
 
+    // #2131 (UNDO-S4): another player's undo of the caster's resolve asks the caster instead of being refused; it
+    // opens a rewind request and changes nothing until the caster approves.
     GameEventStorage oppGes;
-    EXPECT_EQ(undoResolve(players[1], oppGes), Response::RespFunctionNotAllowed);
-    EXPECT_EQ(noticesOf(oppGes, Event_GameLogNotice::UNDO_RESOLVE_FAILED).size(), 1);
+    EXPECT_EQ(undoResolve(players[1], oppGes), Response::RespOk);
+    EXPECT_TRUE(rewindvote::isPending(game));
+    EXPECT_EQ(noticesOf(oppGes, Event_GameLogNotice::RESOLVE_UNDONE).size(), 0);
     EXPECT_EQ(life(players[0]), 43);
 }
 
@@ -3583,7 +3593,8 @@ TEST_F(TokenEffectsTest, TargetedControllerGainsPowerLifeAndCreatesTokensWithUnd
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(players[1]->getLifeTotal(), p1LifeBefore);
 
-    // Test Offer: counters opponent's noncreature spell, gives opponent 2 rock tokens, undo restores spell & removes tokens.
+    // Test Offer: counters opponent's noncreature spell, gives opponent 2 rock tokens, undo restores spell & removes
+    // tokens.
     Server_Card *bolt = put(players[1], "Test Bolt", ZoneNames::STACK);
     Server_Card *offer = put(players[0], "Test Offer", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], offer, bolt), Response::RespOk);
@@ -6478,7 +6489,7 @@ TEST_F(CardEffectsTest, QueryReportsUnsupportedTargets)
 {
     startGame();
     put(players[1], "Test Bear", ZoneNames::TABLE);
-    for (const char *name : {"Test Cheap Smite", "Test Modal", "Test Twice", "Test Ember // Test Frost"}) {
+    for (const char *name : {"Test Cheap Smite", "Test Modal", "Test Ember // Test Frost"}) {
         Server_Card *spell = put(players[0], name, ZoneNames::STACK);
         ASSERT_NE(spell, nullptr) << name;
         Response_ValidTargets r;
@@ -6741,11 +6752,13 @@ TEST_F(NamedCountersTest, UndoKeepsDynamicCounterIdsStable)
     EXPECT_EQ(restored->getCounters().size(), 1);
 }
 
-/// VALAKUT-PROMPT: Valakut Awakening (sorcery-like front // land back), read from the real Forge script, cast from hand.
+/// VALAKUT-PROMPT: Valakut Awakening (sorcery-like front // land back), read from the Forge-syntax scripts, cast from
+/// hand.
 class ValakutTest : public PromptTest
 {
 protected:
-    /// Registers the real script under the name of a scriptless deck card ("Mystery Card"), so the deck stays unchanged.
+    /// Registers the real script under the name of a scriptless deck card ("Mystery Card"), so the deck stays
+    /// unchanged.
     bool loadValakut()
     {
         const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
@@ -6939,15 +6952,15 @@ TEST_F(CardEffectsTest, ManualTokenTypesResolveDisambiguatedCustomAndCollisionCa
     server.library.addTokenScript(
         "w_1_1_e_soldier",
         "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Enchantment Creature Soldier\nPT:1/1\n");
-    server.library.addTokenScript("c_a_blood_draw",
-                                  "Name:Blood Token\nManaCost:no cost\nTypes:Artifact Blood\n");
-    server.library.addScript("flesh_blood",
-                             "Name:Flesh\nManaCost:3 B G\nTypes:Sorcery\nAlternateMode:Split\n\nALTERNATE\n\n"
-                             "Name:Blood\nManaCost:R G\nTypes:Sorcery\n");
+    server.library.addTokenScript("c_a_blood_draw", "Name:Blood Token\nManaCost:no cost\nTypes:Artifact Blood\n");
+    server.library.addScript(
+        "flesh_blood", "Name:Test Sorcery Alpha\nManaCost:3 B G\nTypes:Sorcery\nAlternateMode:Split\n\nALTERNATE\n\n"
+                       "Name:Blood\nManaCost:R G\nTypes:Sorcery\n");
     server.library.addScript("llanowar_elves",
-                             "Name:Llanowar Elves\nManaCost:G\nTypes:Creature Elf Druid\nPT:1/1\n");
-    server.library.addTokenScript("g_1_1_elf_druid_llanowar",
-                                  "Name:Llanowar Elves\nManaCost:no cost\nColors:green\nTypes:Creature Elf Druid\nPT:1/1\n");
+                             "Name:Test Creature Bravo\nManaCost:G\nTypes:Creature Elf Druid\nPT:1/1\n");
+    server.library.addTokenScript(
+        "g_1_1_elf_druid_llanowar",
+        "Name:Test Creature Bravo\nManaCost:no cost\nColors:green\nTypes:Creature Elf Druid\nPT:1/1\n");
     startGame();
 
     auto createManual = [&](const QString &name, const QString &color, const QString &pt, const QString &types,
@@ -7004,7 +7017,7 @@ TEST_F(CardEffectsTest, ManualTokenTypesResolveDisambiguatedCustomAndCollisionCa
     EXPECT_EQ(bloodFacts.types, (QStringList{"Artifact", "Blood"}));
 
     // 4. Real permanent clone keeps cardsfolder face rather than overriding with token script
-    Server_Card *elfClone = createManual("Llanowar Elves", "g", "1/1", "");
+    Server_Card *elfClone = createManual("Test Creature Bravo", "g", "1/1", "");
     EXPECT_TRUE(elfClone->getTokenScript().isEmpty());
     EXPECT_TRUE(elfClone->getManualTypes().isEmpty());
     const rules::CardFacts elfFacts = serverrules::factsOf(server.library, elfClone, true);

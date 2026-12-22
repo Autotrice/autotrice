@@ -120,15 +120,17 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     const bool definedHand = definedMode && definedCards.startsWith(QLatin1String("ValidHand "));
     // Random: the server picks (never the client). RevealYouChoose/LookYouChoose/YouChoose: the effect's
     // controller picks from the affected player's hand instead of that player.
+    // RevealTgtChoose: the link's target picks from the affected player's revealed hand (Rakdos Augermage).
     // Discard's Mode$ Random, or a Sacrifice's `Random$ True`: the cards are drawn from the candidates on the server.
     const bool randomPick = discardMode == QLatin1String("Random") ||
                             (!discard && link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True"));
     const bool casterChooses = discardMode == QLatin1String("RevealYouChoose") ||
                                discardMode == QLatin1String("LookYouChoose") ||
                                discardMode == QLatin1String("YouChoose");
+    const bool targetChooses = discardMode == QLatin1String("RevealTgtChoose");
     // CR 701.20a / 701.20e: a reveal is shown to everyone, a look only to the player looking.
     const bool revealDiscardAll = discardMode == QLatin1String("RevealDiscardAll");
-    const bool revealsHand = discardMode == QLatin1String("RevealYouChoose") || revealDiscardAll;
+    const bool revealsHand = discardMode == QLatin1String("RevealYouChoose") || targetChooses || revealDiscardAll;
     const bool showsHand = revealsHand || discardMode == QLatin1String("LookYouChoose");
     // RevealNumber$: the affected player picks which cards to reveal; the controller chooses among those.
     int revealNumber = -1;
@@ -230,6 +232,14 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                                       : targeted                  ? targetedAffected
                                       : readsOwnTarget            ? definedTargeted
                                                                   : definedPlayers(defined);
+    if (targetChooses) {
+        // RevealTgtChoose: the Defined player discards (Forge: getDefinedPlayersOrTargeted) and the link's target
+        // chooses from that player's revealed hand, so the target is not the discarder.
+        const QList<Server_Player *> definedOnes = definedPlayers(defined);
+        if (!definedOnes.isEmpty()) {
+            affected = definedOnes;
+        }
+    }
     // DISCARD-DEFINED: a plain card set is resolved anywhere; only the cards in a hand are discarded, grouped by
     // that hand. `ValidHand <filter>` filters the hand of each affected player inside the loop instead.
     QHash<Server_Player *, QList<Server_Card *>> definedPool;
@@ -392,7 +402,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 }
                 if (m == rules::Match::Yes) {
                     // CANT-ACTION: a `Mode$ CantSacrifice` static covers it, so the effect can't sacrifice it.
-                    if (!discard && !serverrules::canSacrifice(c, /*forCost=*/false)) {
+                    if (!discard && !serverrules::canSacrifice(c, /*forCost=*/false, caster)) {
                         continue;
                     }
                     candidates.append(c);
@@ -466,7 +476,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         } else if (anyNumber || candidates.size() > amount || (optionalPick && !candidates.isEmpty())) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
-            spec.responderId = casterChooses ? caster->getPlayerId() : p->getPlayerId();
+            spec.responderId = targetChooses   ? (target.player ? target.player->getPlayerId() : p->getPlayerId())
+                               : casterChooses ? caster->getPlayerId()
+                                               : p->getPlayerId();
             // Forge: an Optional$ Sacrifice is "up to Amount" (min 0), not a yes/no before an exact pick.
             spec.min = (optionalPick || anyNumber) ? 0 : amount;
             spec.max = anyNumber ? int(candidates.size()) : qMin(amount, int(candidates.size()));
