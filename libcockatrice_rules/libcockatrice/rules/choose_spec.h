@@ -98,6 +98,9 @@ struct ChooseCardSpec
     bool ofRememberedPlayer = false; ///< only the iteration player's cards are candidates
     int controllerId = -1;           ///< that player; -1 in the support check
     bool chooserCards = false; ///< `ControlledByPlayer$ Chooser`/`You`: only the chooser's own cards are candidates
+    /// `ControlledByPlayer$ Left|Right`: only the cards of the chooser's neighbour in turn order (left is the next
+    /// player, right the previous one). Empty otherwise.
+    QString controlledByRelative;
     /// `StartingWith$ You|Opponent`: which chooser answers first when several choose ("each player chooses, starting
     /// with you"); the others follow. Empty when the script doesn't say (or no other player chooses).
     QString startingWith;
@@ -118,8 +121,9 @@ struct ChooseCardSpec
     /// `AtRandom$ True`: the server picks the cards itself from the candidates and nobody is asked (the pick is kept on
     /// the resolve, like ChangeZone's AtRandom). Not with `ChooseEach$` or a greatest-value filter.
     bool random = false;
-    /// Q3b2: `DefinedCards$ Targeted|TargetedCard|ParentTarget`: the pool is the cards the link (@ref ownTargets) or
-    /// its parent targeted, not `Choices$`. `Targeted` or `ParentTarget`; empty otherwise.
+    /// Q3b2: `DefinedCards$ Targeted|TargetedCard|ParentTarget|ExiledWith`: the pool is the cards the link (@ref
+    /// ownTargets) or its parent targeted, or the cards exiled with the source, not `Choices$`. `Targeted`,
+    /// `ParentTarget` or `ExiledWith`; empty otherwise.
     QString definedCards;
     bool ownTargets = false; ///< the link's own `ValidTgts$` cards are the pool
     /// `TgtZone$` beside those targets: the cards are read where the route says (ChooseCard: battlefield or
