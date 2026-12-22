@@ -791,6 +791,15 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
             return Legality::Illegal;
         }
     }
+    if (spec.moreLifeThanYou) {
+        // AFTER-STACK `Player.hasMoreLife`: the player's life total beats the source's controller's, as of
+        // activation (Keeper of the Flame).
+        if (player->getLifeTotal() <= caster->getLifeTotal()) {
+            reason = QStringLiteral("%1 does not have more life than you")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Illegal;
+        }
+    }
     const rules::PlayerSpec compared = comparedPlayerOf(valid);
     if (compared.hasPlayerCompare()) {
         // The base is OpponentOf <reference> and the property compares a count with that reference. Only the
@@ -1350,6 +1359,90 @@ QString controllerPropertyReason(const rules::CardScriptLibrary &library,
     return {};
 }
 
+/// AFTER-STACK: `ValidAfterStack$ Ability.IsTargeting <selector>` of @p link, for a player arrow of @p spell. The
+/// target must also satisfy the selector against @p caster as of activation (Keeper of the Flame: an opponent with
+/// more life than you). @p svars is the face's SVar map when the caller has it; the counted forms work out their
+/// amount from it (or from the spell's face).
+Legality afterStackTargetLegality(const rules::CardScriptLibrary &library,
+                                  const rules::ScriptAbility &link,
+                                  const QMap<QString, QString> *svars,
+                                  Server_Player *caster,
+                                  Server_Player *player,
+                                  const Server_Card *spell,
+                                  QString &reasonOut)
+{
+    if (!link.has(QStringLiteral("ValidAfterStack"))) {
+        return Legality::Legal;
+    }
+    QMap<QString, QString> ownSvars;
+    if (!svars && spell) {
+        const FaceChoice lookup = chooseFace(library, spell);
+        if (lookup.script && lookup.face >= 0) {
+            ownSvars = lookup.script->faces[lookup.face].svars;
+            svars = &ownSvars;
+        }
+    }
+    const rules::AfterStackTargets after =
+        rules::AfterStackTargets::parse(link.param(QStringLiteral("ValidAfterStack")), svars);
+    if (!after.written || !after.isSupported()) {
+        return Legality::Legal; // the support check keeps a script with such a form manual
+    }
+    if (after.compare == rules::PlayerSpec::CountCompare::None) {
+        if (after.spec.players == rules::TargetSpec::None) {
+            return Legality::Legal;
+        }
+        return playerTargetLegality(after.spec, link.param(QStringLiteral("ValidAfterStack")), caster, player,
+                                    reasonOut, &library, spell);
+    }
+    // The counted forms: the amount (an SVar such as Y) is worked out from the board as the target is picked.
+    EffectPlanContext ctx;
+    ctx.game = caster ? caster->getGame() : nullptr;
+    ctx.caster = caster;
+    ctx.library = &library;
+    ctx.spell = const_cast<Server_Card *>(spell);
+    ctx.svars = svars;
+    int amount = 0;
+    if (!effectsupport::evalAmount(after.amount, ctx, &amount)) {
+        reasonOut = QStringLiteral("can't work out %1; resolve it by hand").arg(after.amount);
+        return Legality::Unknown;
+    }
+    const bool graveyard = after.counted == rules::AfterStackTargets::Counted::Graveyard;
+    const Server_CardZone *zone = player->getZones().value(
+        graveyard ? QString::fromLatin1(ZoneNames::GRAVE) : QString::fromLatin1(ZoneNames::HAND));
+    int matched = 0;
+    for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+        const rules::CardFacts facts =
+            serverrules::factsOf(library, card, graveyard ? false : player == caster, false, false, nullptr, false);
+        const rules::Match match = after.selector.matches(facts);
+        if (match == rules::Match::Unknown) {
+            reasonOut = QStringLiteral("can't tell which cards %1 has; resolve it by hand")
+                            .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Unknown;
+        }
+        matched += match == rules::Match::Yes ? 1 : 0;
+    }
+    bool holds = true;
+    switch (after.compare) {
+        case rules::PlayerSpec::CountCompare::AtLeast:
+            holds = matched >= amount;
+            break;
+        case rules::PlayerSpec::CountCompare::AtMost:
+            holds = matched <= amount;
+            break;
+        case rules::PlayerSpec::CountCompare::Exactly:
+            holds = matched == amount;
+            break;
+        case rules::PlayerSpec::CountCompare::None:
+            break;
+    }
+    if (!holds) {
+        reasonOut = QStringLiteral("%1 does not have the cards this target requires")
+                        .arg(QString::fromStdString(player->getUserInfo()->name()));
+        return Legality::Illegal;
+    }
+    return Legality::Legal;
+}
+
 Legality readTarget(const rules::CardScriptLibrary &library,
                     Server_Player *caster,
                     const Server_Card *spell,
@@ -1369,6 +1462,10 @@ Legality readTarget(const rules::CardScriptLibrary &library,
         const Legality legality = playerTargetLegality(spec, valid, caster, player, reasonOut, &library, spell);
         if (legality != Legality::Legal) {
             return legality;
+        }
+        const Legality afterStack = afterStackTargetLegality(library, link, nullptr, caster, player, spell, reasonOut);
+        if (afterStack != Legality::Legal) {
+            return afterStack;
         }
         target.player = player;
         return Legality::Legal;
@@ -1633,7 +1730,8 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
     for (Server_Player *player : players) {
         if (spec.players != rules::TargetSpec::None && !constrained) {
             const Legality legality = playerTargetLegality(spec, valid, caster, player, ignored, &library, spell);
-            if (legality == Legality::Legal) {
+            if (legality == Legality::Legal &&
+                afterStackTargetLegality(library, link, nullptr, caster, player, spell, ignored) == Legality::Legal) {
                 Target target;
                 target.player = player;
                 out.append(target);
@@ -12604,7 +12702,9 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         for (Server_Player *player : livePlayers(game)) {
             QString ignored;
             if (spec.players != rules::TargetSpec::None &&
-                playerTargetLegality(spec, valid, caster, player, ignored, &library, spell) == Legality::Legal) {
+                playerTargetLegality(spec, valid, caster, player, ignored, &library, spell) == Legality::Legal &&
+                afterStackTargetLegality(library, link, &svarsFace->svars, caster, player, spell, ignored) ==
+                    Legality::Legal) {
                 slotOut.add_legal_player_ids(player->getPlayerId());
             }
             Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);

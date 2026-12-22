@@ -102,6 +102,9 @@ struct PlayerSpec
         /// `Player.withMoreLandsThanYou` / `Opponent.withMoreLandsThanYou` (also `Player.Opponent+...`): the players
         /// who control more lands than the source's controller. `opponentsOnly` keeps it to the caster's opponents.
         MoreLandsThanYou,
+        /// `Player.hasMoreLife` / `Player.hasMoreLifeThanYou`: the players whose life total is higher than the
+        /// source's controller's. `opponentsOnly` keeps it to the caster's opponents.
+        MoreLifeThanYou,
         /// `SourceController` / `Player.SourceController`: the controller of the ability's source (a spell: the
         /// caster).
         SourceController,

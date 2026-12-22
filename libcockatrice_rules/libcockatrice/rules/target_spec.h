@@ -4,6 +4,7 @@
 #define COCKATRICE_RULES_TARGET_SPEC_H
 
 #include "card_script.h"
+#include "player_spec.h"
 #include "valid_selector.h"
 
 #include <QMap>
@@ -39,6 +40,9 @@ struct TargetSpec
     /// have declared an attack with a creature this turn (server_cast_restrictions reads the same record). A plain
     /// player term in the same list lifts it.
     bool attackedWithCreaturesThisTurn = false;
+    /// `Player.hasMoreLife` / `Player.hasMoreLifeThanYou`: the targeted player must have more life than the source's
+    /// controller, read as of activation (Keeper of the Flame). A plain player term in the same list lifts it.
+    bool moreLifeThanYou = false;
     /// `Player.!TriggeredActivator` / `Opponent.!TriggeredActivator`: the targeted player may not be the one who
     /// activated the trigger. Only read inside a trigger whose event names the activator (script_support gates it);
     /// the server drops that player from the legal targets (server_card_effects playerTargetLegality).
@@ -167,6 +171,42 @@ struct StackTargetKinds
 
 /// The counterspell call sites keep their name for the same reader.
 using CounterKinds = StackTargetKinds;
+
+/**
+ * `ValidAfterStack$ Ability.IsTargeting <selector>` of an effect link: the player target chosen for the link must
+ * also satisfy the selector, read against the caster as of activation (Forge's Keeper of the Flame: "choose target
+ * opponent who had more life than you as you activated this ability"). Only the player forms the shared target
+ * picker can enforce are read; anything else is listed in @ref unsupported, so the link stays manual rather than
+ * dropping the restriction.
+ */
+struct AfterStackTargets
+{
+    /// The zone a `HasCardsInHand_...` / `HasCardsInGraveyard_...` form counts in.
+    enum class Counted
+    {
+        None,
+        Hand,
+        Graveyard,
+    };
+    bool written = false;
+    /// The selector's player terms (base, turn, more lands, more life...). Not filled for the counted forms below.
+    TargetSpec spec;
+    /// A counted form (`HasCardsInHand_Card_GEY`): the cards counted in the target player's zone with @ref selector,
+    /// how the count compares, and the amount as written (a number, or an SVar like `Y`).
+    Counted counted = Counted::None;
+    PlayerSpec::CountCompare compare = PlayerSpec::CountCompare::None;
+    ValidSelector selector;
+    QString amount;
+    QStringList unsupported;
+
+    /// @p svars: the face's SVars, to judge whether a written amount can be worked out.
+    static AfterStackTargets parse(const QString &value, const QMap<QString, QString> *svars = nullptr);
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return written && unsupported.isEmpty();
+    }
+};
 
 /// What the server knows about the stack object a `TargetType$` names.
 struct StackTargetFacts
