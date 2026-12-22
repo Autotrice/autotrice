@@ -726,12 +726,13 @@ struct LinkGate
     }
 
     /// Whether the `X` of the selector (the SVar's text @p svar) still reads the same after the earlier links of the
-    /// resolve: a count fixed when the spell was cast never changes, and the controller's player counters survive
-    /// plain card moves.
-    static bool xStableAfter(const QString &svar, bool onlyMovesEarlier)
+    /// resolve: a count fixed when the spell was cast never changes, the controller's player counters survive plain
+    /// card moves, and a count over the board stands when no earlier link writes what it reads.
+    static bool xStableAfter(const QString &svar, bool onlyMovesEarlier, const linkfacts::Writes &writes)
     {
         const QString expr = svar.trimmed();
         return linkfacts::castFixedCount(expr) || // P6a: counts fixed at cast read no board fact
+               linkfacts::svarStableAfter(expr, writes) ||
                (onlyMovesEarlier && expr.startsWith(QLatin1String("Count$YourCounters")));
     }
 

@@ -396,7 +396,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     }
     if (rules::linkfacts::conflicts(reads, writes) ||
         (gate.selector.usesX() && effectEarlier &&
-         !(ctx.svars && rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier)))) {
+         !(ctx.svars &&
+           rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier, writes)))) {
         return dependsOnEarlier();
     }
     // T5A: `Condition$ <named>` is the named condition a static ability reads (StaticCondition): measure it from the
