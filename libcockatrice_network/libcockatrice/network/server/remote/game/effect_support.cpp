@@ -2812,6 +2812,30 @@ void addRevealedCards(Event_GameLogNotice &notice, Server_CardZone *library, con
     }
 }
 
+void noteRevealedDraw(GameEventStorage &ges, Server_Player *drawer, const QList<int> &drawnCardIds)
+{
+    // Nothing moves, so this is a notice only (the same shape as a Reveal of hand cards): the names become public,
+    // the cards stay in the hand. Sent to everyone by default.
+    Server_CardZone *hand = drawer ? drawer->getZones().value(ZoneNames::HAND) : nullptr;
+    if (!hand || drawnCardIds.isEmpty()) {
+        return;
+    }
+    QStringList names;
+    for (const Server_Card *card : hand->getCards()) {
+        if (drawnCardIds.contains(card->getId())) {
+            names.append(card->getName());
+        }
+    }
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
+    notice.set_zone_name(ZoneNames::HAND);
+    notice.set_value(names.size());
+    notice.set_reason(QStringLiteral("%1 drew and revealed: %2")
+                          .arg(drawer->getPlayerName(), names.join(QStringLiteral(", ")))
+                          .toStdString());
+    ges.enqueueGameEvent(notice, drawer->getPlayerId());
+}
+
 void noticeEffectPrevented(GameEventStorage &ges,
                            int noticePlayerId,
                            const Server_Card *victimCard,
