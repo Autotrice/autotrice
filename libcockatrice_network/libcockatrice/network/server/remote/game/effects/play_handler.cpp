@@ -361,6 +361,13 @@ public:
         return targetZones();
     }
 
+    /// TGT-COUNT-BOUNDS: plan() casts every entry of EffectPlanContext::targets it could source, so a link may
+    /// arrow one card per player or per graveyard (`TargetMax$ OneEach`).
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         // PLAY-REMEMBER: the link remembers what it casts, even when that is nothing (a later "if you didn't" link).
