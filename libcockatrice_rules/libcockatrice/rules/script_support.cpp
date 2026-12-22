@@ -264,6 +264,8 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("EachDamage") || api == QLatin1String("Animate") ||
            api == QLatin1String("AnimateAll") || api == QLatin1String("CopyPermanent") ||
            api == QLatin1String("TapOrUntap") || api == QLatin1String("AddOrRemoveCounter") ||
+           // t8-023: play_handler plans one play per arrowed card (TargetMax$ OneEach over several graveyards).
+           api == QLatin1String("Play") ||
            // t5b-api-combat-small: each arrow is one attacker that becomes blocked, or one of the two blockers.
            api == QLatin1String("BecomesBlocked") || api == QLatin1String("SwitchBlock");
 }
@@ -303,7 +305,8 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("AddOrRemoveCounter") || api == QLatin1String("MoveCounter") ||
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
            api == QLatin1String("Airbend") || api == QLatin1String("Manifest") || api == QLatin1String("Effect") ||
-           api == QLatin1String("ChangeText") || api == QLatin1String("TapOrUntap");
+           api == QLatin1String("ChangeText") || api == QLatin1String("TapOrUntap") ||
+           api == QLatin1String("Bookkeeping");
 }
 
 /// `Defined$` forms that name exactly this link's own targets: `Targeted` / `ThisTargetedCard` / `TargetedCard` with
@@ -745,10 +748,12 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCard = true;
             scope.hasTriggeredCardController = true;
+            scope.hasTriggeredCardOwner = true;
             break;
         case TriggerSpec::Event::Drawn:
             scope.hasTriggeredPlayer = true;
             scope.hasTriggeredCardController = true; // the player who drew (the event's controllerId)
+            scope.hasTriggeredCardOwner = true;      // a card drawn comes from the drawer's own library
             break;
         case TriggerSpec::Event::SpellCast:
             scope.hasTriggeredCardFacts = true;
@@ -756,6 +761,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredSourceSA = true;
             scope.hasTriggeredActivator = true;
             scope.hasTriggeredCardController = true;      // a spell's controller is the player who cast it
+            scope.hasTriggeredCardOwner = true;           // the spell card's owner (the offer derives it)
             scope.hasTriggeredSpellAbilityTargets = true; // the spell's arrows are on the stack
             scope.hasStormCount = true;
             break;
@@ -823,6 +829,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::TurnFaceUp:
         case TriggerSpec::Event::DoorUnlocked:
         case TriggerSpec::Event::Transformed:
+        case TriggerSpec::Event::Mutates:
             scope.hasTriggeredCard =
                 true; // the subject is the permanent itself (noteCardEvent), still checked as the same object
             scope.hasTriggeredCardFacts = true;
@@ -851,6 +858,13 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredPlayer = true;
             break;
         case TriggerSpec::Event::LandPlayed:
+            scope.hasTriggeredCardFacts = true;
+            // The subject is the land played: TriggeredObject(LKICopy) and the counter APIs read it from the
+            // offer's record.
+            scope.hasTriggeredCard = true;
+            scope.hasTriggeredCardController = true;
+            scope.hasTriggeredCardOwner = true;
+            break;
         case TriggerSpec::Event::CounterAddedOnce:
         case TriggerSpec::Event::CounterAdded:
         case TriggerSpec::Event::CounterRemovedOnce:
@@ -908,12 +922,11 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCards = true; // Defined$ TriggeredCards: the batch's own ValidCards$ matches
             break;
         case TriggerSpec::Event::Crewed:
-            // The Vehicle is the subject and so the triggered card; ValidCrew$ judges the crewing creature.
-            scope.hasTriggeredCardFacts = true;
-            scope.hasTriggeredCard = true;
-            scope.hasTriggeredCardController = true;
-            break;
         case TriggerSpec::Event::BecomesCrewed:
+        case TriggerSpec::Event::Saddled:
+        case TriggerSpec::Event::BecomesSaddled:
+            // The Vehicle or Mount is the subject and so the triggered card; ValidCrew$ judges the crewing or
+            // saddling creature.
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCard = true;
             scope.hasTriggeredCardController = true;
@@ -5999,7 +6012,7 @@ static QSet<int> activationPhases(const QString &text)
     return phases;
 }
 
-ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
+ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     ActivationRestriction r;
     if (ability.has(QStringLiteral("SorcerySpeed"))) {
@@ -6011,11 +6024,20 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
         }
     }
     if (ability.has(QStringLiteral("ActivationLimit"))) {
+        const QString text = ability.param(QStringLiteral("ActivationLimit")).trimmed();
         bool ok = false;
-        const int n = ability.param(QStringLiteral("ActivationLimit")).trimmed().toInt(&ok);
+        const int n = text.toInt(&ok);
         if (ok && n >= 1) {
             r.limit = n;
-        } else {
+        } else if (!ok && svars) {
+            // ACTIVATION-LIMIT: the limit is a count the server works out at activation (server_abilities.cpp).
+            // A count of a target isn't known then, so it keeps the refusal.
+            const CountExpr expr = CountExpr::parseAmount(text, *svars);
+            if (expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget()) {
+                r.limitText = text;
+            }
+        }
+        if (r.limit == 0 && r.limitText.isEmpty()) {
             r.reasons.append(QStringLiteral("param:%1.ActivationLimit").arg(ability.api));
         }
     }
@@ -6881,7 +6903,8 @@ FaceSupport checkSupport(const CardFace &face)
                 }
                 entry.reasons.append(giftReasons);
             }
-            const ActivationRestriction restriction = ActivationRestriction::parse(a);
+            const ActivationRestriction restriction =
+                ActivationRestriction::parse(a, a.kind == QLatin1String("AB") ? &face.svars : nullptr);
             QStringList restrictionReasons = restriction.reasons;
             if (a.kind == QLatin1String("SP")) {
                 // ACTIVATION-PHASES on a spell: judged when the spell is cast (castTimingRefusal).

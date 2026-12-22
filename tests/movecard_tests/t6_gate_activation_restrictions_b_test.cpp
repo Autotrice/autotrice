@@ -103,8 +103,10 @@ TEST(T6GateActivationRestrictionsB, UninterpretedActivationValuesStayManual)
     expectReason("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ Maybe", "param:Draw.PlayerTurn");
     expectReason("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | OpponentTurn$ True", "param:Draw.PlayerTurn");
     expectReason("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | GameActivationLimit$ 2", "param:Draw.GameActivationLimit");
-    expectReason("A:AB$ DamageAll | Cost$ B | NumDmg$ 1 | ValidCards$ Creature | ActivationLimit$ X\n"
-                 "SVar:X:Count$Valid Creature.YouCtrl",
+    // A count the activation gate can work out is enforced per turn like a number (t8-096).
+    expectSupported("A:AB$ DamageAll | Cost$ B | NumDmg$ 1 | ValidCards$ Creature | ActivationLimit$ X\n"
+                    "SVar:X:Count$Valid Creature.YouCtrl");
+    expectReason("A:AB$ DamageAll | Cost$ B | NumDmg$ 1 | ValidCards$ Creature | ActivationLimit$ X",
                  "param:DamageAll.ActivationLimit");
     expectReason("A:AB$ RemoveCounter | Cost$ 1 | CounterType$ P1P1 | CounterNum$ 1 | "
                  "Activator$ Player.EnchantedController",
