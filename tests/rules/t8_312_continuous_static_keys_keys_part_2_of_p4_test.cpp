@@ -92,3 +92,34 @@ TEST(T8_312ContinuousStaticKeysPart2, AStackPresenceGateStaysManual)
     EXPECT_FALSE(gate.isSupported());
     EXPECT_TRUE(gate.reasons.contains(QStringLiteral("zone:Stack"))) << gate.reasons.join(',').toStdString();
 }
+
+TEST(T8_312ContinuousStaticKeysPart2, UnlockedDoorsCountsTheRoomsYouControl)
+{
+    const CountExpr count = CountExpr::parseAmount(QStringLiteral("Count$UnlockedDoors"), {});
+    ASSERT_TRUE(count.isSupported());
+    BoardView board;
+    CardFacts room;
+    room.youControl = true;
+    room.unlockedDoorsKnown = true;
+    room.unlockedDoors = 1;
+    CardFacts otherRoom = room;
+    otherRoom.unlockedDoors = 2;
+    CardFacts theirs = room;
+    theirs.youControl = false;
+    board.battlefield = {room, otherRoom, theirs};
+    EXPECT_EQ(count.evaluate(board), 3);
+    // One permanent you control whose doors the server did not record makes the count unknown.
+    CardFacts unknownRoom;
+    unknownRoom.youControl = true;
+    board.battlefield.append(unknownRoom);
+    EXPECT_EQ(count.evaluate(board), std::nullopt);
+}
+
+TEST(T8_312ContinuousStaticKeysPart2, RampagingSoulragersDoorGateIsRead)
+{
+    // "gets +3/+0 as long as there are two or more unlocked doors among Rooms you control".
+    const QStringList veto =
+        vetoOf(QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | AddPower$ 3 | CheckSVar$ X | SVarCompare$ "
+                              "GE2\nSVar:X:Count$UnlockedDoors"));
+    EXPECT_TRUE(veto.isEmpty()) << veto.join(',').toStdString();
+}
