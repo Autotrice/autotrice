@@ -1874,14 +1874,37 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.castKeywords.append(name);
             continue;
         }
-        // CAST-FLASH-EFFECT: `Mode$ CastWithFlash` for spells, read by serverrules::castTimingRefusal.
+        // CAST-FLASH-EFFECT: `Mode$ CastWithFlash` for spells and loyalty abilities, read by
+        // serverrules::castTimingRefusal and serverrules::activationHasFlash.
         if (ability.api == QLatin1String("CastWithFlash")) {
             const CastRestrictionStatic flash = CastRestrictionStatic::parse(ability);
-            if (flash.isSupported() && !flash.everyZone &&
-                (flash.sa == CastRestrictionStatic::SaKind::Spell || flash.sa == CastRestrictionStatic::SaKind::Any)) {
+            // AffectedZone$ is not read for flash (the timing is the same from every zone), so a line whose only
+            // unread part is that zone list is still usable (Winding Canyons names Exile..Command).
+            const bool zonesOnly = !flash.reasons.isEmpty() &&
+                                   std::all_of(flash.reasons.cbegin(), flash.reasons.cend(), [](const QString &why) {
+                                       return why.startsWith(QLatin1String("affected_zone:"));
+                                   });
+            if ((flash.isSupported() || (zonesOnly && flash.sa == CastRestrictionStatic::SaKind::Spell)) &&
+                !flash.everyZone &&
+                (flash.sa == CastRestrictionStatic::SaKind::Spell ||
+                 flash.sa == CastRestrictionStatic::SaKind::Loyalty ||
+                 flash.sa == CastRestrictionStatic::SaKind::Any)) {
                 continue;
             }
             spec.reasons.append(QStringLiteral("static:flash"));
+            continue;
+        }
+        // UNTAP-OTHER-EFFECT: `Mode$ UntapOtherPlayer` hosted by an Effect (an emblem's "untap all permanents you
+        // control during each opponent's untap step"): the untap step reads it beside the printed statics.
+        if (ability.api == QLatin1String("UntapOtherPlayer")) {
+            const UntapOtherStatic untap = UntapOtherStatic::parse(ability);
+            if (untap.isSupported()) {
+                continue;
+            }
+            spec.reasons.append(QStringLiteral("static:mode.UntapOtherPlayer"));
+            for (const QString &why : untap.reasons) {
+                spec.reasons.append(QStringLiteral("static:UntapOtherPlayer:") + why);
+            }
             continue;
         }
         // R3a1 CAST-RESTRICT-EFFECT: a `CantBeCast` / `CantBeActivated` / `NumLoyaltyAct` static hosted by an effect
