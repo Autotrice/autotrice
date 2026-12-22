@@ -113,6 +113,7 @@ struct CountExpr::Node
         HistoryAttackersAll, ///< PlayerCountPlayers$AttackersDeclared: creatures declared as attackers by every player
         HistoryAttackerList, ///< Count$CreaturesAttackedThisTurn <selector>: attacking creatures matching it
         HistorySurveilled,   ///< Count$YouSurveilThisTurn
+        HistoryScried,       ///< Count$YouScryThisTurn
         PlayersAttackedYouLastTurn, ///< PlayerCount*$HasPropertyattackedYouTheirLastTurn
         SourceAttacksThisTurn,      ///< Count$CardNumAttacksThisTurn: attacks by the source card
         TopOfLibraryCmc,            ///< Count$TopOfLibraryCMC: mana value of the top card of your library
@@ -2359,6 +2360,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->surveilled.value(board.viewerId, 0);
             }
             break;
+        case Node::HistoryScried:
+            if (board.turnHistory) {
+                value = board.turnHistory->scried.value(board.viewerId, 0);
+            }
+            break;
         case Node::PlayersAttackedYouLastTurn:
             if (board.turnHistory) {
                 QList<int> ids = board.opponentIds;
@@ -4480,6 +4486,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("YouSurveilThisTurn") && arg.isEmpty()) {
         node->kind = Node::HistorySurveilled;
+        return node;
+    }
+    if (keyword == QLatin1String("YouScryThisTurn") && arg.isEmpty()) {
+        node->kind = Node::HistoryScried;
         return node;
     }
     if (keyword == QLatin1String("AttackersDeclared") && arg.isEmpty()) {

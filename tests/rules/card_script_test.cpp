@@ -2550,12 +2550,12 @@ TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
     ASSERT_EQ(noRem.faces.size(), 1);
     EXPECT_FALSE(checkSupport(noRem.faces[0]).abilities[0].supported);
 
-    // RememberObjects$ TriggeredCardLKICopy outside a SpellCast trigger is rejected.
-    const CardScript notSpellCast = CardScript::parse(
-        "Name:Test Not SpellCast\nManaCost:U\nTypes:Creature\nPT:1/1\n"
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ DBImm\n"
-        "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy | Execute$ DBGain\n"
-        "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
+    // RememberObjects$ TriggeredCardLKICopy where the trigger offers no event card is rejected (a draw trigger).
+    const CardScript notSpellCast =
+        CardScript::parse("Name:Test Not SpellCast\nManaCost:U\nTypes:Creature\nPT:1/1\n"
+                          "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | Execute$ DBImm\n"
+                          "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TriggeredCardLKICopy | Execute$ DBGain\n"
+                          "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\n");
     ASSERT_EQ(notSpellCast.faces.size(), 1);
     EXPECT_FALSE(checkSupport(notSpellCast.faces[0]).abilities[0].supported);
 

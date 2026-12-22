@@ -359,8 +359,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             // ZONE-MOVE-OPTIONS: the cards go to exile face down, for every variant that can exile (ChangeZone,
             // ChangeZoneAll, Dig). Only a move into exile reads it (checked below).
             isTrue(key, value, spec.exileFaceDown);
-        } else if (key == QLatin1String("StaticEffect") && !spec.all) {
-            spec.staticEffect = value; // CHANGEZONE-STATIC
+        } else if (key == QLatin1String("StaticEffect")) {
+            spec.staticEffect = value; // CHANGEZONE-STATIC (ChangeZone and ChangeZoneAll)
         } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
             spec.staticEffectCheck = value;
         } else if (key == QLatin1String("StaticEffectSVarCompare") && !spec.all) {
