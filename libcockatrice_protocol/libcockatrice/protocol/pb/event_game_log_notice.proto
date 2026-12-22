@@ -188,6 +188,9 @@ message Event_GameLogNotice {
         // one group. card_id/card_name is the surviving token; value is how many tokens were taken in, remaining how many
         // members the group holds now.
         OFFERS_MERGED = 76;
+        // Commander rules (HAND-SIZE-HOLD): the held player chose to keep a hand over their limit instead of discarding
+        // (Command_KeepHandSize); value is the hand size, limit the maximum. The turn then goes on.
+        HAND_SIZE_KEPT = 77;
     }
 
     extend GameEvent {
@@ -208,4 +211,7 @@ message Event_GameLogNotice {
     // OFFER_GROUP_STOPPED: members still grouped on the offer when the resolve loop stopped; value is how many
     // resolved.
     optional sint32 remaining = 9;
+    // HAND_SIZE_EXCEEDED / HAND_SIZE_KEPT (HAND-SIZE-HOLD): the player's maximum hand size. HAND_SIZE_EXCEEDED also
+    // means the server holds the turn at cleanup until the hand is within it (discard) or Command_KeepHandSize.
+    optional sint32 limit = 10;
 }

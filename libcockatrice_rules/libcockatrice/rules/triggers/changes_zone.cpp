@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ ChangesZone: a card entering the battlefield (Entered), leaving the battlefield (Dies: to a zone in
 // spec.destinationZones, or to any zone when empty), or moving between any other zones the server tracks (ZoneChanged).
 

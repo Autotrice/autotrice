@@ -38,9 +38,9 @@ TEST(T6DurationAtEot, CopyPermanentEndStepDutyNames)
     EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Creature | AtEOT$ SacrificeCombat"));
     EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Creature | AtEOT$ YourSacrificeUpkeep"));
     EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Creature | AtEOT$ YourSacrifice"));
-    // Nothing at the end step returns a permanent to hand.
-    EXPECT_FALSE(supported("CopyPermanent | ValidTgts$ Creature | AtEOT$ Hand"));
-    EXPECT_TRUE(reasons("CopyPermanent | ValidTgts$ Creature | AtEOT$ Hand").contains("param:CopyPermanent.AtEOT"));
+    // The end step returns a permanent to hand (and the shared reader names the upkeep sacrifice).
+    EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Creature | AtEOT$ Hand"));
+    EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Creature | AtEOT$ SacrificeUpkeep"));
 }
 
 TEST(T6DurationAtEot, ChangeZoneEndStepDuty)
@@ -51,11 +51,8 @@ TEST(T6DurationAtEot, ChangeZoneEndStepDuty)
                           "GainControl$ True | AtEOT$ YourSacrifice"));
     EXPECT_TRUE(supported("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
                           "AtEOT$ Exile"));
-    EXPECT_FALSE(supported("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ Remembered | "
-                           "AtEOT$ Hand"));
-    EXPECT_TRUE(reasons("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ Remembered | "
-                        "AtEOT$ Hand")
-                    .contains("param:ChangeZone.AtEOT"));
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ Remembered | "
+                          "AtEOT$ Hand"));
     // Only a card that arrives on the battlefield leaves a permanent behind.
     EXPECT_FALSE(supported("ChangeZone | Origin$ Battlefield | Destination$ Graveyard | Defined$ Remembered | "
                            "AtEOT$ Exile"));

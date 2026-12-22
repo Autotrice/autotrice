@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "player_spec.h"
 
 #include "repeat_each.h"
@@ -416,6 +418,9 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         // source controller, which is every one of them when they agree. TriggeredSourceSAController is the
         // controller of the triggering spell or ability, the same recorded field for BecomesTarget.
         spec.kind = K::TriggeredSourceController;
+    } else if (f == QLatin1String("TriggeredCauseController")) {
+        // The controller of the spell or ability that caused the event (a discard), as recorded when it happened.
+        spec.kind = K::TriggeredCauseController;
     } else if (f == QLatin1String("OppNonTriggeredTarget")) {
         spec.kind = K::OppNonTriggeredTarget;
     } else if (f == QLatin1String("EnchantedPlayer") || f == QLatin1String("Player.EnchantedBy")) {
@@ -458,7 +463,8 @@ bool PlayerSpec::usesTriggered() const
            kind == Kind::TriggeredAttackerOwner || kind == Kind::TriggeredTargetController ||
            kind == Kind::TriggeredDefendingPlayer || kind == Kind::TriggeredAttackerController ||
            kind == Kind::TriggeredBlockerController || kind == Kind::TriggeredTarget ||
-           kind == Kind::TriggeredTargets || kind == Kind::TriggeredSourceController;
+           kind == Kind::TriggeredTargets || kind == Kind::TriggeredSourceController ||
+           kind == Kind::TriggeredCauseController;
 }
 
 bool PlayerSpec::namesOwner() const

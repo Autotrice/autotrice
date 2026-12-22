@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Attacks: a creature declared as an attacker when the attackers are confirmed (trigger_attacks.h).
 // Mode$ AttackersDeclared (once per declaration) is triggers/attackers_declared.cpp.
 

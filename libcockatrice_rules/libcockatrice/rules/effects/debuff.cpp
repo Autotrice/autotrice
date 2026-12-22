@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Debuff: the support side. The resolve side is game/effects/debuff_handler.cpp in the network library.
 //
 // "Target creature loses flying until end of turn." A permanent (the ability's own when `Defined$` is Self or absent,

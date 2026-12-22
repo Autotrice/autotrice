@@ -110,6 +110,9 @@ const char *kScripts[][2] = {
     {"reanimate", "Name:Test Reanimate\nManaCost:1\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | "
                   "Destination$ Battlefield | ValidTgts$ Creature | TgtPrompt$ Select target creature card in a "
                   "graveyard | AtEOT$ Exile\n"},
+    {"handback", "Name:Test Handback\nManaCost:1\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | "
+                 "Destination$ Battlefield | ValidTgts$ Creature | TgtPrompt$ Select target creature card in a "
+                 "graveyard | AtEOT$ Hand\n"},
     {"catacombs", "Name:Test Catacombs\nManaCost:1\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | "
                   "Destination$ Battlefield | ValidTgts$ Creature | LeaveBattlefield$ Exile\n"},
     {"skeletonize", "Name:Test Skeletonize\nManaCost:1\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | "
@@ -121,9 +124,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Eot", "Test EotSac", "Test CombatX", "Test CombatS", "Test YourSac", "Test YourX",
-                             "Test Upkeep", "Test Keeper", "Test Bear", "Test Reanimate", "Test Catacombs",
-                             "Test Skeletonize"}) {
+    for (const char *name :
+         {"Test Eot", "Test EotSac", "Test CombatX", "Test CombatS", "Test YourSac", "Test YourX", "Test Upkeep",
+          "Test Keeper", "Test Bear", "Test Reanimate", "Test Catacombs", "Test Skeletonize", "Test Handback"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -509,6 +512,22 @@ TEST_F(DurationDutiesTest, ChangeZoneAtEotArmsADutyOnTheEnteredPermanent)
     EXPECT_EQ(duties(), 0);
     EXPECT_NE(players[0]->getZones().value(ZoneNames::EXILE)->getCard(bear->getId()), nullptr);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
+}
+
+TEST_F(DurationDutiesTest, ChangeZoneAtEotHandReturnsThePermanentToItsOwner)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(players[0], "Test Handback", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_EQ(duties(), 1);
+    // The end step returns it to its owner's hand instead of exiling it.
+    game->setActivePhase(10);
+    EXPECT_EQ(duties(), 0);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::HAND)->getCard(bear->getId()), nullptr);
 }
 
 TEST_F(DurationDutiesTest, ChangeZoneStaticEffectAppliesRemoveAllAbilities)

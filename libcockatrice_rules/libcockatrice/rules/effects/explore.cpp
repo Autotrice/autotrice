@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Explore (CR 701.44): the support side. The resolve side is game/effects/explore_handler.cpp in the network library.
 //
 // The creature explores once (Num$ other than 1 stays manual), named by Defined$ (Self when absent). A creature chosen

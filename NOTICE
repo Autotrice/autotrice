@@ -1,0 +1,23 @@
+Autotrice
+=========
+
+Autotrice is a modified version of Cockatrice
+(https://github.com/Cockatrice/Cockatrice), which is licensed under the GNU
+General Public License version 2 (see LICENSE). New Autotrice files are
+licensed under GPL-2.0-or-later.
+
+The Autotrice fork began modifying Cockatrice files in 2026. The full per-file
+change history, with dates, is in the git log of this repository.
+
+Main areas changed:
+  - libcockatrice_rules: new library (rules engine).
+  - libcockatrice_network: server game logic modified.
+  - libcockatrice_protocol: modified.
+  - servatrice: modified.
+  - tests: modified.
+
+Autotrice is an unofficial fan project, not affiliated with, endorsed or
+sponsored by Wizards of the Coast or by the Cockatrice project. Magic: The
+Gathering is a trademark of Wizards of the Coast LLC. Forge card scripts are a
+separate GPL-3 work obtained by users themselves and are not distributed with
+Autotrice.
