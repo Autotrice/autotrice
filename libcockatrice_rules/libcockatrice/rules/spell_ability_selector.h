@@ -39,7 +39,7 @@ struct SpellAbilityFacts
     /// `Spell.XCost<op><n>`: the X the spell is being cast with. xKnown is false before X is announced (Unknown).
     bool xKnown = false;
     int x = 0;
-    /// `Spell.<cast mode>` (`Flashback`, `Bargain`, `Blitz`, `Buyback`, `Dash`): how the spell is being cast. A mode
+    /// `Spell.<cast mode>` (`Flashback`, `Bargain`, `Buyback`): how the spell is being cast. A mode
     /// in castModes is running; one in castModesUnclear may or may not be (Unknown); with castModesKnown false
     /// every mode is Unknown. Never a guessed No for a mode the server did not read.
     bool castModesKnown = false;
