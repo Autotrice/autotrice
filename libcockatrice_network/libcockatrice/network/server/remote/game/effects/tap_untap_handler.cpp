@@ -3,6 +3,7 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_abilities.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -408,6 +409,11 @@ public:
         static const rules::ValidSelector creature =
             rules::ValidSelector::parse(QStringLiteral("Creature.untapped+Other"));
         Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
+        // TAP-POWER-VALUE: a creature's own statics can raise (or replace) the power it stations with. The
+        // `Activated.Station+Spacecraft` form applies only when the permanent being stationed is a Spacecraft.
+        const bool spacecraftType =
+            serverrules::factsOf(*ctx.library, spacecraft, true, false).types.contains(QStringLiteral("Spacecraft"));
+        const int stationKinds = 4 | (spacecraftType ? 8 : 0);
         QList<Server_Card *> candidates;
         QMap<int, int> powerOf;
         for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
@@ -426,8 +432,14 @@ public:
             if (!facts.powerKnown) {
                 return QStringLiteral("can't tell %1's power; station by hand").arg(nameOf(c));
             }
+            int power = qMax(0, facts.power);
+            bool useToughness = false;
+            const int bonus = tapPowerValueBonus(*ctx.library, c, stationKinds, useToughness);
+            if (useToughness) {
+                power = facts.toughness;
+            }
             candidates.append(c);
-            powerOf.insert(c->getId(), qMax(0, facts.power));
+            powerOf.insert(c->getId(), qMax(0, power + bonus));
         }
         if (candidates.isEmpty()) {
             return QStringLiteral("you control no other untapped creature to station with");
