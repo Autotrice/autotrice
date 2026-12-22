@@ -1498,6 +1498,8 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
                 Server_Card *source = markSource;
                 if (snap.offeredAbility >= 0) {
                     c->setOfferedAbility(snap.offeredAbility, source);
+                    // A granted ability keeps the line it runs (grantedAbilityLineOf) in the svar slot.
+                    c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
                 } else {
                     c->setOfferedTrigger(snap.offeredTrigger, source);
                     c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
