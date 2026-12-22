@@ -1880,11 +1880,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const CastRestrictionStatic flash = CastRestrictionStatic::parse(ability);
             // AffectedZone$ is not read for flash (the timing is the same from every zone), so a line whose only
             // unread part is that zone list is still usable (Winding Canyons names Exile..Command).
-            const bool zonesOnly =
-                !flash.reasons.isEmpty() &&
-                std::all_of(flash.reasons.cbegin(), flash.reasons.cend(), [](const QString &why) {
-                    return why.startsWith(QLatin1String("affected_zone:"));
-                });
+            const bool zonesOnly = !flash.reasons.isEmpty() &&
+                                   std::all_of(flash.reasons.cbegin(), flash.reasons.cend(), [](const QString &why) {
+                                       return why.startsWith(QLatin1String("affected_zone:"));
+                                   });
             if ((flash.isSupported() || (zonesOnly && flash.sa == CastRestrictionStatic::SaKind::Spell)) &&
                 !flash.everyZone &&
                 (flash.sa == CastRestrictionStatic::SaKind::Spell ||

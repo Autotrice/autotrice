@@ -4247,8 +4247,7 @@ void Server_Game::untapForOtherPlayerStatics()
         // opponent's untap step" (Teferi, Who Slows the Sunset).
         for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(this, *library)) {
             const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(effect.ability);
-            if (!effect.controller || !spec.isSupported() ||
-                effect.controller->getPlayerId() == activePlayer) {
+            if (!effect.controller || !spec.isSupported() || effect.controller->getPlayerId() == activePlayer) {
                 continue; // "each other player's untap step": not the source controller's own
             }
             for (Server_Player *owner : players) {

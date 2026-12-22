@@ -830,7 +830,8 @@ TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringAnothersTurn)
 TEST_F(RestrictionTest, UntapOtherPlayerFromAnEffectUntaps)
 {
     startGame();
-    // The host is put on the battlefield directly: adding it to the shared deck would reshuffle every other test's draws.
+    // The host is put on the battlefield directly: adding it to the shared deck would reshuffle every other test's
+    // draws.
     Server_Card *host = new Server_Card({QStringLiteral("Test Emblem Host"), QStringLiteral("emblemhost")},
                                         players[0]->newCardId(), 0, 0);
     zone(players[0], ZoneNames::TABLE)->insertCard(host, 0, 0);

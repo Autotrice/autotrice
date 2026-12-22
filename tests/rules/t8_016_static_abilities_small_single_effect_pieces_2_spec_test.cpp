@@ -1,12 +1,11 @@
 // t8-016: static abilities, small single-effect pieces (2 of 4). Scripts are the real Forge cards named by the
 // slice's reason tags (the tests skip without FORGE_CARDSFOLDER); the synthetic forms are made up.
 
+#include <QFile>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/script_support.h>
-
-#include <QFile>
 
 using namespace rules;
 
@@ -103,16 +102,15 @@ TEST_F(RealScriptsTest, FlashStaticsFromEffectsAreRead)
 
 TEST_F(RealScriptsTest, UntapOtherPlayerEmblemIsRead)
 {
-    expectNoReason(QStringLiteral("t/teferi_who_slows_the_sunset.txt"),
-                   QStringLiteral("static:mode.UntapOtherPlayer"));
+    expectNoReason(QStringLiteral("t/teferi_who_slows_the_sunset.txt"), QStringLiteral("static:mode.UntapOtherPlayer"));
 }
 
 // Forms of the slice's tags already accepted on develop, pinned here so they stay accepted.
 TEST_F(RealScriptsTest, EffectHostedCantBeCastFormsStayRead)
 {
-    for (const char *file : {"a/abeyance.txt", "c/cease_fire.txt", "c/conjurers_ban.txt", "i/innocuous_researcher.txt",
-                             "m/moonhold.txt", "o/orims_chant.txt", "p/permission_denied.txt",
-                             "r/ranger_captain_of_eos.txt", "s/silence.txt"}) {
+    for (const char *file :
+         {"a/abeyance.txt", "c/cease_fire.txt", "c/conjurers_ban.txt", "i/innocuous_researcher.txt", "m/moonhold.txt",
+          "o/orims_chant.txt", "p/permission_denied.txt", "r/ranger_captain_of_eos.txt", "s/silence.txt"}) {
         expectNoReason(QLatin1String(file), QStringLiteral("static:mode.CantBeCast"));
     }
 }
