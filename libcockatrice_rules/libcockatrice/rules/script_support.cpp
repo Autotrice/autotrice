@@ -4545,7 +4545,10 @@ void checkChain(const CardFace &face,
                 refFlow.remembers = flow.remembers || readsStoredMemory(face);
             }
             if (anyTargeted) {
-                refFlow.remembers = refFlow.remembers || (flow.parentTargets && flow.parentLoneTarget);
+                refFlow.remembers = refFlow.remembers || (flow.parentTargets && flow.parentLoneTarget) ||
+                                    // The reflex link's own target rides along too: RememberObjects$ Targeted
+                                    // gathers it into the offer (Behemoth of Vault 0).
+                                    ability.has(QStringLiteral("ValidTgts"));
             }
             if (anyAttacker) {
                 refFlow.remembers = refFlow.remembers || triggerScope.hasTriggeredAttacker;
