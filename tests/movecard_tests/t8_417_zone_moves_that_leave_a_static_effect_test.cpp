@@ -308,8 +308,8 @@ TEST_F(T8ZoneMovesStaticTest, SupportCheck)
     ASSERT_TRUE(hand);
     bool refused = false;
     for (const rules::AbilitySupport &ability : checkSupport(hand.script->faces[hand.face]).abilities) {
-        refused = refused || (!ability.supported &&
-                              ability.reasons.contains(QStringLiteral("param:ChangeZone.WithCounters")));
+        refused = refused ||
+                  (!ability.supported && ability.reasons.contains(QStringLiteral("param:ChangeZone.WithCounters")));
     }
     EXPECT_TRUE(refused);
     // A StaticEffect$ on a mass move to another zone, or one the animate reader can't run, stays manual under the
@@ -331,9 +331,9 @@ TEST_F(T8ZoneMovesStaticTest, SearchPutsCountersOnTheFoundCard)
     startGame();
     Server_Player *p = players[0];
     Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-    ASSERT_EQ(resolvePicking(p, put(p, QStringLiteral("Test Search Counter"), ZoneNames::STACK),
-                             QStringLiteral("Test Bear")),
-              Response::RespOk);
+    ASSERT_EQ(
+        resolvePicking(p, put(p, QStringLiteral("Test Search Counter"), ZoneNames::STACK), QStringLiteral("Test Bear")),
+        Response::RespOk);
     ASSERT_EQ(table->getCards().size(), 1);
     Server_Card *found = table->getCards().first();
     EXPECT_EQ(counterOf(found, QStringLiteral("P1P1")), 1);

@@ -327,8 +327,8 @@ private:
     Server_Player *attachPlayer;            ///< B5 `AttachedToPlayer$`: the player the Curse is attached to, or null
     bool faceDown;                          ///< Q2c `ExileFaceDown$ True`: the picked cards are exiled face down
     Server_Player *enterer; ///< Q2d `GainControl$ True`: who receives the found cards on the battlefield
-    QString counterType;   ///< ZONE-MOVE-OPTIONS `WithCountersType$`: counters each found card enters with.
-    int counterAmount;     ///< `WithCountersAmount$` (1 when only the type is given).
+    QString counterType;    ///< ZONE-MOVE-OPTIONS `WithCountersType$`: counters each found card enters with.
+    int counterAmount;      ///< `WithCountersAmount$` (1 when only the type is given).
 };
 
 /// ZO1: one named library card (`Defined$ TopOfLibrary`) goes to the hand, graveyard or exile (face down on request),

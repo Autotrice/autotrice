@@ -239,7 +239,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         QStringList staticReasons;
         static const QMap<QString, QString> none;
         (void)ZoneMoveSpec::animateOfStaticEffect(ability.param(QStringLiteral("StaticEffect")).trimmed(),
-                                                 svars ? *svars : none, staticReasons);
+                                                  svars ? *svars : none, staticReasons);
         if (!staticReasons.isEmpty() ||
             ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.StaticEffect"));
