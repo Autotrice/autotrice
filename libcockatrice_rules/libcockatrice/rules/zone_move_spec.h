@@ -45,7 +45,10 @@ struct ZoneMoveSpec
     /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: Forge's mark that the shuffle is conditional (an optional
     /// search's "if you do, shuffle"), not a player choice: a search that was declined doesn't shuffle.
     bool shuffleNonMandatory = false;
-    bool gainControl = false; ///< `GainControl$ True`: the caster controls it on the battlefield.
+    bool gainControl = false; ///< `GainControl$ True` / `You`: the caster controls it on the battlefield.
+    /// `GainControl$ <player>` as written (a player word such as `ChosenPlayer` or `DelayTriggerRemembered` too).
+    /// The shared gainControlReasons() judges which forms a shape's server path reads. Empty when not given.
+    QString gainControlWho;
     /// `AttachedTo$ <host>` (ChangeZone only): the Aura or Equipment enters the battlefield attached to this permanent;
     /// unparsed (`ParentTarget`, `TriggeredCardLKICopy`...). Empty when not given.
     QString attachedTo;
@@ -168,6 +171,23 @@ struct ZoneMoveSpec
     /// Zone name as written in Forge scripts (`Battlefield`, ...). Returns false for unknown names.
     static bool zoneFromName(const QString &name, Zone &out);
 };
+
+/// ZONE-MOVE-OPTIONS `GainControl$`: the player forms a shape's server path reads.
+enum class GainControlForms
+{
+    TrueOnly,   ///< only `True`: the shape's resolver reads nobody else.
+    Caster,     ///< `True` / `You` (the caster).
+    Triggered,  ///< Caster plus the parent link's target and the triggered-player forms.
+    NamedTaker, ///< Triggered plus every single-player form the defined resolver reads.
+};
+
+/// ZONE-MOVE-OPTIONS `GainControl$`: who controls the moved card. Only a move onto the battlefield can change
+/// controllers, so any other destination is refused. Empty when the value is one @p forms reads; otherwise one
+/// `param:<api>.GainControl` reason. @p api names the effect (ChangeZone, ChangeZoneAll, DigUntil...).
+QStringList gainControlReasons(const ScriptAbility &ability,
+                               const QString &destination,
+                               const QString &api = QStringLiteral("ChangeZone"),
+                               GainControlForms forms = GainControlForms::Caster);
 
 /// T5A-REVEAL-VISIBILITY: why the visibility parameters of a `ChangeZone` / `ChangeZoneAll` can't be honoured, as
 /// `param:<api>.<key>` reasons. They change who is shown the moved cards, never which cards move:
