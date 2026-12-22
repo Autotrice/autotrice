@@ -195,12 +195,17 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::ChosenPlayer;
     } else if (prop == QLatin1String("withMostLife")) {
         spec.kind = K::HighestLife; // the players tied for the most life, as Player.lifeEQX
-    } else if (prop == QLatin1String("ActivePlayer")) {
+    } else if (prop == QLatin1String("ActivePlayer") || prop == QLatin1String("Active")) {
+        // `Player.Active` is Forge's short spelling of `Player.ActivePlayer` (Glyph of Reincarnation's `OwnedBy`).
         spec.kind = K::ActivePlayer;
     } else if (prop == QLatin1String("SourceController")) {
         spec.kind = K::SourceController;
     } else if (prop == QLatin1String("CardOwner")) {
         spec.kind = K::CardOwner;
+    } else if (prop == QLatin1String("!CardOwner")) {
+        // `Player.!CardOwner`: every player but the source card's owner (Crown of Doom's GainControl).
+        spec.kind = K::CardOwner;
+        spec.negated = true;
     } else if (prop == QLatin1String("NextPlayerToYourRight")) {
         spec.kind = K::NextPlayerToYourRight;
     } else if (prop == QLatin1String("ChoosingPlayer")) {
@@ -213,6 +218,10 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.kind = K::NotAtMaxSpeed;
     } else if (prop == QLatin1String("EnchantedBy")) {
         spec.kind = K::EnchantedPlayer;
+    } else if (prop == QLatin1String("!EnchantedBy")) {
+        // `Player.!EnchantedBy`: every player (of the base) the source Aura is not attached to.
+        spec.kind = K::EnchantedPlayer;
+        spec.negated = true;
     } else if (prop == QLatin1String("EnchantedController")) {
         spec.kind = K::EnchantedController;
     } else if (prop == QLatin1String("IsRemembered")) {
@@ -551,6 +560,7 @@ bool PlayerSpec::namesOwner() const
         case Kind::TriggeredTarget:
         case Kind::TriggeredTargets:
         case Kind::TriggeredDefendingPlayer:
+        case Kind::ActivePlayer:
             return true;
         case Kind::Unsupported:
             // H10a: ParentTarget is read as the chain's targeted player.
@@ -586,6 +596,8 @@ Match PlayerSpec::matchesOwner(const CardFacts &facts) const
             return single(facts.ownedBy.triggeredTarget);
         case Kind::TriggeredDefendingPlayer:
             return single(facts.ownedBy.triggeredDefender);
+        case Kind::ActivePlayer:
+            return single(facts.activePlayerId);
         default:
             break;
     }

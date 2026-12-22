@@ -4006,6 +4006,9 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     event.facts = serverrules::factsOf(library, source, true, true);
     event.facts.attacking = sourceAttacking;
     event.damagedPlayerId = victim->getPlayerId();
+    // The damaged player, or the controller of the damaged permanent: `Defined$ TriggeredDefendingPlayer`
+    // reads it from the offer's record (the attack events fill the same field).
+    event.defenderPlayerId = victim->getPlayerId();
     event.combatDamage = combat;
     if (victimCard) {
         event.damagedCard = victimCard;

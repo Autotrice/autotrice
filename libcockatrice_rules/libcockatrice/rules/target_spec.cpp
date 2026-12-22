@@ -17,9 +17,9 @@ namespace
 
 /// T6-PLAYER-BASE: a player term handed to the target reader is read by the shared player reader (PlayerSpec), and
 /// only the restrictions TargetSpec can enforce when the target is picked are kept: the base (any player / the
-/// caster's opponents), whose turn it is (`Player.ActivePlayer`, `Opponent.ActivePlayer`) and more lands than you.
-/// A form with another property (`Player.OpponentOf TriggeredPlayer+...`, `Player.!CardOwner`) is left to the caller,
-/// which names the parameter that sent it.
+/// caster's opponents), whose turn it is (`Player.ActivePlayer`, `Opponent.ActivePlayer`), more lands than you,
+/// and the exclusions `Player.!CardOwner` / `Player.!EnchantedBy`. A form with another property
+/// (`Player.OpponentOf TriggeredPlayer+...`) is left to the caller, which names the parameter that sent it.
 bool readPlayerTerm(const QString &part, TargetSpec &spec, bool &anyTurnPlayerTerm, bool &anyPlainPlayerTerm)
 {
     using K = PlayerSpec::Kind;
@@ -29,19 +29,19 @@ bool readPlayerTerm(const QString &part, TargetSpec &spec, bool &anyTurnPlayerTe
     if (part.startsWith(QLatin1String("Player.!")) || part.startsWith(QLatin1String("Opponent.!"))) {
         const bool opponents = part.startsWith(QLatin1String("Opponent"));
         const PlayerSpec inner = PlayerSpec::parse(part.mid(part.indexOf(QLatin1Char('!')) + 1));
-        if (inner.kind != K::TriggeredActivator) {
-            return false;
-        }
-        spec.notTriggeredActivator = true;
-        anyTurnPlayerTerm = anyPlainPlayerTerm = true;
-        if (opponents) {
-            if (spec.players == TargetSpec::None) {
-                spec.players = TargetSpec::OpponentsOnly;
+        if (inner.kind == K::TriggeredActivator) {
+            spec.notTriggeredActivator = true;
+            anyTurnPlayerTerm = anyPlainPlayerTerm = true;
+            if (opponents) {
+                if (spec.players == TargetSpec::None) {
+                    spec.players = TargetSpec::OpponentsOnly;
+                }
+            } else {
+                spec.players = TargetSpec::Any;
             }
-        } else {
-            spec.players = TargetSpec::Any;
+            return true;
         }
-        return true;
+        // Another `!` property (`Player.!CardOwner`, `Player.!EnchantedBy`) is read by the shared reader below.
     }
     const PlayerSpec who = PlayerSpec::parse(part);
     switch (who.kind) {
@@ -70,6 +70,37 @@ bool readPlayerTerm(const QString &part, TargetSpec &spec, bool &anyTurnPlayerTe
             spec.moreLandsThanYou = true;
             anyTurnPlayerTerm = true;
             if (who.opponentsOnly) {
+                if (spec.players == TargetSpec::None) {
+                    spec.players = TargetSpec::OpponentsOnly;
+                }
+            } else {
+                spec.players = TargetSpec::Any;
+            }
+            return true;
+        case K::CardOwner:
+            // `Player.!CardOwner` (Crown of Doom): another player than the source card's owner. The positive form
+            // is a resolution reference, not a target restriction, so it stays unsupported here.
+            if (!who.negated) {
+                return false;
+            }
+            spec.notCardOwner = true;
+            anyTurnPlayerTerm = anyPlainPlayerTerm = true;
+            if (who.base == K::Opponents) {
+                if (spec.players == TargetSpec::None) {
+                    spec.players = TargetSpec::OpponentsOnly;
+                }
+            } else {
+                spec.players = TargetSpec::Any;
+            }
+            return true;
+        case K::EnchantedPlayer:
+            // `Player.!EnchantedBy` (Curse of Surveillance): another player than the one the source Aura enchants.
+            if (!who.negated) {
+                return false;
+            }
+            spec.notEnchantedBy = true;
+            anyTurnPlayerTerm = anyPlainPlayerTerm = true;
+            if (who.base == K::Opponents) {
                 if (spec.players == TargetSpec::None) {
                     spec.players = TargetSpec::OpponentsOnly;
                 }
@@ -196,6 +227,26 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatR
 TargetSpec TargetSpec::parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
 {
     return parseTargets(text, true, allowCombatRefs, true, true, svars);
+}
+
+ControllerProperty parseControllerProperty(const QString &text)
+{
+    // The one property whose meaning the target picker can judge: Forge's `cmcLECardsInGraveyard`.
+    if (text.trimmed() == QLatin1String("cmcLECardsInGraveyard")) {
+        return ControllerProperty::ManaValueAtMostGraveyard;
+    }
+    return ControllerProperty::None;
+}
+
+bool controllerPropertyMatches(ControllerProperty property, int manaValue, int graveyardSize)
+{
+    switch (property) {
+        case ControllerProperty::ManaValueAtMostGraveyard:
+            return manaValue >= 0 && graveyardSize >= 0 && manaValue <= graveyardSize;
+        case ControllerProperty::None:
+            break;
+    }
+    return false;
 }
 
 StackTargetKinds StackTargetKinds::parse(const QString &text, const Options &options)

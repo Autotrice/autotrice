@@ -3590,6 +3590,21 @@ void considerCostStatic(CostChanges &out,
         case rules::Match::Yes:
             break;
     }
+    if (!forAbility && !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
+        // The shared spell/ability filter on the spell being priced. Targets and X are not read here: a form that
+        // needs them answers Unknown, which vetoes automatic pricing rather than guessing.
+        rules::SpellAbilityFacts saFacts;
+        saFacts.isSpell = true;
+        saFacts.spell = facts;
+        const rules::Match held = mod.validSpellSelector.matches(saFacts);
+        if (held == rules::Match::No) {
+            return;
+        }
+        if (held == rules::Match::Unknown) {
+            veto();
+            return;
+        }
+    }
     // CS5: `OnlyFirstSpell$ True` applies only while the caster has cast no earlier matching spell this turn, counted
     // from the turn's cast history as server_cast_restrictions' numLimit does. A truncated history, a spell the
     // history doesn't hold (face down, put on the stack without being cast) or an earlier cast the selector can't judge
