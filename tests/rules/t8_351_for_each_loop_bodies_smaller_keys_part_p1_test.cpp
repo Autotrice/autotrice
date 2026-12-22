@@ -39,7 +39,7 @@ RepeatEachPlan planFor(const QString &repeat, const QMap<QString, QString> &svar
 }
 
 const QString kRepeatImprinted = QStringLiteral("RepeatEach | RepeatCards$ Creature.IsRemembered | Zone$ Exile | "
-                                               "UseImprinted$ True | RepeatSubAbility$ DBA");
+                                                "UseImprinted$ True | RepeatSubAbility$ DBA");
 const QString kRepeatPlayers = QStringLiteral("RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA");
 
 } // namespace
@@ -63,10 +63,10 @@ TEST(T8_351ForEachLoopBodiesSmallerKeys, ChangeTypeReadsTheRealRememberedSetInAn
 TEST(T8_351ForEachLoopBodiesSmallerKeys, ChangeTypeReadsTheImprintedCardInAnImprintedPass)
 {
     // Reap Intellect: the iteration card is the imprinted one, so a selector naming `Imprinted` reads it.
-    const FaceSupport support =
-        check(kRepeatImprinted,
-              QStringLiteral("SVar:DBA:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | DefinedPlayer$ You | "
-                             "Chooser$ You | ChangeType$ Card.sharesNameWith Imprinted | ChangeNum$ 1 | Hidden$ True\n"));
+    const FaceSupport support = check(
+        kRepeatImprinted,
+        QStringLiteral("SVar:DBA:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | DefinedPlayer$ You | "
+                       "Chooser$ You | ChangeType$ Card.sharesNameWith Imprinted | ChangeNum$ 1 | Hidden$ True\n"));
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
 }
@@ -132,10 +132,9 @@ TEST(T8_351ForEachLoopBodiesSmallerKeys, FlickerformAttachedToARememberedHostSta
 {
     // Flickerform attaches each returned Aura to the creature the chain remembered. The pass can judge
     // `IsRemembered`, but the ChangeZone reader has no selector host yet, so the form stays manual.
-    const FaceSupport support =
-        check(kRepeatImprinted,
-              QStringLiteral("SVar:DBA:DB$ ChangeZone | Defined$ Imprinted | Origin$ Exile | Destination$ "
-                             "Battlefield | AttachedTo$ Valid Creature.IsRemembered\n"));
+    const FaceSupport support = check(
+        kRepeatImprinted, QStringLiteral("SVar:DBA:DB$ ChangeZone | Defined$ Imprinted | Origin$ Exile | Destination$ "
+                                         "Battlefield | AttachedTo$ Valid Creature.IsRemembered\n"));
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_FALSE(support.abilities[0].supported);
     EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("repeat:ChangeZone.AttachedTo")))
