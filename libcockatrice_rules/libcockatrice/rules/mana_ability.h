@@ -273,6 +273,9 @@ struct ManaBonus
     StaticCondition gate;
     /// `CheckDefinedPlayer$` as written (`You.isMonarch`, ...): a designation the server tracks. Empty when none.
     QString checkDefinedPlayer;
+    /// `TriggerZones$ Command`: the bonus is held by a card in the command zone (a vanguard, a plane), so the mana path
+    /// applies it from there only, and a battlefield permanent's bonus never applies from the command zone.
+    bool commandZone = false;
     /// `Produced$ <letter> | Amount$ <count>`: `fixed` is repeated by the count, read from the board at tap time.
     bool counted = false;
     CountExpr count;
