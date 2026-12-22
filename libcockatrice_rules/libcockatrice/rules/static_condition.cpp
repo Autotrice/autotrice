@@ -215,6 +215,11 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
         // KW-BARGAIN: a cast flag, whether the bargain additional cost was paid; the server records the answer.
         return board.bargained;
     }
+    if (name == QLatin1String("Foretold")) {
+        // KW-FORETELL: a cast flag, whether the spell was cast from exile after being foretold (CR 702.143); the
+        // server keeps the foretell epoch on the spell while it is cast.
+        return board.foretold;
+    }
     if (name == QLatin1String("Evolve")) {
         // CR 702.100b: the entering creature has greater power or greater toughness than the source.
         if (!board.triggeredCard || !board.sourcePower || !board.sourceToughness || !board.triggeredCard->powerKnown) {
@@ -419,7 +424,8 @@ int StaticCondition::kickedCount(const QString &name)
 
 bool StaticCondition::isCastFlag(const QString &name)
 {
-    return kickedCount(name) > 0 || name.trimmed() == QLatin1String("Bargain");
+    const QString text = name.trimmed();
+    return kickedCount(text) > 0 || text == QLatin1String("Bargain") || text == QLatin1String("Foretold");
 }
 
 bool StaticCondition::isGateKey(const QString &key)
@@ -476,7 +482,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
                                           "EnduringStory", "MostLife",      "MostCardsInHand"};
         result.conditional = true;
         if (known.contains(name) || name == QLatin1String("Revolt") || name == QLatin1String("Bargain") ||
-            name == QLatin1String("Evolve") || kickedCount(name) > 0) {
+            name == QLatin1String("Evolve") || name == QLatin1String("Foretold") || kickedCount(name) > 0) {
             result.named = name;
         } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Condition")));

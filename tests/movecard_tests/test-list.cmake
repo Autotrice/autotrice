@@ -687,6 +687,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_253_spell_and_ability_property_selector_selector_p3_test
   t8_340_replacement_bodies_draw_p2_test
   t8_380_trigger_parameters_game_long_counter_p2_test
+  t8_405_damage_turned_into_tokens_exile_or_sacrifice_test
   t8_436_host_tied_durations_test
   taken_card_enters_test
   tap_anynumber_explore_test

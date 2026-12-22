@@ -25,6 +25,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -118,6 +119,13 @@ const char *kScripts[][2] = {
     {"charger", "Name:Test Charger\nManaCost:1 U\nTypes:Creature Horror\nPT:2/2\n"
                 "S:Mode$ ForetellAnyTurn | ValidPlayer$ You\n"
                 "S:Mode$ ReduceCost | ValidSpell$ Static.Foretelling | Activator$ You | Amount$ 1\n"},
+    // A link gated on the foretell cast flag: the first gain always, the second only when the spell was foretold.
+    {"gated", "Name:Test Gated Foreteller\nManaCost:1 R\nTypes:Instant\nK:Foretell:R\n"
+              "A:SP$ GainLife | Cost$ 1 R | Defined$ You | LifeAmount$ 2 | SubAbility$ DBForetold\n"
+              "SVar:DBForetold:DB$ GainLife | Defined$ You | LifeAmount$ 3 | Condition$ Foretold\n"},
+    // Twincast-like: copies the targeted instant.
+    {"twin", "Name:Test Twin\nManaCost:U\nTypes:Instant\n"
+             "A:SP$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | MayChooseTarget$ True\n"},
     // Helm of Awakening: "spells cost {1} less", a spell cost with no ValidSpell.
     {"helm", "Name:Test Helm\nManaCost:2\nTypes:Artifact\n"
              "S:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Amount$ 1\n"},
@@ -139,8 +147,8 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Foreteller", "Test Plain Spell", "Saw It Coming", "Doomskar", "Test Charger", "Test Helm"}) {
+    for (const char *name : {"Test Foreteller", "Test Plain Spell", "Saw It Coming", "Doomskar", "Test Charger",
+                             "Test Gated Foreteller", "Test Twin", "Test Helm"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -437,6 +445,39 @@ protected:
         }
         return false;
     }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode arrowTo(Server_Player *player, Server_Card *from, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(from->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    /// The copy of a spell on the stack: the token card that ceases to exist when it leaves.
+    static Server_Card *copyOn(Server_Player *player)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->getDestroyOnZoneChange() && !card->isOfferedTrigger() && !card->isOfferedAbility()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
 };
 
 TEST_F(ForetellTest, FaceDownHandToExileForetellsTheCard)
@@ -708,6 +749,80 @@ TEST_F(ForetellTest, ForetellAnyTurnAllowsForetellingOnAnotherTurn)
     ASSERT_NE(card, nullptr);
     EXPECT_TRUE(card->getFaceDown());
     EXPECT_EQ(card->getForetoldEpoch(), game->getTurnEpoch());
+}
+
+// KW-FORETELL: `Condition$ Foretold` holds for a spell cast on a later turn after being foretold: the link runs.
+TEST_F(ForetellTest, AForetoldSpellRunsItsForetoldLink)
+{
+    startGame();
+    setPool(players[0], "x", 2); // the foretell special action costs {2}
+    GameEventStorage ges;
+    Server_Card *card = foretellWith(QStringLiteral("Test Gated Foreteller"), ges);
+    ASSERT_NE(card, nullptr);
+    game->setActivePlayer(1);
+    game->setActivePlayer(0); // a later turn
+    Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_GE(spell->getForetoldEpoch(), 0) << "the spell stays foretold while it is cast";
+
+    const int before = players[0]->getLifeTotal();
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), before + 5) << "2 always, 3 more from the Foretold link";
+}
+
+// The same spell cast from hand was never foretold: the Foretold link is skipped.
+TEST_F(ForetellTest, ASpellCastFromHandSkipsItsForetoldLink)
+{
+    startGame();
+    Server_Card *card = toHand(QStringLiteral("Test Gated Foreteller"));
+    ASSERT_NE(card, nullptr);
+    Server_Card *spell = move(card, ZoneNames::HAND, ZoneNames::STACK, false);
+    ASSERT_NE(spell, nullptr);
+    EXPECT_EQ(spell->getForetoldEpoch(), -1);
+
+    const int before = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), before + 2);
+}
+
+// A copy keeps the original's choices (707.10), the foretell state among them: its Foretold link runs too.
+TEST_F(ForetellTest, ACopyOfAForetoldSpellKeepsTheForetoldState)
+{
+    startGame();
+    setPool(players[0], "x", 2);
+    GameEventStorage ges;
+    Server_Card *card = foretellWith(QStringLiteral("Test Gated Foreteller"), ges);
+    ASSERT_NE(card, nullptr);
+    game->setActivePlayer(1);
+    game->setActivePlayer(0);
+    Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
+    ASSERT_NE(spell, nullptr);
+
+    Server_Card *twin = toHand(QStringLiteral("Test Twin"));
+    ASSERT_NE(twin, nullptr);
+    ASSERT_NE(move(twin, ZoneNames::HAND, ZoneNames::STACK, false), nullptr);
+    Server_Card *twinSpell = nullptr;
+    for (Server_Card *onStack : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (onStack->getId() == twin->getId()) {
+            twinSpell = onStack;
+        }
+    }
+    ASSERT_NE(twinSpell, nullptr);
+    ASSERT_EQ(arrowTo(players[0], twinSpell, spell), Response::RespOk);
+    GameEventStorage copyGes;
+    ASSERT_EQ(resolve(players[0], twinSpell, copyGes), Response::RespOk);
+    EXPECT_TRUE(reasonOf(copyGes, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty())
+        << reasonOf(copyGes, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+
+    Server_Card *copy = copyOn(players[0]);
+    ASSERT_NE(copy, nullptr);
+    EXPECT_EQ(copy->getForetoldEpoch(), spell->getForetoldEpoch());
+    const int before = players[0]->getLifeTotal();
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], copy, resolveGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), before + 5) << "the copy is foretold too";
 }
 
 } // namespace
