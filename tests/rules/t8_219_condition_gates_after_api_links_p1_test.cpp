@@ -219,8 +219,9 @@ TEST(T8_219ConditionGates, ADigThatPutsTheCardBackLeavesATopOfLibraryCountStable
         << reasonsFor(card("Counterbalance")).join(' ').toStdString();
 }
 
-// The same gate after a Dig that exiles the card: the top of the library changed, so it stays manual.
-TEST(T8_219ConditionGates, ADigThatMovesTheCardStillMakesATopOfLibraryCountManual)
+// The same gate after a Dig that exiles the card: the top of the library changed, and the Counter link is now
+// guardable, so the gate is measured again when the step runs instead of refusing the card.
+TEST(T8_219ConditionGates, ADigThatMovesTheCardLetsTheGuardRereadTheTopOfLibraryCount)
 {
     const QString script =
         QStringLiteral("Name:Test Exiling Dig\nManaCost:U U\nTypes:Enchantment\n"
@@ -231,7 +232,7 @@ TEST(T8_219ConditionGates, ADigThatMovesTheCardStillMakesATopOfLibraryCountManua
                        "SVar:DBCounter:DB$ Counter | Defined$ TriggeredSpellAbility | ConditionPresent$ Card.cmcEQX | "
                        "ConditionDefined$ TriggeredCard | ConditionCompare$ GE1\n"
                        "SVar:X:Count$TopOfLibraryCMC\n");
-    EXPECT_TRUE(has(reasonsFor(script), QStringLiteral("condition:after-dig")))
+    EXPECT_FALSE(has(reasonsFor(script), QStringLiteral("condition:after-dig")))
         << reasonsFor(script).join(' ').toStdString();
 }
 
@@ -287,15 +288,21 @@ TEST(T8_219ConditionGates, DiggingOneCardBackWritesNothing)
 TEST(T8_219ConditionGates, RemainingInScopeShapesStayManualForTheirReason)
 {
     // A gate on the target after damage or a destroy, where the link that would have to be guarded isn't guardable.
-    EXPECT_TRUE(has(reasonsFor(card("Burn the Impure")), QStringLiteral("condition:after-dealdamage")));
-    EXPECT_TRUE(has(reasonsFor(card("Flames of the Raze-Boar")), QStringLiteral("condition:after-dealdamage")));
     EXPECT_TRUE(has(reasonsFor(card("Impossible Inferno")), QStringLiteral("condition:after-dealdamage")));
-    EXPECT_TRUE(has(reasonsFor(card("Kamahl's Sledge")), QStringLiteral("condition:after-dealdamage")));
     EXPECT_TRUE(has(reasonsFor(card("Prophesied End")), QStringLiteral("condition:after-destroy")));
     EXPECT_TRUE(has(reasonsFor(card("Faller's Faithful")), QStringLiteral("condition:after-destroy")));
     EXPECT_TRUE(has(reasonsFor(card("Calming Verse")), QStringLiteral("condition:after-destroyall")));
-    EXPECT_TRUE(has(reasonsFor(card("Stubborn Denial")), QStringLiteral("condition:after-counter")));
     EXPECT_TRUE(has(reasonsFor(card("Timesifter")), QStringLiteral("condition:after-dig")));
+}
+
+// t8-444: the gated DealDamage / DamageAll / Counter links are guardable now, so these cards are planned with a
+// guard that re-reads the condition when the step runs.
+TEST(T8_219ConditionGates, GuardedDamageAndCounterLinksClearTheirReason)
+{
+    for (const char *name : {"Burn the Impure", "Flames of the Raze-Boar", "Kamahl's Sledge", "Stubborn Denial"}) {
+        EXPECT_FALSE(afterReason(reasonsFor(card(name))))
+            << name << ' ' << reasonsFor(card(name)).join(' ').toStdString();
+    }
 }
 
 // t8-220 (part 2): a Remembered amount on a guarded link is readable when an earlier link plans the set.
