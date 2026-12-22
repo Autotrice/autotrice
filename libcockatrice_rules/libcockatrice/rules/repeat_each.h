@@ -51,6 +51,10 @@ int rememberedPlayerId(const QString &defined);
  * `Defined$ RememberedController` (the card's controller, as a player) and `DamageSource$ Remembered` (see
  * damageFromCard). Any other use of the remembered card (card-valued Defined$, amounts that read it) stays manual.
  * A RepeatEach inside a repeated chain stays manual (`param:RepeatEach.nested`).
+ *
+ * REPEAT-TYPES: `RepeatTypesFrom$ Valid<Zone> <selector>` runs the chain once per distinct card type among the cards
+ * of that zone matching the selector, the type standing in for `ChosenType` while the pass runs (`Valid` alone is the
+ * battlefield). A pool that reads the turn history or the chain's remembered set (`ThisTurnCast_...`) stays manual.
  */
 struct RepeatEachPlan
 {
@@ -77,18 +81,25 @@ struct RepeatEachPlan
         bool condition = false;
     };
 
-    /// What the RepeatEach iterates (REPEAT-CARDS): players, the cards `RepeatCards$` matches, or `DefinedCards$ Self`.
+    /// What the RepeatEach iterates (REPEAT-CARDS / REPEAT-TYPES): players, the cards `RepeatCards$` matches,
+    /// `DefinedCards$ Self`, or the distinct card types of a `RepeatTypesFrom$` pool.
     enum class Over
     {
         Players,
         Cards,
         DefinedCards,
+        Types,
     };
 
     Who who = Who::Players;
     Over over = Over::Players;
     QString cardsValid; ///< `RepeatCards$` selector, Over::Cards
-    QString zone;       ///< `Zone$` as a server zone name (`table`, `grave`, `hand`, `rfg`, `deck`), Over::Cards
+    /// `Valid<Zone> <selector>` pool of a `RepeatTypesFrom$` loop: the distinct card types among the matching cards
+    /// run the chain once each. Over::Types
+    QString typesValid;
+    QString typesFrom; ///< `RepeatTypesFrom$` as written, Over::Types
+    /// `Zone$` as a server zone name (`table`, `grave`, `hand`, `rfg`, `deck`), Over::Cards and the Over::Types pool
+    QString zone;
     /// `StartingWith$` over players: `You` or `Opponent` (the next opponent) goes first and the others follow in turn
     /// order. Empty when the script doesn't say.
     QString startingWith;

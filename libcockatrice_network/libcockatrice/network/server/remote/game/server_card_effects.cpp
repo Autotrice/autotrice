@@ -3563,6 +3563,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 followSubAbility(link);
                 return;
             }
+            if (plan.over == rules::RepeatEachPlan::Over::Types) {
+                // REPEAT-TYPES: one pass per distinct card type of the pool, the type framed as ChosenType. The
+                // resolver has no pass list for types yet; refuse instead of running the chain over every card of
+                // the zone.
+                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {},
+                                  QStringLiteral("RepeatEach"), QStringLiteral("repeat:RepeatEach.types"),
+                                  QStringLiteral("resolve"));
+                halted = true;
+                prompts.refusal = QStringLiteral("this repeats an effect for each card type, which the server "
+                                                 "can't plan yet; resolve it by hand");
+                return;
+            }
             if (plan.over != rules::RepeatEachPlan::Over::Players) {
                 // REPEAT-CARDS: the chain once for each card, its controller standing in for RememberedController.
                 QList<std::pair<Server_Card *, Server_Player *>> eachCard;
