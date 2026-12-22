@@ -92,14 +92,6 @@ public:
     }
 };
 
-#define DISCARD_THEN_LOOP(cards, zones)                                                                                \
-    "A:SP$ Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ Player.Opponent | RememberDiscarded$ True | "            \
-    "SubAbility$ DBRepeat\n"                                                                                           \
-    "SVar:DBRepeat:DB$ RepeatEach | UseImprinted$ True | RepeatCards$ " cards " | Zone$ " zones                        \
-    " | RepeatSubAbility$ DBLoseLife | SubAbility$ DBCleanup\n"                                                        \
-    "SVar:DBLoseLife:DB$ LoseLife | LifeAmount$ X | Defined$ ImprintedController\nSVar:X:Imprinted$CardManaCost\n"     \
-    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-
 const char *kScripts[][2] = {
     // The real script (forge-gui/res/cardsfolder/s/scythe_specter.txt).
     {"specter",
@@ -113,9 +105,24 @@ const char *kScripts[][2] = {
      "Zone$ Battlefield,Graveyard,Exile,Library,Hand | RepeatSubAbility$ DBLoseLife | SubAbility$ DBCleanup\n"
      "SVar:DBLoseLife:DB$ LoseLife | LifeAmount$ X | Defined$ ImprintedController\n"
      "SVar:X:Imprinted$CardManaCost\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    {"all", "Name:Test All\nManaCost:B\nTypes:Sorcery\n" DISCARD_THEN_LOOP("Card.IsRemembered",
-                                                                           "Battlefield,Graveyard,Exile,Library,Hand")},
-    {"grave", "Name:Test Grave\nManaCost:B\nTypes:Sorcery\n" DISCARD_THEN_LOOP("Card.IsRemembered", "Graveyard")},
+    {"all",
+     "Name:Test All\nManaCost:4 B B\nTypes:Creature Specter\nPT:4/4\n"
+     "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | Execute$ TrigDiscard | "
+     "TriggerZones$ Battlefield\n"
+     "SVar:TrigDiscard:DB$ Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ Player.Opponent | "
+     "RememberDiscarded$ True | SubAbility$ DBRepeat\n"
+     "SVar:DBRepeat:DB$ RepeatEach | UseImprinted$ True | RepeatCards$ Card.IsRemembered | Zone$ "
+     "Battlefield,Graveyard,Exile,Library,Hand | "
+     "RepeatSubAbility$ DBLoseLife | SubAbility$ DBCleanup\n"
+     "SVar:DBLoseLife:DB$ LoseLife | LifeAmount$ X | Defined$ ImprintedController\n"
+     "SVar:X:Imprinted$CardManaCost\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"grave", "Name:Test Grave\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ Player.Opponent | RememberDiscarded$ True | "
+              "SubAbility$ DBRepeat\n"
+              "SVar:DBRepeat:DB$ RepeatEach | UseImprinted$ True | RepeatCards$ Card.IsRemembered | Zone$ Graveyard | "
+              "RepeatSubAbility$ DBLoseLife | SubAbility$ DBCleanup\n"
+              "SVar:DBLoseLife:DB$ LoseLife | LifeAmount$ X | Defined$ ImprintedController\n"
+              "SVar:X:Imprinted$CardManaCost\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"giant", "Name:Test Giant\nManaCost:3 R R\nTypes:Creature Giant\nPT:5/5\n"},
     {"titan", "Name:Test Titan\nManaCost:7\nTypes:Artifact Creature Titan\nPT:7/7\n"},
@@ -234,7 +241,7 @@ protected:
                 EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
-                        if (name == QLatin1String("Scythe Specter")) {
+                        if (name == QLatin1String("Scythe Specter") || name == QLatin1String("Test All")) {
                             card->setPT("4/4"); // the server only knows P/T from the client's card database
                         }
                         return card;
@@ -348,11 +355,11 @@ protected:
         return Response::RespContextError;
     }
 
-    /// Player 0's Scythe Specter hits player 1 for 4; returns its trigger on the stack.
-    Server_Card *hit()
+    /// Player 0's @p attacker hits player 1 for 4; returns its trigger on the stack.
+    Server_Card *hit(const QString &attacker = "Scythe Specter")
     {
         game->setActivePhase(kDeclareAttackers);
-        attack("Scythe Specter");
+        attack(attacker);
         toDamage();
         EXPECT_EQ(deal(), Response::RespOk);
         EXPECT_EQ(players[1]->getLifeTotal(), 36);
@@ -484,10 +491,10 @@ TEST_F(ScytheSpecterRepeatTest, ALoopOverEveryRememberedCardRunsOncePerCard)
     startGame();
     place(players[1], "Test Giant", ZoneNames::HAND);
     place(players[2], "Test Bear", ZoneNames::HAND);
-    Server_Card *spell = place(players[0], "Test All", ZoneNames::STACK);
-    ASSERT_NE(spell, nullptr);
-    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
-    EXPECT_EQ(players[1]->getLifeTotal(), 35);
+    Server_Card *trigger = hit("Test All");
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(resolve(players[0], trigger), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 31);
     EXPECT_EQ(players[2]->getLifeTotal(), 38);
 }
 
@@ -498,7 +505,10 @@ TEST_F(ScytheSpecterRepeatTest, ALoopThatLooksInOneZoneIsLeftToThePlayers)
     place(players[2], "Test Bear", ZoneNames::HAND);
     Server_Card *spell = place(players[0], "Test Grave", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
-    resolve(players[0], spell); // the discard may run on its own; the loop never does
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    // The discard runs; the loop is left to finish by hand.
+    EXPECT_EQ(names(players[1], ZoneNames::GRAVE), QStringList{"Test Giant"});
+    EXPECT_EQ(names(players[2], ZoneNames::GRAVE), QStringList{"Test Bear"});
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     EXPECT_EQ(players[2]->getLifeTotal(), 40);
 }

@@ -26,6 +26,15 @@ RepeatEachPlan planFor(const QString &header, const QMap<QString, QString> &svar
         ScriptAbility::parse(QStringLiteral("DB$ RepeatEach | %1 | RepeatSubAbility$ DBA").arg(header)), all);
 }
 
+/// An earlier link that remembers cards and leads to the loop of planFor() (named DBLoop).
+QMap<QString, QString> after(const QString &producer, const QString &header)
+{
+    return {{QStringLiteral("DBFirst"), producer + QStringLiteral(" | SubAbility$ DBLoop")},
+            {QStringLiteral("DBLoop"), QStringLiteral("DB$ RepeatEach | %1 | RepeatSubAbility$ DBA").arg(header)}};
+}
+
+const QString kDiscard = QStringLiteral("DB$ Discard | Mode$ TgtChoose | NumCards$ 1 | RememberDiscarded$ True");
+
 bool reasonContains(const QStringList &reasons, const QString &part)
 {
     for (const QString &reason : reasons) {
@@ -78,8 +87,9 @@ TEST(T8ZoneMoveOptionsZone, ZoneWordsMapToServerZoneNames)
 TEST(T8ZoneMoveOptionsZone, RepeatCardsReadsSeveralZones)
 {
     // Scythe Specter's shape: the discarded card is looked for in every zone.
-    const RepeatEachPlan plan = planFor(
-        QStringLiteral("RepeatCards$ Card.greatestRememberedCMC | Zone$ Battlefield,Graveyard,Exile,Library,Hand"));
+    const QString header =
+        QStringLiteral("RepeatCards$ Card.greatestRememberedCMC | Zone$ Battlefield,Graveyard,Exile,Library,Hand");
+    const RepeatEachPlan plan = planFor(header, after(kDiscard, header));
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     EXPECT_EQ(plan.zones, (QStringList{QStringLiteral("table"), QStringLiteral("grave"), QStringLiteral("rfg"),
                                        QStringLiteral("deck"), QStringLiteral("hand")}));
@@ -92,27 +102,78 @@ TEST(T8ZoneMoveOptionsZone, RepeatCardsReadsSeveralZones)
     EXPECT_FALSE(board.deferred);
 }
 
-TEST(T8ZoneMoveOptionsZone, RepeatCardsOnTheMemoryNeedsEveryZone)
+TEST(T8ZoneMoveOptionsZone, RepeatCardsOnTheMemoryNeedsADiscardAndEveryZone)
 {
     // #2586: the loop is planned before the remembered cards move, so whether one ends up in the zones named can't be
     // answered unless every zone is.
-    const QString memory = QStringLiteral("param:RepeatEach.RepeatCards:memory");
-    const QString everywhere = QStringLiteral("Zone$ Battlefield,Graveyard,Exile,Library,Hand");
+    const QStringList memory{QStringLiteral("param:RepeatEach.RepeatCards:memory")};
+    const QString everywhere = QStringLiteral(" | Zone$ Battlefield,Graveyard,Exile,Library,Hand");
+    const auto reasons = [](const QString &producer, const QString &header) {
+        return planFor(header, after(producer, header)).reasons;
+    };
     for (const char *header :
          {"RepeatCards$ Card.greatestRememberedCMC", "RepeatCards$ Card.greatestRememberedCMC | Zone$ Graveyard",
           "RepeatCards$ Card.IsRemembered | Zone$ Hand", "RepeatCards$ Card.IsRemembered+nonLand | Zone$ Exile"}) {
-        EXPECT_EQ(planFor(QString::fromLatin1(header)).reasons, QStringList{memory}) << header;
+        EXPECT_EQ(reasons(kDiscard, QString::fromLatin1(header)), memory) << header;
     }
     // Nothing answers these for a loop's pool, whatever the zones.
-    for (const char *valid :
-         {"Card.!IsRemembered", "Card.IsImprinted", "Card.ChosenCard", "Card.IsRemembered,Creature"}) {
-        EXPECT_EQ(planFor(QStringLiteral("RepeatCards$ %1 | %2").arg(QLatin1String(valid), everywhere)).reasons,
-                  QStringList{memory})
+    for (const char *valid : {"Card.!IsRemembered", "Card.IsImprinted", "Card.ChosenCard", "Card.IsRemembered,Creature",
+                              "Card.IsRemembered+inZoneGraveyard"}) {
+        EXPECT_EQ(reasons(kDiscard, QStringLiteral("RepeatCards$ ") + QLatin1String(valid) + everywhere), memory)
             << valid;
     }
-    const RepeatEachPlan all = planFor(QStringLiteral("RepeatCards$ Card.IsRemembered+nonLand | ") + everywhere);
-    EXPECT_TRUE(all.isSupported()) << all.reasons.join(",").toStdString();
-    EXPECT_TRUE(all.fromRemembered);
+    const QString all = QStringLiteral("RepeatCards$ Card.IsRemembered+nonLand") + everywhere;
+    EXPECT_EQ(reasons(kDiscard, all), QStringList{});
+    // The resolver can only tell whose card it is for a planned discard.
+    for (const char *producer : {"DB$ Sacrifice | SacValid$ Creature | RememberSacrificed$ True",
+                                 "DB$ DestroyAll | ValidCards$ Creature | RememberDestroyed$ True",
+                                 "DB$ Draw | RememberDrawn$ True", "DB$ GainLife | LifeAmount$ 1"}) {
+        EXPECT_EQ(reasons(QString::fromLatin1(producer), all), memory) << producer;
+    }
+    EXPECT_EQ(planFor(all).reasons, memory) << "no earlier link at all";
+}
+
+/// The plan of the RepeatEach named DBRepeat in @p text.
+static RepeatEachPlan loopOf(const char *text)
+{
+    const CardFace face = CardScript::parse(QString::fromLatin1(text)).faces[0];
+    return RepeatEachPlan::parse(ScriptAbility::parse(face.svars.value(QStringLiteral("DBRepeat"))), face.svars);
+}
+
+TEST(T8ZoneMoveOptionsZone, MohiamsLoopOverTheCardsItExilesStaysManual)
+{
+    // The real loop (upcoming/mohiam_imperial_truthsayer.txt): it looks in exile before the Dig has put a card there,
+    // so it would run no pass at all. ClearRemembered$ doesn't make it readable (#2605).
+    const RepeatEachPlan plan = loopOf(R"(Name:Mohiam, Imperial Truthsayer
+Types:Legendary Creature Human Advisor
+SVar:TrigExile:DB$ Dig | DigNum$ 1 | ChangeNum$ All | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 2 | DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBRepeat
+SVar:DBRepeat:DB$ RepeatEach | RepeatCards$ Card.IsRemembered+nonLand | Zone$ Exile | ClearRemembered$ True | RepeatSubAbility$ DBLoseLife
+SVar:DBLoseLife:DB$ LoseLife | LifeAmount$ X | Defined$ RememberedOwner | SubAbility$ DBPlot
+SVar:DBPlot:DB$ AlterAttribute | Defined$ Remembered | Attributes$ Plotted
+SVar:X:Remembered$CardManaCost
+)");
+    EXPECT_FALSE(plan.deferred);
+    EXPECT_FALSE(plan.clearRemembered);
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.RepeatCards:memory")));
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.ClearRemembered")));
+}
+
+TEST(T8ZoneMoveOptionsZone, ThePartingOfTheWaysLoopOverTheCardsItExilesStaysManual)
+{
+    // The real loop of chapter I (t/the_parting_of_the_ways.txt), the same way.
+    const RepeatEachPlan plan = loopOf(R"(Name:The Parting of the Ways
+Types:Enchantment Saga
+K:Chapter:3:DBDig,DBTimeTravel,DBDestroy
+SVar:DBDig:DB$ Dig | DigNum$ 5 | ChangeNum$ All | ChangeValid$ Card | DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBRepeat
+SVar:DBRepeat:DB$ RepeatEach | RepeatCards$ Card.IsRemembered+nonLand | Zone$ Exile | ClearRemembered$ True | RepeatSubAbility$ DBPutCounter
+SVar:DBPutCounter:DB$ PutCounter | Defined$ Remembered | CounterType$ TIME | CounterNum$ X | SubAbility$ GiveSuspend
+SVar:GiveSuspend:DB$ PumpAll | ValidCards$ Card.IsRemembered+withoutSuspend | KW$ Suspend | PumpZone$ Exile | Duration$ Permanent
+SVar:X:Remembered$CardManaCost
+)");
+    EXPECT_FALSE(plan.deferred);
+    EXPECT_FALSE(plan.clearRemembered);
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.RepeatCards:memory")));
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.ClearRemembered")));
 }
 
 TEST(T8ZoneMoveOptionsZone, RepeatCardsUnknownZoneWordStaysManual)

@@ -369,6 +369,7 @@ set(MOVECARD_STANDARD_TESTS
   mayplay_anyspend_test
   miracle_test
   mobilizekw_test
+  molten_impact_test
   movecounter_extra_test
   moved_runchain_test
   name_card_random_test
