@@ -39,7 +39,7 @@ struct TokenEffect
         YourExile,
         YourSacrificeUpkeep,
         YourExileUpkeep,
-        ReturnToHand,    ///< `Hand`: the permanent goes to its owner's hand at the beginning of the next end step.
+        ReturnToHand,   ///< `Hand`: the permanent goes to its owner's hand at the beginning of the next end step.
         SacrificeUpkeep ///< `SacrificeUpkeep`: sacrificed at the beginning of the next upkeep (any player's).
     } atEot = EndStep::None;
     /// The action an `AtEOT$` value names (`SacrificeCtrl` reads as Sacrifice), or None for one no part of the

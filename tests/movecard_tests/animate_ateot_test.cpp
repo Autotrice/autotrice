@@ -102,9 +102,8 @@ const char *kScripts[][2] = {
     {"upk",
      "Name:Doom Upkeep\nManaCost:1 B\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | Power$ 4 | Toughness$ 4 | "
      "Duration$ Permanent | AtEOT$ SacrificeUpkeep\n"},
-    {"mass",
-     "Name:Doom Mass\nManaCost:1 B\nTypes:Instant\nA:SP$ AnimateAll | ValidCards$ Creature | Power$ 4 | "
-     "Toughness$ 4 | AtEOT$ Exile\n"},
+    {"mass", "Name:Doom Mass\nManaCost:1 B\nTypes:Instant\nA:SP$ AnimateAll | ValidCards$ Creature | Power$ 4 | "
+             "Toughness$ 4 | AtEOT$ Exile\n"},
     {"rush", "Name:Reckless Rush\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +2 | "
              "AtEOT$ Sacrifice\n"},
     {"bear", "Name:Grizzly Test\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -114,9 +113,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Doom Sac", "Doom Exile", "Doom Destroy", "Doom Hand", "Doom Upkeep", "Doom Mass", "Reckless Rush",
-          "Grizzly Test", "Statue Test"}) {
+    for (const char *name : {"Doom Sac", "Doom Exile", "Doom Destroy", "Doom Hand", "Doom Upkeep", "Doom Mass",
+                             "Reckless Rush", "Grizzly Test", "Statue Test"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {

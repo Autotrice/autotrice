@@ -34,8 +34,7 @@ TEST(T8_103ZoneMoveOptionsAtEot, EndStepNamesAreSharedByEveryKey)
 {
     // The words every AtEOT reader (Token/Animate/ChangeZone/CopyPermanent/Pump/EndOfTurn) resolves through.
     EXPECT_EQ(TokenEffect::endStepFromName(QStringLiteral("Hand")), TokenEffect::EndStep::ReturnToHand);
-    EXPECT_EQ(TokenEffect::endStepFromName(QStringLiteral("SacrificeUpkeep")),
-              TokenEffect::EndStep::SacrificeUpkeep);
+    EXPECT_EQ(TokenEffect::endStepFromName(QStringLiteral("SacrificeUpkeep")), TokenEffect::EndStep::SacrificeUpkeep);
     // SacrificeCtrl is the same action as Sacrifice.
     EXPECT_EQ(TokenEffect::endStepFromName(QStringLiteral("SacrificeCtrl")), TokenEffect::EndStep::Sacrifice);
     // A library shuffle is still no action the duty runner knows.
@@ -54,18 +53,17 @@ TEST(T8_103ZoneMoveOptionsAtEot, ChangeZoneReturnsThePermanentAtTheEndStep)
 
 TEST(T8_103ZoneMoveOptionsAtEot, ChangeZoneAllReturnsEveryMovedPermanent)
 {
-    EXPECT_TRUE(supported(
-        "ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Battlefield | AtEOT$ Hand"));
+    EXPECT_TRUE(
+        supported("ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Battlefield | AtEOT$ Hand"));
 }
 
 TEST(T8_103ZoneMoveOptionsAtEot, AnimateReturnsThePermanentAtTheEndStep)
 {
     // Cauldron Dance: haste for good, back to hand at the next end step.
-    EXPECT_TRUE(supported(
-        "Animate | ValidTgts$ Creature | Keywords$ Haste | Duration$ Permanent | AtEOT$ Hand"));
+    EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | Keywords$ Haste | Duration$ Permanent | AtEOT$ Hand"));
     // The sacrifice form was already read and keeps working.
-    EXPECT_TRUE(supported(
-        "Animate | ValidTgts$ Creature | Keywords$ Haste | Duration$ Permanent | AtEOT$ SacrificeCtrl"));
+    EXPECT_TRUE(
+        supported("Animate | ValidTgts$ Creature | Keywords$ Haste | Duration$ Permanent | AtEOT$ SacrificeCtrl"));
 }
 
 TEST(T8_103ZoneMoveOptionsAtEot, AnimateAllLeavesOneDutyPerPermanent)
@@ -88,8 +86,8 @@ TEST(T8_103ZoneMoveOptionsAtEot, PumpReturnsThePermanentAtTheEndStep)
 TEST(T8_103ZoneMoveOptionsAtEot, EffectAtEotStaysManual)
 {
     // The Effect link has no AtEOT reader: its card ends by its Duration, not by this parameter.
-    const QStringList why =
-        reasons("Effect | StaticAbilities$ CanAttack | AtEOT$ Exile",
-                "SVar:CanAttack:Mode$ CanAttackDefender | ValidCard$ Card.EffectSource | Description$ It can attack.\n");
+    const QStringList why = reasons(
+        "Effect | StaticAbilities$ CanAttack | AtEOT$ Exile",
+        "SVar:CanAttack:Mode$ CanAttackDefender | ValidCard$ Card.EffectSource | Description$ It can attack.\n");
     EXPECT_TRUE(why.contains(QStringLiteral("param:Effect.AtEOT"))) << why.join(QLatin1Char(',')).toStdString();
 }
