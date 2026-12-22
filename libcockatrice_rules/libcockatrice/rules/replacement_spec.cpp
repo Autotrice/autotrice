@@ -2990,7 +2990,8 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
             "DestinationZone", "DestinationZone2", "LibraryPosition2", "SpellDescription", "StackDescription"};
         const QString zone2 = link.param(QStringLiteral("DestinationZone2")).trimmed();
         const QString pos2 = link.param(QStringLiteral("LibraryPosition2")).trimmed();
-        return onlyKeys(link, digKeys) && whoOk({"You", "ReplacedPlayer"}) && link.has(QStringLiteral("DigNum")) &&
+        return onlyKeys(link, digKeys) && whoOk({"You", "ReplacedPlayer", "ReplacedTarget"}) &&
+               link.has(QStringLiteral("DigNum")) &&
                damageBodyAmountOk(face, link.param(QStringLiteral("DigNum")), true) &&
                (!link.has(QStringLiteral("ChangeNum")) ||
                 link.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("All") ||

@@ -684,8 +684,10 @@ set(MOVECARD_STANDARD_TESTS
   t8_112_replacement_bodies_createtoken_test
   t8_251_spell_and_ability_property_selector_selector_p1_test
   t8_252_spell_and_ability_property_selector_selector_p2_test
+  t8_253_spell_and_ability_property_selector_selector_p3_test
   t8_340_replacement_bodies_draw_p2_test
   t8_380_trigger_parameters_game_long_counter_p2_test
+  t8_405_damage_turned_into_tokens_exile_or_sacrifice_test
   t8_436_host_tied_durations_test
   taken_card_enters_test
   tap_anynumber_explore_test
@@ -822,6 +824,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_341_replacement_bodies_draw_p3_test
   t8_367_card_valued_references_choosecard_forms_p1_test
   t8_412_turn_face_up_replacements_test
+  t8_416_random_picks_and_shuffle_options_on_zone_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

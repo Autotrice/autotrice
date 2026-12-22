@@ -734,7 +734,8 @@ struct LinkGate
     static bool xStableAfter(const QString &svar, bool onlyMovesEarlier, const linkfacts::Writes &writes)
     {
         const QString expr = svar.trimmed();
-        return linkfacts::castFixedCount(expr) || // P6a: counts fixed at cast read no board fact
+        return linkfacts::castFixedCount(expr) ||  // P6a: counts fixed at cast read no board fact
+               linkfacts::eventFixedCount(expr) || // the trigger event's record is not changed by a link
                linkfacts::svarStableAfter(expr, writes) ||
                (onlyMovesEarlier && expr.startsWith(QLatin1String("Count$YourCounters")));
     }

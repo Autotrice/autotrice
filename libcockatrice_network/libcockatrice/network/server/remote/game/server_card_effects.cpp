@@ -8,6 +8,7 @@
 #include "effects/damage_counter_removal.h"
 #include "effects/earlier_targets.h"
 #include "effects/entering_amount.h"
+#include "effects/exiled_with.h"
 #include "effects/guarded_effect.h"
 #include "effects/link_condition_gate.h"
 #include "effects/minigame_expand.h"
@@ -8375,8 +8376,13 @@ QString runResolveSegment(SegmentContext &seg,
             for (Server_Player *each : forgottenPlayers) {
                 remembered.players.removeAll(each);
             }
-            const bool holdsSource = sourcePermanent && sourcePermanent->getZone() &&
-                                     sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+            const bool holdsSource =
+                sourcePermanent && sourcePermanent->getZone() &&
+                (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ||
+                 // A conspiracy or commander in the command zone keeps memory too (Hold the
+                 // Perimeter remembers each player's first upkeep). Only players: a card
+                 // remembered there has no battlefield lifetime to be dropped by.
+                 (sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::COMMAND) && !players.isEmpty()));
             const bool writesMemory = !remember.isEmpty() || !rememberAll.isEmpty() || !players.isEmpty();
             if (holdsSource && !sourcePermanent->isRememberedMissed() && writesMemory) {
                 // A known set is added to; an unknown one (nothing automated wrote it) is the visible set, so it
@@ -9508,6 +9514,51 @@ QString runResolveSegment(SegmentContext &seg,
                             rememberedForSelector = sourcePermanent->getRememberedCards();
                         }
                     }
+                    // MEMORY-REFS `shares...With ExiledWithSource`: the reference set is the cards the source
+                    // exiled that are still in exile, read once for the whole scan. When the record can't be
+                    // trusted the whole effect is refused rather than judged against a guessed set.
+                    rules::CardFacts::CardSetRef exiledWithRef;
+                    bool readsExiledWithSource = false;
+                    if (definedSpec.form.contains(QLatin1String("ExiledWithSource"))) {
+                        QSet<const Server_Card *> exiledWithSource;
+                        const QString reason = effecthandlers::exiledWithSourceCards(handlerContext, exiledWithSource);
+                        if (!reason.isEmpty()) {
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, reason,
+                                              QStringLiteral("resolve"));
+                            return reason;
+                        }
+                        bool namesKnown = true;
+                        bool typesKnown = true;
+                        for (const Server_Card *exiledCard : exiledWithSource) {
+                            const rules::CardFacts cf = serverrules::factsOf(
+                                library, const_cast<Server_Card *>(exiledCard), false, false, false);
+                            if (cf.nameKnown) {
+                                if (!exiledWithRef.names.names.contains(cf.name)) {
+                                    exiledWithRef.names.names.append(cf.name);
+                                }
+                            } else if (!cf.nameless) {
+                                namesKnown = false;
+                            }
+                            if (cf.cmcKnown) {
+                                if (!exiledWithRef.names.manaValues.values.contains(cf.cmc)) {
+                                    exiledWithRef.names.manaValues.values.append(cf.cmc);
+                                }
+                            } else {
+                                exiledWithRef.names.manaValues.known = false;
+                            }
+                            typesKnown = typesKnown && cf.typesKnown;
+                            exiledWithRef.types.typesMutable = exiledWithRef.types.typesMutable || cf.typesMutable;
+                            exiledWithRef.types.changeling = exiledWithRef.types.changeling || cf.changeling;
+                            for (const QString &t : cf.types) {
+                                if (!exiledWithRef.types.types.contains(t)) {
+                                    exiledWithRef.types.types.append(t);
+                                }
+                            }
+                        }
+                        exiledWithRef.names.known = namesKnown;
+                        exiledWithRef.types.known = typesKnown;
+                        readsExiledWithSource = true;
+                    }
                     for (Server_Player *stackOwner : players) {
                         Server_CardZone *stackZone = stackOwner->getZones().value(ZoneNames::STACK);
                         for (Server_Card *object : stackZone ? stackZone->getCards() : QList<Server_Card *>()) {
@@ -9519,6 +9570,9 @@ QString runResolveSegment(SegmentContext &seg,
                             if (definedSpec.form.contains(QLatin1String("IsRemembered"))) {
                                 facts.rememberedKnown = rememberedForSelector.has_value();
                                 facts.isRemembered = rememberedForSelector && rememberedForSelector->contains(object);
+                            }
+                            if (readsExiledWithSource) {
+                                facts.exiledRef = exiledWithRef;
                             }
                             const rules::Match m = definedSpec.selector.matches(facts);
                             if (m == rules::Match::Unknown) {

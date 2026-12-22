@@ -29,6 +29,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_self_state.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <map>
@@ -2184,6 +2185,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                         break;
                     }
                 }
+                // SHARES-REFS `LastCastThisTurn`: the colours of the spell cast most recently this turn. With no
+                // cast yet the reference is known and empty: nothing shares a colour with it.
+                facts.lastCastColorRef.known = true;
+                if (!history->casts.isEmpty()) {
+                    const rules::SpellFacts &lastCast = history->casts.last().spell;
+                    facts.lastCastColorRef.known = lastCast.colorsKnown;
+                    facts.lastCastColorRef.colors = lastCast.colors;
+                }
             }
             // CAST-RECORD `activated`: a planeswalker's activated abilities are its loyalty abilities, recorded per
             // turn epoch.
@@ -4098,13 +4107,21 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
     return *buildBoardShared(players, library, controller, source, typesMutable);
 }
 
+namespace
+{
+/// The permanents @p who controls of @p type, counted with the types they have now (defined below).
+std::optional<int>
+countPermanentsOfType(const rules::CardScriptLibrary &library, const Server_Player *who, const QString &type);
+} // namespace
+
 rules::Match phaseGateHolds(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const rules::TriggerSpec &spec,
                             const rules::CardFace &face,
                             const Server_Player *controller,
                             const Server_Card *source,
-                            const Server_Card *triggeredCard)
+                            const Server_Card *triggeredCard,
+                            const rules::TriggerContext *context)
 {
     if (!spec.gate.conditional) {
         return rules::Match::Yes;
@@ -4131,6 +4148,33 @@ rules::Match phaseGateHolds(Server_Game *game,
         // CR 700.13: the turn history counts each player's crimes this turn (the CommitCrime trigger reads it too).
         const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
         if (!history || history->crimes.value(controller->getPlayerId()) <= 0) {
+            return rules::Match::No;
+        }
+    } else if (spec.designation == rules::TriggerSpec::DesignationCondition::PlayerWithMostType) {
+        // "if a player controls more Wizards than each other player": a unique maximum of the type count.
+        int best = -1;
+        int holders = 0;
+        for (const Server_Player *player : livePlayers(game)) {
+            const std::optional<int> count = countPermanentsOfType(library, player, spec.designationType);
+            if (!count) {
+                return rules::Match::Unknown; // a hidden or mutable permanent: never guess
+            }
+            if (*count > best) {
+                best = *count;
+                holders = 1;
+            } else if (*count == best) {
+                ++holders;
+            }
+        }
+        if (holders != 1 || best <= 0) {
+            return rules::Match::No; // a tie (or nobody) means "the player with the most" names no one
+        }
+    } else if (spec.designation == rules::TriggerSpec::DesignationCondition::DefenderHasMostLife) {
+        // `TriggeredDefender.withMostLife`: the attacked player, which only the attack event describes.
+        if (!context || !context->attackedKnown) {
+            return rules::Match::Unknown;
+        }
+        if (!context->attackedHasMostLife) {
             return rules::Match::No;
         }
     } else if (spec.designation != rules::TriggerSpec::DesignationCondition::None) {
