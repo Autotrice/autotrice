@@ -191,6 +191,17 @@ public:
             clashers.append(p);
             won.append(f.at(1) == QLatin1String("1"));
         }
+        // EFFECT-REMEMBERS-WHAT-IT-MOVED: `RememberClasher$ True` keeps the opposing clasher in this resolve's
+        // remembered-player set, which a later link of the chain reads (`Defined$ Remembered`, Captivating Glance's
+        // `NewController$ Remembered`). The branch is spliced after this link, so it is recorded at plan time.
+        if (link.param(QStringLiteral("RememberClasher")).trimmed() == QLatin1String("True") && ctx.remembered) {
+            for (Server_Player *clasher : clashers) {
+                if (clasher != ctx.caster && !ctx.remembered->players.contains(clasher)) {
+                    ctx.remembered->players.append(clasher);
+                    ctx.remembered->playersProduced = true;
+                }
+            }
+        }
         out.effects.append(std::make_shared<ClashEffect>(players, ids, bottom, link.param(QStringLiteral("ClashLog")),
                                                          effecthandlers::nameOf(ctx.spell), clashers, won, ctx.game));
         return {};
