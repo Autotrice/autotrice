@@ -1165,8 +1165,11 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
 {
     // MEMORY-REFS: `Imprinted.ExiledWithSource` names the imprinted cards still in exile, the record `Imprinted`
     // keeps (an imprint forget trigger drops a card that leaves exile). Read the suffix as the plain reference.
-    const QString prop =
-        QString(rawProp).replace(QLatin1String(" Imprinted.ExiledWithSource"), QLatin1String(" Imprinted"));
+    QString prop = QString(rawProp).replace(QLatin1String(" Imprinted.ExiledWithSource"), QLatin1String(" Imprinted"));
+    // `ExiledWithSource` is the same reference as `Exiled`: the cards the source exiled that are still in exile.
+    if (prop.endsWith(QLatin1String(" ExiledWithSource"))) {
+        prop.chop(10); // "WithSource": "... ExiledWithSource" -> "... Exiled"
+    }
     kind = SharesKind::None;
     ref.clear();
     // SHARES-REFS: one shared reference set for every shares-with test; the name test also reads the zone sets.
@@ -1244,6 +1247,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
                                                 QStringLiteral("Targeted"),
                                                 QStringLiteral("TriggeredCard"),
                                                 QStringLiteral("TriggeredCardLKICopy"),
+                                                QStringLiteral("LastCastThisTurn"),
                                                 QStringLiteral("MostProminentColor")};
         if (!colorRefs.contains(ref)) {
             return false;
@@ -1611,6 +1615,9 @@ const CardFacts::ColorRef *colorRefFor(const CardFacts &card, const QString &ref
     }
     if (ref == QLatin1String("TriggeredCard") || ref == QLatin1String("TriggeredCardLKICopy")) {
         return &card.triggeredCardColorRef;
+    }
+    if (ref == QLatin1String("LastCastThisTurn")) {
+        return &card.lastCastColorRef;
     }
     return nullptr;
 }
