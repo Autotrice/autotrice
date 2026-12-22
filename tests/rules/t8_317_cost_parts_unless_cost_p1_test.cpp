@@ -43,8 +43,8 @@ TEST(T8317CostPartsUnlessCostP1, MandatorySinglePartIsPayable)
 {
     // Egon, God of Death: `Mandatory ExileFromGrave<2/Card>` is the same exile-two-cards part, paid without a
     // question when the payer can. The Mandatory word is not a reason by itself.
-    const UnlessSpec spec = specOf(QStringLiteral("Mandatory ExileFromGrave<2/Card>"),
-                                   "", QStringLiteral("DB$ Sacrifice | UnlessPayer$ You"));
+    const UnlessSpec spec = specOf(QStringLiteral("Mandatory ExileFromGrave<2/Card>"), "",
+                                   QStringLiteral("DB$ Sacrifice | UnlessPayer$ You"));
     ASSERT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_TRUE(spec.hasPart);
     EXPECT_EQ(spec.part.kind, QStringLiteral("ExileFromGrave"));
@@ -64,8 +64,8 @@ TEST(T8317CostPartsUnlessCostP1, RemoveAnyCounterFromPermanent)
 {
     // Chisei, Heart of Oceans and Hungry Hungry Heifer: remove a counter from a permanent you control. The payer
     // picks one that has a counter, then the chosen permanent loses one of any type.
-    const UnlessSpec spec = specOf(QStringLiteral("RemoveAnyCounter<1/Any/Permanent>"),
-                                   "", QStringLiteral("DB$ Sacrifice | UnlessPayer$ You"));
+    const UnlessSpec spec = specOf(QStringLiteral("RemoveAnyCounter<1/Any/Permanent>"), "",
+                                   QStringLiteral("DB$ Sacrifice | UnlessPayer$ You"));
     ASSERT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_EQ(spec.part.kind, QStringLiteral("RemoveAnyCounter"));
     const QList<ScriptAbility> links = spec.paymentLinks();
@@ -79,8 +79,8 @@ TEST(T8317CostPartsUnlessCostP1, RemoveAnyCounterFromPermanent)
     EXPECT_EQ(links[1].param(QStringLiteral("CounterType")), QStringLiteral("Any"));
     EXPECT_EQ(links[1].param(QStringLiteral("CounterNum")), QStringLiteral("1"));
     // The source-only form keeps its own link.
-    const UnlessSpec self = specOf(QStringLiteral("RemoveAnyCounter<1/Any/CARDNAME>"),
-                                   "", QStringLiteral("DB$ Sacrifice | UnlessPayer$ You"));
+    const UnlessSpec self = specOf(QStringLiteral("RemoveAnyCounter<1/Any/CARDNAME>"), "",
+                                   QStringLiteral("DB$ Sacrifice | UnlessPayer$ You"));
     ASSERT_TRUE(self.isSupported()) << self.unsupported.join(",").toStdString();
     ASSERT_FALSE(self.paymentLinks().isEmpty());
     EXPECT_EQ(self.paymentLinks().first().param(QStringLiteral("Defined")), QStringLiteral("Self"));
@@ -92,8 +92,8 @@ TEST(T8317CostPartsUnlessCostP1, PutCardsFromOneGraveyardOnTheLibrary)
 {
     // Jotun Grunt: `PutCardToLibFromSameGrave<2/-1/Card>` puts two cards from a single graveyard on the bottom of
     // their owner's library. The payer picks the graveyard, then the cards from it.
-    const UnlessSpec spec = specOf(QStringLiteral("PutCardToLibFromSameGrave<2/-1/Card>"),
-                                   "", QStringLiteral("DB$ Sacrifice | UnlessPayer$ You"));
+    const UnlessSpec spec = specOf(QStringLiteral("PutCardToLibFromSameGrave<2/-1/Card>"), "",
+                                   QStringLiteral("DB$ Sacrifice | UnlessPayer$ You"));
     ASSERT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_EQ(spec.part.kind, QStringLiteral("PutCardToLibFromSameGrave"));
     const QList<ScriptAbility> links = spec.paymentLinks();
@@ -133,8 +133,8 @@ TEST(T8317CostPartsUnlessCostP1, LifeTotalHalfUp)
 TEST(T8317CostPartsUnlessCostP1, GainLifeForAnOpponent)
 {
     // Wall of Shards: an opponent gains 1 life. The payer picks one opponent, who gains it.
-    const UnlessSpec spec = specOf(QStringLiteral("GainLife<1/Player.Opponent>"),
-                                   "", QStringLiteral("DB$ Sacrifice | UnlessPayer$ You"));
+    const UnlessSpec spec =
+        specOf(QStringLiteral("GainLife<1/Player.Opponent>"), "", QStringLiteral("DB$ Sacrifice | UnlessPayer$ You"));
     ASSERT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_EQ(spec.part.kind, QStringLiteral("GainLife"));
     const QList<ScriptAbility> links = spec.paymentLinks();
@@ -150,14 +150,14 @@ TEST(T8317CostPartsUnlessCostP1, PickerPartsNeedTheCasterAsPayer)
 {
     // The payment's ChooseCard / ChoosePlayer prompt goes to the link's controller, so a payer who is not the
     // caster keeps these forms manual instead of asking the wrong player.
-    EXPECT_FALSE(specOf(QStringLiteral("GainLife<1/Player.Opponent>"),
-                        "", QStringLiteral("DB$ Draw | UnlessPayer$ TriggeredPlayer"))
+    EXPECT_FALSE(specOf(QStringLiteral("GainLife<1/Player.Opponent>"), "",
+                        QStringLiteral("DB$ Draw | UnlessPayer$ TriggeredPlayer"))
                      .isSupported());
-    EXPECT_FALSE(specOf(QStringLiteral("RemoveAnyCounter<1/Any/Permanent>"),
-                        "", QStringLiteral("DB$ Draw | UnlessPayer$ TriggeredPlayer"))
+    EXPECT_FALSE(specOf(QStringLiteral("RemoveAnyCounter<1/Any/Permanent>"), "",
+                        QStringLiteral("DB$ Draw | UnlessPayer$ TriggeredPlayer"))
                      .isSupported());
-    EXPECT_FALSE(specOf(QStringLiteral("PutCardToLibFromSameGrave<2/-1/Card>"),
-                        "", QStringLiteral("DB$ Draw | UnlessPayer$ TriggeredPlayer"))
+    EXPECT_FALSE(specOf(QStringLiteral("PutCardToLibFromSameGrave<2/-1/Card>"), "",
+                        QStringLiteral("DB$ Draw | UnlessPayer$ TriggeredPlayer"))
                      .isSupported());
 }
 

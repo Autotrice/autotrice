@@ -247,8 +247,7 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         if (where.isEmpty() || isSourceSelector(where)) {
             return true;
         }
-        const QString own =
-            where.contains(QLatin1String("YouCtrl")) ? where : where + QStringLiteral(".YouCtrl");
+        const QString own = where.contains(QLatin1String("YouCtrl")) ? where : where + QStringLiteral(".YouCtrl");
         return ValidSelector::parse(own).isSupported();
     }
     if (part.kind == QLatin1String("Sac") && isTriggeredSourceSelector(part.selector)) {
@@ -728,11 +727,10 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         // given library position (Jotun Grunt: bottom, -1).
         QString type = part.description;
         type.replace(QLatin1Char(';'), QLatin1Char(','));
-        text =
-            QStringLiteral("DB$ ChangeZone | Origin$ Graveyard | Destination$ Library | LibraryPosition$ %1 | "
-                           "ChangeType$ %2 | ChangeNum$ %3 | DefinedPlayer$ ChosenPlayer | Hidden$ True | "
-                           "Mandatory$ True")
-                .arg(part.selector, type, amount);
+        text = QStringLiteral("DB$ ChangeZone | Origin$ Graveyard | Destination$ Library | LibraryPosition$ %1 | "
+                              "ChangeType$ %2 | ChangeNum$ %3 | DefinedPlayer$ ChosenPlayer | Hidden$ True | "
+                              "Mandatory$ True")
+                   .arg(part.selector, type, amount);
     } else if (part.kind == QLatin1String("RemoveAnyCounter")) {
         const QString where = part.description.section(QLatin1Char('/'), 0, 0);
         if (where.isEmpty() || isSourceSelector(where)) {
@@ -741,8 +739,7 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         } else {
             // t8-317: the payer picks a permanent they control that has a counter; the RemoveCounter link
             // paymentLinks() adds takes one off the chosen one.
-            const QString own =
-                where.contains(QLatin1String("YouCtrl")) ? where : where + QStringLiteral(".YouCtrl");
+            const QString own = where.contains(QLatin1String("YouCtrl")) ? where : where + QStringLiteral(".YouCtrl");
             text = QStringLiteral("DB$ ChooseCard | Defined$ %1 | Choices$ %2+HasCounters | ControlledByPlayer$ "
                                   "Chooser | Mandatory$ True | RememberChosen$ True | ChoiceTitle$ Choose a "
                                   "permanent with a counter")
@@ -883,7 +880,8 @@ QList<ScriptAbility> UnlessSpec::paymentLinks(int payerId) const
             if (each.kind == QLatin1String("GainLife")) {
                 // t8-317: the payer picks which opponent gains the life.
                 links.append(ScriptAbility::parse(
-                    QStringLiteral("DB$ ChoosePlayer | Defined$ %1 | Choices$ Opponent | ChoiceTitle$ Choose an opponent")
+                    QStringLiteral(
+                        "DB$ ChoosePlayer | Defined$ %1 | Choices$ Opponent | ChoiceTitle$ Choose an opponent")
                         .arg(who)));
             }
             links.append(linkOf(each, who));
@@ -894,8 +892,7 @@ QList<ScriptAbility> UnlessSpec::paymentLinks(int payerId) const
                     QStringLiteral("DB$ PutCounter | Defined$ Remembered | CounterType$ %1 | CounterNum$ %2")
                         .arg(each.selector, QString::number(each.amount))));
             }
-            if (each.kind == QLatin1String("RemoveAnyCounter") && !where.isEmpty() &&
-                !isSourceSelector(where)) {
+            if (each.kind == QLatin1String("RemoveAnyCounter") && !where.isEmpty() && !isSourceSelector(where)) {
                 // t8-317: the permanent ChooseCard remembered loses one counter of any type.
                 links.append(ScriptAbility::parse(
                     QStringLiteral("DB$ RemoveCounter | Defined$ Remembered | CounterType$ Any | CounterNum$ 1")));
@@ -1004,8 +1001,7 @@ QString UnlessSpec::partText() const
 {
     QStringList texts;
     for (const CostPart &each : allParts()) {
-        if (each.amount >= 1 || UnlessSpec::isVariableAmount(each) ||
-            each.kind == QLatin1String("LifeTotalHalfUp") ||
+        if (each.amount >= 1 || UnlessSpec::isVariableAmount(each) || each.kind == QLatin1String("LifeTotalHalfUp") ||
             (each.kind == QLatin1String("Sac") && isSourceSelector(each.selector)) ||
             (each.kind == QLatin1String("Discard") && each.selector == QLatin1String("Hand"))) {
             texts.append(textOf(each));

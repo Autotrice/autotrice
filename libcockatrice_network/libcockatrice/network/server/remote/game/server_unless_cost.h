@@ -263,7 +263,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         };
         if (sameGrave) {
             const Server_Game *game = payer->getGame();
-            for (const Server_AbstractPlayer *other : game ? game->getPlayers() : QMap<int, Server_AbstractPlayer *>()) {
+            for (const Server_AbstractPlayer *other :
+                 game ? game->getPlayers() : QMap<int, Server_AbstractPlayer *>()) {
                 if (enough(other->getZones().value(ZoneNames::GRAVE, nullptr))) {
                     return true;
                 }
@@ -283,9 +284,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
             }
             const rules::ValidSelector selector = rules::ValidSelector::parse(where);
             for (const Server_Card *card : table->getCards()) {
-                if (selector.matches(serverrules::factsOf(library, card, true,
-                                                         sourcePermanent && card == sourcePermanent)) ==
-                    rules::Match::No) {
+                if (selector.matches(serverrules::factsOf(
+                        library, card, true, sourcePermanent && card == sourcePermanent)) == rules::Match::No) {
                     continue;
                 }
                 for (const int count : card->getCounters()) {
