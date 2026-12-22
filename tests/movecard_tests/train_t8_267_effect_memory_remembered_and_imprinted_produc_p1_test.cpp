@@ -7,8 +7,12 @@
 #include <QString>
 #include <QStringList>
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
+
+// The server test support refers to the shared RNG; this test runs no game, so it is null.
+RNG_Abstract *rng = nullptr;
 
 namespace
 {
