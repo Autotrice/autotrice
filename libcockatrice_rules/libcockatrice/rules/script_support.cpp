@@ -2505,7 +2505,9 @@ void checkParams(const ScriptAbility &ability,
             static const QHash<QString, QSet<QString>> boundKeys = {
                 {QStringLiteral("DestroyAll"), {QStringLiteral("ValidCards")}},
                 {QStringLiteral("Discard"), {QStringLiteral("DiscardValid")}},
-                {QStringLiteral("Sacrifice"), {QStringLiteral("SacValid")}},
+                // T6u: ValidCard$ is the other name of a Sacrifice's card set, read by the arm when SacValid$ is
+                // absent.
+                {QStringLiteral("Sacrifice"), {QStringLiteral("SacValid"), QStringLiteral("ValidCard")}},
                 {QStringLiteral("PumpAll"), {QStringLiteral("ValidCards")}},
                 {QStringLiteral("TapAll"), {QStringLiteral("ValidCards")}},
                 {QStringLiteral("UntapAll"), {QStringLiteral("ValidCards")}},
@@ -2517,8 +2519,10 @@ void checkParams(const ScriptAbility &ability,
             const bool bindsX = boundKeys.value(ability.api).contains(key);
             // Q1c: these group APIs fill the combat relations for every permanent they scan (the server resolve calls
             // fillCombatRelations and refuses an Unknown answer). A cost that sacrifices the source leaves no combat
-            // entry to read at resolve, so that keeps the refusal.
-            static const QSet<QString> combatGroups = {"PumpAll", "DamageAll", "PutCounterAll", "TapAll", "UntapAll"};
+            // entry to read at resolve, so that keeps the refusal. TapOrUntapAll / TaporUntapAll share
+            // tap_untap_all_handler with TapAll / UntapAll, so they read the same relations.
+            static const QSet<QString> combatGroups = {"PumpAll",  "DamageAll",     "PutCounterAll", "TapAll",
+                                                       "UntapAll", "TapOrUntapAll", "TaporUntapAll"};
             const QString allCost = ability.param(QStringLiteral("Cost"));
             const bool allSacSource =
                 allCost.contains(QStringLiteral("Sac<")) && allCost.contains(QStringLiteral("CARDNAME"));
