@@ -53,11 +53,14 @@ bool grantsMore(const ScriptAbility &line)
 /// P/T statics, land plays). Anything else (types, play permissions, control) is not expanded, so it stays manual.
 bool readAsLiveStatic(const ScriptAbility &line)
 {
-    static const QSet<QString> read = {"Affected",       "AffectedDefined", "AffectedZone",   "AddKeyword",
-                                       "AddPower",       "AddToughness",    "SetPower",       "SetToughness",
-                                       "Condition",      "CheckSVar",       "SVarCompare",    "IsPresent",
-                                       "PresentCompare", "PresentZone",     "AdjustLandPlays"};
-    if (line.kind != QLatin1String("Mode") || line.api != QLatin1String("Continuous")) {
+    static const QSet<QString> read = {"Affected", "AffectedDefined", "AffectedZone", "AddKeyword", "AddPower",
+                                       "AddToughness", "SetPower", "SetToughness", "Condition", "CheckSVar",
+                                       "SVarCompare", "IsPresent", "PresentCompare", "PresentZone", "AdjustLandPlays",
+                                       // UNTAP-GRANT: the untap step reads a granted UntapOtherPlayer line from
+                                       // the walk (Server_Game::untapForOtherPlayerStatics).
+                                       "ValidCard"};
+    if (line.kind != QLatin1String("Mode") ||
+        (line.api != QLatin1String("Continuous") && line.api != QLatin1String("UntapOtherPlayer"))) {
         return false;
     }
     for (const auto &param : line.params) {
