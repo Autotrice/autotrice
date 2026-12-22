@@ -1753,7 +1753,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     const bool chainReadsPlayer =
                         chainNames && word == QLatin1String("Remembered") && spec.remembersPlayer &&
                         chainReadsRememberedPlayer(trigger, svars);
-                    const bool chainReads = chainNames && word == QLatin1String("Remembered") && !spec.remembersPlayer;
+                    const bool chainReads = chainNames && word == QLatin1String("Remembered") &&
+                                            !spec.rememberObjects.isEmpty();
                     chainReadsRemembered = chainReadsRemembered || chainReads;
                     chainReadsPlayers = chainReadsPlayers || chainReadsPlayer;
                     refused = refused || (chainNames && !chainReads && !chainReadsPlayer);
@@ -1771,8 +1772,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                  });
                 }
                 if (mentions) {
-                    refused = refused || spec.remembersPlayer != (trigger.api == QLatin1String("Phase")) ||
-                              !marksRememberedSubject(trigger.api) || badMention;
+                    // A Phase trigger reads a remembered player; every other mode reads a remembered card.
+                    const bool readsPlayer = trigger.api == QLatin1String("Phase");
+                    const bool keepsWhatItReads =
+                        readsPlayer ? spec.remembersPlayer : !spec.rememberObjects.isEmpty();
+                    refused = refused || !keepsWhatItReads || !marksRememberedSubject(trigger.api) || badMention;
                     if (trigger.api == QLatin1String("ChangesZone")) {
                         // Only leaving the battlefield. A remembered source would take the effect with it, and a
                         // static or replacement would need the set pruned as the card leaves.
