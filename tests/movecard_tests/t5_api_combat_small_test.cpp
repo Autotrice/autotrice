@@ -1,5 +1,5 @@
 /** @file t5_api_combat_small_test.cpp
- *  @brief t5b-api-combat-small: BecomesBlocked, Block and SwitchBlock (AssignGroup stays manual).
+ *  @brief t5b-api-combat-small: BecomesBlocked, Block and SwitchBlock, and what AssignGroup reads.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -113,7 +113,7 @@ const char *kScripts[][2] = {
                 "ValidTgts$ Creature.blocking+YouCtrl | TargetsWithSameController$ True | "
                 "DefinedAttacker$ Valid Creature.blockedByValidThisTurn Targeted | DefinedBlocker$ Targeted | "
                 "RemoveFromCombat$ True\n"},
-    // AssignGroup is the friend-or-foe grouping; it stays manual in this slice.
+    // AssignGroup is the friend-or-foe grouping.
     {"assigner", "Name:Test Assigner\nManaCost:1\nTypes:Sorcery\n"
                  "A:SP$ AssignGroup | Defined$ Player | Choices$ FriendRepeat,FoeRepeat | AILogic$ FriendOrFoe\n"
                  "SVar:FriendRepeat:DB$ GainLife | Defined$ Remembered | LifeAmount$ 1\n"

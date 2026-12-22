@@ -151,6 +151,12 @@ const char *kScripts[][2] = {
     {"orrery", "Name:Test Artifact Bravo\nManaCost:4\nTypes:Artifact\n"
                "S:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You | Description$ You may cast "
                "spells as though they had flash.\n"},
+    // Mana Maze's own line.
+    {"maze", "Name:Test Maze\nManaCost:1 U\nTypes:Enchantment\n"
+             "S:Mode$ CantBeCast | ValidCard$ Card.SharesColorWith LastCastThisTurn | Description$ Players can't cast "
+             "spells that share a color with the spell most recently cast this turn.\n"},
+    {"redspell", "Name:Test Red Spell\nManaCost:R\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
+    {"bluespell", "Name:Test Blue Spell\nManaCost:U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"cage", "Name:Test Cage\nManaCost:1\nTypes:Artifact\n"
              "S:Mode$ CantBeCast | Origin$ Graveyard,Library | Description$ Players can't cast spells from graveyards "
              "or libraries.\n"},
@@ -213,6 +219,10 @@ std::string makeDeck()
     for (const char *name : {"Test Bear",
                              "Test Bear",
                              "Test Creature Ban",
+                             "Test Maze",
+                             "Test Red Spell",
+                             "Test Blue Spell",
+                             "Test Blue Spell",
                              "Test Enchantment Alpha",
                              "Null Lock",
                              "Test Rock",
@@ -945,6 +955,44 @@ TEST_F(CastRestrictTest, OriginGraveyardRestrictionAdvisesOnMoveAndRefusesPayCos
     pay.set_card_id(graveBear->getId());
     GameEventStorage ges;
     EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
+}
+
+/// #2594: Mana Maze compares a spell with the one cast before it, never with itself, though the turn's cast history
+/// already holds it when it is paid for.
+TEST_F(CastRestrictTest, SharesColorWithLastCastComparesWithTheSpellCastBeforeIt)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    auto *ui = uis[p->getPlayerId()];
+    ASSERT_NE(place(p, "Test Maze", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    const auto payFor = [&](const Server_Card *spell) {
+        Command_PayCost pay;
+        pay.set_card_id(spell->getId());
+        GameEventStorage ges;
+        return p->cmdPayCost(pay, rc, ges);
+    };
+    const auto castFromHand = [&](const char *name) {
+        Server_Card *spell = place(p, name, ZoneNames::DECK, ZoneNames::HAND);
+        EXPECT_EQ(play(p, ZoneNames::HAND, spell, ZoneNames::STACK), Response::RespOk);
+        return spell;
+    };
+    // The first spell of the turn has nothing before it.
+    Server_Card *red = castFromHand("Test Red Spell");
+    EXPECT_EQ(castNotices(ui), 0);
+    EXPECT_EQ(payFor(red), Response::RespOk);
+    // Returned to hand and cast again, the same card is a new spell: it shares its colour with its own first cast.
+    ASSERT_EQ(play(p, ZoneNames::STACK, red, ZoneNames::HAND), Response::RespOk);
+    ASSERT_EQ(play(p, ZoneNames::HAND, red, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(castNotices(ui), 1);
+    EXPECT_EQ(payFor(red), Response::RespContextError);
+    // Another colour is allowed ...
+    const Server_Card *blue = castFromHand("Test Blue Spell");
+    EXPECT_EQ(castNotices(ui), 1);
+    EXPECT_EQ(payFor(blue), Response::RespOk);
+    // ... and the same colour as the spell just before is not.
+    const Server_Card *blueAgain = castFromHand("Test Blue Spell");
+    EXPECT_EQ(castNotices(ui), 2);
+    EXPECT_EQ(payFor(blueAgain), Response::RespContextError);
 }
 
 TEST_F(CastRestrictTest, NumLimitCountsHandCastAgainstSecondCastFromGraveyard)

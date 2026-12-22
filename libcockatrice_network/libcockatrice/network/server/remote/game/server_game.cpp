@@ -2049,6 +2049,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             // Q1b: the cast card's identity, so `CastSaSource` can tell it from the resolving source in this turn's
             // cast history (the card keeps its identity across the stack).
             cast.card = reinterpret_cast<quintptr>(event.subject.data());
+            if (const auto *spell = qobject_cast<const Server_Card *>(event.subject.data())) {
+                cast.cardZoneChanges = spell->getZoneChanges();
+            }
             editTurnHistory().addCast(cast);
             break;
         }

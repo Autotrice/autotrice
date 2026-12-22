@@ -2186,10 +2186,16 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     }
                 }
                 // SHARES-REFS `LastCastThisTurn`: the colours of the spell cast most recently this turn. With no
-                // cast yet the reference is known and empty: nothing shares a colour with it.
+                // cast yet the reference is known and empty: nothing shares a colour with it. A spell being paid for is
+                // in the history already; it is compared with the spell cast before it, never with itself.
                 facts.lastCastColorRef.known = true;
-                if (!history->casts.isEmpty()) {
-                    const rules::SpellFacts &lastCast = history->casts.last().spell;
+                qsizetype casts = history->casts.size();
+                if (casts > 0 && history->casts.last().card == reinterpret_cast<quintptr>(card) &&
+                    history->casts.last().cardZoneChanges == card->getZoneChanges()) {
+                    --casts;
+                }
+                if (casts > 0) {
+                    const rules::SpellFacts &lastCast = history->casts.at(casts - 1).spell;
                     facts.lastCastColorRef.known = lastCast.colorsKnown;
                     facts.lastCastColorRef.colors = lastCast.colors;
                 }
