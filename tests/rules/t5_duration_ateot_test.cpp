@@ -34,9 +34,8 @@ TEST(T5DurationAtEot, PumpAtEot)
     EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | NumAtt$ +1 | AtEOT$ Exile"));
     EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | NumAtt$ +1 | AtEOT$ Sacrifice"));
     EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | NumAtt$ +1 | AtEOT$ YourExile"));
-    // Nothing at the end step returns a permanent to hand.
-    EXPECT_FALSE(supported("Pump | ValidTgts$ Creature | NumAtt$ +1 | AtEOT$ Hand"));
-    EXPECT_TRUE(reasons("Pump | ValidTgts$ Creature | NumAtt$ +1 | AtEOT$ Hand").contains("param:Pump.AtEOT"));
+    // The end step also returns a permanent to hand.
+    EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | NumAtt$ +1 | AtEOT$ Hand"));
 }
 
 TEST(T5DurationAtEot, ChangeZoneAllAtEot)
@@ -58,8 +57,8 @@ TEST(T5DurationAtEot, AnimateAtEot)
     EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | Keywords$ Haste | AtEOT$ Exile"));
     EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | Keywords$ Haste | Duration$ Permanent | AtEOT$ Sacrifice"));
     EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | Keywords$ Haste | Duration$ Permanent | AtEOT$ YourExile"));
-    EXPECT_FALSE(supported("Animate | ValidTgts$ Creature | Keywords$ Haste | AtEOT$ Hand"));
-    EXPECT_FALSE(supported("AnimateAll | ValidCards$ Creature | Keywords$ Haste | AtEOT$ Exile"));
+    EXPECT_TRUE(supported("Animate | ValidTgts$ Creature | Keywords$ Haste | AtEOT$ Hand"));
+    EXPECT_TRUE(supported("AnimateAll | ValidCards$ Creature | Keywords$ Haste | AtEOT$ Exile"));
 }
 
 TEST(T5DurationAtEot, PumpLeaveBattlefield)
