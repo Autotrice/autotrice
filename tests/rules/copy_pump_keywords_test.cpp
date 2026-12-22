@@ -29,5 +29,7 @@ TEST(CopyPumpKeywords, WithoutAtEotStaysManual)
     // Haste until end of turn is supported without AtEOT$ (an end-of-turn buff); other keywords are not.
     EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste | PumpDuration$ EOT").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Flying | PumpDuration$ EOT").isEmpty());
-    EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste | AtEOT$ Sacrifice").isEmpty());
+    // A populate copies with no exceptions, so its pumped keywords stay manual: the handler refuses them (#2290).
+    EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste | AtEOT$ Sacrifice")
+                    .contains(QStringLiteral("copy:exceptions")));
 }

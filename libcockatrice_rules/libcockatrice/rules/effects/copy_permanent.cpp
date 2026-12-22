@@ -159,6 +159,9 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         const bool tokenTarget = targeted && !spec.targetsController() && targetsOnlyTokens(spec);
         if ((tokenTarget && (exceptions || (!spec.pumpKeywords.isEmpty() && !spec.pumpIsHasteUntilEot()))) ||
             (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || (spec.populate && exceptions) ||
+            // A populate copies with no exceptions; pumped keywords other than an end-of-turn haste are one
+            // (copy_permanent_handler.cpp modsOf), so the handler leaves them by hand (#2290).
+            (spec.populate && !spec.pumpKeywords.isEmpty() && !spec.pumpIsHasteUntilEot()) ||
             (!spec.definedName.isEmpty() && (exceptions || !spec.pumpKeywords.isEmpty()))) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }
