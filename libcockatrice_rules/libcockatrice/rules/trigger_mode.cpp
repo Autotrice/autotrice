@@ -864,10 +864,15 @@ void parseChangesController(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.ValidOriginalController"));
     }
     const QString controller = trigger.param(QStringLiteral("TriggerController")).trimmed();
-    if (!controller.isEmpty() && controller != QLatin1String("TriggeredCardController")) {
+    if (!controller.isEmpty() &&
+        !eventparams::readTriggerController(trigger, spec,
+                                            {TriggerSpec::TriggerPlayer::TriggeredCardController,
+                                             TriggerSpec::TriggerPlayer::TriggeredOriginalController})) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.TriggerController"));
     }
-    spec.optional = trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You");
+    if (!eventparams::readOptionalDecider(trigger, spec)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesController.OptionalDecider"));
+    }
 }
 
 bool changesControllerMatches(const TriggerSpec &spec, const TriggerContext &context)
