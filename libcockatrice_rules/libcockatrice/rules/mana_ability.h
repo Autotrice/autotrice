@@ -105,8 +105,9 @@ struct ManaAbility
     /// MANA-ACTIVATION-LIMIT: `ActivationLimit$ N` (an integer >= 1): the permanent may activate it N times a turn. 0:
     /// no limit. The server counts on the permanent (Server_Card::addActivation) under the `A:` index of `source`.
     int activationLimit = 0;
-    /// STORAGE-MANA: `SubCounter<X/TYPE>` in the cost with `Amount$ X` (`SVar:X:Count$xPaid`): the player picks X from
-    /// 1 to the TYPE counters on the permanent, removes them and adds X mana. Empty when the cost has none.
+    /// STORAGE-MANA: `SubCounter<X/TYPE>` (or `X1+`, the same X with a minimum of one) in the cost with `Amount$ X`
+    /// (`SVar:X:Count$xPaid`): the player picks X from 1 to the TYPE counters on the permanent, removes them and adds X
+    /// mana. Empty when the cost has none.
     /// Command_TapForMana::choice: one letter takes every counter; X letters (any mix of the options) take X; a leading
     /// number (`2`, or `2` then a letter) names X.
     QString xCounter;
