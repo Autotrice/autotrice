@@ -39,8 +39,8 @@ QStringList triggered(const char *trigger, const char *execute)
 /// A spell line, with no trigger to supply a triggered card.
 QStringList spell(const char *ability)
 {
-    return reasonsOf(QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ %1\n")
-                         .arg(QString::fromLatin1(ability)));
+    return reasonsOf(
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ %1\n").arg(QString::fromLatin1(ability)));
 }
 } // namespace
 
@@ -76,7 +76,7 @@ TEST(T8_208LastKnownInformationCopiesOfTheTriggered, LeavingTriggerHostIsReadabl
 // Without an event that supplies the triggering card, the host can't be named.
 TEST(T8_208LastKnownInformationCopiesOfTheTriggered, NeedsATriggerThatSuppliesTheCard)
 {
-    EXPECT_FALSE(triggered("LifeGained | ValidPlayer$ You", "Destroy | Defined$ AttachedBy TriggeredCardLKICopy")
-                     .isEmpty());
+    EXPECT_FALSE(
+        triggered("LifeGained | ValidPlayer$ You", "Destroy | Defined$ AttachedBy TriggeredCardLKICopy").isEmpty());
     EXPECT_FALSE(spell("Destroy | Defined$ AttachedBy TriggeredCardLKICopy").isEmpty());
 }

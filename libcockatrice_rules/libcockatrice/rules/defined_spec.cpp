@@ -166,19 +166,19 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         // trigger-subject forms are read: the offer's record keeps the host of the card that set it off, as it left.
         const DefinedSpec inner = parse(v.mid(11).trimmed()); // past "AttachedBy "
         switch (inner.kind) {
-        case Triggered:
-        case TriggeredNew:
-        case TriggeredAttacker:
-        case TriggeredBlocker:
-        case TriggeredTarget:
-        case TriggeredSource:
-            if (inner.selectorErrors.isEmpty()) {
-                spec.kind = AttachedBy;
-                spec.parts = {inner};
-            }
-            break;
-        default:
-            break;
+            case Triggered:
+            case TriggeredNew:
+            case TriggeredAttacker:
+            case TriggeredBlocker:
+            case TriggeredTarget:
+            case TriggeredSource:
+                if (inner.selectorErrors.isEmpty()) {
+                    spec.kind = AttachedBy;
+                    spec.parts = {inner};
+                }
+                break;
+            default:
+                break;
         }
     } else if (v == QLatin1String("Remembered") || v == QLatin1String("RememberedCard") ||
                v == QLatin1String("RememberedLKI") || v == QLatin1String("DelayTriggerRemembered") ||
