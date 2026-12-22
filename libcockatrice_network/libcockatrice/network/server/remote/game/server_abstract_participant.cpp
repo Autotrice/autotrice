@@ -345,21 +345,24 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
     }
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     auto *re = new Response_CardSupport;
-    // The card the id names on the asker's own battlefield, when the name matches too.
+    // The card the id names among the asker's own cards, when the name matches too. The command zone is where an
+    // Effect's emblem card (and a commander) keeps its activated abilities, so it is asked like the battlefield.
     const auto *asker = dynamic_cast<const Server_AbstractPlayer *>(this);
-    Server_Card *tableCard = nullptr;
+    Server_Card *ownCard = nullptr;
     if (cmd.has_card_id() && asker) {
-        Server_CardZone *table = asker->getZones().value(ZoneNames::TABLE, nullptr);
-        tableCard = table ? table->getCard(static_cast<int>(cmd.card_id())) : nullptr;
-        if (tableCard &&
-            (tableCard->getFaceDown() || tableCard->getName() != QString::fromStdString(cmd.card_name()))) {
-            tableCard = nullptr;
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+            Server_CardZone *zone = asker->getZones().value(zoneName, nullptr);
+            Server_Card *card = zone ? zone->getCard(static_cast<int>(cmd.card_id())) : nullptr;
+            if (card && !card->getFaceDown() && card->getName() == QString::fromStdString(cmd.card_name())) {
+                ownCard = card;
+                break;
+            }
         }
     }
     // cockatrice-commander#1199: a token on the table made from a script is described by that script, not its name.
     std::shared_ptr<const rules::CardScript> tokenScript;
-    if (tableCard && library && !tableCard->getTokenScript().isEmpty()) {
-        tokenScript = library->findToken(tableCard->getTokenScript());
+    if (ownCard && library && !ownCard->getTokenScript().isEmpty()) {
+        tokenScript = library->findToken(ownCard->getTokenScript());
     }
     const bool known = serverrules::describeCardSupport(library, QString::fromStdString(cmd.card_name()),
                                                         QString::fromStdString(cmd.face_name()), *re, tokenScript);
@@ -369,8 +372,8 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
     }
     if (cmd.has_card_id()) {
         appendGrantedCycling(game, this, cmd, library, *re);
-        if (tableCard) {
-            serverrules::appendGrantedAbilities(game, getPlayerId(), tableCard, *re);
+        if (ownCard) {
+            serverrules::appendGrantedAbilities(game, getPlayerId(), ownCard, *re);
         }
     }
     rc.setResponseExtension(re);

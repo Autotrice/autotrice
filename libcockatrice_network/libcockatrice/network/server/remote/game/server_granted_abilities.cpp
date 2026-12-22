@@ -779,6 +779,21 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
             }
         }
     }
+    // EFFECT-ABILITIES: an Effect's `Abilities$`, carried by the emblem card it made. The key names the effect, so
+    // two Effects of one card do not share a count, and it is gone with the entry.
+    for (const serverrules::EffectAbilitySource &carried : serverrules::effectAbilitiesOf(game, library, card)) {
+        if (!activationGateHolds(walk, card, *carried.face, carried.line)) {
+            continue;
+        }
+        const QString key = QStringLiteral("E:%1:%2").arg(carried.effectId).arg(carried.svar);
+        bool seen = false;
+        for (const GrantedActivatedAbility &have : result) {
+            seen = seen || have.key == key;
+        }
+        if (!seen) {
+            result.append({card, carried.face, carried.svar, key, carried.line});
+        }
+    }
     return result;
 }
 

@@ -2861,21 +2861,24 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
     };
-    const FaceChoice choice =
-        syntheticInitiativeOffer || anonymousWardOffer ? FaceChoice{} : chooseFace(library, card, faceName);
-    if (!syntheticInitiativeOffer && !anonymousWardOffer && !choice.script) {
-        return QStringLiteral("no card script for this card");
-    }
-    if (!syntheticInitiativeOffer && !anonymousWardOffer && !choice) {
-        return QStringLiteral("split card: resolve the half you cast by hand");
-    }
-    // CONT-ADDABILITY: a granted ability's line and chain are SVars of the grantor's face, not of the token's own.
+    // CONT-ADDABILITY: a granted ability's line and chain are SVars of the grantor's face, not of the token's own. It is
+    // read before the token's script: an Effect's ability is carried by a card with no script of its own.
     GrantedAbilityLine grantedLine;
     if (card->isOfferedAbility() && card->getOfferedAbility() == rules::kGrantedAbilityOffer) {
         grantedLine = grantedAbilityLineOf(library, card);
         if (!grantedLine.face || grantedLine.line.kind != QLatin1String("AB")) {
             return QStringLiteral("the ability this came from is no longer on its card; move it away");
         }
+    }
+    const bool grantedSource = grantedLine.face != nullptr;
+    const FaceChoice choice = syntheticInitiativeOffer || anonymousWardOffer || grantedSource
+                                  ? FaceChoice{}
+                                  : chooseFace(library, card, faceName);
+    if (!syntheticInitiativeOffer && !anonymousWardOffer && !grantedSource && !choice.script) {
+        return QStringLiteral("no card script for this card");
+    }
+    if (!syntheticInitiativeOffer && !anonymousWardOffer && !grantedSource && !choice) {
+        return QStringLiteral("split card: resolve the half you cast by hand");
     }
     rules::CardFace syntheticFace;
     if (syntheticInitiativeOffer || anonymousWardOffer) {
@@ -2905,7 +2908,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     int resolvedLimitCardId = -1;
     int resolvedLimitKey = 0;
     if (grantedLine.face) {
-        if (const QStringList why = rules::checkAbilityChain(face, grantedLine.line); !why.isEmpty()) {
+        // A host that keeps cards (an Effect's emblem) hands its stored set to the chain as `Remembered`.
+        const Server_Card *host = card->getOfferedTriggerSource();
+        const bool remembers = host && host->isRememberedKnown();
+        if (const QStringList why = rules::checkAbilityChain(face, grantedLine.line, remembers); !why.isEmpty()) {
             return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
         }
         firstLink = grantedLine.line;
