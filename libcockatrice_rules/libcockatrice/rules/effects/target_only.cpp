@@ -50,6 +50,15 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
     rest.params.removeIf([](const QPair<QString, QString> &p) {
         return p.first == QLatin1String("Defined") || p.first == QLatin1String("Origin");
     });
+    // TARGETONLY-CHOICES: `Choices$ Player` next to a player target (Curious Herd: `ValidTgts$ Opponent |
+    // Choices$ Player`) picks nothing the link would act on: TargetOnly only reads its targets, and the target is
+    // already the player. Any other Choices value would name a card to choose that nothing here chooses, so it stays
+    // manual.
+    if (ability.has(QStringLiteral("Choices")) &&
+        ability.param(QStringLiteral("Choices")).trimmed() == QLatin1String("Player") &&
+        targetsAnyPlayer(ability.param(QStringLiteral("ValidTgts")))) {
+        rest.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("Choices"); });
+    }
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         // A1: with no ValidTgts$ the link names its cards by `Defined$`, read as the server's definedresolver does:

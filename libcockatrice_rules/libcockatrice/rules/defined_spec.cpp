@@ -268,6 +268,15 @@ DefinedSpec DefinedSpec::parse(const QString &value)
             spec.selector = ValidSelector::parse(rest, false, false, true);
             spec.selectorErrors = spec.selector.unsupported;
         }
+    } else if (v.startsWith(QLatin1String("ValidAll "))) {
+        // Forge's ValidAll names every matching card of the game, whichever zone it is in (a remembered card may sit
+        // in a graveyard or exile). The server scans each player's zones for it.
+        const QString rest = v.mid(9).trimmed();
+        if (!rest.isEmpty()) {
+            spec.kind = AllCards;
+            spec.selector = ValidSelector::parse(rest);
+            spec.selectorErrors = spec.selector.unsupported;
+        }
     } else if (v.startsWith(QLatin1String("ValidGraveyard "))) {
         const QString rest = v.mid(15).trimmed();
         if (!rest.isEmpty() && !rest.contains(QLatin1Char('&'))) {
@@ -335,7 +344,7 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         }
         return out;
     }
-    if (kind == ValidCards && allowValid) {
+    if ((kind == ValidCards || kind == AllCards) && allowValid) {
         QStringList out;
         for (const QString &part : selectorErrors) {
             out.append(QStringLiteral("valid:") + part);
@@ -382,11 +391,12 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     }
     if (kind == ValidZone) {
         // A card in exile, hand or library is read by the effect that moves it: ChangeZone out of that zone.
-        // CopyPermanent copies the cards of exile (and any other zone its handler reads) as tokens. Play pools cards
-        // with its own `Valid$` / `ValidZone$`, not with `Defined$`. Pump reaches a card in the zones its `PumpZone$`
-        // names (a perpetual pump follows it); script_support keeps the selector's zone inside that list.
+        // CopyPermanent copies the cards of exile (and any other zone its handler reads) as tokens. Bookkeeping
+        // reads a named zone through the shared reader (ForgetObjects$ / ImprintCards$). Play pools cards with its
+        // own `Valid$` / `ValidZone$`, not with `Defined$`. Pump reaches a card in the zones its `PumpZone$` names
+        // (a perpetual pump follows it); script_support keeps the selector's zone inside that list.
         if (api != QLatin1String("ChangeZone") && api != QLatin1String("CopyPermanent") &&
-            api != QLatin1String("Pump")) {
+            api != QLatin1String("Bookkeeping") && api != QLatin1String("Pump")) {
             return {QStringLiteral("defined:%1.%2").arg(api, form)};
         }
         QStringList out;
@@ -407,7 +417,7 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     // the object refuses at resolve.
     // TopOfLibrary is read by Play (the top card of the caster's library is cast); BottomOfLibrary by ChangeZone
     // (the bottom card of the caster's library moves).
-    if (kind == Unsupported || kind == ValidCards || kind == PlayerPart ||
+    if (kind == Unsupported || kind == ValidCards || kind == AllCards || kind == PlayerPart ||
         (kind == TopOfLibrary && api != QLatin1String("Play")) ||
         (kind == BottomOfLibrary && api != QLatin1String("ChangeZone"))) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};

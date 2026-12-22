@@ -2969,7 +2969,9 @@ void checkParams(const ScriptAbility &ability,
         // RememberZone$ (the battlefield when the zone is not given).
         for (const QString &key : {QStringLiteral("ForgetObjects"), QStringLiteral("ImprintCards")}) {
             if (ability.has(key)) {
-                reasons.append(DefinedSpec::parse(ability.param(key)).reasons(ability.api, false));
+                // The resolve reads both through the shared Defined reader over the whole game (ValidAll) or a
+                // named zone (ValidHand...), so a Valid selector is a form this API reads.
+                reasons.append(DefinedSpec::parse(ability.param(key)).reasons(ability.api, true));
             }
         }
         const QString rememberAll = ability.param(QStringLiteral("RememberAll")).trimmed();
@@ -3435,8 +3437,9 @@ struct ChainFlow
     bool parentLoneTarget = false; ///< ... and that latest targeted link took one target
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool remembersPlayers =
-        false;              ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
-    bool choseCard = false; ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
+        false;               ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
+    bool choseCard = false;  ///< an earlier ChooseCard chose a card (`ChosenCard` names it)
+    bool choseColor = false; ///< an earlier ChooseColor picked a colour (`ChosenColor` names it)
     bool insideSpellCast = false;      ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;          ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool rememberedSacrificed = false; ///< an earlier link remembers the cards it sacrificed (RememberSacrificed)
@@ -3764,8 +3767,15 @@ void checkChain(const CardFace &face,
     for (auto it = flow.producedSvars.cbegin(); it != flow.producedSvars.cend(); ++it) {
         chainSvars.insert(it.key(), it.value());
     }
-    reasons.append(checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
-                                           flow.parentTargets && flow.parentLoneTarget));
+    QStringList linkReasons = checkAbilityLinkInChain(ability, playerChosen, &chainSvars, triggerScope, targeted > 0,
+                                                      flow.parentTargets && flow.parentLoneTarget);
+    // CHOSEN-COLOR: an earlier ChooseColor link hands its colour to the links after it, so a Protection reading
+    // `Gains$ ChosenColor` is automated there (the handler reads the colour the choice stored on the spell).
+    if (flow.choseColor && ability.api == QLatin1String("Protection") &&
+        ability.param(QStringLiteral("Gains")).trimmed() == QLatin1String("ChosenColor")) {
+        linkReasons.removeAll(QStringLiteral("param:Protection.Gains"));
+    }
+    reasons.append(linkReasons);
     if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
         ((!flow.earlier.isEmpty() && !flow.branchRoot) || !drawRememberChainSupported(face, ability))) {
         reasons.append(QStringLiteral("param:Draw.RememberDrawn"));
@@ -3977,6 +3987,9 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("ChooseCard")) {
         flow.choseCard = true;
+    }
+    if (ability.api == QLatin1String("ChooseColor")) {
+        flow.choseColor = true;
     }
     // BRANCH-SUB: the resolver works the condition out before any link runs, so a Branch after an effect that may
     // change what it counts stays manual.
@@ -4574,6 +4587,17 @@ void checkChain(const CardFace &face,
     for (const auto &[key, value] : ability.params) {
         if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False")) {
             flow.remembers = true;
+            if (key == QLatin1String("RememberObjects")) {
+                // PLAYER-SUBJECTS: RememberObjects$ may name a player (TargetOnly's TargetedController, a
+                // trigger's player, a chosen player). The resolve keeps those in its remembered-player set, so a
+                // later `Player.IsRemembered` link reads them. Only the forms that name a player and nothing else
+                // count: `Targeted` is a card in most links.
+                const PlayerSpec who = PlayerSpec::parse(value);
+                flow.remembersPlayers =
+                    flow.remembersPlayers || who.kind == PlayerSpec::Kind::TargetedController ||
+                    who.kind == PlayerSpec::Kind::TargetedOwner || who.kind == PlayerSpec::Kind::TriggeredPlayer ||
+                    who.kind == PlayerSpec::Kind::TriggeredActivator || who.kind == PlayerSpec::Kind::ChosenPlayer;
+            }
             if (key == QLatin1String("RememberSacrificed")) {
                 flow.rememberedSacrificed = true;
             }
