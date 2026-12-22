@@ -3,6 +3,7 @@
 #include "../server.h"
 #include "../server_room.h"
 #include "server_arrow.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
@@ -201,6 +202,10 @@ int phaseInForPlayer(Server_Game *game, Server_Player *player, GameEventStorage 
     const QList<Server_Card *> cards = table->getCards();
     for (Server_Card *card : cards) {
         if (!card->getPhasedOut()) {
+            continue;
+        }
+        // A `Mode$ CantPhaseIn` static keeps it phased out (with whatever phased out attached to it).
+        if (!serverrules::canPhaseIn(card)) {
             continue;
         }
         if (card->getPhasedOutIndirectly()) {

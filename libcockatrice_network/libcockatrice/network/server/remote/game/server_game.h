@@ -660,6 +660,12 @@ public:
     /// BLOCKED-THIS-TURN: records the current combat's blockers in the turn history when @p locked, or drops them when
     /// the blocks are unconfirmed. The record outlives the combat so `blockedThisTurn` stays readable in later phases.
     void noteBlocksLocked(bool locked);
+    /// ATTACKED-THIS-COMBAT: the current combat's attackers were unconfirmed, so their declaration count starts over
+    /// (a re-confirm offers the Attacks events again).
+    void forgetDeclaredAttackers();
+    /// ATTACKED-THIS-COMBAT: sets the current combat's declared-attacker count from the confirmed combat state (a
+    /// re-confirm replaces it, it never adds).
+    void noteAttackersConfirmed(int count);
     int getTurnHistoryEpoch() const;
     /// L1: this turn's command journal and the state of a shortcut run (server_journal.h, server_shortcut.h).
     ServerJournal &getJournal()
@@ -1055,7 +1061,9 @@ public:
         return activePhase;
     }
     void setActivePlayer(int newPlayer);
-    void setActivePhase(int newPhase);
+    /// @p turnChange: the phase is being left as part of a turn change, so the phase that is ending belonged to
+    /// `turnChange.outgoingPlayer`, not to the player set as active first.
+    void setActivePhase(int newPhase, bool turnChange = false);
     /// Step auto-advance (not priority auto-pass): after a hand draw in the draw step, a confirm of the attackers or
     /// blockers, or combat damage, moves on to the next step when nothing waits on a player; unconfirming moves back.
     /// Only with automated card effects. @p handDraw is true right after the active player drew by hand;
