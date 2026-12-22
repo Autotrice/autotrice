@@ -2,7 +2,8 @@
 //
 // Changes the targets of spells on the stack, one arrow at a time: the spell named by the link's own target (an arrow
 // from the resolving card to a card on any stack; TargetType$ says which kinds, YouCtrl whose) or by `Defined$`
-// TriggeredSpellAbility (the spell a SpellCast trigger is about), Targeted (what an earlier link of the chain targeted)
+// TriggeredSpellAbility (the spell a SpellCast trigger is about), TriggeredSourceSA (the source spell ability of the
+// trigger's event), Targeted (what an earlier link of the chain targeted)
 // or Remembered (what an earlier link of this resolve remembered, while it is still on the stack). The link's
 // controller picks the new target of every arrow (a pick prompt per arrow; "you may" is the resolver's own yes / no
 // first) from what the spell could legally target (the same query a client's target highlight uses,
@@ -310,12 +311,16 @@ public:
                 return QStringLiteral("draw an arrow from this to the spell on the stack, then resolve");
             }
             addSpell(ctx.targetCard);
-        } else if (spec.defined == QLatin1String("TriggeredSpellAbility")) {
-            if (!ctx.triggeredSpell || !ctx.triggeredSpell->getZone() ||
-                ctx.triggeredSpell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+        } else if (spec.defined == QLatin1String("TriggeredSpellAbility") ||
+                   spec.defined == QLatin1String("TriggeredSourceSA")) {
+            // The spell a SpellCast trigger is about, or the source spell ability of the event (a targeting spell
+            // or ability, an activated ability).
+            Server_Card *named =
+                spec.defined == QLatin1String("TriggeredSourceSA") ? ctx.triggeredSourceSa : ctx.triggeredSpell;
+            if (!named || !named->getZone() || named->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
                 return QStringLiteral("the spell is no longer on the stack; change its target by hand");
             }
-            addSpell(ctx.triggeredSpell);
+            addSpell(named);
         } else if (spec.defined == QLatin1String("Targeted")) {
             // What an earlier link of this chain targeted (this link has no target of its own: the support check
             // refuses Defined$ together with ValidTgts$).
