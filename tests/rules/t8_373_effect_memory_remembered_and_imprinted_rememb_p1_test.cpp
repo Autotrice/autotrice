@@ -86,14 +86,14 @@ TEST(T8373EffectMemoryRememberedAndImprintedRemembP1, TargetedPlayerAndRemembere
 // The same value in a chain: no `param:Effect.RememberObjects.` reason for it.
 TEST(T8373EffectMemoryRememberedAndImprintedRemembP1, TargetedPlayerAndRememberedCardChain)
 {
-    const QStringList reasons = chainReasons(
-        QStringLiteral("GainControl | ValidTgts$ Opponent | AllValid$ Creature.TargetedPlayerCtrl | "
-                       "RememberControlled$ True | SubAbility$ DBEffect"),
-        QStringLiteral("SVar:DBEffect:DB$ Effect | RememberObjects$ TargetedPlayer & RememberedCard | "
-                       "StaticAbilities$ STCantSac | SubAbility$ DBCleanup\n"
-                       "SVar:STCantSac:Mode$ CantSacrifice | ValidCard$ Card.IsRemembered+YouCtrl | "
-                       "Description$ You can't sacrifice those creatures this turn.\n"
-                       "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"));
+    const QStringList reasons =
+        chainReasons(QStringLiteral("GainControl | ValidTgts$ Opponent | AllValid$ Creature.TargetedPlayerCtrl | "
+                                    "RememberControlled$ True | SubAbility$ DBEffect"),
+                     QStringLiteral("SVar:DBEffect:DB$ Effect | RememberObjects$ TargetedPlayer & RememberedCard | "
+                                    "StaticAbilities$ STCantSac | SubAbility$ DBCleanup\n"
+                                    "SVar:STCantSac:Mode$ CantSacrifice | ValidCard$ Card.IsRemembered+YouCtrl | "
+                                    "Description$ You can't sacrifice those creatures this turn.\n"
+                                    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"));
     EXPECT_FALSE(has(reasons, QStringLiteral("param:Effect.RememberObjects.TargetedPlayer & RememberedCard")))
         << reasons.join(",").toStdString();
 }
@@ -165,8 +165,7 @@ TEST(T8373EffectMemoryRememberedAndImprintedRemembP1, TargetedPlayerAndThisTarge
 // A part neither reader names keeps the whole value manual, under the value's own reason.
 TEST(T8373EffectMemoryRememberedAndImprintedRemembP1, AnUnreadablePartStaysManual)
 {
-    const EffectStaticSpec spec =
-        effectSpec(QStringLiteral("Effect | RememberObjects$ TargetedPlayer & NotARealForm"));
+    const EffectStaticSpec spec = effectSpec(QStringLiteral("Effect | RememberObjects$ TargetedPlayer & NotARealForm"));
     EXPECT_TRUE(has(spec.reasons, QStringLiteral("param:Effect.RememberObjects.TargetedPlayer & NotARealForm")))
         << spec.reasons.join(",").toStdString();
 }
