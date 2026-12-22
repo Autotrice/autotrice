@@ -110,6 +110,10 @@ constexpr bool kTriggerGrantsRun = true;
 /// (`AbilityGrant::activatedOnly`).
 constexpr bool kActivatedGrantsRun = true;
 
+/// The per-turn cap on a granted ability: the tighter of the granted line's `ActivationLimit$` and the granting
+/// static's `GainsAbilitiesLimitPerTurn$`. 0 means no limit, and a limit on one side does not loosen the other.
+int grantedActivationLimit(int lineLimit, int grantLimit);
+
 /// CONT-GRANTS-2: whether the activate path pays @p costText for a granted ability: a cost v1 pays, or one with a
 /// single `Sac<N/...>` / `Discard<N/...>` / `Return<N/...>` part the ability-cost picker reads (`Sac<1/CARDNAME>` is
 /// the affected permanent) and the rest v1 pays. A part naming `OriginalHost` (the grantor) is not read.

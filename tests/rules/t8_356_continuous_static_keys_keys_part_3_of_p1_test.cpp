@@ -107,6 +107,16 @@ TEST(T8_356_ContinuousStaticKeys, UnreadableGainsAbilitiesLimitStaysManual)
         << reasons.join(';').toStdString();
 }
 
+TEST(T8_356_ContinuousStaticKeys, GrantedActivationLimitTakesTheTighterCap)
+{
+    EXPECT_EQ(grantedActivationLimit(0, 0), 0) << "no limit on either side";
+    EXPECT_EQ(grantedActivationLimit(1, 0), 1) << "only the granted line caps it";
+    EXPECT_EQ(grantedActivationLimit(0, 2), 2) << "only the granting static caps it";
+    EXPECT_EQ(grantedActivationLimit(1, 2), 1) << "the granted line's cap is tighter";
+    EXPECT_EQ(grantedActivationLimit(2, 1), 1) << "the granting static's cap is tighter";
+    EXPECT_EQ(grantedActivationLimit(2, 2), 2);
+}
+
 TEST(T8_356_ContinuousStaticKeys, ContinuousLineWithPhasesIsAutomated)
 {
     const QStringList reasons =

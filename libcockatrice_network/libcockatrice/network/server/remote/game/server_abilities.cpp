@@ -763,8 +763,8 @@ QString grantedAbilityRefusal(Server_Game *game,
     }
     const int epoch = game->getTurnEpoch();
     // D2: ActivationLimit$ on the granted ability, or the granting static's GainsAbilitiesLimitPerTurn$, counted per
-    // receiving permanent and grant; play by hand still works.
-    const int limit = qMax(restriction.limit, granted.limitPerTurn);
+    // receiving permanent and grant; play by hand still works. The tighter cap holds when both are given.
+    const int limit = rules::grantedActivationLimit(restriction.limit, granted.limitPerTurn);
     if (limit > 0 && source->getActivationCount(
                          grantedAbilityLimitKey(grantedAbilityToken(*granted.face, granted.svar)), epoch) >= limit) {
         return QStringLiteral("%1 can only activate this ability %2 time(s) each turn")
@@ -844,7 +844,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     const int limitKey = grantedAbilityLimitKey(grantToken);
     const int epoch = game->getTurnEpoch();
     // The tighter of the granted line's ActivationLimit$ and the granting static's GainsAbilitiesLimitPerTurn$.
-    const int limit = qMax(restriction.limit, granted.limitPerTurn);
+    const int limit = rules::grantedActivationLimit(restriction.limit, granted.limitPerTurn);
     // R2c1: a planeswalker's loyalty cost has nothing to choose, so the server pays it (CR 606.4).
     const bool loyaltyAbility = granted.line.param(QStringLiteral("Planeswalker"))
                                     .trimmed()

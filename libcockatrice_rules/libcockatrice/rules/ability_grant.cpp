@@ -549,6 +549,14 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     return result;
 }
 
+int grantedActivationLimit(int lineLimit, int grantLimit)
+{
+    if (lineLimit > 0 && grantLimit > 0) {
+        return qMin(lineLimit, grantLimit); // both cap it: the tighter one holds
+    }
+    return qMax(lineLimit, grantLimit); // the positive one, or 0 for no limit
+}
+
 bool grantedCostPayable(const QString &costText)
 {
     Cost cost = Cost::parse(costText);
