@@ -397,18 +397,6 @@ struct CardFacts
     /// it, which leaves the test unanswered.
     std::optional<bool> chosenEvenOdd;
     bool countersKnown = false; ///< every counter on the card appears in counters (none unnamed)
-    /// `countersReceivedThisTurn_<op><n>_<kind>_<who>`: counters put on the card this turn, from the turn
-    /// history's counter record (TurnHistory::countersAdded), one entry per record. countersReceivedThisTurnKnown
-    /// is false where the history is not read or was truncated, which makes the property Unknown, never a wrong No.
-    struct ReceivedCounter
-    {
-        QString kind;            ///< Forge counter name (`P1P1`, `LORE`, ...)
-        int amount = 0;          ///< counters of that kind received
-        bool byYouKnown = false; ///< byYou is meaningful (the putter could be compared with the resolving player)
-        bool byYou = false;      ///< the resolving player put them
-    };
-    bool countersReceivedThisTurnKnown = false;
-    QList<ReceivedCounter> countersReceivedThisTurn;
     /// VALID-SELECTOR-EXT: `wasDealtDamageThisTurn`: damage is marked on the card (the server keeps no separate "was
     /// dealt damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
     bool dealtDamageKnown = false;
