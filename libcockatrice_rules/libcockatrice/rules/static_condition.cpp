@@ -3,6 +3,7 @@
 #include "gap_report.h"
 #include "script_support.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -613,6 +614,21 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
             }
             if (!zones.isEmpty()) {
                 result.presentZone = zones.join(QLatin1Char(','));
+            }
+        }
+        // The server doesn't track who owns a card on the battlefield (only off it), so an owner property there
+        // can never be measured. A count that includes the battlefield (the default zone) stays manual (#2295).
+        const bool countsBattlefield =
+            !ability.has(QStringLiteral("PresentZone")) ||
+            zoneListContains(ability.param(QStringLiteral("PresentZone")), QStringLiteral("Battlefield"));
+        if (countsBattlefield) {
+            static const QRegularExpression separators(QStringLiteral("[,+.]"));
+            for (const QString &part : selector.split(separators, Qt::SkipEmptyParts)) {
+                const QString prop = part.trimmed();
+                if (prop == QLatin1String("YouOwn") || prop == QLatin1String("YouDontOwn") ||
+                    prop == QLatin1String("OppOwn")) {
+                    result.reasons.append(QStringLiteral("selector:") + prop);
+                }
             }
         }
         parsePresenceScope(ability, result);

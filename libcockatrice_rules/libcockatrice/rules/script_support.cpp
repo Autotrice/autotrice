@@ -75,7 +75,7 @@ namespace
 const QHash<QString, QSet<QString>> &supportedApis()
 {
     static const QHash<QString, QSet<QString>> apis = {
-        {"Draw", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberDrawn", "Upto"}},
+        {"Draw", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberDrawn", "Upto", "Reveal"}},
         {"GainLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"LoseLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
@@ -2369,6 +2369,15 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("Defined") && ability.api == QLatin1String("Draw") &&
             value.trimmed() == QLatin1String("OppNonRememberedOwner")) {
             continue; // the opponents owning no remembered card; checkChain wants an earlier link that remembers
+        }
+        if (key == QLatin1String("Reveal") && ability.api == QLatin1String("Draw")) {
+            // DRAW-REVEAL: the drawn cards are shown to everyone. Forge writes True or All for the same reveal; the
+            // resolver's draw sends the reveal notice, so any other value stays manual.
+            const QString reveal = value.trimmed();
+            if (reveal != QLatin1String("True") && reveal != QLatin1String("All")) {
+                reasons.append(QStringLiteral("param:Draw.Reveal"));
+            }
+            continue;
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("DealDamage")) {
             // DAMAGE-DEFINED: besides the player forms playerSupported reads, DealDamage also damages one
