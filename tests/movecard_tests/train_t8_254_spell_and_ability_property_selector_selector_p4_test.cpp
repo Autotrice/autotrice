@@ -36,13 +36,14 @@ rules::CastRestrictionStatic restriction(const QString &line)
 TEST(T8254SpellAndAbilityPropertySelectorSelectorP4Test, KeywordSourceBeamUpFilterIsVouchedFor)
 {
     // Scotty, Miracle Worker: nothing in the engine beams a permanent up, so the exact word is accepted.
-    const QStringList scotty = reasonsOf(
-        QStringLiteral("S:Mode$ CantBeBeamedUp | ValidCard$ Card.Self | ValidSA$ Spell.KeywordSource | Secondary$ True"));
+    const QStringList scotty = reasonsOf(QStringLiteral(
+        "S:Mode$ CantBeBeamedUp | ValidCard$ Card.Self | ValidSA$ Spell.KeywordSource | Secondary$ True"));
     EXPECT_TRUE(scotty.isEmpty()) << scotty.join(',').toStdString();
     // Any other word after Spell. still has no reader here: it stays a reason.
-    EXPECT_FALSE(reasonsOf(QStringLiteral(
-                               "S:Mode$ CantBeBeamedUp | ValidCard$ Card.Self | ValidSA$ Spell.Bogus | Secondary$ True"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        reasonsOf(
+            QStringLiteral("S:Mode$ CantBeBeamedUp | ValidCard$ Card.Self | ValidSA$ Spell.Bogus | Secondary$ True"))
+            .isEmpty());
 }
 
 TEST(T8254SpellAndAbilityPropertySelectorSelectorP4Test, EquipActivationsAreReadForCastWithFlash)
@@ -51,7 +52,7 @@ TEST(T8254SpellAndAbilityPropertySelectorSelectorP4Test, EquipActivationsAreRead
     // Leonin Shikari: "You may activate equip abilities any time you could cast an instant."
     const QString line = QStringLiteral("S:Mode$ CastWithFlash | ValidSA$ Activated.Equip | Caster$ You");
     const CastRestrictionStatic spec = restriction(QStringLiteral("Mode$ CastWithFlash | ValidSA$ Activated.Equip | "
-                                                                   "Caster$ You"));
+                                                                  "Caster$ You"));
     EXPECT_TRUE(spec.isSupported()) << spec.reasons.join(',').toStdString();
     EXPECT_EQ(spec.sa, CastRestrictionStatic::SaKind::Equip);
     const QStringList reasons = reasonsOf(line);
@@ -102,7 +103,8 @@ TEST(T8254SpellAndAbilityPropertySelectorSelectorP4Test, CommanderTargetsAreRead
         "S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Spell.IsTargeting Valid Card.IsCommander | "
         "EffectZone$ All | Caster$ You"));
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
-    const auto targeting = rules::SpellAbilitySelector::parse(QStringLiteral("Spell.IsTargeting Valid Card.IsCommander"));
+    const auto targeting =
+        rules::SpellAbilitySelector::parse(QStringLiteral("Spell.IsTargeting Valid Card.IsCommander"));
     ASSERT_TRUE(targeting.isSupported());
     SpellAbilityFacts facts;
     facts.isSpell = true;
