@@ -1535,8 +1535,8 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
     // TargetsWithDefinedController$: every target is a card controlled by the player the link names.
     QList<Server_Player *> named;
     bool constrained = false;
-    if (const QString reason = namedTargetController(caster, spell, source, link, parentTargetController, named,
-                                                    constrained);
+    if (const QString reason =
+            namedTargetController(caster, spell, source, link, parentTargetController, named, constrained);
         !reason.isEmpty()) {
         return reason;
     }
@@ -5997,8 +5997,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         QList<Target> candidates;
                         bool unknownSeen = false;
                         collectLegalTargets(library, caster, card, sourcePermanent, rangeLink, ranges.at(i).otherZones,
-                                            players, allowX, targetX, candidates, unknownSeen,
-                                            parentTargetController);
+                                            players, allowX, targetX, candidates, unknownSeen, parentTargetController);
                         if (wantsUniqueTargets(rangeLink)) {
                             QList<Target> taken;
                             for (int before = 0; before < i; ++before) {
@@ -6014,10 +6013,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         if (found.size() < assigned.at(i).size()) {
                             return QStringLiteral("not enough legal targets to pick at random; resolve it by hand");
                         }
-                    } else if (const QString reason = readLinkTargets(
-                                   library, caster, card, sourcePermanent, rangeLink, assigned.at(i), found,
-                                   droppedTargets, ranges.at(i).otherZones, dropIllegal, allowX, targetX,
-                                   parentTargetController);
+                    } else if (const QString reason =
+                                   readLinkTargets(library, caster, card, sourcePermanent, rangeLink, assigned.at(i),
+                                                   found, droppedTargets, ranges.at(i).otherZones, dropIllegal, allowX,
+                                                   targetX, parentTargetController);
                                !reason.isEmpty()) {
                         return reason;
                     }

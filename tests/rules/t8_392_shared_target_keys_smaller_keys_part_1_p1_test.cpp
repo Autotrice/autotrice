@@ -79,14 +79,13 @@ TEST(SharedTargetKeysSmaller, ControllerPropertyIsRead)
     EXPECT_TRUE(controllerPropertyMatches(ControllerProperty::ManaValueAtMostGraveyard, 1, 3));
     EXPECT_FALSE(controllerPropertyMatches(ControllerProperty::ManaValueAtMostGraveyard, 3, 2));
 
-    EXPECT_TRUE(supported(QStringLiteral(
-        "A:SP$ Destroy | ValidTgts$ Creature | TargetsWithControllerProperty$ cmcLECardsInGraveyard")));
+    EXPECT_TRUE(supported(
+        QStringLiteral("A:SP$ Destroy | ValidTgts$ Creature | TargetsWithControllerProperty$ cmcLECardsInGraveyard")));
     EXPECT_TRUE(supported(QStringLiteral("A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | "
-                                        "TargetsWithControllerProperty$ cmcLECardsInGraveyard")));
+                                         "TargetsWithControllerProperty$ cmcLECardsInGraveyard")));
     // A property the server cannot judge is not dropped.
-    EXPECT_FALSE(supported(QStringLiteral(
-        "A:SP$ Destroy | ValidTgts$ Creature | TargetsWithControllerProperty$ cmcLECardsInHand")));
+    EXPECT_FALSE(supported(
+        QStringLiteral("A:SP$ Destroy | ValidTgts$ Creature | TargetsWithControllerProperty$ cmcLECardsInHand")));
     // The property constrains the targets it names.
-    EXPECT_FALSE(
-        supported(QStringLiteral("A:SP$ Destroy | TargetsWithControllerProperty$ cmcLECardsInGraveyard")));
+    EXPECT_FALSE(supported(QStringLiteral("A:SP$ Destroy | TargetsWithControllerProperty$ cmcLECardsInGraveyard")));
 }
