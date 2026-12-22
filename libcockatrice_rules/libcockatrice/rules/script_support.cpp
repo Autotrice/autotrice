@@ -183,7 +183,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "TgtPrompt"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
-          "StackDescription", "PileStep", "Zone", "RememberChosen"}},
+          "StackDescription", "PileStep", "Zone", "RememberChosen", "ValidCards"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
@@ -2259,12 +2259,14 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (ability.api == QLatin1String("TwoPiles") && allowed.contains(key)) {
-            // MINIGAMES-2: the player words are You and Opponent; the sub-ability SVars are checked as chains.
+            // MINIGAMES-2: the player words are You, Opponent and the RepeatEach iteration player (a pass frames its
+            // player as the remembered one); the sub-ability SVars are checked as chains.
             const QString v = value.trimmed();
-            if (key == QLatin1String("Defined") && v != QLatin1String("You")) {
+            const bool iterationPlayer = isRememberedPlayer(v);
+            if (key == QLatin1String("Defined") && v != QLatin1String("You") && !iterationPlayer) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if ((key == QLatin1String("Separator") || key == QLatin1String("Chooser")) &&
-                       v != QLatin1String("You") && v != QLatin1String("Opponent")) {
+                       v != QLatin1String("You") && v != QLatin1String("Opponent") && !iterationPlayer) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
             } else if (key == QLatin1String("DefinedCards")) {
                 // TWOPILES-ZONES: the cards an earlier link remembered, or the battlefield / graveyard cards an earlier
@@ -2295,7 +2297,10 @@ void checkParams(const ScriptAbility &ability,
             } else if (key == QLatin1String("RememberChosen") && v != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:TwoPiles.RememberChosen"));
             }
-            continue;
+            // ValidCards$ is the card set the piles show: it falls through to the shared selector check below.
+            if (key != QLatin1String("ValidCards")) {
+                continue;
+            }
         }
         if (ability.api == QLatin1String("Vote") && key == QLatin1String("Defined")) {
             const PlayerSpec::Kind voters = PlayerSpec::parse(value.trimmed()).kind;
@@ -4812,7 +4817,7 @@ bool staticChainAsksNothing(const CardFace &face,
 {
     static const QSet<QString> apis = {"Effect",     "Animate",     "Pump",       "Draw",      "Intensify",
                                        "PutCounter", "Token",       "ChangeZone", "Sacrifice", "Phases",
-                                       "Cleanup",    "Bookkeeping", "StoreSVar"};
+                                       "Cleanup",    "Bookkeeping", "StoreSVar",  "Reveal",    "ImmediateTrigger"};
     static const QSet<QString> asks = {"OptionalDecider",
                                        "Optional",
                                        "UnlessCost",
@@ -4856,9 +4861,9 @@ bool staticChainAsksNothing(const CardFace &face,
                 continue;
             }
             if (link.api == QLatin1String("Bookkeeping")) {
-                // Only the memory forms the resolve reads; NoteNumber$, RememberAll$ and the noted-card resets
-                // stay manual.
-                static const QSet<QString> memory = {"Defined", "RememberObjects", "ForgetObjects", "SubAbility"};
+                // Only the memory forms the resolve reads; NoteNumber$ and the noted-card resets stay manual.
+                static const QSet<QString> memory = {"Defined",      "RememberObjects", "RememberAll", "RememberZone",
+                                                     "ImprintCards", "ForgetObjects",   "SubAbility"};
                 if (!memory.contains(param.first)) {
                     return false;
                 }
@@ -4870,9 +4875,15 @@ bool staticChainAsksNothing(const CardFace &face,
             }
         }
         if (link.api == QLatin1String("Bookkeeping")) {
+            // A memory form the resolve reads: the trigger's own objects (RememberObjects$), a selector over a
+            // zone (RememberAll$ with RememberZone$, judged by checkChain) or the cards an earlier link made
+            // (ImprintCards$, judged there too). A forget needs no run.
             const QString remember = link.param(QStringLiteral("RememberObjects")).trimmed();
-            if (remember.isEmpty() || link.has(QStringLiteral("ForgetObjects")) ||
-                (!DefinedSpec::parse(remember).isSupported() && !triggerPlayerWord(remember))) {
+            const bool readsRemember =
+                !remember.isEmpty() && (DefinedSpec::parse(remember).isSupported() || triggerPlayerWord(remember));
+            const bool readsRememberAll = !link.param(QStringLiteral("RememberAll")).trimmed().isEmpty();
+            const bool imprints = !link.param(QStringLiteral("ImprintCards")).trimmed().isEmpty();
+            if (link.has(QStringLiteral("ForgetObjects")) || (!readsRemember && !readsRememberAll && !imprints)) {
                 return false;
             }
         }

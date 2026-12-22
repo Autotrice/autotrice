@@ -459,12 +459,26 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             facts.targetedOrControllerKnown = ctx.targetPlayer != nullptr || ctx.targetController != nullptr;
             facts.controlledByTargetedOrController =
                 (ctx.targetPlayer ? ctx.targetPlayer : ctx.targetController) == player;
+            // A RepeatEach pass frames its player as the remembered one, so a selector's RememberedPlayerCtrl /
+            // RememberedPlayerOwn reads that player's cards.
+            if (ctx.remembered && ctx.remembered->playersProduced) {
+                facts.rememberedPlayerKnown = true;
+                for (Server_Player *remembered : ctx.remembered->players) {
+                    if (remembered == player) {
+                        facts.controlledByRememberedPlayer = true;
+                    }
+                    if (remembered) {
+                        facts.rememberedPlayerIds.append(remembered->getPlayerId());
+                    }
+                }
+            }
             applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
             if (ctx.game) {
                 serverrules::fillCombatRelations(
                     facts, card, source,
                     ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().attackerPtr() : nullptr,
-                    ctx.game->getCombat());
+                    ctx.game->getCombat(), nullptr,
+                    ctx.remembered && ctx.remembered->produced ? &ctx.remembered->cards : nullptr);
             }
             board.battlefield.append(facts);
             board.battlefieldControllers.append(player->getPlayerId());
@@ -4665,6 +4679,9 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         bool wholeCount = false; ///< C1-9: `Event$ DrawCards`: the body replaces the whole instruction
         /// T6: the line's board gate (Archmage Ascension): 1 holds, 0 does not, -1 cannot be measured here.
         int conditionHolds = 1;
+        /// D3: the EffectStatic that holds the line (-1: a permanent's own line); it is retired after the body.
+        int effectId = -1;
+        QList<const Server_Card *> remembered; ///< D3: what that Effect remembers (the body may read it)
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;
@@ -4756,9 +4773,26 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                            : serverrules::effectReplacementSources(game, library)) {
         for (const rules::ScriptAbility &r : source.lines) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
-            if ((spec.events & rules::ReplacementSpec::DrawEvent) && spec.kind != rules::ReplacementSpec::Inert) {
-                unsupported.append({source.card, source.controller, r});
+            if (!(spec.events & rules::ReplacementSpec::DrawEvent) || spec.kind == rules::ReplacementSpec::Inert) {
+                continue;
             }
+            // CR 614.5: the same Effect line gets no second opportunity inside a draw its own body makes.
+            if (ctx.usedReplacements.contains({source.card, source.card->getZoneChanges(), -1})) {
+                continue;
+            }
+            Candidate cand{source.card, source.controller, r};
+            cand.effectId = source.effectId;
+            cand.remembered = source.remembered;
+            if (spec.runChain) {
+                cand.chain = spec.runChain;
+                cand.bodyOk = bodies == DrawBodies::Allow && (g_drawBodiesTrusted || spec.bodySupported(*source.face));
+                cand.optional = cand.bodyOk && spec.runChain->optional;
+                if (spec.runChain->condition.conditional) {
+                    // T6: an Effect line's board gate is not measured here; refuse rather than ignore it.
+                    cand.conditionHolds = -1;
+                }
+            }
+            unsupported.append(cand);
         }
     }
 
@@ -4820,6 +4854,21 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         out.gapApi = c.line.api;
         out.refusalReason = QStringLiteral("%1 may change this draw; draw by hand").arg(c.card->getName());
     };
+    // D3: one body outcome. An Effect-held line carries its Effect (retired after the body) and what it remembers.
+    const auto bodyOutcome = [](const Candidate &c, int replaced) {
+        DrawOutcome outcome;
+        outcome.body = c.card;
+        outcome.bodyController = c.controller;
+        outcome.lineIndex = c.effectId >= 0 ? -1 : c.lineIndex;
+        outcome.optional = c.optional;
+        outcome.replacedDraws = replaced;
+        outcome.effectId = c.effectId;
+        if (c.effectId >= 0) {
+            outcome.line = c.line;
+            outcome.remembered = c.remembered;
+        }
+        return outcome;
+    };
     if (bodyLines.size() > 1 || (!bodyLines.isEmpty() && (!lines.isEmpty() || !deferredEmptyLibrary.isEmpty()))) {
         refuseBody(bodyLines.first());
         return out;
@@ -4843,14 +4892,24 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         if (!c.drawBody) {
             // `Event$ DrawCards` replaces the whole instruction: one body run that stands for all @c count cards.
             const int step = c.wholeCount ? std::max(1, count) : 1;
+            // D3: a once-only Effect body applies to the next draw only. It is used up by the first card, so the rest
+            // of a multi-card draw is drawn normally (CR 121.6: each card is a separate draw).
+            const bool onceOnly = c.chain && c.chain->retiresEffect;
+            int drawnNormally = 0;
             for (int i = 0; i < count; i += step) {
                 if (skipFirst && i == 0) {
                     out.outcomes.append({1, nullptr, nullptr, -1});
+                    drawnNormally += 1;
                     continue;
                 }
-                out.outcomes.append({0, c.card, c.controller, c.lineIndex, c.optional, nullptr, step});
+                if (onceOnly && i > 0) {
+                    out.outcomes.append({step, nullptr, nullptr, -1});
+                    drawnNormally += step;
+                    continue;
+                }
+                out.outcomes.append(bodyOutcome(c, step));
             }
-            out.draws = skipFirst ? 1 : 0;
+            out.draws = drawnNormally;
             return out;
         }
         // C1-9: a body that draws is planned again for each new drawer with this line used up (CR 614.5), so the
@@ -5039,7 +5098,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             if (initialLibrarySize > 0) {
                 out.outcomes.append({initialLibrarySize, nullptr, nullptr, -1});
             }
-            out.outcomes.append({0, c.card, c.controller, c.lineIndex});
+            out.outcomes.append(bodyOutcome(c, 1));
             out.draws = initialLibrarySize;
             return out;
         }

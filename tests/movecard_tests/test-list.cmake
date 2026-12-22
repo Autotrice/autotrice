@@ -679,6 +679,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_060_effect_options_small_single_effect_pieces_4_test
   t8_143_selector_relations_to_the_triggered_player_opp_test
   t8_112_replacement_bodies_createtoken_test
+  t8_340_replacement_bodies_draw_p2_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test

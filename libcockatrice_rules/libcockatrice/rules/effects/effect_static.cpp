@@ -465,6 +465,16 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
         out.line.params.append({QStringLiteral("RetiresEffect"), QStringLiteral("True")});
         out.retiresEffect = true;
     }
+    // D3: a Draw line held by an Effect whose body ends in the self-exile tail (Words of Worship / Words of Wilding):
+    // the rules reader stops before the tail, so the body is what runs; the Effect is used up after it.
+    if ((out.line.api == QLatin1String("Draw") || out.line.api == QLatin1String("DrawCards")) &&
+        out.line.has(QStringLiteral("ReplaceWith"))) {
+        const ScriptAbility body =
+            ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
+        if (body.isValid() && isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
+            out.retiresEffect = true;
+        }
+    }
     // S5b: any DamageDone line may read the held sets in its source / target selector, with or without a body; the
     // flags tell the server to check them against what the Effect remembers. The prevention-only form keeps its
     // meaning (a plain `Prevent$ True` line).
@@ -1804,7 +1814,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             const ReplacementSpec parsed = ReplacementSpec::parse(scratch, line);
-            if (parsed.prevention.present) {
+            // D3: a once-only Draw body (self-exile tail) whose links the draw gate can run is kept: the gate plans
+            // the body and retires the Effect after it.
+            const bool onceOnlyDrawBody = read.retiresEffect && parsed.runChain &&
+                                          (parsed.events & ReplacementSpec::DrawEvent) && parsed.bodySupported(scratch);
+            if (onceOnlyDrawBody) {
+                // kept below
+            } else if (parsed.prevention.present) {
                 if (!parsed.prevention.supported()) {
                     spec.reasons.append(QStringLiteral("replacement:") + parsed.prevention.reasons.first());
                     continue;

@@ -267,6 +267,18 @@ bool parseEnterCounterBody(const CardFace &face,
     return parseEnterFollowUp(face, put.param(QStringLiteral("SubAbility")), out, definedSelf);
 }
 
+/// D3: the tail that ends a once-only Effect's replacement body: `DB$ ChangeZone | Defined$ Self | Origin$ Command |
+/// Destination$ Exile` (the Effect exiles itself). The draw reader stops before it and the Effect is used up when the
+/// body runs.
+bool isSelfExileTailValue(const QString &svarValue)
+{
+    const ScriptAbility body = ScriptAbility::parse(svarValue);
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ChangeZone") &&
+           body.params.size() == 3 && body.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
+           body.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+           body.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
+}
+
 /// C1-2: the body of a `ReplaceWith$ <DB$>` line, when the body is a plain effect link. The event-keyed allowlist in
 /// bodySupported says which events may run which body APIs: this reader is shared by every event instead of one per
 /// SVar name. The draw gate's line-level keys are read only on a Draw / DrawCards line.
@@ -335,6 +347,16 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
     ReplacementSpec::RunChain out;
     out.svar = svar;
     out.body = body;
+    if (draw) {
+        // D3: "the next time you would draw a card this turn ...", then the self-exile tail. The tail only ends the
+        // Effect, so the body is read without it and the holder is used up once the body ran.
+        const QString tail = body.param(QStringLiteral("SubAbility")).trimmed();
+        if (!tail.isEmpty() && isSelfExileTailValue(face.svars.value(tail))) {
+            out.retiresEffect = true;
+            out.body.params.removeIf(
+                [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("SubAbility"); });
+        }
+    }
     out.optional = line.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
     out.optionalDecider = line.param(QStringLiteral("OptionalDecider")).trimmed();
     out.notFirstInDrawStep = notFirst;
@@ -4122,6 +4144,11 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
         if (link.kind != QLatin1String("DB") || !linkAllowed.contains(link.api) ||
             (inChoice && link.api == QLatin1String("GenericChoice")) || link.has(QStringLiteral("ValidTgts")) ||
             !whoOk || !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {
+            return false;
+        }
+        if (link.api == QLatin1String("ChangeZone") &&
+            link.param(QStringLiteral("Origin")).contains(QLatin1String("Sideboard"))) {
+            // Ring of Ma'ruf: the card comes from outside the game, a hidden pile the body cannot pick from.
             return false;
         }
         if (link.api == QLatin1String("Dig")) {
