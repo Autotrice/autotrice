@@ -4118,6 +4118,9 @@ void applyAltPicks(Server_Game *game,
             if (!host || !host->getZone() || !host->getZone()->getPlayer() || !card->getZone() ||
                 !card->getZone()->getPlayer()) {
                 issues << QStringLiteral("the card to unattach is no longer attached");
+                gaplog::recordGap(game, QStringLiteral("refused:cost"), card ? card->getName() : QString(),
+                                  QStringLiteral("Unattach"), QStringLiteral("the card is no longer attached"),
+                                  QStringLiteral("pay"));
                 continue;
             }
             ManaRecord::UnattachedForCost recordPart;
@@ -4132,10 +4135,12 @@ void applyAltPicks(Server_Game *game,
             ResponseContainer attachRc(0);
             if (player->cmdAttachCard(cmd, attachRc, ges) != Response::RespOk) {
                 issues << QStringLiteral("%1 could not be unattached").arg(card->getName());
+                gaplog::recordGap(game, QStringLiteral("refused:cost"), card->getName(), QStringLiteral("Unattach"),
+                                  QStringLiteral("the card could not be unattached"), QStringLiteral("pay"));
                 continue;
             }
             record.unattachedForCost.append(recordPart);
-            issues << QStringLiteral("unattached %1").arg(card->getName());
+            issues << QStringLiteral("paid: %1 came off").arg(card->getName());
         }
         return;
     }
