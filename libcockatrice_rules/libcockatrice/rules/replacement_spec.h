@@ -464,7 +464,8 @@ struct ReplacementSpec
         bool present = false;
         Who who = Who::EveryPlayer;
 
-        /// Whether the permanent carrying this line, controlled by @p holderPlayerId, skips @p turnPlayerId's extra turn.
+        /// Whether the permanent carrying this line, controlled by @p holderPlayerId, skips @p turnPlayerId's extra
+        /// turn.
         [[nodiscard]] bool appliesTo(int turnPlayerId, int holderPlayerId) const
         {
             if (!present) {

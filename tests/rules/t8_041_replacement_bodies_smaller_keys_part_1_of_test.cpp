@@ -15,8 +15,8 @@ namespace
 {
 ReplacementSpec parseLine(const QString &line, const QString &svars = {})
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Bear\nPT:1/1\nR:") + line +
-                         QLatin1Char('\n') + svars;
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Bear\nPT:1/1\nR:") + line + QLatin1Char('\n') + svars;
     const CardScript script = CardScript::parse(text);
     const CardFace &face = script.faces[0];
     return ReplacementSpec::parse(face, face.replacements.first());
@@ -26,11 +26,12 @@ ReplacementSpec parseLine(const QString &line, const QString &svars = {})
 TEST(T8_041ReplacementBodiesSmallerKeys, AddCounterAmountWithDescriptionIsRead)
 {
     // Brad Boimler, Eager Ensign: Description$ is text, not a reason to refuse the counter-amount body.
-    const ReplacementSpec spec = parseLine(
-        QStringLiteral("Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
-                       "ReplaceWith$ AddOneMoreCounters | Description$ x"),
-        QStringLiteral("SVar:AddOneMoreCounters:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
-                       "SVar:X:ReplaceCount$CounterNum/Plus.1"));
+    const ReplacementSpec spec =
+        parseLine(QStringLiteral(
+                      "Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+                      "ReplaceWith$ AddOneMoreCounters | Description$ x"),
+                  QStringLiteral("SVar:AddOneMoreCounters:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
+                                 "SVar:X:ReplaceCount$CounterNum/Plus.1"));
     EXPECT_EQ(spec.kind, ReplacementSpec::CounterAmountLine);
     EXPECT_EQ(spec.counterAmount.mode, ReplacementSpec::CounterAmount::PlusOne);
 }

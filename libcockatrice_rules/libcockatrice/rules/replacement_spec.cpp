@@ -1452,8 +1452,8 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("AddCounter")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event",      "ActiveZones", "ValidCard",   "ValidCounterType",
-                                           "EffectOnly", "ReplaceWith", "ValidSource", "ValidObject",
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidCard",   "ValidCounterType",
+                                           "EffectOnly",  "ReplaceWith", "ValidSource", "ValidObject",
                                            "ValidPlayer", "Description", "Secondary"};
     // Exactly one of ValidCard$ (permanents), ValidObject$ (permanents and/or you) or ValidPlayer$ (players).
     const int subjects = int(r.has(QStringLiteral("ValidCard"))) + int(r.has(QStringLiteral("ValidObject"))) +
@@ -3627,8 +3627,8 @@ Match ReplacementSpec::matchEnterCause(const QStringList &causes,
 ReplacementSpec::ExtraTurnSkip ReplacementSpec::ExtraTurnSkip::parse(const ScriptAbility &line)
 {
     ExtraTurnSkip out;
-    static const QSet<QString> keys = {"Event",    "ActiveZones", "ValidPlayer", "ExtraTurn",
-                                       "Skip",     "Description", "Secondary"};
+    static const QSet<QString> keys = {"Event", "ActiveZones", "ValidPlayer", "ExtraTurn",
+                                       "Skip",  "Description", "Secondary"};
     if (!line.isValid() || line.kind != QLatin1String("Event") || line.api != QLatin1String("BeginTurn") ||
         !onlyKeys(line, keys) || line.param(QStringLiteral("ExtraTurn")).trimmed() != QLatin1String("True") ||
         line.param(QStringLiteral("Skip")).trimmed() != QLatin1String("True")) {
