@@ -104,6 +104,10 @@ const char *kReturnUntapped = "Name:Test Untapped Return\nManaCost:2 B\nTypes:So
 const char *kReturnRemember = "Name:Test Remember Return\nManaCost:2 B\nTypes:Sorcery\n"
                               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
                               "Tapped$ True | Attacking$ True | RememberChanged$ True\n";
+// T8-136: GainControl$ returns the card under the caster's control; the caster is the attacking player.
+const char *kReturnGain = "Name:Test Gain Return\nManaCost:2 B\nTypes:Sorcery\n"
+                          "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
+                          "Tapped$ True | Attacking$ True | GainControl$ True\n";
 // Jocasta, Automaton Avenger: the card returns itself when its controller attacks.
 const char *kPhoenix = "Name:Test Phoenix\nManaCost:3 R\nTypes:Creature Phoenix\nPT:2/2\n"
                        "T:Mode$ AttackersDeclared | ValidAttackers$ Creature | AttackingPlayer$ You | "
@@ -115,8 +119,8 @@ const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Return", "Test Untapped Return", "Test Remember Return", "Test Phoenix", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Return", "Test Untapped Return", "Test Remember Return", "Test Gain Return",
+                             "Test Phoenix", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -142,6 +146,7 @@ protected:
         server.library.addScript("return", kReturn);
         server.library.addScript("untappedreturn", kReturnUntapped);
         server.library.addScript("rememberreturn", kReturnRemember);
+        server.library.addScript("gainreturn", kReturnGain);
         server.library.addScript("phoenix", kPhoenix);
         server.library.addScript("bear", kBear);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
@@ -451,6 +456,23 @@ TEST_F(ChangeZoneAttackingReturnTest, RememberingTheReturnedCardRidesAlongWithTh
     EXPECT_TRUE(victim->getAttacking());
 }
 
+// T8-136: the card comes from the defending player's graveyard and enters under the caster's control, so the caster
+// (not the card's owner) is the attacking player.
+TEST_F(ChangeZoneAttackingReturnTest, GainControlReturnAttacksForTheTaker)
+{
+    startGame(2);
+    makeCombatActive(players[0], put(players[0], "Test Bear", ZoneNames::TABLE), players[1]->getPlayerId());
+    Server_Card *victim = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    GameEventStorage ges;
+    ASSERT_EQ(castAt(players[0], "Test Gain Return", victim, ges), Response::RespOk);
+    ASSERT_TRUE(onTable(players[0], victim)) << "GainControl$: the caster gets the card";
+    EXPECT_TRUE(victim->getTapped());
+    EXPECT_TRUE(victim->getAttacking());
+    const CombatAttack *attack = attackOf(players[0], victim);
+    ASSERT_NE(attack, nullptr);
+    EXPECT_EQ(attack->defenderPlayerId, players[1]->getPlayerId());
+}
+
 TEST(ChangeZoneAttackingReturnSupport, OnlyThePlainReturnIsSupported)
 {
     const auto manual = [](const QString &rest) {
@@ -466,11 +488,14 @@ TEST(ChangeZoneAttackingReturnSupport, OnlyThePlainReturnIsSupported)
         // Q6b: remembering the card and counters put on as it enters ride along.
         EXPECT_FALSE(manual(shape + "Attacking$ True | RememberChanged$ True")) << shape.toStdString();
         EXPECT_FALSE(manual(shape + "Attacking$ True | WithCountersType$ FINALITY")) << shape.toStdString();
-        for (const char *rest : {"Attacking$ TriggeredDefender", "Attacking$ TriggeredTarget",
-                                 "Attacking$ True | GainControl$ True", "Attacking$ True | FaceDown$ True"}) {
-            EXPECT_TRUE(manual(shape + rest)) << shape.toStdString() << rest;
-        }
+        // T8-136: GainControl$ rides along (the taker is the attacking player).
+        EXPECT_FALSE(manual(shape + "Attacking$ True | GainControl$ True")) << shape.toStdString();
+        EXPECT_TRUE(manual(shape + "Attacking$ TriggeredDefender")) << shape.toStdString();
+        EXPECT_TRUE(manual(shape + "Attacking$ True | FaceDown$ True")) << shape.toStdString();
     }
+    // T8-136: a combat-damage trigger names the player it attacks, for a targeted move.
+    EXPECT_FALSE(manual(targeted + "Attacking$ TriggeredTarget"));
+    EXPECT_TRUE(manual(self + "Attacking$ TriggeredTarget"));
     EXPECT_FALSE(manual("Origin$ Graveyard | Attacking$ True")) << "the implicit self return (Interceptor)";
     // Q6b: the card itself returning from exile attacks (Senu, Keen-Eyed Protector).
     EXPECT_FALSE(manual("Origin$ Exile | Defined$ Self | Attacking$ True"));

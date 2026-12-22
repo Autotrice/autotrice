@@ -964,8 +964,9 @@ QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner,
 }
 
 /// param:ChangeZone.Attacking: @p link is a plain targeted or Defined$ Self return from a graveyard to the
-/// battlefield, the only such moves that read `Attacking$ True`. A parameter that remembers the card or changes how or
-/// under whom it enters stays manual: the same list as returnAttackingReasons in rules/effects/zone.cpp.
+/// battlefield, the only such moves that read `Attacking$ True`. A parameter that remembers the card or changes how it
+/// enters stays manual: the same list as returnAttackingReasons in rules/effects/zone.cpp. `GainControl$` rides along:
+/// the card enters under the taker's control and that taker is the attacking player.
 bool plainReturnAttacks(const rules::ScriptAbility &link,
                         const rules::ZoneMoveSpec &spec,
                         bool targeted,
@@ -979,7 +980,7 @@ bool plainReturnAttacks(const rules::ScriptAbility &link,
     // Q6b: remembering the card (`RememberChanged$`, Olivia, Crimson Bride) and counters put on as it enters
     // (Phoenix Chick) are planned before the attack, so they ride along.
     for (const char *key :
-         {"RememberTargets", "RememberLKI", "ForgetOtherRemembered", "Imprint", "GainControl", "DefinedPlayer",
+         {"RememberTargets", "RememberLKI", "ForgetOtherRemembered", "Imprint", "DefinedPlayer",
           "TargetsWithDefinedController", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
         if (link.has(QLatin1String(key))) {
             return false;
@@ -2000,10 +2001,12 @@ public:
         QStringList unsupported = spec.unsupported;
         // ATTACKING-TRIGGERED-DEFENDER: `Attacking$ TriggeredDefender` (Kaalia of the Vast) enters attacking the
         // player the trigger's event defended. ZoneMoveSpec keeps only the boolean forms of Attacking$, so the value
-        // is read from the link here.
-        const bool attackingTriggeredDefender =
-            link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("TriggeredDefender");
-        if (attackingTriggeredDefender) {
+        // is read from the link here. `Attacking$ TriggeredTarget` (Shark Shredder) attacks the player the trigger's
+        // target was, read from the offered event below.
+        const QString attackingValue = link.param(QStringLiteral("Attacking")).trimmed();
+        const bool attackingTriggeredDefender = attackingValue == QLatin1String("TriggeredDefender");
+        const bool attackingTriggeredTarget = attackingValue == QLatin1String("TriggeredTarget");
+        if (attackingTriggeredDefender || attackingTriggeredTarget) {
             unsupported.removeAll(QStringLiteral("zone-param:Attacking"));
         }
         // W15-GAINCONTROL: `GainControl$ <player>` names who gets the card; resolved below.
@@ -2521,8 +2524,10 @@ public:
         const bool attackingSupported =
             (picking && spec.defined.isEmpty() && destination == QLatin1String(ZoneNames::TABLE) &&
              (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE))) ||
-            (!playerPick && plainReturnAttacks(link, spec, ctx.targeted, origin, destination));
-        if ((spec.attacking || attackingTriggeredDefender) && !attackingSupported) {
+            (!playerPick && plainReturnAttacks(link, spec, ctx.targeted, origin, destination)) ||
+            (attackingTriggeredTarget && ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
+             destination == QLatin1String(ZoneNames::TABLE));
+        if ((spec.attacking || attackingTriggeredDefender || attackingTriggeredTarget) && !attackingSupported) {
             return QStringLiteral("Attacking$ is only resolved for a card entering the battlefield from a hand or "
                                   "graveyard pick, a plain return from a graveyard, or a "
                                   "Remembered$/ExiledWith$ move");
@@ -3032,28 +3037,51 @@ public:
             !reason.isEmpty() || enterPending) {
             return reason;
         }
-        if (spec.attacking) {
+        if (spec.attacking || attackingTriggeredTarget) {
             // param:ChangeZone.Attacking: one defender for every returned card, asked once as for a pick. Only the
-            // attacking player's cards attack; without GainControl$ a card enters under its owner's control.
+            // attacking player's cards attack; without GainControl$ a card enters under its owner's control, with it
+            // under the taker's. `Attacking$ TriggeredTarget` attacks the player the trigger's target was.
+            auto entererOfTarget = [&](const EffectTarget &each) { return spec.gainControl ? taker : each.controller; };
             Server_Player *attackingPlayer = nullptr;
             for (const EffectTarget &each : targets) {
-                if (!attackingPlayer || each.controller->getPlayerId() == ctx.game->getActivePlayer()) {
-                    attackingPlayer = each.controller;
+                Server_Player *enterer = entererOfTarget(each);
+                if (!attackingPlayer || (enterer && enterer->getPlayerId() == ctx.game->getActivePlayer())) {
+                    attackingPlayer = enterer;
                 }
             }
             int defenderPlayerId = -1;
             bool pending = false;
-            if (const QString reason = chooseAttackDefender(ctx, attackingPlayer, defenderPlayerId, pending);
-                !reason.isEmpty()) {
+            if (attackingTriggeredTarget) {
+                if (!ctx.game->getCombat().isActive()) {
+                    return QStringLiteral(
+                        "this creature doesn't enter the battlefield during combat; resolve its attack by hand");
+                }
+                if (attackingPlayer && attackingPlayer->getPlayerId() == ctx.game->getActivePlayer()) {
+                    QList<Server_Player *> named;
+                    if (const QString reason = definedresolver::resolvePlayers(
+                            rules::PlayerSpec::parse(QStringLiteral("TriggeredTarget")), ctx, named);
+                        !reason.isEmpty()) {
+                        return reason;
+                    }
+                    if (named.size() != 1) {
+                        return QStringLiteral("can't tell which player the trigger's target is; resolve the attack "
+                                              "by hand");
+                    }
+                    defenderPlayerId = named.first()->getPlayerId();
+                }
+            } else if (const QString reason =
+                           chooseAttackDefender(ctx, attackingPlayer, defenderPlayerId, pending);
+                       !reason.isEmpty()) {
                 return reason;
             }
             if (pending) {
                 return {}; // the resolver reports the question
             }
             for (const EffectTarget &each : targets) {
-                if (defenderPlayerId >= 0 && each.controller == attackingPlayer) {
+                Server_Player *enterer = entererOfTarget(each);
+                if (defenderPlayerId >= 0 && enterer == attackingPlayer) {
                     out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(
-                        ctx.game, each.card, each.controller, defenderPlayerId));
+                        ctx.game, each.card, enterer, defenderPlayerId));
                 }
             }
         }
