@@ -123,3 +123,22 @@ TEST(ValidSelectorPlayerProps, MoreLandsThanYouParsesInTargetAndPlayerSpecs)
     // The base still has to be a player form this parser reads.
     EXPECT_EQ(PlayerSpec::parse("ChosenPlayer.withMoreLandsThanYou").kind, K::Unsupported);
 }
+
+// The player term "attacked with creatures this turn" is read only where a target is picked, and a plain player term
+// in the same list lifts it.
+TEST(ValidSelectorPlayerProps, AttackedWithCreaturesThisTurnParsesInTargetSpecs)
+{
+    const TargetSpec opponent = TargetSpec::parse("Opponent.attackedWithCreaturesThisTurn");
+    EXPECT_TRUE(opponent.isSupported());
+    EXPECT_EQ(opponent.players, TargetSpec::OpponentsOnly);
+    EXPECT_TRUE(opponent.attackedWithCreaturesThisTurn);
+    const TargetSpec any = TargetSpec::parse("Player.attackedWithCreaturesThisTurn");
+    EXPECT_TRUE(any.isSupported());
+    EXPECT_EQ(any.players, TargetSpec::Any);
+    EXPECT_TRUE(any.attackedWithCreaturesThisTurn);
+    EXPECT_FALSE(TargetSpec::parse("Opponent.attackedWithCreaturesThisTurn,Player").attackedWithCreaturesThisTurn);
+    EXPECT_FALSE(TargetSpec::parse("Player,Opponent.attackedWithCreaturesThisTurn").attackedWithCreaturesThisTurn);
+    // Any other Player.<property> is still refused.
+    EXPECT_FALSE(TargetSpec::parse("Player.attackedWithNoCreaturesThisTurn").isSupported());
+}
+

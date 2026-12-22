@@ -370,11 +370,11 @@ TEST_F(ValidCombatZoneTest, RememberedCombatFactsAndZoneFacts)
     EXPECT_EQ(test("Creature.blockingRemembered", filled(other, remembered)), rules::Match::No);
     EXPECT_EQ(test("Creature.blockedByRemembered", filled(attacker, {blocker})), rules::Match::Yes);
     EXPECT_EQ(test("Creature.blockedByRemembered", filled(other, {blocker})), rules::Match::No);
-    // blockedThisTurn reads the current combat; with none it is unknown.
+    // blockedThisTurn reads the turn history's block record (none here), so outside combat it is No, not unknown.
     EXPECT_EQ(test("Creature.blockedThisTurn", filled(blocker, {})), rules::Match::Yes);
     EXPECT_EQ(test("Creature.blockedThisTurn", filled(other, {})), rules::Match::No);
     game->getCombat().setAttacks({});
-    EXPECT_EQ(test("Creature.blockedThisTurn", filled(blocker, {})), rules::Match::Unknown);
+    EXPECT_EQ(test("Creature.blockedThisTurn", filled(blocker, {})), rules::Match::No);
     // Zones: factsOf reads the zone a card is in.
     Server_Card *inHand = put(players[0], "Test Bear", ZoneNames::HAND);
     ASSERT_NE(inHand, nullptr);

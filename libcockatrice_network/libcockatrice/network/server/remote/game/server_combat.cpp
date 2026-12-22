@@ -963,8 +963,10 @@ static QString confirmBlockers(Server_Game *game,
             return QStringLiteral("damage was already dealt; the blockers can't be unconfirmed");
         }
         if (state.getBlockersConfirmed()) {
-            // Blocks are open again, so the block triggers offered when they locked are taken back.
+            // Blocks are open again, so the block triggers offered when they locked are taken back, and so is the
+            // turn history's record of them (a re-lock records them again).
             withdrawBlockOffers(game, ges);
+            game->noteBlocksLocked(false);
             state.setBlockersConfirmed(false);
         }
         for (const int id : forPlayers) {
@@ -1274,6 +1276,9 @@ void offerBlockTriggers(Server_Game *game,
                         const QList<BlockChange> &changes)
 {
     CombatState &state = game->getCombat();
+    // BLOCKED-THIS-TURN: the blockers are settled, so record them for the rest of the turn (also for an effect's
+    // early block events: the record only grows within a combat).
+    game->noteBlocksLocked(true);
     QList<TriggerEvent> events;
     QSet<QPair<int, int>> blockedOffered; // AttackerBlocked once per attacker, however many blockers it gained
     // #2069: an effect's block events raised before the blockers are confirmed are noted, so the confirmation (which

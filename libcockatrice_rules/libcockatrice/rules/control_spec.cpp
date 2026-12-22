@@ -111,7 +111,12 @@ void readValidTgts(const ScriptAbility &line, ControlSpec &s, bool allowX = fals
         s.opponentOnly = s.validTgts == QLatin1String("Opponent");
         return;
     }
-    s.tgts = ValidSelector::parse(s.validTgts, allowX);
+    // J5c: a target is judged with the source's combat entry (cardTargetLegality fills the relations), so the
+    // combat-reference forms are readable. An ability whose cost sacrifices its source has no entry to read at
+    // resolve, so it keeps the old refusal (the same guard as script_support's ValidTgts check).
+    const QString cost = line.param(QStringLiteral("Cost"));
+    const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
+    s.tgts = ValidSelector::parse(s.validTgts, allowX, false, !sacSource);
     for (const QString &u : s.tgts.unsupported) {
         addReason(s, QStringLiteral("valid:") + u);
     }
