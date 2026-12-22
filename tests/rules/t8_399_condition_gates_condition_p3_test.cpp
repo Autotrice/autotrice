@@ -58,8 +58,7 @@ TEST(T8_399ConditionGatesConditionP3, ForetoldIsACastFlag)
 
 TEST(T8_399ConditionGatesConditionP3, ForetoldReadsTheRecordedForetell)
 {
-    const StaticCondition condition =
-        StaticCondition::parseParams(link("DB$ Scry | ScryNum$ 2 | Condition$ Foretold"));
+    const StaticCondition condition = StaticCondition::parseParams(link("DB$ Scry | ScryNum$ 2 | Condition$ Foretold"));
     ASSERT_EQ(condition.named, QStringLiteral("Foretold"));
     BoardView board;
     EXPECT_EQ(condition.evaluate(condition.measure(board, {})), Match::Unknown); // nothing recorded: unknown
@@ -72,11 +71,10 @@ TEST(T8_399ConditionGatesConditionP3, ForetoldReadsTheRecordedForetell)
 TEST(T8_399ConditionGatesConditionP3, PoisonTheCupIsSupported)
 {
     // Poison the Cup: "If this spell was foretold, scry 2."
-    const QString text =
-        QStringLiteral("Name:Poison the Cup\nManaCost:1 B B\nTypes:Instant\n"
-                       "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBScry\n"
-                       "SVar:DBScry:DB$ Scry | ScryNum$ 2 | Condition$ Foretold\n"
-                       "K:Foretell:1 B\n");
+    const QString text = QStringLiteral("Name:Poison the Cup\nManaCost:1 B B\nTypes:Instant\n"
+                                        "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBScry\n"
+                                        "SVar:DBScry:DB$ Scry | ScryNum$ 2 | Condition$ Foretold\n"
+                                        "K:Foretell:1 B\n");
     const FaceSupport s = support(text);
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
@@ -86,13 +84,13 @@ TEST(T8_399ConditionGatesConditionP3, AlrundsEpiphanyTokenGateIsSupported)
 {
     // A-Alrund's Epiphany: "If this spell was foretold, create two ... Birds." The Token link's Condition$ Foretold
     // is read; whatever the rest of the chain still needs is not this gate's reason.
-    const QString text = QStringLiteral(
-        "Name:Alrund's Test\nManaCost:5 U U\nTypes:Sorcery\n"
-        "A:SP$ AddTurn | NumTurns$ 1 | SubAbility$ DBToken\n"
-        "SVar:DBToken:DB$ Token | TokenAmount$ 2 | TokenScript$ u_1_1_bird_flying | TokenOwner$ You | "
-        "Condition$ Foretold | SubAbility$ DBChange\n"
-        "SVar:DBChange:DB$ ChangeZone | Origin$ Stack | Destination$ Exile\n"
-        "K:Foretell:5 U U\n");
+    const QString text =
+        QStringLiteral("Name:Alrund's Test\nManaCost:5 U U\nTypes:Sorcery\n"
+                       "A:SP$ AddTurn | NumTurns$ 1 | SubAbility$ DBToken\n"
+                       "SVar:DBToken:DB$ Token | TokenAmount$ 2 | TokenScript$ u_1_1_bird_flying | TokenOwner$ You | "
+                       "Condition$ Foretold | SubAbility$ DBChange\n"
+                       "SVar:DBChange:DB$ ChangeZone | Origin$ Stack | Destination$ Exile\n"
+                       "K:Foretell:5 U U\n");
     const FaceSupport s = support(text);
     EXPECT_FALSE(hasReason(s, QStringLiteral("param:Token.Condition")));
 }
@@ -113,10 +111,10 @@ TEST(T8_399ConditionGatesConditionP3, PalianoDraftConditionStaysManual)
 {
     // Paliano, the High City: the mana ability's `Condition$` is a sentence about the colours chosen while
     // drafting, which a game cannot know. It is not a named condition, so the activation gate refuses it.
-    const QString text = QStringLiteral(
-        "Name:Paliano Test\nManaCost:no cost\nTypes:Legendary Land\n"
-        "A:AB$ Mana | Cost$ T | Produced$ Any | "
-        "Condition$ Add one mana of any color chosen as you drafted cards named CARDNAME.\n");
+    const QString text =
+        QStringLiteral("Name:Paliano Test\nManaCost:no cost\nTypes:Legendary Land\n"
+                       "A:AB$ Mana | Cost$ T | Produced$ Any | "
+                       "Condition$ Add one mana of any color chosen as you drafted cards named CARDNAME.\n");
     const FaceSupport s = support(text);
     EXPECT_TRUE(hasReason(s, QStringLiteral("param:Mana.Condition")));
 }
