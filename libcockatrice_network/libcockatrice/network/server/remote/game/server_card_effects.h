@@ -145,6 +145,9 @@ struct EndOfTurnBuff
     int mustBlockAttackerZoneChanges = -1;
     int recordedAttackerPlayerId = -1;
     int recordedAttackerCardId = -1;
+    /// COMBAT-REQS: a Pump's `CanBlockAny$ True`: the permanent may block any number of creatures this turn
+    /// (blockCapacity reads it like a `CanBlockAny$` static).
+    bool canBlockAny = false;
     /// API-SMALL-1: Fog. All combat damage this turn is prevented. A game-wide buff (card id -1, keyed to the player
     /// whose effect made it), ended with the other buffs at the turn's end.
     bool combatFog = false;
@@ -264,11 +267,12 @@ struct EndOfTurnBuff
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
                removeAllAbilities == o.removeAllAbilities && goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
-               sameAttackerAs(o) && combatFog == o.combatFog && sourceName == o.sourceName &&
-               regenShield == o.regenShield && exileIfDies == o.exileIfDies && exileIfLeaves == o.exileIfLeaves &&
-               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
-               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
-               preventOnce == o.preventOnce && preventGainLifePlayerId == o.preventGainLifePlayerId &&
+               sameAttackerAs(o) && canBlockAny == o.canBlockAny && combatFog == o.combatFog &&
+               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
+               exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount &&
+               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
+               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
+               preventGainLifePlayerId == o.preventGainLifePlayerId &&
                preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&

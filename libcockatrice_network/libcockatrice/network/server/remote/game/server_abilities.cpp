@@ -725,8 +725,10 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         for (const StackRef &ref : game->getStackOrder()) {
             otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
         }
-        const bool instantSpeed = loyaltyAbility && serverrules::activationHasFlash(player->getGame(), library,
-                                                                                    player->getPlayerId(), source);
+        const bool equipAbility = abilityIndex >= face.abilities.size(); // an Equip keyword ability
+        const bool instantSpeed =
+            (loyaltyAbility || equipAbility) &&
+            serverrules::activationHasFlash(player->getGame(), library, player->getPlayerId(), source, equipAbility);
         if (!instantSpeed &&
             (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack)) {
             result.advisory = QStringLiteral("sorcery speed: normally only in your main phase with an empty stack");
