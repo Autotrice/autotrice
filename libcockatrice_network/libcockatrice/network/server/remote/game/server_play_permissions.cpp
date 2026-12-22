@@ -896,6 +896,12 @@ int maxLandPlays(Server_Game *game, int playerId)
             limited = p;
         }
     }
+    // The attack record of the player whose land plays are counted, for an `attackedWithCreaturesThisTurn` term (the
+    // same record the target legality and the cast restriction read).
+    bool limitedAttacked = false;
+    if (const auto history = game->getTurnHistory()) {
+        limitedAttacked = !history->attackedOpponentsByPlayer.value(playerId).isEmpty();
+    }
     // The more-lands answer for @p controller's static: unset when it doesn't ask or the board can't be read, which
     // never restricts.
     auto moreLandsFor = [&](const rules::LandPlayStatic &spec, const Server_Player *controller) -> std::optional<bool> {
@@ -932,7 +938,7 @@ int maxLandPlays(Server_Game *game, int playerId)
             const bool rememberedPlayer = spec.rememberedPlayer && permanentMemoryOf(card).players.contains(playerId);
             if (!spec.isSupported() || spec.commandZone != commandZone ||
                 !conditionHolds(spec, *face, controller, card) ||
-                !spec.affects(isController, moreLandsFor(spec, controller), rememberedPlayer)) {
+                !spec.affects(isController, moreLandsFor(spec, controller), rememberedPlayer, limitedAttacked)) {
                 continue;
             }
             if (spec.forbids) {
@@ -1006,7 +1012,8 @@ int maxLandPlays(Server_Game *game, int playerId)
             Server_Player *hostController =
                 host->getZone() ? qobject_cast<Server_Player *>(host->getZone()->getPlayer()) : nullptr;
             if (!spec.isSupported() || !conditionHolds(spec, source, hostController, host) ||
-                !spec.affects(buff.targetPlayerId == playerId, moreLandsFor(spec, hostController))) {
+                !spec.affects(buff.targetPlayerId == playerId, moreLandsFor(spec, hostController), false,
+                              limitedAttacked)) {
                 continue;
             }
             if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp) != GrantedSurvival::Survives) {
@@ -1029,7 +1036,7 @@ int maxLandPlays(Server_Game *game, int playerId)
         if (!spec.isSupported() || !effect.controller ||
             !conditionHolds(spec, *effect.face, effect.controller, effect.card) ||
             !spec.affects(effect.controller->getPlayerId() == playerId, moreLandsFor(spec, effect.controller),
-                          rememberedPlayer)) {
+                          rememberedPlayer, limitedAttacked)) {
             continue;
         }
         if (spec.forbids) {

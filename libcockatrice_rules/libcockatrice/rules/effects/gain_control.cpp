@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // GainControl / GainControlVariant: the support side. The resolve side is game/effects/gain_control_handler.cpp in
 // the network library. GainControlVariant is the same shape under the AbilityKey some cards use when the new
 // controller is not the caster (e.g. a chosen or targeted player); it reuses every check and the handler below.

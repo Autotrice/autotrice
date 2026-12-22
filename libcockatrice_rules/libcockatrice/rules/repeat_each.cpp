@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // RepeatEach over players: the support side and the chain rewrite. The resolver (game/server_card_effects.cpp)
 // calls RepeatEachPlan::instantiate() once per player while it expands a spell's chain.
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // CharmMemory: the support side of the internal link the Charm resolver splices in after a mode choice, so a card
 // with ChoiceRestriction$ remembers what it picked. The resolve side is game/effects/charm_memory_handler.cpp.
 

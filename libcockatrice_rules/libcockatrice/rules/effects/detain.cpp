@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Detain (CR 701.35): the support side. The resolve side is game/effects/detain_handler.cpp in the network library.
 //
 // "Until your next turn, that permanent can't attack or block and its activated abilities can't be activated."

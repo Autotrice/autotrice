@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "valid_selector.h"
 
 #include "animate_spec.h"
@@ -954,8 +956,12 @@ const QSet<QString> &nameOnlyShareRefs()
     return refs;
 }
 
-bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
+bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
 {
+    // MEMORY-REFS: `Imprinted.ExiledWithSource` names the imprinted cards still in exile, the record `Imprinted`
+    // keeps (an imprint forget trigger drops a card that leaves exile). Read the suffix as the plain reference.
+    const QString prop =
+        QString(rawProp).replace(QLatin1String(" Imprinted.ExiledWithSource"), QLatin1String(" Imprinted"));
     kind = SharesKind::None;
     ref.clear();
     // SHARES-REFS: one shared reference set for every shares-with test; the name test also reads the zone sets.
@@ -2268,11 +2274,11 @@ ValidSelector ValidSelector::parse(const QString &text,
         "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn",
         "firstTurnControlled", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged", "IsRingbearer",
         "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn", "!attackedLastTurn",
-        "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached",
-        "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn",
-        "IsSuspected", "harnessed", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard",
-        "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield",
-        "inRealZoneGraveyard",
+        "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp",
+        "!faceUp", "equipped", "Attached", "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters",
+        "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "FullyUnlocked", "foretold", "prepared",
+        "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard",
+        "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved"};
     ValidSelector selector;
@@ -2371,9 +2377,10 @@ ValidSelector ValidSelector::parse(const QString &text,
                 term.props = props;
             }
         }
-        // A bare `Remembered` base is the remembered cards of this resolve; with any other property the base is a
-        // reference the property would have to consume, which only the rewrites above read.
-        const bool memoryBase = term.base == QLatin1String("Remembered") && term.props.isEmpty();
+        // A `Remembered` base is the remembered cards of this resolve, narrowed by its properties
+        // (`ChangeType$ Remembered.Aura+White`, `ValidCards$ Remembered.Equipment+Attached`): matchTerm reads the
+        // base from the resolve memory and applies the properties to each remembered card.
+        const bool memoryBase = term.base == QLatin1String("Remembered");
         // PLAYER-BASE: a player word handed to the card selector (`Player.EnchantedBy`, `You`, `Opponent.IsCorrupted`)
         // is one form, read by PlayerSpec at the call sites that name a player. The selector names the whole form
         // once, so the reason says which property was meant and not only the base.
@@ -2509,7 +2516,6 @@ ValidSelector ValidSelector::parse(const QString &text,
                                                          "blockedBySource",
                                                          "blockedBySourceLKI",
                                                          "blockingTriggeredAttacker",
-                                                         "blockedThisTurn",
                                                          "blockingRemembered",
                                                          "blockedRemembered",
                                                          "blockedByRemembered",

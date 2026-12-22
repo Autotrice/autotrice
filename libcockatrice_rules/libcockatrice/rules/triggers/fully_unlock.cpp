@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ FullyUnlock (CR 709.5i): a Room's second door was unlocked, so it has both doors unlocked. The server notes it
 // from the same two places as UnlockDoor (an unlock that takes the Room from one unlocked door to two). ValidCard$ is
 // judged against the Room as it stands on the battlefield; ValidPlayer$ You is the Room's controller (who unlocked

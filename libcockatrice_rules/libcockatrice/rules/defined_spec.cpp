@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "defined_spec.h"
 
 namespace rules
@@ -219,7 +221,9 @@ DefinedSpec DefinedSpec::parse(const QString &value)
     } else if (v == QLatin1String("BottomOfLibrary")) {
         // ZO1: the other end of the same named library card; ChangeZone reads it where it reads TopOfLibrary.
         spec.kind = BottomOfLibrary;
-    } else if (v == QLatin1String("Imprinted")) {
+    } else if (v == QLatin1String("Imprinted") || v == QLatin1String("Imprinted.ExiledWithSource")) {
+        // MEMORY-REFS: Imprinted is the cards exiled with the source; ExiledWithSource names that same record
+        // (the imprint forget trigger drops a card that leaves exile), so both read the one set.
         spec.kind = Imprinted;
     } else if (v == QLatin1String("DiscardedCards") || v == QLatin1String("Discarded")) {
         spec.kind = DiscardedCards;

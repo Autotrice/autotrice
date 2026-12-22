@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ RingTemptsYou: the Ring tempted a player (CR 701.54). A T: line with ValidCard$ ("whenever you choose a
 // creature as your Ring-bearer") listens for RingTempts, whose subject is the chosen bearer: ValidCard$ is judged
 // against it and ValidPlayer$ through its controller, the tempted player. A line without ValidCard$ ("whenever the Ring

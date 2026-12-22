@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "control_spec.h"
 
 #include "defined_spec.h"
@@ -111,7 +113,12 @@ void readValidTgts(const ScriptAbility &line, ControlSpec &s, bool allowX = fals
         s.opponentOnly = s.validTgts == QLatin1String("Opponent");
         return;
     }
-    s.tgts = ValidSelector::parse(s.validTgts, allowX);
+    // J5c: a target is judged with the source's combat entry (cardTargetLegality fills the relations), so the
+    // combat-reference forms are readable. An ability whose cost sacrifices its source has no entry to read at
+    // resolve, so it keeps the old refusal (the same guard as script_support's ValidTgts check).
+    const QString cost = line.param(QStringLiteral("Cost"));
+    const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
+    s.tgts = ValidSelector::parse(s.validTgts, allowX, false, !sacSource);
     for (const QString &u : s.tgts.unsupported) {
         addReason(s, QStringLiteral("valid:") + u);
     }
@@ -279,7 +286,9 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
                        QStringLiteral("RememberControlled")},
                       s);
     s.allValid = line.param(QStringLiteral("AllValid")).trimmed();
-    s.allSelector = ValidSelector::parse(s.allValid);
+    // COMBAT-REFS: the mass scan judges every permanent on the battlefield and the resolve refuses an Unknown
+    // answer ("change control by hand"), so the combat-reference forms are read.
+    s.allSelector = ValidSelector::parse(s.allValid, false, false, true);
     for (const QString &u : s.allSelector.unsupported) {
         addReason(s, QStringLiteral("valid:") + u);
     }

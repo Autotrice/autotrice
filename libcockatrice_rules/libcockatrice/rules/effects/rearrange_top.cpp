@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // RearrangeTopOfLibrary and RevealHand: the support side. The resolve side is game/effects/reveal_look_handler.cpp in
 // the network library.
 // RearrangeTopOfLibrary: the caster looks at the top N cards (a number up to kMaxLook) of their own library or a
