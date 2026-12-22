@@ -12,6 +12,7 @@
  *  @ingroup Tests
  */
 
+#include "game_invariants.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -25,6 +26,8 @@
 #include "server_response_containers.h"
 #include "server_room.h"
 
+#include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QElapsedTimer>
@@ -109,6 +112,9 @@ QString g_sourceDir = QFileInfo(__FILE__).absolutePath();
 QString g_cards;       // --cards / FORGE_CARDSFOLDER
 QString g_transcripts; // --transcripts
 QString g_telemetry;   // --telemetry <file>: one JSON line appended per game
+QString g_ledger;      // --ledger <file.jsonl>: issue ledger of the card probe (one entry per signature)
+QString g_emitDir;     // --emit-scenario <dir>: write an xfail scenario_runner file for each new signature
+QString g_shapes;      // --shapes <tsv>: CARD_SHAPES_TSV of card_shape_driver, to fill the ledger's shape keys
 bool g_probeUndo = false;
 QString g_policy = "normal";
 QString g_invariants = "turn"; // every | turn | end
@@ -381,6 +387,12 @@ struct Result
     QString outcome;
     QString outcomeDetail;
     QStringList probeCommands;
+    // Scenario recording (--emit-scenario): the start state and the commands as scenario_runner steps.
+    QJsonObject probeStart;          ///< {"cards": [...], "setup": {...}} at the first probe command
+    QList<QJsonObject> probeSteps;
+    QStringList probeSkipped;        ///< commands with no scenario verb
+    int findingStep = -1;            ///< index into probeSteps of the step that raised the soft finding
+    bool probeTruncated = false;     ///< a seat other than A/B acted; later steps are not recorded
 };
 
 const char *kPhaseNames[] = {"untap",   "upkeep",         "draw",   "main1", "begin_combat", "declare_attackers",
@@ -989,6 +1001,9 @@ private:
         if (turnActions > TURN_BUDGET) {
             fail("1 hang", QString("more than %1 actions in one turn").arg(TURN_BUDGET));
         }
+        if (recordSteps) {
+            recordStep(seat, command);
+        }
         delete lastRc;
         lastRc = new ResponseContainer(0);
         GameEventStorage ges;
@@ -1142,6 +1157,13 @@ private:
     {
         if (finding.isEmpty()) {
             finding = outcome + "|" + detail;
+            int step = int(result.probeSteps.size()) - 1;
+            if (detail.startsWith("RESOLVE_REFUSED")) { // noted after the fact: the step is the last resolve
+                while (step > 0 && !result.probeSteps[step]["do"].toString().startsWith("resolve")) {
+                    --step;
+                }
+            }
+            result.findingStep = step;
         }
     }
 
@@ -1331,6 +1353,8 @@ private:
         newPhase(MAIN1);
         const int setupEnd = int(commandLog.size());
         probeCommandsFrom = setupEnd;
+        result.probeStart = snapshotStart(card);
+        recordSteps = true;
         const int notesBefore = int(notes.size());
         resolveProbeBudget = 2;
         // Cast (or play) the copy in hand.
@@ -1471,6 +1495,290 @@ private:
         checkEliminations();
         passTurn();
         checkpoint(true);
+    }
+
+
+    // ----- scenario recording (--emit-scenario) ---------------------------------------------------------------------
+
+    bool recordSteps = false;
+
+    static QString scenarioZone(const QString &z)
+    {
+        static const QMap<QString, QString> m = {{"table", "battlefield"}, {"grave", "graveyard"}, {"rfg", "exile"},
+                                                 {"hand", "hand"},         {"stack", "stack"},    {"command", "command"}};
+        return m.value(z);
+    }
+
+    /// "Name" or "Name#k" (the k-th copy in that zone, in zone order): how a scenario file names a card. Empty if absent.
+    QString refOf(int seat, const QString &zoneName, int cardId) const
+    {
+        const Server_CardZone *z = seat >= 0 ? players[seat]->getZones().value(zoneName, nullptr) : nullptr;
+        if (!z) {
+            return {};
+        }
+        QString name;
+        int nth = 0;
+        for (const Server_Card *c : z->getCards()) {
+            if (c->getId() == cardId) {
+                nth = 0;
+                name = c->getName();
+                for (const Server_Card *d : z->getCards()) {
+                    if (d == c) {
+                        break;
+                    }
+                    nth += d->getName() == name ? 1 : 0;
+                }
+                break;
+            }
+        }
+        return name.isEmpty() ? QString() : (nth ? name + "#" + QString::number(nth + 1) : name);
+    }
+
+    /// The start state as scenario setup: both seats' hand, battlefield, graveyard, exile (ephemeral cards skipped).
+    QJsonObject snapshotStart(const QString &card) const
+    {
+        static const QStringList basics = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
+        QSet<QString> names{card, "Grizzly Bears"};
+        QJsonObject setup;
+        setup["active"] = seatName(game->getActivePlayer() >= 0 ? game->getActivePlayer() : 0);
+        setup["phase"] = "main1";
+        for (int i = 0; i < 2; ++i) {
+            QJsonObject mine;
+            for (const char *zn : {ZoneNames::HAND, ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE}) {
+                const Server_CardZone *z = players[i]->getZones().value(zn, nullptr);
+                QJsonArray list;
+                for (const Server_Card *c : z ? z->getCards() : QList<Server_Card *>()) {
+                    if (ephemeral(c)) {
+                        continue;
+                    }
+                    names.insert(c->getName());
+                    const bool ready = QString(zn) == ZoneNames::TABLE && !c->getSummoningSick() && !basics.contains(c->getName());
+                    if (c->getTapped() || ready) {
+                        QJsonObject o{{"name", c->getName()}};
+                        if (c->getTapped()) {
+                            o["tapped"] = true;
+                        }
+                        if (ready) {
+                            o["ready"] = true;
+                        }
+                        list << o;
+                    } else {
+                        list << c->getName();
+                    }
+                }
+                if (!list.isEmpty()) {
+                    mine[scenarioZone(zn)] = list;
+                }
+            }
+            setup[seatName(i)] = mine;
+        }
+        QJsonArray cards;
+        for (const QString &n : QStringList(names.begin(), names.end())) {
+            cards << n;
+        }
+        return {{"cards", cards}, {"setup", setup}};
+    }
+
+    /// Translates a command the probe is about to send into a scenario step; those with no verb are listed as skipped.
+    void recordStep(int seat, const GameCommand &c)
+    {
+        const QString debug = QString::fromStdString(c.ShortDebugString());
+        if (debug.contains("[Command_Query")) {
+            return;
+        }
+        if (seat > 1) {
+            result.probeTruncated = true;
+            recordSteps = false;
+            return;
+        }
+        const QString zoneTable = ZoneNames::TABLE;
+        QJsonObject s;
+        if (seat == 1) {
+            s["by"] = "B";
+        }
+        auto skip = [&]() { result.probeSkipped << debug.section("]", 0, 0).mid(1) + ": " + debug.left(100); };
+        auto seatOfPid = [&](int pid) { return seatByPlayerId(pid); };
+        if (c.HasExtension(Command_MoveCard::ext)) {
+            const auto &m = c.GetExtension(Command_MoveCard::ext);
+            const QString from = QString::fromStdString(m.start_zone());
+            const QString to = QString::fromStdString(m.target_zone());
+            const int mine = players[seat]->getPlayerId();
+            if (m.cards_to_move().card_size() != 1 || from == ZoneNames::DECK || scenarioZone(from).isEmpty() ||
+                scenarioZone(to).isEmpty() || m.target_player_id() != mine || m.start_player_id() != mine) {
+                return skip();
+            }
+            const auto &item = m.cards_to_move().card(0);
+            const QString ref = refOf(seat, from, item.card_id());
+            if (ref.isEmpty()) {
+                return skip();
+            }
+            s["do"] = "move";
+            s["card"] = ref;
+            s["from"] = scenarioZone(from);
+            s["to"] = scenarioZone(to);
+            if (item.has_active_face()) {
+                s["face"] = QString::fromStdString(item.active_face());
+            }
+            if (item.face_down()) {
+                s["face_down"] = true;
+            }
+        } else if (c.HasExtension(Command_ResolveCard::ext)) {
+            const int id = c.GetExtension(Command_ResolveCard::ext).card_id();
+            const Server_Card *card = zone(seat, ZoneNames::STACK)->getCard(id);
+            const QString ref = refOf(seat, ZoneNames::STACK, id);
+            if (!card || ref.isEmpty()) {
+                return skip();
+            }
+            if (card->isOfferedTrigger()) {
+                s["do"] = "resolve_offer";
+                s["source"] = card->getName();
+            } else {
+                s["do"] = "resolve";
+                s["card"] = ref;
+            }
+        } else if (c.HasExtension(Command_UndoResolve::ext) || c.HasExtension(Command_UndoMana::ext)) {
+            s["do"] = "undo";
+            s["what"] = c.HasExtension(Command_UndoMana::ext) ? "mana" : "resolve";
+        } else if (c.HasExtension(Command_TapForMana::ext)) {
+            const auto &t = c.GetExtension(Command_TapForMana::ext);
+            const QString ref = refOf(seat, ZoneNames::TABLE, t.card_id());
+            if (ref.isEmpty()) {
+                return skip();
+            }
+            s["do"] = "tap_for_mana";
+            s["card"] = ref;
+            s["index"] = int(t.ability_index());
+            QJsonArray choice;
+            for (const auto &ch : t.choice()) {
+                choice << QString::fromStdString(ch);
+            }
+            if (!choice.isEmpty()) {
+                s["choice"] = choice;
+            }
+        } else if (c.HasExtension(Command_PayCost::ext)) {
+            const auto &pc = c.GetExtension(Command_PayCost::ext);
+            const QString from = pc.has_zone() ? QString::fromStdString(pc.zone()) : QString(ZoneNames::STACK);
+            const QString ref = refOf(seat, from, pc.card_id());
+            if (ref.isEmpty() || pc.sources_size() > 0 || pc.has_life() || pc.kicks() || pc.buyback() || pc.alt_cost() || pc.force()) {
+                return skip();
+            }
+            s["do"] = "pay_cost";
+            s["card"] = ref;
+            s["from"] = scenarioZone(from);
+            if (pc.preview()) {
+                s["preview"] = true;
+            }
+            if (pc.has_x()) {
+                s["x"] = int(pc.x());
+            }
+            if (pc.has_payment()) {
+                const auto &pay = pc.payment();
+                QJsonObject o;
+                const std::pair<const char *, int> amounts[] = {{"w", pay.w()}, {"u", pay.u()}, {"b", pay.b()},
+                                                                {"r", pay.r()}, {"g", pay.g()}, {"c", pay.c()}};
+                for (const auto &a : amounts) {
+                    if (a.second) {
+                        o[a.first] = a.second;
+                    }
+                }
+                s["payment"] = o;
+            }
+        } else if (c.HasExtension(Command_ActivateAbility::ext)) {
+            const auto &a = c.GetExtension(Command_ActivateAbility::ext);
+            const QString ref = refOf(seat, ZoneNames::TABLE, a.card_id());
+            if (ref.isEmpty() || a.unearth() || a.cast_prepared() || a.cycle()) {
+                return skip();
+            }
+            s["do"] = "activate";
+            s["card"] = ref;
+            if (a.has_ability_key() && !a.ability_key().empty()) {
+                // The key embeds card ids; name them so the scenario survives different ids.
+                QStringList parts = QString::fromStdString(a.ability_key()).split(':');
+                // Keys read "<kind>:<index>:<granting card id>:<name>:<api>"; only the id (third part) is a card.
+                bool ok = false;
+                if (parts.size() > 2 && parts[2].toInt(&ok) >= 0 && ok) {
+                    const QString idRef = refOf(seat, ZoneNames::TABLE, parts[2].toInt());
+                    parts[2] = idRef.isEmpty() ? parts[2] : "{id:" + idRef + "}";
+                }
+                s["key"] = parts.join(':');
+            } else {
+                s["index"] = int(a.ability_index());
+            }
+            if (a.pay_cost()) {
+                s["pay_cost"] = true;
+            }
+            if (a.has_x()) {
+                s["x"] = int(a.x());
+            }
+        } else if (c.HasExtension(Command_CreateArrow::ext)) {
+            const auto &a = c.GetExtension(Command_CreateArrow::ext);
+            const QString from = QString::fromStdString(a.start_zone());
+            const QString ref = refOf(seat, from, a.start_card_id());
+            const int targetSeat = seatOfPid(a.target_player_id());
+            if (ref.isEmpty() || targetSeat < 0 || targetSeat > 1 || scenarioZone(from).isEmpty()) {
+                return skip();
+            }
+            QJsonObject target{{"player", seatName(targetSeat)}};
+            if (a.target_card_id() >= 0) {
+                const QString tz = QString::fromStdString(a.target_zone());
+                const QString tref = refOf(targetSeat, tz, a.target_card_id());
+                if (tref.isEmpty() || scenarioZone(tz).isEmpty()) {
+                    return skip();
+                }
+                target["card"] = tref;
+                target["zone"] = scenarioZone(tz);
+            }
+            s["do"] = "create_arrow";
+            s["card"] = ref;
+            s["from"] = scenarioZone(from);
+            s["target"] = target;
+        } else if (c.HasExtension(Command_SetCardCounter::ext)) {
+            const auto &sc = c.GetExtension(Command_SetCardCounter::ext);
+            const QString ref = refOf(seat, QString::fromStdString(sc.zone()), sc.card_id());
+            if (ref.isEmpty() || !sc.has_counter_type() || scenarioZone(QString::fromStdString(sc.zone())) != "battlefield") {
+                return skip();
+            }
+            s["do"] = "set_counter";
+            s["card"] = ref;
+            s["counter"] = QString::fromStdString(sc.counter_type());
+            s["value"] = int(sc.counter_value());
+        } else if (c.HasExtension(Command_SetCardAttr::ext)) {
+            const auto &sa = c.GetExtension(Command_SetCardAttr::ext);
+            const QString ref = refOf(seat, QString::fromStdString(sa.zone()), sa.card_id());
+            if (ref.isEmpty() || sa.attribute() != AttrTapped || scenarioZone(QString::fromStdString(sa.zone())) != "battlefield") {
+                return skip();
+            }
+            s["do"] = "set_attr";
+            s["card"] = ref;
+            s["attr"] = "tapped";
+            s["value"] = QString::fromStdString(sa.attr_value());
+        } else if (c.HasExtension(Command_SetActivePhase::ext)) {
+            const int phase = int(c.GetExtension(Command_SetActivePhase::ext).phase());
+            if (phase < 0 || phase > 10) {
+                return skip();
+            }
+            s["do"] = "set_phase";
+            s["phase"] = kPhaseNames[phase];
+        } else if (c.HasExtension(Command_NextTurn::ext)) {
+            s["do"] = "next_turn";
+        } else if (c.HasExtension(Command_PromptResponse::ext)) {
+            const auto &pr = c.GetExtension(Command_PromptResponse::ext);
+            if (pr.amount_size() > 0 || pr.has_text()) {
+                return skip();
+            }
+            s["do"] = "answer_prompt";
+            QJsonArray options;
+            for (const auto o : pr.option()) {
+                options << int(o);
+            }
+            s["options"] = options;
+            if (pr.cancel()) {
+                s["cancel"] = true;
+            }
+        } else {
+            return skip();
+        }
+        result.probeSteps << s;
     }
 
     int probeCommandsFrom = 0;
@@ -2326,45 +2634,30 @@ private:
 
     static bool ephemeral(const Server_Card *card)
     {
-        return card->getDestroyOnZoneChange() || card->isOfferedTrigger();
+        return gameinv::ephemeral(card);
+    }
+
+    /// Fails the run with a "<rule>|<text>" violation from game_invariants.h.
+    bool failViolation(const QString &violation)
+    {
+        if (violation.isEmpty()) {
+            return false;
+        }
+        fail(violation.section('|', 0, 0), violation.section('|', 1));
+        return true;
     }
 
     /// Invariant 2: every non-token card of an owner is in exactly one of that owner's zones, and the pointers agree.
     void checkConservation()
     {
+        if (failViolation(gameinv::pointerViolation(players, SEATS))) {
+            return;
+        }
         for (int i = 0; i < SEATS && !failed; ++i) {
             if (players[i]->getConceded()) {
                 continue;
             }
-            int count = 0;
-            for (Server_CardZone *z : players[i]->getZones()) {
-                for (Server_Card *card : z->getCards()) {
-                    if (card->getZone() != z) {
-                        fail("2 card conservation", QString("%1#%2 thinks it is in another zone than %3 of %4").arg(card->getName()).arg(card->getId()).arg(z->getName(), seatName(i)));
-                        return;
-                    }
-                    if (z->getPlayer() != players[i]) {
-                        fail("2 card conservation", QString("zone %1 of %2 belongs to another player").arg(z->getName(), seatName(i)));
-                        return;
-                    }
-                    if (!ephemeral(card)) {
-                        ++count;
-                    }
-                    if (Server_Card *parent = card->getParentCard()) {
-                        if (!parent->getAttachedCards().contains(card) || !parent->getZone() ||
-                            parent->getZone()->getName() != ZoneNames::TABLE) {
-                            fail("2 pointer integrity", QString("%1#%2 has a dangling parent %3").arg(card->getName()).arg(card->getId(), 0).arg(parent->getName()));
-                            return;
-                        }
-                    }
-                    for (Server_Card *att : card->getAttachedCards()) {
-                        if (att->getParentCard() != card) {
-                            fail("2 pointer integrity", QString("%1 lists attached %2 that points elsewhere").arg(card->getName(), att->getName()));
-                            return;
-                        }
-                    }
-                }
-            }
+            const int count = gameinv::cardCount(players[i]);
             if (count != initialCards[i]) {
                 fail("2 card conservation", QString("seat %1 has %2 non-token cards, started with %3\n%4").arg(seatName(i)).arg(count).arg(initialCards[i]).arg(board()));
                 return;
@@ -2375,39 +2668,7 @@ private:
     /// Invariant 3: nothing off the battlefield keeps battlefield-only state.
     void checkLifecycle()
     {
-        for (int i = 0; i < SEATS && !failed; ++i) {
-            if (players[i]->getConceded()) {
-                continue;
-            }
-            for (Server_CardZone *z : players[i]->getZones()) {
-                if (z->getName() == ZoneNames::TABLE) {
-                    continue;
-                }
-                for (Server_Card *card : z->getCards()) {
-                    if (ephemeral(card)) {
-                        continue;
-                    }
-                    QStringList dirty;
-                    if (card->getTapped()) dirty << "tapped";
-                    if (card->getAttacking()) dirty << "attacking";
-                    if (card->getSummoningSick()) dirty << "summoning sick";
-                    if (card->getDamage() > 0) dirty << "damage";
-                    for (int count : card->getCounters()) {
-                        if (count > 0) {
-                            dirty << "counters";
-                            break;
-                        }
-                    }
-                    if (!card->getChosenCards().isEmpty()) dirty << "chosen cards";
-                    if (!card->getImprintedCards().isEmpty()) dirty << "imprinted cards";
-                    if (!card->getCopyOf().isEmpty()) dirty << "copyOf";
-                    if (!dirty.isEmpty()) {
-                        fail("3 lifecycle hygiene", QString("%1#%2 in %3's %4 keeps: %5").arg(card->getName()).arg(card->getId()).arg(seatName(i), z->getName(), dirty.join(", ")));
-                        return;
-                    }
-                }
-            }
-        }
+        failViolation(gameinv::lifecycleViolation(players, SEATS));
     }
 
     /// Invariant 4: the reconnect snapshot each seat would get matches the live state and hides what it must.
@@ -2558,10 +2819,224 @@ void emitTelemetry(const Options &opt, const Result &r, const QString &tier)
     }
 }
 
-/// One probe as a JSON line: card, policy, seed, outcome, detail and the commands sent.
-void emitProbe(const Options &opt, const Result &r, const QString &policy)
+
+// ----- issue ledger and scenario emitter (--ledger, --emit-scenario) --------------------------------------------------
+
+struct Issue
 {
+    QString id;      ///< short hash of the signature
+    QString cls;     ///< outcome class
+    QString api;     ///< Forge API of the ability involved (best effort)
+    QString detail;  ///< normalized detail
+};
+
+/// Strips what differs between cards and runs: the card's name, "Name#id", digits and extra blanks.
+QString normalizeDetail(const QString &detail, const QString &card)
+{
+    QString d = detail;
+    d.replace(QRegularExpression(":\\s*[^:]*?#\\d+(?= in )"), ": <card>"); // "3 lifecycle hygiene: <any name>#12 in A's rfg"
+    d.replace(card, "<card>");
+    d.replace("Grizzly Bears", "<card>");
+    d.remove(QRegularExpression("#\\d+"));
+    d.remove(QRegularExpression("\\d+"));
+    return d.replace(QRegularExpression("\\s+"), " ").trimmed();
+}
+
+/// The API of the ability the finding is about: a granted ability's key names it, else the script's first ability line.
+QString apiOf(const Options &opt, const Result &r)
+{
+    const int step = r.findingStep >= 0 ? r.findingStep : int(r.probeSteps.size()) - 1;
+    if (step >= 0 && step < r.probeSteps.size() && r.probeSteps[step].contains("key")) {
+        QString name = r.probeSteps[step]["key"].toString().section(':', -1);
+        name.remove(QRegularExpression("^(AB|SP|DB)"));
+        return name;
+    }
+    const QRegularExpressionMatch m =
+        QRegularExpression("(?:^|\\n)\\s*(?:A:)?(?:SP|AB|DB)\\$\\s*(\\w+)").match(readFile(opt.cards + "/" + scriptFile(opt.probeCard)));
+    return m.hasMatch() ? m.captured(1) : QString("unknown");
+}
+
+Issue issueOf(const Options &opt, const Result &r)
+{
+    Issue is;
+    is.cls = r.outcome;
+    is.api = apiOf(opt, r);
+    is.detail = normalizeDetail(r.outcomeDetail, opt.probeCard);
+    is.id = QString::fromLatin1(QCryptographicHash::hash((is.cls + "|" + is.api + "|" + is.detail).toUtf8(), QCryptographicHash::Sha1).toHex().left(8));
+    return is;
+}
+
+/// Line-shape keys of the cards named in CARD_SHAPES_TSV rows (samples column), at most 8.
+QJsonArray shapesOf(const QString &card)
+{
+    QJsonArray out;
+    if (g_shapes.isEmpty()) {
+        return out;
+    }
+    const QStringList lines = readFile(g_shapes).split('\n');
+    for (int i = 1; i < lines.size() && out.size() < 8; ++i) {
+        const QStringList cols = lines[i].trimmed().split('\t');
+        if (cols.size() > 5) {
+            for (const QString &sample : cols[5].split('|')) {
+                if (sample.trimmed() == card) {
+                    out << cols[0];
+                    break;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+QString slug(const QString &s)
+{
+    QString out;
+    for (const QChar c : s.toLower()) {
+        out += c.isLetterOrNumber() ? c : QChar('-');
+    }
+    return out.replace(QRegularExpression("-+"), "-").remove(QRegularExpression("^-|-$"));
+}
+
+/// Writes the scenario for @p is into @p dir unless a file for the signature exists. Returns its path, or "" with @p why.
+QString emitScenario(const Options &opt, const Result &r, const QString &policy, const Issue &is, const QString &dir, QString *why)
+{
+    const QDir d(dir);
+    const QStringList existing = d.entryList({"*-" + is.id + ".json"});
+    if (!existing.isEmpty()) {
+        return d.filePath(existing.first());
+    }
+    QList<QJsonObject> steps = r.probeSteps;
+    if (steps.isEmpty() || r.probeStart.isEmpty()) {
+        *why = "no steps recorded";
+        return {};
+    }
+    const QString cls = r.outcome;
+    if (cls == "support_mismatch") {
+        const int at = qBound(0, r.findingStep, int(steps.size()) - 1);
+        steps = steps.mid(0, at + 1);
+        QJsonObject expect;
+        expect["accepted"] = true; // not refused, and no RESOLVE_REFUSED notice
+        if (r.outcomeDetail.contains("{T} was not paid")) {
+            expect["cards"] = QJsonArray{QJsonObject{{"name", steps[at]["card"].toString()}, {"zone", "battlefield"}, {"tapped", true}}};
+        }
+        steps[at]["expect"] = expect;
+    } else if (cls == "invariant:2" || cls == "invariant:3") {
+        steps.last()["expect"] = QJsonObject{{"invariants", true}};
+    } else if (cls == "invariant:4") {
+        steps << QJsonObject{{"do", "assert_reconnect_parity"}};
+    } else if (cls == "undo_mismatch") {
+        // Snapshot before each undone step; each undo must bring that state back.
+        int snap = 0;
+        for (int i = 0; i < steps.size(); ++i) {
+            if (steps[i]["do"].toString() != "undo") {
+                continue;
+            }
+            const bool mana = steps[i]["what"].toString() == "mana";
+            int j = i - 1;
+            while (j >= 0 && !(mana ? steps[j]["do"].toString() == "tap_for_mana" : steps[j]["do"].toString().startsWith("resolve"))) {
+                --j;
+            }
+            if (j < 0) {
+                continue;
+            }
+            const QString name = "before-" + QString::number(++snap);
+            steps[i]["expect"] = QJsonObject{{"matches_snapshot", name}};
+            steps.insert(j, QJsonObject{{"do", "snapshot"}, {"name", name}});
+            ++i;
+        }
+    } else {
+        *why = "class " + cls + " has no scenario form";
+        return {};
+    }
+    QJsonArray stepArray;
+    for (const QJsonObject &s : steps) {
+        stepArray << s;
+    }
+    const QString name = slug(opt.probeCard) + "-" + slug(cls) + "-" + is.id;
     QJsonObject o;
+    o["name"] = name;
+    o["origin"] = QString("found by sim_runner --probe-card \"%1\" --policy %2 --seed %3%4: %5 (%6)")
+                      .arg(opt.probeCard, policy, QString::number(opt.seed), opt.probeLore ? QString(" --probe-lore %1").arg(opt.probeLore) : QString(),
+                           cls, r.outcomeDetail.left(160));
+    o["xfail"] = is.id;
+    o["cards"] = r.probeStart["cards"];
+    o["setup"] = r.probeStart["setup"];
+    o["steps"] = stepArray;
+    if (!r.probeSkipped.isEmpty()) {
+        o["skipped_commands"] = QJsonArray::fromStringList(r.probeSkipped);
+    }
+    QDir().mkpath(dir);
+    const QString path = d.filePath(name + ".json");
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        *why = "cannot write " + path;
+        return {};
+    }
+    f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
+    return path;
+}
+
+/// Merges one probe into the ledger (JSON lines, one entry per signature id).
+void updateLedger(const Options &opt, const Issue &is, const QString &policy, const QString &scenarioPath)
+{
+    QList<QJsonObject> entries;
+    for (const QString &line : readFile(g_ledger).split('\n', Qt::SkipEmptyParts)) {
+        entries << QJsonDocument::fromJson(line.toUtf8()).object();
+    }
+    const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    QJsonObject *e = nullptr;
+    for (QJsonObject &x : entries) {
+        if (x["id"].toString() == is.id) {
+            e = &x;
+        }
+    }
+    if (!e) {
+        entries << QJsonObject{{"id", is.id}, {"class", is.cls}, {"api", is.api}, {"detail", is.detail}, {"count", 0}, {"first_seen", now}};
+        e = &entries.last();
+    }
+    (*e)["count"] = (*e)["count"].toInt() + 1;
+    (*e)["last_seen"] = now;
+    QJsonArray cards = (*e)["cards"].toArray();
+    bool known = false;
+    for (const QJsonValue &c : cards) {
+        known = known || c.toString() == opt.probeCard;
+    }
+    if (!known && cards.size() < 5) {
+        cards << opt.probeCard;
+    }
+    (*e)["cards"] = cards;
+    QJsonArray shapes = (*e)["shapes"].toArray();
+    for (const QJsonValue &k : shapesOf(opt.probeCard)) {
+        bool have = false;
+        for (const QJsonValue &h : shapes) {
+            have = have || h == k;
+        }
+        if (!have && shapes.size() < 12) {
+            shapes << k;
+        }
+    }
+    (*e)["shapes"] = shapes;
+    if (!e->contains("repro")) {
+        (*e)["repro"] = QString("sim_runner --probe-card \"%1\" --policy %2 --seed %3%4")
+                            .arg(opt.probeCard, policy, QString::number(opt.seed),
+                                 opt.probeLore ? QString(" --probe-lore %1").arg(opt.probeLore) : QString());
+    }
+    if (!scenarioPath.isEmpty() && (*e)["scenario"].toString().isEmpty()) {
+        (*e)["scenario"] = scenarioPath;
+    }
+    QFile f(g_ledger);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        for (const QJsonObject &x : entries) {
+            f.write(QJsonDocument(x).toJson(QJsonDocument::Compact) + "\n");
+        }
+    }
+}
+
+/// One probe as a JSON line: card, policy, seed, outcome, detail and the commands sent (and, with the ledger,
+/// the signature id and scenario file).
+void emitProbe(const Options &opt, const Result &r, const QString &policy, const QJsonObject &extra = {})
+{
+    QJsonObject o = extra;
     o["card"] = opt.probeCard;
     o["policy"] = policy;
     o["seed"] = QString::number(opt.seed);
@@ -2712,6 +3187,12 @@ int main(int argc, char **argv)
             single = true;
         } else if (arg == "--probe-lore") {
             cli.probeLore = next().toInt();
+        } else if (arg == "--ledger") {
+            g_ledger = next();
+        } else if (arg == "--emit-scenario") {
+            g_emitDir = next();
+        } else if (arg == "--shapes") {
+            g_shapes = next();
         } else if (arg == "--telemetry") {
             g_telemetry = next();
         } else if (arg == "--transcripts") {
@@ -2754,7 +3235,23 @@ int main(int argc, char **argv)
         if (!cli.probeCard.isEmpty()) {
             Sim probe(cli);
             const Result r = probe.run();
-            emitProbe(cli, r, probePolicy);
+            QJsonObject extra;
+            if (r.outcome != "ok" && r.outcome != "manual" && (!g_ledger.isEmpty() || !g_emitDir.isEmpty())) {
+                const Issue is = issueOf(cli, r);
+                QString scenario, why;
+                if (!g_emitDir.isEmpty()) {
+                    scenario = emitScenario(cli, r, probePolicy, is, g_emitDir, &why);
+                    if (scenario.isEmpty()) {
+                        std::cerr << "no scenario for " << is.id.toStdString() << ": " << why.toStdString() << std::endl;
+                    }
+                }
+                if (!g_ledger.isEmpty()) {
+                    updateLedger(cli, is, probePolicy, scenario);
+                }
+                extra["signature"] = is.id;
+                extra["scenario"] = scenario;
+            }
+            emitProbe(cli, r, probePolicy, extra);
             return 0;
         }
         Sim sim(cli);

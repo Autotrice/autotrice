@@ -35,3 +35,14 @@ snapshot reproducible, no seat sees another's hand or library names). Extra expe
 
 Matrix files (`matrix/`) list every path that changes one piece of state. `matrix/taps.json` rows: by hand, by attacking,
 for mana. Still missing (a new way to tap a permanent needs a new row): a T-cost ability, a Tap effect, tap-all.
+
+Found scenarios (`found/`): written by `sim_runner --probe-card <name> [--probe-lore N] --ledger tests/sim/issues.jsonl
+--emit-scenario tests/scenarios/found` (`--shapes <CARD_SHAPES_TSV>` fills the ledger's shape keys). One file per issue
+signature (`<card>-<class>-<id>.json`), `xfail` is the signature id, so a fix turns it into "remove xfail". Ledger entries
+(id, class, api, normalized detail, count, first_seen, last_seen, shapes, up to 5 cards, repro, scenario) merge by id.
+`scenario_runner` collects every `*.json` below its folder, so `found/` needs no registration. Setup entries may carry
+`"ready": true` (battlefield: not summoning sick). Verbs added for the emitter: `create_arrow {card, from?, target:{player,
+card?, zone?}}`, `set_counter {card, counter, value}`, `snapshot {name}`; `activate` takes `key` (granted ability; `{id:Name#2}`
+stands for that card's id), `pay_cost`, `x`; `pay_cost` takes `payment {w,u,b,r,g,c}` and `x`. Expectations added: `accepted`
+(not refused, no RESOLVE_REFUSED notice), `invariants` (sim_runner's invariants 2 and 3, shared in `tests/sim/game_invariants.h`),
+`matches_snapshot "<name>"` (the board equals the earlier snapshot: undo restores state). Invariant 4 is `assert_reconnect_parity`.

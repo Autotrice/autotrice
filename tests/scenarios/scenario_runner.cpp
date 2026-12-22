@@ -13,6 +13,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_counter.h"
+#include "../sim/game_invariants.h"
 #include "game/server_player.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
 #include "server.h"
@@ -29,6 +30,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -41,7 +43,9 @@
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -252,6 +256,8 @@ private:
     QMap<QString, QPair<int, int>> refs; ///< "Name#2" -> (owner index, card id) as placed by setup, for the log only
     Event_PromptRequest lastPrompt;
     QString lastRefusal;
+    QMap<QString, QString> snapshots; ///< "snapshot" verb: name -> board()
+    int initialCards[MAX_PLAYERS] = {}; ///< non-token cards per seat once setup is done (invariant 2)
     QSet<int> lastNotices; // notice types the last command sent
     Response::ResponseCode lastCode = Response::RespOk;
 
@@ -422,6 +428,9 @@ private:
                     if (v.isObject() && v.toObject()["tapped"].toBool()) {
                         card->setTapped(true);
                     }
+                    if (v.isObject() && v.toObject()["ready"].toBool()) {
+                        card->setSummoningSick(false); // it has been under its controller's control since the turn began
+                    }
                     refs[who + ":" + ref] = {pi, card->getId()};
                 }
             }
@@ -454,6 +463,9 @@ private:
                 return "setup: unknown phase " + setup["phase"].toString();
             }
             game->setActivePhase(phase);
+        }
+        for (int i = 0; i < nPlayers; ++i) {
+            initialCards[i] = gameinv::cardCount(players[i]);
         }
         return {};
     }
@@ -634,7 +646,61 @@ private:
             }
             auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
             cmd->set_card_id(card->getId());
-            cmd->set_ability_index(s["index"].toInt(0));
+            if (s.contains("key")) {
+                // "{id:Name#2}" in a key stands for that battlefield card's id.
+                QString key = s["key"].toString();
+                static const QRegularExpression idRef("\\{id:([^}]*)\\}");
+                for (QRegularExpressionMatch m = idRef.match(key); m.hasMatch(); m = idRef.match(key)) {
+                    Server_Card *named = find({{"card", m.captured(1)}}, "card", by, "battlefield");
+                    if (!named) {
+                        return "no card " + m.captured(1) + " for the ability key";
+                    }
+                    key.replace(m.capturedStart(), m.capturedLength(), QString::number(named->getId()));
+                }
+                cmd->set_ability_key(key.toStdString());
+            } else {
+                cmd->set_ability_index(s["index"].toInt(0));
+            }
+            cmd->set_pay_cost(s["pay_cost"].toBool(false));
+            if (s.contains("x")) {
+                cmd->set_x(s["x"].toInt());
+            }
+        } else if (verb == "create_arrow") {
+            Server_Card *card = find(s, "card", by, s["from"].toString("stack"));
+            Server_Player *target = playerOf(s["target"].toObject()["player"].toString());
+            if (!card || !target) {
+                return "no card " + s["card"].toString() + " or target player for the arrow";
+            }
+            auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+            cmd->set_start_player_id(player->getPlayerId());
+            cmd->set_start_zone(zoneOf(s["from"].toString("stack")));
+            cmd->set_start_card_id(card->getId());
+            cmd->set_target_player_id(target->getPlayerId());
+            if (s["target"].toObject().contains("card")) {
+                const QJsonObject t = s["target"].toObject();
+                Server_Card *tc = find({{"card", t["card"].toString()}, {"owner", t["player"].toString()}}, "card", by,
+                                       t["zone"].toString("battlefield"));
+                if (!tc) {
+                    return "no arrow target " + t["card"].toString();
+                }
+                cmd->set_target_zone(zoneOf(t["zone"].toString("battlefield")));
+                cmd->set_target_card_id(tc->getId());
+            }
+            cmd->mutable_arrow_color()->set_r(255);
+        } else if (verb == "set_counter") {
+            Server_Card *card = find(s, "card", by, "battlefield");
+            if (!card) {
+                return "no card " + s["card"].toString() + " on the battlefield";
+            }
+            auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
+            cmd->set_zone(ZoneNames::TABLE);
+            cmd->set_card_id(card->getId());
+            cmd->set_counter_type(s["counter"].toString().toStdString());
+            cmd->set_counter_value(s["value"].toInt());
+        } else if (verb == "snapshot") {
+            snapshots[s["name"].toString()] = board();
+            log << QString("step %1: snapshot %2").arg(number).arg(s["name"].toString());
+            return {};
         } else if (verb == "tap_for_mana") {
             Server_Card *card = find(s, "card", by, "battlefield");
             if (!card) {
@@ -709,6 +775,19 @@ private:
             auto *cmd = command.MutableExtension(Command_PayCost::ext);
             cmd->set_card_id(card->getId());
             cmd->set_preview(s["preview"].toBool(false));
+            if (s.contains("x")) {
+                cmd->set_x(s["x"].toInt());
+            }
+            if (s.contains("payment")) {
+                const QJsonObject pay = s["payment"].toObject();
+                auto *pool = cmd->mutable_payment();
+                pool->set_w(pay["w"].toInt());
+                pool->set_u(pay["u"].toInt());
+                pool->set_b(pay["b"].toInt());
+                pool->set_r(pay["r"].toInt());
+                pool->set_g(pay["g"].toInt());
+                pool->set_c(pay["c"].toInt());
+            }
             for (const QJsonValue &v : s["sources"].toArray()) {
                 Server_Card *src = find({{"card", v.toObject()["card"].toString()}}, "card", by, "battlefield");
                 if (!src) {
@@ -772,6 +851,24 @@ private:
         return expect(s["expect"].toObject(), code);
     }
 
+    /// "<rule>|<text>" for the first broken invariant of game_invariants.h, else empty.
+    QString invariantViolation() const
+    {
+        if (const QString v = gameinv::pointerViolation(players, nPlayers); !v.isEmpty()) {
+            return v;
+        }
+        for (int i = 0; i < nPlayers; ++i) {
+            const int count = gameinv::cardCount(players[i]);
+            if (count != initialCards[i]) {
+                return QString("2 card conservation|seat %1 has %2 non-token cards, started with %3")
+                    .arg(gameinv::seatLetter(i))
+                    .arg(count)
+                    .arg(initialCards[i]);
+            }
+        }
+        return gameinv::lifecycleViolation(players, nPlayers);
+    }
+
     /// What a (re)joining seat is sent: every seat's view must be reproducible, and no seat may see another seat's
     /// hand or library names.
     QString reconnectParity()
@@ -824,6 +921,24 @@ private:
             }
         } else if (code != Response::RespOk) {
             return QString("command refused: code %1 %2").arg(int(code)).arg(lastRefusal);
+        }
+        if (e["accepted"].toBool(false) && !lastRefusal.isEmpty()) { // accepted: not even a RESOLVE_REFUSED notice
+            return "the command was accepted but refused to resolve: " + lastRefusal;
+        }
+        if (e.contains("matches_snapshot")) {
+            const QString name = e["matches_snapshot"].toString();
+            if (!snapshots.contains(name)) {
+                return "no snapshot " + name;
+            }
+            if (snapshots[name] != board()) {
+                return QString("state differs from snapshot %1\n--- then\n%2\n--- now\n%3").arg(name, snapshots[name], board());
+            }
+        }
+        if (e["invariants"].toBool(false)) { // sim_runner's invariants 2 and 3 (shared in game_invariants.h)
+            const QString broken = invariantViolation();
+            if (!broken.isEmpty()) {
+                return "invariant " + broken.section('|', 0, 0) + ": " + broken.section('|', 1);
+            }
         }
         const QJsonObject zonesExp = e["zones"].toObject();
         for (auto it = zonesExp.begin(); it != zonesExp.end(); ++it) {

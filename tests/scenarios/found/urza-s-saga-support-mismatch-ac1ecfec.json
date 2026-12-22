@@ -1,0 +1,125 @@
+{
+    "cards": [
+        "Grizzly Bears",
+        "Swamp",
+        "Island",
+        "Plains",
+        "Mountain",
+        "Urza's Saga",
+        "Forest"
+    ],
+    "name": "urza-s-saga-support-mismatch-ac1ecfec",
+    "origin": "found by sim_runner --probe-card \"Urza's Saga\" --policy first --seed 1 --probe-lore 2: support_mismatch (ability 0 \"2 T\" (granted): the cost {T} was not paid by the server (tap it by hand), though support says automated)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears"
+            ],
+            "hand": [
+                "Urza's Saga"
+            ]
+        },
+        "B": {
+            "battlefield": [
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "hand": [
+                "Mountain",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Swamp",
+                "Island"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "steps": [
+        {
+            "card": "Urza's Saga",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Urza's Saga"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Urza's Saga"
+        },
+        {
+            "card": "Urza's Saga",
+            "counter": "lore",
+            "do": "set_counter",
+            "value": 2
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Urza's Saga"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Urza's Saga"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Urza's Saga",
+            "do": "activate",
+            "expect": {
+                "accepted": true,
+                "cards": [
+                    {
+                        "name": "Urza's Saga",
+                        "tapped": true,
+                        "zone": "battlefield"
+                    }
+                ]
+            },
+            "key": "A:0:{id:Urza's Saga}:Urza's Saga:ABToken",
+            "pay_cost": true
+        }
+    ],
+    "xfail": "ac1ecfec"
+}

@@ -1,0 +1,108 @@
+{
+    "cards": [
+        "Mountain",
+        "Plains",
+        "Ephemerate",
+        "Island",
+        "Grizzly Bears",
+        "Swamp",
+        "Forest"
+    ],
+    "name": "ephemerate-invariant-3-02f031d4",
+    "origin": "found by sim_runner --probe-card \"Ephemerate\" --policy first --seed 1: invariant:3 (3 lifecycle hygiene: Ephemerate#0 in A's rfg keeps: counters)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears"
+            ],
+            "hand": [
+                "Ephemerate"
+            ]
+        },
+        "B": {
+            "battlefield": [
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "hand": [
+                "Mountain",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Swamp",
+                "Island"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "steps": [
+        {
+            "card": "Ephemerate",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Ephemerate",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "A",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Ephemerate",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 1
+            }
+        },
+        {
+            "card": "Ephemerate",
+            "do": "resolve",
+            "expect": {
+                "invariants": true
+            }
+        }
+    ],
+    "xfail": "02f031d4"
+}
