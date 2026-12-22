@@ -31,6 +31,7 @@
 #include "../lose_abilities.h"
 #include "../mana_ability.h"
 #include "../mana_convert_spec.h"
+#include "../memory_spec.h"
 #include "../play_permission_static.h"
 #include "../player_spec.h"
 #include "../pt_static.h"
@@ -56,6 +57,21 @@ bool endOfTurnDuration(const QString &value)
     const QString duration = value.trimmed();
     return duration.isEmpty() || duration == QLatin1String("EOT") || duration == QLatin1String("EndOfTurn") ||
            duration == QLatin1String("End of Turn") || duration == QLatin1String("UntilEndOfTurn");
+}
+
+/// The player-valued `RememberObjects$` forms an Effect carries: the ones the resolve side can name from the
+/// effect's own context (definedresolver reads each).
+bool effectRememberPlayerForm(const QString &form)
+{
+    switch (PlayerSpec::parse(form).kind) {
+        case PlayerSpec::Kind::You:
+        case PlayerSpec::Kind::TargetedController:
+        case PlayerSpec::Kind::IsRemembered:
+        case PlayerSpec::Kind::ChosenPlayer:
+            return true;
+        default:
+            return false;
+    }
 }
 
 /// Whether @p line reads the number an Effect stamped with `SetChosenNumber$`: the word `Chosen` / `ChosenNumber`
@@ -1229,6 +1245,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
 
     // FX-S4: the cards the effect remembers, and what happens when one of them moves.
     spec.rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
+    // `TargetedSource` is the source of what the link targeted. A targeted card is its own source (a permanent on
+    // the battlefield, a spell on the stack), which `Targeted` reads; a target that may be a player keeps the form.
+    if (spec.rememberObjects == QLatin1String("TargetedSource") && link.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec sourceTarget = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+        if (sourceTarget.hasCards && sourceTarget.players == TargetSpec::None) {
+            spec.rememberObjects = QStringLiteral("Targeted");
+        }
+    }
     spec.exileOnMoved = link.param(QStringLiteral("ExileOnMoved")).trimmed();
     spec.forgetOnMoved = link.param(QStringLiteral("ForgetOnMoved")).trimmed();
     // `ThisTargetedCard` is this link's own target, which is what `Targeted` means on a link with ValidTgts.
@@ -1295,20 +1319,36 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         const ValidSelector selector = ValidSelector::parse(spec.rememberValid);
         if (spec.rememberValid.isEmpty() || !selector.isSupported() || selector.usesDefender()) {
             spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.Valid"));
+        } else {
+            spec.remembersCards = true;
         }
     } else if (link.has(QStringLiteral("RememberObjects")) && !spec.remembersPlayer) {
-        // FX-S4: a remembered object is a Defined subject, so the shared reader decides which forms exist (the
-        // server gathers them with the same reader). A form it can't name, or one whose zone or cost-paid record
-        // only another API resolves, stays manual with the form's own reason.
-        const DefinedSpec remembered = DefinedSpec::parse(spec.rememberObjects);
-        if (!remembered.isSupported() || remembered.hasPlayerPart() || remembered.kind == DefinedSpec::ValidGraveyard ||
-            remembered.kind == DefinedSpec::DiscardedCards) {
-            spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
+        // FX-S4: a remembered object is a Defined subject (cards) or a PlayerSpec (players); the server gathers each
+        // with the same readers. A form neither reader can name, or one whose zone or cost-paid record only another
+        // API resolves, stays manual with the form's own reason. `&` joins both kinds in the one remembered set.
+        for (const RememberObjectPart &part : rememberObjectParts(spec.rememberObjects)) {
+            if (part.player) {
+                if (!effectRememberPlayerForm(part.form)) {
+                    spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
+                }
+                spec.remembersPlayer = true;
+                continue;
+            }
+            const DefinedSpec remembered = DefinedSpec::parse(part.form);
+            if (!part.supported || remembered.kind == DefinedSpec::ValidGraveyard ||
+                remembered.kind == DefinedSpec::DiscardedCards) {
+                spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
+            } else {
+                spec.remembersCards = true;
+            }
         }
     }
     if (spec.remembersPlayer &&
         (link.has(QStringLiteral("ExileOnMoved")) || link.has(QStringLiteral("ForgetOnMoved")))) {
-        spec.reasons.append(QStringLiteral("param:Effect.ExileOnMoved.remembers-player"));
+        if (!spec.remembersCards) {
+            // A player has no card to watch leaving a zone.
+            spec.reasons.append(QStringLiteral("param:Effect.ExileOnMoved.remembers-player"));
+        }
     }
     if (spec.rememberObjects == QLatin1String("Targeted") || imprintsTargeted) {
         if (!link.has(QStringLiteral("ValidTgts"))) {
