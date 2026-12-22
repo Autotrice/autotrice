@@ -2098,10 +2098,26 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()))
                          .isEmpty();
             }
+            // ATTACKED-THIS-COMBAT: how many creatures the combat now going on has declared (`attackersByCombat`).
+            facts.combat.attackersThisCombat = history && !history->attackersTruncated
+                                                   ? history->attackersByCombat.value(history->combatsBegun, 0)
+                                                   : -1;
             // BLOCKED-THIS-TURN: the blockers recorded when the blocks locked, kept past the combat. Unknown only
             // when there is no history (automation off), never a guess.
             facts.blockedThisTurnKnown = true;
             facts.blockedThisTurn = history && history->blocked(qMakePair(quintptr(card), card->getZoneChanges()));
+            // BLOCKED-SINCE-UPKEEP: it blocked or was blocked since the end of some player's last upkeep (each
+            // player's window is kept in its own set).
+            facts.blockedSinceUpkeepKnown = true;
+            if (history) {
+                const auto blockedKey = qMakePair(quintptr(card), card->getZoneChanges());
+                for (const QSet<QPair<quintptr, int>> &blocked : history->blockedSinceUpkeep) {
+                    if (blocked.contains(blockedKey)) {
+                        facts.blockedOrBeenBlockedSinceUpkeep = true;
+                        break;
+                    }
+                }
+            }
             // ATTACKED-LAST-TURN: it attacked during its controller's own last turn (kept when that turn ended).
             facts.attackedLastTurnKnown = false;
             if (history && !history->attackersLastTurnTruncated) {
@@ -3993,41 +4009,111 @@ int countControlledPermanents(const Server_Player *player)
     return count;
 }
 
-std::optional<bool>
-controlsMoreLandsThanYou(const rules::CardScriptLibrary &library, const Server_Player *player, const Server_Player *you)
+namespace
 {
-    if (!player || !you) {
+
+/// The permanents @p who controls of @p type, counted with the types they have now. Unset when the board can't be
+/// read: no game, a type-changing static, or a permanent whose types are hidden (face-down) or mutable.
+std::optional<int>
+countPermanentsOfType(const rules::CardScriptLibrary &library, const Server_Player *who, const QString &type)
+{
+    if (!who) {
         return std::nullopt;
     }
-    Server_Game *game = player->getGame();
+    Server_Game *game = who->getGame();
     // Scope the board read so the per-card facts are computed once, unless a caller already scoped it.
     std::unique_ptr<BoardEvalScope> evalScope;
     if (game && !activeEvalCache(game)) {
         evalScope = std::make_unique<BoardEvalScope>(game, library);
     }
-    // A static that may add, remove or set types makes every type test unreadable: a land could be one (or stop
-    // being one). factsOf alone does not carry that flag, so ask the board.
+    // A static that may add, remove or set types makes every type test unreadable: a permanent could be one (or
+    // stop being one). factsOf alone does not carry that flag, so ask the board.
     const QList<Server_Player *> players = game ? livePlayers(game) : QList<Server_Player *>();
     if (!game || anyTypeChangingStatic(players, library)) {
         return std::nullopt;
     }
-    const auto landCount = [&](const Server_Player *who) -> std::optional<int> {
-        int count = 0;
-        for (const Server_Card *card : permanentsOf(who)) {
-            const rules::CardFacts facts = factsOf(library, card, true, false, false, card, false);
-            if (!facts.typesKnown || facts.typesMutable) {
-                return std::nullopt; // a face-down permanent, or a static may change types: never guess
-            }
-            count += facts.types.contains(QLatin1String("Land")) ? 1 : 0;
+    int count = 0;
+    for (const Server_Card *card : permanentsOf(who)) {
+        const rules::CardFacts facts = factsOf(library, card, true, false, false, card, false);
+        if (!facts.typesKnown || facts.typesMutable) {
+            return std::nullopt; // a face-down permanent, or a static may change types: never guess
         }
-        return count;
-    };
-    const std::optional<int> yours = landCount(you);
-    const std::optional<int> theirs = landCount(player);
+        count += facts.types.contains(type) ? 1 : 0;
+    }
+    return count;
+}
+
+/// The creature cards in @p who's graveyard. Unset when a card's types can't be read.
+std::optional<int> countCreatureCardsInYard(const rules::CardScriptLibrary &library, const Server_Player *who)
+{
+    if (!who) {
+        return std::nullopt;
+    }
+    const Server_CardZone *grave = who->getZones().value(ZoneNames::GRAVE);
+    if (!grave) {
+        return 0;
+    }
+    int count = 0;
+    for (const Server_Card *card : grave->getCards()) {
+        const rules::CardFacts facts = factsOf(library, card, false, false, false, nullptr, false);
+        if (!facts.typesKnown || facts.typesMutable) {
+            return std::nullopt;
+        }
+        count += facts.types.contains(QLatin1String("Creature")) ? 1 : 0;
+    }
+    return count;
+}
+
+} // namespace
+
+std::optional<bool>
+controlsMoreLandsThanYou(const rules::CardScriptLibrary &library, const Server_Player *player, const Server_Player *you)
+{
+    const std::optional<int> yours = countPermanentsOfType(library, you, QStringLiteral("Land"));
+    const std::optional<int> theirs = countPermanentsOfType(library, player, QStringLiteral("Land"));
     if (!yours || !theirs) {
         return std::nullopt;
     }
     return *theirs > *yours;
+}
+
+std::optional<bool> playerCompareHolds(const rules::CardScriptLibrary &library,
+                                       rules::PlayerSpec::CompareCount count,
+                                       bool fewer,
+                                       const Server_Player *player,
+                                       const Server_Player *reference)
+{
+    using C = rules::PlayerSpec::CompareCount;
+    if (!player || !reference || count == C::None) {
+        return std::nullopt;
+    }
+    const auto read = [&](const Server_Player *who) -> std::optional<int> {
+        switch (count) {
+            case C::Creatures:
+                return countPermanentsOfType(library, who, QStringLiteral("Creature"));
+            case C::Lands:
+                return countPermanentsOfType(library, who, QStringLiteral("Land"));
+            case C::Life: {
+                const Server_Counter *life = who->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr);
+                return life ? std::optional<int>(life->getCount()) : std::nullopt;
+            }
+            case C::CardsInHand: {
+                const Server_CardZone *hand = who->getZones().value(ZoneNames::HAND);
+                return hand ? std::optional<int>(static_cast<int>(hand->getCards().size())) : std::nullopt;
+            }
+            case C::CreatureCardsInYard:
+                return countCreatureCardsInYard(library, who);
+            case C::None:
+                break;
+        }
+        return std::nullopt;
+    };
+    const std::optional<int> mine = read(player);
+    const std::optional<int> theirs = read(reference);
+    if (!mine || !theirs) {
+        return std::nullopt;
+    }
+    return fewer ? *mine < *theirs : *mine > *theirs;
 }
 
 void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)

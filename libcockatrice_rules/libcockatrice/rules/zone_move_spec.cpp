@@ -260,6 +260,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.noShuffle);
         } else if (key == QLatin1String("Attacking")) {
             isTrue(key, value, spec.attacking);
+        } else if (key == QLatin1String("Blocking") && !spec.all) {
+            // The attacker the entered creature blocks; the ChangeZone shape reader judges which values it reads.
+            spec.blocking = value;
         } else if (key == QLatin1String("GainControl")) {
             // ZONE-MOVE-OPTIONS: the value names who controls the moved card; it is carried here and judged by
             // gainControlReasons() in each shape's reader.

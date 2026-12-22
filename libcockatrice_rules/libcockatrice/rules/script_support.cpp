@@ -360,7 +360,12 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
     if (who == QLatin1String("ReplacedPlayer") || who == QLatin1String("ReplacedTarget")) {
         return scope.replacementBody; // C1-5: only inside a replacement body; ReplacedTarget is the damaged player
     }
-    switch (PlayerSpec::parse(who).kind) {
+    const PlayerSpec parsed = PlayerSpec::parse(who);
+    if (parsed.hasPlayerCompare()) {
+        // A count comparison is enforced by the target picker; the plain player resolver would drop it.
+        return false;
+    }
+    switch (parsed.kind) {
         case PlayerSpec::Kind::Promised:
             return scope.hasGift;
         case PlayerSpec::Kind::TriggeredPlayer:
@@ -469,6 +474,9 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
 bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
 {
     const PlayerSpec spec = PlayerSpec::parse(who);
+    if (spec.hasPlayerCompare()) {
+        return false; // the target picker enforces the comparison; a Choices$ list would drop it
+    }
     switch (spec.kind) {
         case PlayerSpec::Kind::You:
         case PlayerSpec::Kind::Each:
@@ -4539,7 +4547,8 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         return;
     }
     if (ability.api == QLatin1String("CantDraw") || ability.api == QLatin1String("CantSacrifice") ||
-        ability.api == QLatin1String("CantPutCounter") || ability.api == QLatin1String("IgnoreLegendRule")) {
+        ability.api == QLatin1String("CantPutCounter") || ability.api == QLatin1String("IgnoreLegendRule") ||
+        ability.api == QLatin1String("CantPhaseIn") || ability.api == QLatin1String("CantPhaseOut")) {
         // CANT-ACTION: a non-combat "can't" static. The server reads the board each time the action would happen, so
         // nothing is stored and the restriction ends with its source. A form it can't read is a reason.
         QStringList unread;
@@ -4553,6 +4562,8 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
             unread = CantSacrificeStatic::parse(ability).reasons;
         } else if (ability.api == QLatin1String("CantPutCounter")) {
             unread = CantPutCounterStatic::parse(ability).reasons;
+        } else if (ability.api == QLatin1String("CantPhaseIn") || ability.api == QLatin1String("CantPhaseOut")) {
+            unread = CantPhaseStatic::parse(ability).reasons;
         } else {
             unread = IgnoreLegendRuleStatic::parse(ability).reasons;
         }
@@ -5605,6 +5616,13 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             !triggerScope.hasTriggeredDefendingPlayer) {
             registeredReasons.append(QStringLiteral("param:ChangeZone.Attacking"));
         }
+        // BLOCKING-TRIGGERED-ATTACKER: `Blocking$ TriggeredAttacker` (Aetherplasm) reads the attacking creature of
+        // the trigger's event, so it stands only in a trigger chain whose event names one.
+        if (ability.api == QLatin1String("ChangeZone") &&
+            ability.param(QStringLiteral("Blocking")).trimmed() == QLatin1String("TriggeredAttacker") &&
+            !triggerScope.hasTriggeredAttacker) {
+            registeredReasons.append(QStringLiteral("param:ChangeZone.Blocking"));
+        }
         // REG-COND-SVAR: the resolver's generic ConditionCheckSVar$ gate is read for every registered family
         // (hasRegisteredCondition); SetState's gate is the same one. Judge it as for any built-in effect.
         if (ability.api == QLatin1String("SetState") || hasRegisteredCondition(ability)) {
@@ -5728,6 +5746,13 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     } else {
         checkParams(ability, api.value(), reasons, playerChosen, svars, triggerScope, hasTarget, loneParentTarget);
         checkTargets(ability, reasons);
+        // TGTS-NOT-TRIGGERED-ACTIVATOR: `ValidTgts$ Player.!TriggeredActivator` (The Lord of Pain) drops the player
+        // who activated the trigger, which only a trigger event that names the activator supplies.
+        if (ability.has(QStringLiteral("ValidTgts")) &&
+            TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).notTriggeredActivator &&
+            !triggerScope.hasTriggeredActivator) {
+            reasons.append(QStringLiteral("valid:ValidTgts.Player.!TriggeredActivator"));
+        }
         reasons.append(triggeredReasons);
     }
     dropCostAnnounceReasons(ability, reasons, svars, triggerScope, hasTarget);

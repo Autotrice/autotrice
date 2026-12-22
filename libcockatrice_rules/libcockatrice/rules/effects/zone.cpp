@@ -242,6 +242,25 @@ attackingReasons(const ScriptAbility &ability, bool triggeredDefenderOk = false,
     return {};
 }
 
+/// param:ChangeZone.Blocking: `Blocking$ TriggeredAttacker` on the hand pick onto the battlefield (Aetherplasm): the
+/// picked creature enters blocking the attacker of the trigger this chain executes for (the record
+/// `Defined$ TriggeredAttacker` reads; script_support judges the trigger scope). One card and no other option that
+/// changes how it enters: the server joins the combat after the enter (game/effects/zone_handler.cpp).
+QStringList blockingReasons(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("Blocking"))) {
+        return {};
+    }
+    if (ability.param(QStringLiteral("Blocking")).trimmed() != QLatin1String("TriggeredAttacker") ||
+        ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        !ability.has(QStringLiteral("ChangeType")) || ability.has(QStringLiteral("ChangeNum")) ||
+        ability.has(QStringLiteral("DefinedPlayer")) || ability.has(QStringLiteral("Chooser")) ||
+        ability.has(QStringLiteral("GainControl")) || ability.has(QStringLiteral("Attacking"))) {
+        return {QStringLiteral("param:ChangeZone.Blocking")};
+    }
+    return {};
+}
+
 /// param:ChangeZone.Attacking: `Attacking$ True` on a targeted or Defined$ Self return from a graveyard (Alesha,
 /// Warcry Phoenix). Only the plain return, tapped or not: a parameter that remembers the card or changes how it
 /// enters stays manual. `GainControl$` rides along: the card enters under the taker's control and that taker is the
@@ -700,6 +719,7 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
                                           "Optional",
                                           "Tapped",
                                           "Attacking",
+                                          "Blocking",
                                           "Hidden",
                                           "RememberChanged",
                                           "SelectPrompt",
@@ -789,6 +809,7 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
         reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
     }
     reasons.append(attackingReasons(ability, true)); // param:ChangeZone.Attacking (non-KW-NINJUTSU)
+    reasons.append(blockingReasons(ability));        // param:ChangeZone.Blocking (TriggeredAttacker)
     reasons.append(forgetOtherReasons(ability));
     return reasons;
 }

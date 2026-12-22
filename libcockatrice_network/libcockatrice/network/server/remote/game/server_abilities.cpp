@@ -1,5 +1,6 @@
 #include "server_abilities.h"
 
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -390,6 +391,10 @@ QString crewCandidates(Server_Player *player,
         if (c == vehicle || c->getTapped() || c->getFaceDown() || !serverrules::exists(c)) {
             continue;
         }
+        // CANT-ACTION: a `CantCrew` static (e.g. "enchanted creature can't crew Vehicles") removes the candidate.
+        if (!serverrules::canCrew(c)) {
+            continue;
+        }
         const rules::CardFacts facts = serverrules::factsOf(library, c, true, false);
         // A creature that is not one yet (an unanimated Vehicle) is not a candidate; a Vehicle animated earlier this
         // turn reads as one through factsOf (EOT types), so it can crew another.
@@ -683,6 +688,9 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                 annotationFor(ability, source->getName()), true, ges, false, QString(), QString(),
                                 AbilityTokenMark{source, abilityIndex, -1});
     token->setActiveFace(source->getActiveFace());
+    // The source's chosen values stay readable on the ability after a cost sacrifices it (Floating Shield's
+    // `Gains$ ChosenColor` reads the colour chosen for the permanent that is gone by resolve time).
+    token->setChosenColor(source->getChosenColor());
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
     if (restriction.limit > 0 || !restriction.limitText.isEmpty() || restriction.boast) {

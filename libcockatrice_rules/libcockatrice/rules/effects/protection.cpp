@@ -57,6 +57,9 @@ QStringList checkProtection(const ScriptAbility &ability, bool playerChosen, con
         if (!parseProtectionChoices(ability.param(QStringLiteral("Choices")), options)) {
             reasons.append(QStringLiteral("param:Protection.Choices"));
         }
+    } else if (gains == QLatin1String("ChosenColor")) {
+        // The colour chosen for the ability's source (Floating Shield): the handler reads it from the stack token,
+        // which keeps the source's choice even when the cost sacrifices it.
     } else if (gains.startsWith(QLatin1String("Defined "))) {
         // The triggered card of the event: the handler reads its colours (Opal Titan).
         const DefinedSpec spec = DefinedSpec::parse(gains.mid(int(gains.indexOf(QLatin1Char(' '))) + 1));

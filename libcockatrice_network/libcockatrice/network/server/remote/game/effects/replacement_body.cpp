@@ -1187,6 +1187,27 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
     bool libraryUsed = ctx.libraryChangedBefore;
     for (qsizetype index = 0; index < plan.outcomes.size(); ++index) {
         const effectsupport::DrawOutcome &outcome = plan.outcomes.at(index);
+        if (outcome.skipInstead) {
+            // t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): ask before skipping; "no" draws.
+            PromptSpec may;
+            may.kind = PromptSpec::Confirm;
+            may.responderId = outcome.bodyController ? outcome.bodyController->getPlayerId() : drawer->getPlayerId();
+            may.text = QStringLiteral("Skip this draw instead (%1)?").arg(nameOf(outcome.body));
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                           {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList mayKeys;
+            if (!ctx.ask || !ctx.ask(may, mayKeys)) {
+                out.append(planned);
+                return {};
+            }
+            if (mayKeys.value(0) != QLatin1String("yes")) {
+                const int draws = std::max(1, outcome.replacedDraws);
+                planned.append(makeDraw(drawer, draws));
+                chainUse.drawn[drawer] += draws;
+                libraryUsed = true;
+            }
+            continue;
+        }
         if (!outcome.body) {
             libraryUsed = libraryUsed || outcome.draws > 0;
             Server_Player *who = outcome.drawer ? playerNamed(outcome.drawer) : drawer;
