@@ -194,6 +194,7 @@ struct CountExpr::Node
     bool graveyard = false;
     bool hand = false;    ///< `Valid...,Hand <selector>`: count the caster's own hand cards
     bool library = false; ///< `Valid...,Library <selector>`: count the caster's own library cards
+    bool command = false; ///< `ValidCommand`: count the cards in the command zones (a public zone)
     bool oppHands = false;
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
     QString namedCard;   ///< Cards: `Card.namedAncestral Anger`: only cards with exactly this name count
@@ -708,7 +709,7 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
             return std::nullopt; // the server didn't list the caster's library
         }
         if ((node.battlefield && !scan(board.battlefield)) || (node.graveyard && !scan(board.yourGraveyard, true)) ||
-            (node.graveyard && !scan(board.oppGraveyards, true))) {
+            (node.graveyard && !scan(board.oppGraveyards, true)) || (node.command && !scan(board.commandZone, true))) {
             return std::nullopt;
         }
     }
@@ -4822,6 +4823,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     bool stackZone = false;
     bool handZone = false;
     bool libraryZone = false;
+    bool commandZone = false;
     bool selfOnly = false;
     bool zonesKnown = true;
     for (const QString &part : keyword.split(QLatin1Char(','))) {
@@ -4848,8 +4850,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             handZone = true;
         } else if (zone == QLatin1String("Library")) {
             libraryZone = true;
+        } else if (zone == QLatin1String("Command")) {
+            commandZone = true;
         } else {
-            zonesKnown = false; // a zone the board does not carry (Command, Sideboard, ...)
+            zonesKnown = false; // a zone the board does not carry (Sideboard, ...)
         }
     }
     // Only the caster's own hand and library are listed: a selector another player's cards could match there stays
@@ -4858,8 +4862,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
         return nullptr;
     }
-    const bool plain = battlefieldZone && !graveyardZone && !exileZone && !stackZone && !handZone && !libraryZone;
+    const bool plain =
+        battlefieldZone && !graveyardZone && !exileZone && !stackZone && !handZone && !libraryZone && !commandZone;
     const bool grave = graveyardZone && !battlefieldZone;
+    // The zones whose cards the board lists as facts, so a `$Greatest`/`$Least` can be read over them.
+    const bool listed = !handZone && !libraryZone && !stackZone && !exileZone;
     node->kind = Node::Cards;
     node->battlefield = battlefieldZone;
     node->graveyard = graveyardZone;
@@ -4867,6 +4874,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     node->exile = exileZone;
     node->hand = handZone;
     node->library = libraryZone;
+    node->command = commandZone;
     node->selfOnly = selfOnly;
     // `Count$Valid Saga.YouCtrl$CardCounters.LORE`: the counters of one type on the matching permanents.
     QString selectorText = arg;
@@ -4875,7 +4883,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->greatest = arg.mid(greatestAt + 9).trimmed();
         selectorText = arg.left(greatestAt).trimmed();
         static const QStringList stats = {"CardPower", "CardToughness", "CardManaCost"};
-        if (!stats.contains(node->greatest) || selectorText.isEmpty() || !(plain || grave)) {
+        if (!stats.contains(node->greatest) || selectorText.isEmpty() || !(plain || grave || listed)) {
             reasons.append(QStringLiteral("valid:") + arg.mid(greatestAt));
             return nullptr;
         }

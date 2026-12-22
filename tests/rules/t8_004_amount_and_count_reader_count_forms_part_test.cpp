@@ -42,9 +42,9 @@ BoardView board()
     view.playerStats = {player(0, true, 4), player(1, false, 1), player(2, false, 6)};
     view.allOpponentIds = {1, 2};
     // Lands: you 2, opponent 1 one, opponent 2 three. Creatures: you 1, opponent 1 two, opponent 2 none.
-    view.battlefield = {permanent(QStringLiteral("Land")),  permanent(QStringLiteral("Land")),
-                        permanent(QStringLiteral("Land")),  permanent(QStringLiteral("Land")),
-                        permanent(QStringLiteral("Land")),  permanent(QStringLiteral("Land")),
+    view.battlefield = {permanent(QStringLiteral("Land")),     permanent(QStringLiteral("Land")),
+                        permanent(QStringLiteral("Land")),     permanent(QStringLiteral("Land")),
+                        permanent(QStringLiteral("Land")),     permanent(QStringLiteral("Land")),
                         permanent(QStringLiteral("Creature")), permanent(QStringLiteral("Creature")),
                         permanent(QStringLiteral("Creature"))};
     view.battlefieldControllers = {0, 0, 1, 2, 2, 2, 0, 1, 1};
@@ -92,8 +92,8 @@ TEST(T8_004AmountAndCountReaderCountFormsPart, HandExtremesReadEveryHandSize)
 // The two forms that read the remembered (discarded) set or the biggest graveyard keep their own nodes.
 TEST(T8_004AmountAndCountReaderCountFormsPart, RememberedExtremesKeepTheirNodes)
 {
-    const CountExpr discarded = CountExpr::parseAmount(
-        "PlayerCountPlayers$HighestValidGraveyard,Library,Exile Card.IsRemembered+YouOwn", {});
+    const CountExpr discarded =
+        CountExpr::parseAmount("PlayerCountPlayers$HighestValidGraveyard,Library,Exile Card.IsRemembered+YouOwn", {});
     EXPECT_TRUE(discarded.isSupported()) << discarded.unsupported.join(',').toStdString();
     BoardView view;
     view.playerStats = {player(0, true)};
@@ -104,6 +104,33 @@ TEST(T8_004AmountAndCountReaderCountFormsPart, RememberedExtremesKeepTheirNodes)
     EXPECT_TRUE(graveyard.isSupported()) << graveyard.unsupported.join(',').toStdString();
     view.highestGraveyard = 5;
     EXPECT_EQ(graveyard.evaluate(view), 5);
+}
+
+// The command zone is one of the zone words the count reader takes, alone and next to the battlefield.
+TEST(T8_004AmountAndCountReaderCountFormsPart, CommandZoneCounts)
+{
+    BoardView view = board();
+    CardFacts commander = permanent(QStringLiteral("Creature"));
+    commander.youOwn = true;
+    commander.ownerKnown = true;
+    commander.cmcKnown = true;
+    commander.cmc = 5;
+    view.commandZone = {commander};
+    EXPECT_EQ(eval("Count$ValidCommand Creature", view), 1);
+    EXPECT_EQ(eval("Count$ValidCommand Card.YouOwn", view), 1);
+    EXPECT_EQ(eval("Count$ValidCommand Dragon", view), 0);
+    // Battlefield and command zone together, the greatest mana value over both: you have a 2 and a 7, the
+    // command zone a 5.
+    view.battlefield = {permanent(QStringLiteral("Creature")), permanent(QStringLiteral("Creature"))};
+    view.battlefield[0].youControl = true;
+    view.battlefield[0].cmcKnown = true;
+    view.battlefield[0].cmc = 2;
+    view.battlefield[1].cmcKnown = true;
+    view.battlefield[1].cmc = 7;
+    EXPECT_EQ(eval("Count$ValidBattlefield,Command Creature$GreatestCardManaCost", view), 7);
+    // A zone the board does not carry stays manual.
+    const CountExpr sideboard = CountExpr::parseAmount("Count$ValidSideboard Card.YouOwn", {});
+    EXPECT_FALSE(sideboard.isSupported());
 }
 
 // A selector the reader cannot judge still leaves the form manual.

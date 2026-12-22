@@ -497,6 +497,14 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             board.exileKnown = true;
         }
+        // `Count$ValidCommand`: the command zone is public, so every player's commanders are listed as facts.
+        for (const Server_Card *card : cardsIn(player, ZoneNames::COMMAND)) {
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            placeFacts(facts, card, player, ZoneNames::COMMAND);
+            facts.ownerKnown = true;
+            facts.youOwn = mine;
+            board.commandZone.append(facts);
+        }
         // `Count$ValidStack`: every stack object, the resolving spell included. Cast-from facts come from the card's
         // cast record, so a selector that needs them stays Unknown when the server never saw it cast.
         if (const Server_CardZone *stackZone = player->getZones().value(ZoneNames::STACK)) {
