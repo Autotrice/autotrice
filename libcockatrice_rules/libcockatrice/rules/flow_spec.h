@@ -80,6 +80,7 @@ struct FlowSpec
     QString repeatPlayers; ///< `RepeatPlayers$` (`Opponent`, `Player`)
     QString repeatCards;   ///< `RepeatCards$`
     QString repeatDefined; ///< `DefinedCards$`
+    QString repeatTypes;   ///< `RepeatTypesFrom$`
     QString repeatZone;    ///< `Zone$`
     SubRef repeatSub;      ///< `RepeatSubAbility$`
 

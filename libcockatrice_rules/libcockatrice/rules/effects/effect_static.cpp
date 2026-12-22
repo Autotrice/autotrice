@@ -1622,11 +1622,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     }
                 }
                 if (effectTriggerOneOff(svars.value(triggerName))) {
-                    // The effect is spent after its trigger's one offer, so it carries exactly one trigger.
-                    spec.oneOff = names.size() == 1;
-                    if (!spec.oneOff) {
-                        spec.reasons.append(QStringLiteral("trigger-param:%1.OneOff").arg(trigger.api));
-                    }
+                    // Per trigger, not per Effect: it offers once and is spent on its own, the Effect's other
+                    // triggers keep running.
+                    spec.oneOffTriggers.append(triggerName);
                 }
                 // EFFECT-REMEMBERED: a trigger may read the set as `ValidCard$ ...IsRemembered`; its chain may not, as
                 // the offer doesn't carry the cards.
