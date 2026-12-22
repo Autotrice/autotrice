@@ -272,7 +272,9 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
                        QStringLiteral("RememberControlled")},
                       s);
     s.allValid = line.param(QStringLiteral("AllValid")).trimmed();
-    s.allSelector = ValidSelector::parse(s.allValid);
+    // COMBAT-REFS: the mass scan judges every permanent on the battlefield and the resolve refuses an Unknown
+    // answer ("change control by hand"), so the combat-reference forms are read.
+    s.allSelector = ValidSelector::parse(s.allValid, false, false, true);
     for (const QString &u : s.allSelector.unsupported) {
         addReason(s, QStringLiteral("valid:") + u);
     }

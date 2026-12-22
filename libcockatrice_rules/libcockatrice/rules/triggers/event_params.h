@@ -228,7 +228,10 @@ inline void appendSelectorReasons(const ValidSelector &selector, QStringList &ou
 inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const QString &key)
 {
     Q_UNUSED(key); // the failing property is what the reason names now; naming the parameter is its own slice
-    const ValidSelector selector = ValidSelector::parse(text.trimmed());
+    // COMBAT-REFS: a trigger's card selector reads the combat-reference forms the facts can answer (IsGoaded,
+    // enlistedThisCombat, hadToAttackThisCombat, gotBlockedThisTurn, blockingSource, ...). A form no fact fills
+    // matches Unknown, so the trigger is simply not offered rather than guessed.
+    const ValidSelector selector = ValidSelector::parse(text.trimmed(), false, false, true);
     appendSelectorReasons(selector, spec.unsupported);
     return selector;
 }
