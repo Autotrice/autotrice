@@ -142,7 +142,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Pump",
          {"ValidTgts", "ValidCard", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration",
           "KWChoice", "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped",
-          "ThisDefinedAndTgts"}},
+          "ThisDefinedAndTgts",
+          // COMBAT-REQS: "can block any number of creatures this turn" (blockCapacity reads the buff).
+          "CanBlockAny"}},
         {"PumpAll",
          {"ValidCards", "ValidTgts", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice",
           "RememberPumped"}},
@@ -174,10 +176,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // VoteMessage$ is the prompt's text. EachVote$ True runs a choice once per vote for it, the voter remembered.
         // VoteSubAbility$ is spliced in after the vote's branches. A vote may name the spell it votes on
         // (`ValidTgts$ Instant,Sorcery | TgtZone$ Stack | TargetType$ Spell`): its arrow is read like any other
-        // link's, in the zones the shared TgtZone$ reader routes for Vote. Card and player votes stay manual.
+        // link's, in the zones the shared TgtZone$ reader routes for Vote.
+        // CARD-VOTE: VoteCard$ is a ValidSelector pool instead of Choices$: each player votes for one card of it,
+        // judged as that voter sees it, and the cards with the most votes are remembered for VoteSubAbility$.
         {"Vote",
          {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum", "Secretly", "VoteMessage", "EachVote",
-          "VoteSubAbility", "ValidTgts", "TargetType"}},
+          "VoteSubAbility", "ValidTgts", "TargetType", "VoteCard"}},
         // ASSIGN-GROUP: the caster puts every player in one of the two Choices$ groups (friend / foe), then each
         // choice runs once per player of its group, that player remembered (DefinedPlayer$ Remembered).
         {"AssignGroup", {"Defined", "Choices"}},
@@ -2479,6 +2483,13 @@ void checkParams(const ScriptAbility &ability,
             ability.api == QLatin1String("Vote")) {
             continue; // the choice SVars are checked as chains
         }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("VoteCard")) {
+            // CARD-VOTE: the cards to vote for, one ValidSelector (comma alternatives), judged like ValidTgts$.
+            for (const QString &part : ValidSelector::unsupportedWithSVars(value, svars)) {
+                reasons.append(QStringLiteral("valid:") + part);
+            }
+            continue;
+        }
         if (ability.api == QLatin1String("AssignGroup") && key == QLatin1String("Defined")) {
             // The caster groups every player of the game: other Defined$ forms are not read.
             if (PlayerSpec::parse(value.trimmed()).kind != PlayerSpec::Kind::Each) {
@@ -2779,6 +2790,14 @@ void checkParams(const ScriptAbility &ability,
                                                "Perpetual",   "UntilHostLeavesPlayOrEOT", "UntilYourNextUpkeep"};
             if (!runs.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:%1.Duration").arg(ability.api));
+            }
+            continue;
+        }
+        if (key == QLatin1String("CanBlockAny") && allowed.contains(key)) {
+            // COMBAT-REQS: `CanBlockAny$ True` lifts the one-blocker limit for the turn; the server reads the buff
+            // when blockers are declared. Any other value is not a form it reads.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.CanBlockAny").arg(ability.api));
             }
             continue;
         }
@@ -3786,8 +3805,10 @@ ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
         base.parentLoneTarget = !mayTakeSeveralTargets(ability);
     }
     // MEMORY-PRODUCERS: a link whose spliced branch runs on the objects it produced. TwoPiles hands each pile to
-    // its ChosenPile$ / UnchosenPile$ branch as the branch's Remembered set (the server writes it the same way).
-    if (ability.api == QLatin1String("TwoPiles")) {
+    // its ChosenPile$ / UnchosenPile$ branch as the branch's Remembered set (the server writes it the same way), and
+    // a Vote over cards (VoteCard$) remembers the cards with the most votes for VoteSubAbility$.
+    if (ability.api == QLatin1String("TwoPiles") ||
+        (ability.api == QLatin1String("Vote") && ability.has(QStringLiteral("VoteCard")))) {
         base.remembers = true;
     }
     // EFFECT-REMEMBERS-WHAT-IT-MOVED: a Clash with RememberClasher$ hands the opposing clasher to its branch as a
@@ -4211,7 +4232,8 @@ void checkChain(const CardFace &face,
         // MINIGAMES: like GenericChoice, each choice (and the tie choice) is checked on its own. The votes are asked
         // while the chain is planned, before any arrow could be drawn for a choice, so a targeted choice stays manual.
         QStringList choices = ability.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
-        if (choices.isEmpty()) {
+        const bool voteCard = ability.has(QStringLiteral("VoteCard"));
+        if (choices.isEmpty() && !voteCard) {
             reasons.append(QStringLiteral("param:Vote.Choices"));
         }
         if (ability.has(QStringLiteral("VoteTiedAbility"))) {
@@ -4225,6 +4247,12 @@ void checkChain(const CardFace &face,
         // StoreVoteNum$ True: a Choices$ branch reads its own vote count as `VoteNum`; the server inlines the number
         // into the branch's link, so here it is judged as a number. The tie ability has no count of its own.
         const bool storesVotes = ability.param(QStringLiteral("StoreVoteNum")).trimmed() == QLatin1String("True");
+        if (voteCard && (!choices.isEmpty() || eachVote || storesVotes)) {
+            // CARD-VOTE: a card vote runs one sub-ability on the winners it remembers. The Choices$/tie
+            // branches, the per-vote passes and the inlined counts belong to a player vote, so they stay manual
+            // beside VoteCard$ until a vote reads both.
+            reasons.append(QStringLiteral("param:Vote.VoteCard"));
+        }
         CardFace votedFace = face;
         if (storesVotes && !votedFace.svars.contains(QStringLiteral("VoteNum"))) {
             votedFace.svars.insert(QStringLiteral("VoteNum"), QStringLiteral("Number$0"));
@@ -4361,8 +4389,10 @@ void checkChain(const CardFace &face,
             // hand change keeps its prompt:after reason: the mode keeps the choice's own non-plain flow.
             modeFlow.branchRoot = oneMode && modeFlow.earlier == ability.api.toLower();
             ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
-            if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("TempRemember"))) {
-                modeLink = bindTempRememberedChooser(modeLink);
+            if (ability.api == QLatin1String("GenericChoice")) {
+                // The picked mode runs for the chooser: `Player.IsRemembered` in it names that player (a bare
+                // `Remembered` only when TempRemember$ Chooser says the chooser is the remembered one).
+                modeLink = bindTempRememberedChooser(modeLink, -1, ability.has(QStringLiteral("TempRemember")));
             }
             if (ability.api == QLatin1String("Charm") && ability.kind == QLatin1String("SP") &&
                 modeLink.has(QStringLiteral("ModeCost"))) {
@@ -4389,8 +4419,8 @@ void checkChain(const CardFace &face,
         }
     }
     if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("FallbackAbility"))) {
-        // DR2h: the fallback is one more branch, run when no choice can be done. TempRemember$ Chooser also binds
-        // the chooser as `Remembered` inside it; without it the branch is checked unbound.
+        // DR2h: the fallback is one more branch, run when no choice can be done. The chooser is the player the
+        // branch runs for, so `Player.IsRemembered` in it names them (a bare `Remembered` only with TempRemember$).
         const QString fallback = ability.param(QStringLiteral("FallbackAbility")).trimmed();
         if (!face.svars.contains(fallback)) {
             reasons.append(QStringLiteral("svar-missing:") + fallback);
@@ -4399,9 +4429,7 @@ void checkChain(const CardFace &face,
             bool fallbackChosen = playerChosen;
             ChainFlow fallbackFlow = flow;
             ScriptAbility fallbackLink = ScriptAbility::parse(face.svars.value(fallback));
-            if (ability.has(QStringLiteral("TempRemember"))) {
-                fallbackLink = bindTempRememberedChooser(fallbackLink);
-            }
+            fallbackLink = bindTempRememberedChooser(fallbackLink, -1, ability.has(QStringLiteral("TempRemember")));
             checkChain(face, fallbackLink, reasons, fallbackTargeted, fallbackChosen, fallbackFlow, depth + 1,
                        triggerScope);
         }
@@ -4681,12 +4709,17 @@ void checkChain(const CardFace &face,
     // name, and the resolve would refuse.
     if (ability.has(QStringLiteral("Defined"))) {
         const PlayerSpec remembered = PlayerSpec::parse(ability.param(QStringLiteral("Defined")));
+        // A Discard in Mode$ Defined throws the remembered CARDS away (`DefinedCards$`, default Remembered), so its
+        // `Defined$ Remembered` is not a player to name (Hint of Insanity: reveal, then discard the revealed set).
+        const bool discardsRememberedCards =
+            ability.api == QLatin1String("Discard") &&
+            ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined");
         // `Remembered` names players only for the player APIs (and DealDamage's is the damaged cards: its own check
         // below).
         const bool rememberedPlayers =
             remembered.kind == PlayerSpec::Kind::IsRemembered ||
             (remembered.kind == PlayerSpec::Kind::RememberedPlayers && playerDefinedApis().contains(ability.api) &&
-             ability.api != QLatin1String("DealDamage"));
+             ability.api != QLatin1String("DealDamage") && !discardsRememberedCards);
         if (rememberedPlayers && !flow.remembersPlayers && !triggerScope.hasRememberedPlayer &&
             !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("defined:%1.%2-without-producer").arg(ability.api, remembered.form));
@@ -5025,6 +5058,11 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         // prohibition already holds. Only the known shape is vouched for: a card selector in ValidCard$ and a
         // selector in ValidSA$; anything else stays manual.
         for (const auto &[key, value] : ability.params) {
+            if (key == QLatin1String("ValidSA") && value.trimmed() == QLatin1String("Spell.KeywordSource")) {
+                // Nothing in the engine beams a permanent up, so this filter is never tested; the exact word is
+                // vouched for instead of being read as a card selector (which has no KeywordSource property).
+                continue;
+            }
             if (key == QLatin1String("ValidCard") || key == QLatin1String("ValidSA")) {
                 const QString family =
                     key == QLatin1String("ValidCard") ? QStringLiteral("valid:") : QStringLiteral("valid_sa:");
@@ -6628,7 +6666,7 @@ bool ActivationRestriction::activatorAllows(bool isController, bool isActivePlay
     return isController;
 }
 
-ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId)
+ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId, bool bareRemembered)
 {
     ScriptAbility bound = branch;
     const QString player = playerId >= 0 ? QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId)
@@ -6638,8 +6676,10 @@ ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerI
             continue;
         }
         // `Player.IsRemembered` is Forge's other spelling of the remembered player; both name the chooser here.
+        // A bare `Remembered` may also name cards an earlier link remembered, so it is only the chooser when the
+        // script says so (`TempRemember$ Chooser`).
         const QString value = pair.second.trimmed();
-        if (value == QLatin1String("Remembered") || value == QLatin1String("Player.IsRemembered")) {
+        if (value == QLatin1String("Player.IsRemembered") || (bareRemembered && value == QLatin1String("Remembered"))) {
             pair.second = player;
         }
     }
