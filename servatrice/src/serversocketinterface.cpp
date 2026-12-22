@@ -3776,7 +3776,8 @@ Response::ResponseCode AbstractServerSocketInterface::cmdRegisterAccount(const C
     }
 
     const auto parsedEmailAddress = EmailParser::getParsedEmailAddress(parsedEmailParts);
-    if (servatrice->getMaxAccountsPerEmail() > 0 &&
+    // Accounts registered without an email all share the empty address; they are not one person's accounts.
+    if (!parsedEmailAddress.isEmpty() && servatrice->getMaxAccountsPerEmail() > 0 &&
         databaseInterface->checkNumberOfUserAccounts(parsedEmailAddress) >= servatrice->getMaxAccountsPerEmail()) {
         if (servatrice->getEnableRegistrationAudit()) {
             databaseInterface->addAuditRecord(userName.simplified(), this->getAddress(), clientId.simplified(),
@@ -4437,7 +4438,8 @@ AbstractServerSocketInterface::cmdForgotPasswordChallenge(const Command_ForgotPa
     }
 
     const auto parsedEmailAddress = EmailParser::getParsedEmailAddress(nameFromStdString(cmd.email()));
-    if (!databaseInterface->userEmailMatches(userName, parsedEmailAddress)) {
+    // An empty answer must never match an account that has no email on file.
+    if (parsedEmailAddress.isEmpty() || !databaseInterface->userEmailMatches(userName, parsedEmailAddress)) {
         if (servatrice->getEnableForgotPasswordAudit()) {
             databaseInterface->addAuditRecord(userName.simplified(), this->getAddress(), clientId.simplified(),
                                               "PASSWORD_RESET_CHALLENGE", "Failed to answer email challenge question",

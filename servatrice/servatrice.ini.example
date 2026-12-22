@@ -168,13 +168,16 @@ minpasswordlength = 6
 ; Enable this feature? Default false.
 ;enabled=false
 
-; Require users to provide an email address in order to register. Default true.
-;requireemail=true
+; Require users to provide an email address in order to register.
+; Operators may set this to true, e.g. to curb throwaway accounts. Without an email on file a user cannot reset a
+; forgotten password. (If the key is left out entirely the server assumes true.)
+requireemail=false
 
 ; Require email activation. Newly registered users will receive an activation token by email,
 ; and will be required to input back this token on cockatrice at the first login to get their
-; account activated. Default true.
-;requireemailactivation=true
+; account activated.
+; Operators may set this to true to confirm addresses (needs an email, so also set requireemail=true). (If the key is left out entirely the server assumes true.)
+requireemailactivation=false
 
 ; How many times an hour one IP address, and separately one account, may ask for the activation e-mail again
 ; (Command_ResendActivation, before login). Each resend issues a fresh token. 0 turns the limit off. Default 3.
