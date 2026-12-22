@@ -6,6 +6,7 @@
 #include "card_script.h"
 #include "trigger_spec.h"
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -61,6 +62,9 @@ struct TriggerContext
     bool activatorIsSourceController = false;
     bool subjectIsController =
         false;           ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
+    /// Drawn events: the player it happened to is the one the watcher (an Aura) enchants (`Card.OwnedBy
+    /// Player.EnchantedBy`).
+    bool subjectIsEnchantedPlayer = false;
     int drawNumber = -1; ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown
     /// Drawn events: 1 for the first card its drawer drew in the current draw step, 0 for another card of that step,
     /// -1 outside a draw step (or unknown).
@@ -114,6 +118,17 @@ struct TriggerContext
     // DamageDone events: `facts` is the damage source; these describe what it hit.
     bool damageToPlayer = false;    ///< the damaged thing is a player (otherwise a card, `damageTarget`)
     bool damageTargetYours = false; ///< damaged player is the watcher's controller
+    /// DamageDone events: the damaged player is the one the watcher (an Aura) enchants (`Player.EnchantedBy`).
+    bool damageTargetEnchantedBy = false;
+    /// DamageDone events: the damaged player is one the watcher or its Effect remembered (`Player.IsRemembered`).
+    bool damageTargetIsRemembered = false;
+    /// DamageDone events: the damaged player controls more lands than the watcher's controller
+    /// (`Player.withMoreLandsThanYou`), read only when the land counts are known.
+    bool damageTargetMoreLandsThanYou = false;
+    /// DamageDone events: the damaged player's counters by kind (`Player.counters_<compare>_<type>`), known only
+    /// when the player's counter list was read.
+    bool damageTargetCountersKnown = false;
+    QHash<QString, int> damageTargetCounters;
     /// DamageDone events: the damaged player attacked the watcher's controller during their own last turn
     /// (`Player.attackedYouTheirLastTurn`).
     bool damageTargetAttackedYouLastTurn = false;

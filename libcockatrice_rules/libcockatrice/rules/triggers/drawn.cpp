@@ -51,6 +51,11 @@ void parseDrawn(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.activator = Filter::You;
     } else if (card == QLatin1String("Card.OppOwn") || card == QLatin1String("Card.OppCtrl")) {
         spec.activator = Filter::Opponent;
+    } else if (card == QLatin1String("Card.OwnedBy Player.EnchantedBy") ||
+               card == QLatin1String("Card.OwnedBy EnchantedPlayer")) {
+        // A drawn card is owned by its drawer, so this is the player the watcher (an Aura) enchants.
+        spec.activator = Filter::Any;
+        spec.activatorEnchantedBy = true;
     } else {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidCard.") + card);
     }
@@ -73,6 +78,7 @@ bool drawnMatches(const TriggerSpec &spec, const TriggerContext &context)
     return eventparams::playerAccepts(spec.player, spec.playerActive, context.subjectIsController,
                                       context.subjectIsTurnPlayer) &&
            filterAccepts(spec.activator, context.subjectIsController) &&
+           (!spec.activatorEnchantedBy || context.subjectIsEnchantedPlayer) &&
            (spec.drawNumber == 0 || spec.drawNumber == context.drawNumber);
 }
 
