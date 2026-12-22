@@ -77,6 +77,14 @@ bool readPlayerTerm(const QString &part, TargetSpec &spec, bool &anyTurnPlayerTe
                 spec.players = TargetSpec::Any;
             }
             return true;
+        // Lost life this turn: the turn history answers it for the target picker (playerTargetLegality).
+        case K::LostLifeThisTurn:
+            spec.lostLifeThisTurn = true;
+            anyTurnPlayerTerm = true;
+            if (spec.players == TargetSpec::None) {
+                spec.players = TargetSpec::Any;
+            }
+            return true;
         default:
             return false;
     }
@@ -129,7 +137,16 @@ TargetSpec parseTargets(const QString &text,
             // J5e: `Any.!Dinosaur`: players plus a creature, planeswalker or battle that has the properties. A property
             // only a card can answer (`wasDealtDamageThisTurn`) would silently drop the players, so it is refused.
             const QStringList props = part.mid(4).split(QLatin1Char('+'));
-            const bool playersToo = std::all_of(props.cbegin(), props.cend(), ValidSelector::isPlayerNeutralProp);
+            bool playersToo = true;
+            for (const QString &prop : props) {
+                if (prop == QLatin1String("wasDealtDamageThisTurn")) {
+                    // A player can answer it too: the damage dealt to them this turn (playerTargetLegality reads
+                    // the turn history). The card side reads marked damage, as it always has.
+                    spec.wasDealtDamageThisTurn = true;
+                } else if (!ValidSelector::isPlayerNeutralProp(prop)) {
+                    playersToo = false;
+                }
+            }
             if (!playersToo) {
                 spec.unsupported.append(QStringLiteral("ValidTgts.") + part);
                 continue;
@@ -167,6 +184,8 @@ TargetSpec parseTargets(const QString &text,
     spec.activeOnly = spec.activeOnly && !anyTurnPlayerTerm;
     spec.moreLandsThanYou = spec.moreLandsThanYou && !anyPlainPlayerTerm;
     spec.attackedWithCreaturesThisTurn = spec.attackedWithCreaturesThisTurn && !anyPlainPlayerTerm;
+    spec.lostLifeThisTurn = spec.lostLifeThisTurn && !anyPlainPlayerTerm;
+    spec.wasDealtDamageThisTurn = spec.wasDealtDamageThisTurn && !anyPlainPlayerTerm;
     if (!cardParts.isEmpty()) {
         spec.hasCards = true;
         // T5A-SEL-SPELL-BASE: a `ValidTgts$` names what a link may target, and a link's target may be a spell or

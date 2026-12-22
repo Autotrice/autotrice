@@ -39,6 +39,12 @@ struct TargetSpec
     /// have declared an attack with a creature this turn (server_cast_restrictions reads the same record). A plain
     /// player term in the same list lifts it.
     bool attackedWithCreaturesThisTurn = false;
+    /// `Player.LostLifeThisTurn`: the targeted player must have lost life this turn (the turn history's lifeLost,
+    /// which the count reader already reads). A plain player term in the same list lifts it.
+    bool lostLifeThisTurn = false;
+    /// `Any.wasDealtDamageThisTurn`: the targeted player must have been dealt damage this turn (the turn history's
+    /// damageTaken). The card side of the term reads marked damage, as `wasDealtDamageThisTurn` always has.
+    bool wasDealtDamageThisTurn = false;
     /// `Player.!TriggeredActivator` / `Opponent.!TriggeredActivator`: the targeted player may not be the one who
     /// activated the trigger. Only read inside a trigger whose event names the activator (script_support gates it);
     /// the server drops that player from the legal targets (server_card_effects playerTargetLegality).

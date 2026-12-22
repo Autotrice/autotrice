@@ -582,9 +582,28 @@ bool parseCounterProp(const QString &prop,
     return true;
 }
 
-/// `powerLTtoughness`: the card's power compared with its own toughness.
-bool parsePowerVsToughness(const QString &prop, QString &op)
+/// `countersReceivedThisTurn_GE1_P1P1_You`: counters put on the card this turn, compared with N, of one kind
+/// (`Any`: every kind), by the resolving player (`You`) or by anyone (`Player`). The turn history answers it.
+bool parseCountersReceivedProp(const QString &prop, QString &op, int &value, QString &kind, QString &who)
 {
+    static const QRegularExpression shape(
+        QStringLiteral("^countersReceivedThisTurn_(GE|LE|EQ|LT|GT|NE)([0-9]+)_([A-Za-z0-9]+)_(You|Player)$"));
+    const QRegularExpressionMatch m = shape.match(prop);
+    if (!m.hasMatch()) {
+        return false;
+    }
+    op = m.captured(1);
+    value = m.captured(2).toInt();
+    kind = m.captured(3);
+    if (kind != QLatin1String("Any")) {
+        kind = kind.toUpper();
+    }
+    who = m.captured(4);
+    return true;
+}
+
+/// `powerLTtoughness`: the card's power compared with its own toughness.
+bool parsePowerVsToughness(const QString &prop, QString &op){
     static const QRegularExpression shape(QStringLiteral("^power(GE|LE|EQ|LT|GT)toughness$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
@@ -2411,6 +2430,7 @@ ValidSelector ValidSelector::parse(const QString &text,
             // CONTROLLER-REFS: `EnchantedPlayerCtrl` and kin are read as the `ControlledBy` / `OwnedBy` property.
             const QString p = expandPlayerRefProp(raw);
             QString s, k, o, ck, ef;
+            QString crWho;
             bool f = false;
             bool ix = false;
             int n = 0;
@@ -2446,6 +2466,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                    parseEnteredUnderProp(p, enteredUnderWho, enteredUnderNegated) || isColorProp(p) ||
                    typeProps().contains(p) || subtypeProps().contains(p) || p == QLatin1String("equalPT") ||
                    parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) ||
+                   parseCountersReceivedProp(p, o, n, ck, crWho) ||
                    (allowCombatRefs && parseAttackedThisCombatCount(p, o, n)) || parseManaSpentProp(p, o, n) ||
                    isManaCostShapeProp(p) || parseManaCostProp(p, n) || parsePowerVsToughness(p, o) ||
                    parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
@@ -3894,6 +3915,35 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                 : (holds && op == QLatin1String("GE")) ? Match::Yes
                 : card.countersKnown                   ? (holds ? Match::Yes : Match::No)
                                                        : Match::Unknown;
+        } else if (QString recOp, recKind, recWho; parseCountersReceivedProp(prop, recOp, number, recKind, recWho)) {
+            // Counters put on the card this turn (the turn history's counter record), by kind and by putter.
+            if (!card.countersReceivedThisTurnKnown) {
+                m = Match::Unknown;
+            } else {
+                int have = 0;
+                bool unknown = false;
+                for (const CardFacts::ReceivedCounter &entry : card.countersReceivedThisTurn) {
+                    if (recKind != QLatin1String("Any") && entry.kind != recKind) {
+                        continue;
+                    }
+                    if (recWho == QLatin1String("You")) {
+                        if (!entry.byYouKnown) {
+                            unknown = true;
+                        } else if (entry.byYou) {
+                            have += entry.amount;
+                        }
+                    } else {
+                        have += entry.amount;
+                    }
+                }
+                m = unknown                    ? Match::Unknown
+                    : recOp == QLatin1String("GE") ? (have >= number ? Match::Yes : Match::No)
+                    : recOp == QLatin1String("LE") ? (have <= number ? Match::Yes : Match::No)
+                    : recOp == QLatin1String("LT") ? (have < number ? Match::Yes : Match::No)
+                    : recOp == QLatin1String("GT") ? (have > number ? Match::Yes : Match::No)
+                    : recOp == QLatin1String("NE") ? (have != number ? Match::Yes : Match::No)
+                                                  : (have == number ? Match::Yes : Match::No);
+            }
         } else if (prop == QLatin1String("Adventure")) {
             // `Card.Adventure`: the spell is the Adventure half of an adventurer card (never a permanent). Not a
             // subtype test: the word is only ever on the Adventure face's type line.

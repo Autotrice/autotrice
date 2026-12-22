@@ -2136,6 +2136,39 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.dealtDamageByThisTurn =
                     history->damageDoneBy.value(qMakePair(quintptr(card), card->getZoneChanges())) > 0;
             }
+            // `countersReceivedThisTurn_<op><n>_<kind>_<who>`: the counters put on the card this turn, from the
+            // counter record. A truncated history may have lost entries, so it answers nothing then.
+            if (history && !history->countersTruncated) {
+                facts.countersReceivedThisTurnKnown = true;
+                // "You" is the resolving player: the card's controller when it is theirs, else the source's.
+                int youId = -1;
+                if (youControl) {
+                    if (const Server_CardZone *zone = card->getZone()) {
+                        if (auto *zonePlayer = qobject_cast<Server_Player *>(zone->getPlayer())) {
+                            youId = zonePlayer->getPlayerId();
+                        }
+                    }
+                }
+                if (youId < 0 && source && source->getZone()) {
+                    if (auto *sourcePlayer = qobject_cast<Server_Player *>(source->getZone()->getPlayer())) {
+                        youId = sourcePlayer->getPlayerId();
+                    }
+                }
+                const auto key = qMakePair(quintptr(card), card->getZoneChanges());
+                for (const rules::TurnCounters &entry : history->countersAdded) {
+                    if (entry.card != key) {
+                        continue;
+                    }
+                    rules::CardFacts::ReceivedCounter received;
+                    received.kind = entry.kind;
+                    received.amount = entry.amount;
+                    if (entry.putterId >= 0 && youId >= 0) {
+                        received.byYouKnown = true;
+                        received.byYou = entry.putterId == youId;
+                    }
+                    facts.countersReceivedThisTurn.append(received);
+                }
+            }
         }
         bool attachmentsKnown = true;
         for (const Server_Card *attachment : card->getAttachedCards()) {
