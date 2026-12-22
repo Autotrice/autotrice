@@ -51,7 +51,7 @@ TEST(AltCostDiscardTapSpec, WhatTheServerCannotPayStaysManual)
                              "tapXType<X/Creature>", "tapXType<1/CARDNAME>", "tapXType<1/Artifact;Creature>"}) {
         EXPECT_FALSE(alt(cost).isSupported()) << cost;
     }
-    // sharesCreatureTypeWith Targeted is a readable selector since E3 (#1401); sharesColorWith Remembered is too.
+    // sharesCreatureTypeWith Targeted is a readable selector since E3 (#1401); a bare SharesColorWith names the spell.
     EXPECT_TRUE(alt("tapXType<2/Creature.sharesCreatureTypeWith Targeted>").isSupported());
     EXPECT_TRUE(alt("Discard<1/Card.SharesColorWith/color sharing>").isSupported());
 }

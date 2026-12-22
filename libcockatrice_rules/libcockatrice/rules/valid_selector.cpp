@@ -1037,7 +1037,14 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
         const QString refText = prop.mid(15).trimmed();
         ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
         // MostProminentColor is a colour reference (the most common colours among the battlefield's permanents).
-        if (!typeRefs.contains(ref) && ref != QLatin1String("MostProminentColor")) {
+        // #2288: only the references the facts carry colours for (colorRefFor); a card set such as `Remembered`
+        // would answer Unknown forever, so it stays manual.
+        static const QSet<QString> colorRefs = {QStringLiteral("Self"),          QStringLiteral("Enchanted"),
+                                                QStringLiteral("Equipped"),      QStringLiteral("ChosenCard"),
+                                                QStringLiteral("Imprinted"),     QStringLiteral("Targeted"),
+                                                QStringLiteral("TriggeredCard"), QStringLiteral("TriggeredCardLKICopy"),
+                                                QStringLiteral("MostProminentColor")};
+        if (!colorRefs.contains(ref)) {
             return false;
         }
         kind = SharesKind::SharesColor;

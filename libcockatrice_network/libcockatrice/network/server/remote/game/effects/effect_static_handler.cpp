@@ -101,6 +101,8 @@ EffectStatic entryOf(const ResolveUndoStep &step)
         step.data.value(QStringLiteral("replacements")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     entry.id = step.data.value(QStringLiteral("effectId")).toInt();
     entry.triggers = step.data.value(QStringLiteral("triggers")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    entry.abilities =
+        step.data.value(QStringLiteral("abilities")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     if (step.data.contains(QStringLiteral("duration"))) {
         entry.duration = serverrules::durationFrom(step.data.value(QStringLiteral("duration")));
     } else if (step.data.value(QStringLiteral("permanent")).toBool()) { // a step written before durations were recorded
@@ -227,7 +229,8 @@ public:
             }
         }
         bool deduped = false;
-        if (!entry.statics.isEmpty() || !entry.triggers.isEmpty() || !entry.replacements.isEmpty()) {
+        if (!entry.statics.isEmpty() || !entry.triggers.isEmpty() || !entry.replacements.isEmpty() ||
+            !entry.abilities.isEmpty()) {
             if (!stackable) {
                 // The same effect is the same script from a card of the same name, held by the same controller.
                 const Server_Card *self =
@@ -244,9 +247,36 @@ public:
                     }
                 }
             }
-            if (!deduped) {
-                entry.id = game->addEffectStatic(entry);
+        }
+        // EFFECT-ABILITIES: the abilities live on the effect object's card, so an ability-carrying effect gets one even
+        // when it is not shown as an emblem. It is made before the entry is stored, so the entry names it.
+        Server_Card *emblem = nullptr;
+        if (!deduped && !emblemName.isEmpty() && (entry.isPermanent() || !entry.abilities.isEmpty())) {
+            // Display only: the stored effect stays the rules. The token has no script, so nothing reads it.
+            auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
+            Server_CardZone *command = owner ? owner->getZones().value(ZoneNames::COMMAND) : nullptr;
+            if (command) {
+                emblem = owner->createTokenCard(command, {emblemName, QString()}, int(command->getCards().size()), 0,
+                                                emblemText, true, ges, false);
             }
+        }
+        if (emblem && !entry.abilities.isEmpty()) {
+            entry.emblemCardId = emblem->getId();
+            if (entry.remembers || entry.remembersPlayer) {
+                // The carried abilities read the effect's memory as their own (`Defined$ Remembered`): the card keeps
+                // the same set, by object identity.
+                QList<Server_Card *> rememberedCards;
+                for (const RememberedObject &object : entry.remembered) {
+                    if (Server_Card *found = serverrules::rememberedCard(game, object)) {
+                        rememberedCards.append(found);
+                    }
+                }
+                emblem->setRemembered(rememberedCards, entry.rememberedPlayers, true);
+            }
+        }
+        if (!deduped && (!entry.statics.isEmpty() || !entry.triggers.isEmpty() || !entry.replacements.isEmpty() ||
+                         !entry.abilities.isEmpty())) {
+            entry.id = game->addEffectStatic(entry);
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -259,18 +289,12 @@ public:
         undoStep.data.insert(QStringLiteral("effectId"), deduped ? -1 : entry.id);
         undoStep.data.insert(QStringLiteral("deduped"), deduped);
         undoStep.data.insert(QStringLiteral("triggers"), entry.triggers.join(QLatin1Char(',')));
+        undoStep.data.insert(QStringLiteral("abilities"), entry.abilities.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
         undoStep.data.insert(QStringLiteral("grants"), grantKeys.join(QLatin1Char(';')));
         undoStep.data.insert(QStringLiteral("castKeywords"), castIds.join(QLatin1Char(',')));
-        if (!deduped && !emblemName.isEmpty() && entry.isPermanent()) {
-            // Display only: the stored effect stays the rules. The token has no script, so nothing reads it.
-            auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
-            Server_CardZone *command = owner ? owner->getZones().value(ZoneNames::COMMAND) : nullptr;
-            if (command) {
-                Server_Card *shown = owner->createTokenCard(
-                    command, {emblemName, QString()}, int(command->getCards().size()), 0, emblemText, true, ges, false);
-                undoStep.data.insert(QStringLiteral("emblemCard"), shown->getId());
-            }
+        if (emblem) {
+            undoStep.data.insert(QStringLiteral("emblemCard"), emblem->getId());
         }
         undoSteps.append(undoStep);
     }
@@ -629,6 +653,16 @@ public:
         }
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
+        // The carried abilities live on the effect's emblem card in the command zone, which only a Commander game
+        // has (Server_Player::setupZones). Without it nothing could ever offer or activate them: refuse, don't
+        // silently drop them.
+        if (!spec.effectAbilities.isEmpty() && !ctx.game->getCommanderRules()) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                              link.api, QStringLiteral("param:Effect.Abilities.no-command-zone"),
+                              QStringLiteral("resolve"));
+            return QStringLiteral("the effect's activated abilities need the command zone, which this game has not; "
+                                  "apply it by hand");
+        }
         const bool tiedEntry = spec.tiedToSource() && spec.mayPlay.isEmpty() && fromAbility;
         if ((spec.untilHostLeaves && fromAbility) || tiedEntry) {
             entry.sourceCard = source;
@@ -674,6 +708,7 @@ public:
         }
         entry.replacements = spec.replacements;
         entry.triggers = spec.triggers;
+        entry.abilities = spec.effectAbilities;
         entry.boon = spec.boon;
         // `ExileOnMoved$` with nothing remembered watches the card its lines read as `EffectSource`: the effect ends
         // when that card leaves the named zone. A source that isn't in that zone has nothing to watch, and the
@@ -687,8 +722,10 @@ public:
                 entry.watchedSourceZoneChanges = source->getZoneChanges();
             }
         }
-        // A permission-only effect keeps no entry of its own, so the lapse flags belong to the stored grants.
-        const bool permissionsOnly = entry.statics.isEmpty() && spec.triggers.isEmpty() && spec.replacements.isEmpty();
+        // A permission-only effect keeps no entry of its own, so the lapse flags belong to the stored grants. An
+        // ability-carrying effect does keep one (its emblem card is what offers them), so its duration is its own.
+        const bool permissionsOnly = entry.statics.isEmpty() && spec.triggers.isEmpty() &&
+                                     spec.replacements.isEmpty() && spec.effectAbilities.isEmpty();
         // "Your" in UntilTheEndOfYourNextTurn / UntilYourNextUpkeep is the effect's owner: the EffectOwner$ player when
         // the link names one, else the source card's owner (not whoever controls it now).
         const auto yourPlayer = [&](const EffectStatic &e) {
@@ -739,7 +776,7 @@ public:
                 emblemName = QStringLiteral("Emblem - %1").arg(source->getName());
             }
             QStringList lines;
-            for (const QString &svar : entry.statics + entry.triggers + entry.replacements) {
+            for (const QString &svar : entry.statics + entry.triggers + entry.replacements + spec.effectAbilities) {
                 const rules::ScriptAbility line = rules::ScriptAbility::parse(svars->value(svar));
                 for (const char *key : {"Description", "TriggerDescription"}) {
                     QString text = line.param(QLatin1String(key)).trimmed();
