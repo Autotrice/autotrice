@@ -106,14 +106,17 @@ const char *kScripts[][2] = {
      "Name:Test Head\nManaCost:1\nTypes:Enchantment\n"
      "S:Mode$ ReduceCost | ValidCard$ Card | Activator$ You | Type$ Spell | ValidSpell$ Spell.IsTargeting Valid "
      "Creature | OnlyFirstSpell$ True | Amount$ 1\n"},
+    {"turnhead", "Name:Test Turn Head\nManaCost:1\nTypes:Enchantment\n"
+                 "S:Mode$ ReduceCost | ValidCard$ Card | Activator$ You | Type$ Spell | ValidSpell$ Spell.IsTargeting "
+                 "Valid Creature | OnlyFirstSpell$ True | Condition$ PlayerTurn | Amount$ 1\n"},
     {"zap", "Name:Test Zap\nManaCost:3\nTypes:Instant\nA:SP$ Tap | ValidTgts$ Permanent\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Gem", "Test Idol", "Test Tax", "Test Lens", "Test Class", "Test Zap", "Test Head"}) {
+    for (const char *name : {"Test Bear", "Test Gem", "Test Idol", "Test Tax", "Test Lens", "Test Class", "Test Zap",
+                             "Test Head", "Test Turn Head"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -243,12 +246,12 @@ std::string priced(Server_Player *player, const Server_Card *spell)
 }
 
 /// Prices @p zap before and after it targets @p target.
-std::string aimedPrice(Server_Player *p, Server_Card *zap, Server_Card *target)
+std::string aimedPrice(Server_Player *p, Server_Card *zap, Server_Card *target, const char *before = "3 (vetoed)")
 {
     if (!zap) {
         return std::string("<no spell>");
     }
-    EXPECT_EQ(priced(p, zap), "3 (vetoed)") << "no target chosen yet";
+    EXPECT_EQ(priced(p, zap), before) << "no target chosen yet";
     Command_CreateArrow cmd;
     cmd.set_start_player_id(p->getPlayerId());
     cmd.set_start_zone(ZoneNames::STACK);
@@ -314,6 +317,34 @@ TEST_F(ReducecostFirstSpellTest, OnlyTheFirstSpellTargetingACreatureIsReduced)
     EXPECT_EQ(aimedPrice(p, put(p, "Test Zap", ZoneNames::STACK), bear), "2");
     // What the earlier Zap targeted isn't in the cast history, so the next one is left to the payer.
     EXPECT_EQ(aimedPrice(p, put(p, "Test Zap", ZoneNames::STACK), bear), "3 (vetoed)");
+}
+
+TEST_F(ReducecostFirstSpellTest, ASpellCastInResponseIsNotAnEarlierOne)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Idol");
+    Server_Card *first = put(p, "Test Gem", ZoneNames::STACK);
+    Server_Card *second = put(p, "Test Gem", ZoneNames::STACK);
+    EXPECT_EQ(priced(p, first), "1");
+    EXPECT_EQ(priced(p, second), "2");
+}
+
+TEST_F(ReducecostFirstSpellTest, AConditionThatFailsLeavesTheCostAlone)
+{
+    startGame();
+    put(players[0], "Test Turn Head");
+    put(players[1], "Test Turn Head");
+    Server_Card *bear = put(players[2], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    for (int i = 0; i < 2; ++i) {
+        Server_Player *p = players[i];
+        const bool ownTurn = game->getActivePlayer() == p->getPlayerId();
+        // Off-turn the static doesn't apply, so an open question about targets or earlier casts leaves nothing open.
+        const char *open = ownTurn ? "3 (vetoed)" : "3";
+        EXPECT_EQ(aimedPrice(p, put(p, "Test Zap", ZoneNames::STACK), bear, open), ownTurn ? "2" : "3");
+        EXPECT_EQ(aimedPrice(p, put(p, "Test Zap", ZoneNames::STACK), bear, open), open);
+    }
 }
 
 TEST_F(ReducecostFirstSpellTest, OtherPlayersCastsDoNotCount)

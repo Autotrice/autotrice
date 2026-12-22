@@ -3526,9 +3526,6 @@ struct CastFacts
     QSet<QString> unclear;
 };
 
-/// One cost static of @p source (on @p sourceZone, controlled by @p controller) looked at for @p spell cast by
-/// @p caster. Adds to @p out: applied when it applies and is plain, vetoes when it might apply but can't be
-/// computed (condition, amount counted at cast time, selector the server can't answer), nothing otherwise.
 /// #2533: a spell whose script names no target anywhere (no `ValidTgts$`, no Enchant, Bestow or Mutate) never has one,
 /// so `Spell.IsTargeting` is No for it without waiting for an arrow. False when that can't be told.
 bool neverTargets(const rules::CardScriptLibrary &library, const QString &cardName)
@@ -3557,6 +3554,9 @@ bool neverTargets(const rules::CardScriptLibrary &library, const QString &cardNa
     return true;
 }
 
+/// One cost static of @p source (on @p sourceZone, controlled by @p controller) looked at for @p spell cast by
+/// @p caster. Adds to @p out: applied when it applies and is plain, vetoes when it might apply but can't be
+/// computed (condition, amount counted at cast time, selector the server can't answer), nothing otherwise.
 void considerCostStatic(CostChanges &out,
                         Server_Game *game,
                         bool forAbility,
@@ -3666,6 +3666,26 @@ void considerCostStatic(CostChanges &out,
         case rules::Match::Yes:
             break;
     }
+    std::optional<rules::BoardView> board;
+    const Server_Player *boardOwner = mod.relative ? caster : controller;
+    auto boardNow = [&]() -> const rules::BoardView & {
+        if (!board) {
+            board = costBoard(game, library, boardOwner, source, mod.relative ? spell : nullptr);
+            board->chosenNumber = chosenNumber; // an effect's `SetChosenNumber$`, read as `Count$ChosenNumber`
+        }
+        return *board;
+    };
+    // COST-COND: IsPresent$ / CheckSVar$ / Condition$ are measured now, from the static's own side of the table.
+    if (mod.condition.conditional) {
+        const rules::Match holds = mod.condition.evaluate(mod.condition.measure(boardNow(), sourceFace.svars));
+        if (holds == rules::Match::No) {
+            return;
+        }
+        if (holds == rules::Match::Unknown) {
+            veto();
+            return;
+        }
+    }
     if (!forAbility && !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
         // The shared spell/ability filter on the spell being priced. `Spell.IsTargeting` (Head of the Class, #2533)
         // reads the arrows drawn so far, as ValidTarget$ below does: with none drawn the cost isn't known yet, so the
@@ -3724,7 +3744,7 @@ void considerCostStatic(CostChanges &out,
             }
             if (i == own) {
                 ++earlier;
-                continue;
+                break; // a spell cast after this one, in response, is not earlier
             }
             rules::Match m = mod.validCard.matches(cast.spell.card);
             // #2533: `ValidSpell$` filters the earlier casts too (Melek: "your first instant or sorcery spell").
@@ -3751,26 +3771,6 @@ void considerCostStatic(CostChanges &out,
             return;
         }
         if (earlier > 1) {
-            return;
-        }
-    }
-    std::optional<rules::BoardView> board;
-    const Server_Player *boardOwner = mod.relative ? caster : controller;
-    auto boardNow = [&]() -> const rules::BoardView & {
-        if (!board) {
-            board = costBoard(game, library, boardOwner, source, mod.relative ? spell : nullptr);
-            board->chosenNumber = chosenNumber; // an effect's `SetChosenNumber$`, read as `Count$ChosenNumber`
-        }
-        return *board;
-    };
-    // COST-COND: IsPresent$ / CheckSVar$ / Condition$ are measured now, from the static's own side of the table.
-    if (mod.condition.conditional) {
-        const rules::Match holds = mod.condition.evaluate(mod.condition.measure(boardNow(), sourceFace.svars));
-        if (holds == rules::Match::No) {
-            return;
-        }
-        if (holds == rules::Match::Unknown) {
-            veto();
             return;
         }
     }
