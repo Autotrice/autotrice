@@ -96,6 +96,34 @@ TEST(T8199StaticsLandPlayAttackRulesDoubledTriggerTest, CantPlayLandFromTwoZones
         ScriptAbility::parse(QStringLiteral("Mode$ CantPlayLand | Player$ Player | Origin$ Hand,Graveyard")));
     EXPECT_FALSE(spec.isSupported());
     EXPECT_TRUE(spec.reasons.contains(QStringLiteral("static-param:CantPlayLand.Origin")));
+    // A zone no play comes from is refused too.
+    EXPECT_FALSE(LandPlayStatic::parse(
+                     ScriptAbility::parse(QStringLiteral("Mode$ CantPlayLand | Player$ Player | Origin$ Sideboard")))
+                     .isSupported());
+}
+
+TEST(T8199StaticsLandPlayAttackRulesDoubledTriggerTest, CantPlayLandOriginMatchesEveryForgeZoneWord)
+{
+    // The zone a land is played from reaches the static as a Forge zone word (serverrules::affectedZoneWordOf), so
+    // every origin the parser takes must match its zone, not only Hand.
+    for (const char *zone : {"Hand", "Graveyard", "Exile", "Library", "Battlefield", "Stack", "Command"}) {
+        const QString word = QString::fromLatin1(zone);
+        const LandPlayStatic spec = LandPlayStatic::parse(
+            ScriptAbility::parse(QStringLiteral("Mode$ CantPlayLand | Player$ Player | Origin$ %1").arg(word)));
+        EXPECT_TRUE(spec.isSupported()) << zone;
+        EXPECT_TRUE(spec.appliesFrom(word)) << zone;
+    }
+    // One zone's origin does not apply to a play from another.
+    const LandPlayStatic fromGraveyard = LandPlayStatic::parse(
+        ScriptAbility::parse(QStringLiteral("Mode$ CantPlayLand | Player$ Player | Origin$ Graveyard")));
+    EXPECT_FALSE(fromGraveyard.appliesFrom(QStringLiteral("Hand")));
+    EXPECT_FALSE(fromGraveyard.appliesFrom(QStringLiteral("Exile")));
+    // `Origin$ All` forbids every zone.
+    const LandPlayStatic all = LandPlayStatic::parse(
+        ScriptAbility::parse(QStringLiteral("Mode$ CantPlayLand | Player$ Player | Origin$ All")));
+    EXPECT_TRUE(all.isSupported());
+    EXPECT_TRUE(all.appliesFrom(QString()));
+    EXPECT_TRUE(all.appliesFrom(QStringLiteral("Exile")));
 }
 
 TEST(T8199StaticsLandPlayAttackRulesDoubledTriggerTest, CantPlayLandNamedCardStaysManual)

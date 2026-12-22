@@ -5,6 +5,7 @@
 #include "script_support.h"
 
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -44,14 +45,19 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
         // ValidCard$ (a set or a chosen name) is not read: the static stays manual.
         result.reasons.append(QStringLiteral("static-param:CantPlayLand.") + key);
     }
-    // Origin$ names the zone the play is forbidden from, as one zone word.
+    // Origin$ names the zone the play is forbidden from, as one Forge zone word ("All": any zone).
     const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
     if (!origin.isEmpty()) {
-        if (origin.contains(QLatin1Char(',')) || origin.contains(QLatin1Char('.')) ||
-            origin.contains(QLatin1Char('+')) || origin.contains(QLatin1Char(' '))) {
+        static const QStringList zones = {"Hand",        "Graveyard", "Exile",   "Library",
+                                          "Battlefield", "Stack",     "Command", "All"};
+        const auto it = std::find_if(zones.cbegin(), zones.cend(), [&origin](const QString &zone) {
+            return origin.compare(zone, Qt::CaseInsensitive) == 0;
+        });
+        if (it == zones.cend()) {
+            // A word the server cannot match (a list, or a zone no play comes from) stays manual.
             result.reasons.append(QStringLiteral("static-param:CantPlayLand.Origin"));
-        } else {
-            result.originZone = origin;
+        } else if (*it != QLatin1String("All")) {
+            result.originZone = *it;
         }
     }
     result.condition = StaticCondition::parseParams(ability);

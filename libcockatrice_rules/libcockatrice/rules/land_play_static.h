@@ -32,8 +32,9 @@ struct LandPlayStatic
     bool unlimited = false;
     bool forbids = false; ///< `Mode$ CantPlayLand | Player$ You|Player|Opponent`: the plays drop to none
     int extra = 0;        ///< additional plays; ignored when unlimited
-    /// `Origin$ <zone>`: the line forbids plays only from that zone (empty: from every zone). Read where the zone a
-    /// card is played from is known (the land-play notice); a zone-less count does not apply it.
+    /// `Origin$ <zone>`: the line forbids plays only from that zone (empty: from every zone). The word is a Forge zone
+    /// word ("Hand", "Graveyard", "Exile", "Library", "Battlefield", "Stack", "Command"; `All` is every zone). Read
+    /// where the zone a card is played from is known (the land-play notice); a zone-less count does not apply it.
     QString originZone;
     /// `EffectZone$ Command`: the static applies from the command zone (a conspiracy), not from the battlefield.
     bool commandZone = false;
@@ -68,8 +69,8 @@ struct LandPlayStatic
                target.moreLands(moreLands) == Match::Yes && (!attackedWithCreaturesThisTurn || attackedWithCreatures);
     }
 
-    /// Whether a forbid applies to a play from @p fromZone (a ZoneNames word): one without an `Origin$` applies to
-    /// every zone, and an origin-scoped one only when the zone is known and matches.
+    /// Whether a forbid applies to a play from @p fromZone, a Forge zone word ("Hand", "Graveyard", ...): one without
+    /// an `Origin$` applies to every zone, and an origin-scoped one only when the zone is known and matches.
     [[nodiscard]] bool appliesFrom(const QString &fromZone) const
     {
         return originZone.isEmpty() || (!fromZone.isEmpty() && fromZone.compare(originZone, Qt::CaseInsensitive) == 0);
