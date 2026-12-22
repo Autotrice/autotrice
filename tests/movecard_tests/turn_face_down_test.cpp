@@ -4,6 +4,8 @@
  *  @ingroup Tests
  */
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
