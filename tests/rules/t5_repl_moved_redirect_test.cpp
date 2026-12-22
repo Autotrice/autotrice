@@ -149,15 +149,17 @@ TEST(T5ReplMovedRedirect, DiscardedToBattlefieldStaysManual)
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
 }
 
-TEST(T5ReplMovedRedirect, GraveyardToLibraryStaysManualForTheEnchantedOwnersCards)
+TEST(T5ReplMovedRedirect, GraveyardToLibraryReadsTheEnchantedOwnersCards)
 {
-    // Wheel of Sun and Moon: `OwnedBy Player.EnchantedBy` is not a selector the rules read yet.
+    // Wheel of Sun and Moon: `OwnedBy Player.EnchantedBy` is a selector the rules read now (the owner is the
+    // player the Aura enchants), so the redirect body is automated.
     const ReplacementSpec s = parseLine(
         "Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card.!token+OwnedBy "
         "Player.EnchantedBy | ReplaceWith$ Reveal",
         "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Library | Defined$ ReplacedCard | LibraryPosition$ "
         "-1 | Reveal$ True | Shuffle$ False");
-    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
+    EXPECT_TRUE(s.moveBody.validCard.isSupported());
 }
 
 TEST(T5ReplMovedRedirect, StackSpellExiledWithSourceStaysManual)

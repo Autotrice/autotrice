@@ -1738,8 +1738,14 @@ void offerTriggers(Server_Game *game,
                     // DAMAGED-BY: this turn's damage history of the card being judged. The watcher is `Self` (or
                     // the card that left, for a self-watcher), and an Effect's remembered cards answer
                     // `RememberedLKI`.
-                    const Server_Card *damageSource =
-                        watcher.card ? watcher.card.data() : watcher.leaverEvent == e ? subject : nullptr;
+                    const Server_Card *damageSource = watcher.card ? watcher.card.data() : nullptr;
+                    int damageSourceZoneChanges = -1;
+                    if (!damageSource && watcher.leaverEvent >= 0) {
+                        const TriggerEvent &left = events[watcher.leaverEvent];
+                        damageSource = serverrules::findCardByObject(
+                            game, reinterpret_cast<const Server_Card *>(left.subjectKey));
+                        damageSourceZoneChanges = left.subjectZoneChanges;
+                    }
                     QList<const Server_Card *> rememberedCards;
                     const QList<const Server_Card *> *rememberedList = nullptr;
                     if (watcher.effectId >= 0) {
@@ -1757,7 +1763,7 @@ void offerTriggers(Server_Game *game,
                         rememberedList = &rememberedCards;
                     }
                     serverrules::fillDamagedByFacts(context.facts, *library, game, subject, event.subjectZoneChanges,
-                                                    damageSource, rememberedList);
+                                                    damageSource, damageSourceZoneChanges, rememberedList);
                 }
                 if (spec.matches(event.kind) && rule->matches(spec, context) &&
                     watcher.controller->getZones().value(ZoneNames::STACK)) {

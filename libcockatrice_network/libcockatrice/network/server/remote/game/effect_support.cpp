@@ -2492,7 +2492,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             if (validCard.readsDamagedBy()) {
                 // DAMAGED-BY: this turn's damage history, with the line's holder as `Self` and the remembered
                 // cards (an Effect-held line) read by `Remembered`.
-                serverrules::fillDamagedByFacts(facts, library, p->getGame(), affected, -1, holder, remembered);
+                serverrules::fillDamagedByFacts(facts, library, p->getGame(), affected, -1, holder, -1, remembered);
             }
             if (fromEffect) {
                 // EFFECT-REMEMBERED: `ValidCard$ <Type>.IsRemembered` is judged against the effect's own set.

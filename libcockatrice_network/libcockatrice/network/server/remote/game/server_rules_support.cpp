@@ -3274,6 +3274,7 @@ void fillDamagedByFacts(rules::CardFacts &facts,
                         const Server_Card *card,
                         int zoneChanges,
                         const Server_Card *source,
+                        int sourceZoneChanges,
                         const QList<const Server_Card *> *remembered)
 {
     const auto history = game ? game->getTurnHistory() : nullptr;
@@ -3284,6 +3285,10 @@ void fillDamagedByFacts(rules::CardFacts &facts,
     const QList<QPair<quintptr, int>> sources =
         history->damagedBy.value(qMakePair(quintptr(card), zoneChanges >= 0 ? zoneChanges : card->getZoneChanges()));
     const int youId = youPlayerIdOf(facts, facts.youControl);
+    // The resolving source as the history recorded it (a leaver's zone-change count is the one its event carries).
+    const QPair<quintptr, int> sourceKey =
+        source ? qMakePair(quintptr(source), sourceZoneChanges >= 0 ? sourceZoneChanges : source->getZoneChanges())
+               : qMakePair(quintptr(0), -1);
     for (const QPair<quintptr, int> &entry : sources) {
         // The identity is only compared, never followed: a source that left the game is looked up by pointer
         // equality among the live zones, and one that is gone leaves the answer unknown.
@@ -3294,7 +3299,7 @@ void fillDamagedByFacts(rules::CardFacts &facts,
         }
         // `Self` is the resolving source, as the history recorded it; `Equipped` / `Enchanted` name the card the
         // source is attached to.
-        const bool isSource = source && entry == qMakePair(quintptr(source), source->getZoneChanges());
+        const bool isSource = source && entry == sourceKey;
         const bool attached = source && source->getParentCard() == damager;
         auto nested = std::make_shared<rules::CardFacts>(relatedFacts(library, damager, youId, isSource, attached));
         if (remembered) {

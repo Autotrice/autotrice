@@ -185,7 +185,7 @@ public:
                         }
                     }
                     serverrules::fillDamagedByFacts(facts, *ctx.library, ctx.caster ? ctx.caster->getGame() : nullptr,
-                                                    permanent, permanent->getZoneChanges(), source,
+                                                    permanent, permanent->getZoneChanges(), source, -1,
                                                     ctx.remembered ? &remembered : nullptr);
                 }
                 if (ctx.caster && ctx.caster->getGame()) {

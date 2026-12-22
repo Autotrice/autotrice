@@ -275,6 +275,7 @@ void fillDamagedByFacts(rules::CardFacts &facts,
                         const Server_Card *card,
                         int zoneChanges,
                         const Server_Card *source,
+                        int sourceZoneChanges = -1,
                         const QList<const Server_Card *> *remembered = nullptr);
 
 /// Re-reads the `YouCtrl` / `AttachedTo You` answers of @p facts' nested attachment facts (the host and the cards
