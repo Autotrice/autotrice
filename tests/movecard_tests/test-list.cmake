@@ -671,6 +671,7 @@ set(MOVECARD_STANDARD_TESTS
   t6u_mech_mutate_test
   t6u_param_other_a_test
   t6u_static_granted_c_test
+  t8_060_effect_options_small_single_effect_pieces_4_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -843,6 +844,7 @@ set(MOVECARD_STANDARD_TESTS
   valid_selector_shares_server_test
   valid_shares_paired_test
   valid_stat_x_test
+  valid_targets_meta_test
   values_in_comparisons_test
   venture_rooms_test
   venture_test
