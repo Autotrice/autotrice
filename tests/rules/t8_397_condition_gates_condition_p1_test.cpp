@@ -109,13 +109,13 @@ TEST(T8_397ConditionGatesConditionP1, DecommissionIsSupported)
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
 }
 
-TEST(T8_397ConditionGatesConditionP1, BargainStaysManualUntilTheSacrificeIsRecorded)
+TEST(T8_397ConditionGatesConditionP1, BargainIsReadByTheSharedGate)
 {
-    // Rowan's Grim Search: `Condition$ Bargain` reads whether the bargain cost was paid, which the server does
-    // not record (K:Bargain has no cost reader). The reason stays; the PR names it Still manual.
+    // Rowan's Grim Search: `Condition$ Bargain` reads whether the bargain cost was paid. t8-398 (part 2) records
+    // the caster's answer on the spell and reads it here, so the gate is supported and owns the key.
     const LinkGate g = gate("DB$ Dig | DigNum$ 4 | Condition$ Bargain");
     EXPECT_TRUE(g.present);
-    EXPECT_FALSE(g.isSupported());
-    EXPECT_TRUE(g.reasons.contains(QStringLiteral("param:Dig.Condition"))) << g.reasons.join(' ').toStdString();
-    EXPECT_TRUE(g.reasons.contains(QStringLiteral("condition:Bargain"))) << g.reasons.join(' ').toStdString();
+    EXPECT_TRUE(g.isSupported()) << g.reasons.join(' ').toStdString();
+    EXPECT_EQ(g.named.named, QStringLiteral("Bargain"));
+    EXPECT_FALSE(LinkGate::without(link("DB$ Dig | DigNum$ 4 | Condition$ Bargain")).has(QStringLiteral("Condition")));
 }

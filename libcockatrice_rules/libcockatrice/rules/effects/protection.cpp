@@ -49,6 +49,8 @@ QStringList checkProtection(const ScriptAbility &ability, bool playerChosen, con
         }
     } else if (ability.has(QStringLiteral("Defined")) &&
                ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        // No arrow of its own: the source is the only subject the family can vouch for. `Defined$ Targeted`
+        // names the target an earlier link took; the chain settles that reason once it has one.
         reasons.append(QStringLiteral("defined:Protection"));
     }
     const QString gains = ability.param(QStringLiteral("Gains")).trimmed();
