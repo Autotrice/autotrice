@@ -179,6 +179,8 @@ const char *kScripts[][2] = {
                  "Description$ Untap during each other player's untap step.\n"},
     {"gatedmuse", "Name:Test Gated Muse\nManaCost:2\nTypes:Enchantment\nS:Mode$ UntapOtherPlayer | ValidCard$ "
                   "Creature.YouCtrl | IsPresent$ Card.Self+counters_GE4_QUEST\n"},
+    {"emblemhost", "Name:Test Emblem Host\nManaCost:2\nTypes:Artifact\nSVar:S1:Mode$ UntapOtherPlayer | ValidCard$ "
+                   "Permanent.YouCtrl | ValidPlayer$ Opponent\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     // COMBAT-RESTRICT-2: combined modes
     {"stasis",
@@ -823,6 +825,48 @@ TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringAnothersTurn)
     EXPECT_FALSE(rock->getTapped());
     EXPECT_TRUE(theirs->getTapped()); // not YouCtrl for the source
     EXPECT_TRUE(gated->getTapped());  // the gate is unsupported, so the line does nothing
+}
+
+TEST_F(RestrictionTest, UntapOtherPlayerFromAnEffectUntaps)
+{
+    startGame();
+    // The host is put on the battlefield directly: adding it to the shared deck would reshuffle every other test's draws.
+    Server_Card *host = new Server_Card({QStringLiteral("Test Emblem Host"), QStringLiteral("emblemhost")},
+                                        players[0]->newCardId(), 0, 0);
+    zone(players[0], ZoneNames::TABLE)->insertCard(host, 0, 0);
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    game->nextTurn(); // player 1's turn has begun
+    ASSERT_EQ(game->getActivePlayer(), 1);
+    mine->setTapped(true);
+    theirs->setTapped(true);
+
+    // An emblem (a permanent Effect) hosting the untap-step static: it untaps player 0's permanents during each
+    // other player's untap step.
+    EffectStatic effect;
+    effect.controllerId = players[0]->getPlayerId();
+    effect.sourcePlayerId = players[0]->getPlayerId();
+    effect.sourceCardId = host->getId();
+    effect.statics = {"S1"};
+    effect.duration = serverrules::Duration::permanent(); // an emblem: kept past the end of the turn
+    const int effectId = game->addEffectStatic(effect);
+
+    game->nextTurn(); // player 2's untap step
+    ASSERT_EQ(game->getActivePlayer(), 2);
+    EXPECT_FALSE(mine->getTapped());
+    EXPECT_TRUE(theirs->getTapped());
+
+    // Without the effect player 0's bear stays tapped through the next player's untap step.
+    game->removeEffectStaticById(effectId);
+    mine->setTapped(true);
+    game->nextTurn(); // player 0's own untap step: untaps it for its owner, so tap it again on player 1's turn
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), 1);
+    EXPECT_FALSE(mine->getTapped());
+    mine->setTapped(true);
+    game->nextTurn(); // player 2's untap step: no effect covers it now
+    ASSERT_EQ(game->getActivePlayer(), 2);
+    EXPECT_TRUE(mine->getTapped());
 }
 
 TEST_F(RestrictionTest, UntapOtherPlayerDoesNothingWithAutomationOff)
