@@ -300,7 +300,8 @@ TEST(T8_219ConditionGates, RemainingInScopeShapesStayManualForTheirReason)
 TEST(T8_219ConditionGates, GuardedDamageAndCounterLinksClearTheirReason)
 {
     for (const char *name : {"Burn the Impure", "Flames of the Raze-Boar", "Kamahl's Sledge", "Stubborn Denial"}) {
-        EXPECT_FALSE(afterReason(reasonsFor(card(name)))) << name << ' ' << reasonsFor(card(name)).join(' ').toStdString();
+        EXPECT_FALSE(afterReason(reasonsFor(card(name))))
+            << name << ' ' << reasonsFor(card(name)).join(' ').toStdString();
     }
 }
 

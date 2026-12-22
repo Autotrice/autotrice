@@ -391,7 +391,7 @@ public:
             }
             const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(script)->faces[0]);
             auto effect = std::make_shared<AmassEffect>(ctx.game, ctx.caster, -1, script, look, amount, addType,
-                                                       ctx.library, ctx.players);
+                                                        ctx.library, ctx.players);
             // REMEMBER-AMASS: the Army token is made when this effect runs, so a later link reads it by token group.
             if (rememberAmass && ctx.remembered && ctx.nextTokenGroup) {
                 effect->tokenGroup = (*ctx.nextTokenGroup)++;

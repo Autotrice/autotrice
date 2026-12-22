@@ -109,11 +109,10 @@ const char *kScripts[][2] = {
      "ValidCards$ Creature.NotDefinedTargeted+ControlledBy TargetedController | "
      "ConditionPresent$ Creature.powerGE4+YouCtrl\n"},
     // The same guard on a plain DamageAll, which the server can resolve today (the selector above is a separate gap).
-    {"flamesplain",
-     "Name:Test Flames Plain\nManaCost:2 R\nTypes:Sorcery\n"
-     "A:SP$ DamageAll | NumDmg$ 1 | ValidCards$ Creature | SubAbility$ DBDealDamage\n"
-     "SVar:DBDealDamage:DB$ DamageAll | NumDmg$ 1 | ValidCards$ Creature | "
-     "ConditionPresent$ Creature.powerGE4+YouCtrl | ConditionCompare$ GE1\n"},
+    {"flamesplain", "Name:Test Flames Plain\nManaCost:2 R\nTypes:Sorcery\n"
+                    "A:SP$ DamageAll | NumDmg$ 1 | ValidCards$ Creature | SubAbility$ DBDealDamage\n"
+                    "SVar:DBDealDamage:DB$ DamageAll | NumDmg$ 1 | ValidCards$ Creature | "
+                    "ConditionPresent$ Creature.powerGE4+YouCtrl | ConditionCompare$ GE1\n"},
     // after-dealdamage: the gate counts damage the first link deals, so it can only be read late.
     {"marker", "Name:Test Marker\nManaCost:1 R\nTypes:Instant\n"
                "A:SP$ DealDamage | NumDmg$ 1 | ValidTgts$ Creature | SubAbility$ DBExecute\n"
@@ -386,7 +385,8 @@ TEST_F(GuardsAfterDamageTest, ParserAcceptsAGatedCounterAfterCounter)
 // A gated damage link that asks (Optional$) still has no guard.
 TEST_F(GuardsAfterDamageTest, ParserStillRefusesAGatedDamageLinkThatAsks)
 {
-    EXPECT_TRUE(reasonsOf(server.library, "Test Optional Damage").contains(QStringLiteral("condition:after-dealdamage")))
+    EXPECT_TRUE(
+        reasonsOf(server.library, "Test Optional Damage").contains(QStringLiteral("condition:after-dealdamage")))
         << reasonsOf(server.library, "Test Optional Damage").join(' ').toStdString();
 }
 
