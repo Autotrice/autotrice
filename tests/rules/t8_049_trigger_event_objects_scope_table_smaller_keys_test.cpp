@@ -135,3 +135,22 @@ TEST(TriggerEventObjects, TheLargerKeysKeepTheirOwnGates)
     // A spell's targets are read by Dig through the player reader.
     EXPECT_TRUE(check(kDamagePlayer, "DB$ Dig | Defined$ TriggeredTarget | DigNum$ 2").supported);
 }
+
+TEST(TriggerEventObjects, KnownManualKeysArePinned)
+{
+    // PutCounter reads the damaged permanent of a damage trigger.
+    EXPECT_TRUE(check(kDamageCard, "DB$ PutCounter | Defined$ TriggeredTarget | CounterType$ P1P1 | CounterNum$ 1")
+                    .supported);
+    // The spell's targets reach Pump through the same record.
+    EXPECT_TRUE(check(kSpellCast, "DB$ Pump | Defined$ TriggeredSpellAbilityTargets | NumDef$ 1").supported);
+    // A spell-cast trigger also names the spell itself.
+    EXPECT_TRUE(check(kSpellCast, "DB$ ChangeTargets | Defined$ TriggeredSpellAbility").supported);
+    // The TwoPiles handler resolves only You / Opponent for its players, so the triggered forms stay manual even
+    // though the trigger record would name them.
+    EXPECT_FALSE(check(kAttacks, "DB$ TwoPiles | Defined$ TriggeredPlayer | Separator$ You | Chooser$ TriggeredPlayer")
+                     .supported);
+    EXPECT_FALSE(check(kAttacks, "DB$ TwoPiles | Defined$ You | Separator$ TriggeredDefendingPlayer")
+                     .supported);
+    // Bookkeeping's Defined$ is not gated on the trigger record yet.
+    EXPECT_FALSE(check(kDamageCard, "DB$ Bookkeeping | Defined$ TriggeredSourceLKICopy").supported);
+}
