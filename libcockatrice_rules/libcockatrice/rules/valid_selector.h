@@ -693,6 +693,7 @@ struct CardFacts
     ColorRef imprintedColorRef;
     ColorRef targetedColorRef;
     ColorRef triggeredCardColorRef;
+    ColorRef lastCastColorRef; ///< `LastCastThisTurn` (the colours of the spell cast most recently this turn)
     /// `TriggeredCards`: the card is one of the batch cards of the ChangesZoneAll trigger being resolved. `known` is
     /// true only while such a trigger resolves; outside one the property is unanswerable, never "every card".
     bool triggeredCardsKnown = false;
