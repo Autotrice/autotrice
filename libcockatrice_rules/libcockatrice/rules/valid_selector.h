@@ -282,6 +282,11 @@ struct CardFacts
     CombatRefs combat;
     bool tokenKnown = false; ///< isToken is meaningful
     bool isToken = false;
+    /// `copiedSpell` / `!copiedSpell`: the object is a copy of a spell (a token on the stack that is not an offered
+    /// ability or trigger). Known wherever the server read the card's zone: a copy ceases to exist when it leaves the
+    /// stack (CR 111.7), so a card anywhere else is not one.
+    bool copiedSpellKnown = false;
+    bool copiedSpell = false;
     bool isEmblem = false; ///< CR 114.5: an emblem rather than a card or permanent
     /// ALT-S3: `kicked`: the spell was cast with its kicker paid. kickedKnown is false for a card whose cast the server
     /// did not see paid (manual play), which makes the property unanswerable.

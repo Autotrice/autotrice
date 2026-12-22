@@ -833,6 +833,14 @@ bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
                                             "Lowest",  "Types", "Shared", "At"};
     if (!m.hasMatch() || std::any_of(notKeywords.cbegin(), notKeywords.cend(),
                                      [&m](const QString &prefix) { return m.captured(2).startsWith(prefix); })) {
+        // GRAVE-HIDDEN-KW: a hidden keyword is arbitrary text (`hasKeywordCARDNAME count as Flame Burst.`), which the
+        // shape above does not match. `hasKeyword` always names a keyword, so the rest is kept as written and matched
+        // against the card's keyword list.
+        if (prop.startsWith(QLatin1String("hasKeyword")) && prop.size() > 10) {
+            keyword = prop.mid(10);
+            negated = false;
+            return true;
+        }
         return false;
     }
     negated = !m.captured(1).isEmpty();
@@ -2266,6 +2274,7 @@ ValidSelector ValidSelector::parse(const QString &text,
         "CanEnchantSource", "CanBeEnchantedBy", "CanEnchantEquippedBy", "EquippedByEnchanted", "!EquippedBy",
         "!EnchantedBy", "!AttachedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf", "attacking",
         "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl", "nonToken",
+        "copiedSpell",
         "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "evoked", "wasCastFromHand",
         "wasCastFromYourHand", "wasCastFromYourHandByYou", "!wasCastFromYourHand", "wasCastFromExile",
         "wasCastFromGraveyard", "wasCast", "wasCastByYou", "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou",
@@ -3655,6 +3664,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = card.zoneName.isEmpty() ? Match::Unknown : card.zoneName == QLatin1String("grave") ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("nonToken") || prop == QLatin1String("!token")) {
         m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
+    } else if (prop == QLatin1String("copiedSpell")) {
+        m = !card.copiedSpellKnown ? Match::Unknown : card.copiedSpell ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("kicked")) {
         m = !card.kickedKnown ? Match::Unknown : card.kicked ? Match::Yes : Match::No;
     } else if (int kickCount = 0; parseKickedCountProp(prop, kickCount)) {
