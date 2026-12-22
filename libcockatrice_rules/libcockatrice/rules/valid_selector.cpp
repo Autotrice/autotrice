@@ -2268,12 +2268,11 @@ ValidSelector ValidSelector::parse(const QString &text,
         "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn",
         "firstTurnControlled", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged", "IsRingbearer",
         "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn", "!attackedLastTurn",
-        "blockedThisTurn", "!blockedThisTurn",
-        "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached",
-        "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn",
-        "IsSuspected", "harnessed", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard",
-        "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield",
-        "inRealZoneGraveyard",
+        "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp",
+        "!faceUp", "equipped", "Attached", "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters",
+        "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "FullyUnlocked", "foretold", "prepared",
+        "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard",
+        "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved"};
     ValidSelector selector;

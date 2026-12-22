@@ -141,4 +141,3 @@ TEST(ValidSelectorPlayerProps, AttackedWithCreaturesThisTurnParsesInTargetSpecs)
     // Any other Player.<property> is still refused.
     EXPECT_FALSE(TargetSpec::parse("Player.attackedWithNoCreaturesThisTurn").isSupported());
 }
-
