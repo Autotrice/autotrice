@@ -5999,7 +5999,7 @@ static QSet<int> activationPhases(const QString &text)
     return phases;
 }
 
-ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
+ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     ActivationRestriction r;
     if (ability.has(QStringLiteral("SorcerySpeed"))) {
@@ -6011,11 +6011,20 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
         }
     }
     if (ability.has(QStringLiteral("ActivationLimit"))) {
+        const QString text = ability.param(QStringLiteral("ActivationLimit")).trimmed();
         bool ok = false;
-        const int n = ability.param(QStringLiteral("ActivationLimit")).trimmed().toInt(&ok);
+        const int n = text.toInt(&ok);
         if (ok && n >= 1) {
             r.limit = n;
-        } else {
+        } else if (!ok && svars) {
+            // ACTIVATION-LIMIT: the limit is a count the server works out at activation (server_abilities.cpp).
+            // A count of a target isn't known then, so it keeps the refusal.
+            const CountExpr expr = CountExpr::parseAmount(text, *svars);
+            if (expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget()) {
+                r.limitText = text;
+            }
+        }
+        if (r.limit == 0 && r.limitText.isEmpty()) {
             r.reasons.append(QStringLiteral("param:%1.ActivationLimit").arg(ability.api));
         }
     }
@@ -6881,7 +6890,8 @@ FaceSupport checkSupport(const CardFace &face)
                 }
                 entry.reasons.append(giftReasons);
             }
-            const ActivationRestriction restriction = ActivationRestriction::parse(a);
+            const ActivationRestriction restriction =
+                ActivationRestriction::parse(a, a.kind == QLatin1String("AB") ? &face.svars : nullptr);
             QStringList restrictionReasons = restriction.reasons;
             if (a.kind == QLatin1String("SP")) {
                 // ACTIVATION-PHASES on a spell: judged when the spell is cast (castTimingRefusal).

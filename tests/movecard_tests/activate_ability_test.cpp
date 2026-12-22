@@ -119,7 +119,12 @@ const char *kScripts[][2] = {
                 "A:AB$ Draw | Cost$ 1 | NumCards$ 1 | ActivationLimit$ 2\n"
                 "A:AB$ PutCounter | Cost$ 1 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SorcerySpeed$ True\n"
                 "A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1 | ActivationLimit$ lots\n"
-                "A:AB$ Discard | Cost$ 1 | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SorcerySpeed$ True\n"},
+                "A:AB$ Discard | Cost$ 1 | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SorcerySpeed$ True\n"
+                // t8-096: a limit read from a count, and one whose count is 0.
+                "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1 | ActivationLimit$ X\n"
+                "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1 | ActivationLimit$ Z\n"
+                "SVar:X:Count$Valid Creature.YouCtrl\n"
+                "SVar:Z:Count$Valid Artifact.YouCtrl\n"},
     {"charm", "Name:Test Charm\nManaCost:1\nTypes:Instant\nA:SP$ Draw | Cost$ 1 | NumCards$ 1\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
              "S:Mode$ CantStormCast | ValidCard$ Creature | Description$ Creatures can't be cast.\n"
@@ -914,11 +919,14 @@ TEST_F(LimitTest, SupportReadsTheTimingParamsOnAnyApi)
     startGame();
     Response_CardSupport info;
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Limiter"), QString(), info));
-    ASSERT_EQ(info.abilities_size(), 4);
+    ASSERT_EQ(info.abilities_size(), 6);
     // Draw with a limit and PutCounter with sorcery speed are automated; a limit that is not a number is not.
     EXPECT_TRUE(info.abilities(0).automated());
     EXPECT_TRUE(info.abilities(1).automated());
     EXPECT_FALSE(info.abilities(2).automated());
+    // t8-096: a limit the server can count from the board is automated.
+    EXPECT_TRUE(info.abilities(4).automated());
+    EXPECT_TRUE(info.abilities(5).automated());
 }
 
 TEST_F(LimitTest, LimitRefusesTheThirdActivationAndResetsNextTurn)
@@ -956,6 +964,21 @@ TEST_F(LimitTest, LeavingAndReturningResetsTheCount)
     EXPECT_EQ(card->getActivationCount(0, game->getTurnEpoch()), 2);
     card->clearActivations();
     EXPECT_EQ(card->getActivationCount(0, game->getTurnEpoch()), 0);
+}
+
+TEST_F(LimitTest, CountedLimitRefusesAtTheCount)
+{
+    startGame();
+    Server_Card *card = limiter();
+    // X counts the creatures you control; the limiter itself is one, so one activation is allowed and the next refused.
+    GameEventStorage first;
+    ASSERT_EQ(activate(card, 4, first), Response::RespOk);
+    finish(stackTop());
+    GameEventStorage refused;
+    EXPECT_EQ(activate(card, 4, refused), Response::RespContextError);
+    // A limit whose count is 0 refuses the first activation.
+    GameEventStorage zero;
+    EXPECT_EQ(activate(card, 5, zero), Response::RespContextError);
 }
 
 TEST_F(LimitTest, UndoingAResolveKeepsTheActivationCounted)
