@@ -2464,9 +2464,9 @@ void checkParams(const ScriptAbility &ability,
             // Random: the server's RNG picks. RevealYouChoose/LookYouChoose/YouChoose: the controller picks.
             // RevealTgtChoose: the hand is revealed and the link's target picks (Rakdos Augermage).
             // Defined: exactly the cards Defined / DefinedCards names go, nobody picks (discard_sacrifice_arm).
-            static const QSet<QString> modes = {"TgtChoose",     "Hand",      "Random",           "RevealYouChoose",
-                                                "LookYouChoose", "YouChoose", "RevealDiscardAll", "Defined",
-                                                "RevealTgtChoose"};
+            static const QSet<QString> modes = {"TgtChoose",        "Hand",          "Random",
+                                                "RevealYouChoose",  "LookYouChoose", "YouChoose",
+                                                "RevealDiscardAll", "Defined",       "RevealTgtChoose"};
             if (!modes.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:Discard.Mode"));
             } else if (value.trimmed() == QLatin1String("Defined") && !ability.has(QStringLiteral("DefinedCards")) &&

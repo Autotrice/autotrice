@@ -130,8 +130,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     const bool targetChooses = discardMode == QLatin1String("RevealTgtChoose");
     // CR 701.20a / 701.20e: a reveal is shown to everyone, a look only to the player looking.
     const bool revealDiscardAll = discardMode == QLatin1String("RevealDiscardAll");
-    const bool revealsHand =
-        discardMode == QLatin1String("RevealYouChoose") || targetChooses || revealDiscardAll;
+    const bool revealsHand = discardMode == QLatin1String("RevealYouChoose") || targetChooses || revealDiscardAll;
     const bool showsHand = revealsHand || discardMode == QLatin1String("LookYouChoose");
     // RevealNumber$: the affected player picks which cards to reveal; the controller chooses among those.
     int revealNumber = -1;
@@ -477,9 +476,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         } else if (anyNumber || candidates.size() > amount || (optionalPick && !candidates.isEmpty())) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
-            spec.responderId = targetChooses ? (target.player ? target.player->getPlayerId() : p->getPlayerId())
-                              : casterChooses ? caster->getPlayerId()
-                                              : p->getPlayerId();
+            spec.responderId = targetChooses   ? (target.player ? target.player->getPlayerId() : p->getPlayerId())
+                               : casterChooses ? caster->getPlayerId()
+                                               : p->getPlayerId();
             // Forge: an Optional$ Sacrifice is "up to Amount" (min 0), not a yes/no before an exact pick.
             spec.min = (optionalPick || anyNumber) ? 0 : amount;
             spec.max = anyNumber ? int(candidates.size()) : qMin(amount, int(candidates.size()));

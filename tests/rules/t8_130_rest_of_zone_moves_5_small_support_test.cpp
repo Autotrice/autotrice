@@ -41,7 +41,8 @@ TEST(T8_130RestOfZoneMovesSmallSupport, DiscardModeRevealFormsAreRead)
     // Mode$ RevealTgtChoose: the discarding player reveals their hand and the link's target picks the card.
     EXPECT_TRUE(supported("Discard | Defined$ You | ValidTgts$ Opponent | NumCards$ 1 | Mode$ RevealTgtChoose"));
     // Mode$ RevealYouChoose: the caster picks from the revealed hand.
-    EXPECT_TRUE(supported("Discard | ValidTgts$ Opponent | NumCards$ 1 | DiscardValid$ Creature | Mode$ RevealYouChoose"));
+    EXPECT_TRUE(
+        supported("Discard | ValidTgts$ Opponent | NumCards$ 1 | DiscardValid$ Creature | Mode$ RevealYouChoose"));
     // A mode the server has no reader for stays manual, and a missing mode is still refused.
     EXPECT_TRUE(hasReason("Discard | Defined$ You | NumCards$ 1 | Mode$ RevealTgtDiscard", "param:Discard.Mode"));
     EXPECT_TRUE(hasReason("Discard | Defined$ You | NumCards$ 1", "param:Discard.Mode"));
@@ -53,8 +54,8 @@ TEST(T8_130RestOfZoneMovesSmallSupport, RevealTgtChoosePausesAfterAnEarlierLink)
     const ScriptAbility tgtChoose = ScriptAbility::parse(
         QStringLiteral("DB$ Discard | Defined$ You | ValidTgts$ Opponent | NumCards$ 1 | Mode$ RevealTgtChoose"));
     EXPECT_TRUE(pausedPick(tgtChoose));
-    const ScriptAbility youChoose = ScriptAbility::parse(
-        QStringLiteral("DB$ Discard | Defined$ Player | NumCards$ 1 | Mode$ RevealYouChoose"));
+    const ScriptAbility youChoose =
+        ScriptAbility::parse(QStringLiteral("DB$ Discard | Defined$ Player | NumCards$ 1 | Mode$ RevealYouChoose"));
     EXPECT_TRUE(pausedPick(youChoose));
 }
 
