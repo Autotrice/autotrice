@@ -1055,8 +1055,10 @@ public:
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 // `Defined$ Player.IsRemembered` / `ChoiceController$ Remembered`: the player an earlier effect
-                // remembered, whose creatures `ControlledBy Remembered` names.
-                const int rememberedId = spec.chooserId >= 0 ? spec.chooserId : spec.controllerId;
+                // remembered, whose creatures `ControlledBy Remembered` names. `ChoiceOwner$` names the same player
+                // for the owner-based words (`RememberedPlayerOwn`).
+                const int rememberedId =
+                    spec.chooserId >= 0 ? spec.chooserId : (spec.ownerId >= 0 ? spec.ownerId : spec.controllerId);
                 if (rememberedId >= 0) {
                     facts.rememberedPlayerKnown = true;
                     facts.rememberedPlayerIds = {rememberedId};
@@ -1070,6 +1072,11 @@ public:
                     facts.offBattlefield = true; // `Permanent` must not match an instant in hand
                     facts.ownerKnown = true;     // outside the battlefield the zone's player owns the card
                     facts.youOwn = player == ctx.caster;
+                } else if (card->getOwnerPlayerId() >= 0) {
+                    // OWNED-BY: the owner is recorded on the permanent, and the caster is who "you" is here.
+                    facts.ownerKnown = true;
+                    facts.ownerId = card->getOwnerPlayerId();
+                    facts.youOwn = facts.ownerId == ctx.caster->getPlayerId();
                 }
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
@@ -1077,6 +1084,14 @@ public:
                         .arg(nameOf(card), spec.choices);
                 }
                 if (m == rules::Match::Yes) {
+                    if (spec.ownerId >= 0) {
+                        if (card->getOwnerPlayerId() < 0) {
+                            return QStringLiteral("can't tell who owns %1; choose by hand").arg(nameOf(card));
+                        }
+                        if (card->getOwnerPlayerId() != spec.ownerId) {
+                            continue;
+                        }
+                    }
                     candidates.append(card);
                     for (int i = 0; i < categories.size(); ++i) {
                         const rules::Match in = categories.at(i).matches(facts);

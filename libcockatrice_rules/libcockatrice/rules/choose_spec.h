@@ -95,6 +95,8 @@ struct ChooseCardSpec
     bool targetedChooser = false;
     bool ofRememberedPlayer = false; ///< only the iteration player's cards are candidates
     int controllerId = -1;           ///< that player; -1 in the support check
+    /// `ChoiceOwner$`: only cards owned by that player are candidates (written by RepeatEachPlan); -1 otherwise.
+    int ownerId = -1;
     bool chooserCards = false; ///< `ControlledByPlayer$ Chooser`/`You`: only the chooser's own cards are candidates
     QString greatest;          ///< `Power` or `CMC`: only the candidates with the most of it
     /// Every `ChoiceZone$` entry, in script order (default `Battlefield`). A list (`Hand,Graveyard`) pools the cards

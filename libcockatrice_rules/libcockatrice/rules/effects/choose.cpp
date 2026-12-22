@@ -811,6 +811,13 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     if (!spec.chooserDefined.isEmpty() && !of.isEmpty()) {
         spec.reasons.append(QStringLiteral("choosecard:defined")); // one chooser's pool can't also be a named player's
     }
+    const QString ownerOf = link.param(QStringLiteral("ChoiceOwner")).trimmed();
+    spec.ownerId = rememberedPlayerId(ownerOf);
+    if (!ownerOf.isEmpty() &&
+        (!isRememberedPlayer(ownerOf) || !spec.chooserDefined.isEmpty() || !of.isEmpty())) {
+        // Only the iteration player's cards by owner, and not together with another chooser or controller filter.
+        spec.reasons.append(QStringLiteral("choosecard:choiceowner"));
+    }
     const QString controlledBy = link.param(QStringLiteral("ControlledByPlayer")).trimmed();
     if (link.has(QStringLiteral("ControlledByPlayer"))) {
         // "a permanent the chooser controls"; Left, Right, Remembered and several choosers stay by hand
@@ -1029,6 +1036,7 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, con
                                        "RememberChosen",   "ImprintChosen",
                                        "Reveal",           // every zone read here is public
                                        "ChoiceController", // written by RepeatEachPlan
+                                       "ChoiceOwner",      // written by RepeatEachPlan
                                        "ChoiceGreatest",   // written by RepeatEachPlan
                                        "AILogic",          "ForgetOtherRemembered",
                                        "ForgetChosen",     "ControlledByPlayer",

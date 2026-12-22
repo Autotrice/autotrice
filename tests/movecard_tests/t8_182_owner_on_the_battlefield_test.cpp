@@ -28,6 +28,9 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/choose_spec.h>
+#include <libcockatrice/rules/repeat_each.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -315,6 +318,38 @@ TEST_F(OwnerOnBattlefieldTest, UnknownOwnerStaysOpen)
         }
     }
     EXPECT_EQ(endStepOffers().size(), 1) << "an unknown owner keeps the gate open, as before the change";
+}
+
+// The parser accepts owner properties on a battlefield count now (T'Chaka, Venerable King's activation gate).
+TEST(OwnerOnBattlefieldParse, BecomeMonarchGateReadsTheOwner)
+{
+    const rules::ScriptAbility link =
+        rules::ScriptAbility::parse("AB$ BecomeMonarch | Cost$ T | IsPresent$ Card.IsCommander+YouOwn+YouCtrl");
+    const QStringList reasons = rules::checkAbilityLink(link, false);
+    EXPECT_FALSE(reasons.contains(QStringLiteral("param:BecomeMonarch.IsPresent")))
+        << reasons.join(',').toStdString();
+}
+
+// Expropriate: the RepeatEach pass writes ChoiceOwner (not ChoiceController), so the pool is every battlefield and
+// the owner decides; instantiate() names the iteration player.
+TEST(OwnerOnBattlefieldParse, RepeatEachOwnedChoiceWritesChoiceOwner)
+{
+    const QMap<QString, QString> svars{
+        {"DBA", "DB$ ChooseCard | Choices$ Permanent.RememberedPlayerOwn | Mandatory$ True"}};
+    const rules::RepeatEachPlan plan = rules::RepeatEachPlan::parse(
+        rules::ScriptAbility::parse("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA"), svars);
+    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(',').toStdString();
+    const QList<rules::ScriptAbility> chain = plan.instantiate(2, [](const QString &) { return 0; });
+    ASSERT_FALSE(chain.isEmpty());
+    EXPECT_EQ(chain.first().param(QStringLiteral("ChoiceOwner")), QStringLiteral("RepeatEachPlayer:2"));
+}
+
+TEST(OwnerOnBattlefieldParse, ChooseCardReadsChoiceOwner)
+{
+    const rules::ChooseCardSpec spec = rules::ChooseCardSpec::parse(rules::ScriptAbility::parse(
+        "DB$ ChooseCard | Choices$ Permanent.RememberedPlayerOwn | ChoiceOwner$ RepeatEachPlayer:2"));
+    EXPECT_EQ(spec.ownerId, 2);
+    EXPECT_TRUE(spec.reasons.isEmpty()) << spec.reasons.join(',').toStdString();
 }
 
 } // namespace

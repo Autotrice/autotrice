@@ -3213,30 +3213,30 @@ struct CostChanges
 };
 
 /// Forge's zone word for one of our zone names.
-QString forgeZone(const char *zone)
+QString forgeZone(const QString &zone)
 {
-    if (qstrcmp(zone, ZoneNames::TABLE) == 0) {
+    if (zone == QLatin1String(ZoneNames::TABLE)) {
         return QStringLiteral("Battlefield");
     }
-    if (qstrcmp(zone, ZoneNames::STACK) == 0) {
+    if (zone == QLatin1String(ZoneNames::STACK)) {
         return QStringLiteral("Stack");
     }
-    if (qstrcmp(zone, ZoneNames::COMMAND) == 0) {
+    if (zone == QLatin1String(ZoneNames::COMMAND)) {
         return QStringLiteral("Command");
     }
-    if (qstrcmp(zone, ZoneNames::HAND) == 0) {
+    if (zone == QLatin1String(ZoneNames::HAND)) {
         return QStringLiteral("Hand");
     }
-    if (qstrcmp(zone, ZoneNames::GRAVE) == 0) {
+    if (zone == QLatin1String(ZoneNames::GRAVE)) {
         return QStringLiteral("Graveyard");
     }
-    if (qstrcmp(zone, ZoneNames::EXILE) == 0) {
+    if (zone == QLatin1String(ZoneNames::EXILE)) {
         return QStringLiteral("Exile");
     }
-    return QString::fromLatin1(zone);
+    return zone;
 }
 
-bool zoneListHas(const QString &list, const char *zone)
+bool zoneListHas(const QString &list, const QString &zone)
 {
     const QString word = forgeZone(zone);
     const QStringList items = list.split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -3499,9 +3499,16 @@ void considerCostStatic(CostChanges &out,
         veto(); // `ValidSpell$ Activated.Equip`: which ability it names is not read here
         return;
     }
-    if (!mod.affectedZone.isEmpty() &&
-        !zoneListHas(mod.affectedZone, forAbility ? ZoneNames::TABLE : ZoneNames::STACK)) {
-        return;
+    if (!mod.affectedZone.isEmpty()) {
+        // Compare with the zone the priced spell or ability's card is actually in: an ability can be activated
+        // from a graveyard or another zone, not only from the battlefield.
+        const Server_CardZone *pricedZone = spell ? spell->getZone() : nullptr;
+        const QString pricedZoneName =
+            pricedZone ? pricedZone->getName()
+                       : QString::fromLatin1(forAbility ? ZoneNames::TABLE : ZoneNames::STACK);
+        if (!zoneListHas(mod.affectedZone, pricedZoneName)) {
+            return;
+        }
     }
     if (!mod.isSupported() || mod.activator == rules::CostModifier::Activator::Other) {
         veto();
