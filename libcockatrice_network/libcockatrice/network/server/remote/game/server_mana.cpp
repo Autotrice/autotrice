@@ -3668,7 +3668,8 @@ void considerCostStatic(CostChanges &out,
         !zoneListHas(mod.affectedZone, forAbility || forSpecialAction ? ZoneNames::TABLE : ZoneNames::STACK)) {
         return;
     }
-    if (!mod.isSupported() || mod.activator == rules::CostModifier::Activator::Other) {
+    // An ability never gets here with a `ValidSpell$` union (vetoed above), so only a spell reads its spell half.
+    if (!mod.pricesSpells() || mod.activator == rules::CostModifier::Activator::Other) {
         veto();
         return;
     }
