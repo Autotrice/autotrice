@@ -270,4 +270,86 @@ TEST_F(CastTriggerPayTest, ARefusedPaymentNamesItsReason)
     }
 }
 
+Server_Card *castFromHand(Server_Player *me, Server_Card *card)
+{
+    GameCommand command;
+    auto *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(me->getPlayerId());
+    move->set_start_zone(ZoneNames::HAND);
+    move->set_target_player_id(me->getPlayerId());
+    move->set_target_zone(ZoneNames::STACK);
+    move->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_EQ(me->processGameCommand(command, rc, ges), Response::RespOk);
+    return card;
+}
+
+Response::ResponseCode payFor(Server_Player *me, Server_Card *card, std::string *issue = nullptr)
+{
+    Command_PayCost cmd;
+    cmd.set_card_id(card->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    const auto code = me->cmdPayCost(cmd, rc, ges);
+    if (issue) {
+        if (const auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension())) {
+            if (re->issues_size() > 0) {
+                *issue = re->issues(0);
+            }
+        }
+    }
+    return code;
+}
+
+void setPool(Server_Player *me, const QString &name, int value)
+{
+    for (Server_Counter *c : me->getCounters()) {
+        if (c->getName() == name) {
+            c->setCount(value);
+            return;
+        }
+    }
+    ADD_FAILURE() << "no counter " << name.toStdString();
+}
+
+// CR 601.2: a trigger set off by casting a spell goes on the stack after casting completes, so it must not block
+// that spell's own payment (Chulane, Teller of Tales).
+TEST_F(CastTriggerPayTest, ItsOwnCastTriggerDoesNotBlockPayment)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Player *me = players[0];
+    ASSERT_EQ(game->getActivePlayer(), me->getPlayerId());
+    ASSERT_NE(put(me, "Test Cast Watcher"), nullptr);
+    Server_Card *bear = put(me, "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    setPool(me, "g", 2);
+    castFromHand(me, bear);
+    ASSERT_NE(offeredTrigger(me), nullptr) << "the cast trigger is offered while the spell is being cast";
+    std::string issue;
+    EXPECT_EQ(payFor(me, bear, &issue), Response::RespOk) << issue;
+}
+
+// A trigger from an EARLIER spell still on the stack keeps a later creature spell from being paid at sorcery speed.
+TEST_F(CastTriggerPayTest, AnEarlierSpellsTriggerStillBlocksPayment)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Player *me = players[0];
+    ASSERT_EQ(game->getActivePlayer(), me->getPlayerId());
+    ASSERT_NE(put(me, "Test Cast Watcher"), nullptr);
+    Server_Card *first = put(me, "Test Bear", ZoneNames::HAND);
+    Server_Card *second = put(me, "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    setPool(me, "g", 4);
+    castFromHand(me, first);
+    EXPECT_EQ(payFor(me, first), Response::RespOk);
+    castFromHand(me, second);
+    std::string issue;
+    EXPECT_EQ(payFor(me, second, &issue), Response::RespContextError);
+    EXPECT_NE(issue.find("sorcery speed"), std::string::npos);
+}
+
 } // namespace

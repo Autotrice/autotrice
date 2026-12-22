@@ -31,6 +31,17 @@ namespace serverrules
 namespace
 {
 
+/// CR 601.2: a trigger set off by casting @p spell goes on the stack only after casting completes, so it never
+/// blocks that spell's own payment. True for @p ref when it is such an offered trigger.
+bool isOwnCastTrigger(const Server_Game *game, const StackRef &ref, const Server_Card *spell)
+{
+    const Server_AbstractPlayer *owner = game->getPlayer(ref.playerId);
+    Server_CardZone *stack = owner ? owner->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+    const Server_Card *item = stack ? stack->getCard(ref.cardId) : nullptr;
+    return item && item->isOfferedTrigger() && item->getOfferedEventSpell() == spell;
+}
+
+
 struct Provider
 {
     Server_Player *controller;
@@ -458,8 +469,9 @@ QString castRestriction(Server_Game *game,
         if (p.spec.sorcerySpeedOnly) {
             bool otherOnStack = false;
             for (const StackRef &ref : game->getStackOrder()) {
-                otherOnStack |=
-                    !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() && ref.cardId == spell->getId());
+                otherOnStack |= !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() &&
+                                  ref.cardId == spell->getId()) &&
+                                !isOwnCastTrigger(game, ref, spell);
             }
             const int phase = game->getActivePhase();
             if (game->getActivePlayer() == casterId && (phase == 3 || phase == 9) && !otherOnStack) {
@@ -588,7 +600,8 @@ QString castTimingRefusal(Server_Game *game,
     const int phase = game->getActivePhase();
     bool otherOnStack = false;
     for (const StackRef &ref : game->getStackOrder()) {
-        otherOnStack |= !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() && ref.cardId == spell->getId());
+        otherOnStack |= !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() && ref.cardId == spell->getId()) &&
+                        !isOwnCastTrigger(game, ref, spell);
     }
     if (game->getActivePlayer() == casterId && (phase == mainPhase1 || phase == mainPhase2) && !otherOnStack) {
         return {};
