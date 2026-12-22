@@ -69,6 +69,14 @@ TEST(DefcardTargetInterplay, AValidTgtsSuppliesTheDefinedTarget)
               QStringList{});
     EXPECT_TRUE(reasons(card(QStringLiteral("Pump | ValidTgts$ Creature | Defined$ Self & Targeted | NumAtt$ 1")))
                     .contains(QStringLiteral("defined:Pump.with-ValidTgts")));
+    // Counters of several kinds or a divided total go through handlers that read the arrows alone.
+    for (const char *amount : {"CounterType$ P1P1,LIFELINK | CounterNum$ 1", "CounterType$ Any | CounterNum$ 1",
+                               "CounterType$ P1P1 | CounterNum$ 2 | DividedAsYouChoose$ 2"}) {
+        EXPECT_TRUE(reasons(card(QStringLiteral("PutCounter | ValidTgts$ Creature | Defined$ Self & Targeted | ") +
+                                 QLatin1String(amount)))
+                        .contains(QStringLiteral("defined:PutCounter.with-ValidTgts")))
+            << amount;
+    }
     EXPECT_TRUE(reasons(card(QStringLiteral("PutCounter | ValidTgts$ Creature | Defined$ Self & Targeted.Goblin | "
                                             "CounterType$ P1P1 | CounterNum$ 1")))
                     .contains(QStringLiteral("defined:PutCounter.with-ValidTgts")));

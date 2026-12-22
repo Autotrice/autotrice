@@ -10,10 +10,12 @@
 #include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -25,6 +27,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -103,7 +106,9 @@ const char *kScripts[][2] = {
     {"mole", "Name:Test Mole\nManaCost:2\nTypes:Creature Mole\nPT:2/2\n"
              "A:AB$ PutCounter | Cost$ 0 | Defined$ Self & Targeted | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ "
              "Creature | CounterType$ P1P1 | CounterNum$ 1\n"
-             "A:AB$ Phases | Cost$ 0 | Defined$ Self & Targeted | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ Creature\n"},
+             "A:AB$ Phases | Cost$ 0 | Defined$ Self & Targeted | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ Creature\n"
+             "A:AB$ Pump | Cost$ 0 | ThisDefinedAndTgts$ Self | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ Creature | "
+             "NumAtt$ +1\n"},
     // Baki's Curse, its own script text.
     {"curse", "Name:Test Curse\nManaCost:2 U U\nTypes:Sorcery\n"
               "A:SP$ RepeatEach | RepeatCards$ Creature | Zone$ Battlefield | RepeatSubAbility$ DBDmg | DamageMap$ "
@@ -297,6 +302,21 @@ protected:
         return refused.isEmpty() ? QString() : QString::fromStdString(refused.first().reason());
     }
 
+    /// Resolves @p card, whose controller is asked for "up to one" target, and answers with none.
+    Response::ResponseCode resolveChoosingNone(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        const Response::ResponseCode asked = resolve(player, card, ges);
+        const PendingResolve *pending = game->getPendingResolve();
+        EXPECT_NE(pending, nullptr) << "the controller chooses the targets of an ability with no arrow";
+        if (asked != Response::RespOk || !pending) {
+            return asked;
+        }
+        GameCommand command;
+        command.MutableExtension(Command_PromptResponse::ext)->set_prompt_id(pending->promptId);
+        ResponseContainer rc(0);
+        return player->processGameCommand(command, rc, ges);
+    }
+
     static Response::ResponseCode aim(Server_Player *player, const Server_Card *ability, const Server_Card *target)
     {
         Command_CreateArrow cmd;
@@ -363,6 +383,15 @@ TEST_F(DealDamageDefinedTest, EnchantedDamagesTheHostAndRefusesWhenUnattached)
     EXPECT_EQ(bear->getDamage(), 0);
 }
 
+int totalCounters(const Server_Card *card)
+{
+    int total = 0;
+    for (const int count : card->getCounters()) {
+        total += count;
+    }
+    return total;
+}
+
 TEST_F(DealDamageDefinedTest, SelfAndTargetEachGetTheCounter)
 {
     startGame();
@@ -370,22 +399,15 @@ TEST_F(DealDamageDefinedTest, SelfAndTargetEachGetTheCounter)
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     ASSERT_NE(mole, nullptr);
     ASSERT_NE(bear, nullptr);
-    const auto counters = [](const Server_Card *card) {
-        int total = 0;
-        for (const int count : card->getCounters()) {
-            total += count;
-        }
-        return total;
-    };
     Server_Card *token = activate(players[0], mole, 0);
     ASSERT_EQ(aim(players[0], token, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_EQ(counters(mole), 1);
-    EXPECT_EQ(counters(bear), 1);
+    EXPECT_EQ(totalCounters(mole), 1);
+    EXPECT_EQ(totalCounters(bear), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(counters(mole), 0);
-    EXPECT_EQ(counters(bear), 0);
+    EXPECT_EQ(totalCounters(mole), 0);
+    EXPECT_EQ(totalCounters(bear), 0);
 }
 
 TEST_F(DealDamageDefinedTest, SelfAndTargetBothPhaseOut)
@@ -401,6 +423,55 @@ TEST_F(DealDamageDefinedTest, SelfAndTargetBothPhaseOut)
     ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(mole->getPhasedOut());
     EXPECT_TRUE(bear->getPhasedOut());
+}
+
+/// "Up to one target" with none chosen: the source is still acted on.
+TEST_F(DealDamageDefinedTest, WithNoTargetChosenTheSourceIsStillActedOn)
+{
+    startGame();
+    Server_Card *mole = put(players[0], "Test Mole", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(mole, nullptr);
+    ASSERT_NE(bear, nullptr);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolveChoosingNone(players[0], activate(players[0], mole, 0), ges), Response::RespOk)
+            << refusalOf(ges).toStdString();
+        EXPECT_EQ(totalCounters(mole), 1);
+        EXPECT_EQ(totalCounters(bear), 0);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(totalCounters(mole), 0);
+    }
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolveChoosingNone(players[0], activate(players[0], mole, 2), ges), Response::RespOk)
+            << refusalOf(ges).toStdString();
+        const auto buffs = game->getEotBuffs();
+        ASSERT_EQ(buffs.size(), 1);
+        EXPECT_EQ(buffs.first().targetCardId, mole->getId());
+        EXPECT_EQ(buffs.first().addPower, 1);
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolveChoosingNone(players[0], activate(players[0], mole, 1), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    EXPECT_TRUE(mole->getPhasedOut());
+    EXPECT_FALSE(bear->getPhasedOut());
+}
+
+/// CR 608.2b: the only target is gone, so the ability does nothing, not even to its source.
+TEST_F(DealDamageDefinedTest, WithItsOnlyTargetGoneTheSourceIsLeftAlone)
+{
+    startGame();
+    Server_Card *mole = put(players[0], "Test Mole", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(mole, nullptr);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *token = activate(players[0], mole, 0);
+    ASSERT_EQ(aim(players[0], token, bear), Response::RespOk);
+    ASSERT_NE(move(players[1], bear, ZoneNames::GRAVE), nullptr);
+    GameEventStorage ges;
+    resolve(players[0], token, ges);
+    EXPECT_EQ(totalCounters(mole), 0);
 }
 
 /// #2548: each pass of Baki's Curse counts the Auras on that pass's creature, not on every creature.

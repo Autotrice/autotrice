@@ -329,18 +329,23 @@ bool takesDefinedCards(const QString &api)
 /// no filter and no `ParentTarget`, alone or as the only target-naming part of a Combined value
 /// (`Self & Targeted`). A handler that reads a link's own arrows as its subject reads these the same, so they may
 /// sit next to `ValidTgts$`; a filtered or parent form would name another set.
-/// A Combined value counts only for an @p api whose handler acts on its other parts too (PutCounter, Phases): another
-/// handler's target path would leave them out.
-bool namesOwnTargetsExactly(const DefinedSpec &defined, const QString &api)
+/// A Combined value counts only for an @p ability whose handler acts on its other parts too (Phases, and PutCounter of
+/// one plain counter kind): another handler's target path would leave them out.
+bool namesOwnTargetsExactly(const DefinedSpec &defined, const ScriptAbility &ability)
 {
     if (defined.kind == DefinedSpec::Combined) {
-        if (api != QLatin1String("PutCounter") && api != QLatin1String("Phases")) {
+        const QString counter = ability.param(QStringLiteral("CounterType")).trimmed();
+        const bool plainCounters =
+            ability.api == QLatin1String("PutCounter") && !counter.isEmpty() && counter != QLatin1String("Any") &&
+            !counter.contains(QLatin1Char(',')) && !ability.has(QStringLiteral("CounterTypes")) &&
+            !ability.has(QStringLiteral("RememberAmount")) && !ability.has(QStringLiteral("DividedAsYouChoose"));
+        if (!plainCounters && ability.api != QLatin1String("Phases")) {
             return false;
         }
         bool namesTargets = false;
         for (const DefinedSpec &part : defined.parts) {
             if (part.kind == DefinedSpec::Targeted) {
-                if (!namesOwnTargetsExactly(part, api)) {
+                if (!namesOwnTargetsExactly(part, ability)) {
                     return false;
                 }
                 namesTargets = true;
@@ -2338,7 +2343,7 @@ void checkParams(const ScriptAbility &ability,
                 TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
             if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight") &&
                 !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self")) &&
-                (!namesOwnTargetsExactly(defined, ability.api) || !ownTargetIsCard)) {
+                (!namesOwnTargetsExactly(defined, ability) || !ownTargetIsCard)) {
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
             continue;
@@ -4528,8 +4533,7 @@ void checkChain(const CardFace &face,
             // name more (or other) cards than the handler's own-target path.
             const bool ancestorTarget = defined.usesParentTarget() ? flow.parentTargets : targeted > 0;
             const bool ownTarget =
-                ability.has(QStringLiteral("ValidTgts")) && targeted == 0 &&
-                namesOwnTargetsExactly(defined, ability.api) &&
+                ability.has(QStringLiteral("ValidTgts")) && targeted == 0 && namesOwnTargetsExactly(defined, ability) &&
                 TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players == TargetSpec::None;
             if (!ancestorTarget && !ownTarget) {
                 reasons.append(QStringLiteral("defined:%1.%2-without-target").arg(ability.api, defined.form));

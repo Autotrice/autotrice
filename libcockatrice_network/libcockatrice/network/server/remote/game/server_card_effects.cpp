@@ -1305,6 +1305,18 @@ Legality counterTargetingLegality(const rules::CardScriptLibrary &library,
     return Legality::Illegal;
 }
 
+/// A targeted link that also acts on its own permanent: `Defined$ Self & Targeted` (PutCounter, Phases) or a Pump with
+/// `ThisDefinedAndTgts$ Self`. "This and up to one target" acts on the permanent when no target was chosen.
+bool namesItselfBesideTargets(const rules::ScriptAbility &link)
+{
+    if (link.api == QLatin1String("Pump")) {
+        return link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed() == QLatin1String("Self");
+    }
+    return (link.api == QLatin1String("PutCounter") || link.api == QLatin1String("Phases")) &&
+           rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed()).kind ==
+               rules::DefinedSpec::Combined;
+}
+
 /// The built-in effects that act on every target of a link with several arrows.
 bool isMultiTargetBuiltin(const QString &api)
 {
@@ -8161,7 +8173,13 @@ QString runResolveSegment(SegmentContext &seg,
                     chainTargets.append(each);
                 }
             }
-            if (allTargets.isEmpty()) {
+            // "This and up to one target": with no target chosen, the link still acts on its own permanent. Not when
+            // every target the resolve had became illegal (CR 608.2b), nor when a paid unless cost emptied the link.
+            const bool resolveHasTargets = std::any_of(linkTargets.cbegin(), linkTargets.cend(),
+                                                       [](const QList<Target> &each) { return !each.isEmpty(); });
+            const bool actsWithoutTargets = namesItselfBesideTargets(link) && !link.has(QStringLiteral("UnlessCost")) &&
+                                            (droppedTargets.isEmpty() || resolveHasTargets);
+            if (allTargets.isEmpty() && !actsWithoutTargets) {
                 choiceResolvedToNoOp = true; // an amount that worked out to no targets: a resolution that does nothing
                 continue;
             }
@@ -10180,7 +10198,7 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
             } else if (targeted) {
-                if (!target.card) {
+                if (!target.card && !allTargets.isEmpty()) { // empty: only the parts beside the targets (below)
                     return QStringLiteral("this spell targets a card, not a player");
                 }
                 // FIGHT-DIVIDED: DividedAsYouChoose$ splits the counters among the targets through the same DIVIDE
