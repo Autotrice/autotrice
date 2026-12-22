@@ -701,9 +701,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     // resolver frames the pass with it.
                 } else if (readsIterationCard(key) &&
                            (isRememberedCardForm(trimmed) ||
-                            (plan.useImprinted && key == QLatin1String("Defined") &&
-                             isImprintedCardForm(trimmed)) ||
-                            (plan.useImprinted && readsRealRememberedSet(trimmed)) ||
+                            (plan.useImprinted && key == QLatin1String("Defined") && isImprintedCardForm(trimmed)) ||
+                            (plan.useImprinted && key == QLatin1String("Choices") && readsRealRememberedSet(trimmed)) ||
                             (key != QLatin1String("Defined") && key != QLatin1String("DefinedCards") &&
                              trimmed.contains(QRegularExpression(QStringLiteral("\\bRemembered\\b")))))) {
                     // Defined/ValidCards/Choices/ChangeType... read Remembered: the pass is framed with the iteration

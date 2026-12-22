@@ -17,8 +17,8 @@ namespace
 
 FaceSupport check(const QString &ability, const QString &svars = QString())
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + ability + QLatin1Char('\n') +
-                         svars;
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + ability + QLatin1Char('\n') + svars;
     return checkSupport(CardScript::parse(text).faces[0]);
 }
 
@@ -49,7 +49,7 @@ TEST(T8_388ForEachLoopBodiesDefined, CopyPermanentDefinedImprintedIsTheIteration
 TEST(T8_388ForEachLoopBodiesDefined, AnimateDefinedImprintedIsTheIterationCard)
 {
     const FaceSupport support = check(kRepeatCardsImprint, QStringLiteral("SVar:DBA:DB$ Animate | Defined$ Imprinted | "
-                                                                            "Duration$ Permanent\n"));
+                                                                          "Duration$ Permanent\n"));
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
 }
