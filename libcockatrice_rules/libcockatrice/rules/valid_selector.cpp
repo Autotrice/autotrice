@@ -603,7 +603,8 @@ bool parseCountersReceivedProp(const QString &prop, QString &op, int &value, QSt
 }
 
 /// `powerLTtoughness`: the card's power compared with its own toughness.
-bool parsePowerVsToughness(const QString &prop, QString &op){
+bool parsePowerVsToughness(const QString &prop, QString &op)
+{
     static const QRegularExpression shape(QStringLiteral("^power(GE|LE|EQ|LT|GT)toughness$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
@@ -3936,13 +3937,13 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                         have += entry.amount;
                     }
                 }
-                m = unknown                    ? Match::Unknown
+                m = unknown                        ? Match::Unknown
                     : recOp == QLatin1String("GE") ? (have >= number ? Match::Yes : Match::No)
                     : recOp == QLatin1String("LE") ? (have <= number ? Match::Yes : Match::No)
                     : recOp == QLatin1String("LT") ? (have < number ? Match::Yes : Match::No)
                     : recOp == QLatin1String("GT") ? (have > number ? Match::Yes : Match::No)
                     : recOp == QLatin1String("NE") ? (have != number ? Match::Yes : Match::No)
-                                                  : (have == number ? Match::Yes : Match::No);
+                                                   : (have == number ? Match::Yes : Match::No);
             }
         } else if (prop == QLatin1String("Adventure")) {
             // `Card.Adventure`: the spell is the Adventure half of an adventurer card (never a permanent). Not a

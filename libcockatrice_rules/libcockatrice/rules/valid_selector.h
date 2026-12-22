@@ -402,10 +402,10 @@ struct CardFacts
     /// is false where the history is not read or was truncated, which makes the property Unknown, never a wrong No.
     struct ReceivedCounter
     {
-        QString kind;           ///< Forge counter name (`P1P1`, `LORE`, ...)
-        int amount = 0;         ///< counters of that kind received
+        QString kind;            ///< Forge counter name (`P1P1`, `LORE`, ...)
+        int amount = 0;          ///< counters of that kind received
         bool byYouKnown = false; ///< byYou is meaningful (the putter could be compared with the resolving player)
-        bool byYou = false;     ///< the resolving player put them
+        bool byYou = false;      ///< the resolving player put them
     };
     bool countersReceivedThisTurnKnown = false;
     QList<ReceivedCounter> countersReceivedThisTurn;

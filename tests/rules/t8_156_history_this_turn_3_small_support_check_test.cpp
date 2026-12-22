@@ -121,8 +121,8 @@ TEST(T8156HistoryThisTurn, AnyWasDealtDamageThisTurnKeepsPlayersAndCards)
 // The three shapes reach the support check: a LoseLife link, a DealDamage link and an Affected$ static.
 TEST(T8156HistoryThisTurn, SupportCheckAcceptsTheThreeShapes)
 {
-    const FaceSupport loseLife =
-        supportOf("A:AB$ LoseLife | Cost$ 1 | ValidTgts$ Player.LostLifeThisTurn | LifeAmount$ 1 | SpellDescription$ x\n");
+    const FaceSupport loseLife = supportOf(
+        "A:AB$ LoseLife | Cost$ 1 | ValidTgts$ Player.LostLifeThisTurn | LifeAmount$ 1 | SpellDescription$ x\n");
     ASSERT_EQ(loseLife.abilities.size(), 1);
     EXPECT_TRUE(loseLife.abilities[0].supported) << loseLife.abilities[0].reasons.join(',').toStdString();
 
