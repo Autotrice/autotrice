@@ -308,11 +308,33 @@ void appendUniquePlayers(QList<int> &players, const QList<int> &extra)
     }
 }
 
+/// The owner a `TriggeredCardOwner` reads. The event names it when it knows it (a discard, a token); otherwise the
+/// card's own "Owner:" annotation (or the zone it sits in) names it, and a draw names the player who drew.
+void fillRecordOwner(Server_Game *game, const TriggerEvent &event, TriggerEventRecord &record)
+{
+    if (record.owner >= 0) {
+        return;
+    }
+    if (event.kind == rules::TriggerSpec::Event::Drawn) {
+        record.owner = event.controllerId; // a card drawn comes from the drawer's own library
+        return;
+    }
+    const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
+    if (!card) {
+        return;
+    }
+    auto *holder = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId, nullptr));
+    if (const Server_Player *owner = effectsupport::cardOwner(game, card, holder)) {
+        record.owner = owner->getPlayerId();
+    }
+}
+
 /// TRIG-CTX: the record an offer carries: the event's own record plus the objects of the events folded into it.
-TriggerEventRecord recordFor(const Candidate &candidate, const TriggerEvent &event)
+TriggerEventRecord recordFor(Server_Game *game, const Candidate &candidate, const TriggerEvent &event)
 {
     TriggerEventRecord record =
         eventRecordFor(event, candidate.matchedBatch, candidate.opponentsAttacked, candidate.attackers);
+    fillRecordOwner(game, event, record);
     const TriggerEventRecord &extra = candidate.extraObjects;
     appendUniqueObjects(record.eventAttackers, record.eventAttackerZoneChanges, extra.eventAttackers,
                         extra.eventAttackerZoneChanges);
@@ -2481,7 +2503,7 @@ void offerTriggers(Server_Game *game,
                 firstCapped = firstCapped ? firstCapped : controller;
                 continue;
             }
-            OfferedMember member{recordFor(c, event), watcher.card.data(), -1};
+            OfferedMember member{recordFor(game, c, event), watcher.card.data(), -1};
             if ((event.kind == rules::TriggerSpec::Event::Entered ||
                  event.kind == rules::TriggerSpec::Event::SpellCast) &&
                 watcher.card && watcher.card.data() == event.subject.data() && watcher.card->getXPaid() >= 0) {
@@ -2597,7 +2619,7 @@ void offerTriggers(Server_Game *game,
             watcher.card->getXPaid() >= 0) {
             offer->setXPaid(watcher.card->getXPaid());
         }
-        offer->setOfferedEvent(recordFor(c, event));
+        offer->setOfferedEvent(recordFor(game, c, event));
         if (limit > 0) {
             if (watcher.card) {
                 watcher.card->addActivation(limitKey, turnEpoch);
