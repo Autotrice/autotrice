@@ -1135,6 +1135,19 @@ QStringList checkChooseDirection(const ScriptAbility &ability, bool playerChosen
     return reasons;
 }
 
+QStringList checkChooseEvenOdd(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    // CHOOSE-EVEN-ODD: the caster picks odd or even. The choice lasts for the rest of this resolve, for any later
+    // link reading `cmcChosenEvenOdd`; another player choosing stays manual.
+    static const QSet<QString> keys = {"Defined", "SubAbility", "StackDescription", "SpellDescription", "AILogic"};
+    QStringList reasons = checkLinkParams(ability, keys, playerChosen, svars);
+    const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    if (defined != QLatin1String("You")) {
+        reasons.append(QStringLiteral("param:ChooseEvenOdd.Defined"));
+    }
+    return reasons;
+}
+
 } // namespace
 
 ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<QString, QString> *svars)
@@ -1276,6 +1289,12 @@ void registerChooseChecks(EffectRegistry &registry)
     };
     direction.checkWithSvars = checkChooseDirection;
     registry.add(QStringLiteral("ChooseDirection"), direction);
+    EffectCheck evenOdd;
+    evenOdd.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkChooseEvenOdd(ability, playerChosen, nullptr);
+    };
+    evenOdd.checkWithSvars = checkChooseEvenOdd;
+    registry.add(QStringLiteral("ChooseEvenOdd"), evenOdd);
     EffectCheck number;
     number.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkChooseNumber(ability, playerChosen, nullptr);

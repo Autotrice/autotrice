@@ -11319,6 +11319,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->remembered.chosenProduced = remembered.chosenProduced;
         resume->remembered.pendingTokenGroups = remembered.pendingTokenGroups;
         resume->remembered.chosenRight = remembered.chosenRight;
+        resume->remembered.chosenEvenOdd = remembered.chosenEvenOdd;
         resume->remembered.chosenNumber = remembered.chosenNumber;
         resume->remembered.svars = remembered.svars;
         for (const PreCardSnap &pre : preRememberedCards) {
@@ -11526,6 +11527,7 @@ QString resumeSegment(Server_Game *game,
     seg.remembered.chosenProduced = st.remembered.chosenProduced;
     seg.remembered.pendingTokenGroups = st.remembered.pendingTokenGroups;
     seg.remembered.chosenRight = st.remembered.chosenRight;
+    seg.remembered.chosenEvenOdd = st.remembered.chosenEvenOdd;
     seg.remembered.chosenNumber = st.remembered.chosenNumber;
     seg.remembered.svars = st.remembered.svars;
     for (const SavedCardRef &ref : st.remembered.cards) {
