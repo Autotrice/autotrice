@@ -340,7 +340,7 @@ inline bool rsame(const PendingResolve &a, const PendingResolve &b)
            a.castChoice == b.castChoice;
 }
 
-/// EffectStatic: every field (41).
+/// EffectStatic: every field (42).
 inline bool rsame(const EffectStatic &a, const EffectStatic &b)
 {
     return rsame(a.controllerId, b.controllerId) && rsame(a.sourcePlayerId, b.sourcePlayerId) &&
@@ -358,7 +358,8 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.rememberedNumber, b.rememberedNumber) && rsame(a.chosenNumber, b.chosenNumber) &&
            rsame(a.chosenPlayerId, b.chosenPlayerId) && rsame(a.remembersPlayer, b.remembersPlayer) &&
            rsame(a.rememberedPlayers, b.rememberedPlayers) && rsame(a.delayed, b.delayed) && rsame(a.armed, b.armed) &&
-           rsame(a.fired, b.fired) && rsame(a.oneOff, b.oneOff) && rsame(a.sourceCard, b.sourceCard) &&
+           rsame(a.fired, b.fired) && rsame(a.oneOffTriggers, b.oneOffTriggers) &&
+           rsame(a.spentTriggers, b.spentTriggers) && rsame(a.sourceCard, b.sourceCard) &&
            rsame(a.sourceObject, b.sourceObject) && rsame(a.sourceRecorded, b.sourceRecorded) &&
            rsame(a.hostZoneChanges, b.hostZoneChanges) && rsame(a.exileLink, b.exileLink) &&
            rsame(a.exiledWith, b.exiledWith) && rsame(a.melded, b.melded) &&
