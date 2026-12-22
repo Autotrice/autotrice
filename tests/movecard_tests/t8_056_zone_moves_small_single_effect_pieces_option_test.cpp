@@ -500,7 +500,7 @@ TEST_F(T8056ZoneMovesSmallSingleEffectPiecesOptionTest, UnhandledMoveOptionsStay
         supportedLine(QStringLiteral("SP$ Sacrifice | ValidTgts$ Opponent | SacValid$ Creature | Destroy$ True")));
     // RaiseCost$ on a Draw: the extra cost is not priced.
     EXPECT_FALSE(supportedLine(QStringLiteral("AB$ Draw | Cost$ 3 T | NumCards$ 3 | RaiseCost$ X")));
-    // DestAltSVar$: the conditional alternative destination is not worked out.
+    // DestAltSVar$: without the face's SVars the X of the alternative destination can't be worked out.
     EXPECT_FALSE(supportedLine(
         QStringLiteral("SP$ ChangeZone | Origin$ Library | Destination$ Hand | DestinationAlternative$ Battlefield | "
                        "DestAltSVar$ X | ChangeType$ Land.Basic")));
