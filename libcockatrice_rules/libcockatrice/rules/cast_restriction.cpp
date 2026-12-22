@@ -229,7 +229,16 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         } else if (sa == QLatin1String("Activated.hasTapCost") && out.kind == CantBeActivated) {
             out.sa = SaKind::ActivatedTapCost;
         } else {
-            out.reasons.append(QStringLiteral("valid_sa:") + sa);
+            // The shared spell/ability selector: a CastWithFlash naming spell properties is judged when the
+            // spell is cast (CastRestrictionStatic::saSelector). The other kinds keep their own server check,
+            // which the enum above is, so a form it does not name stays a reason.
+            SpellAbilitySelector selector = SpellAbilitySelector::parse(sa);
+            if (out.kind == CastWithFlash && selector.isSupported() && selector.namesSpell() &&
+                !selector.namesActivated()) {
+                out.saSelector = selector;
+            } else {
+                out.reasons.append(QStringLiteral("valid_sa:") + sa);
+            }
         }
     }
 
