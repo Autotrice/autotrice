@@ -646,6 +646,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.spell && ctx.spell->getOptionalCostPaid() >= 0) {
         board.optionalCostPaid = ctx.spell->getOptionalCostPaid() > 0; // the caster's answer as it resolves
     }
+    if (ctx.spell && ctx.spell->getBargained() >= 0) {
+        board.bargained = ctx.spell->getBargained() > 0; // the caster's answer as it resolves
+    }
     if (ctx.spell && ctx.spell->getZone()) {
         // KW-ETBCOUNTER: where the spell was cast from (on the stack) or the permanent it became was (on the
         // battlefield).

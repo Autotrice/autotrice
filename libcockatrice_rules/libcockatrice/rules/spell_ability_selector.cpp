@@ -21,13 +21,22 @@ Match both(Match a, Match b)
     return a == Match::Unknown || b == Match::Unknown ? Match::Unknown : Match::Yes;
 }
 
+/// Cast modes a `Spell.<mode>` term can name: the mode is running, not running, or (a mode the server cannot see
+/// chosen) unknown. Later parts add modes here with the fact their caller can read.
+bool isCastModeProp(const QString &prop)
+{
+    static const QSet<QString> modes = {"Flashback", "Bargain", "Blitz", "Buyback", "Dash"};
+    return modes.contains(prop);
+}
+
 /// Cast modes the server does not offer (server_mana.cpp kCostKeywords has no line for them). A permission or a
 /// price that names one would never apply, so the word stays a reason and the card stays manual until the mode is
-/// run. Flashback, kicker, buyback and escape are offered and are not here.
+/// run. Flashback, kicker, buyback and escape are offered and are not here; the modes isCastModeProp reads are
+/// judged against the cast facts instead.
 bool castModeTheServerCannotRun(const QString &prop)
 {
-    static const QSet<QString> modes = {"Teamwork",  "Mutate", "Blitz",   "Warp",  "Bestow",  "Dash",
-                                        "Spectacle", "Surge",  "Prowl",   "Sneak", "Miracle", "Disturb",
+    static const QSet<QString> modes = {"Teamwork",  "Mutate", "Warp",    "Bestow",  "Spectacle",
+                                        "Surge",     "Prowl",  "Sneak",   "Miracle", "Disturb",
                                         "Harmonize", "Emerge", "Madness", "Mayhem"};
     return modes.contains(prop);
 }
@@ -50,7 +59,11 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
             QStringList plain;
             for (const QString &prop : props) {
                 const QString p = prop.trimmed();
-                if (p.startsWith(QLatin1String("IsTargeting "))) {
+                const bool negated = p.startsWith(QLatin1Char('!'));
+                const QString word = negated ? p.mid(1) : p;
+                if (isCastModeProp(word)) {
+                    term.castModes.append({word, !negated});
+                } else if (p.startsWith(QLatin1String("IsTargeting "))) {
                     term.isTargeting = true;
                     // Forge's target spec prefix: `IsTargeting Valid Permanent.YouCtrl` names `Permanent.YouCtrl`.
                     QString targetText = p.mid(12).trimmed();
@@ -101,6 +114,15 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                     out.unsupported.append(p);
                 }
             }
+        } else if (term.base == QLatin1String("Static")) {
+            for (const QString &prop : props) {
+                const QString p = prop.trimmed();
+                if (p == QLatin1String("MorphUp")) {
+                    term.morphUp = true;
+                } else {
+                    out.unsupported.append(p);
+                }
+            }
         } else {
             out.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
@@ -127,6 +149,16 @@ bool SpellAbilitySelector::namesActivated() const
 {
     for (const Term &term : terms) {
         if (term.base == QLatin1String("Activated")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool SpellAbilitySelector::namesSpecialAction() const
+{
+    for (const Term &term : terms) {
+        if (term.base == QLatin1String("Static")) {
             return true;
         }
     }
@@ -191,6 +223,15 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
                 result = facts.xKnown ? both(result, xHolds(facts.x, term.xTest, term.xValue))
                                       : both(result, Match::Unknown);
             }
+            for (const auto &[mode, wanted] : term.castModes) {
+                if (facts.castModes.contains(mode)) {
+                    result = both(result, wanted ? Match::Yes : Match::No);
+                } else if (!facts.castModesKnown || facts.castModesUnclear.contains(mode)) {
+                    result = both(result, Match::Unknown);
+                } else {
+                    result = both(result, wanted ? Match::No : Match::Yes);
+                }
+            }
         } else if (term.base == QLatin1String("Activated")) {
             if (!facts.isActivatedAbility) {
                 continue;
@@ -206,6 +247,21 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
             check(term.tapCost, facts.isTapCost);
             check(term.equip, facts.isEquipAbility);
             check(term.cycling, facts.isCyclingAbility);
+        } else if (term.base == QLatin1String("Static")) {
+            if (!facts.isSpecialAction) {
+                continue;
+            }
+            if (term.morphUp) {
+                if (!facts.isTurnFaceUp) {
+                    result = both(result, Match::No);
+                } else if (facts.turnUpKeyword == QLatin1String("Morph")) {
+                    result = both(result, Match::Yes);
+                } else if (facts.turnUpKeyword.isEmpty()) {
+                    result = both(result, Match::Unknown);
+                } else {
+                    result = both(result, Match::No); // Disguise, Cloak: not a morph turn-up
+                }
+            }
         } else {
             result = Match::Unknown;
         }
