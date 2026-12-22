@@ -1830,6 +1830,38 @@ void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
     }
 }
 
+/// GRAVE-HIDDEN-KW: the hidden keywords a card's own Continuous static adds to it in the zone it is in (`Pardic
+/// Firecat`: "CARDNAME count as Flame Burst." while in a graveyard). Only self-affecting, ungated graveyard grants
+/// are read; a grant from another card stays manual.
+QStringList selfHiddenKeywordsInZone(const rules::CardScriptLibrary &library,
+                                     const Server_Card *card,
+                                     const rules::CardFacts &facts,
+                                     const QString &zoneName)
+{
+    QStringList out;
+    const rules::CardFace *face = printedFaceOf(library, card);
+    if (!face) {
+        return out;
+    }
+    rules::CardFacts self = facts;
+    self.isSource = true; // `Affected$ Card.Self` names the static's own source
+    for (const rules::ScriptAbility &ability : face->statics) {
+        if (!ability.has(QStringLiteral("AddHiddenKeyword")) || !rules::effectZoneNames(ability, zoneName)) {
+            continue;
+        }
+        const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(ability);
+        if (!grant.supported() || grant.hiddenKeywords.isEmpty() || grant.affected.matches(self) != rules::Match::Yes) {
+            continue;
+        }
+        for (const QString &keyword : grant.hiddenKeywords) {
+            if (!out.contains(keyword)) {
+                out.append(keyword);
+            }
+        }
+    }
+    return out;
+}
+
 /// readHost is false when the facts are those of an attachment's host: a host's own host is never read, so a pair of
 /// permanents attached to each other can't loop.
 rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
@@ -2276,6 +2308,16 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             for (const QString &keyword : card->getCopyMods().addKeywords) { // ETB-CLONE-MODS
                 if (!facts.keywords.contains(keyword)) {
                     facts.keywords.append(keyword);
+                }
+            }
+            // GRAVE-HIDDEN-KW: a card's own graveyard static may add a hidden keyword to it (a "counts as" name).
+            // It is one of the card's keywords there, so a `hasKeyword` selector can read it.
+            if (const Server_CardZone *ownZone = card->getZone(); ownZone && ownZone->getName() == ZoneNames::GRAVE) {
+                for (const QString &keyword :
+                     selfHiddenKeywordsInZone(library, card, facts, affectedZoneWordOf(ZoneNames::GRAVE))) {
+                    if (!facts.keywords.contains(keyword)) {
+                        facts.keywords.append(keyword);
+                    }
                 }
             }
             // KEYWORD-FACTS: a face-up permanent has its current keywords: grants, losses, counters, statics. Not while
@@ -3700,41 +3742,6 @@ void fillBoardPowerExtremes(rules::BoardView &board)
     apply(board.oppExiles);
 }
 
-namespace
-{
-/// GRAVE-HIDDEN-KW: the hidden keywords a card's own Continuous static adds to it in the zone it is in (`Pardic
-/// Firecat`: "CARDNAME count as Flame Burst." while in a graveyard). Only self-affecting, ungated graveyard grants
-/// are read; a grant from another card stays manual.
-QStringList selfHiddenKeywordsInZone(const rules::CardScriptLibrary &library,
-                                     const Server_Card *card,
-                                     const rules::CardFacts &facts,
-                                     const QString &zoneName)
-{
-    QStringList out;
-    const rules::CardFace *face = printedFaceOf(library, card);
-    if (!face) {
-        return out;
-    }
-    rules::CardFacts self = facts;
-    self.isSource = true; // `Affected$ Card.Self` names the static's own source
-    for (const rules::ScriptAbility &ability : face->statics) {
-        if (!ability.has(QStringLiteral("AddHiddenKeyword")) || !rules::effectZoneNames(ability, zoneName)) {
-            continue;
-        }
-        const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(ability);
-        if (!grant.supported() || grant.hiddenKeywords.isEmpty() || grant.affected.matches(self) != rules::Match::Yes) {
-            continue;
-        }
-        for (const QString &keyword : grant.hiddenKeywords) {
-            if (!out.contains(keyword)) {
-                out.append(keyword);
-            }
-        }
-    }
-    return out;
-}
-} // namespace
-
 /// What counts can see from @p source's side of the table. Face-down permanents carry no types.
 std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Player *> &players,
                                                          const rules::CardScriptLibrary &library,
@@ -3818,16 +3825,6 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                     buildFacts(library, card, mine, card == source, false, source, true, &typesMutable);
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
-                // GRAVE-HIDDEN-KW: the hidden keyword a card's own graveyard static adds (a "counts as" name) is
-                // one of its keywords there, so a `hasKeyword` selector can read it.
-                if (facts.keywordsKnown) {
-                    for (const QString &keyword :
-                         selfHiddenKeywordsInZone(library, card, facts, QString::fromLatin1(ZoneNames::GRAVE))) {
-                        if (!facts.keywords.contains(keyword)) {
-                            facts.keywords.append(keyword);
-                        }
-                    }
-                }
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
         }
