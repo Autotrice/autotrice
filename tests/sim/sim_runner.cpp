@@ -42,6 +42,7 @@
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -59,6 +60,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
@@ -196,7 +198,9 @@ QString scriptFile(const QString &name)
     for (const QChar c : name.toLower()) {
         if (c == ' ') {
             out += '_';
-        } else if (c.isLetterOrNumber() || c == '_' || c == '-') {
+        } else if (c == '-') {
+            out += '_'; // Forge names "Thassa, Deep-Dwelling" thassa_deep_dwelling
+        } else if (c.isLetterOrNumber() || c == '_') {
             out += c;
         }
     }
@@ -340,6 +344,8 @@ struct Options
     int probeRate = 25;
     QString invariants = "turn";
     QString telemetry;
+    QString probeCard; ///< --probe-card: play one card alone (see runProbe)
+    int probeLore = 0; ///< --probe-lore N: set the cast permanent's lore counters to N once it is in play
 };
 
 struct Result
@@ -371,6 +377,10 @@ struct Result
     int parityChecks = 0;
     qint64 wallMs = 0;
     int cardsCastAdversarial = 0;   ///< spells cast out of turn or in response by the adversarial policy
+    // Card probe (--probe-card)
+    QString outcome;
+    QString outcomeDetail;
+    QStringList probeCommands;
 };
 
 const char *kPhaseNames[] = {"untap",   "upkeep",         "draw",   "main1", "begin_combat", "declare_attackers",
@@ -400,12 +410,19 @@ public:
         QElapsedTimer timer;
         timer.start();
         try {
-            runGame();
+            if (opt.probeCard.isEmpty()) {
+                runGame();
+            } else {
+                runProbe();
+            }
         } catch (const std::exception &e) {
             fail("hang/crash", QString("exception: ") + e.what());
         }
         result.turnsPlayed = turnsDone;
         result.wallMs = timer.elapsed();
+        if (!opt.probeCard.isEmpty()) {
+            classifyProbe();
+        }
         if (!result.error.isEmpty()) {
             writeBundle();
         }
@@ -1117,6 +1134,372 @@ private:
         return !failed;
     }
 
+    // ----- single-card probe (--probe-card) -------------------------------------------------------------------------
+
+    QString finding; ///< first soft finding of the probe: "<outcome>|<detail>"
+
+    void probeFinding(const QString &outcome, const QString &detail)
+    {
+        if (finding.isEmpty()) {
+            finding = outcome + "|" + detail;
+        }
+    }
+
+    static DeckFile probeDeck(const QString &label, const QMap<QString, int> &counts)
+    {
+        DeckFile d;
+        d.path = label;
+        d.counts = counts;
+        QString xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<cockatrice_deck version=\"1\">\n<deckname>probe</deckname>\n<zone name=\"main\">\n";
+        for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
+            QString n = it.key();
+            n.replace("&", "&amp;").replace("'", "&apos;").replace("\"", "&quot;").replace("<", "&lt;");
+            xml += QString("<card number=\"%1\" name=\"%2\"/>\n").arg(it.value()).arg(n);
+        }
+        d.text = xml + "</zone>\n</cockatrice_deck>\n";
+        return d;
+    }
+
+    /// First card named @p name in one of @p zones of @p seat, not in @p exclude.
+    Server_Card *findNamed(int seat, const QString &name, const QStringList &zones, const QSet<int> &exclude = {}) const
+    {
+        for (const QString &z : zones) {
+            Server_CardZone *zn = zone(seat, z.toLatin1().constData());
+            if (!zn) {
+                continue;
+            }
+            for (Server_Card *c : zn->getCards()) {
+                if (c->getName() == name && !exclude.contains(c->getId())) {
+                    return c;
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    /// Moves a card from wherever it is (hand or deck) to @p to.
+    Server_Card *bring(int seat, const QString &name, const char *to, const QSet<int> &exclude = {})
+    {
+        Server_Card *c = findNamed(seat, name, {ZoneNames::HAND, ZoneNames::DECK}, exclude);
+        if (!c) {
+            return nullptr;
+        }
+        const int id = c->getId();
+        const QString fromName = c->getZone() ? c->getZone()->getName() : QString(ZoneNames::HAND);
+        Server_CardZone *dest = zone(seat, to);
+        if (fromName == QString(to) || !dest) {
+            return c;
+        }
+        QSet<int> before; // a card gets a new id when it changes zone
+        for (Server_Card *d : dest->getCards()) {
+            before.insert(d->getId());
+        }
+        // A hidden library names its cards by position, not by id.
+        const int ref = fromName == QString(ZoneNames::DECK) ? int(c->getZone()->getCards().indexOf(c)) : id;
+        send(seat, moveCmd(seat, fromName.toLatin1().constData(), to, ref), "setup " + name);
+        for (Server_Card *d : dest->getCards()) {
+            if (!before.contains(d->getId()) && d->getName() == name) {
+                return d;
+            }
+        }
+        if (qEnvironmentVariableIsSet("SIM_TRACE")) {
+            for (Server_Card *d : dest->getCards()) {
+                std::cerr << "bring: dest has " << d->getId() << " " << d->getName().toStdString() << std::endl;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Taps sources for @p cost's mana symbols into the pool. False when the seat cannot afford it.
+    bool fillPool(int me, const QString &cost, int skipCardId, int &tapped)
+    {
+        CardFacts f;
+        for (const QString &tok : cost.split(' ', Qt::SkipEmptyParts)) {
+            bool ok = false;
+            const int n = tok.toInt(&ok);
+            if (ok) {
+                f.generic += n;
+            } else if (tok == "X") {
+                f.generic += 1; // X = 1
+            } else if (tok.size() == 1 && QString("WUBRG").contains(tok[0])) {
+                f.colored << tok[0];
+            }
+        }
+        QList<Source> sources;
+        for (const Source &s : sourcesOf(me)) {
+            if (s.id != skipCardId) {
+                sources << s;
+            }
+        }
+        Plan plan;
+        if (!planMana(f, sources, plan)) {
+            return false;
+        }
+        for (int i = 0; i < plan.taps.size(); ++i) {
+            GameCommand tap;
+            auto *t = tap.MutableExtension(Command_TapForMana::ext);
+            t->set_card_id(plan.taps[i].id);
+            t->set_ability_index(0);
+            if (plan.taps[i].produces == "Any" || plan.taps[i].produces.size() > 1) {
+                t->add_choice(plan.letters[i].toStdString());
+            }
+            if (send(me, tap, "tap for " + plan.letters[i]) != Response::RespOk) {
+                return false;
+            }
+            ++tapped;
+        }
+        return true;
+    }
+
+    void runProbe()
+    {
+        const QString card = opt.probeCard;
+        const QStringList basics = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
+        QMap<QString, int> a, b, c;
+        a[card] += 2;
+        a["Grizzly Bears"] += 1; // something of mine for "target creature you control" spells
+        b["Grizzly Bears"] += 2;
+        for (const QString &n : basics) {
+            a[n] += 8;
+            b[n] += 4;
+            c[n] += 8;
+        }
+        decks[0] = probeDeck("probe-" + card, a);
+        decks[1] = probeDeck("probe-opp", b);
+        decks[2] = probeDeck("probe-c", c);
+        decks[3] = probeDeck("probe-d", c);
+        if (const QString err = loadScripts(); !err.isEmpty()) {
+            fail("setup", err);
+            return;
+        }
+        if (!startGame()) {
+            return;
+        }
+        turnActions = 0;
+        const CardFacts cf = facts.value(card);
+        // Table: four of each basic for A (untapped), two vanilla creatures for B.
+        for (const QString &n : basics) {
+            for (int k = 0; k < 4 && !failed; ++k) {
+                if (!bring(0, n, ZoneNames::TABLE)) {
+                    fail("setup", "no basic " + n);
+                    return;
+                }
+            }
+        }
+        if (!bring(0, "Grizzly Bears", ZoneNames::TABLE)) {
+            fail("setup", "no Grizzly Bears for the probing player");
+            return;
+        }
+        for (int k = 0; k < 2 && !failed; ++k) {
+            if (!bring(1, "Grizzly Bears", ZoneNames::TABLE)) {
+                fail("setup", "no Grizzly Bears for the opponent");
+                return;
+            }
+        }
+        if (failed) {
+            return;
+        }
+        // Support verdict by name.
+        int status = Response_CardSupport::NO_SCRIPT;
+        {
+            GameCommand q;
+            q.MutableExtension(Command_QueryCardSupport::ext)->set_card_name(card.toStdString());
+            send(0, q, "query support " + card);
+            if (auto *re = dynamic_cast<Response_CardSupport *>(lastRc->getResponseExtension())) {
+                status = re->status();
+            }
+        }
+        const bool automated = status == Response_CardSupport::AUTOMATED || status == Response_CardSupport::PARTIAL;
+        // The card: one copy in hand; a second on the battlefield (not summoning sick) unless it is a Saga.
+        Server_Card *inHand = bring(0, card, ZoneNames::HAND);
+        if (!inHand) {
+            fail("setup", "card not found in the deck");
+            return;
+        }
+        const int handId = inHand->getId();
+        const bool saga = readFile(opt.cards + "/" + scriptFile(card)).contains("Saga");
+        Server_Card *second = nullptr;
+        if (!saga && !cf.isLand && !cf.isInstant) {
+            QSet<int> ex{handId};
+            second = bring(0, card, ZoneNames::TABLE, ex);
+            if (second) {
+                second->setSummoningSick(false);
+            }
+        }
+        resolveStack(); // enters-the-battlefield offers of the second copy
+        answerPrompts();
+        newPhase(MAIN1);
+        const int setupEnd = int(commandLog.size());
+        probeCommandsFrom = setupEnd;
+        const int notesBefore = int(notes.size());
+        resolveProbeBudget = 2;
+        // Cast (or play) the copy in hand.
+        inHand = zone(0, ZoneNames::HAND)->getCard(handId);
+        bool played = false;
+        if (!inHand) {
+            fail("setup", "the card left the hand during setup");
+        } else if (cf.isLand) {
+            played = send(0, moveCmd(0, ZoneNames::HAND, ZoneNames::TABLE, handId), "play land " + card) == Response::RespOk;
+            if (!played) {
+                probeFinding(automated ? "support_mismatch" : "manual", "land play refused, code " + QString::number(int(lastCode)));
+            }
+            resolveStack();
+        } else {
+            played = cast(0, inHand);
+            if (!played && !failed) {
+                if (castWhy == "no_script") {
+                    probeFinding("manual", "no script");
+                } else if (castWhy == "cast_refused" || castWhy == "unpaid") {
+                    probeFinding(automated ? "support_mismatch" : "manual",
+                                 castWhy + ": " + (result.refusals.isEmpty() ? QString("code %1").arg(int(lastCode)) : result.refusals.last()));
+                } else {
+                    probeFinding("stall", castWhy + (cf.castable ? "" : " (cost the bot does not plan: X, hybrid or Phyrexian)"));
+                }
+            }
+        }
+        answerPrompts();
+        for (int i = notesBefore; i < notes.size() && !failed; ++i) {
+            if (notes[i].startsWith("RESOLVE_REFUSED")) {
+                probeFinding(automated ? "support_mismatch" : "manual", notes[i]);
+            }
+        }
+        if (failed) {
+            return;
+        }
+        // Lore counters on the cast permanent.
+        Server_Card *cast = findNamed(0, card, {ZoneNames::TABLE}, second ? QSet<int>{second->getId()} : QSet<int>{}); // a card gets a new id on entering
+        if (opt.probeLore > 0 && cast) {
+            GameCommand lore;
+            auto *lc = lore.MutableExtension(Command_SetCardCounter::ext);
+            lc->set_zone(ZoneNames::TABLE);
+            lc->set_card_id(cast->getId());
+            lc->set_counter_type("lore");
+            lc->set_counter_value(opt.probeLore);
+            resolveProbeBudget = 2;
+            send(0, lore, "set lore " + QString::number(opt.probeLore));
+            resolveStack();
+            answerPrompts();
+        }
+        // Activate each activated ability once: on the second copy when there is one, else on the cast permanent.
+        Server_Card *host = second ? second : cast;
+        if (host && !failed) {
+            GameCommand q;
+            auto *qc = q.MutableExtension(Command_QueryCardSupport::ext);
+            qc->set_card_name(card.toStdString());
+            qc->set_card_id(unsigned(host->getId()));
+            send(0, q, "query abilities " + card);
+            QList<Response_CardSupport::Ability> abilities;
+            if (auto *re = dynamic_cast<Response_CardSupport *>(lastRc->getResponseExtension())) {
+                for (const auto &ab : re->abilities()) {
+                    abilities << ab;
+                }
+            }
+            for (const auto &ab : abilities) {
+                if (failed) {
+                    break;
+                }
+                const QString az = QString::fromStdString(ab.zone());
+                if (ab.is_mana_ability() || ab.is_cycling() || (!az.isEmpty() && az != "table")) {
+                    continue;
+                }
+                const QString label = QString("ability %1 \"%2\"%3").arg(ab.ability_index()).arg(QString::fromStdString(ab.cost()),
+                                                                           ab.ability_key().empty() ? "" : " (granted)");
+                host = zone(0, ZoneNames::TABLE)->getCard(host->getId());
+                if (!host) {
+                    probeFinding("stall", "the permanent left the battlefield before " + label);
+                    break;
+                }
+                if (host->getTapped()) {
+                    GameCommand untap;
+                    auto *cmd = untap.MutableExtension(Command_SetCardAttr::ext);
+                    cmd->set_zone(ZoneNames::TABLE);
+                    cmd->set_card_id(host->getId());
+                    cmd->set_attribute(AttrTapped);
+                    cmd->set_attr_value("0");
+                    send(0, untap, "untap before " + label);
+                }
+                int tapped = 0;
+                const QString cost = QString::fromStdString(ab.cost());
+                if (!fillPool(0, cost, host->getId(), tapped)) {
+                    probeFinding("stall", "cannot afford " + label);
+                    continue;
+                }
+                const bool hasTap = cost.split(' ', Qt::SkipEmptyParts).contains("T");
+                GameCommand act;
+                auto *ac = act.MutableExtension(Command_ActivateAbility::ext);
+                ac->set_card_id(host->getId());
+                if (ab.ability_key().empty()) {
+                    ac->set_ability_index(ab.ability_index());
+                } else {
+                    ac->set_ability_key(ab.ability_key());
+                }
+                ac->set_pay_cost(true);
+                if (cost.contains('X')) {
+                    ac->set_x(1);
+                }
+                resolveProbeBudget = 2;
+                const int stackBefore = int(zone(0, ZoneNames::STACK)->getCards().size());
+                if (send(0, act, "activate " + label) != Response::RespOk) {
+                    probeFinding(ab.automated() ? "support_mismatch" : "manual",
+                                 label + " refused, code " + QString::number(int(lastCode)) +
+                                     (ab.reason().empty() ? "" : ": " + QString::fromStdString(ab.reason())));
+                    for (int i = 0; i < tapped; ++i) {
+                        GameCommand undo;
+                        undo.MutableExtension(Command_UndoMana::ext);
+                        send(0, undo, "undo mana");
+                    }
+                    continue;
+                }
+                Server_Card *after = zone(0, ZoneNames::TABLE)->getCard(host->getId());
+                if (hasTap && after && !after->getTapped()) {
+                    probeFinding("support_mismatch", label + ": the cost {T} was not paid by the server (tap it by hand), though support says " +
+                                                         (ab.automated() ? "automated" : "manual"));
+                }
+                if (int(zone(0, ZoneNames::STACK)->getCards().size()) <= stackBefore) {
+                    probeFinding("stall", label + ": accepted but nothing was put on the stack");
+                }
+                resolveStack();
+                answerPrompts();
+            }
+        }
+        if (failed) {
+            return;
+        }
+        // Next turn once.
+        newPhase(END_STEP);
+        discardToSeven(0);
+        checkEliminations();
+        passTurn();
+        checkpoint(true);
+    }
+
+    int probeCommandsFrom = 0;
+
+    void classifyProbe()
+    {
+        result.probeCommands = commandLog.mid(qMin(probeCommandsFrom, int(commandLog.size())));
+        if (failed) {
+            const QString inv = result.invariant;
+            result.outcomeDetail = result.error.left(400);
+            if (inv == "hang/crash") {
+                result.outcome = "crash";
+            } else if (inv.startsWith("1")) {
+                result.outcome = "hang";
+            } else if (inv.startsWith("5")) {
+                result.outcome = "undo_mismatch";
+            } else if (inv == "setup") {
+                result.outcome = "error";
+            } else {
+                result.outcome = "invariant:" + inv.section(' ', 0, 0);
+            }
+        } else if (!finding.isEmpty()) {
+            result.outcome = finding.section('|', 0, 0);
+            result.outcomeDetail = finding.section('|', 1).left(400);
+        } else {
+            result.outcome = "ok";
+        }
+    }
+
     void runGame()
     {
         for (int i = 0; i < SEATS; ++i) {
@@ -1313,7 +1696,9 @@ private:
                         }
                         break;
                     default: {
-                        const int want = qMax(int(prompt.min()), prompt.kind() == ServerInfo_Prompt::CONFIRM ? 1 : 0);
+                        // A card probe takes the first option even where "none" is legal, so a search actually finds something.
+                        const bool takeOne = prompt.kind() == ServerInfo_Prompt::CONFIRM || (!opt.probeCard.isEmpty() && prompt.max() > 0);
+                        const int want = qMax(int(prompt.min()), takeOne ? 1 : 0);
                         for (int i = 0; i < want && i < optionCount; ++i) {
                             cmd->add_option(unsigned((first + i) % optionCount));
                         }
@@ -1526,6 +1911,9 @@ private:
         return planMana(f, sourcesOf(me), plan);
     }
 
+    int resolveProbeBudget = 0; ///< --probe-card: resolves left to undo-probe in this step (a resolve with a prompt re-opens after each undo)
+    QString castWhy; ///< why the last cast() returned false (probe outcome classes)
+
     bool cast(int me, Server_Card *card, int depth = 0)
     {
         const QString name = card->getName();
@@ -1545,12 +1933,14 @@ private:
         send(me, support, "query support " + name);
         if (auto *re = dynamic_cast<Response_CardSupport *>(lastRc->getResponseExtension())) {
             if (re->status() == Response_CardSupport::NO_SCRIPT) {
+                castWhy = "no_script";
                 return false;
             }
         }
 
         Plan plan;
         if (!planMana(f, sourcesOf(me), plan)) {
+            castWhy = "mana_plan";
             return false;
         }
         // A sorcery needs an empty stack (and its controller's main phase); the server refuses the payment, so
@@ -1563,9 +1953,11 @@ private:
             }
         }
         if (!f.isInstant && !stackEmpty) {
+            castWhy = "stack_busy";
             return false;
         }
         if (send(me, moveCmd(me, ZoneNames::HAND, ZoneNames::STACK, cardId), "cast " + name) != Response::RespOk) {
+            castWhy = "cast_refused";
             return false;
         }
         // A modal spell (or any other cast-time choice) asks before it can be paid.
@@ -1623,6 +2015,7 @@ private:
             }
             if (targetPlayer < 0) {
                 send(me, moveCmd(me, ZoneNames::STACK, ZoneNames::HAND, cardId), "no legal target, take back " + name);
+                castWhy = "no_target";
                 return false;
             }
             GameCommand arrow;
@@ -1726,6 +2119,7 @@ private:
                 send(me, undo, "undo mana");
             }
             send(me, moveCmd(me, ZoneNames::STACK, ZoneNames::HAND, cardId), "take back " + name);
+            castWhy = "unpaid";
             return false;
         }
         ++result.spellsCast;
@@ -1780,7 +2174,7 @@ private:
             GameCommand resolve;
             resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(top->getId());
             const QString name = top->getName();
-            const bool probe = sampleProbe();
+            const bool probe = sampleProbe() && (opt.probeCard.isEmpty() || resolveProbeBudget-- > 0);
             Dump pre;
             const quint64 rngBefore = seededRng.calls;
             const int promptsBefore = promptsAnswered;
@@ -2164,6 +2558,27 @@ void emitTelemetry(const Options &opt, const Result &r, const QString &tier)
     }
 }
 
+/// One probe as a JSON line: card, policy, seed, outcome, detail and the commands sent.
+void emitProbe(const Options &opt, const Result &r, const QString &policy)
+{
+    QJsonObject o;
+    o["card"] = opt.probeCard;
+    o["policy"] = policy;
+    o["seed"] = QString::number(opt.seed);
+    o["lore"] = opt.probeLore;
+    o["outcome"] = r.outcome;
+    o["detail"] = r.outcomeDetail;
+    o["commands"] = QJsonArray::fromStringList(r.probeCommands);
+    const QByteArray line = QJsonDocument(o).toJson(QJsonDocument::Compact);
+    std::cout << line.toStdString() << std::endl;
+    if (!g_telemetry.isEmpty()) {
+        QFile f(g_telemetry);
+        if (f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+            f.write(line + "\n");
+        }
+    }
+}
+
 Options podOptions(const QStringList &decks, const QString &cards, quint64 seed)
 {
     Options opt;
@@ -2292,6 +2707,11 @@ int main(int argc, char **argv)
         } else if (arg == "--invariants" || arg.startsWith("--invariants=")) {
             cli.invariants = arg.startsWith("--invariants=") ? arg.mid(13) : next();
             g_invariants = cli.invariants;
+        } else if (arg == "--probe-card") {
+            cli.probeCard = next();
+            single = true;
+        } else if (arg == "--probe-lore") {
+            cli.probeLore = next().toInt();
         } else if (arg == "--telemetry") {
             g_telemetry = next();
         } else if (arg == "--transcripts") {
@@ -2301,6 +2721,24 @@ int main(int argc, char **argv)
         }
     }
     if (single) {
+        QString probePolicy = cli.policy;
+        if (!cli.probeCard.isEmpty()) {
+            // --policy first|alt: first legal answer, or the alternative one (the adversarial answers and targets)
+            if (probePolicy == "normal") {
+                probePolicy = "first";
+            }
+            if (probePolicy != "first" && probePolicy != "alt") {
+                std::cerr << "--policy is first or alt with --probe-card" << std::endl;
+                return 2;
+            }
+            cli.policy = probePolicy == "alt" ? "adversarial" : "normal";
+            cli.probeUndo = true;
+            cli.probeRate = 100;
+            cli.invariants = "every";
+            if (cli.cards.isEmpty()) {
+                cli.cards = g_cards;
+            }
+        }
         if (cli.policy != "normal" && cli.policy != "adversarial") {
             std::cerr << "--policy is normal or adversarial" << std::endl;
             return 2;
@@ -2312,6 +2750,12 @@ int main(int argc, char **argv)
         cli.transcripts = g_transcripts;
         if (cli.cards.isEmpty()) {
             cli.cards = g_sourceDir + "/fixtures/cardsfolder";
+        }
+        if (!cli.probeCard.isEmpty()) {
+            Sim probe(cli);
+            const Result r = probe.run();
+            emitProbe(cli, r, probePolicy);
+            return 0;
         }
         Sim sim(cli);
         const Result r = sim.run();
