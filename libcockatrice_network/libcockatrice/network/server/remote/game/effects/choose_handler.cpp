@@ -807,7 +807,7 @@ public:
         if (kind == Imprinted) {
             source->setImprintedCards(after);
         } else if (kind == Remembered) {
-            if (!removes) {
+            if (!removes && mode != effecthandlers::RememberMode::Clear) { // Clear empties the players too
                 for (int id : players) {
                     if (!afterPlayers.contains(id)) {
                         afterPlayers.append(id);

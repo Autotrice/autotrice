@@ -282,8 +282,9 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
 
 /// W21-8 GAINCONTROL-MASS: `GainControl | AllValid$ <selector>` with no target and no Defined$: the caster takes every
 /// matching permanent on the battlefield now, for good or `LoseControl$ EOT`, optionally untapped and with
-/// `AddKWs$` (Insurrection, Mob Rule). `NewController$` is You (the default) only; a remembered result, a condition
-/// or any other duration keeps the line manual. Which permanents match is decided at resolve; an unknown test refuses.
+/// `AddKWs$` (Insurrection, Mob Rule). `NewController$` is one player (You by default; a player read from a target
+/// only beside this link's own player target); a condition or any other duration keeps the line manual. Which
+/// permanents match is decided at resolve; an unknown test refuses.
 ControlSpec parseGainControlMassTake(const ScriptAbility &line)
 {
     ControlSpec s;
@@ -314,7 +315,15 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     // The handler hands every taken permanent to one player, read by the shared player resolver: You, the chosen
     // player of an earlier ChoosePlayer, or another single-player form (a tie refuses at resolve).
     s.newController = line.param(QStringLiteral("NewController"), QStringLiteral("You")).trimmed();
+    const PlayerSpec::Kind taker = PlayerSpec::parse(s.newController).kind;
     if (!isSinglePlayerRef(s.newController)) {
+        addReason(s, QStringLiteral("newController:") + s.newController);
+    } else if (taker == PlayerSpec::Kind::TargetedOwner || taker == PlayerSpec::Kind::TargetedController ||
+               (!s.targetsPlayer &&
+                (taker == PlayerSpec::Kind::TargetedPlayer || s.newController == QLatin1String("ParentTarget")))) {
+        // #2306: a player read from a target is this link's own player target. gain_control_handler planAll refuses a
+        // mass take with no target of its own once the chain has targeted, so nothing else names that player, and a
+        // player target is no card with an owner or a controller (#2449).
         addReason(s, QStringLiteral("newController:") + s.newController);
     }
     const QString lose = line.param(QStringLiteral("LoseControl")).trimmed();

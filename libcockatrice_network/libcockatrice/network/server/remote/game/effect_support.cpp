@@ -77,6 +77,20 @@ void applyRememberedRef(rules::CardFacts &facts, const RememberedCards *remember
     }
 }
 
+void applyRememberedPlayers(rules::CardFacts &facts, const RememberedCards *remembered, const Server_Player *controller)
+{
+    if (!remembered || !remembered->playersProduced) {
+        return;
+    }
+    facts.rememberedPlayerKnown = true;
+    for (const Server_Player *player : remembered->players) {
+        if (player) {
+            facts.controlledByRememberedPlayer = facts.controlledByRememberedPlayer || player == controller;
+            facts.rememberedPlayerIds.append(player->getPlayerId());
+        }
+    }
+}
+
 namespace
 {
 
@@ -94,18 +108,15 @@ void applyRememberedFacts(rules::CardFacts &facts,
     if (remembered->produced) {
         facts.rememberedKnown = true;
         facts.isRemembered = remembered->cards.contains(const_cast<Server_Card *>(card));
-    }
-    if (remembered->playersProduced) {
-        facts.rememberedPlayerKnown = true;
-        for (const Server_Player *player : remembered->players) {
-            if (player == controller) {
-                facts.controlledByRememberedPlayer = true;
-            }
-            if (player) {
-                facts.rememberedPlayerIds.append(player->getPlayerId());
-            }
+        // #2548: `Aura.AttachedTo Creature.IsRemembered` (Baki's Curse) asks it of the card's host.
+        if (facts.attachedToFacts && card && card->getParentCard()) {
+            auto host = std::make_shared<rules::CardFacts>(*facts.attachedToFacts);
+            host->rememberedKnown = true;
+            host->isRemembered = remembered->cards.contains(card->getParentCard());
+            facts.attachedToFacts = host;
         }
     }
+    applyRememberedPlayers(facts, remembered, controller);
 }
 
 } // namespace
@@ -453,6 +464,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.battlefield.append(facts);
         }
     }
+    // E1 (#1694): `ControlledBy TargetedController` with one targeted player counts that player's permanents. Only
+    // this selector reads the player; Defined$ TargetedController names a targeted card's controller alone (#2449).
+    const Server_Player *controlledByTargeted = ctx.targetedController;
+    if (!controlledByTargeted && ctx.targetPlayer && !ctx.targetCard && ctx.targets.size() == 1) {
+        controlledByTargeted = ctx.targetPlayer;
+    }
     for (const Server_Player *player : ctx.players) {
         const bool mine = player == ctx.caster;
         if (!mine) {
@@ -478,8 +495,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
             facts.controlledByTarget = ctx.targetPlayer == player;
-            facts.targetedControllerKnown = ctx.targetedController != nullptr;
-            facts.controlledByTargetedController = ctx.targetedController == player;
+            // #2452: the targeted player's id, for the relations that name a player (`attacking TargetedPlayer`, the
+            // rewrite of a RepeatEach count's `attacking RememberedPlayer`), as the zone and play handlers fill it.
+            facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+            facts.targetedControllerKnown = controlledByTargeted != nullptr;
+            facts.controlledByTargetedController = controlledByTargeted == player;
             facts.chosenPlayerKnown = ctx.chosenPlayer != nullptr;
             facts.controlledByChosenPlayer = ctx.chosenPlayer == player;
             facts.parentTargetKnown = ctx.parentTargetController != nullptr;
@@ -2533,10 +2553,15 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                     return false; // "another creature": never the line's own permanent
                 }
             }
-            // A global line: the card is judged as the line's controller sees it.
-            rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false);
+            // A global line: the card is judged as the line's controller sees it, with the line's holder as the
+            // source its source-relative words name (`OwnedBy Player.EnchantedBy`: the player the holder enchants).
+            rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false, false,
+                                                          fromEffect ? nullptr : holder);
             facts.ownerKnown = affectedOwner != nullptr;
             facts.youOwn = affectedOwner == p;
+            if (affectedOwner) {
+                facts.ownerId = affectedOwner->getPlayerId();
+            }
             if (validCard.readsDamagedBy()) {
                 // DAMAGED-BY: this turn's damage history, with the line's holder as `Self` and the remembered
                 // cards (an Effect-held line) read by `Remembered`.

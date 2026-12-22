@@ -1579,10 +1579,9 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
         expectedCards.append(item.card);
         controllers.append(item.controller);
     }
-    out.effects.append(std::make_shared<CommitZoneEnterEffect>(ctx.game, ctx.library, std::move(expectedCards),
-                                                               std::move(controllers), std::move(enterPlans), atEot,
-                                                               leaveExile,
-                                                               ctx.spell ? ctx.spell->getName() : QString()));
+    out.effects.append(std::make_shared<CommitZoneEnterEffect>(
+        ctx.game, ctx.library, std::move(expectedCards), std::move(controllers), std::move(enterPlans), atEot,
+        leaveExile, ctx.spell ? ctx.spell->getName() : QString()));
     return {};
 }
 
@@ -2641,9 +2640,13 @@ public:
                     forgetOthers(spec, ctx);
                     return {}; // none of them is still there: nothing happens (CR 603.7c)
                 }
-            } else if (const QString reason = definedAnywhere
-                                                  ? definedresolver::resolveCardsAnywhere(defined, ctx, named)
-                                                  : definedresolver::resolveCards(defined, ctx, origin, named);
+            } else if (const QString reason =
+                           // #2547: one listed origin names the zone the card is read from, so a zone-scoped form
+                           // (ValidHand, ValidGraveyard) keeps its zone and a named card must be in it. Only no origin
+                           // or a list of several reads the card wherever it is.
+                       definedAnywhere && spec.origins.size() != 1
+                           ? definedresolver::resolveCardsAnywhere(defined, ctx, named)
+                           : definedresolver::resolveCards(defined, ctx, origin, named);
                        !reason.isEmpty()) {
                 return reason;
             }
@@ -3061,6 +3064,9 @@ public:
                     if (spec.rememberChanged && ctx.remembered) {
                         ctx.remembered->enteringBattlefield.insert(each.card, taker ? taker : each.controller);
                     }
+                    if (ctx.remembered) {
+                        ctx.remembered->returningToBattlefield.insert(each.card, taker ? taker : each.controller);
+                    }
                 }
             } else if (origin == QLatin1String(ZoneNames::EXILE)) {
                 // ZONE-EXILE-TARGET: a targeted exiled card leaves exile like a remembered one.
@@ -3323,8 +3329,8 @@ public:
             // T6: a single card put N down from the top is addressed by that index.
             const int libraryIndex = step.data.value(QStringLiteral("libraryIndex"), -1).toInt();
             const int idx = step.data.value(QStringLiteral("bottom")).toBool() ? int(cards.size()) - 1 - depth
-                            : libraryIndex >= 0                               ? libraryIndex
-                                                                              : depth;
+                            : libraryIndex >= 0                                ? libraryIndex
+                                                                               : depth;
             if (idx < 0 || idx >= cards.size() || cards.at(idx)->getName() != name) {
                 QStringList fields;
                 for (auto it = step.data.cbegin(); it != step.data.cend(); ++it) {
@@ -3363,7 +3369,7 @@ public:
             // The library addresses cards by position. T6: a single card put N down from the top sits at index N.
             const int libraryIndex = step.data.value(QStringLiteral("libraryIndex"), -1).toInt();
             back.set_card_id(step.data.value(QStringLiteral("bottom")).toBool() ? int(from->getCards().size()) - 1
-                              : libraryIndex >= 0                               ? libraryIndex
+                             : libraryIndex >= 0                                ? libraryIndex
                                                                                 : 0);
         } else if (holder != owner) {
             // BLINK: a card that entered under another player's control goes back to its owner's battlefield first
@@ -3756,9 +3762,8 @@ private:
         // ZONE-EXILE-PICK: any other pick out of exile into a graveyard (Binding Negotiation, Memory Theft): the card
         // leaves a public zone for another, so every player's exile is searched and each card goes to its owner's
         // graveyard, as for the opponent-owned form above.
-        const bool graveExilePick =
-            origin == QLatin1String(ZoneNames::EXILE) && destination == QLatin1String(ZoneNames::GRAVE) &&
-            !who && spec.origins.size() == 1;
+        const bool graveExilePick = origin == QLatin1String(ZoneNames::EXILE) &&
+                                    destination == QLatin1String(ZoneNames::GRAVE) && !who && spec.origins.size() == 1;
         // A card of a graveyard or library may go to the hand even when the pick's first zone is the hand.
         const bool spansNonHand = spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) ||
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Library);
@@ -3984,6 +3989,9 @@ private:
             fillOwnedByIds(facts, ctx);
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
+            // #2527: a RepeatEach pass frames its player as the remembered one, so a ChangeType$ selector's
+            // RememberedPlayerCtrl reads the cards that player holds.
+            effectsupport::applyRememberedPlayers(facts, ctx.remembered, holderOf(card));
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
             for (int i = 0; i < selectors.size(); ++i) {
                 facts.xValue = selectorXs[i];

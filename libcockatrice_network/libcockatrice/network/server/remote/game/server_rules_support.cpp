@@ -1192,6 +1192,9 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
             if (!setColor.supported() || setColor.defining || !setColor.zones.names(zoneWord)) {
                 return;
             }
+            if (!effect && !rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
+                return; // #2302: a printed `EffectZone$ Command` line does nothing from the battlefield
+            }
             isSet = true;
         } else if (ability.has(QStringLiteral("AddColor"))) {
             addColor = parseAddColorStatic(ability, face->svars);
@@ -1535,7 +1538,8 @@ void fillCombatRelations(rules::CardFacts &facts,
     const bool inCombat = !combat.getAttacks().isEmpty();
     // T6-SEL-COMBAT-REFS: `blockingCreatureYouCtrl` (the attacker the card blocks is controlled by the resolving
     // player) and `blockingEnchanted` / `blockingEquipped` (the attacker is the card the source is attached to).
-    // Both stay unknown when there is no combat entry to read, never a guess.
+    // Both stay unknown outside combat, never a guess. In combat, a host on the battlefield with no attack entry is
+    // blocked by nothing, so the card is a firm no (#2463).
     if (youPlayer && inCombat) {
         facts.combat.blockingYouCtrlKnown = true;
         for (const CombatAttack &attack : combat.getAttacks()) {
@@ -1547,10 +1551,9 @@ void fillCombatRelations(rules::CardFacts &facts,
     }
     if (inCombat && onBattlefield(source)) {
         if (const Server_Card *host = source->getParentCard(); onBattlefield(host)) {
-            if (const CombatAttack *hostAttack = combat.findAttack(keyOf(host).first, keyOf(host).second)) {
-                facts.combat.blockingAttachedSourceKnown = true;
-                facts.combat.blockingAttachedSource = hostAttack->blockers.contains(keyOf(card));
-            }
+            const CombatAttack *hostAttack = combat.findAttack(keyOf(host).first, keyOf(host).second);
+            facts.combat.blockingAttachedSourceKnown = true;
+            facts.combat.blockingAttachedSource = hostAttack && hostAttack->blockers.contains(keyOf(card));
         }
     }
     // Q1c: the combat forms that name the cards an Effect remembered. A match is settled at once; a "no" needs every

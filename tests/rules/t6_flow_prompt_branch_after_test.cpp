@@ -1,7 +1,8 @@
 // T6 flow, second pass: a Prompt or Branch whose inputs come from an earlier link of the same resolve
-// (changezone, discard, token, sacrifice, draw ...). A choice, vote, dice roll or clash is spliced into the chain
-// rather than run as a link, so a pick inside one of its branches is reached as plainly as the chain before it; a
-// sacrifice of the source that asks nobody is made when its step runs. Made-up scripts only.
+// (changezone, discard, token, sacrifice, draw ...). A choice, vote, dice roll or clash is spliced into the chain, and
+// the server only pauses a chain it can follow link by link (pausableChain), so a pick inside a branch after an
+// earlier change stays manual (#2443); a sacrifice of the source that asks nobody is made when its step runs. Made-up
+// scripts only.
 
 #include <QMap>
 #include <gtest/gtest.h>
@@ -52,24 +53,26 @@ void expectReason(const QStringList &reasons, const QString &reason)
 }
 } // namespace
 
-TEST(FlowPromptBranchAfter, ALaterCharmModeDiscardMayPause)
+TEST(FlowPromptBranchAfter, ALaterCharmModeDiscardStaysManual)
 {
-    // Kolaghan's Command: the choice is spliced into the chain, so mode 2's discard is reached after mode 1's plain
-    // bounce and may pause there.
-    expectEmptyReasons(reasonsOf(
-        QStringLiteral("SP$ Charm | Choices$ Bounce,Grab | CharmNum$ 2"),
-        {{QStringLiteral("Bounce"),
-          QStringLiteral("DB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand")},
-         {QStringLiteral("Grab"), QStringLiteral("DB$ Discard | Defined$ Player | NumCards$ 1 | Mode$ TgtChoose")}}));
+    // Kolaghan's Command: mode 2's discard follows mode 1's bounce, but the server can't pause inside the spliced
+    // modes (#2443), so the pick stays manual.
+    expectReason(reasonsOf(QStringLiteral("SP$ Charm | Choices$ Bounce,Grab | CharmNum$ 2"),
+                           {{QStringLiteral("Bounce"), QStringLiteral("DB$ ChangeZone | ValidTgts$ Creature | "
+                                                                      "Origin$ Battlefield | Destination$ Hand")},
+                            {QStringLiteral("Grab"),
+                             QStringLiteral("DB$ Discard | Defined$ Player | NumCards$ 1 | Mode$ TgtChoose")}}),
+                 QStringLiteral("prompt:after-changezone"));
 }
 
-TEST(FlowPromptBranchAfter, ALaterCharmModeSacrificeMayPause)
+TEST(FlowPromptBranchAfter, ALaterCharmModeSacrificeStaysManual)
 {
-    // Lorehold Command: a token in mode 1, a sacrifice in mode 2.
-    expectEmptyReasons(
+    // Lorehold Command: a token in mode 1, a sacrifice in mode 2; the server can't pause between them (#2443).
+    expectReason(
         reasonsOf(QStringLiteral("SP$ Charm | Choices$ Make,Grab | CharmNum$ 2"),
                   {{QStringLiteral("Make"), QStringLiteral("DB$ Token | TokenScript$ w_1_1_soldier")},
-                   {QStringLiteral("Grab"), QStringLiteral("DB$ Sacrifice | Defined$ Player | SacValid$ Creature")}}));
+                   {QStringLiteral("Grab"), QStringLiteral("DB$ Sacrifice | Defined$ Player | SacValid$ Creature")}}),
+        QStringLiteral("prompt:after-token"));
 }
 
 TEST(FlowPromptBranchAfter, AModePickThatAsksAnAnswerStaysManual)
@@ -85,21 +88,23 @@ TEST(FlowPromptBranchAfter, AModePickThatAsksAnAnswerStaysManual)
         QStringLiteral("prompt:after-changezone"));
 }
 
-TEST(FlowPromptBranchAfter, AClashBranchPickMayPause)
+TEST(FlowPromptBranchAfter, AClashBranchPickWithNoEarlierChangeIsAsked)
 {
-    // Pulling Teeth: only the clash's winning branch is spliced in, and the losers' hand change before it is plain.
+    // Pulling Teeth: nothing before the winning branch changes a hand, so its pick is asked when the chain is planned.
     expectEmptyReasons(reasonsOf(
         QStringLiteral("SP$ Clash | ValidTgts$ Player | WinSubAbility$ Win"),
         {{QStringLiteral("Win"), QStringLiteral("DB$ Discard | Defined$ Targeted | NumCards$ 2 | Mode$ TgtChoose")}}));
 }
 
-TEST(FlowPromptBranchAfter, AFlipBranchPickMayPause)
+TEST(FlowPromptBranchAfter, AFlipBranchPickAfterAnEarlierChangeStaysManual)
 {
-    expectEmptyReasons(reasonsOf(
-        QStringLiteral("SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand | "
-                       "SubAbility$ Flip"),
-        {{QStringLiteral("Flip"), QStringLiteral("DB$ FlipCoin | WinSubAbility$ Win")},
-         {QStringLiteral("Win"), QStringLiteral("DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose")}}));
+    // The flip's branch is spliced in after the bounce, where the server can't pause (#2443).
+    expectReason(reasonsOf(QStringLiteral("SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ "
+                                          "Hand | SubAbility$ Flip"),
+                           {{QStringLiteral("Flip"), QStringLiteral("DB$ FlipCoin | WinSubAbility$ Win")},
+                            {QStringLiteral("Win"),
+                             QStringLiteral("DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose")}}),
+                 QStringLiteral("prompt:after-changezone"));
 }
 
 TEST(FlowPromptBranchAfter, ASelfSacrificeWithAGateAfterAnEarlierChangeIsUnprompted)

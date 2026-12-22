@@ -1013,9 +1013,8 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                         arrowsToDelete.append(arrow->getId());
                         // FIZZLE-SINGLE-TARGET: a target that was legal and has now left; its spell remembers it had
                         // one.
-                        if (arrow->getTargetItem() == card && arrow->getStartCard() != card &&
-                            arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && arrow->getStartCard() &&
-                            arrow->getStartCard()->getZone() &&
+                        if (arrow->getTargetItem() == card && arrow->getStartCard() != card && arrow->getStartCard() &&
+                            arrow->countsWhenTargetLeaves() && arrow->getStartCard()->getZone() &&
                             arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
                             arrow->getStartCard()->setVanishedTargets(arrow->getStartCard()->getVanishedTargets() + 1);
                         }

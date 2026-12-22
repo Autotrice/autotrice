@@ -997,6 +997,26 @@ QString resolveCards(const rules::DefinedSpec &spec,
     return resolveCardsIn(spec, ctx, zoneName, false, out);
 }
 
+QString resolvePartsBesideTargets(const rules::ScriptAbility &link,
+                                  const EffectPlanContext &ctx,
+                                  const QString &zoneName,
+                                  QList<EffectTarget> &out)
+{
+    const rules::DefinedSpec spec = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed());
+    if (spec.kind != rules::DefinedSpec::Combined) {
+        return {};
+    }
+    for (const rules::DefinedSpec &part : spec.parts) {
+        if (part.kind == rules::DefinedSpec::Targeted) {
+            continue;
+        }
+        if (const QString reason = resolveCards(part, ctx, zoneName, out); !reason.isEmpty()) {
+            return reason;
+        }
+    }
+    return {};
+}
+
 QString resolveCardsAnywhere(const rules::DefinedSpec &spec, const EffectPlanContext &ctx, QList<EffectTarget> &out)
 {
     return resolveCardsIn(spec, ctx, QString(), true, out);

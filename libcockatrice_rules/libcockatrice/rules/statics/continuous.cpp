@@ -95,8 +95,12 @@ AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QSt
         // The standalone AddColor reader works on the battlefield; the AffectedZone loop reports other zones.
         result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") + zones.text());
     }
-    if (!effectZonesWalked(ability)) {
-        result.unsupported.append(QStringLiteral("static-param:Continuous.EffectZone"));
+    // #2302: the server's colour walk (applyColorStatics / parseAddColorStatic) hosts AddColor$ from the battlefield
+    // only; a line hosted anywhere else would be reported automated and change nothing.
+    if (ability.has(QStringLiteral("EffectZone")) &&
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        result.unsupported.append(QStringLiteral("zone:Continuous.EffectZone.") +
+                                  ability.param(QStringLiteral("EffectZone")).trimmed());
     }
     if (ability.has(QStringLiteral("AffectedDefined"))) {
         continuousAffectedSelector(ability, result.unsupported);
@@ -129,7 +133,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const bool ptOnOthers = (pt.kind == PtStatic::Additive || pt.kind == PtStatic::Set) && !pt.defining;
     // SET-COLOR-STATIC: `SetColor$` is layer 5; the server applies it in factsOf (colorStaticsOf).
     const ColorStatic color = ColorStatic::parse(ability, face.svars);
-    const bool colorOk = color.supported();
+    const bool colorOk = color.supported() && color.hostZoneReason.isEmpty();
     const bool hasAddColor = ability.has(QStringLiteral("AddColor"));
     // PLAYER-UNTAP-ADJUST: `Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>` is read by
     // the server's untap step.
@@ -397,6 +401,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("SetColor")) {
             if (!colorOk) {
                 reasons.append(color.unsupported);
+                if (!color.hostZoneReason.isEmpty()) {
+                    reasons.append(color.hostZoneReason);
+                }
             }
             continue;
         } else if (colorOk && pt.kind == PtStatic::None &&

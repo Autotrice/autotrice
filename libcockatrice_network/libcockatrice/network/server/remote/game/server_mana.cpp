@@ -3535,6 +3535,34 @@ enum class PricedFor
     SpecialAction,
 };
 
+/// #2533: a spell whose script names no target anywhere (no `ValidTgts$`, no Enchant, Bestow or Mutate) never has one,
+/// so `Spell.IsTargeting` is No for it without waiting for an arrow. False when that can't be told.
+bool neverTargets(const rules::CardScriptLibrary &library, const QString &cardName)
+{
+    const auto found = library.find(cardName);
+    if (!found) {
+        return false;
+    }
+    const auto names = [](const rules::ScriptAbility &ability) { return ability.has(QStringLiteral("ValidTgts")); };
+    for (const rules::CardFace &face : found.script->faces) {
+        if (!face.copyFaceFrom.isEmpty() || std::any_of(face.abilities.cbegin(), face.abilities.cend(), names)) {
+            return false;
+        }
+        for (const QString &keyword : face.keywords) {
+            if (keyword.startsWith(QLatin1String("Enchant")) || keyword.startsWith(QLatin1String("Bestow")) ||
+                keyword.startsWith(QLatin1String("Mutate"))) {
+                return false;
+            }
+        }
+        for (const QString &svar : face.svars) {
+            if (svar.contains(QLatin1String("ValidTgts$"))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 /// One cost static of @p source (on @p sourceZone, controlled by @p controller) looked at for @p spell cast by
 /// @p caster. Adds to @p out: applied when it applies and is plain, vetoes when it might apply but can't be
 /// computed (condition, amount counted at cast time, selector the server can't answer), nothing otherwise.
@@ -3657,6 +3685,26 @@ void considerCostStatic(CostChanges &out,
         case rules::Match::Yes:
             break;
     }
+    std::optional<rules::BoardView> board;
+    const Server_Player *boardOwner = mod.relative ? caster : controller;
+    auto boardNow = [&]() -> const rules::BoardView & {
+        if (!board) {
+            board = costBoard(game, library, boardOwner, source, mod.relative ? spell : nullptr);
+            board->chosenNumber = chosenNumber; // an effect's `SetChosenNumber$`, read as `Count$ChosenNumber`
+        }
+        return *board;
+    };
+    // COST-COND: IsPresent$ / CheckSVar$ / Condition$ are measured now, from the static's own side of the table.
+    if (mod.condition.conditional) {
+        const rules::Match holds = mod.condition.evaluate(mod.condition.measure(boardNow(), sourceFace.svars));
+        if (holds == rules::Match::No) {
+            return;
+        }
+        if (holds == rules::Match::Unknown) {
+            veto();
+            return;
+        }
+    }
     if (!forAbility && !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
         // The shared spell/ability filter on the spell being priced. Its chosen targets come from the arrows drawn
         // for it, the same source the ValidTarget$ block below reads; with none drawn they are not chosen yet, so
@@ -3684,6 +3732,8 @@ void considerCostStatic(CostChanges &out,
             saFacts.targets.append(
                 serverrules::factsOf(library, target, owner == controller, target == source, false, source));
         }
+        saFacts.targetsKnown =
+            saFacts.targetsKnown || (!spell->getFaceDown() && neverTargets(library, spell->getName()));
         const rules::Match held = mod.validSpellSelector.matches(saFacts);
         if (held == rules::Match::No) {
             return;
@@ -3703,30 +3753,37 @@ void considerCostStatic(CostChanges &out,
             veto();
             return;
         }
-        // A `ValidSpell$` filter narrows the count too: an earlier cast counts only when both filters say Yes, and a
-        // cast either filter can't judge vetoes. The spell being priced is judged Yes by both above, and is its own
-        // history entry: the history does not keep its targets or cast mode, so it is counted by identity.
-        const bool spellFilter = !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell");
+        // The spell being priced is its card's latest cast; it passed both filters above, with its targets.
+        qsizetype own = -1;
+        for (qsizetype i = 0; i < history->casts.size(); ++i) {
+            if (history->casts.at(i).card == reinterpret_cast<quintptr>(spell)) {
+                own = i;
+            }
+        }
         int earlier = 0;
         bool unknown = false;
-        for (const rules::TurnCast &cast : history->casts) {
+        for (qsizetype i = 0; i < history->casts.size(); ++i) {
+            const rules::TurnCast &cast = history->casts.at(i);
             if (cast.casterId != caster->getPlayerId()) {
                 continue;
             }
-            if (cast.card != 0 && cast.card == reinterpret_cast<quintptr>(spell)) {
+            if (i == own) {
                 ++earlier;
-                continue;
+                break; // a spell cast after this one, in response, is not earlier
             }
-            const rules::Match m = mod.validCard.matches(cast.spell.card);
-            rules::Match sm = rules::Match::Yes;
-            if (spellFilter) {
-                rules::SpellAbilityFacts castFacts;
-                castFacts.isSpell = true;
-                castFacts.spell = cast.spell.card;
-                sm = mod.validSpellSelector.matches(castFacts);
+            rules::Match m = mod.validCard.matches(cast.spell.card);
+            // #2533: `ValidSpell$` filters the earlier casts too (Melek: "your first instant or sorcery spell").
+            if (m != rules::Match::No && !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
+                rules::SpellAbilityFacts earlierFacts;
+                earlierFacts.isSpell = true;
+                earlierFacts.spell = cast.spell.card;
+                // The history keeps no targets: only a spell that can't have any is told apart, another vetoes.
+                earlierFacts.targetsKnown = neverTargets(library, cast.spell.card.name);
+                const rules::Match held = mod.validSpellSelector.matches(earlierFacts);
+                m = held == rules::Match::Yes ? m : held;
             }
-            earlier += m == rules::Match::Yes && sm == rules::Match::Yes ? 1 : 0;
-            unknown = unknown || m == rules::Match::Unknown || sm == rules::Match::Unknown;
+            earlier += m == rules::Match::Yes ? 1 : 0;
+            unknown = unknown || m == rules::Match::Unknown;
         }
         if (unknown) {
             veto();
@@ -3739,26 +3796,6 @@ void considerCostStatic(CostChanges &out,
             return;
         }
         if (earlier > 1) {
-            return;
-        }
-    }
-    std::optional<rules::BoardView> board;
-    const Server_Player *boardOwner = mod.relative ? caster : controller;
-    auto boardNow = [&]() -> const rules::BoardView & {
-        if (!board) {
-            board = costBoard(game, library, boardOwner, source, mod.relative ? spell : nullptr);
-            board->chosenNumber = chosenNumber; // an effect's `SetChosenNumber$`, read as `Count$ChosenNumber`
-        }
-        return *board;
-    };
-    // COST-COND: IsPresent$ / CheckSVar$ / Condition$ are measured now, from the static's own side of the table.
-    if (mod.condition.conditional) {
-        const rules::Match holds = mod.condition.evaluate(mod.condition.measure(boardNow(), sourceFace.svars));
-        if (holds == rules::Match::No) {
-            return;
-        }
-        if (holds == rules::Match::Unknown) {
-            veto();
             return;
         }
     }

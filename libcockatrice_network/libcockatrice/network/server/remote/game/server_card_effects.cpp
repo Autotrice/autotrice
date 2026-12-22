@@ -1305,6 +1305,18 @@ Legality counterTargetingLegality(const rules::CardScriptLibrary &library,
     return Legality::Illegal;
 }
 
+/// A targeted link that also acts on its own permanent: `Defined$ Self & Targeted` (PutCounter, Phases) or a Pump with
+/// `ThisDefinedAndTgts$ Self`. "This and up to one target" acts on the permanent when no target was chosen.
+bool namesItselfBesideTargets(const rules::ScriptAbility &link)
+{
+    if (link.api == QLatin1String("Pump")) {
+        return link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed() == QLatin1String("Self");
+    }
+    return (link.api == QLatin1String("PutCounter") || link.api == QLatin1String("Phases")) &&
+           rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed()).kind ==
+               rules::DefinedSpec::Combined;
+}
+
 /// The built-in effects that act on every target of a link with several arrows.
 bool isMultiTargetBuiltin(const QString &api)
 {
@@ -3477,7 +3489,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const bool auraLostTarget =
             spell == -1 && face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura")) &&
-            card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();
+            !card->isOfferedTrigger() && card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();
         // W10-AURA-ATTACH: an Aura with only `K:Enchant:` and a target resolves as `SP$ Attach` (303.4a): it attaches,
         // or fizzles to the graveyard when its target is gone or can't be enchanted (608.3b). With no arrow the caster
         // picks the target; a restriction the server can't read stays by hand.
@@ -6089,17 +6101,24 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     {
                         QList<bool> seen;
                         std::function<bool(int)> augment = [&](int arrowIndex) {
+                            // #2455: a fitting link with room comes first, in link order, so an arrow keeps its
+                            // drawn-order link when two links accept the same objects; an earlier arrow is
+                            // re-routed only when no fitting link has room.
+                            for (int r = 0; r < ranges.size(); ++r) {
+                                if (!seen.at(r) && matchedTo.at(r).size() < capacity.at(r) &&
+                                    arrowFits(supportedLinks.at(ranges.at(r).index), arrows.at(arrowIndex),
+                                              ranges.at(r).otherZones)) {
+                                    matchedTo[r].append(arrowIndex);
+                                    arrowMatched[arrowIndex] = true;
+                                    return true;
+                                }
+                            }
                             for (int r = 0; r < ranges.size(); ++r) {
                                 if (seen.at(r) || !arrowFits(supportedLinks.at(ranges.at(r).index),
                                                              arrows.at(arrowIndex), ranges.at(r).otherZones)) {
                                     continue;
                                 }
                                 seen[r] = true;
-                                if (matchedTo.at(r).size() < capacity.at(r)) {
-                                    matchedTo[r].append(arrowIndex);
-                                    arrowMatched[arrowIndex] = true;
-                                    return true;
-                                }
                                 for (int k = 0; k < matchedTo.at(r).size(); ++k) {
                                     const int existing = matchedTo.at(r).at(k);
                                     if (augment(existing)) {
@@ -8123,8 +8142,9 @@ QString runResolveSegment(SegmentContext &seg,
             parentTargets = latestTargets;
             latestTargets = allTargets;
             target = allTargets.isEmpty() ? Target() : allTargets.first();
-            targetedController =
-                allTargets.size() == 1 ? (target.controller ? target.controller : target.player) : nullptr;
+            // #2449: only a targeted card has a controller (Forge TargetedController); a targeted player is not
+            // its own. `ControlledBy TargetedController` reads the player in boardFor (#1694).
+            targetedController = allTargets.size() == 1 ? target.controller : nullptr;
             handlerContext.targetedController = targetedController;
             // The owner is read now, before an earlier link moves the card (a permanent shuffled into its owner's
             // library).
@@ -8153,7 +8173,15 @@ QString runResolveSegment(SegmentContext &seg,
                     chainTargets.append(each);
                 }
             }
-            if (allTargets.isEmpty()) {
+            // "This and up to one target": with no target chosen, the link still acts on its own permanent. Not when
+            // every target the resolve had became illegal or left (CR 608.2b), nor when a paid unless cost emptied the
+            // link.
+            const bool resolveHasTargets = std::any_of(linkTargets.cbegin(), linkTargets.cend(),
+                                                       [](const QList<Target> &each) { return !each.isEmpty(); });
+            const bool actsWithoutTargets =
+                namesItselfBesideTargets(link) && !link.has(QStringLiteral("UnlessCost")) &&
+                (resolveHasTargets || (droppedTargets.isEmpty() && card->getVanishedTargets() == 0));
+            if (allTargets.isEmpty() && !actsWithoutTargets) {
                 choiceResolvedToNoOp = true; // an amount that worked out to no targets: a resolution that does nothing
                 continue;
             }
@@ -9284,6 +9312,7 @@ QString runResolveSegment(SegmentContext &seg,
                         facts.controlledByTarget = true;
                     }
                     effectsupport::applySpellChosenType(facts, &remembered); // E7: a name chosen earlier in this chain
+                    effectsupport::applyRememberedPlayers(facts, &remembered, p);
                     serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr, game->getCombat(),
                                                      caster, &remembered.cards);
                     if (!remembered.pendingTokenGroups.isEmpty()) {
@@ -9898,6 +9927,7 @@ QString runResolveSegment(SegmentContext &seg,
                                 permanentFacts.targetPlayerKnown = true;
                                 permanentFacts.controlledByTarget = true;
                             }
+                            effectsupport::applyRememberedPlayers(permanentFacts, &remembered, p);
                             if (caster && caster->getGame()) {
                                 // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                                 serverrules::fillCombatRelations(permanentFacts, permanent, sourcePermanent, nullptr,
@@ -10120,6 +10150,7 @@ QString runResolveSegment(SegmentContext &seg,
                             }
                             rules::CardFacts facts = factsOf(library, permanent, p == caster,
                                                              sourcePermanent && permanent == sourcePermanent);
+                            effectsupport::applyRememberedPlayers(facts, &remembered, p);
                             if (caster && caster->getGame()) {
                                 // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                                 serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr,
@@ -10169,7 +10200,7 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                 }
             } else if (targeted) {
-                if (!target.card) {
+                if (!target.card && !allTargets.isEmpty()) { // empty: only the parts beside the targets (below)
                     return QStringLiteral("this spell targets a card, not a player");
                 }
                 // FIGHT-DIVIDED: DividedAsYouChoose$ splits the counters among the targets through the same DIVIDE
@@ -10207,6 +10238,25 @@ QString runResolveSegment(SegmentContext &seg,
                     if (!reason.isEmpty()) {
                         break;
                     }
+                }
+                // `Defined$ Self & Targeted` (Drillworks Mole): the parts beside the link's own targets.
+                QList<EffectTarget> besides;
+                if (reason.isEmpty()) {
+                    reason =
+                        definedresolver::resolvePartsBesideTargets(link, handlerContext, ZoneNames::TABLE, besides);
+                }
+                for (int i = 0; i < besides.size() && reason.isEmpty(); ++i) {
+                    if (!besides[i].card) {
+                        reason = QStringLiteral("this spell targets a player, not a card");
+                        break;
+                    }
+                    // A card named twice is acted on once (Forge's defined list is a set): the source of
+                    // `Self & Targeted` that is also a target already got its counters above.
+                    if (std::any_of(allTargets.cbegin(), allTargets.cend(),
+                                    [&](const Target &each) { return each.card == besides[i].card; })) {
+                        continue;
+                    }
+                    reason = addCounters(besides[i].card, besides[i].controller);
                 }
             } else if (const QString who = link.param(QStringLiteral("Defined")).trimmed();
                        who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) {

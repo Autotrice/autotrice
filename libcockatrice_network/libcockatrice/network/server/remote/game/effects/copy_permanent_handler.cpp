@@ -1113,8 +1113,8 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         const QString pt = (mods.setsPower || mods.setsToughness) ? QStringLiteral("%1/%2")
                                                                         .arg(mods.setsPower ? mods.power : p)
                                                                         .arg(mods.setsToughness ? mods.toughness : t)
-                           : printedPt ? face->pt
-                                       : QString();
+                           : printedPt                            ? face->pt
+                                                                  : QString();
         const QString note =
             mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(card->getName(), mods));
         int numCopies = spec.numCopies;
@@ -1497,6 +1497,15 @@ public:
               (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) ||
             (spec.api == rules::CopySpec::Api::CopyPermanent && (spec.populate && !modsOf(spec).isEmpty()))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
+        }
+        if (!spec.withCountersType.isEmpty() && spec.withCountersAmount > 0 && ctx.library) {
+            // WithCountersType$: the token copies are not on the board yet, so any counter line the server can't
+            // read could apply to them (replacedCounterCount only applies the lines it reads).
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                return QStringLiteral("%1 changes how counters are put on permanents; copy by hand")
+                    .arg(nameOf(replacer));
+            }
         }
         if (!spec.grantedSelfSvar.isEmpty()) {
             // GainThisAbility$ on a triggered line: the copy keeps the host's trigger(s) that run this line.

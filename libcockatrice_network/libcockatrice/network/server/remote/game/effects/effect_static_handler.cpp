@@ -822,9 +822,10 @@ public:
         }
         // M2-1: `ValidTgts$ Any` + `RememberObjects$ Targeted` remembers a targeted player as it would for a
         // player-only target; a targeted card takes the card path below. A `&` value may name both kinds: each goes
-        // into the one remembered set (cards and players).
-        const bool targetedPlayerOnly = !spec.remembersPlayer && form == QLatin1String("Targeted") &&
-                                        link.has(QStringLiteral("ValidTgts")) && !ctx.targets.isEmpty() &&
+        // into the one remembered set (cards and players). F3-10: a `ValidTgts$ Player` link (spec.remembersPlayer)
+        // takes the same player path: the shared Defined reader would read `Targeted` as a card form.
+        const bool targetedPlayerOnly = form == QLatin1String("Targeted") && link.has(QStringLiteral("ValidTgts")) &&
+                                        !ctx.targets.isEmpty() &&
                                         std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
                                                     [](const EffectTarget &t) { return t.player && !t.card; });
         QStringList cardForms;

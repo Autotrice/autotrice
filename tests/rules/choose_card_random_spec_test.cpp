@@ -48,9 +48,12 @@ TEST(ChooseCardRandomSpecTest, OtherRandomFormsStayManual)
     EXPECT_FALSE(supported("ChooseCard | ChooseEach$ Creature & Land | Choices$ Permanent | AtRandom$ True"));
 }
 
-TEST(ChooseCardRandomSpecTest, TgtZoneStaysManual)
+TEST(ChooseCardRandomSpecTest, TgtZoneReadsTheGraveyardOnly)
 {
-    EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Permanent.YouOwn | TgtZone$ Graveyard | DefinedCards$ Targeted"));
+    // #2552: the handler takes a graveyard target as the choice (resolved in a game by TgtZoneStackTest's
+    // ChooseCardTakesEachGraveyardTargetAndUndoes); a zone it doesn't read stays manual.
+    EXPECT_TRUE(supported("ChooseCard | ValidTgts$ Permanent.YouOwn | TgtZone$ Graveyard | DefinedCards$ Targeted"));
+    EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Permanent.YouOwn | TgtZone$ Hand | DefinedCards$ Targeted"));
 }
 
 // Q3b1: ChooseCard from the chooser's library or graveyard.

@@ -55,9 +55,21 @@ TEST(T5RepeateachRememberedValuesA, ValidCardsAndChangeTypeReadRemembered)
     CHECK_SUPPORTED("SVar:DBA:DB$ SacrificeAll | ValidCards$ Creature.sharesNameWith Remembered\n");
 }
 
-TEST(T5RepeateachRememberedValuesA, RememberedSetCopiesStayManual)
+TEST(T5RepeateachRememberedValuesA, AnAmountOfTheFramedCardIsLeftToTheResolver)
 {
-    // A write that copies the set, and an amount computed from it, are separate features.
-    EXPECT_FALSE(supported(kRepeatCards,
-                           "SVar:DBA:DB$ Draw | NumCards$ X\nSVar:X:Count$ValidBattlefield Creature.IsRemembered\n"));
+    // #2545 (T8-439): the count reads the pass's card as the remembered one, so the resolver reads it while it plans
+    // that pass (one creature: draw 1). The Draw changes nothing it counts.
+    CHECK_SUPPORTED("SVar:DBA:DB$ Draw | NumCards$ X\nSVar:X:Count$ValidBattlefield Creature.IsRemembered\n");
+}
+
+TEST(T5RepeateachRememberedValuesA, AnAmountOfTheFramedCardAnEarlierLinkChangesStaysManual)
+{
+    // The count is read while the pass is planned, before the Tap ahead of it runs: it would still see the card
+    // untapped.
+    const char *script = "SVar:DBA:DB$ Tap | Defined$ Remembered | SubAbility$ DBB\n"
+                         "SVar:DBB:DB$ Draw | NumCards$ X\n"
+                         "SVar:X:Count$ValidBattlefield Creature.IsRemembered+untapped\n";
+    EXPECT_FALSE(supported(kRepeatCards, script));
+    EXPECT_TRUE(reasonsOf(kRepeatCards, script).contains(QStringLiteral("repeat:Draw.NumCards.after-iteration")))
+        << reasonsOf(kRepeatCards, script).toStdString();
 }

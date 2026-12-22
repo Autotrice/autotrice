@@ -191,10 +191,10 @@ QString hiddenPumpKeyword(const QString &keyword);
 /// (protection, `Hexproof:Card.Red`, unknown words) is appended to @p unsupported when given.
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);
 
-/// KW-COST-FORMS: whether a cost-bearing keyword (`Equip:0`, `Crew:2`, `Outlast:GW`, `Cumulative upkeep:PayLife<1>`,
-/// `Ward:Sac<1/Permanent>`, ...) has a shape the cost readers understand. A granted copy is shown on the card and the
-/// mechanic behind it stays with the players (KCOV), so only the shape is judged. @p svars resolves `X` and a
-/// `ReduceCost$` amount.
+/// KW-COST-FORMS: whether a cost-bearing keyword (`Equip:0`, `Crew:2`, `Outlast:GW`, `Ward:Sac<1/Permanent>`, ...)
+/// has a shape the cost readers understand. A granted copy is shown on the card and the mechanic behind it stays with
+/// the players (KCOV), so only the shape is judged. A granted Cumulative upkeep is never read: nothing runs its upkeep
+/// trigger (#2459). @p svars resolves `X` and a `ReduceCost$` amount.
 bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars = {});
 
 /// PLAYER-PROTECTION: the keyword a player-subject Pump gives the player.

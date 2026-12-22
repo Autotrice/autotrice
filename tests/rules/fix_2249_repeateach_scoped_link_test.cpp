@@ -42,14 +42,25 @@ TEST(Fix2249RepeatEachScopedLink, ASacrificeBeforeTheCountIsNotExempt)
     EXPECT_TRUE(plan.reasons.contains("repeat:Token.TokenAmount.after-iteration")) << reasonsOf(plan).toStdString();
 }
 
-TEST(Fix2249RepeatEachScopedLink, ASacrificeAfterTheCountStaysExempt)
+TEST(Fix2249RepeatEachScopedLink, AScopedWriteAfterTheCountStaysExempt)
 {
-    // The count was read for this pass already: a sacrifice after its own link changes nothing it reads.
-    const QString sacrifice = "DB$ Sacrifice | Defined$ Remembered | SacValid$ Creature | Amount$ 1";
-    const auto plan = planFor(kToken + " | SubAbility$ DBSac", kCreatures, {{"DBSac", sacrifice}});
+    // The count was read for this pass already: more tokens for the same player after its own link change nothing it
+    // reads.
+    const QString more = "DB$ Token | TokenOwner$ Remembered | TokenAmount$ 1 | TokenScript$ c_1_1_g_cat";
+    const auto plan = planFor(kToken + " | SubAbility$ DBMore", kCreatures, {{"DBMore", more}});
     ASSERT_TRUE(plan.isSupported()) << reasonsOf(plan).toStdString();
     ASSERT_EQ(plan.amounts.size(), 1);
     EXPECT_EQ(plan.amounts.first().stat, "Count$Valid Creature.TargetedPlayerCtrl");
+}
+
+TEST(Fix2249RepeatEachScopedLink, ASacrificeAfterTheCountIsNotExempt)
+{
+    // #2451: the resolver plans no Sacrifice after a link that changed the board (prompt:after-token here, and the
+    // next pass's Sacrifice after this one), so a Sacrifice never keeps the exemption.
+    const QString sacrifice = "DB$ Sacrifice | Defined$ Remembered | SacValid$ Creature | Amount$ 1";
+    const auto plan = planFor(kToken + " | SubAbility$ DBSac", kCreatures, {{"DBSac", sacrifice}});
+    EXPECT_FALSE(plan.isSupported());
+    EXPECT_TRUE(plan.reasons.contains("repeat:Token.TokenAmount.after-iteration")) << reasonsOf(plan).toStdString();
 }
 
 TEST(Fix2249RepeatEachScopedLink, ACountThatDoesNotReadTheIterationPlayersBoardIsNotExempt)

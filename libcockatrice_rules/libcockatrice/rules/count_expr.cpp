@@ -2716,12 +2716,13 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::Adamant:
             // At least `cmpN` (three, CR 207.2c, unless `Adamant_N` says otherwise) mana of the asked colour was spent;
-            // `Any` asks that some one colour was.
+            // `Any` asks that some one colour was. Colourless (index 5 of `WUBRGC`) is not a colour (CR 105.1), so only
+            // the first five counts are read.
             if (board.manaSpent) {
                 if (node.number < 0) {
                     bool any = false;
-                    for (const int spent : *board.manaSpent) {
-                        any = any || spent >= node.cmpN;
+                    for (qsizetype i = 0; i < qMin<qsizetype>(5, board.manaSpent->size()); ++i) {
+                        any = any || board.manaSpent->at(i) >= node.cmpN;
                     }
                     value = branch(node, any, board);
                 } else if (node.number < board.manaSpent->size()) {

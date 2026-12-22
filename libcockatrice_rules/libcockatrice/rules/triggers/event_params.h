@@ -30,19 +30,32 @@ struct PlayerFacts
     bool controlsRememberedCard = false; ///< `Player.controlsCard.IsRemembered`
 };
 
+/// Which player words a caller's matcher can judge. Base: You / Opponent / any player (and the Active forms when the
+/// caller passes @p active). Event: also the property words a player-subject event fills from PlayerFacts
+/// (`Player.isMonarch`, `Player.EnchantedBy`, `Opponent.EnchantedBy`, `Player.IsRemembered`,
+/// `Player.controlsCard.IsRemembered`). Phase: every word, `Player.EnchantedController` too (only the phase's turn
+/// player is described that far). A mode whose matcher reads only the base words must not accept a property word:
+/// it would match nothing in a real game and still be counted automated.
+enum class PlayerWords
+{
+    Base,
+    Event,
+    Phase
+};
+
 /// Reads a Forge player expression into a filter; false when it names more than the words the filter can judge.
 /// `Player.Other` is every player but the watcher's controller, the same as `Opponent`.
 /// `Player.Active` / `ActivePlayer` / `Opponent.Active` / `+Active` / `+!Active` narrow to (or away from) the turn
 /// player; when @p active is given it records that as 1 / -1 (0 for either), and when it is not the caller cannot
 /// judge the qualifier, so the word is refused as before.
-/// The property words are the ones a trigger-level `ValidPlayer$` shares: `Player.isMonarch`,
-/// `Player.EnchantedBy` / `Opponent.EnchantedBy` / `Player.EnchantedController`, `Player.IsRemembered` and
-/// `Player.controlsCard.IsRemembered`. A `controls<Type>...` qualifier is a permanent the player must control: read
-/// into @p controls when the caller can scan the player's board, refused otherwise.
+/// The property words (@p words above) are read only for a caller whose matcher judges them. A `controls<Type>...`
+/// qualifier is a permanent the player must control: read into @p controls when the caller can scan the player's
+/// board, refused otherwise.
 inline bool playerFilter(const QString &text,
                          TriggerSpec::PlayerFilter &out,
                          int *active = nullptr,
-                         ValidSelector *controls = nullptr)
+                         ValidSelector *controls = nullptr,
+                         PlayerWords words = PlayerWords::Base)
 {
     QStringList parts = text.trimmed().split(QLatin1Char('+'));
     QString base = parts.takeFirst().trimmed();
@@ -85,6 +98,9 @@ inline bool playerFilter(const QString &text,
     } else if (base == QLatin1String("Opponent") || base == QLatin1String("Player.Opponent") ||
                base == QLatin1String("Player.Other")) {
         out = TriggerSpec::PlayerFilter::Opponent;
+    } else if (words == PlayerWords::Base ||
+               (words == PlayerWords::Event && base == QLatin1String("Player.EnchantedController"))) {
+        return false; // a property word this caller's matcher never judges
     } else if (base == QLatin1String("Player.isMonarch")) {
         out = TriggerSpec::PlayerFilter::Monarch;
     } else if (base == QLatin1String("Player.EnchantedBy")) {
@@ -344,16 +360,42 @@ checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode
     readDesignation(trigger, spec);
 }
 
+/// The combat-reference properties a trigger selector may name but no server path fills a fact for yet (goad,
+/// enlist, the attack requirement: CardFacts::combat goadedKnown / enlistedKnown / hadToAttackKnown). The matcher
+/// answers them Unknown in every real game, so a trigger reading one would be counted automated and never offered:
+/// it keeps a reason until the facts are filled (#2426).
+inline QStringList unfilledCombatProps(const ValidSelector &selector)
+{
+    static const QSet<QString> unfilled = {QStringLiteral("IsGoaded"), QStringLiteral("enlisted"),
+                                           QStringLiteral("enlistedThisCombat"),
+                                           QStringLiteral("hadToAttackThisCombat")};
+    static const QRegularExpression separators(QStringLiteral("[,.+]"));
+    QStringList out;
+    for (const QString &raw : selector.source.split(separators, Qt::SkipEmptyParts)) {
+        QString token = raw.trimmed();
+        if (token.startsWith(QLatin1Char('!'))) {
+            token = token.mid(1); // the negation of an Unknown answer is Unknown too
+        }
+        if (unfilled.contains(token) && !out.contains(token)) {
+            out.append(token);
+        }
+    }
+    return out;
+}
+
 /// Appends the reasons for a card selector to @p out, in the same `valid:<prop>` shape the effect parsers emit: one
 /// per failing property, so a property that blocks several parameters groups under one tag. An empty selector names
-/// no property: it gets its own `valid:(none)` tag.
+/// no property: it gets its own `valid:(none)` tag. A combat-reference property no fact fills (unfilledCombatProps)
+/// is named too, after the unreadable ones.
 inline void appendSelectorReasons(const ValidSelector &selector, QStringList &out)
 {
     if (selector.source.isEmpty()) {
         out.append(QStringLiteral("valid:(none)"));
         return;
     }
-    for (const QString &part : selector.unsupported) {
+    QStringList parts = selector.unsupported;
+    parts.append(unfilledCombatProps(selector));
+    for (const QString &part : parts) {
         const QString reason = QStringLiteral("valid:") + part;
         if (!out.contains(reason)) {
             out.append(reason);
@@ -365,9 +407,9 @@ inline void appendSelectorReasons(const ValidSelector &selector, QStringList &ou
 inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const QString &key)
 {
     Q_UNUSED(key); // the failing property is what the reason names now; naming the parameter is its own slice
-    // COMBAT-REFS: a trigger's card selector reads the combat-reference forms the facts can answer (IsGoaded,
-    // enlistedThisCombat, hadToAttackThisCombat, gotBlockedThisTurn, blockingSource, ...). A form no fact fills
-    // matches Unknown, so the trigger is simply not offered rather than guessed.
+    // COMBAT-REFS: a trigger's card selector reads the combat-reference forms the facts can answer
+    // (gotBlockedThisTurn, blockingSource, ...). A form no server fact fills yet (IsGoaded, enlisted,
+    // hadToAttackThisCombat) keeps its reason through appendSelectorReasons, so the trigger is reported manual.
     const ValidSelector selector = ValidSelector::parse(text.trimmed(), false, false, true);
     appendSelectorReasons(selector, spec.unsupported);
     return selector;

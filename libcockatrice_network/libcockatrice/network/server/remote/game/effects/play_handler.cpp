@@ -671,9 +671,15 @@ public:
                 facts.ownedByTarget = holder == ctx.targetPlayer;
                 facts.ownedBy.targeted = ctx.targetPlayer->getPlayerId();
             }
-            if (ctx.targetedController) {
+            // E1 (#1694): `ControlledBy TargetedController` with one targeted player counts that player's cards, as in
+            // boardFor; only Defined$ TargetedController is limited to a targeted card's controller (#2449).
+            const Server_Player *controlledByTargeted = ctx.targetedController;
+            if (!controlledByTargeted && ctx.targetPlayer && !ctx.targetCard && ctx.targets.size() == 1) {
+                controlledByTargeted = ctx.targetPlayer;
+            }
+            if (controlledByTargeted) {
                 facts.targetedControllerKnown = true;
-                facts.controlledByTargetedController = holder == ctx.targetedController;
+                facts.controlledByTargetedController = holder == controlledByTargeted;
             }
             if (ctx.chosenPlayer) {
                 facts.chosenPlayerKnown = true;
@@ -826,8 +832,8 @@ public:
             const QString free = payCost ? QString() : QStringLiteral(" without paying");
             spec.text = anyNumber     ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
                         : amount == 1 ? QStringLiteral("Choose a card to cast%1").arg(free)
-                        : optional   ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
-                                     : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
+                        : optional    ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
+                                      : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
             // CR 608.2d style "up to": an optional Play takes any number of the cards, not exactly the amount.
             spec.min = anyNumber || optional ? 0 : amount;
             spec.max = amount;
