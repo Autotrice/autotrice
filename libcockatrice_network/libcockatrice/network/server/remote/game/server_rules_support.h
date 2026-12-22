@@ -264,6 +264,19 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *source = nullptr,
                          bool needKeywords = true);
 
+/// DAMAGED-BY: fills `DamagedBy <selector>` on @p facts from this turn's damage history. Each card that damaged
+/// @p card (keyed by @p zoneChanges, or the card's own when negative) becomes a nested source fact, with @p source
+/// marked `Self`, the card @p source is attached to marked for `Equipped` / `Enchanted`, and the cards in
+/// @p remembered marked remembered. The history is not read (the property then answers Unknown) when automation
+/// is off or it was truncated.
+void fillDamagedByFacts(rules::CardFacts &facts,
+                        const rules::CardScriptLibrary &library,
+                        Server_Game *game,
+                        const Server_Card *card,
+                        int zoneChanges,
+                        const Server_Card *source,
+                        const QList<const Server_Card *> *remembered = nullptr);
+
 /// Re-reads the `YouCtrl` / `AttachedTo You` answers of @p facts' nested attachment facts (the host and the cards
 /// attached to it, and the source's facts) for the player @p youId, after factsOf built them for the card's own
 /// controller.

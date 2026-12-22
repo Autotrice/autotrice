@@ -50,8 +50,8 @@ TEST(T5ReplMovedRedirect, DamagedByDyingCreatureIsExiled)
                   "ReplaceWith$ DBExile",
                   "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Battlefield | Destination$ Exile");
     EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << why(s).toStdString();
-    EXPECT_TRUE(s.redirect.damagedBy.present);
-    EXPECT_TRUE(s.redirect.damagedBy.byHolder);
+    EXPECT_TRUE(s.redirect.validCard.isSupported());
+    EXPECT_TRUE(s.redirect.validCard.readsDamagedBy());
     EXPECT_EQ(s.redirect.newDestination, "Exile");
 }
 
@@ -63,8 +63,8 @@ TEST(T5ReplMovedRedirect, DamagedByRememberedSource)
                   "RuneswordExile",
                   "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Battlefield | Destination$ Exile");
     EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << why(s).toStdString();
-    EXPECT_TRUE(s.redirect.damagedBy.present);
-    EXPECT_TRUE(s.redirect.damagedBy.byRemembered);
+    EXPECT_TRUE(s.redirect.validCard.isSupported());
+    EXPECT_TRUE(s.redirect.validCard.readsDamagedBy());
 }
 
 TEST(T5ReplMovedRedirect, EnteringCreatureIsExiledInstead)

@@ -73,6 +73,74 @@ Match both(Match a, Match b)
     return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
 }
 
+/// DAMAGED-BY: `DamagedBy` and `DamagedBy <selector>` name the cards that damaged this card this turn. Forge also
+/// glues the selector on (`DamagedBySpider.YouCtrl`), and a bare `DamagedBy` means the resolving source itself.
+bool parseDamagedByProp(const QString &prop, QString &nested)
+{
+    if (!prop.startsWith(QLatin1String("DamagedBy"))) {
+        return false;
+    }
+    const QString rest = prop.mid(9);
+    if (rest.isEmpty()) {
+        nested = QStringLiteral("Self");
+        return true;
+    }
+    if (rest.startsWith(QLatin1Char(' '))) {
+        nested = rest.trimmed();
+    } else if (rest.at(0).isUpper()) {
+        nested = rest;
+    } else {
+        return false;
+    }
+    return !nested.isEmpty();
+}
+
+/// DAMAGED-BY: the nested selector of `DamagedBy <selector>` in the words ValidSelector reads. `Equipped` /
+/// `Enchanted` name the creature the resolving source is attached to (the source-relative `EquippedBy` /
+/// `EnchantedBy`), and `RememberedLKI` is the remembered set as last known (`Remembered`).
+QString damagedByNested(const QString &nested)
+{
+    if (nested == QLatin1String("Equipped")) {
+        return QStringLiteral("EquippedBy");
+    }
+    if (nested == QLatin1String("Enchanted")) {
+        return QStringLiteral("EnchantedBy");
+    }
+    if (nested == QLatin1String("RememberedLKI")) {
+        return QStringLiteral("Remembered");
+    }
+    if (nested.startsWith(QLatin1String("RememberedLKI."))) {
+        return QStringLiteral("Remembered") + nested.mid(13);
+    }
+    return nested;
+}
+
+/// DAMAGED-BY: Yes when one of the damage sources the facts carry matches @p nested; Unknown when the history was
+/// not read or a source can't be judged; No when every source is a firm no (or there is no source).
+Match matchDamagedBy(const QString &nested, const CardFacts &card)
+{
+    if (!card.damagedByKnown) {
+        return Match::Unknown;
+    }
+    const ValidSelector selector = ValidSelector::parse(damagedByNested(nested));
+    Match result = Match::No;
+    for (const std::shared_ptr<const CardFacts> &source : card.damagedBySources) {
+        if (!source) {
+            result = Match::Unknown;
+            continue;
+        }
+        const Match m = selector.matches(*source);
+        if (m == Match::Yes) {
+            return Match::Yes;
+        }
+        if (m == Match::Unknown) {
+            result = Match::Unknown;
+        }
+    }
+    return result;
+}
+
+
 /// The creature types (CR 205.3d): the words a changeling is and a creature filter may name as a subtype
 /// (`Permanent.Sliver`). T5A-SEL-SUBTYPE-TABLE: the long tail names many more than a hand-picked few, so the
 /// whole official list lives here.
@@ -2445,6 +2513,7 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString attachNested;
             QString bottomZone;
             QString bottomType;
+            QString damagedNested;
             int manaFromFact = 0;
             int manaFromAtLeast = 0;
             int kickCount = 0;
@@ -2453,6 +2522,8 @@ ValidSelector ValidSelector::parse(const QString &text,
                    parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
                    !attachedToWord(p).isEmpty() || negType || !altCostKindWord(p).isEmpty() ||
                    parseKickedCountProp(p, kickCount) || parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
+                   (parseDamagedByProp(p, damagedNested) &&
+                    ValidSelector::parse(damagedByNested(damagedNested), xOk).isSupported()) ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                 allowSpellBase)) ||
@@ -2499,7 +2570,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                     prop = (negated ? QStringLiteral("!") : QString()) + inner;
                 }
                 if (prop.contains(QLatin1Char('.')) && !prop.startsWith(QLatin1String("named")) &&
-                    !prop.contains(QLatin1Char(' '))) {
+                    !prop.startsWith(QLatin1String("DamagedBy")) && !prop.contains(QLatin1Char(' '))) {
                     const QStringList pieces = prop.split(QLatin1Char('.'));
                     const bool allKnown = std::all_of(pieces.cbegin(), pieces.cend(),
                                                       [&known](const QString &piece) { return known(piece, true); });
@@ -3093,8 +3164,12 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         bool controlledNegated = false;
         QString enteredUnderWho;
         bool enteredUnderNegated = false;
+        QString damagedNested;
         // Games here have no teams: your team is you (Forge's `YourTeamCtrl`).
-        if (prop.startsWith(QLatin1String("greatestPower"))) {
+        if (parseDamagedByProp(prop, damagedNested)) {
+            // DAMAGED-BY: this turn's damage history, filled on the facts by the caller.
+            m = matchDamagedBy(damagedNested, card);
+        } else if (prop.startsWith(QLatin1String("greatestPower"))) {
             m = powerExtremeProp(prop, card, true);
         } else if (prop.startsWith(QLatin1String("leastPower"))) {
             m = powerExtremeProp(prop, card, false);

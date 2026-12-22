@@ -173,6 +173,21 @@ public:
                 rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent);
+                if (selector.readsDamagedBy()) {
+                    // DAMAGED-BY: this turn's damage history, with the resolving source (a trigger's permanent, or
+                    // the spell itself) as `Self` and the resolve's remembered cards read by `Remembered`.
+                    const Server_Card *source =
+                        ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+                    QList<const Server_Card *> remembered;
+                    if (ctx.remembered) {
+                        for (const Server_Card *held : ctx.remembered->cards) {
+                            remembered.append(held);
+                        }
+                    }
+                    serverrules::fillDamagedByFacts(facts, *ctx.library, ctx.caster ? ctx.caster->getGame() : nullptr,
+                                                    permanent, permanent->getZoneChanges(), source,
+                                                    ctx.remembered ? &remembered : nullptr);
+                }
                 if (ctx.caster && ctx.caster->getGame()) {
                     // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
                     serverrules::fillCombatRelations(facts, permanent, ctx.sourcePermanent, nullptr,

@@ -3268,6 +3268,44 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     return facts;
 }
 
+void fillDamagedByFacts(rules::CardFacts &facts,
+                        const rules::CardScriptLibrary &library,
+                        Server_Game *game,
+                        const Server_Card *card,
+                        int zoneChanges,
+                        const Server_Card *source,
+                        const QList<const Server_Card *> *remembered)
+{
+    const auto history = game ? game->getTurnHistory() : nullptr;
+    if (!card || !history || history->damageTruncated) {
+        return; // damagedByKnown stays false: the question is unanswerable, never "no"
+    }
+    facts.damagedByKnown = true;
+    const QList<QPair<quintptr, int>> sources =
+        history->damagedBy.value(qMakePair(quintptr(card), zoneChanges >= 0 ? zoneChanges : card->getZoneChanges()));
+    const int youId = youPlayerIdOf(facts, facts.youControl);
+    for (const QPair<quintptr, int> &entry : sources) {
+        // The identity is only compared, never followed: a source that left the game is looked up by pointer
+        // equality among the live zones, and one that is gone leaves the answer unknown.
+        const Server_Card *damager = findCardByObject(game, reinterpret_cast<const Server_Card *>(entry.first));
+        if (!damager) {
+            facts.damagedBySources.append(nullptr);
+            continue;
+        }
+        // `Self` is the resolving source, as the history recorded it; `Equipped` / `Enchanted` name the card the
+        // source is attached to.
+        const bool isSource = source && entry == qMakePair(quintptr(source), source->getZoneChanges());
+        const bool attached = source && source->getParentCard() == damager;
+        auto nested = std::make_shared<rules::CardFacts>(relatedFacts(library, damager, youId, isSource, attached));
+        if (remembered) {
+            nested->rememberedKnown = true;
+            nested->isRemembered = std::any_of(remembered->cbegin(), remembered->cend(),
+                                              [damager](const Server_Card *each) { return each == damager; });
+        }
+        facts.damagedBySources.append(std::move(nested));
+    }
+}
+
 namespace
 {
 

@@ -1446,13 +1446,6 @@ void offerTriggers(Server_Game *game,
                                                             : watcher.leaverEvent == e;
                 context.destinationZone = event.destinationZone;
                 context.destroyed = event.destroyed;
-                // DAMAGED-BY: the watcher as it is now, or as it left in this command.
-                context.damagedBySource =
-                    watcher.effectId < 0 &&
-                    event.damagedBy.contains(
-                        watcher.card ? qMakePair(quintptr(watcher.card.data()), watcher.card->getZoneChanges())
-                                     : qMakePair(events[watcher.leaverEvent].subjectKey,
-                                                 events[watcher.leaverEvent].subjectZoneChanges));
                 // TapsForMana `Produced$ Chosen`: the colour the trigger's own source chose.
                 context.sourceChosenKnown = watcher.card != nullptr;
                 context.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
@@ -1740,6 +1733,31 @@ void offerTriggers(Server_Game *game,
                 if (spec.matches(event.kind) && !spec.eventPhases.isEmpty() &&
                     !spec.eventPhases.contains(judgedPhase)) {
                     continue;
+                }
+                if (spec.validCard.readsDamagedBy()) {
+                    // DAMAGED-BY: this turn's damage history of the card being judged. The watcher is `Self` (or
+                    // the card that left, for a self-watcher), and an Effect's remembered cards answer
+                    // `RememberedLKI`.
+                    const Server_Card *damageSource =
+                        watcher.card ? watcher.card.data() : watcher.leaverEvent == e ? subject : nullptr;
+                    QList<const Server_Card *> rememberedCards;
+                    const QList<const Server_Card *> *rememberedList = nullptr;
+                    if (watcher.effectId >= 0) {
+                        for (const EffectStatic &entry : game->getEffectStatics()) {
+                            if (entry.id != watcher.effectId) {
+                                continue;
+                            }
+                            for (const RememberedObject &held : entry.remembered) {
+                                if (Server_Card *heldCard = serverrules::rememberedCard(game, held)) {
+                                    rememberedCards.append(heldCard);
+                                }
+                            }
+                            break;
+                        }
+                        rememberedList = &rememberedCards;
+                    }
+                    serverrules::fillDamagedByFacts(context.facts, *library, game, subject, event.subjectZoneChanges,
+                                                    damageSource, rememberedList);
                 }
                 if (spec.matches(event.kind) && rule->matches(spec, context) &&
                     watcher.controller->getZones().value(ZoneNames::STACK)) {
