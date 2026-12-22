@@ -93,10 +93,9 @@ const char *kScripts[][2] = {
      "SVar:ParadePump:DB$ Pump | Defined$ Imprinted | NumAtt$ +X | NumDef$ +X | RememberPumped$ True\n"
      "SVar:X:Remembered$Amount\n"},
     // The same clear on a loop over players is not a card loop: it stays manual.
-    {"cheer",
-     "Name:Test Cheer\nManaCost:1 W\nTypes:Sorcery\n"
-     "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ CheerGain | ClearRemembered$ True\n"
-     "SVar:CheerGain:DB$ GainLife | LifeAmount$ 1 | Defined$ Player.IsRemembered\n"},
+    {"cheer", "Name:Test Cheer\nManaCost:1 W\nTypes:Sorcery\n"
+              "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ CheerGain | ClearRemembered$ True\n"
+              "SVar:CheerGain:DB$ GainLife | LifeAmount$ 1 | Defined$ Player.IsRemembered\n"},
 };
 
 std::string makeDeck()
