@@ -844,6 +844,44 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
             return Legality::Illegal;
         }
     }
+    if (spec.notCardOwner && targeting) {
+        // `Player.!CardOwner` (Crown of Doom): another player than the source card's owner.
+        Server_Player *holder =
+            targeting->getZone() ? qobject_cast<Server_Player *>(targeting->getZone()->getPlayer()) : nullptr;
+        Server_Player *owner = nullptr;
+        if (holder && player->getGame()) {
+            effectsupport::findOwner(player->getGame(), targeting, holder, owner);
+        }
+        if (!owner) {
+            reason = QStringLiteral("can't tell who owns the source card; resolve it by hand");
+            return Legality::Unknown;
+        }
+        if (player == owner) {
+            reason = QStringLiteral("this spell targets a player other than its owner");
+            return Legality::Illegal;
+        }
+    }
+    if (spec.notEnchantedBy) {
+        // `Player.!EnchantedBy` (Curse of Surveillance): another player than one an Aura is attached to.
+        bool enchanted = false;
+        if (Server_Game *game = player->getGame()) {
+            for (const Server_Player *p : serverrules::livePlayers(game)) {
+                for (const Server_Card *perm : serverrules::permanentsOf(p)) {
+                    if (perm->getEnchantedPlayerId() == player->getPlayerId()) {
+                        enchanted = true;
+                        break;
+                    }
+                }
+                if (enchanted) {
+                    break;
+                }
+            }
+        }
+        if (enchanted) {
+            reason = QStringLiteral("this spell targets a player who isn't enchanted");
+            return Legality::Illegal;
+        }
+    }
     if (library && targeting) {
         // CANT-TARGET: a `Mode$ CantTarget` static on the board names this player.
         reason = serverrules::cantTargetPlayerRefusal(player->getGame(), *library, caster, targeting, player);

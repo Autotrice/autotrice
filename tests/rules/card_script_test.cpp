@@ -1375,7 +1375,9 @@ TEST(TargetSpec, SplitsPlayersFromCards)
     EXPECT_FALSE(anyUnsupported.isSupported());
     EXPECT_EQ(anyUnsupported.unsupported, QStringList{"ValidTgts.Unreadable"});
 
-    EXPECT_EQ(TargetSpec::parse("Player.!CardOwner").unsupported, QStringList{"ValidTgts.Player.!CardOwner"});
+    // `Player.!CardOwner` is a player term the picker enforces (another player than the source's owner).
+    EXPECT_TRUE(TargetSpec::parse("Player.!CardOwner").isSupported());
+    EXPECT_TRUE(TargetSpec::parse("Player.!CardOwner").notCardOwner);
     EXPECT_EQ(TargetSpec::parse("Creature.Unreadable").unsupported, QStringList{"ValidTgts.Unreadable"});
 }
 

@@ -498,6 +498,8 @@ bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::MostCardsInHand:
         case PlayerSpec::Kind::LifeEquals:
         case PlayerSpec::Kind::LostLifeThisTurn:
+        case PlayerSpec::Kind::EnchantedPlayer:
+            // `Player.Opponent+!EnchantedBy`: the source Aura's enchanted player is known when the prompt is asked.
             return true;
         case PlayerSpec::Kind::OpponentOf:
             return choosePlayerChoicesSupported(spec.innerForm, scope);

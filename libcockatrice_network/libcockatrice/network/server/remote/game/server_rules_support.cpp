@@ -2395,6 +2395,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.fullyUnlocked = card->getUnlockedDoors().size() >= 2;
                     facts.activePlayerKnown = true;
                     facts.controlledByActivePlayer = game->getActivePlayer() == zone->getPlayer()->getPlayerId();
+                    facts.activePlayerId = game->getActivePlayer();
+                    // IsCorrupted: the controller's poison counters (three or more make the player corrupted).
+                    Server_Player *controller = zone->getPlayer();
+                    facts.controllerIsCorruptedKnown = true;
+                    const Server_Counter *poison =
+                        controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
+                    facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
                 }
                 if (!card->getEnteredCastFrom().isEmpty()) {
                     facts.keywords.append(rules::TriggerSelfState::castMarker());
@@ -2468,6 +2475,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     // player. The battlefield's owner is not tracked (a control change moves the card between battlefields) and a
     // spell on the stack is in its caster's zone: both stay unknown unless a caller resolves the owner.
     if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer()) {
+        if (Server_Game *zoneGame = zone->getPlayer()->getGame()) {
+            // OwnedBy Player.Active: the player whose turn it is, in every zone.
+            facts.activePlayerId = zoneGame->getActivePlayer();
+        }
         const QString &zoneName = zone->getName();
         if (zoneName != QLatin1String(ZoneNames::TABLE) && zoneName != QLatin1String(ZoneNames::STACK)) {
             facts.ownerId = zone->getPlayer()->getPlayerId();
@@ -2490,6 +2501,30 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             (source && source->getZone()) ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
         Server_Game *game = cardPlayer ? cardPlayer->getGame() : (sourcePlayer ? sourcePlayer->getGame() : nullptr);
         BoardEvalCache *cache = game ? activeEvalCache(game, library) : nullptr;
+        // ControllerControls<sel>: the permanents the card's controller controls, by type word, from one board
+        // pass cached per board read. Only a battlefield permanent has a controller, and a type-changing static
+        // makes every type count unreadable (the property then answers Unknown).
+        if (cache && cardPlayer && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+            !anyTypeChangingStatic(livePlayers(game), library)) {
+            if (!cache->printedTypeCountsBuilt.contains(cardPlayer)) {
+                QHash<QString, int> counts;
+                for (const Server_Card *perm : permanentsOf(cardPlayer)) {
+                    if (perm->getFaceDown() || !exists(perm) || perm->isOfferedTrigger()) {
+                        continue;
+                    }
+                    const rules::CardFace *face = printedFaceOf(library, perm);
+                    if (!face) {
+                        continue;
+                    }
+                    for (const QString &type : face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+                        ++counts[type];
+                    }
+                }
+                cache->printedTypeCounts.insert(cardPlayer, counts);
+                cache->printedTypeCountsBuilt.insert(cardPlayer);
+            }
+            facts.controllerPermanentCounts = cache->printedTypeCounts.value(cardPlayer);
+        }
         if (!baseHit && game) {
             if (cache) {
                 if (!cache->globalNamesBuilt) {
