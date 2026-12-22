@@ -43,11 +43,17 @@ struct TargetSpec
     /// activated the trigger. Only read inside a trigger whose event names the activator (script_support gates it);
     /// the server drops that player from the legal targets (server_card_effects playerTargetLegality).
     bool notTriggeredActivator = false;
+    /// `Player.!CardOwner`: the targeted player may not be the source card's owner (Crown of Doom's GainControl).
+    /// The server drops that player from the legal targets (server_card_effects playerTargetLegality).
+    bool notCardOwner = false;
+    /// `Player.!EnchantedBy`: the targeted player may not be enchanted by an Aura (Curse of Surveillance's Draw).
+    /// The server drops an enchanted player from the legal targets (server_card_effects playerTargetLegality).
+    bool notEnchantedBy = false;
     bool hasCards = false;
     ValidSelector cards;
     /// The terms that allow cards, as written (`Any` included).
     QStringList cardTerms;
-    /// Parts the server can't evaluate, e.g. `Player.!CardOwner` or `cmcLE3`.
+    /// Parts the server can't evaluate, e.g. `Player.OpponentOf TriggeredPlayer+...` or `cmcLE3`.
     QStringList unsupported;
 
     /// @p allowCombatRefs: see ValidSelector::parse; a caller may pass it only when it fills the combat relations.
@@ -70,6 +76,23 @@ struct TargetSpec
         return unsupported.isEmpty();
     }
 };
+
+/**
+ * `TargetsWithControllerProperty$`: a property the controller of a link's target must have, on top of the
+ * `ValidTgts$` selector. `cmcLEcardsInGraveyard` (Forge's `cmcLECardsInGraveyard`) means the target's mana value is
+ * at most the number of cards in its controller's graveyard (Drown in the Loch). Anything else is unsupported, so the
+ * link stays manual rather than dropping the restriction.
+ */
+enum class ControllerProperty
+{
+    None,
+    ManaValueAtMostGraveyard, ///< `cmcLECardsInGraveyard`
+};
+
+ControllerProperty parseControllerProperty(const QString &text);
+
+/// Whether @p manaValue satisfies @p property for a controller with @p graveyardSize cards in their graveyard.
+bool controllerPropertyMatches(ControllerProperty property, int manaValue, int graveyardSize);
 
 /**
  * `TargetType$` of a stack-object link, shared by Counter, ChangeTargets and CopySpellAbility: which stack objects
