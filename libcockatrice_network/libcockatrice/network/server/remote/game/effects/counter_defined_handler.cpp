@@ -323,7 +323,7 @@ public:
                link.has(QStringLiteral("CounterTypes")) || link.has(QStringLiteral("EachFromSource")) ||
                link.has(QStringLiteral("RememberCards")) || link.has(QStringLiteral("RememberPut")) ||
                link.has(QStringLiteral("RememberAmount")) || link.has(QStringLiteral("UpTo")) ||
-               link.has(QStringLiteral("MaxFromEffect")) ||
+               link.has(QStringLiteral("MaxFromEffect")) || link.has(QStringLiteral("EachExistingCounter")) ||
                link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
 
@@ -652,6 +652,7 @@ public:
                                   : bolster     ? QStringLiteral("Bolster")
                                                 : QStringLiteral("CounterNum");
         const bool fromSource = link.has(QStringLiteral("EachFromSource"));
+        const bool eachExisting = link.param(QStringLiteral("EachExistingCounter")).trimmed() == QLatin1String("True");
         int count = 0;
         if (!effectsupport::amountOf(link, amountKey, ctx, &count, QStringLiteral("1"))) {
             return QStringLiteral("this effect has no counter amount the server can read");
@@ -918,6 +919,19 @@ public:
         } else if (link.has(QStringLiteral("CounterTypes"))) {
             for (const QString &kind : link.param(QStringLiteral("CounterTypes")).split(QLatin1Char(','))) {
                 placed[kind.trimmed()] += count;
+            }
+        } else if (eachExisting) {
+            // COUNTERS-EXISTING: one counter of each kind already on the subject. Several subjects would need a
+            // different kind set each, which the shared placed map does not carry.
+            if (subjects.size() != 1) {
+                return QStringLiteral(
+                    "one permanent at a time is needed for each existing counter kind; do it by hand");
+            }
+            const Server_Card *subject = subjects.first().card;
+            for (auto it = subject->getCounters().cbegin(); it != subject->getCounters().cend(); ++it) {
+                if (it.value() > 0) {
+                    placed[subject->getCounterType(it.key())] += count;
+                }
             }
         } else {
             QString type = kPlusCounter;

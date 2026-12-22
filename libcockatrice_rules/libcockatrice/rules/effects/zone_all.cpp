@@ -128,6 +128,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "ForgetChanged",
                                           "RememberLKI",
                                           "Imprint",
+                                          "ExileFaceDown",
                                           "Hidden"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
@@ -213,6 +214,12 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
              (!spec.hasDestination || spec.destination != ZoneMoveSpec::Zone::Battlefield))) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.GainControl"));
         }
+    }
+    // ZONE-MOVE-OPTIONS: `ExileFaceDown$ True` exiles the moved cards face down. The spec judges the destination
+    // (a move that does not end in exile cannot be face down); only the value is left to check here.
+    if (ability.has(QStringLiteral("ExileFaceDown")) &&
+        ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.ExileFaceDown"));
     }
     bool playerTargeted = false;
     if (ability.has(QStringLiteral("ValidTgts"))) {

@@ -68,8 +68,8 @@ struct ZoneMoveSpec
     /// `FaceDownSetType$ Artifact & Creature & Cyberman`: the types of the face-down permanent. Always includes
     /// `Creature` (a non-creature face-down permanent is not represented).
     QStringList faceDownSetType;
-    /// `ExileFaceDown$ True` (ChangeZone only): the cards are exiled face down, known to their owner alone. Only a
-    /// move into exile reads it.
+    /// ZONE-MOVE-OPTIONS `ExileFaceDown$ True`: the cards are exiled face down, known to their owner alone. Shared by
+    /// every variant that can exile (ChangeZone, ChangeZoneAll, Dig); only a move into exile reads it.
     bool exileFaceDown = false;
     /// `DifferentNames$ True` (ChangeZone out of a library only): the cards taken must all have different names.
     bool differentNames = false;
