@@ -34,6 +34,7 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/event_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -444,8 +445,12 @@ static Response::ResponseCode moveByCommand(Server_Player *p, Server_Card *card,
 }
 
 /// Sends Command_FlipCard face up for @p card on the sender's battlefield, paying its cost when @p payCost is set.
-/// The reasons of the log notices it sent are added to @p said.
-static Response::ResponseCode turnFaceUp(Server_Player *p, Server_Card *card, bool payCost, QStringList *said = nullptr)
+/// The reasons of the log notices it sent are added to @p said; the whole event list is kept in @p events when given.
+static Response::ResponseCode turnFaceUp(Server_Player *p,
+                                         Server_Card *card,
+                                         bool payCost,
+                                         QStringList *said = nullptr,
+                                         GameEventStorage *events = nullptr)
 {
     GameCommand command;
     auto *cmd = command.MutableExtension(Command_FlipCard::ext);
@@ -454,7 +459,8 @@ static Response::ResponseCode turnFaceUp(Server_Player *p, Server_Card *card, bo
     cmd->set_face_down(false);
     cmd->set_pay_cost(payCost);
     ResponseContainer rc(0);
-    GameEventStorage ges;
+    GameEventStorage local;
+    GameEventStorage &ges = events ? *events : local;
     const Response::ResponseCode code = p->processGameCommand(command, rc, ges);
     for (const auto *item : ges.getGameEventList()) {
         if (said && item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
@@ -462,6 +468,20 @@ static Response::ResponseCode turnFaceUp(Server_Player *p, Server_Card *card, bo
         }
     }
     return code;
+}
+
+/// The log notices of @p type in @p ges, in the order they were sent.
+static QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
 }
 
 /// Finds the card called @p name in the hand or library of @p p, moves it to hand and returns it.
@@ -749,8 +769,29 @@ TEST_F(MorphTest, RaisedMorphCostIsChargedAndUndone)
 
     setPool(p, "x", 4);
     QStringList said;
-    ASSERT_EQ(turnFaceUp(p, beast, true, &said), Response::RespOk);
+    GameEventStorage events;
+    ASSERT_EQ(turnFaceUp(p, beast, true, &said, &events), Response::RespOk);
     EXPECT_TRUE(said.join('\n').contains("changed by Test Morph Tax")) << said.join('\n').toStdString();
+    // The paid notice names the card (face up by then) and comes after the flip that showed it.
+    const auto paid = noticesOf(events, Event_GameLogNotice::COST_PAID);
+    ASSERT_EQ(paid.size(), 1);
+    EXPECT_EQ(paid.first().card_name(), "Test Mega Morph");
+    int flipAt = -1;
+    int paidAt = -1;
+    const auto &sent = events.getGameEventList();
+    for (int i = 0; i < sent.size(); ++i) {
+        const GameEvent &event = sent[i]->getGameEvent();
+        if (event.HasExtension(Event_FlipCard::ext)) {
+            flipAt = i;
+        }
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::COST_PAID) {
+            paidAt = i;
+        }
+    }
+    ASSERT_NE(flipAt, -1) << "the turn-up was announced";
+    ASSERT_NE(paidAt, -1);
+    EXPECT_LT(flipAt, paidAt) << "the card is named only after the flip showed it";
     EXPECT_FALSE(beast->getFaceDown());
     EXPECT_EQ(pool(p, "g"), 0);
     EXPECT_EQ(pool(p, "x"), 1);
@@ -771,10 +812,18 @@ TEST_F(MorphTest, RaisedMorphCostsAddUpAndEndWithTheirSource)
     ASSERT_NE(put(players[1], "Test Morph Tax"), nullptr);
     MORPH_ONTO_TABLE(beast, "Test Mega Morph", p);
     setPool(p, "g", 1);
+    setPool(p, "x", 4);
+    QStringList refused;
+    EXPECT_NE(turnFaceUp(p, beast, true, &refused), Response::RespOk);
+    EXPECT_EQ(refused.join('\n').count("Test Morph Tax"), 1) << "two copies are named once";
     setPool(p, "x", 6);
-    ASSERT_EQ(turnFaceUp(p, beast, true), Response::RespOk);
+    GameEventStorage events;
+    ASSERT_EQ(turnFaceUp(p, beast, true, nullptr, &events), Response::RespOk);
     EXPECT_EQ(pool(p, "g"), 0);
     EXPECT_EQ(pool(p, "x"), 1);
+    const auto paid = noticesOf(events, Event_GameLogNotice::COST_PAID);
+    ASSERT_EQ(paid.size(), 1);
+    EXPECT_EQ(QString::fromStdString(paid.first().reason()).count("Test Morph Tax"), 1) << "two copies are named once";
     GameEventStorage ges;
     ASSERT_EQ(undoMana(p, ges), Response::RespOk);
     move(p, first, ZoneNames::TABLE, ZoneNames::GRAVE);
