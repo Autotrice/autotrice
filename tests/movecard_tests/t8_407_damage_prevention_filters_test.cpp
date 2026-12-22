@@ -111,6 +111,14 @@ const char *kScripts[][2] = {
                 "SVar:Send:DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | "
                 "VarType$ Player | SubAbility$ Exile\n"
                 "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    // The Burrenton Forge-Tender shape: the Effect is gated on the chosen card, and the prevention has no victim.
+    {"gatedward", "Name:Test Gated Ward\nManaCost:W\nTypes:Instant\n"
+                  "A:SP$ ChooseSource | Defined$ You | Choices$ Card | SubAbility$ DBEffect\n"
+                  "SVar:DBEffect:DB$ Effect | ReplacementEffects$ RPrevent | SubAbility$ DBCleanup | "
+                  "ConditionDefined$ ChosenCard | ConditionPresent$ Card | ConditionCompare$ GE1\n"
+                  "SVar:RPrevent:Event$ DamageDone | ValidSource$ Card.ChosenCardStrict | Prevent$ True | "
+                  "Description$ Prevent it.\n"
+                  "SVar:DBCleanup:DB$ Cleanup | ClearChosenCard$ True\n"},
 };
 
 std::string makeDeck()
@@ -121,6 +129,7 @@ std::string makeDeck()
     }
     deck.addCard("Test Blue Bolt", "main");
     deck.addCard("Test Reflect", "main");
+    deck.addCard("Test Gated Ward", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -296,6 +305,24 @@ TEST(T8_407DamagePreventionFilters, ChosenSourceWithNoValidTargetIsASupportedShi
     const rules::EffectStaticSpec spec = rules::EffectStaticSpec::parse(
         rules::ScriptAbility::parse(QStringLiteral("DB$ Effect | ReplacementEffects$ RP")), face.svars);
     EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
+}
+
+// The Burrenton Forge-Tender shape, end to end: the Effect is gated on the chosen card the earlier ChooseSource
+// link picked, and the prevention names no victim, so the shield covers damage to anything.
+TEST_F(DamagePreventionFiltersTest, GatedChosenSourceShieldCoversAnyVictim)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *boltA = put(players[1], "Test Bolt", ZoneNames::STACK);
+    Server_Card *ward = put(players[0], "Test Gated Ward", ZoneNames::STACK);
+    ASSERT_TRUE(bear && boltA && ward);
+    chooseSource(game, players[0], ward, boltA);
+    EXPECT_GT(game->preventShieldOf(0, -1, boltA), 0);
+
+    ASSERT_EQ(arrow(boltA, bear), Response::RespOk);
+    GameEventStorage g1;
+    ASSERT_EQ(resolve(players[1], boltA, g1), Response::RespOk);
+    EXPECT_EQ(bear->getDamage(), 0);
 }
 
 // A redirect line (Reflect Damage) is not a prevention shield: the shield has no field to send the damage on.
