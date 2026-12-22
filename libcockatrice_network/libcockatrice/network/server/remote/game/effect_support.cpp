@@ -4690,6 +4690,8 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         int effectId = -1;
         QList<const Server_Card *> remembered; ///< D3: what that Effect remembers (the body may read it)
         QList<int> rememberedPlayers;          ///< t8-341: the players it remembered (ValidPlayer$ Player.IsRemembered)
+        const rules::CardFace *face = nullptr; ///< the face the line was read from
+        bool lineHeld = false;                 ///< t8-341: the line is granted by a static, not one of @ref face replacements
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;
@@ -4761,6 +4763,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                     const bool bodyOk = bodies == DrawBodies::Allow && spec.runChain &&
                                         (g_drawBodiesTrusted || spec.bodySupported(*face));
                     Candidate cand{permanent, holder, r, lineIndex, bodyOk, bodyOk && spec.runChain->optional};
+                    cand.face = face;
                     cand.conditionHolds = conditionHolds;
                     if (bodyOk) {
                         cand.chain = spec.runChain;
@@ -4792,6 +4795,8 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             cand.effectId = source.effectId;
             cand.remembered = source.remembered;
             cand.rememberedPlayers = source.rememberedPlayers;
+            cand.face = source.face;
+            cand.lineHeld = source.effectId < 0;
             if (spec.runChain) {
                 cand.chain = spec.runChain;
                 cand.bodyOk = bodies == DrawBodies::Allow && (g_drawBodiesTrusted || spec.bodySupported(*source.face));
@@ -4868,12 +4873,14 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         DrawOutcome outcome;
         outcome.body = c.card;
         outcome.bodyController = c.controller;
-        outcome.lineIndex = c.effectId >= 0 ? -1 : c.lineIndex;
+        const bool held = c.effectId >= 0 || c.lineHeld;
+        outcome.lineIndex = held ? -1 : c.lineIndex;
         outcome.optional = c.optional;
         outcome.replacedDraws = replaced;
         outcome.effectId = c.effectId;
-        if (c.effectId >= 0) {
+        if (held) {
             outcome.line = c.line;
+            outcome.lineFace = c.face;
             outcome.remembered = c.remembered;
         }
         return outcome;
