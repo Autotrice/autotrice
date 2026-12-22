@@ -20,9 +20,8 @@ bool triggerSupported(const char *execute,
                       const char *trigger = "Mode$ SpellCast | ValidCard$ Card | "
                                             "TriggerZones$ Battlefield | Execute$ TrigCounter")
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Enchantment\nT:") +
-                         QString::fromLatin1(trigger) + QStringLiteral("\nSVar:TrigCounter:") +
-                         QString::fromLatin1(execute) + QLatin1Char('\n');
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Enchantment\nT:") + QString::fromLatin1(trigger) +
+                         QStringLiteral("\nSVar:TrigCounter:") + QString::fromLatin1(execute) + QLatin1Char('\n');
     const FaceSupport s = check(text);
     return !s.abilities.isEmpty() && s.abilities[0].supported;
 }
@@ -50,14 +49,12 @@ TEST(T8_235SelectorSharesRefs, ExiledWithSourceReferenceIsTheExiledRecord)
     CardFacts card = namedCard(QStringLiteral("Foo"));
     card.exiledRef.names.known = true;
     card.exiledRef.names.names = {QStringLiteral("Foo")};
-    EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.sharesNameWith ExiledWithSource")).matches(card),
-              Match::Yes);
+    EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.sharesNameWith ExiledWithSource")).matches(card), Match::Yes);
 
     CardFacts other = namedCard(QStringLiteral("Bar"));
     other.exiledRef.names.known = true;
     other.exiledRef.names.names = {QStringLiteral("Foo")};
-    EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.sharesNameWith ExiledWithSource")).matches(other),
-              Match::No);
+    EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.sharesNameWith ExiledWithSource")).matches(other), Match::No);
 
     // The reference was not supplied: the test is unanswerable, never "no".
     EXPECT_EQ(ValidSelector::parse(QStringLiteral("Card.sharesNameWith ExiledWithSource"))
@@ -76,19 +73,22 @@ TEST(T8_235SelectorSharesRefs, PlayAcceptsAValidExilePool)
     const FaceSupport s = check(text);
     ASSERT_FALSE(s.abilities.isEmpty());
     QStringList allReasons;
-    allReasons << QStringLiteral("abilities=%1 veto=%2").arg(s.abilities.size()).arg(s.vetoReasons.join(QStringLiteral(",")));
+    allReasons
+        << QStringLiteral("abilities=%1 veto=%2").arg(s.abilities.size()).arg(s.vetoReasons.join(QStringLiteral(",")));
     for (const AbilitySupport &a : s.abilities) {
-        allReasons << a.source + QLatin1Char('/') + a.api + QLatin1Char(':') + (a.supported ? QStringLiteral("ok") : QStringLiteral("no")) +
-                          QLatin1Char(':') + a.reasons.join(QStringLiteral(","));
+        allReasons << a.source + QLatin1Char('/') + a.api + QLatin1Char(':') +
+                          (a.supported ? QStringLiteral("ok") : QStringLiteral("no")) + QLatin1Char(':') +
+                          a.reasons.join(QStringLiteral(","));
     }
-    const DefinedSpec spec = DefinedSpec::parse(
-        QStringLiteral("ValidExile Card.IsImprinted+!sharesNameWith TriggeredCard"));
+    const DefinedSpec spec =
+        DefinedSpec::parse(QStringLiteral("ValidExile Card.IsImprinted+!sharesNameWith TriggeredCard"));
     allReasons << QStringLiteral("spec kind=%1 zone=%2 supported=%3 errors=%4")
                       .arg(int(spec.kind))
                       .arg(spec.zone)
                       .arg(spec.isSupported())
                       .arg(spec.selectorErrors.join(QStringLiteral(",")));
-    allReasons << QStringLiteral("spec reasons=%1").arg(spec.reasons(QStringLiteral("Play"), true).join(QStringLiteral(",")));
+    allReasons
+        << QStringLiteral("spec reasons=%1").arg(spec.reasons(QStringLiteral("Play"), true).join(QStringLiteral(",")));
     EXPECT_TRUE(s.abilities[0].supported) << allReasons.join(QStringLiteral(" | ")).toStdString();
 }
 

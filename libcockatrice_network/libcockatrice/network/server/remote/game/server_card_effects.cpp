@@ -9516,8 +9516,7 @@ QString runResolveSegment(SegmentContext &seg,
                     bool readsExiledWithSource = false;
                     if (definedSpec.form.contains(QLatin1String("ExiledWithSource"))) {
                         QSet<const Server_Card *> exiledWithSource;
-                        const QString reason =
-                            effecthandlers::exiledWithSourceCards(handlerContext, exiledWithSource);
+                        const QString reason = effecthandlers::exiledWithSourceCards(handlerContext, exiledWithSource);
                         if (!reason.isEmpty()) {
                             gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, reason,
                                               QStringLiteral("resolve"));
