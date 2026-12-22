@@ -800,6 +800,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_031_effect_memory_small_single_effect_pieces_2_test
   train_t8_106_effect_that_carries_its_own_activated_abilitie_test
   t8_183_copypermanent_subjects_enchanted_exiled_imprin_test
+  t8_184_copypermanent_subjects_sacrificed_remembered_z_test
   train_t8_080_static_abilities_small_single_effect_pieces_4_test
   t8_162_zone_move_options_changetype_test
   train_t8_267_effect_memory_remembered_and_imprinted_produc_p1_test
@@ -808,6 +809,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_187_chooseevenodd_handler_test
   t8_311_continuous_static_keys_keys_part_2_of_p3_test
   train_t8_339_replacement_bodies_draw_p1_test
+  train_t8_341_replacement_bodies_draw_p3_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

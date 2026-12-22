@@ -423,6 +423,9 @@ bool readsExiledWith(const rules::CardFace *face)
         return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
                (line.api == QLatin1String("Play") &&
                 line.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource"))) ||
+               // A copy of the cards a selector names in exile (`ValidExile Card.ExiledWithSource`).
+               (line.api == QLatin1String("CopyPermanent") &&
+                line.param(QStringLiteral("Defined")).contains(QLatin1String("ExiledWithSource"))) ||
                ((line.api == QLatin1String("ChangeZoneAll") || line.api == QLatin1String("ChangeZone")) &&
                 line.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
     };
