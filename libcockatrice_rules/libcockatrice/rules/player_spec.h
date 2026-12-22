@@ -68,6 +68,9 @@ struct PlayerSpec
         /// `TriggeredSourceController`: the controller of the object that dealt a DamageDone trigger's damage, or of
         /// the spell or ability a BecomesTarget trigger is about, as recorded when it happened (last known, CR 608.2h)
         TriggeredSourceController,
+        /// `TriggeredCauseController`: the controller of the spell or ability that caused the event (the discard a
+        /// Discarded trigger is about), recorded when it happened.
+        TriggeredCauseController,
         /// `TriggeredBlockerController`: the controller of the creature that blocked, as recorded when the block was
         /// declared (last-known: the blocker may have left or changed controller since)
         TriggeredBlockerController,

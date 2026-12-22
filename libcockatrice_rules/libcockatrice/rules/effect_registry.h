@@ -14,6 +14,8 @@
 namespace rules
 {
 
+struct TriggerScope;
+
 /**
  * The support side of one effect API (docs/forge-rules.md, "Effect handlers"). The resolve side lives in
  * the network library (game/effect_handler.h), which this library can't see, so a family supplies the two
@@ -31,6 +33,11 @@ struct EffectCheck
     /// instead of `check` wherever the face's SVars are at hand.
     std::function<QStringList(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)>
         checkWithSvars;
+    /// Like `checkWithSvars`, for a family whose check runs sub-chains of the link (Repeat) and must judge them in
+    /// the offered trigger's context. Used instead of `checkWithSvars` where that context is known.
+    std::function<QStringList(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
+                              const TriggerScope &triggerScope)>
+        checkWithScope;
     /// Running the link may change a player's hand or the battlefield, so a later Discard or Sacrifice pick
     /// in the same chain can't be asked up front (reported as `prompt:after-<api>`).
     bool changesHand = false;
@@ -91,6 +98,9 @@ bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger,
 /// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be
 /// run as written, with no trigger or target context. Empty when it can (GRANTED-ABILITIES S1).
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability);
+/// The same, judged in the offered trigger's context: a sub-chain a family runs (Repeat's pass) reads the trigger's
+/// objects as the main chain does.
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, const TriggerScope &triggerScope);
 /// Why a static line can't be run on @p face (the reasons `checkStatic` gives for an `S:` line).
 QStringList checkStaticLine(const CardFace &face, const ScriptAbility &ability);
 /// The reasons an untargeted `ChangeZone` out of the caster's own library (a search) can't be automated

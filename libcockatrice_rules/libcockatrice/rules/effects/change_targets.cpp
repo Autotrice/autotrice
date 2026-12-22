@@ -2,7 +2,7 @@
 //
 // Supported (CHANGE-TARGETS): change the targets of a spell on the stack, named by one target (`ValidTgts$` with
 // `TargetType$ Spell`, `Spell.singleTarget`, `SpellAbility.singleTarget`, ...) or by `Defined$ TriggeredSpellAbility`,
-// `Targeted` or `Remembered`, optionally "you may" (`Optional$ True`). `TargetRestriction$` narrows the new target by
+// `TriggeredSourceSA`, `Targeted` or `Remembered`, optionally "you may" (`Optional$ True`). `TargetRestriction$` narrows the new target by
 // player words and/or card selectors, `ChangeSingleTarget$ True` changes one target of a multi-target spell,
 // `RandomTarget$ True` has the server pick (with `RandomTargetRestriction$` narrowing that pick), and `Chooser$ You`
 // names the link's controller, who chooses anyway. Everything else (DefinedMagnet$, another Chooser$, UnlessCost$,
@@ -60,10 +60,11 @@ bool ChangeTargetsSpec::parse(const ScriptAbility &line, ChangeTargetsSpec &out)
         }
         if (key == QLatin1String("Defined")) {
             out.defined = value;
-            // The stack object: the spell a trigger is about, what an earlier link targeted, or what the resolve
-            // remembered. Everything else (DefinedMagnet$, SourceFirstSpell, ...) stays manual.
-            if (value != QLatin1String("TriggeredSpellAbility") && value != QLatin1String("Targeted") &&
-                value != QLatin1String("Remembered")) {
+            // The stack object: the spell a trigger is about, the source spell ability of the trigger's event,
+            // what an earlier link targeted, or what the resolve remembered. Everything else
+            // (DefinedMagnet$, SourceFirstSpell, ...) stays manual.
+            if (value != QLatin1String("TriggeredSpellAbility") && value != QLatin1String("TriggeredSourceSA") &&
+                value != QLatin1String("Targeted") && value != QLatin1String("Remembered")) {
                 refuse(QStringLiteral("defined:ChangeTargets.%1").arg(value));
             }
         } else if (key == QLatin1String("ValidTgts")) {

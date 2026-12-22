@@ -299,7 +299,17 @@ bool putsOnPlayers(const rules::ScriptAbility &link)
     if (link.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True")) {
         return !defined.isEmpty();
     }
-    return !defined.isEmpty() && !rules::DefinedSpec::parse(defined).isSupported();
+    if (defined.isEmpty()) {
+        return false;
+    }
+    if (!rules::DefinedSpec::parse(defined).isSupported()) {
+        return true; // a player form the card reader doesn't know (You, TriggeredPlayer, ...)
+    }
+    // A Triggered* form can name a player as well as a card: `TriggeredTarget` is the damaged player of a damage
+    // trigger (the card reading is the damaged permanent). A player's counter goes on the player.
+    const rules::PlayerSpec who = rules::PlayerSpec::parse(defined);
+    return who.kind == rules::PlayerSpec::Kind::TriggeredTarget ||
+           who.kind == rules::PlayerSpec::Kind::TriggeredTargets;
 }
 
 class CounterDefinedHandler : public EffectHandler

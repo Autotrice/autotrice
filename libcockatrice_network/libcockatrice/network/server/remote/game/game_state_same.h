@@ -155,6 +155,7 @@ inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
            same(a.damageSource, b.damageSource) &&
            same(a.damageSourceZoneChanges, b.damageSourceZoneChanges) &&
            same(a.damageSourceController, b.damageSourceController) &&
+           same(a.causeController, b.causeController) &&
            same(a.batch, b.batch) &&
            same(a.batchZoneChanges, b.batchZoneChanges) &&
            same(a.eventAttackers, b.eventAttackers) &&

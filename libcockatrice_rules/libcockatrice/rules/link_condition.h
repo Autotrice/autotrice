@@ -536,7 +536,12 @@ struct LinkGate
                     Kind::TriggeredSource, Kind::TriggeredSpellAbilityTargets, Kind::ChosenCard, Kind::Imprinted,
                     // T6u: the grantor of a granted ability, named by the shared Defined reader on the token.
                     Kind::OriginalHost};
-                if (!out.parentTarget && (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
+                // STACK-OBJECTS: `ConditionDefined$ TriggeredSpellAbility` reads the spell a SpellCast trigger is
+                // about (the link gate names it from the offer's record).
+                const bool stackSpell = out.defined.kind == Kind::StackObject &&
+                                        out.defined.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
+                if (!out.parentTarget && !stackSpell &&
+                    (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
                     out.reasons.append(QStringLiteral("defined:") + form);
                 }
                 out.reads.onTargeted =
@@ -640,7 +645,11 @@ struct LinkGate
                 Kind::TriggeredSource, Kind::TriggeredSpellAbilityTargets, Kind::ChosenCard, Kind::Imprinted,
                 // T6u: the grantor of a granted ability, named by the shared Defined reader on the token.
                 Kind::OriginalHost};
-            if (!out.parentTarget && !out.sacrificed &&
+            // STACK-OBJECTS: `ConditionDefined$ TriggeredSpellAbility` reads the spell a SpellCast trigger is about
+            // (the link gate names it from the offer's record).
+            const bool stackSpell = out.defined.kind == Kind::StackObject &&
+                                    out.defined.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
+            if (!out.parentTarget && !out.sacrificed && !stackSpell &&
                 (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
