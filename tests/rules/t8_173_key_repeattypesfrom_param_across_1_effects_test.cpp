@@ -78,15 +78,15 @@ TEST(RepeatTypesFrom, ChosenTypeInTheBodyIsThePassType)
     EXPECT_EQ(plan.chain.first().param(QStringLiteral("Choices")), QStringLiteral("Card.ChosenType"));
 }
 
-TEST(RepeatTypesFrom, ThisTurnCastPoolStaysManual)
+TEST(RepeatTypesFrom, ThisTurnCastPoolReadsTheCastCards)
 {
-    // Hurkyl: the pool is this turn's cast noncreature spells sharing a type with the chain's remembered cards. That
-    // reads both the turn history and the chain's own remembered set, which the loop does not plan yet.
+    // Hurkyl: this turn's cast noncreature spells sharing a type with the chain's remembered (revealed) cards.
     const RepeatEachPlan plan =
         planFor(QStringLiteral("RepeatTypesFrom$ ThisTurnCast_Card.nonCreature+YouCtrl+sharesCardTypeWith Remembered"));
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.RepeatTypesFrom")))
-        << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.typesFromCast);
+    EXPECT_TRUE(plan.zone.isEmpty());
+    EXPECT_EQ(plan.typesValid, QStringLiteral("Card.nonCreature+YouCtrl+sharesCardTypeWith Remembered"));
 }
 
 TEST(RepeatTypesFrom, UnreadablePoolSelectorStaysManual)

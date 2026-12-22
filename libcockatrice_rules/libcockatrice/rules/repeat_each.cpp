@@ -163,32 +163,43 @@ bool readsIterationCard(const QString &key)
     return keys.contains(key);
 }
 
-/// `RepeatTypesFrom$ Valid<Zone> <selector>`: the distinct card types among the cards of that zone matching the
-/// selector run the chain once each, the type standing in for `ChosenType` while the pass runs. A bare `Valid` is the
-/// battlefield. A pool that reads the turn history or the chain's remembered set (`ThisTurnCast_Card...`) is not
-/// planned.
+/// `RepeatTypesFrom$ <pool>`: the distinct card types among the pool's cards run the chain once each, the type
+/// standing in for `ChosenType` while the pass runs. The pool is `Valid<Zone> <selector>` (a bare `Valid` is the
+/// battlefield) or `ThisTurnCast_Card<narrowing>`, this turn's cast cards, whose `sharesCardTypeWith Remembered`
+/// reads the chain's own remembered set.
 void parseTypesFrom(const QString &text, RepeatEachPlan &plan, QStringList &reasons)
 {
-    const qsizetype space = text.indexOf(QLatin1Char(' '));
-    const QString head = space < 0 ? text : text.left(space);
-    const QString selector = space < 0 ? QString() : text.mid(space + 1).trimmed();
-    QString zone;
-    if (head == QLatin1String("Valid") || head == QLatin1String("ValidBattlefield")) {
-        zone = QStringLiteral("table");
-    } else if (head == QLatin1String("ValidGraveyard")) {
-        zone = QStringLiteral("grave");
-    } else if (head == QLatin1String("ValidHand")) {
-        zone = QStringLiteral("hand");
-    } else if (head == QLatin1String("ValidLibrary")) {
-        zone = QStringLiteral("deck");
-    } else if (head == QLatin1String("ValidExile")) {
-        zone = QStringLiteral("rfg");
+    const QString castBase = QStringLiteral("ThisTurnCast_Card");
+    QString selector;
+    if (text == castBase || text.startsWith(castBase + QLatin1Char('.'))) {
+        plan.typesFromCast = true;
+        selector = QStringLiteral("Card") + text.mid(castBase.size());
+    } else {
+        const qsizetype space = text.indexOf(QLatin1Char(' '));
+        const QString head = space < 0 ? text : text.left(space);
+        selector = space < 0 ? QString() : text.mid(space + 1).trimmed();
+        QString zone;
+        if (head == QLatin1String("Valid") || head == QLatin1String("ValidBattlefield")) {
+            zone = QStringLiteral("table");
+        } else if (head == QLatin1String("ValidGraveyard")) {
+            zone = QStringLiteral("grave");
+        } else if (head == QLatin1String("ValidHand")) {
+            zone = QStringLiteral("hand");
+        } else if (head == QLatin1String("ValidLibrary")) {
+            zone = QStringLiteral("deck");
+        } else if (head == QLatin1String("ValidExile")) {
+            zone = QStringLiteral("rfg");
+        }
+        if (zone.isEmpty()) {
+            reasons << QStringLiteral("param:RepeatEach.RepeatTypesFrom:%1").arg(text);
+            return;
+        }
+        plan.zone = zone;
     }
-    if (zone.isEmpty() || selector.isEmpty()) {
+    if (selector.isEmpty()) {
         reasons << QStringLiteral("param:RepeatEach.RepeatTypesFrom:%1").arg(text);
         return;
     }
-    plan.zone = zone;
     plan.typesValid = selector;
     for (const QString &part : ValidSelector::parse(selector).unsupported) {
         reasons << QStringLiteral("valid:") + part;

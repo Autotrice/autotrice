@@ -54,7 +54,7 @@ int rememberedPlayerId(const QString &defined);
  *
  * REPEAT-TYPES: `RepeatTypesFrom$ Valid<Zone> <selector>` runs the chain once per distinct card type among the cards
  * of that zone matching the selector, the type standing in for `ChosenType` while the pass runs (`Valid` alone is the
- * battlefield). A pool that reads the turn history or the chain's remembered set (`ThisTurnCast_...`) stays manual.
+ * battlefield); `ThisTurnCast_Card...` reads this turn's cast cards instead of a zone.
  */
 struct RepeatEachPlan
 {
@@ -97,6 +97,8 @@ struct RepeatEachPlan
     /// `Valid<Zone> <selector>` pool of a `RepeatTypesFrom$` loop: the distinct card types among the matching cards
     /// run the chain once each. Over::Types
     QString typesValid;
+    /// The pool is this turn's cast cards (`ThisTurnCast_Card...`) instead of a zone's cards. Over::Types
+    bool typesFromCast = false;
     QString typesFrom; ///< `RepeatTypesFrom$` as written, Over::Types
     /// `Zone$` as a server zone name (`table`, `grave`, `hand`, `rfg`, `deck`), Over::Cards and the Over::Types pool
     QString zone;
