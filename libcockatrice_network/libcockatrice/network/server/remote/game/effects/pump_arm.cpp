@@ -433,7 +433,7 @@ QString planPumpArm(PlanArmContext &arm,
                 if (part.kind == rules::DefinedSpec::ValidZone) {
                     zone = part.zone == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
                            : part.zone == QLatin1String("Hand")  ? QString::fromLatin1(ZoneNames::HAND)
-                                                                : QString::fromLatin1(ZoneNames::EXILE);
+                                                                 : QString::fromLatin1(ZoneNames::EXILE);
                     if (!pumpZones.contains(zone)) {
                         continue; // the pump doesn't reach it; the checker refuses this pairing
                     }

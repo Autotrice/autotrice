@@ -45,9 +45,9 @@ TEST(T8_283CardValuedReferencesPart2, PutCounterReadsSelfAndItsOwnTarget)
 // A ParentTarget part names the link before this one, not this link's arrows: the pair stays manual.
 TEST(T8_283CardValuedReferencesPart2, PutCounterKeepsAParentTargetPartManual)
 {
-    const FaceSupport support = checkFace(
-        QStringLiteral("PutCounter | Defined$ Self & ParentTarget | CounterType$ P1P1 | SubAbility$ DBPump\n"
-                       "SVar:DBPump:DB$ Pump | Defined$ Self"));
+    const FaceSupport support =
+        checkFace(QStringLiteral("PutCounter | Defined$ Self & ParentTarget | CounterType$ P1P1 | SubAbility$ DBPump\n"
+                                 "SVar:DBPump:DB$ Pump | Defined$ Self"));
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_FALSE(support.abilities[0].supported);
     EXPECT_TRUE(support.abilities[0].reasons.join(QLatin1Char(',')).contains(QLatin1String("defined:PutCounter")))

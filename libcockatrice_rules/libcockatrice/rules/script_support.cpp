@@ -2296,17 +2296,17 @@ void checkParams(const ScriptAbility &ability,
             if (ability.api == QLatin1String("Pump")) {
                 QStringList pumped;
                 if (ability.has(QStringLiteral("PumpZone"))) {
-                    for (const QString &zone : ability.param(QStringLiteral("PumpZone"))
-                                                   .split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    for (const QString &zone :
+                         ability.param(QStringLiteral("PumpZone")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                         pumped.append(zone.trimmed());
                     }
                 } else {
                     pumped.append(QStringLiteral("Battlefield"));
                 }
                 const auto zoneReached = [&](const DefinedSpec &part) {
-                    const QString zone = part.kind != DefinedSpec::ValidZone ? QString()
+                    const QString zone = part.kind != DefinedSpec::ValidZone     ? QString()
                                          : part.zone == QLatin1String("Library") ? QStringLiteral("Library")
-                                                                                : part.zone; // Hand, Exile
+                                                                                 : part.zone; // Hand, Exile
                     return zone.isEmpty() || pumped.contains(QLatin1String("All")) || pumped.contains(zone);
                 };
                 bool everyZone = zoneReached(defined);
