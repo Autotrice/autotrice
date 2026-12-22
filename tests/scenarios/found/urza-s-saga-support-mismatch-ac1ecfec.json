@@ -1,12 +1,15 @@
 {
     "cards": [
-        "Urza's Saga"
+        "Urza's Saga",
+        "Plains"
     ],
     "name": "urza-s-saga-support-mismatch-ac1ecfec",
     "origin": "found by sim_runner --probe-card \"Urza's Saga\" --policy first --seed 1 --probe-lore 2: support_mismatch (ability 0 \"2 T\" (granted): the cost {T} was not paid by the server (tap it by hand), though support says automated)",
     "setup": {
         "A": {
             "battlefield": [
+                "Plains",
+                "Plains"
             ],
             "hand": [
                 "Urza's Saga"
@@ -62,6 +65,16 @@
         {
             "do": "resolve_offer",
             "source": "Urza's Saga"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
         },
         {
             "card": "Urza's Saga",

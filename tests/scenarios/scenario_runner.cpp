@@ -256,6 +256,7 @@ private:
     QMap<QString, QPair<int, int>> refs; ///< "Name#2" -> (owner index, card id) as placed by setup, for the log only
     Event_PromptRequest lastPrompt;
     QString lastRefusal;
+    QString lastActivateReason; ///< reason of the last ABILITY_ACTIVATED notice (the server's payment issues)
     QMap<QString, QString> snapshots; ///< "snapshot" verb: name -> board()
     int initialCards[MAX_PLAYERS] = {}; ///< non-token cards per seat once setup is done (invariant 2)
     QSet<int> lastNotices; // notice types the last command sent
@@ -561,6 +562,7 @@ private:
         lastCode = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         lastRefusal.clear();
+        lastActivateReason.clear();
         lastNotices = g_noticeTypes;
         lastPrompt = {};
         for (const auto *item : ges.getGameEventList()) {
@@ -568,6 +570,9 @@ private:
             if (event.HasExtension(Event_GameLogNotice::ext)) {
                 const auto &notice = event.GetExtension(Event_GameLogNotice::ext);
                 lastNotices.insert(int(notice.notice_type()));
+                if (notice.notice_type() == Event_GameLogNotice::ABILITY_ACTIVATED) {
+                    lastActivateReason = QString::fromStdString(notice.reason());
+                }
                 if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED && lastRefusal.isEmpty()) {
                     lastRefusal = QString::fromStdString(notice.reason());
                 }
@@ -703,6 +708,15 @@ private:
             return {};
         } else if (verb == "tap_for_mana") {
             Server_Card *card = find(s, "card", by, "battlefield");
+            if (card && card->getTapped() && !s["card"].toString().contains('#')) {
+                // A bare name means "a Mountain": take an untapped one, so tapping twice uses two lands.
+                for (Server_Card *c : cardsNamed(s["card"].toString(), s["owner"].toString(by), "battlefield")) {
+                    if (!c->getTapped()) {
+                        card = c;
+                        break;
+                    }
+                }
+            }
             if (!card) {
                 return "no card " + s["card"].toString() + " on the battlefield";
             }
@@ -847,6 +861,11 @@ private:
         const QStringList offers = offerList();
         if (!offers.isEmpty()) {
             log << "  offers: " + offers.join(", ");
+        }
+        if (verb == "activate" && s["pay_cost"].toBool(false) && code == Response::RespOk &&
+            lastActivateReason.contains("cost not paid")) {
+            // The payment itself failed (for instance the pool is short): that is its own failure, whatever else is expected.
+            return "payment failed: " + lastActivateReason;
         }
         return expect(s["expect"].toObject(), code);
     }
