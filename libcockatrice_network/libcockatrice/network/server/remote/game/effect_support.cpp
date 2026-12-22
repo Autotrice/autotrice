@@ -4665,6 +4665,9 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         bool wholeCount = false; ///< C1-9: `Event$ DrawCards`: the body replaces the whole instruction
         /// T6: the line's board gate (Archmage Ascension): 1 holds, 0 does not, -1 cannot be measured here.
         int conditionHolds = 1;
+        /// D3: the EffectStatic that holds the line (-1: a permanent's own line); it is retired after the body.
+        int effectId = -1;
+        QList<const Server_Card *> remembered; ///< D3: what that Effect remembers (the body may read it)
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;
@@ -4756,9 +4759,27 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                            : serverrules::effectReplacementSources(game, library)) {
         for (const rules::ScriptAbility &r : source.lines) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
-            if ((spec.events & rules::ReplacementSpec::DrawEvent) && spec.kind != rules::ReplacementSpec::Inert) {
-                unsupported.append({source.card, source.controller, r});
+            if (!(spec.events & rules::ReplacementSpec::DrawEvent) || spec.kind == rules::ReplacementSpec::Inert) {
+                continue;
             }
+            // CR 614.5: the same Effect line gets no second opportunity inside a draw its own body makes.
+            if (ctx.usedReplacements.contains({source.card, source.card->getZoneChanges(), -1})) {
+                continue;
+            }
+            Candidate cand{source.card, source.controller, r};
+            cand.effectId = source.effectId;
+            cand.remembered = source.remembered;
+            if (spec.runChain) {
+                cand.chain = spec.runChain;
+                cand.bodyOk =
+                    bodies == DrawBodies::Allow && (g_drawBodiesTrusted || spec.bodySupported(*source.face));
+                cand.optional = cand.bodyOk && spec.runChain->optional;
+                if (spec.runChain->condition.conditional) {
+                    // T6: an Effect line's board gate is not measured here; refuse rather than ignore it.
+                    cand.conditionHolds = -1;
+                }
+            }
+            unsupported.append(cand);
         }
     }
 
@@ -4820,6 +4841,21 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         out.gapApi = c.line.api;
         out.refusalReason = QStringLiteral("%1 may change this draw; draw by hand").arg(c.card->getName());
     };
+    // D3: one body outcome. An Effect-held line carries its Effect (retired after the body) and what it remembers.
+    const auto bodyOutcome = [](const Candidate &c, int replaced) {
+        DrawOutcome outcome;
+        outcome.body = c.card;
+        outcome.bodyController = c.controller;
+        outcome.lineIndex = c.effectId >= 0 ? -1 : c.lineIndex;
+        outcome.optional = c.optional;
+        outcome.replacedDraws = replaced;
+        outcome.effectId = c.effectId;
+        if (c.effectId >= 0) {
+            outcome.line = c.line;
+            outcome.remembered = c.remembered;
+        }
+        return outcome;
+    };
     if (bodyLines.size() > 1 || (!bodyLines.isEmpty() && (!lines.isEmpty() || !deferredEmptyLibrary.isEmpty()))) {
         refuseBody(bodyLines.first());
         return out;
@@ -4848,7 +4884,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                     out.outcomes.append({1, nullptr, nullptr, -1});
                     continue;
                 }
-                out.outcomes.append({0, c.card, c.controller, c.lineIndex, c.optional, nullptr, step});
+                out.outcomes.append(bodyOutcome(c, step));
             }
             out.draws = skipFirst ? 1 : 0;
             return out;
@@ -5039,7 +5075,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             if (initialLibrarySize > 0) {
                 out.outcomes.append({initialLibrarySize, nullptr, nullptr, -1});
             }
-            out.outcomes.append({0, c.card, c.controller, c.lineIndex});
+            out.outcomes.append(bodyOutcome(c, 1));
             out.draws = initialLibrarySize;
             return out;
         }

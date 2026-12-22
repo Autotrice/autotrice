@@ -8661,8 +8661,10 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                     const rules::CardFace *bodyFace = faceOf(library, bodyCard);
-                    if (!bodyController || !bodyFace || outcome.lineIndex < 0 ||
-                        outcome.lineIndex >= bodyFace->replacements.size()) {
+                    const bool effectHeld = outcome.effectId >= 0;
+                    if (!bodyController || !bodyFace ||
+                        (effectHeld ? !outcome.line.isValid()
+                                    : (outcome.lineIndex < 0 || outcome.lineIndex >= bodyFace->replacements.size()))) {
                         const QString reason =
                             QStringLiteral("%1 may change this draw; draw by hand").arg(nameOf(bodyCard));
                         gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
@@ -8689,10 +8691,18 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                     const rules::ReplacementSpec bodySpec =
-                        rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
+                        effectHeld ? rules::ReplacementSpec::parse(*bodyFace, outcome.line)
+                                   : rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
                     effecthandlers::ReplacementBodyRequest request{handlerContext, bodyCard, bodyController, p,
                                                                    *bodyFace,      bodySpec};
-                    request.lineIndex = outcome.lineIndex; // #2054: a Draw link of the body skips this line
+                    request.lineIndex = effectHeld ? -1 : outcome.lineIndex; // #2054: a Draw link of the body skips this line
+                    if (effectHeld) {
+                        // The Effect's memory lives in its EffectStatic, not on the source card: seed it as the body's
+                        // Remembered set (Mangara's Tome puts the top card of the pile it exiled into its owner's hand).
+                        for (const Server_Card *held : outcome.remembered) {
+                            request.seededRemembered.append(const_cast<Server_Card *>(held));
+                        }
+                    }
                     request.usedReplacements = &dctx.usedReplacements;
                     request.chainUse = &chainUse;
                     request.libraryTakenBefore = &milledSoFar;
@@ -8721,6 +8731,12 @@ QString runResolveSegment(SegmentContext &seg,
                         Step step{Step::Handler, {}, 0};
                         step.effect = effect;
                         steps.append(step);
+                    }
+                    if (effectHeld) {
+                        // D3: the once-only Effect is used up after its body ran; undo puts it back.
+                        Step retire{Step::Handler, {}, 0};
+                        retire.effect = std::make_shared<RetireEffectEffect>(game, outcome.effectId);
+                        steps.append(retire);
                     }
                     if (halted) {
                         return prompts.refusal; // the body asked a question; empty when the cursor holds it

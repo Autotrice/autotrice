@@ -1,13 +1,16 @@
 /** @file t8_340_replacement_bodies_draw_p2_test.cpp
- *  @brief t8-340-replacement-bodies-draw-p2: Replacement bodies: Draw (part 2 of 3): Focused slice tests
- *         Uses made-up scripts only.
+ *  @brief t8-340-replacement-bodies-draw-p2: the Effect-held once-only Draw line ("the next time you would draw a
+ *         card this turn, ... instead", ending in the self-exile tail). The draw gate runs the body and then uses the
+ *         Effect up; undo restores the draw, the body's result and the Effect as one unit. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -18,11 +21,10 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -86,20 +88,39 @@ public:
 };
 
 const char *kScripts[][2] = {
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // TODO(slice): add made-up card scripts here and in makeDeck().
+    {"cantrip", "Name:Test Cantrip\nManaCost:U\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 1\n"},
+    // Words of Worship, made up under another name: an Effect that replaces the next draw with 5 life, then ends.
+    {"worship", "Name:Test Worship\nManaCost:1\nTypes:Sorcery\n"
+                "A:SP$ Effect | ReplacementEffects$ DrawReplace\n"
+                "SVar:DrawReplace:Event$ Draw | ValidPlayer$ You | ReplaceWith$ WordLife | Description$ x\n"
+                "SVar:WordLife:DB$ GainLife | LifeAmount$ 5 | SubAbility$ ExileEffect\n"
+                "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
+    // Words of Wilding, made up under another name: the same shape with a token body.
+    {"wilding", "Name:Test Wilding\nManaCost:1\nTypes:Sorcery\n"
+                "A:SP$ Effect | ReplacementEffects$ DrawReplace\n"
+                "SVar:DrawReplace:Event$ Draw | ValidPlayer$ You | ReplaceWith$ WildToken | Description$ x\n"
+                "SVar:WildToken:DB$ Token | TokenOwner$ You | TokenScript$ g_2_2_bear | SubAbility$ ExileEffect\n"
+                "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
 };
 
-std::string makeDeck()
-{
+const char *kTokenScripts[][2] = {
+    {"g_2_2_bear", "Name:Bear\nManaCost:no cost\nColors:green\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeDeck(){
     DeckList deck;
+    for (const char *name : {"Test Worship", "Test Wilding", "Test Cantrip"}) {
+        deck.addCard(name, "main");
+    }
     for (int i = 0; i < 30; ++i) {
-        deck.addCard("Test Bear", "main");
+        deck.addCard("Forest", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
 
-class T8340ReplacementBodiesDrawP2Test : public ::testing::Test
+class OnceOnlyDrawBodyTest : public ::testing::Test
 {
 protected:
     QuietRng testRng;
@@ -115,6 +136,9 @@ protected:
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        for (const auto &[path, text] : kTokenScripts) {
+            server.library.addTokenScript(path, text);
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -132,7 +156,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame(bool commander = false, bool automate = true)
+    void startGame(bool automate = true)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -149,7 +173,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = commander,
+                          .commanderRules = false,
                           .automateCardEffects = automate};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
@@ -173,6 +197,16 @@ protected:
     static Server_CardZone *zone(Server_Player *player, const char *name)
     {
         return player->getZones().value(name, nullptr);
+    }
+
+    static int size(Server_Player *player, const char *name)
+    {
+        return static_cast<int>(zone(player, name)->getCards().size());
+    }
+
+    static int life(Server_Player *player)
+    {
+        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
     }
 
     static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
@@ -214,22 +248,84 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static QString noticeText(const GameEventStorage &ges)
+    /// The Effect held by @p player that carries replacement lines.
+    int heldDrawReplacements(Server_Player *player) const
     {
-        for (const auto &gec : ges.getGameEventList()) {
-            if (gec.has_event() && gec.event().HasExtension(Event_GameLogNotice::ext)) {
-                return QString::fromStdString(gec.event().GetExtension(Event_GameLogNotice::ext).message());
+        int held = 0;
+        for (const auto &effect : game->getEffectStatics()) {
+            if (effect.controllerId == player->getPlayerId() && !effect.replacements.isEmpty()) {
+                ++held;
             }
         }
-        return {};
+        return held;
+    }
+
+    /// The gap records written so far, as `code: detail`, for a failing expectation.
+    QStringList gaps() const
+    {
+        QStringList out;
+        for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+            out << gap.code + QStringLiteral(": ") + gap.detail;
+        }
+        return out;
     }
 };
 
-TEST_F(T8340ReplacementBodiesDrawP2Test, TodoReplaceWithFailingServerTest)
+TEST_F(OnceOnlyDrawBodyTest, GainLifeReplacesTheDrawThenRetiresAndUndoRestores)
 {
-    // TODO(slice): test normal resolution, undoResolve(), and automation-off / manual refusal.
     startGame();
-    EXPECT_NE(put(players[0], "Test Bear"), nullptr);
+    Server_Card *worship = put(players[0], "Test Worship", ZoneNames::STACK);
+    Server_Card *cantrip = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+    const int lifeBefore = life(players[0]);
+
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], worship, cast), Response::RespOk);
+    ASSERT_EQ(heldDrawReplacements(players[0]), 1);
+
+    GameEventStorage draw;
+    ASSERT_EQ(resolve(players[0], cantrip, draw), Response::RespOk);
+    EXPECT_EQ(life(players[0]), lifeBefore + 5);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+    EXPECT_EQ(heldDrawReplacements(players[0]), 0) << "the once-only Effect is used up";
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(life(players[0]), lifeBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+    EXPECT_EQ(heldDrawReplacements(players[0]), 1) << "undo puts the Effect back";
+}
+
+TEST_F(OnceOnlyDrawBodyTest, TokenReplacesTheDrawThenRetires)
+{
+    startGame();
+    Server_Card *wilding = put(players[0], "Test Wilding", ZoneNames::STACK);
+    Server_Card *cantrip = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+    const int tableBefore = size(players[0], ZoneNames::TABLE);
+
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], wilding, cast), Response::RespOk);
+    GameEventStorage draw;
+    ASSERT_EQ(resolve(players[0], cantrip, draw), Response::RespOk) << gaps().join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::TABLE), tableBefore + 1) << "a Bear token instead of the card";
+    EXPECT_EQ(heldDrawReplacements(players[0]), 0);
+}
+
+TEST_F(OnceOnlyDrawBodyTest, AutomationOffKeepsTheEffectLineManual)
+{
+    // Automation off: even creating the Effect is left to the player, so the draw replacement never runs.
+    startGame(false);
+    Server_Card *worship = put(players[0], "Test Worship", ZoneNames::STACK);
+    GameEventStorage cast;
+    EXPECT_NE(resolve(players[0], worship, cast), Response::RespOk);
+    EXPECT_EQ(heldDrawReplacements(players[0]), 0);
 }
 
 } // namespace
