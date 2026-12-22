@@ -124,16 +124,14 @@ TEST(T8ActingPlayerReader, ControlsAlternativesAreAnOrOfProperties)
     EXPECT_TRUE(spec.selector.isSupported()) << spec.selector.unsupported.join(',').toStdString();
 }
 
-TEST(T8ActingPlayerReader, GainControlTakesTheSharedReaderForms)
+TEST(T8ActingPlayerReader, NewControllerUnreadFormsStayManual)
 {
-    // NewController goes through the same player table, so the imprinted / remembered controller is read.
-    EXPECT_EQ(joined(faceReasons("A:SP$ GainControl | Defined$ Self | NewController$ ImprintedController\n")),
-              QString());
-    EXPECT_EQ(joined(faceReasons("A:SP$ GainControl | Defined$ Self | NewController$ RememberedController\n")),
-              QString());
-    // Opponent is the only opponent in a two-player game; several refuse at resolve, never picking one.
-    EXPECT_EQ(joined(faceReasons("A:SP$ GainControl | Defined$ Self | NewController$ Opponent\n")), QString());
-    // A word the table does not know stays manual.
-    EXPECT_TRUE(faceReasons("A:SP$ GainControl | Defined$ Self | NewController$ NonsenseController\n")
-                    .contains(QStringLiteral("newController:NonsenseController")));
+    // NewController$ goes through the same player table, but its accepting table (ControlSpec) is another slice's
+    // file, so these forms stay manual here with their own reason for a later slice.
+    for (const char *who : {"ImprintedController", "RememberedController", "Opponent", "NonsenseController"}) {
+        EXPECT_TRUE(faceReasons(QStringLiteral("A:SP$ GainControl | Defined$ Self | NewController$ %1\n")
+                                    .arg(QString::fromLatin1(who)))
+                        .contains(QStringLiteral("newController:%1").arg(QString::fromLatin1(who))))
+            << who;
+    }
 }
