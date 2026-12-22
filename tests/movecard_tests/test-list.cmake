@@ -827,6 +827,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_339_replacement_bodies_draw_p1_test
   train_t8_341_replacement_bodies_draw_p3_test
   t8_367_card_valued_references_choosecard_forms_p1_test
+  t8_417_zone_moves_that_leave_a_static_effect_test
   t8_412_turn_face_up_replacements_test
   train_t8_444_guards_after_damage_destroy_or_counter_test
   t8_434_effect_remembers_what_it_moved_test
