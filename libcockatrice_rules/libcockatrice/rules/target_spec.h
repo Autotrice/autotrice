@@ -35,6 +35,10 @@ struct TargetSpec
     /// than the source's controller (serverrules::controlsMoreLandsThanYou). A plain player term in the same list
     /// lifts it, as it does for activeOnly.
     bool moreLandsThanYou = false;
+    /// `Player.attackedWithCreaturesThisTurn` / `Opponent.attackedWithCreaturesThisTurn`: the targeted player must
+    /// have declared an attack with a creature this turn (server_cast_restrictions reads the same record). A plain
+    /// player term in the same list lifts it.
+    bool attackedWithCreaturesThisTurn = false;
     bool hasCards = false;
     ValidSelector cards;
     /// The terms that allow cards, as written (`Any` included).

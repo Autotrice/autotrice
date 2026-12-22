@@ -763,6 +763,16 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
             return Legality::Illegal;
         }
     }
+    if (spec.attackedWithCreaturesThisTurn) {
+        // The player must have declared an attack with a creature this turn; the history keeps it per attacking
+        // player (the same record the cast restriction reads).
+        const auto history = player->getGame() ? player->getGame()->getTurnHistory() : nullptr;
+        if (!history || history->attackedOpponentsByPlayer.value(player->getPlayerId()).isEmpty()) {
+            reason = QStringLiteral("%1 did not attack with a creature this turn")
+                         .arg(QString::fromStdString(player->getUserInfo()->name()));
+            return Legality::Illegal;
+        }
+    }
     if (library && targeting) {
         // CANT-TARGET: a `Mode$ CantTarget` static on the board names this player.
         reason = serverrules::cantTargetPlayerRefusal(player->getGame(), *library, caster, targeting, player);

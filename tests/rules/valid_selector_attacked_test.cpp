@@ -20,6 +20,9 @@ TEST(ValidSelectorAttacked, Supported)
 {
     EXPECT_TRUE(ValidSelector::parse("Creature.YouCtrl+attackedThisTurn").isSupported());
     EXPECT_TRUE(ValidSelector::parse("Creature.!attackedThisTurn").isSupported());
+    // blockedThisTurn reads a turn-history record, so it no longer needs the combat flag.
+    EXPECT_TRUE(ValidSelector::parse("Creature.blockedThisTurn").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Creature.!blockedThisTurn").isSupported());
 }
 
 TEST(ValidSelectorAttacked, Matches)
@@ -41,7 +44,7 @@ TEST(ValidSelectorAttacked, Negated)
 // Q1c: source-relative combat and zone qualifiers.
 TEST(ValidSelectorCombatZone, CombatRefsNeedTheCaller)
 {
-    for (const char *form : {"Creature.blockedThisTurn", "Creature.blockingRemembered", "Creature.blockedRemembered",
+    for (const char *form : {"Creature.blockingRemembered", "Creature.blockedRemembered",
                              "Creature.blockedByRemembered", "Creature.blockedBySourceLKI"}) {
         EXPECT_FALSE(ValidSelector::parse(form).isSupported()) << form;
         EXPECT_TRUE(ValidSelector::parse(form, false, false, true).isSupported()) << form;

@@ -38,6 +38,10 @@ struct LandPlayStatic
     /// printed line keeps its reason).
     bool rememberedPlayer = false;
     ValidSelector::PlayerTerm target;
+    /// `...attackedWithCreaturesThisTurn` in the Player$/Affected$ term: the player must have declared an attack
+    /// with a creature this turn. The shared PlayerTerm reader keeps to the player words, so this static takes the
+    /// property off the text itself and enforces it in @ref affects.
+    bool attackedWithCreaturesThisTurn = false;
     StaticCondition condition; ///< a gate (`IsPresent$`, `CheckSVar$`, ...): the static applies only while it holds
     QStringList reasons;
 
@@ -50,11 +54,15 @@ struct LandPlayStatic
     /// @p moreLands: for a `withMoreLandsThanYou` Player$, whether that player controls more lands than the static's
     /// controller (unset: the board can't be read). An unreadable count never restricts. @p isRememberedPlayer: for a
     /// `Player.IsRemembered` line, whether that player is one the hosting Effect remembered.
+    /// @p attackedWithCreatures: for an `attackedWithCreaturesThisTurn` term, whether that player declared an attack
+    /// with a creature this turn.
     [[nodiscard]] bool
-    affects(bool isController, std::optional<bool> moreLands = std::nullopt, bool isRememberedPlayer = false) const
+    affects(bool isController, std::optional<bool> moreLands = std::nullopt, bool isRememberedPlayer = false,
+            bool attackedWithCreatures = false) const
     {
         return (!rememberedPlayer || isRememberedPlayer) && target.allows(isController) &&
-               target.moreLands(moreLands) == Match::Yes;
+               target.moreLands(moreLands) == Match::Yes &&
+               (!attackedWithCreaturesThisTurn || attackedWithCreatures);
     }
 
     /// Lines without `AdjustLandPlays$` are not this static (present false).

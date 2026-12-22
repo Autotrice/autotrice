@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -370,11 +371,11 @@ TEST_F(ValidCombatZoneTest, RememberedCombatFactsAndZoneFacts)
     EXPECT_EQ(test("Creature.blockingRemembered", filled(other, remembered)), rules::Match::No);
     EXPECT_EQ(test("Creature.blockedByRemembered", filled(attacker, {blocker})), rules::Match::Yes);
     EXPECT_EQ(test("Creature.blockedByRemembered", filled(other, {blocker})), rules::Match::No);
-    // blockedThisTurn reads the current combat; with none it is unknown.
+    // blockedThisTurn reads the turn history's block record (none here), so outside combat it is No, not unknown.
     EXPECT_EQ(test("Creature.blockedThisTurn", filled(blocker, {})), rules::Match::Yes);
     EXPECT_EQ(test("Creature.blockedThisTurn", filled(other, {})), rules::Match::No);
     game->getCombat().setAttacks({});
-    EXPECT_EQ(test("Creature.blockedThisTurn", filled(blocker, {})), rules::Match::Unknown);
+    EXPECT_EQ(test("Creature.blockedThisTurn", filled(blocker, {})), rules::Match::No);
     // Zones: factsOf reads the zone a card is in.
     Server_Card *inHand = put(players[0], "Test Bear", ZoneNames::HAND);
     ASSERT_NE(inHand, nullptr);
@@ -382,6 +383,54 @@ TEST_F(ValidCombatZoneTest, RememberedCombatFactsAndZoneFacts)
     EXPECT_EQ(test("Card.inZoneHand", handFacts), rules::Match::Yes);
     EXPECT_EQ(test("Card.inZoneGraveyard", handFacts), rules::Match::No);
     EXPECT_EQ(test("Card.inZoneHand", serverrules::factsOf(server.library, blocker, true)), rules::Match::No);
+}
+
+// BLOCKED-THIS-TURN: the block record outlives the combat, so the selector still answers after the attacks are
+// cleared, answers No for a bystander, and is dropped when the blocks are unconfirmed.
+TEST_F(ValidCombatZoneTest, BlockRecordOutlivesCombat)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Giant");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    Server_Card *other = put(players[1], "Test Bear");
+    ASSERT_TRUE(attacker && blocker && other);
+    setCombat(game, attacker, blocker);
+    auto test = [&](Server_Card *card) {
+        rules::CardFacts facts = serverrules::factsOf(server.library, card, true);
+        serverrules::fillCombatRelations(facts, card, nullptr, nullptr, game->getCombat(), nullptr);
+        return rules::ValidSelector::parse(QStringLiteral("Creature.blockedThisTurn")).matches(facts);
+    };
+    EXPECT_EQ(test(blocker), rules::Match::Yes); // live combat
+    game->noteBlocksLocked(true);
+    game->getCombat().setAttacks({});
+    EXPECT_EQ(test(blocker), rules::Match::Yes); // past the combat
+    EXPECT_EQ(test(other), rules::Match::No);
+    game->noteBlocksLocked(false);
+    EXPECT_EQ(test(blocker), rules::Match::No); // blocks unconfirmed
+}
+
+// A real block lock through the confirm command records the blockers, so a lock path that skips the record fails
+// here (the direct noteBlocksLocked call above cannot catch that).
+TEST_F(ValidCombatZoneTest, BlockRecordFromTheConfirmPath)
+{
+    startGame();
+    Server_Card *attacker = put(players[0], "Test Giant");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    ASSERT_TRUE(attacker && blocker);
+    setCombat(game, attacker, blocker, /*settled=*/false);
+    game->getCombat().setAttackersConfirmed(true);
+    game->setActivePhase(6);
+    Command_ConfirmCombat cmd;
+    cmd.set_step(Command_ConfirmCombat::BLOCKERS);
+    cmd.set_force(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->cmdConfirmCombat(cmd, rc, ges), Response::RespOk);
+    ASSERT_TRUE(game->getCombat().getBlockersConfirmed());
+    game->getCombat().setAttacks({});
+    EXPECT_EQ(rules::ValidSelector::parse(QStringLiteral("Creature.blockedThisTurn"))
+                  .matches(serverrules::factsOf(server.library, blocker, true)),
+              rules::Match::Yes);
 }
 
 } // namespace

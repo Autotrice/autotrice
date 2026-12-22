@@ -575,6 +575,8 @@ static void lockBlocksIfAllConfirmed(Server_Game *game, GameEventStorage &ges)
         return;
     }
     state.setBlockersConfirmed(true);
+    // BLOCKED-THIS-TURN: the blocks are settled, so record them in the turn history (they outlive the combat).
+    game->noteBlocksLocked(true);
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     if (library) {
         offerBlockTriggers(game, *library, ges);
@@ -963,8 +965,10 @@ static QString confirmBlockers(Server_Game *game,
             return QStringLiteral("damage was already dealt; the blockers can't be unconfirmed");
         }
         if (state.getBlockersConfirmed()) {
-            // Blocks are open again, so the block triggers offered when they locked are taken back.
+            // Blocks are open again, so the block triggers offered when they locked are taken back, and so is the
+            // turn history's record of them (a re-lock records them again).
             withdrawBlockOffers(game, ges);
+            game->noteBlocksLocked(false);
             state.setBlockersConfirmed(false);
         }
         for (const int id : forPlayers) {
@@ -1003,6 +1007,8 @@ static QString confirmBlockers(Server_Game *game,
     if (state.getBlockConfirmedBy().contains(state.defendingPlayers())) {
         // The last defending player confirmed: blocks are locked for everyone.
         state.setBlockersConfirmed(true);
+        // BLOCKED-THIS-TURN: the blocks are settled, so record them in the turn history.
+        game->noteBlocksLocked(true);
         offerBlockTriggers(game, library, ges);
     }
     refreshIssues(game, library);
