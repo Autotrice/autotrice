@@ -63,17 +63,20 @@ TEST(RepeatEachPlayerCounts, OtherCountsAreRefused)
              "Count$Valid Creature.RememberedPlayerCtrl,Land",             // an alternative about everyone
              "Count$Valid Creature.attacking RememberedPlayer",            // combat
              "Count$Valid Card.IsRemembered+RememberedPlayerCtrl",         // remembered cards
-             "Count$Valid Creature.RememberedPlayerCtrl+ChosenColor",      // set by another link
              "Count$Valid Creature.LastTurnAttacker+RememberedPlayerCtrl", // not a word the selector knows
              "Count$Valid Creature.RememberedPlayerCtrl$CardPower",        // a sum
              "Count$Valid Creature.RememberedPlayerCtrl/Minus.Y",          // a named operand
-             "Count$Valid Creature.RememberedPlayerCtrl/ThirdUp",          // math the server doesn't do
              "Count$ValidGraveyard Card.YouOwn+RememberedPlayerCtrl",      // two owners
              "Count$ValidHand Creature.RememberedPlayerCtrl",              // a hidden zone: only its size is public
              "RememberedLKI$Valid Card.RememberedPlayerCtrl",
          }) {
         EXPECT_EQ(countOf(x), "repeat:LoseLife.LifeAmount.expr") << x;
     }
+    // ChosenColor is the spell's own colour (a ChooseColor link), and rounding a third is known math.
+    EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl+ChosenColor"),
+              "Count$Valid Creature.TargetedPlayerCtrl+ChosenColor");
+    EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl/ThirdUp"),
+              "Count$Valid Creature.TargetedPlayerCtrl/ThirdUp");
     // #2200: the CountExpr judges the words left over, so the others' cards are a plain count, and a hand's size is
     // public.
     EXPECT_EQ(countOf("Count$Valid Creature.!RememberedPlayerCtrl"), "Count$Valid Creature.!TargetedPlayerCtrl");
