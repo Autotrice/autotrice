@@ -3909,7 +3909,8 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             !spell->getFaceDown() && (castFrom == ZoneNames::HAND || castFrom == ZoneNames::COMMAND);
         QString why = serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
         if (why.isEmpty()) {
-            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, request.altCost); // FLASH-TIMING
+            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, request.altCost,
+                                                 request.hasX ? request.x : -1); // FLASH-TIMING
         }
         if (!why.isEmpty()) {
             Event_GameLogNotice refusal;
