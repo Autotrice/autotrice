@@ -10,9 +10,8 @@ using namespace rules;
 namespace
 {
 
-QStringList linkReasons(const QString &ability,
-                        const QMap<QString, QString> &svars = {},
-                        const TriggerScope &scope = {})
+QStringList
+linkReasons(const QString &ability, const QMap<QString, QString> &svars = {}, const TriggerScope &scope = {})
 {
     const ScriptAbility link = ScriptAbility::parse(ability);
     return checkAbilityLink(link, false, &svars, scope);
@@ -65,7 +64,8 @@ TEST(T8163TriggerEventObjects, OtherBlockingShapesStayManual)
 {
     const TriggerScope scope = attackerScope();
     for (const char *ability :
-         {"AB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | Blocking$ TriggeredBlocker",
+         {"AB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | Blocking$ "
+          "TriggeredBlocker",
           "AB$ ChangeZone | Origin$ Hand | Destination$ Hand | ChangeType$ Creature | Blocking$ TriggeredAttacker",
           "AB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 2 | "
           "Blocking$ TriggeredAttacker"}) {
@@ -78,8 +78,8 @@ TEST(T8163TriggerEventObjects, OtherBlockingShapesStayManual)
 // Floating Shield: protection from the colour chosen for the source permanent.
 TEST(T8163TriggerEventObjects, ProtectionGainsTheChosenColor)
 {
-    const QStringList reasons =
-        linkReasons(QStringLiteral("AB$ Protection | Cost$ Sac<1/CARDNAME> | ValidTgts$ Creature | Gains$ ChosenColor"));
+    const QStringList reasons = linkReasons(
+        QStringLiteral("AB$ Protection | Cost$ Sac<1/CARDNAME> | ValidTgts$ Creature | Gains$ ChosenColor"));
     EXPECT_FALSE(reasons.contains(QStringLiteral("param:Protection.Gains"))) << joined(reasons).toStdString();
 }
 
@@ -94,7 +94,8 @@ TEST(T8163TriggerEventObjects, UnknownProtectionGainsStaysManual)
 // The Lord of Pain: damage to another target player, not the one who activated the trigger.
 TEST(T8163TriggerEventObjects, DealDamageTargetsAPlayerOtherThanTheTriggeredActivator)
 {
-    const QMap<QString, QString> svars = {{QStringLiteral("X"), QStringLiteral("TriggeredSpellAbility$CardManaCostLKI")}};
+    const QMap<QString, QString> svars = {
+        {QStringLiteral("X"), QStringLiteral("TriggeredSpellAbility$CardManaCostLKI")}};
     const QStringList reasons = linkReasons(
         QStringLiteral("DB$ DealDamage | ValidTgts$ Player.!TriggeredActivator | NumDmg$ X"), svars, spellCastScope());
     EXPECT_FALSE(reasons.contains(QStringLiteral("valid:ValidTgts.Player.!TriggeredActivator")))
@@ -104,7 +105,8 @@ TEST(T8163TriggerEventObjects, DealDamageTargetsAPlayerOtherThanTheTriggeredActi
 // The activator is a trigger event object: a chain outside such a trigger keeps the line manual.
 TEST(T8163TriggerEventObjects, ExcludingTheTriggeredActivatorNeedsATriggerThatNamesIt)
 {
-    const QMap<QString, QString> svars = {{QStringLiteral("X"), QStringLiteral("TriggeredSpellAbility$CardManaCostLKI")}};
+    const QMap<QString, QString> svars = {
+        {QStringLiteral("X"), QStringLiteral("TriggeredSpellAbility$CardManaCostLKI")}};
     const QStringList reasons =
         linkReasons(QStringLiteral("DB$ DealDamage | ValidTgts$ Player.!TriggeredActivator | NumDmg$ X"), svars);
     EXPECT_TRUE(reasons.contains(QStringLiteral("valid:ValidTgts.Player.!TriggeredActivator")))
@@ -118,10 +120,9 @@ TEST(T8163TriggerEventObjects, ActivatorExclusionReadsBothBases)
     EXPECT_FALSE(linkReasons(QStringLiteral("DB$ DealDamage | ValidTgts$ Player | NumDmg$ 1"), {}, scope)
                      .contains(QStringLiteral("valid:Player")));
     for (const char *valid : {"Player.!TriggeredActivator", "Opponent.!TriggeredActivator"}) {
-        const QStringList reasons =
-            linkReasons(QStringLiteral("DB$ DealDamage | ValidTgts$ ") + QString::fromLatin1(valid) +
-                            QStringLiteral(" | NumDmg$ 1"),
-                        {}, scope);
+        const QStringList reasons = linkReasons(QStringLiteral("DB$ DealDamage | ValidTgts$ ") +
+                                                    QString::fromLatin1(valid) + QStringLiteral(" | NumDmg$ 1"),
+                                                {}, scope);
         EXPECT_TRUE(reasons.isEmpty()) << valid << ' ' << joined(reasons).toStdString();
     }
 }

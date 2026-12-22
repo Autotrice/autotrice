@@ -776,8 +776,7 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
     if (spec.notTriggeredActivator) {
         // `Player.!TriggeredActivator` (The Lord of Pain): another player than the one who activated the trigger.
         // The offer's record names the activator; without it the answer is Unknown, never a silent Yes.
-        const int activator =
-            targeting && targeting->isOfferedTrigger() ? targeting->getOfferedEvent().activator : -1;
+        const int activator = targeting && targeting->isOfferedTrigger() ? targeting->getOfferedEvent().activator : -1;
         if (activator < 0) {
             reason = QStringLiteral("can't tell who activated the trigger; resolve it by hand");
             return Legality::Unknown;

@@ -926,8 +926,7 @@ public:
                                 Server_Player *_owner,
                                 int _attackerPlayerId,
                                 int _attackerCardId)
-        : game(_game), card(_card), owner(_owner), attackerPlayerId(_attackerPlayerId),
-          attackerCardId(_attackerCardId)
+        : game(_game), card(_card), owner(_owner), attackerPlayerId(_attackerPlayerId), attackerCardId(_attackerCardId)
     {
     }
 
@@ -956,9 +955,9 @@ public:
         const rules::CardScriptLibrary *library =
             game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
         if (library) {
-            combat::offerBlockTriggers(game, *library, ges,
-                                       {{attackerPlayerId, attackerCardId, owner->getPlayerId(), card->getId(),
-                                         becomesBlocked}});
+            combat::offerBlockTriggers(
+                game, *library, ges,
+                {{attackerPlayerId, attackerCardId, owner->getPlayerId(), card->getId(), becomesBlocked}});
         }
     }
 
