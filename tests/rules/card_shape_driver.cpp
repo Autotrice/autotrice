@@ -17,7 +17,7 @@
 //                /You+Opp): "Creature.YouCtrl,Player" -> Creature,Player/You. Types other than Creature, Player,
 //                Land, Permanent, Card become Other. Numbers and X are dropped.
 //   Defined, ChangeType    the same without the controller class.
-//   Origin, Destination   the zone names, sorted.
+//   (Origin, Destination zones are not part of the key: they multiplied shapes without changing the engine path.)
 //   SubAbility, Execute   the API of the SVar named (Draw, ChangeZone, ...; ? when missing), not its name.
 //   Cost         the sorted cost kinds: mana, T, Sac, PayLife, SubCounter, ... (the token before `<`; amounts dropped).
 //
@@ -173,7 +173,7 @@ bool textOnlyParam(const QString &k)
 
 bool alwaysKept(const QString &k)
 {
-    return k == "Cost" || k == "Origin" || k == "Destination" || k == "Defined" || k == "ValidTgts" ||
+    return k == "Cost" || k == "Defined" || k == "ValidTgts" ||
            k == "ValidCard" || k == "ChangeType" || k == "SubAbility" || k == "Execute";
 }
 
@@ -207,9 +207,7 @@ QString lineShape(const QString &kind, const ScriptAbility &a, const QMap<QStrin
             continue;
         }
         if (k == "Origin" || k == "Destination") {
-            QStringList z = v.trimmed().split(',', Qt::SkipEmptyParts);
-            z.sort();
-            names << k + "=" + z.join(',');
+            continue;
         } else if (k == "ValidTgts" || k == "ValidCard") {
             names << k + "=" + targetClass(v);
         } else if (k == "Defined" || k == "ChangeType") {
@@ -381,8 +379,8 @@ TEST(CardShapes, ShapeKeys)
         "AB$ ChangeZone | Cost$ 1 | Origin$ Library,Graveyard | Destination$ Battlefield | ChangeType$ Land.YouCtrl | "
         "ChangeNum$ X | SubAbility$ DBDraw | ValidCard$ Creature.OppCtrl+Other");
     EXPECT_EQ(lineShape("AB", sub, svars).toStdString(),
-              std::string("AB:ChangeZone[ChangeNum,ChangeType=Land,Cost=mana,Destination=Battlefield,"
-                          "Origin=Graveyard,Library,SubAbility=Draw,ValidCard=Creature/Opp]"));
+              std::string("AB:ChangeZone[ChangeNum,ChangeType=Land,Cost=mana,"
+                          "SubAbility=Draw,ValidCard=Creature/Opp]"));
     EXPECT_EQ(costKinds("1 W PayLife<2> SubCounter<1/P1P1>").toStdString(), "PayLife,SubCounter,mana");
 }
 
