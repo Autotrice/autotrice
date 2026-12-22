@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
@@ -40,6 +41,8 @@
 #include <libcockatrice/rules/mana_convert_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/trigger_spec.h>
+#include <libcockatrice/rules/triggers/event_params.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
@@ -682,7 +685,8 @@ QString bonusLetters(Server_Game *game,
                      QList<int> &reflectedKinds)
 {
     QString letters;
-    for (Server_Player *holder : serverrules::livePlayers(game)) {
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    for (Server_Player *holder : players) {
         const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE, nullptr);
         if (!table) {
             continue;
@@ -704,6 +708,35 @@ QString bonusLetters(Server_Game *game,
                 if (match == rules::Match::Unknown || !bonus.unsupported.isEmpty()) {
                     unreadable = source->getName();
                     continue;
+                }
+                // The trigger's intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$ ...) is judged now,
+                // with the tapping player as "you" and the bonus's permanent as the source.
+                if (bonus.gate.conditional) {
+                    const rules::Match gate =
+                        serverrules::gateConditionHolds(game, library, bonus.gate, *face, player, source);
+                    if (gate == rules::Match::No) {
+                        continue;
+                    }
+                    if (gate == rules::Match::Unknown) {
+                        unreadable = source->getName();
+                        continue;
+                    }
+                }
+                if (!bonus.checkDefinedPlayer.isEmpty()) {
+                    // CheckDefinedPlayer$ You.isMonarch and friends: who holds the designation the trigger names.
+                    rules::TriggerSpec::DesignationCondition designation =
+                        rules::TriggerSpec::DesignationCondition::None;
+                    if (!rules::eventparams::designationCondition(bonus.checkDefinedPlayer, designation)) {
+                        unreadable = source->getName();
+                        continue;
+                    }
+                    const bool initiative = designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
+                    const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE
+                                                                             : Command_SetDesignation::MONARCH);
+                    const bool opponents = designation == rules::TriggerSpec::DesignationCondition::OpponentIsMonarch;
+                    if (holder < 0 || (holder == player->getPlayerId()) == opponents) {
+                        continue;
+                    }
                 }
                 if (bonus.producedChosen || !bonus.producedMatch.isEmpty()) {
                     if (!baseExact) {
@@ -737,6 +770,20 @@ QString bonusLetters(Server_Game *game,
                     const QChar chosen = colorLetter(source->getChosenColor());
                     if (!chosen.isNull()) {
                         letters += chosen; // the source chose a colour; nothing chosen adds nothing
+                    }
+                    continue;
+                }
+                if (bonus.counted) {
+                    // `Produced$ G | Amount$ X`: repeat the fixed letters by the count on this board.
+                    const rules::BoardView board = serverrules::buildBoard(
+                        players, library, player, source, serverrules::anyTypeChangingStatic(players, library));
+                    const std::optional<int> count = bonus.count.evaluate(board);
+                    if (!count) {
+                        unreadable = source->getName();
+                        continue;
+                    }
+                    for (int i = 0; i < *count; ++i) {
+                        letters += bonus.fixed;
                     }
                     continue;
                 }

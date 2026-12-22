@@ -4208,10 +4208,14 @@ void checkChain(const CardFace &face,
         }
     }
     // REMEMBERED-PLAY: a `Valid$` without IsRemembered plus a `ValidZone$` picks from a zone (Baral's Expertise) and
-    // reads no remembering.
+    // reads no remembering. The exiled-with store is the exception: the handler reads it, so a selector naming it
+    // may also filter on IsRemembered (Elite Arcanist).
+    const bool playExiledWith =
+        namesPositiveTerm(ability.param(QStringLiteral("Valid")), QStringLiteral("ExiledWithSource")) &&
+        ability.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String("Exile");
     const bool playZonePool =
         ability.has(QStringLiteral("Valid")) && ability.has(QStringLiteral("ValidZone")) &&
-        !namesPositiveTerm(ability.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered"));
+        (!namesPositiveTerm(ability.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered")) || playExiledWith);
     // PLAY-SELF / PLAY-EXILE: these name the source card or cards kept on it, not a remembering of this chain.
     // PLAY-LINKS: TopOfLibrary, the trigger's own card, the source's attachments and an earlier target are read from
     // the context or the board too; Remembered.ExiledWithSource reads the source's exiled-with records when nothing was
