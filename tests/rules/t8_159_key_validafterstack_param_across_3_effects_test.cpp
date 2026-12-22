@@ -94,6 +94,19 @@ TEST(T8_159_ValidAfterStack, TheMayPlaySpellingIsAnotherMechanism)
                  QStringLiteral("param:DealDamage.ValidAfterStack"));
 }
 
+TEST(T8_159_ValidAfterStack, CountedFormsKeepTheirPlayerBase)
+{
+    // The picker tests spec.players before counting: `Opponent.` in a counted form never admits the caster.
+    const AfterStackTargets opponents =
+        AfterStackTargets::parse(QStringLiteral("Ability.IsTargeting Opponent.HasCardsInHand_Card_GE2"));
+    EXPECT_TRUE(opponents.isSupported());
+    EXPECT_EQ(opponents.spec.players, TargetSpec::OpponentsOnly);
+    const AfterStackTargets anyone =
+        AfterStackTargets::parse(QStringLiteral("Ability.IsTargeting Player.HasCardsInGraveyard_Creature_LE2"));
+    EXPECT_TRUE(anyone.isSupported());
+    EXPECT_EQ(anyone.spec.players, TargetSpec::Any);
+}
+
 TEST(T8_159_ValidAfterStack, ALinkWithNoPlayerTargetHasNothingToRestrict)
 {
     expectReason(QStringLiteral("AB$ DealDamage | Cost$ R | Defined$ Opponent | NumDmg$ 2 | "

@@ -1387,12 +1387,17 @@ Legality afterStackTargetLegality(const rules::CardScriptLibrary &library,
     if (!after.written || !after.isSupported()) {
         return Legality::Legal; // the support check keeps a script with such a form manual
     }
-    if (after.compare == rules::PlayerSpec::CountCompare::None) {
-        if (after.spec.players == rules::TargetSpec::None) {
-            return Legality::Legal;
+    // The selector's player base (`Player` / `Opponent`) restricts the target on its own, for the counted forms too:
+    // an `Opponent.HasCardsInHand_...` never admits the caster.
+    if (after.spec.players != rules::TargetSpec::None) {
+        const Legality base = playerTargetLegality(after.spec, link.param(QStringLiteral("ValidAfterStack")), caster,
+                                                   player, reasonOut, &library, spell);
+        if (base != Legality::Legal) {
+            return base;
         }
-        return playerTargetLegality(after.spec, link.param(QStringLiteral("ValidAfterStack")), caster, player,
-                                    reasonOut, &library, spell);
+    }
+    if (after.compare == rules::PlayerSpec::CountCompare::None) {
+        return Legality::Legal;
     }
     // The counted forms: the amount (an SVar such as Y) is worked out from the board as the target is picked.
     EffectPlanContext ctx;
