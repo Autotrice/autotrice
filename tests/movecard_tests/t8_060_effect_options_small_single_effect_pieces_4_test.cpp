@@ -312,4 +312,15 @@ TEST_F(T8060EffectOptionsSmallSingleEffectPieces4Test, EachExistingCounterOnAKin
     EXPECT_EQ(bear->getCounters().size(), 0);
 }
 
+TEST_F(T8060EffectOptionsSmallSingleEffectPieces4Test, RepeatEachOptionPromptIsOnlyQuestionText)
+{
+    QMap<QString, QString> svars;
+    svars.insert(QStringLiteral("DB"), QStringLiteral("DB$ Draw | NumCards$ 1"));
+    EXPECT_EQ(rules::checkAbilityLink(
+                  rules::ScriptAbility::parse(QStringLiteral(
+                      "SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DB | OptionPrompt$ Pick?")),
+                  false, &svars),
+              QStringList{});
+}
+
 } // namespace

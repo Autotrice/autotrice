@@ -535,6 +535,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         if (key == QLatin1String("RepeatOptionalMessage")) {
             continue; // the text of the per-player question; the question itself is RepeatOptionalForEachPlayer
         }
+        if (key == QLatin1String("OptionPrompt")) {
+            continue; // the text of the optional question; the question itself is Optional/RepeatOptionalForEachPlayer
+        }
         // PER-API routing: the link's own target is picked in the zones the shared reader routes for RepeatEach.
         if (key == QLatin1String("TgtZone") && targetZonesSupported(link)) {
             continue;
