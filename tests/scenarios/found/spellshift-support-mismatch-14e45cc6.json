@@ -1,0 +1,48 @@
+{
+    "cards": [
+        "Spellshift"
+    ],
+    "name": "spellshift-support-mismatch-14e45cc6",
+    "origin": "found by sim_runner --probe-card \"Spellshift\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Spellshift code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+            ],
+            "hand": [
+                "Spellshift"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 30,
+        "steps": 19
+    },
+    "steps": [
+        {
+            "card": "Spellshift",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Spellshift",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Lightning Bolt",
+                "player": "A",
+                "zone": "stack"
+            }
+        }
+    ],
+    "xfail": "14e45cc6"
+}

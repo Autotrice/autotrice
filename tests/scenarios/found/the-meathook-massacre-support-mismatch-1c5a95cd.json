@@ -1,0 +1,57 @@
+{
+    "cards": [
+        "The Meathook Massacre"
+    ],
+    "name": "the-meathook-massacre-support-mismatch-1c5a95cd",
+    "origin": "found by sim_runner --probe-card \"The Meathook Massacre\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: The Meathook Massacre code 11)",
+    "setup": {
+        "A": {
+            "battlefield": [
+            ],
+            "hand": [
+                "The Meathook Massacre"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 31,
+        "steps": 18
+    },
+    "steps": [
+        {
+            "card": "The Meathook Massacre",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "The Meathook Massacre",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "The Meathook Massacre",
+            "do": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "expect": {
+                "accepted": true
+            },
+            "source": "The Meathook Massacre"
+        }
+    ],
+    "xfail": "1c5a95cd"
+}

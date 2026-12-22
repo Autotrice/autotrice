@@ -1350,7 +1350,8 @@ private:
         const int handId = inHand->getId();
         const bool saga = readFile(opt.cards + "/" + scriptFile(card)).contains("Saga");
         Server_Card *second = nullptr;
-        if (!saga && !cf.isLand && !cf.isInstant) {
+        // A card with X in its cost has no second copy: put onto the battlefield uncast, its enters-trigger has no X the server can work out.
+        if (!saga && !cf.isLand && !cf.isInstant && cf.xCount == 0) {
             QSet<int> ex{handId};
             second = bring(0, card, ZoneNames::TABLE, ex);
             if (second) {
@@ -1521,7 +1522,29 @@ private:
                     probeFinding("stall", "cannot afford " + label);
                     continue;
                 }
-                const bool hasTap = cost.split(' ', Qt::SkipEmptyParts).contains("T");
+                const QStringList costParts = cost.split(' ', Qt::SkipEmptyParts);
+                const bool granted = !ab.ability_key().empty();
+                // A printed {T}/{Q} stays by hand (the server does not tap it): the probe acts like a player and taps/untaps it
+                // itself, when legal (untapped, not summoning-sick). Only a granted ability is expected to be paid by the server.
+                const bool hasTap = granted && costParts.contains("T");
+                if (!granted && (costParts.contains("T") || costParts.contains("Q"))) {
+                    const bool wantTap = costParts.contains("T");
+                    if (wantTap && host->getSummoningSick()) {
+                        continue; // not legal: summoning-sick without haste (not a finding)
+                    }
+                    GameCommand hand;
+                    auto *hc = hand.MutableExtension(Command_SetCardAttr::ext);
+                    hc->set_zone(ZoneNames::TABLE);
+                    hc->set_card_id(host->getId());
+                    hc->set_attribute(AttrTapped);
+                    hc->set_attr_value(wantTap ? "1" : "0");
+                    if (!wantTap) {
+                        GameCommand pre = hand; // {Q} needs a tapped permanent to begin with
+                        pre.MutableExtension(Command_SetCardAttr::ext)->set_attr_value("1");
+                        send(0, pre, "tap before " + label);
+                    }
+                    send(0, hand, QString(wantTap ? "tap " : "untap ") + "by hand for " + label);
+                }
                 GameCommand act;
                 auto *ac = act.MutableExtension(Command_ActivateAbility::ext);
                 ac->set_card_id(host->getId());
