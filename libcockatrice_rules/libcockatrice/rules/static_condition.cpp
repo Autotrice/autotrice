@@ -209,15 +209,39 @@ QList<int> phaseIndices(const QString &word)
         {QStringLiteral("Draw"), {2}},
         {QStringLiteral("Main1"), {3}},
         {QStringLiteral("Begin Combat"), {4}},
+        {QStringLiteral("BeginCombat"), {4}},
         {QStringLiteral("Declare Attackers"), {5}},
         {QStringLiteral("Declare Blockers"), {6}},
         {QStringLiteral("Combat Damage"), {7}},
         {QStringLiteral("End of Combat"), {8}},
+        {QStringLiteral("EndCombat"), {8}},
         {QStringLiteral("Main2"), {9}},
         {QStringLiteral("End of Turn"), {10}},
         {QStringLiteral("Cleanup"), {10}},
     };
     return words.value(word);
+}
+
+/// The phase indices a `Phases$` entry covers: a word, or an `A->B` range like `ConditionPhases$` writes.
+QList<int> phaseSpan(const QString &text)
+{
+    const QStringList ends = text.split(QLatin1String("->"));
+    if (ends.size() == 1) {
+        return phaseIndices(ends[0].trimmed());
+    }
+    if (ends.size() != 2) {
+        return {};
+    }
+    const QList<int> from = phaseIndices(ends[0].trimmed());
+    const QList<int> to = phaseIndices(ends[1].trimmed());
+    if (from.isEmpty() || to.isEmpty()) {
+        return {};
+    }
+    QList<int> span;
+    for (int phase = from.first(); phase <= to.first(); ++phase) {
+        span.append(phase);
+    }
+    return span;
 }
 
 /// The named Forge conditions, from the controller's side of the board. Unset when a needed fact is unknown.
@@ -524,17 +548,21 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
             result.reasons.append(QStringLiteral("condition:") + name);
         }
     }
-    // PHASES-GATE: `Phases$ <name>[,<name>...]` holds only while the game is in one of those phases ("End of Turn"
-    // for Zurgo's token-sacrifice static). It is a gate key: a word the gate can't place in the game's phase list
-    // keeps the line manual.
-    if (ability.has(QStringLiteral("Phases"))) {
+    // PHASES-GATE: `Phases$ <name>[,<name>...]` on a Continuous static holds only while the game is in one of those
+    // phases ("End of Turn" for Zurgo's token-sacrifice static). Other readers own the same key on their own lines
+    // (CastRestrictionStatic reads the `BeginCombat->EndCombat` combat window), so only a Continuous mode reads it
+    // here; a word the gate can't place in the game's phase list keeps the line manual.
+    const bool continuousMode =
+        ability.kind == QLatin1String("Mode") &&
+        ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QLatin1String("Continuous"));
+    if (continuousMode && ability.has(QStringLiteral("Phases"))) {
         result.conditional = true;
         for (const QString &raw : ability.param(QStringLiteral("Phases")).split(QLatin1Char(','))) {
             const QString word = raw.trimmed();
             if (word.isEmpty()) {
                 continue;
             }
-            if (phaseIndices(word).isEmpty()) {
+            if (phaseSpan(word).isEmpty()) {
                 if (!result.reasons.contains(QStringLiteral("phase:") + word)) {
                     result.reasons.append(QStringLiteral("phase:") + word);
                 }
@@ -827,7 +855,7 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
     if (!phases.isEmpty() && board.currentPhase) {
         bool holds = false;
         for (const QString &word : phases) {
-            holds = holds || phaseIndices(word).contains(*board.currentPhase);
+            holds = holds || phaseSpan(word).contains(*board.currentPhase);
         }
         counts.phase = holds;
     }

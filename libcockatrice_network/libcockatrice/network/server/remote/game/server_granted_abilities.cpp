@@ -498,6 +498,12 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
             result.unknown = true;
             continue;
         }
+        // A per-turn limit is counted on the activate path (server_abilities.cpp); a mana ability is not offered
+        // there (server_mana.cpp activationIndexOf answers -1 for a granted line), so a limited one is not automated.
+        if (gained.limitPerTurn > 0) {
+            result.unknown = true;
+            continue;
+        }
         if (rules::parseGrantedMana(*gained.face, gained.line, gained.key).unsupported.isEmpty()) {
             result.lines.append({gained.key, gained.line, gained.face});
         } else {

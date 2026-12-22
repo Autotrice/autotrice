@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/cast_restriction.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
@@ -117,12 +118,32 @@ TEST(T8_356_ContinuousStaticKeys, GrantedActivationLimitTakesTheTighterCap)
     EXPECT_EQ(grantedActivationLimit(2, 2), 2);
 }
 
-TEST(T8_356_ContinuousStaticKeys, ContinuousLineWithPhasesIsAutomated)
+TEST(T8_356_ContinuousStaticKeys, ContinuousLineWithPhasesDropsThePhasesReason)
 {
+    // Only the Phases reason is gone: the granted CantSacrifice static and the grant itself have their own readers.
     const QStringList reasons =
         reasonsOf(QStringLiteral("S:Mode$ Continuous | Affected$ Warrior.YouCtrl+token | AddStaticAbility$ NoSacEOT | "
                                  "Condition$ PlayerTurn | Phases$ End of Turn\n"
                                  "SVar:NoSacEOT:Mode$ CantSacrifice | ValidCard$ Card.Self | "
                                  "Description$ This token can't be sacrificed at end of turn.\n"));
     EXPECT_FALSE(reasons.contains(QStringLiteral("static-param:Continuous.Phases"))) << reasons.join(';').toStdString();
+}
+
+TEST(T8_356_ContinuousStaticKeys, PhasesStaysWithTheCastRestriction)
+{
+    // CastRestrictionStatic reads `Phases$ BeginCombat->EndCombat` itself as the combat window; the static gate
+    // must not judge the same key on its lines.
+    const CastRestrictionStatic combat = CastRestrictionStatic::parse(ScriptAbility::parse(
+        QStringLiteral("Mode$ CantBeActivated | ValidCard$ Card | Phases$ BeginCombat->EndCombat")));
+    EXPECT_TRUE(combat.combatOnly);
+    EXPECT_TRUE(combat.isSupported()) << combat.reasons.join(';').toStdString();
+    // A Continuous line reads the same range as the phase gate.
+    const StaticCondition continuous =
+        conditionOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | Phases$ BeginCombat->EndCombat");
+    ASSERT_TRUE(continuous.isSupported());
+    BoardView board;
+    board.currentPhase = 7; // Combat Damage
+    EXPECT_EQ(continuous.evaluate(continuous.measure(board, {})), Match::Yes);
+    board.currentPhase = 3; // First Main, outside the window
+    EXPECT_EQ(continuous.evaluate(continuous.measure(board, {})), Match::No);
 }

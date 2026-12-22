@@ -93,8 +93,8 @@ struct StaticCondition
     /// they are the monarch, 5 or less life, they have the city's blessing), plus `Revolt`, `Bargain` and `Foretold`
     /// (cast flags) and `Evolve` (the entering creature against the source); empty for none.
     QString named;
-    /// `Phases$ <name>[,<name>...]` on a Continuous static: the phases the static applies in (`End of Turn`,
-    /// `Main1`, ...). Empty for none.
+    /// `Phases$ <name>[,<name>...]` on a Continuous static: the phases the static applies in, each a name
+    /// (`End of Turn`, `Main1`, ...) or an `A->B` range. Empty for none.
     QStringList phases;
 
     [[nodiscard]] bool isSupported() const
