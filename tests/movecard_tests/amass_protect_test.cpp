@@ -35,6 +35,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is defined by the linked server library; this test only assigns it.
 
 namespace
 {
@@ -290,8 +291,11 @@ TEST_F(AmassProtectTest, SupportChecks)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ red")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ Artifact")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ red | Duration$ Permanent"))
-                     .isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ red | Duration$ Permanent")),
+              QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ red | Duration$ UntilNextTurn"))
+            .isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Amass")), nullptr);
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Protection")), nullptr);
 }
