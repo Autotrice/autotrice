@@ -7873,7 +7873,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (holdsSource && forgetImprinted && !remembered.imprinted.isEmpty()) {
                 Step step{Step::Handler, {}, 0};
                 step.effect = effecthandlers::makeImprintEffect(sourcePermanent, remembered.imprinted, false,
-                                                               effecthandlers::RememberMode::Remove);
+                                                                effecthandlers::RememberMode::Remove);
                 steps.append(step);
                 ++supportedEffects;
                 remembered.imprinted.clear();

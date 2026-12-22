@@ -62,11 +62,11 @@ TEST(T8_012EffectMemoryTest, BookkeepingForgetUnreadableFormStaysManual)
 // `Defined$ Remembered` runs on it (the TwoPiles link itself still refuses its own target forms).
 TEST(T8_012EffectMemoryTest, TwoPilesBranchReadsItsPileAsRemembered)
 {
-    const QStringList reasons = reasonsOf(
-        "TwoPiles | ValidTgts$ Player | Separator$ You | ValidCards$ Creature | ChosenPile$ DBDestroy | "
-        "UnchosenPile$ DBTap",
-        "SVar:DBDestroy:DB$ Destroy | Defined$ Remembered | NoRegen$ True\n"
-        "SVar:DBTap:DB$ Tap | Defined$ Remembered");
+    const QStringList reasons =
+        reasonsOf("TwoPiles | ValidTgts$ Player | Separator$ You | ValidCards$ Creature | ChosenPile$ DBDestroy | "
+                  "UnchosenPile$ DBTap",
+                  "SVar:DBDestroy:DB$ Destroy | Defined$ Remembered | NoRegen$ True\n"
+                  "SVar:DBTap:DB$ Tap | Defined$ Remembered");
     EXPECT_FALSE(has(reasons, "defined:Destroy.Remembered-without-producer")) << reasons.join(',').toStdString();
     EXPECT_FALSE(has(reasons, "defined:Tap.Remembered-without-producer")) << reasons.join(',').toStdString();
 }
@@ -74,6 +74,7 @@ TEST(T8_012EffectMemoryTest, TwoPilesBranchReadsItsPileAsRemembered)
 // Without the pile frame the same branch stays refused: nothing before it remembered a card.
 TEST(T8_012EffectMemoryTest, APlainBranchStillNeedsAProducer)
 {
-    const QStringList reasons = reasonsOf("GenericChoice | Choices$ DBDestroy", "SVar:DBDestroy:DB$ Destroy | Defined$ Remembered");
+    const QStringList reasons =
+        reasonsOf("GenericChoice | Choices$ DBDestroy", "SVar:DBDestroy:DB$ Destroy | Defined$ Remembered");
     EXPECT_TRUE(has(reasons, "defined:Destroy.Remembered-without-producer")) << reasons.join(',').toStdString();
 }

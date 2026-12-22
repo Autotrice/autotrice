@@ -1501,9 +1501,10 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeChooseDirectionHandler(
     return std::make_shared<ChooseDirectionHandler>();
 }
 
-std::shared_ptr<PlannedEffect>
-effecthandlers::makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards, bool skipUnmoved,
-                                  RememberMode mode)
+std::shared_ptr<PlannedEffect> effecthandlers::makeImprintEffect(Server_Card *source,
+                                                                 const QList<Server_Card *> &cards,
+                                                                 bool skipUnmoved,
+                                                                 RememberMode mode)
 {
     return std::make_shared<CardStateEffect>(source, CardStateEffect::Imprinted, cards, skipUnmoved, QList<int>(),
                                              mode);
