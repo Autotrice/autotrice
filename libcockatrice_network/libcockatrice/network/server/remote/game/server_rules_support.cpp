@@ -1830,6 +1830,38 @@ void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
     }
 }
 
+/// GRAVE-HIDDEN-KW: the hidden keywords a card's own Continuous static adds to it in the zone it is in (`Pardic
+/// Firecat`: "CARDNAME count as Flame Burst." while in a graveyard). Only self-affecting, ungated graveyard grants
+/// are read; a grant from another card stays manual.
+QStringList selfHiddenKeywordsInZone(const rules::CardScriptLibrary &library,
+                                     const Server_Card *card,
+                                     const rules::CardFacts &facts,
+                                     const QString &zoneName)
+{
+    QStringList out;
+    const rules::CardFace *face = printedFaceOf(library, card);
+    if (!face) {
+        return out;
+    }
+    rules::CardFacts self = facts;
+    self.isSource = true; // `Affected$ Card.Self` names the static's own source
+    for (const rules::ScriptAbility &ability : face->statics) {
+        if (!ability.has(QStringLiteral("AddHiddenKeyword")) || !rules::effectZoneNames(ability, zoneName)) {
+            continue;
+        }
+        const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(ability);
+        if (!grant.supported() || grant.hiddenKeywords.isEmpty() || grant.affected.matches(self) != rules::Match::Yes) {
+            continue;
+        }
+        for (const QString &keyword : grant.hiddenKeywords) {
+            if (!out.contains(keyword)) {
+                out.append(keyword);
+            }
+        }
+    }
+    return out;
+}
+
 /// readHost is false when the facts are those of an attachment's host: a host's own host is never read, so a pair of
 /// permanents attached to each other can't loop.
 rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
@@ -2210,6 +2242,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.tokenKnown = true;
             facts.isToken = true; // a token copy or manual token; copies keep their copied mana cost
         }
+        if (const Server_CardZone *spellZone = card->getZone()) {
+            // `copiedSpell`: a copy of a spell is a token on the stack, and an offered ability or trigger is not a
+            // spell. A copy ceases to exist when it leaves the stack (CR 111.7), so any other zone is a firm No.
+            facts.copiedSpellKnown = true;
+            facts.copiedSpell = spellZone->getName() == ZoneNames::STACK && facts.isToken &&
+                                !card->isOfferedAbility() && !card->isOfferedTrigger();
+        }
         if (card->getFaceDown()) {
             facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
             facts.types = {QStringLiteral("Creature")};
@@ -2269,6 +2308,16 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             for (const QString &keyword : card->getCopyMods().addKeywords) { // ETB-CLONE-MODS
                 if (!facts.keywords.contains(keyword)) {
                     facts.keywords.append(keyword);
+                }
+            }
+            // GRAVE-HIDDEN-KW: a card's own graveyard static may add a hidden keyword to it (a "counts as" name).
+            // It is one of the card's keywords there, so a `hasKeyword` selector can read it.
+            if (const Server_CardZone *ownZone = card->getZone(); ownZone && ownZone->getName() == ZoneNames::GRAVE) {
+                for (const QString &keyword :
+                     selfHiddenKeywordsInZone(library, card, facts, affectedZoneWordOf(ZoneNames::GRAVE))) {
+                    if (!facts.keywords.contains(keyword)) {
+                        facts.keywords.append(keyword);
+                    }
                 }
             }
             // KEYWORD-FACTS: a face-up permanent has its current keywords: grants, losses, counters, statics. Not while

@@ -8708,9 +8708,15 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     const rules::CardFace *bodyFace = faceOf(library, bodyCard);
                     const bool effectHeld = outcome.effectId >= 0;
+                    // t8-341: a line a static granted is not in the face's replacements either; it carries its own
+                    // line, and the face whose SVars define its body.
+                    const bool lineHeld = !effectHeld && outcome.line.isValid() && outcome.lineIndex < 0;
+                    const rules::CardFace *readFace =
+                        (effectHeld || lineHeld) && outcome.lineFace ? outcome.lineFace : bodyFace;
                     if (!bodyController || !bodyFace ||
-                        (effectHeld ? !outcome.line.isValid()
-                                    : (outcome.lineIndex < 0 || outcome.lineIndex >= bodyFace->replacements.size()))) {
+                        ((effectHeld || lineHeld)
+                             ? !outcome.line.isValid()
+                             : (outcome.lineIndex < 0 || outcome.lineIndex >= bodyFace->replacements.size()))) {
                         const QString reason =
                             QStringLiteral("%1 may change this draw; draw by hand").arg(nameOf(bodyCard));
                         gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
@@ -8737,13 +8743,14 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                     const rules::ReplacementSpec bodySpec =
-                        effectHeld
-                            ? rules::ReplacementSpec::parse(*bodyFace, outcome.line)
+                        (effectHeld || lineHeld)
+                            ? rules::ReplacementSpec::parse(*readFace, outcome.line)
                             : rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
                     effecthandlers::ReplacementBodyRequest request{handlerContext, bodyCard, bodyController, p,
-                                                                   *bodyFace,      bodySpec};
-                    request.lineIndex =
-                        effectHeld ? -1 : outcome.lineIndex; // #2054: a Draw link of the body skips this line
+                                                                   *readFace,      bodySpec};
+                    request.lineIndex = (effectHeld || lineHeld)
+                                            ? -1
+                                            : outcome.lineIndex; // #2054: a Draw link of the body skips this line
                     if (effectHeld) {
                         // The Effect's memory lives in its EffectStatic, not on the source card: seed it as the body's
                         // Remembered set (Mangara's Tome puts the top card of the pile it exiled into its owner's

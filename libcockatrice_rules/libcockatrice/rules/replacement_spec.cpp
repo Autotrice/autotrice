@@ -292,7 +292,7 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
         "ReplaceWith",    "ActiveZones", "ValidPlayer",     "Number",      "ValidCause",
         "ActivePhases",   "PlayerTurn",  "Hellbent",        "IsPresent",   "PresentZone",
         "PresentCompare", "Optional",    "OptionalDecider", "Description", "NotFirstCardInDrawStep",
-        "CheckSVar",      "SVarCompare"};
+        "CheckSVar",      "SVarCompare", "Secondary"};
     if (draw && !onlyKeys(line, keys)) {
         return std::nullopt;
     }
