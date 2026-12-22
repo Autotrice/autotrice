@@ -15,8 +15,10 @@ namespace statics
 /// TAP-POWER-VALUE: `Mode$ TapPowerValue | ValidSA$ Activated.Crew+Vehicle[,Activated.Saddle+Mount] | ValidCard$
 /// Card.Self | Value$ <integer>|Toughness`. A creature pays Crew and/or Saddle as though its power were Value greater,
 /// or as though its toughness were its power. The one reader both the support check (here) and the server's crew
-/// payment use (server_abilities.cpp declares it); @p kinds gets bit 1 for Crew and bit 2 for Saddle. Returns false,
-/// with @p reasons filled, for any form that is not read (Station, `Value$ X`, another ValidCard, ...).
+/// payment use (server_abilities.cpp declares it); @p kinds gets bit 1 for Crew, bit 2 for Saddle, bit 4 for Station
+/// and bit 8 for Station when the stationed permanent is a Spacecraft (`Activated.Station+Spacecraft`; the caller
+/// knows that type). Returns false, with @p reasons filled, for any form that is not read (`Value$ X`, another
+/// ValidCard, ...).
 bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness, int &bonus, QStringList &reasons)
 {
     kinds = 0;
@@ -42,6 +44,10 @@ bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness
             kinds |= 1;
         } else if (sa == QLatin1String("Activated.Saddle+Mount")) {
             kinds |= 2;
+        } else if (sa == QLatin1String("Activated.Station")) {
+            kinds |= 4;
+        } else if (sa == QLatin1String("Activated.Station+Spacecraft")) {
+            kinds |= 8;
         } else {
             reasons.append(QStringLiteral("static:TapPowerValue:ValidSA$ ") + sa);
         }
