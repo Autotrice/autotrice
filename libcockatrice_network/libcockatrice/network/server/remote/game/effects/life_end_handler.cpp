@@ -308,6 +308,88 @@ private:
     Server_Player *second;
 };
 
+/// ExchangeLifeVariant: one player's life total and the source permanent's power (or toughness) are exchanged (CR
+/// 701.12). The life change is undone by the resolver's own life step; the P/T change by removing its buff.
+class ExchangeLifeVariantEffect : public PlannedEffect
+{
+public:
+    ExchangeLifeVariantEffect(Server_Game *_game,
+                              Server_Player *_player,
+                              Server_Card *_source,
+                              const rules::CardScriptLibrary *_library,
+                              bool _power,
+                              int _plannedStat,
+                              const QString &_sourceName,
+                              Server_Player *_caster)
+        : game(_game), player(_player), source(_source), library(_library), caster(_caster), power(_power),
+          plannedStat(_plannedStat), sourceName(_sourceName)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (!game || !player || !source || !player->hasLifeCounter()) {
+            return;
+        }
+        Server_CardZone *zone = source->getZone();
+        if (!zone || zone->getName() != ZoneNames::TABLE) {
+            return; // the source left: nothing is exchanged
+        }
+        // The stat and the life total are read again when it runs: an earlier link may have changed either.
+        int stat = plannedStat;
+        if (library) {
+            const Server_Player *controller = qobject_cast<Server_Player *>(zone->getPlayer());
+            const rules::CardFacts facts = serverrules::factsOf(*library, source, controller && controller == caster);
+            if (facts.powerKnown) {
+                stat = power ? facts.power : facts.toughness;
+            }
+        }
+        const int life = player->getLifeTotal();
+        const int delta = stat - life;
+        if (delta == 0) {
+            return;
+        }
+        if (delta > 0 ? !serverrules::canGainLife(player) : !serverrules::canLoseLife(player)) {
+            return; // a lock stops half of the exchange: nothing changes
+        }
+        ResolveUndoStep lifeStep;
+        mutators::changeLife(player, ges, delta, &lifeStep);
+        if (lifeStep.lifeDelta == 0) {
+            return;
+        }
+        undoSteps.append(lifeStep);
+
+        EndOfTurnBuff buff;
+        buff.targetPlayerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
+        buff.targetCardId = source->getId();
+        buff.sourceName = sourceName;
+        buff.setsPT = true;
+        buff.setsPower = power;
+        buff.setsToughness = !power;
+        buff.setPower = power ? life : 0;
+        buff.setToughness = power ? 0 : life;
+        buff.duration = serverrules::Duration::permanent();
+        game->addEotBuffs({buff});
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = buff.targetPlayerId;
+        step.cardId = buff.targetCardId;
+        step.addedBuffs = {buff};
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *player;
+    Server_Card *source;
+    const rules::CardScriptLibrary *library;
+    Server_Player *caster = nullptr;
+    bool power;
+    int plannedStat;
+    QString sourceName;
+};
+
 /// Poison: adds (or with a negative amount removes) poison counters. Undo needs the counter to be as the effect left
 /// it.
 class PoisonEffect : public PlannedEffect
@@ -425,8 +507,13 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("LosesGame"), QStringLiteral("WinsGame"), QStringLiteral("SetLife"),
-                QStringLiteral("Poison"),    QStringLiteral("Draw"),     QStringLiteral("ExchangeLife")};
+        return {QStringLiteral("LosesGame"),
+                QStringLiteral("WinsGame"),
+                QStringLiteral("SetLife"),
+                QStringLiteral("Poison"),
+                QStringLiteral("Draw"),
+                QStringLiteral("ExchangeLife"),
+                QStringLiteral("ExchangeLifeVariant")};
     }
 
     bool multipleTargets() const override
@@ -443,6 +530,9 @@ public:
     {
         if (link.api == QLatin1String("ExchangeLife")) {
             return planExchange(link, ctx, out);
+        }
+        if (link.api == QLatin1String("ExchangeLifeVariant")) {
+            return planExchangeVariant(link, ctx, out);
         }
         if (link.api == QLatin1String("SetLife") && link.has(QStringLiteral("Redistribute"))) {
             return planRedistribute(link, ctx, out);
@@ -540,6 +630,14 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (!step.addedBuffs.isEmpty()) {
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff == step.addedBuffs.value(0)) {
+                    return {};
+                }
+            }
+            return QStringLiteral("the P/T exchange has already lapsed or been undone");
+        }
         Server_Player *p = findLivePlayer(game, step.playerId);
         const Server_Counter *counter =
             p ? p->getCounters().value(step.data.value(QStringLiteral("counterId")).toInt(), nullptr) : nullptr;
@@ -554,6 +652,10 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
+        if (!step.addedBuffs.isEmpty()) {
+            game->removeEotBuffs(step.addedBuffs);
+            return;
+        }
         if (Server_Player *p = findLivePlayer(game, step.playerId)) {
             p->changeCounter(step.data.value(QStringLiteral("counterId")).toInt(),
                              -step.data.value(QStringLiteral("delta")).toInt(), ges);
@@ -705,6 +807,76 @@ private:
         return {};
     }
 
+    /// ExchangeLifeVariant: one player and the source permanent exchange the player's life total with the
+    /// permanent's power (Mode$ Power) or toughness (Mode$ Toughness).
+    static QString planExchangeVariant(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        auto refuse = [&](const QString &why) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                              QStringLiteral("resolve"));
+            return why;
+        };
+        const QString mode = link.param(QStringLiteral("Mode")).trimmed();
+        const bool power = mode == QLatin1String("Power");
+        if (!power && mode != QLatin1String("Toughness")) {
+            return refuse(
+                QStringLiteral("%1 is not a stat the server exchanges with life; resolve it by hand").arg(mode));
+        }
+        Server_Player *player = nullptr;
+        if (ctx.targeted) {
+            if (ctx.targets.size() != 1 || !ctx.targetPlayer) {
+                return refuse(QStringLiteral("ExchangeLifeVariant needs one player target; resolve it by hand"));
+            }
+            player = ctx.targetPlayer;
+        } else {
+            if (!ctx.definedPlayers) {
+                return refuse(QStringLiteral("the player is not known; resolve it by hand"));
+            }
+            const QList<Server_Player *> defined = ctx.definedPlayers(QStringLiteral("You"));
+            if (defined.size() != 1 || !defined.first()) {
+                return refuse(QStringLiteral("ExchangeLifeVariant needs exactly one player; resolve it by hand"));
+            }
+            player = defined.first();
+        }
+        Server_Card *source = ctx.sourcePermanent;
+        if (!source || !source->getZone() || source->getZone()->getName() != ZoneNames::TABLE) {
+            return refuse(QStringLiteral("the source left the battlefield; nothing is exchanged"));
+        }
+        if (!ctx.library) {
+            return refuse(QStringLiteral("the %1 of %2 is not known; resolve it by hand")
+                              .arg(power ? QStringLiteral("power") : QStringLiteral("toughness"), nameOf(source)));
+        }
+        Server_Player *controller = qobject_cast<Server_Player *>(source->getZone()->getPlayer());
+        rules::CardFacts facts = serverrules::factsOf(*ctx.library, source, controller && controller == ctx.caster);
+        int basePower = 0;
+        int baseToughness = 0;
+        if (!facts.powerKnown && source->getPT().isEmpty() &&
+            serverrules::basePtOf(*ctx.library, source, basePower, baseToughness)) {
+            facts.powerKnown = true; // no displayed P/T yet: the script's
+            facts.power = basePower;
+            facts.toughness = baseToughness;
+        }
+        if (!facts.powerKnown) {
+            return refuse(QStringLiteral("the %1 of %2 is not known; resolve it by hand")
+                              .arg(power ? QStringLiteral("power") : QStringLiteral("toughness"), nameOf(source)));
+        }
+        const int stat = power ? facts.power : facts.toughness;
+        if (!player->hasLifeCounter()) {
+            return refuse(QStringLiteral("%1 has no life counter").arg(player->getPlayerName()));
+        }
+        if (const QString why = lifeChangeRefusal(ctx, player, stat); !why.isEmpty()) {
+            return refuse(why);
+        }
+        if (stat == player->getLifeTotal()) {
+            out.counts = false; // the exchange would change nothing
+            return {};
+        }
+        const QString sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        out.effects.append(std::make_shared<ExchangeLifeVariantEffect>(ctx.game, player, source, ctx.library, power,
+                                                                       stat, sourceName, ctx.caster));
+        return {};
+    }
+
     /// C1-10: at least one drawer's draw is replaced by a body. Every drawer is planned in order: a plain one draws
     /// as before, a replaced one runs the body's effects (each drawer's cards, then its life loss). RememberDrawn
     /// remembers the cards that are really drawn, and a replaced draw remembers nothing; a plain draw from a library a
@@ -718,8 +890,8 @@ private:
     {
         const bool remember = ctx.remembered && link.has(QStringLiteral("RememberDrawn"));
         const bool reveal = link.has(QStringLiteral("Reveal")); // DRAW-REVEAL
-        QHash<const Server_Player *, int> taken; // cards each library has given up, as planned
-        QSet<const Server_Player *> touched;     // libraries a planned body may have changed
+        QHash<const Server_Player *, int> taken;                // cards each library has given up, as planned
+        QSet<const Server_Player *> touched;                    // libraries a planned body may have changed
         bool touchedAll = false;
         const auto cantFollow = [&]() {
             const QString reason = QStringLiteral("a draw replacement changes this draw in a way the server "
@@ -817,7 +989,7 @@ private:
         if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &amount, QStringLiteral("1"))) {
             return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
         }
-        amount = qMax(0, amount); // "A minus B" below zero draws nothing
+        amount = qMax(0, amount);                               // "A minus B" below zero draws nothing
         const bool reveal = link.has(QStringLiteral("Reveal")); // DRAW-REVEAL
         QList<int> drawCounts;
         QList<int> lifeLosses;

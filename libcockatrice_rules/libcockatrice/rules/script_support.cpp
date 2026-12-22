@@ -201,10 +201,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
           "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards"}},
-        // LIFE-MANA-SMALL (#2059) APIs BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
-        // ExchangePower are not listed: no server handler resolves them yet, so their cards stay manual (#2286).
-        // checkLifeManaSmallParam keeps their parameter readers for when the handlers land. Balance is judged by its
-        // own family (effects/balance.cpp).
+        // LIFE-MANA-SMALL (#2059) APIs BidLife, ChangeX, ChooseEvenOdd and DrainMana are not listed: no server
+        // handler resolves them yet, so their cards stay manual (#2286). checkLifeManaSmallParam keeps their
+        // parameter readers for when the handlers land. Balance is judged by its own family
+        // (effects/balance.cpp); ExchangeLifeVariant and ExchangePower are registered EffectCheck families now
+        // that their handlers exist (effect_registry.cpp).
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
         {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
@@ -789,7 +790,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredPlayer = true;
             scope.hasTriggeredCardOwner = true;
-            scope.hasTriggeredCardController = true; // the player who discarded/cycled (the event's controllerId)
+            scope.hasTriggeredCardController = true;  // the player who discarded/cycled (the event's controllerId)
             scope.hasTriggeredCauseController = true; // the spell or ability that made them discard (ValidCause$)
             break;
         case TriggerSpec::Event::Attacks:
@@ -1618,24 +1619,20 @@ bool checkLifeManaSmallParam(const ScriptAbility &ability,
         return true;
     }
     if (api == QLatin1String("ExchangePower")) {
+        // The handler runs one form: Defined$ Self, one target, UntilEndOfCombat, no BasePower$.
         if (key == QLatin1String("Duration")) {
-            static const QSet<QString> runs = {"UntilEndOfCombat", "Perpetual", "EOT", "EndOfTurn", "UntilEndOfTurn"};
-            if (!runs.contains(value.trimmed())) {
+            if (value.trimmed() != QLatin1String("UntilEndOfCombat")) {
                 reasons.append(QStringLiteral("param:ExchangePower.Duration"));
             }
         } else if (key == QLatin1String("BasePower")) {
-            if (value.trimmed() != QLatin1String("True") && value.trimmed() != QLatin1String("False")) {
-                reasons.append(QStringLiteral("param:ExchangePower.BasePower"));
-            }
+            reasons.append(QStringLiteral("param:ExchangePower.BasePower"));
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
-            if (ability.has(QStringLiteral("ValidTgts")) && value.trimmed() != QLatin1String("2")) {
+            if (ability.has(QStringLiteral("ValidTgts")) && value.trimmed() != QLatin1String("1")) {
                 reasons.append(QStringLiteral("param:ExchangePower.") + key);
             }
         } else if (key == QLatin1String("Defined")) {
-            const DefinedSpec spec = DefinedSpec::parse(value);
-            if (spec.kind != DefinedSpec::Self && spec.kind != DefinedSpec::Targeted &&
-                spec.kind != DefinedSpec::Remembered) {
-                reasons.append(QStringLiteral("defined:ExchangePower.") + value.trimmed());
+            if (DefinedSpec::parse(value).kind != DefinedSpec::Self) {
+                reasons.append(QStringLiteral("param:ExchangePower.Defined"));
             }
         } else {
             return false;
@@ -2682,8 +2679,9 @@ void checkParams(const ScriptAbility &ability,
             const QString cardSet = who.section(QLatin1Char('.'), 0, 0);
             const QString only = who.section(QLatin1Char('.'), 1);
             const bool suffixOk = only.isEmpty() || only == QLatin1String("Creature");
-            const bool targets = (cardSet == QLatin1String("Targeted") || cardSet == QLatin1String("ThisTargetedCard")) &&
-                                 suffixOk && ability.has(QStringLiteral("ValidTgts"));
+            const bool targets =
+                (cardSet == QLatin1String("Targeted") || cardSet == QLatin1String("ThisTargetedCard")) && suffixOk &&
+                ability.has(QStringLiteral("ValidTgts"));
             const bool damaged = (who == QLatin1String("Remembered") || who == QLatin1String("Remembered.Creature")) &&
                                  ability.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
             if (!targets && !damaged) {
