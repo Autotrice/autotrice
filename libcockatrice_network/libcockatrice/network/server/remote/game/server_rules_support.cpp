@@ -2190,9 +2190,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 // in the history already; it is compared with the spell cast before it, never with itself.
                 facts.lastCastColorRef.known = true;
                 qsizetype casts = history->casts.size();
-                if (casts > 0 && history->casts.last().card == reinterpret_cast<quintptr>(card) &&
-                    history->casts.last().cardZoneChanges == card->getZoneChanges()) {
-                    --casts;
+                for (qsizetype i = casts - 1; i >= 0; --i) {
+                    if (history->casts.at(i).card == reinterpret_cast<quintptr>(card) &&
+                        history->casts.at(i).cardZoneChanges == card->getZoneChanges()) {
+                        casts = i; // spells cast in response to it are later still, so they don't count either
+                        break;
+                    }
                 }
                 if (casts > 0) {
                     const rules::SpellFacts &lastCast = history->casts.at(casts - 1).spell;

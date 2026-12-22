@@ -995,6 +995,34 @@ TEST_F(CastRestrictTest, SharesColorWithLastCastComparesWithTheSpellCastBeforeIt
     EXPECT_EQ(payFor(blueAgain), Response::RespContextError);
 }
 
+/// #2594: a spell cast in response, before the first one is paid for, is not the spell cast before it.
+TEST_F(CastRestrictTest, SharesColorWithLastCastIgnoresASpellCastInResponseBeforePayment)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    ASSERT_NE(place(p, "Test Maze", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    const auto payFor = [&](const Server_Card *spell) {
+        Command_PayCost pay;
+        pay.set_card_id(spell->getId());
+        GameEventStorage ges;
+        return p->cmdPayCost(pay, rc, ges);
+    };
+    const auto castFromHand = [&](const char *name) {
+        Server_Card *spell = place(p, name, ZoneNames::DECK, ZoneNames::HAND);
+        EXPECT_EQ(play(p, ZoneNames::HAND, spell, ZoneNames::STACK), Response::RespOk);
+        return spell;
+    };
+    // Blue first, with nothing before it; a blue response does not make it illegal, but is illegal itself.
+    const Server_Card *blue = castFromHand("Test Blue Spell");
+    const Server_Card *blueResponse = castFromHand("Test Blue Spell");
+    EXPECT_EQ(payFor(blue), Response::RespOk);
+    EXPECT_EQ(payFor(blueResponse), Response::RespContextError);
+    // The other way round: a red response does not make that second blue spell legal.
+    const Server_Card *red = castFromHand("Test Red Spell");
+    EXPECT_EQ(payFor(blueResponse), Response::RespContextError);
+    EXPECT_EQ(payFor(red), Response::RespOk);
+}
+
 TEST_F(CastRestrictTest, NumLimitCountsHandCastAgainstSecondCastFromGraveyard)
 {
     startGame();
