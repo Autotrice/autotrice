@@ -313,11 +313,11 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ ValidExile Card.YouOwn").isEmpty());
-    // #2305: the shared subject reader knows more forms than this handler copies (Enchanted, Equipped, ChosenCard,
-    // ExiledWith, Sacrificed, zone-scoped Valid). They stay manual with a defined:CopyPermanent reason.
+    // #2305: the shared subject reader knows more forms than this handler copies (Equipped, ChosenCard, Sacrificed,
+    // zone-scoped Valid). They stay manual with a defined:CopyPermanent reason. t8-183 made Enchanted and Exiled /
+    // ExiledWith planned subjects.
     for (const char *line :
-         {"SP$ CopyPermanent | Defined$ Enchanted", "SP$ CopyPermanent | Defined$ Equipped",
-          "SP$ CopyPermanent | Defined$ ChosenCard", "SP$ CopyPermanent | Defined$ ExiledWith",
+         {"SP$ CopyPermanent | Defined$ Equipped", "SP$ CopyPermanent | Defined$ ChosenCard",
           "SP$ CopyPermanent | Defined$ Sacrificed", "SP$ CopyPermanent | Defined$ ValidExile Card.YouOwn",
           "SP$ CopyPermanent | Defined$ ValidGraveyard Creature"}) {
         const QStringList why = reasons(line);
@@ -352,12 +352,20 @@ TEST_F(CopyTest, UncopyableSubjectIsRefusedWithAReason)
     ctx.library = &server.library;
     ctx.players = {players[0], players[1]};
     // #2415 made Defined$ Imprinted a planned subject (copies of the imprinted cards), so it is no longer listed here.
-    for (const char *defined : {"Enchanted", "Equipped", "ChosenCard", "ExiledWith", "Sacrificed",
-                                "ValidExile Card.YouOwn", "ValidGraveyard Creature"}) {
+    for (const char *defined :
+         {"Equipped", "ChosenCard", "Sacrificed", "ValidExile Card.YouOwn", "ValidGraveyard Creature"}) {
         EffectPlan plan;
         const QString line = QStringLiteral("SP$ CopyPermanent | Defined$ %1").arg(QString::fromLatin1(defined));
         const QString reason = handler->plan(rules::ScriptAbility::parse(line), ctx, plan);
         EXPECT_EQ(reason, QStringLiteral("this CopyPermanent copies %1; do it by hand").arg(defined)) << defined;
+        EXPECT_TRUE(plan.effects.isEmpty()) << defined;
+    }
+    // t8-183: the planned subjects still refuse at resolve when their record is missing, with their own reason.
+    for (const char *defined : {"Enchanted", "Exiled", "ExiledWith"}) {
+        EffectPlan plan;
+        const QString line = QStringLiteral("SP$ CopyPermanent | Defined$ %1").arg(QString::fromLatin1(defined));
+        const QString reason = handler->plan(rules::ScriptAbility::parse(line), ctx, plan);
+        EXPECT_FALSE(reason.isEmpty()) << defined;
         EXPECT_TRUE(plan.effects.isEmpty()) << defined;
     }
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);

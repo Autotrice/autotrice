@@ -696,6 +696,20 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             return {};
         }
         case Kind::ExiledWith: {
+            // Forge's `Exiled`: the card a cost exiled, recorded as an object on the ability token. Only the same
+            // object is read (CR 400.7). `ExiledWith` keeps reading the source's exile record below.
+            if (spec.form == QLatin1String("Exiled") && ctx.spell && !ctx.spell->getPaidExiledObjects().isEmpty()) {
+                for (const RememberedObject &object : ctx.spell->getPaidExiledObjects()) {
+                    Server_Card *card = sameObject(object);
+                    if (!card) {
+                        return QStringLiteral("the exiled card has moved since it was paid; resolve it by hand");
+                    }
+                    if (const QString reason = add(card); !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+                return {};
+            }
             // EXILED-WITH: read from the ability's source object, which may have left the battlefield since.
             const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
             const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : nullptr;
