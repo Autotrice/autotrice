@@ -943,8 +943,6 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                        PlayerSpec::parse(value).kind == PlayerSpec::Kind::IsRemembered) {
                 // A remembered player kept to a base (`Player.Opponent+IsRemembered`): the pass frames its player
                 // as a remembered one, so the resolver's IsRemembered read names them, filtered by the base.
-                // (No RememberedOwner here: a player pass has no iteration card whose owner it could name, so that
-                // form keeps its repeat: reason below, #2504.)
             } else if (sub.api == QLatin1String("Token") && key == QLatin1String("TokenAttacking") &&
                        (value.trimmed() == QLatin1String("Remembered") ||
                         value.trimmed().startsWith(QLatin1String("RememberedPlayer")))) {

@@ -58,12 +58,11 @@ QStringList checkProtection(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("param:Protection.Choices"));
         }
     } else if (gains == QLatin1String("ChosenColor")) {
-        // The colour chosen for the ability's source (Floating Shield): the handler reads it from the stack token,
-        // which keeps the source's choice even when the cost sacrifices it.
-        // #2505: a spell's own line has no source permanent and no earlier ChooseColor link, so nothing was chosen
-        // and the handler refuses at resolve ("no color was chosen"). Only an ability of a permanent (AB$) or a
-        // sub-ability after a choice (DB$) is read.
-        if (ability.kind == QLatin1String("SP")) {
+        // The colour chosen for the ability's source (Floating Shield, an activated ability of a permanent): the
+        // handler reads it from the stack token, which keeps the source's choice even when the cost sacrifices it.
+        // A spell ability has no such colour unless an earlier ChooseColor link of the same chain chose one, which
+        // checkChain knows and this link check does not: it keeps the reason and the chain drops it there.
+        if (ability.kind != QLatin1String("AB")) {
             reasons.append(QStringLiteral("param:Protection.Gains"));
         }
     } else if (gains.startsWith(QLatin1String("Defined "))) {

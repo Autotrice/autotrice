@@ -132,12 +132,30 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
         }
     }
 
-    static const QSet<QString> handled = {"Mode",        "Defined",   "ValidTgts",    "Cost",          "SorcerySpeed",
-                                          "ActivationLimit", "Optional", "RememberChanged", "SubAbility",
-                                          "ConditionPresent", "ConditionCompare", "ConditionZone",
-                                          "ConditionDefined", "ConditionCheckSVar", "ConditionSVarCompare",
-                                          "TargetMin", "TargetMax", "Name", "Primary", "Secondary",
-                                          "SecondaryType", "Tapped", "Attacking"};
+    static const QSet<QString> handled = {"Mode",
+                                          "Defined",
+                                          "ValidTgts",
+                                          "Cost",
+                                          "SorcerySpeed",
+                                          "Choices",
+                                          "ActivationLimit",
+                                          "Optional",
+                                          "RememberChanged",
+                                          "SubAbility",
+                                          "ConditionPresent",
+                                          "ConditionCompare",
+                                          "ConditionZone",
+                                          "ConditionDefined",
+                                          "ConditionCheckSVar",
+                                          "ConditionSVarCompare",
+                                          "TargetMin",
+                                          "TargetMax",
+                                          "Name",
+                                          "Primary",
+                                          "Secondary",
+                                          "SecondaryType",
+                                          "Tapped",
+                                          "Attacking"};
     // CheckSVar$ / SVarCompare$ on an activated ability is its activation condition, measured and enforced by the
     // server when it is activated. On any other link nothing reads it, so it stays manual.
     const bool activationGate = line.kind == QLatin1String("AB") && line.has(QStringLiteral("CheckSVar"));
@@ -175,6 +193,19 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             if (value != QLatin1String("1") && !(key == QLatin1String("TargetMin") && value == QLatin1String("0"))) {
                 out.reasons.append(QStringLiteral("targets:many"));
+            }
+        } else if (key == QLatin1String("Choices")) {
+            // SETSTATE-CHOICES: `Choices$ <selector>` picks the face-down permanent to turn face up instead of
+            // targeting it (Bustle, Ugin's Mastery). Only the turn-up mode has a pick in the server's plan; a
+            // transform/flip/turn-down with Choices stays manual. The selector's own unsupported terms stay
+            // `valid:<term>`, like a target's.
+            out.choices = value;
+            out.choicesSelector = ValidSelector::parse(value);
+            for (const QString &part : out.choicesSelector.unsupported) {
+                out.reasons.append(QStringLiteral("valid:") + part);
+            }
+            if (out.mode != TurnFaceUp || !out.validTgts.isEmpty() || !out.defined.isEmpty()) {
+                out.reasons.append(QStringLiteral("param:SetState.Choices"));
             }
         }
         const bool gateKey = key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare");
