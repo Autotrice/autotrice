@@ -208,8 +208,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? index : cards[index]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (!before.contains(moved)) {
                         return moved;
@@ -229,8 +228,8 @@ protected:
         return response;
     }
 
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);

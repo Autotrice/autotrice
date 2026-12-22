@@ -84,11 +84,10 @@ TEST(LifeManaSmall, ChangeXReadsOnlyTheSpellATriggerIsAbout)
 {
     // ChangeX is the X of the spell ability a trigger is about, so its natural home is a trigger's Execute$ line.
     auto triggerSupport = [](const char *changeXLine) {
-        const QString trigger =
-            QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature\n"
-                           "T:Mode$ SpellCast | ValidCard$ Card | Execute$ TrigChangeX\n"
-                           "SVar:TrigChangeX:DB$ ") +
-            QString::fromLatin1(changeXLine) + QLatin1Char('\n');
+        const QString trigger = QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature\n"
+                                               "T:Mode$ SpellCast | ValidCard$ Card | Execute$ TrigChangeX\n"
+                                               "SVar:TrigChangeX:DB$ ") +
+                                QString::fromLatin1(changeXLine) + QLatin1Char('\n');
         const FaceSupport s = checkSupport(CardScript::parse(trigger).faces[0]);
         return s.abilities.isEmpty() ? AbilitySupport() : s.abilities[0];
     };
