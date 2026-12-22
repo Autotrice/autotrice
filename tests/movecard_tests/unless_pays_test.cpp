@@ -144,6 +144,16 @@ const char *kScripts[][2] = {
     // A Phyrexian shard may be paid with life, which the pool plan leaves as a choice.
     {"phyx", "Name:Test Phyx\nManaCost:1\nTypes:Sorcery\n"
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ W/P | UnlessPayer$ You\n"},
+    // #2351: a hybrid shard is paid with the first of its colours that is floating.
+    {"hyb", "Name:Test Hyb\nManaCost:1\nTypes:Sorcery\n"
+            "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ W/U | UnlessPayer$ You\n"},
+    // #2351: the fixed W is paid before the hybrid chooses, so W/U takes the U.
+    {"hybw", "Name:Test Hybw\nManaCost:1\nTypes:Sorcery\n"
+             "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ W/U W | UnlessPayer$ You\n"},
+    // #2351: two unless costs for the same payer, on the spell's link and on its sub-link.
+    {"twice", "Name:Test Twice\nManaCost:1\nTypes:Sorcery\n"
+              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 | UnlessPayer$ You | SubAbility$ DBMore\n"
+              "SVar:DBMore:DB$ GainLife | LifeAmount$ 5 | UnlessCost$ 1 | UnlessPayer$ You\n"},
     {"leak", "Name:Test Leak\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3\n"},
     // T5b: the parent link takes the target; the sub-link's payer is that target's controller.
@@ -253,6 +263,10 @@ std::string makeDeck()
           "Test Subsd",          "Test Subsb",      "Test Subsd",        "Test Insight",    "Test Revunless",
           "Test Tapunless",      "Test Lairunless", "Test Addother",     "Test Discunless", "Test Snubdisc",
           "Test Parent",         "Test Parentswap", "Test Parentplayer", "Test Sacker",     "Test Returner"}) {
+        deck.addCard(name, "main");
+    }
+    // #2351
+    for (const char *name : {"Test Hyb", "Test Hybw", "Test Twice", "Test Twice", "Test Phyx"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -936,6 +950,92 @@ TEST_F(UnlessPaysTest, PayingWithAnEmptyPoolAsksAgain)
     EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
 }
 
+// #2351: "pay" with an empty pool, then mana tapped, then "decline" on the re-ask: the payer is not charged, and the
+// effect happens. The first "pay" is not re-judged against the mana tapped after it.
+TEST_F(UnlessPaysTest, ShortThenTappedThenDeclinedIsNotCharged)
+{
+    startGame();
+    place(players[0], "Test Tithe", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    Server_Card *offer = offers(players[0])[0];
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    answer(0); // pay, with nothing floating
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const int green = ManaTapper::counterIdFor(players[1], QLatin1Char('G'));
+    ASSERT_GE(green, 0);
+    EXPECT_TRUE(players[1]->getCounters().value(green)->setCount(2));
+    answer(1); // decline on the re-ask
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 2) << "declined: the mana stays";
+    EXPECT_EQ(lifeOf(players[0]), life + 3) << "declined: the effect happens";
+}
+
+// #2351: short, then mana tapped, then "pay" on the re-ask: the cost is taken once, not once per answer.
+TEST_F(UnlessPaysTest, ShortThenTappedThenPaidIsChargedOnce)
+{
+    startGame();
+    place(players[0], "Test Tithe", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    Server_Card *offer = offers(players[0])[0];
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    answer(0);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(0); // still short: asked again
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "still nothing floating: asked again";
+    const int green = ManaTapper::counterIdFor(players[1], QLatin1Char('G'));
+    ASSERT_GE(green, 0);
+    EXPECT_TRUE(players[1]->getCounters().value(green)->setCount(5));
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 3) << "the 2 is taken once";
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+}
+
+// #2351: two unless costs for the same payer, on a link and its sub-link. The re-ask answer on the first is not
+// left over for the second: the second is still asked, and not paid on its own.
+TEST_F(UnlessPaysTest, TwoUnlessCostsKeepTheirAnswersApart)
+{
+    startGame();
+    const int colorless = ManaTapper::counterIdFor(players[0], QLatin1Char('C'));
+    ASSERT_GE(colorless, 0);
+    const int life = lifeOf(players[0]);
+
+    // Short, tapped, paid on the re-ask; the second question is then asked and declined.
+    Server_Card *spell = place(players[0], "Test Twice", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    answer(0);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(players[0]->getCounters().value(colorless)->setCount(2));
+    answer(0);
+    const PendingResolve *second = game->getPendingResolve();
+    ASSERT_NE(second, nullptr) << "the sub-link's unless is still asked";
+    EXPECT_EQ(second->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_FALSE(second->spec.text.contains(QStringLiteral("Not enough mana"))) << second->spec.text.toStdString();
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 2) << "nothing is spent before the resolve";
+    answer(1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 1) << "only the first cost was paid";
+    EXPECT_EQ(lifeOf(players[0]), life + 5) << "the first effect is prevented, the second happens";
+
+    // Short, tapped, declined on the re-ask; the second question is then asked and paid.
+    Server_Card *again = place(players[0], "Test Twice", ZoneNames::STACK);
+    EXPECT_TRUE(players[0]->getCounters().value(colorless)->setCount(0));
+    ASSERT_EQ(resolveCmd(players[0], again), Response::RespOk);
+    answer(0);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(players[0]->getCounters().value(colorless)->setCount(1));
+    answer(1);
+    second = game->getPendingResolve();
+    ASSERT_NE(second, nullptr) << "the sub-link's unless is still asked";
+    EXPECT_FALSE(second->spec.text.contains(QStringLiteral("Not enough mana"))) << second->spec.text.toStdString();
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 0) << "the one mana paid the second cost";
+    EXPECT_EQ(lifeOf(players[0]), life + 5 + 2) << "the first effect happens, the second is prevented";
+}
+
 // The generic part may be payable several ways: the server still picks one, rather than refusing a payer who has
 // the mana.
 TEST_F(UnlessPaysTest, PayingWithAnAmbiguousGenericTakesAMana)
@@ -975,8 +1075,25 @@ TEST_F(UnlessPaysTest, PayingATwobridWithOneColourPays)
     EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
 }
 
-// A Phyrexian shard may be paid with life: the plan is a choice, not a short pool, so the answer is not refused.
-TEST_F(UnlessPaysTest, PayingAPhyrexianWithLifeIsNotRefused)
+// #2351: a Phyrexian shard with its colour floating is paid with that colour, not quietly turned into a decline.
+TEST_F(UnlessPaysTest, PayingAPhyrexianWithItsColourSpendsIt)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Phyx", ZoneNames::STACK);
+    const int white = ManaTapper::counterIdFor(players[0], QLatin1Char('W'));
+    ASSERT_GE(white, 0);
+    EXPECT_TRUE(players[0]->getCounters().value(white)->setCount(1));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getCounters().value(white)->getCount(), 0);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen, and no life was taken";
+}
+
+// #2351: the server never pays the life for a Phyrexian shard. A "pay" without the colour floating is asked again,
+// saying so, rather than quietly read as a decline; declining then lets the effect happen.
+TEST_F(UnlessPaysTest, PayingAPhyrexianWithoutItsColourAsksAgain)
 {
     startGame();
     Server_Card *spell = place(players[0], "Test Phyx", ZoneNames::STACK);
@@ -984,8 +1101,83 @@ TEST_F(UnlessPaysTest, PayingAPhyrexianWithLifeIsNotRefused)
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     answer(0);
+    const PendingResolve *again = game->getPendingResolve();
+    ASSERT_NE(again, nullptr) << "a pay the server can't take is asked again";
+    EXPECT_EQ(again->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_TRUE(again->spec.text.contains(QStringLiteral("never pays life"))) << again->spec.text.toStdString();
+    EXPECT_EQ(lifeOf(players[0]), life);
+    answer(1);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(lifeOf(players[0]), life + 2) << "the server can't take the life, so the effect happens";
+    EXPECT_EQ(lifeOf(players[0]), life + 2) << "declined: the effect happens";
+
+    // Tapping the colour and paying on the re-ask does pay.
+    Server_Card *second = place(players[0], "Test Phyx", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], second), Response::RespOk);
+    answer(0);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const int white = ManaTapper::counterIdFor(players[0], QLatin1Char('W'));
+    ASSERT_GE(white, 0);
+    EXPECT_TRUE(players[0]->getCounters().value(white)->setCount(1));
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getCounters().value(white)->getCount(), 0);
+    EXPECT_EQ(lifeOf(players[0]), life + 2) << "paid: the second one does not happen";
+}
+
+// #2351: a hybrid shard with both colours floating takes one of them.
+TEST_F(UnlessPaysTest, PayingAHybridWithBothColoursSpendsOne)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Hyb", ZoneNames::STACK);
+    const int white = ManaTapper::counterIdFor(players[0], QLatin1Char('W'));
+    const int blue = ManaTapper::counterIdFor(players[0], QLatin1Char('U'));
+    ASSERT_GE(white, 0);
+    ASSERT_GE(blue, 0);
+    EXPECT_TRUE(players[0]->getCounters().value(white)->setCount(1));
+    EXPECT_TRUE(players[0]->getCounters().value(blue)->setCount(1));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getCounters().value(white)->getCount() + players[0]->getCounters().value(blue)->getCount(), 1)
+        << "one mana paid the shard";
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+}
+
+// #2351: a hybrid shard doesn't take the mana a fixed shard of the same cost needs.
+TEST_F(UnlessPaysTest, PayingAHybridLeavesTheFixedShardItsColour)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Hybw", ZoneNames::STACK);
+    const int white = ManaTapper::counterIdFor(players[0], QLatin1Char('W'));
+    const int blue = ManaTapper::counterIdFor(players[0], QLatin1Char('U'));
+    ASSERT_GE(white, 0);
+    ASSERT_GE(blue, 0);
+    EXPECT_TRUE(players[0]->getCounters().value(white)->setCount(1));
+    EXPECT_TRUE(players[0]->getCounters().value(blue)->setCount(1));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "payable: not asked again";
+    EXPECT_EQ(players[0]->getCounters().value(white)->getCount(), 0);
+    EXPECT_EQ(players[0]->getCounters().value(blue)->getCount(), 0);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+// #2351: a hybrid shard with only its second colour floating is paid with that one.
+TEST_F(UnlessPaysTest, PayingAHybridWithItsSecondColourSpendsIt)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Hyb", ZoneNames::STACK);
+    const int blue = ManaTapper::counterIdFor(players[0], QLatin1Char('U'));
+    ASSERT_GE(blue, 0);
+    EXPECT_TRUE(players[0]->getCounters().value(blue)->setCount(1));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    answer(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getCounters().value(blue)->getCount(), 0);
+    EXPECT_EQ(lifeOf(players[0]), life);
 }
 
 TEST_F(UnlessPaysTest, SwitchedHappensOnlyWhenPaid)
