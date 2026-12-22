@@ -42,7 +42,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -269,7 +268,7 @@ TEST_F(HandSizeCleanupTest, AnEmblemLiftsTheLimitForGood)
     // The other player has no such emblem.
     players[1]->drawCards(ges, 9);
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(exceeded(), 1);
 
     // Still there on the owner's next turn.
@@ -293,7 +292,7 @@ TEST_F(HandSizeCleanupTest, ATurnLongEffectEndsWithTheTurn)
     ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
     game->nextTurn();
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->nextTurn(true);     // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(exceeded(), 1); // back to the owner, hand still over seven
 }
 
@@ -306,7 +305,7 @@ TEST_F(HandSizeCleanupTest, FixedAndRaiseCombineFixedFirst)
     ASSERT_EQ(resolve(players[0], cap, ges), Response::RespOk);
     players[0]->drawCards(ges, 3); // over 2
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(exceeded(), 1);
     game->nextTurn();
     ASSERT_EQ(resolve(players[0], boost, ges), Response::RespOk);
@@ -316,6 +315,6 @@ TEST_F(HandSizeCleanupTest, FixedAndRaiseCombineFixedFirst)
     players[0]->drawCards(ges, 2); // 5 cards, over 4
     game->nextTurn();
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(exceeded(), 1);
 }
