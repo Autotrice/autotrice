@@ -2665,9 +2665,8 @@ void checkParams(const ScriptAbility &ability,
             const QString cardSet = who.section(QLatin1Char('.'), 0, 0);
             const QString only = who.section(QLatin1Char('.'), 1);
             const bool suffixOk = only.isEmpty() || only == QLatin1String("Creature");
-            const bool targets =
-                (cardSet == QLatin1String("Targeted") || cardSet == QLatin1String("ThisTargetedCard")) && suffixOk &&
-                ability.has(QStringLiteral("ValidTgts"));
+            const bool targets = (cardSet == QLatin1String("Targeted") || cardSet == QLatin1String("ThisTargetedCard")) &&
+                                 suffixOk && ability.has(QStringLiteral("ValidTgts"));
             const bool damaged = (who == QLatin1String("Remembered") || who == QLatin1String("Remembered.Creature")) &&
                                  ability.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
             if (!targets && !damaged) {

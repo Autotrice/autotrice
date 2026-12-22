@@ -590,8 +590,8 @@ CardScript CardScript::parse(const QString &text)
                 face.abilities[i] = ScriptAbility::parse(expandEarthbend(face, line, QString::number(i)));
             }
         }
-        // SUPPORT-N: a Support$ count is written out as targets once the face's SVars are known; the count is
-        // worked out when the effect resolves (TargetMax$ X).
+        // SUPPORT-N: a Support$ count is written out as targets once the face's SVars are known; the number of
+        // targets is worked out when targets are picked (TargetMax$ X).
         const auto expandSupportCount = [&face](ScriptAbility &ability) {
             if (!ability.has(QStringLiteral("Support"))) {
                 return false;
