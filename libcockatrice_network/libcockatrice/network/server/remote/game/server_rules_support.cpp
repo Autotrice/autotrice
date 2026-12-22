@@ -1883,6 +1883,9 @@ struct AbilityChange
         Host,   ///< what that permanent is attached to
     };
     Pointer pointer = AnyCard;
+    /// The card types `Affected$` starts its parts with (Land, Creature), when each part names one: a card with none
+    /// of them is out before any facts are built. Empty: no such shortcut.
+    QStringList cardTypes;
     const Server_Player *player = nullptr;
     const Server_Card *source = nullptr;
     const rules::CardFace *face = nullptr;
@@ -1958,6 +1961,36 @@ AbilityChange::Pointer pointerOf(const rules::ScriptAbility &line)
     return AbilityChange::AnyCard;
 }
 
+QStringList affectedCardTypes(const rules::ScriptAbility &line)
+{
+    static const QStringList cardTypes = {QStringLiteral("Artifact"),     QStringLiteral("Battle"),
+                                          QStringLiteral("Creature"),     QStringLiteral("Enchantment"),
+                                          QStringLiteral("Planeswalker"), QStringLiteral("Land")};
+    QStringList types;
+    for (const QString &part : line.param(QStringLiteral("Affected")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString type = part.section(QLatin1Char('.'), 0, 0).trimmed();
+        if (!cardTypes.contains(type)) {
+            return {};
+        }
+        types.append(type);
+    }
+    return types;
+}
+
+/// False when the line's text alone keeps it off @p card, whose current facts are @p facts.
+bool mayReach(const AbilityChange &change, const Server_Card *card, const rules::CardFacts &facts)
+{
+    if (change.pointer == AbilityChange::Source) {
+        return change.source == card;
+    }
+    if (change.pointer == AbilityChange::Host) {
+        return change.source->getParentCard() == card;
+    }
+    return change.cardTypes.isEmpty() || !facts.typesKnown || facts.typesMutable ||
+           std::any_of(change.cardTypes.cbegin(), change.cardTypes.cend(),
+                       [&facts](const QString &type) { return facts.types.contains(type); });
+}
+
 AbilityChange abilityChangeOf(const ContinuousStatic &line)
 {
     AbilityChange change;
@@ -1974,6 +2007,7 @@ AbilityChange abilityChangeOf(const ContinuousStatic &line)
     const rules::ScriptAbility &ability = change.ability;
     const QMap<QString, QString> &svars = line.face->svars;
     change.pointer = line.effect ? AbilityChange::AnyCard : pointerOf(ability);
+    change.cardTypes = affectedCardTypes(ability);
     change.dropsNonMana = ability.has(QStringLiteral("RemoveNonManaAbilities"));
     change.zones = rules::AffectedZones::parse(ability);
     QStringList why;
@@ -2088,14 +2122,29 @@ bool buffSetsBasicLandType(const EndOfTurnBuff &buff)
                                                [&buff](const QString &basic) { return buff.addTypes.contains(basic); });
 }
 
-/// The abilities @p card has now: @p facts holds what it prints plus its land types' intrinsic abilities, and this
+rules::AbilityFacts abilityFactsIn(const rules::CardFacts &facts)
+{
+    rules::AbilityFacts abilities;
+    abilities.hasMana = facts.hasManaAbility;
+    abilities.manaKnown = facts.manaFactsKnown;
+    abilities.produced = facts.producedMana;
+    abilities.producedKnown = facts.producedManaKnown;
+    abilities.hasActivated = facts.hasActivatedAbility;
+    abilities.hasTap = facts.hasTapAbility;
+    abilities.hasNonTap = facts.hasNonTapActivatedAbility;
+    abilities.activatedKnown = facts.activatedAbilitiesKnown;
+    return abilities;
+}
+
+/// The abilities @p card has now: @p printed holds what it prints plus its land types' intrinsic abilities, and this
 /// adds what the board gives and takes. What can't be decided leaves the matching answer unknown.
 rules::AbilityFacts currentAbilityFacts(Server_Game *game,
                                         const rules::CardScriptLibrary &library,
                                         const Server_Card *card,
-                                        const QStringList &types,
-                                        rules::AbilityFacts facts)
+                                        const rules::CardFacts &printed)
 {
+    const QStringList &types = printed.types;
+    rules::AbilityFacts facts = abilityFactsIn(printed);
     const Server_CardZone *zone = card->getZone();
     const bool onTable = zone->getName() == ZoneNames::TABLE;
     const int playerId = zone->getPlayer()->getPlayerId();
@@ -2145,8 +2194,7 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
     const std::shared_ptr<const AbilityChanges> changes = abilityChangesOn(game, library, card);
     for (const AbilityChange &change : changes->lines) {
         nestedGrant = nestedGrant || change.nested;
-        if (!change.zones.names(zoneWord) || (change.pointer == AbilityChange::Source && change.source != card) ||
-            (change.pointer == AbilityChange::Host && change.source->getParentCard() != card)) {
+        if (!change.zones.names(zoneWord) || !mayReach(change, card, printed)) {
             continue;
         }
         GrantedSurvival survival = GrantedSurvival::Survives;
@@ -2315,20 +2363,6 @@ void setAbilityFacts(rules::CardFacts &facts, const rules::AbilityFacts &abiliti
     facts.activatedAbilitiesKnown = abilities.activatedKnown;
 }
 
-rules::AbilityFacts abilityFactsIn(const rules::CardFacts &facts)
-{
-    rules::AbilityFacts abilities;
-    abilities.hasMana = facts.hasManaAbility;
-    abilities.manaKnown = facts.manaFactsKnown;
-    abilities.produced = facts.producedMana;
-    abilities.producedKnown = facts.producedManaKnown;
-    abilities.hasActivated = facts.hasActivatedAbility;
-    abilities.hasTap = facts.hasTapAbility;
-    abilities.hasNonTap = facts.hasNonTapActivatedAbility;
-    abilities.activatedKnown = facts.activatedAbilitiesKnown;
-    return abilities;
-}
-
 /// Set while the ability facts of a card read outside any BoardEvalScope are worked out: the short scope opened for
 /// them must not make attachPowerExtremes build a whole board, which such a read never did.
 thread_local bool unscopedAbilityRead = false;
@@ -2366,7 +2400,14 @@ void applyGrantsAndLosses(Server_Game *game,
         }
     }
     const AbilityChangesGuard guard;
-    const rules::AbilityFacts current = currentAbilityFacts(game, library, card, facts.types, abilityFactsIn(facts));
+    if (cache && game->getEotBuffs().isEmpty() && abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
+        const std::shared_ptr<const AbilityChanges> changes = abilityChangesOn(game, library, card);
+        if (std::none_of(changes->lines.cbegin(), changes->lines.cend(),
+                         [&](const AbilityChange &change) { return change.nested || mayReach(change, card, facts); })) {
+            return; // every such line is about other cards
+        }
+    }
+    const rules::AbilityFacts current = currentAbilityFacts(game, library, card, facts);
     if (cache) {
         cache->abilityFacts.insert(card, current);
     }
