@@ -810,10 +810,12 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (!found) {
         return refused(result, QStringLiteral("%1 does not have that ability right now").arg(source->getName()), false);
     }
-    // ACTIVATION-ZONE: where the ability may be activated is the line's own (a granted one normally only from the
-    // battlefield; an Effect's emblem ability from the command zone).
+    // ACTIVATION-ZONE: an Effect's carried ability (key `E:`) lives on its emblem card and reads the line's own
+    // ActivationZone$; every other granted ability is offered from the battlefield only, as before.
     const QString sourceZone = source->getZone() ? source->getZone()->getName() : QString();
-    if (sourceZone.isEmpty() || !activationZoneAllows(granted.line, sourceZone)) {
+    const bool effectCarried = granted.key.startsWith(QLatin1String("E:"));
+    if (sourceZone.isEmpty() || (effectCarried ? !activationZoneAllows(granted.line, sourceZone)
+                                               : sourceZone != QLatin1String(ZoneNames::TABLE))) {
         return refused(
             result,
             QStringLiteral("%1 can only be activated from %2")

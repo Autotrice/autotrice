@@ -25,11 +25,13 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
@@ -130,6 +132,20 @@ TEST(T8_106EffectAbilitiesSupport, RememberedDefinedWithoutKeepingCardsStaysManu
                              "SVar:IdolPing:AB$ DealDamage | Cost$ 1 | ActivationZone$ Command "
                              "| Defined$ Remembered | NumDmg$ 1\n"))
                     .contains(QStringLiteral("param:Effect.Abilities")));
+}
+
+TEST(T8_106EffectAbilitiesSupport, ImprintCardsDoesNotCountAsKeepingCards)
+{
+    // The imprinted set is not mirrored onto the effect object's card, so a `Defined$ Remembered` read of it stays
+    // manual even though the link imprints.
+    EXPECT_TRUE(
+        faceReasons(
+            QStringLiteral("Name:Test Emblem Imprint\nManaCost:2\nTypes:Artifact\n"
+                           "A:AB$ Effect | Cost$ T | Duration$ Permanent | ValidTgts$ Creature "
+                           "| ImprintCards$ Targeted | Abilities$ AngelShield | SpellDescription$ Make an emblem.\n"
+                           "SVar:AngelShield:AB$ DealDamage | Cost$ 1 | ActivationZone$ Command "
+                           "| Defined$ Remembered | NumDmg$ 1\n"))
+            .contains(QStringLiteral("param:Effect.Abilities")));
 }
 
 class QuietRng : public RNG_Abstract
@@ -348,6 +364,32 @@ protected:
         GameEventStorage ges;
         return player->cmdCreateArrow(cmd, rc, ges);
     }
+
+    /// Moves @p card from @p from to @p to (both zone names of @p player).
+    static Response::ResponseCode moveTo(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0);
+        ges.sendToGame(player->getGame());
+        return code;
+    }
+
+    /// Command_QueryCardSupport for @p card by id and name, as players[0].
+    static Response_CardSupport query(Server_Player *player, Server_Card *card)
+    {
+        Command_QueryCardSupport cmd;
+        cmd.set_card_name(card->getName().toStdString());
+        cmd.set_card_id(static_cast<uint32_t>(card->getId()));
+        ResponseContainer rc(0);
+        EXPECT_EQ(player->cmdQueryCardSupport(cmd, rc), Response::RespOk);
+        Response_CardSupport answer;
+        if (auto *re = dynamic_cast<Response_CardSupport *>(rc.getResponseExtension())) {
+            answer = *re;
+        }
+        return answer;
+    }
 };
 
 TEST_F(TrainT8106EffectThatCarriesItsOwnActivatedAbilitieTest, EmblemCarriesAndActivatesTheAbility)
@@ -437,6 +479,77 @@ TEST_F(TrainT8106EffectThatCarriesItsOwnActivatedAbilitieTest, RememberedCardsAr
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(bear->getDamage(), 0);
+}
+
+TEST_F(TrainT8106EffectThatCarriesItsOwnActivatedAbilitieTest, WithoutACommandZoneTheAbilitiesAreRefusedNotDropped)
+{
+    startGame(false); // an ordinary game: no command zone (Server_Player::setupZones)
+    ASSERT_EQ(zone(players[0], ZoneNames::COMMAND), nullptr);
+    Server_Card *spell = put(players[0], "Test Emblem Idol", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges); // the Effect handler refuses: there is nowhere the ability could live
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(TrainT8106EffectThatCarriesItsOwnActivatedAbilitieTest, TheClientQueryListsTheCommandZoneAbility)
+{
+    startGame(true);
+    Server_Card *spell = put(players[0], "Test Emblem Idol", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    Server_Card *emblem = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::COMMAND)->getCards()) {
+        emblem = card;
+    }
+    ASSERT_NE(emblem, nullptr);
+    const Response_CardSupport answer = query(players[0], emblem);
+    bool listed = false;
+    for (const Response_CardSupport::Ability &ability : answer.abilities()) {
+        if (!ability.ability_key().empty() && ability.zone() == ZoneNames::COMMAND) {
+            listed = true;
+        }
+    }
+    EXPECT_TRUE(listed) << answer.summary();
+}
+
+TEST_F(TrainT8106EffectThatCarriesItsOwnActivatedAbilitieTest, UndoOfTheEffectResolveTakesTheEmblemBack)
+{
+    startGame(true);
+    Server_Card *spell = put(players[0], "Test Emblem Idol", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_FALSE(zone(players[0], ZoneNames::COMMAND)->getCards().isEmpty());
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::COMMAND)->getCards().isEmpty());
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(TrainT8106EffectThatCarriesItsOwnActivatedAbilitieTest, TheAbilitySurvivesItsSourceLeavingTheGraveyard)
+{
+    startGame(true);
+    Server_Card *spell = put(players[0], "Test Emblem Idol", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    Server_Card *emblem = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::COMMAND)->getCards()) {
+        emblem = card;
+    }
+    ASSERT_NE(emblem, nullptr);
+    Server_Card *source = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::GRAVE)->getCards()) {
+        if (card->getName() == QStringLiteral("Test Emblem Idol")) {
+            source = card;
+        }
+    }
+    ASSERT_NE(source, nullptr);
+    // The effect follows its card by object, not by where it was when it resolved.
+    ASSERT_EQ(moveTo(players[0], source, ZoneNames::GRAVE, ZoneNames::EXILE), Response::RespOk);
+    EXPECT_EQ(grantedAbilitiesOf(game, server.library, emblem).size(), 1);
 }
 
 } // namespace

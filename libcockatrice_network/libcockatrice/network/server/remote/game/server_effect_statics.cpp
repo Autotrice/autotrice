@@ -647,4 +647,19 @@ effectAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
     return result;
 }
 
+bool isEffectEmblemCard(Server_Game *game, const Server_Card *card)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!game || !zone || !zone->getPlayer()) {
+        return false;
+    }
+    const int controllerId = zone->getPlayer()->getPlayerId();
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.emblemCardId == card->getId() && entry.controllerId == controllerId) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace serverrules

@@ -128,7 +128,7 @@ struct EffectStatic
     {
         return controllerId == o.controllerId && sourcePlayerId == o.sourcePlayerId && sourceCardId == o.sourceCardId &&
                statics == o.statics && replacements == o.replacements && id == o.id && triggers == o.triggers &&
-               isPermanent() == o.isPermanent() &&
+               abilities == o.abilities && isPermanent() == o.isPermanent() &&
                (duration.kind == serverrules::Duration::Kind::UntilPlayerTurn) ==
                    (o.duration.kind == serverrules::Duration::Kind::UntilPlayerTurn);
     }
@@ -317,6 +317,9 @@ struct EffectAbilitySource
 /// not an effect's card, the effect ended, or its script no longer has the SVar.
 QList<EffectAbilitySource>
 effectAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *emblem);
+
+/// Whether @p card is the emblem card an Effect's carried abilities live on (its @ref EffectStatic::emblemCardId).
+bool isEffectEmblemCard(Server_Game *game, const Server_Card *card);
 
 } // namespace serverrules
 

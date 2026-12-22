@@ -101,6 +101,8 @@ EffectStatic entryOf(const ResolveUndoStep &step)
         step.data.value(QStringLiteral("replacements")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     entry.id = step.data.value(QStringLiteral("effectId")).toInt();
     entry.triggers = step.data.value(QStringLiteral("triggers")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    entry.abilities =
+        step.data.value(QStringLiteral("abilities")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     if (step.data.contains(QStringLiteral("duration"))) {
         entry.duration = serverrules::durationFrom(step.data.value(QStringLiteral("duration")));
     } else if (step.data.value(QStringLiteral("permanent")).toBool()) { // a step written before durations were recorded
@@ -287,6 +289,7 @@ public:
         undoStep.data.insert(QStringLiteral("effectId"), deduped ? -1 : entry.id);
         undoStep.data.insert(QStringLiteral("deduped"), deduped);
         undoStep.data.insert(QStringLiteral("triggers"), entry.triggers.join(QLatin1Char(',')));
+        undoStep.data.insert(QStringLiteral("abilities"), entry.abilities.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
         undoStep.data.insert(QStringLiteral("grants"), grantKeys.join(QLatin1Char(';')));
         undoStep.data.insert(QStringLiteral("castKeywords"), castIds.join(QLatin1Char(',')));
@@ -650,6 +653,16 @@ public:
         }
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
+        // The carried abilities live on the effect's emblem card in the command zone, which only a Commander game
+        // has (Server_Player::setupZones). Without it nothing could ever offer or activate them: refuse, don't
+        // silently drop them.
+        if (!spec.effectAbilities.isEmpty() && !ctx.game->getCommanderRules()) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                              link.api, QStringLiteral("param:Effect.Abilities.no-command-zone"),
+                              QStringLiteral("resolve"));
+            return QStringLiteral("the effect's activated abilities need the command zone, which this game has not; "
+                                  "apply it by hand");
+        }
         const bool tiedEntry = spec.tiedToSource() && spec.mayPlay.isEmpty() && fromAbility;
         if ((spec.untilHostLeaves && fromAbility) || tiedEntry) {
             entry.sourceCard = source;

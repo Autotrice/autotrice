@@ -1503,9 +1503,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             ScriptAbility probe = line;
             probe.params.removeIf(
                 [](const QPair<QString, QString> &param) { return param.first == QLatin1String("ActivationZone"); });
-            // A `Defined$ Remembered` in the ability reads the cards this link keeps.
-            const bool keepsCards =
-                link.has(QStringLiteral("RememberObjects")) || link.has(QStringLiteral("ImprintCards"));
+            // A `Defined$ Remembered` in the ability reads the cards this link keeps. Only `RememberObjects$` is
+            // mirrored onto the effect object's card (the imprinted set is not).
+            const bool keepsCards = link.has(QStringLiteral("RememberObjects"));
             if (!commandZone || !grantedActivationRuns(scratch, probe, false) ||
                 !checkAbilityChain(scratch, line, keepsCards).isEmpty()) {
                 spec.reasons.append(QStringLiteral("param:Effect.Abilities"));
