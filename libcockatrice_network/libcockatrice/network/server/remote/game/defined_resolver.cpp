@@ -71,8 +71,13 @@ bool leftSinceRemembered(const EffectPlanContext &ctx, const Server_Card *card)
 const Server_Card *memoryHolder(const EffectPlanContext &ctx)
 {
     const Server_Card *source = ctx.sourcePermanent;
-    if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-        !source->isRememberedKnown()) {
+    if (!source || !source->getZone() || !source->isRememberedKnown()) {
+        return nullptr;
+    }
+    // An activated ability of an Effect object reads that object's memory wherever the object is: its emblem card
+    // lives in the command zone, never on the battlefield.
+    const bool carried = ctx.spell && ctx.spell->isOfferedAbility() && ctx.spell->getOfferedTriggerSource() == source;
+    if (!carried && source->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
         return nullptr;
     }
     return source;

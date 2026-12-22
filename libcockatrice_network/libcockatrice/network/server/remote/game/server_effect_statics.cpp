@@ -616,4 +616,35 @@ void endSpentForgetOnCast(Server_Game *game)
     }
 }
 
+QList<EffectAbilitySource>
+effectAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *emblem)
+{
+    QList<EffectAbilitySource> result;
+    const Server_CardZone *zone = emblem ? emblem->getZone() : nullptr;
+    if (!game || !zone || !zone->getPlayer()) {
+        return result;
+    }
+    const int controllerId = zone->getPlayer()->getPlayerId();
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.abilities.isEmpty() || entry.emblemCardId != emblem->getId() || entry.controllerId != controllerId) {
+            continue;
+        }
+        Server_Card *card = effectSourceCard(game, entry);
+        const rules::CardFace *face = card ? serverrules::faceOf(library, card) : nullptr;
+        if (!face) {
+            continue;
+        }
+        for (const QString &name : entry.abilities) {
+            if (!face->svars.contains(name)) {
+                continue;
+            }
+            const rules::ScriptAbility line = rules::ScriptAbility::parse(face->svars.value(name));
+            if (line.isValid()) {
+                result.append({face, name, line, entry.id});
+            }
+        }
+    }
+    return result;
+}
+
 } // namespace serverrules
