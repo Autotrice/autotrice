@@ -1316,8 +1316,10 @@ TEST(UnlessEnergySupportTest, UnreadableEnergyAmountsKeepTheirReason)
     EXPECT_FALSE(reasons("PayEnergy<X> PayLife<2>").isEmpty());
     // t5b-cost-unless: one energy part plus mana is one whole cost, like any single part.
     EXPECT_TRUE(reasons("1 PayEnergy<X>").isEmpty());
-    // Mandatory is not read for another kind of cost on an ordinary link.
-    EXPECT_FALSE(reasons("Mandatory PayLife<2>").isEmpty());
+    // #2419: Mandatory on a lone payable part is paid without a question, whatever its kind.
+    EXPECT_TRUE(reasons("Mandatory PayLife<2>").isEmpty());
+    // Mandatory is not read beside several parts on an ordinary link.
+    EXPECT_FALSE(reasons("Mandatory PayLife<2> Discard<1/Card>").isEmpty());
 }
 
 TEST_F(UnlessNonManaTest, PayingCountedEnergyTakesItAndTheSwitchedEffectHappens)

@@ -66,6 +66,7 @@ void registerSeekChecks(EffectRegistry &registry)
         return checkSeek(ability, playerChosen, nullptr);
     };
     seek.changesHand = true;
+    seek.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("Seek"), seek);
 }
 

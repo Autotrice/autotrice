@@ -6,6 +6,7 @@
 #include "card_script.h"
 #include "trigger_spec.h"
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -25,8 +26,8 @@ struct TriggerContext
     /// Phase events: this is the first upkeep of the game (`FirstUpkeepThisGame$`), from the turn number and the
     /// per-turn phase tally.
     bool firstUpkeepThisGame = false;
-    bool turnPlayerIsMonarch = false;    ///< Phase events: the turn player holds the monarch designation
-    bool turnPlayerIsEnchanted = false;  ///< Phase events: the watcher enchants the turn player
+    bool turnPlayerIsMonarch = false;         ///< Phase events: the turn player holds the monarch designation
+    bool turnPlayerIsEnchanted = false;       ///< Phase events: the watcher enchants the turn player
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
     bool turnPlayerIsRemembered = false;      ///< Phase events: the turn player is a player the effect remembered
     /// Phase events: the turn player controls a card the effect remembered (`Player.controlsCard.IsRemembered`),
@@ -61,6 +62,19 @@ struct TriggerContext
     bool activatorIsSourceController = false;
     bool subjectIsController =
         false;           ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
+    /// Drawn events: the player it happened to is the one the watcher (an Aura) enchants (`Card.OwnedBy
+    /// Player.EnchantedBy`).
+    bool subjectIsEnchantedPlayer = false;
+    /// Drawn / LifeGained / LosesGame events: the player it happened to holds the monarch designation
+    /// (`Player.isMonarch`).
+    bool subjectIsMonarch = false;
+    /// ... is a player an Effect remembered (`Player.IsRemembered`), read for an effect's own watcher.
+    bool subjectIsRemembered = false;
+    /// ... controls a card the Effect remembered (`Player.controlsCard.IsRemembered`).
+    bool subjectControlsRemembered = false;
+    /// ... controls a permanent matching the trigger's `controls<Type>...` qualifier, as facts. Left empty unless a
+    /// spec of that watcher asks for it (the scan is the board walk).
+    QList<CardFacts> subjectControlled;
     int drawNumber = -1; ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown
     /// Drawn events: 1 for the first card its drawer drew in the current draw step, 0 for another card of that step,
     /// -1 outside a draw step (or unknown).
@@ -114,12 +128,25 @@ struct TriggerContext
     // DamageDone events: `facts` is the damage source; these describe what it hit.
     bool damageToPlayer = false;    ///< the damaged thing is a player (otherwise a card, `damageTarget`)
     bool damageTargetYours = false; ///< damaged player is the watcher's controller
-    CardFacts damageTarget;         ///< damaged card, youControl / isSource set for the watcher
-    bool damageCombat = false;      ///< combat damage
-    int damageAmount = 0;           ///< how much was dealt (DamageAmount$)
-    bool damagedBySource = false;   ///< Dies events: the watcher dealt damage to the dead card this turn
-    bool destroyed = false;         ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
-    int counterTotal = 0;           ///< CounterAdded events: counters of that kind on the permanent with this one on
+    /// DamageDone events: the damaged player is the one the watcher (an Aura) enchants (`Player.EnchantedBy`).
+    bool damageTargetEnchantedBy = false;
+    /// DamageDone events: the damaged player is one the watcher or its Effect remembered (`Player.IsRemembered`).
+    bool damageTargetIsRemembered = false;
+    /// DamageDone events: the damaged player controls more lands than the watcher's controller
+    /// (`Player.withMoreLandsThanYou`), read only when the land counts are known.
+    bool damageTargetMoreLandsThanYou = false;
+    /// DamageDone events: the damaged player's counters by kind (`Player.counters_<compare>_<type>`), known only
+    /// when the player's counter list was read.
+    bool damageTargetCountersKnown = false;
+    QHash<QString, int> damageTargetCounters;
+    /// DamageDone events: the damaged player attacked the watcher's controller during their own last turn
+    /// (`Player.attackedYouTheirLastTurn`).
+    bool damageTargetAttackedYouLastTurn = false;
+    CardFacts damageTarget;       ///< damaged card, youControl / isSource set for the watcher
+    bool damageCombat = false;    ///< combat damage
+    int damageAmount = 0;         ///< how much was dealt (DamageAmount$)
+    bool destroyed = false;       ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
+    int counterTotal = 0;         ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
     QStringList activationKinds;  ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
     int rolledResult = -1;        ///< RolledDie events: the number rolled; FlippedCoin: 1 won, 2 lost, 0 uncalled

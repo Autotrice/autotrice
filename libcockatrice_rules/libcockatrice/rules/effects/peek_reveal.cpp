@@ -92,6 +92,7 @@ void registerPeekAndRevealChecks(EffectRegistry &registry)
         return checkPeekAndReveal(ability, playerChosen, nullptr);
     };
     check.checkWithSvars = checkPeekAndReveal;
+    check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("PeekAndReveal"), check);
 }
 

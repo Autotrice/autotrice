@@ -10,6 +10,7 @@
 #include <QSet>
 #include <QString>
 #include <functional>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -54,6 +55,10 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
     if (remembered && remembered->plannedChosenName) {
         facts.sourceChosenKnown = true;
         facts.sourceChosenName = *remembered->plannedChosenName;
+    }
+    // CHOOSE-EVEN-ODD: `cmcChosenEvenOdd` reads the parity choice a ChooseEvenOdd link made for this resolve.
+    if (remembered && remembered->chosenEvenOdd) {
+        facts.chosenEvenOdd = remembered->chosenEvenOdd;
     }
 }
 
@@ -733,6 +738,17 @@ struct DrawOutcome
     const Server_Player *drawer = nullptr;
     /// With a body: the cards the replaced draw would have drawn. A declined optional body draws this many instead.
     int replacedDraws = 1;
+    /// t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): the resolver asks bodyController whether to
+    /// skip the draw; "yes" draws nothing and runs no body, "no" draws replacedDraws cards.
+    bool skipInstead = false;
+    /// D3: with a body held by an Effect: the EffectStatic that holds the line (retired once the body ran, -1 for a
+    /// permanent's own line), the held line (it is not in the face's replacements) and what the Effect remembers.
+    int effectId = -1;
+    rules::ScriptAbility line;
+    /// t8-341: with @ref line carried for a line the face does not hold itself (a static's grant): the face whose
+    /// SVars define the body, so the planner reads the same script the rules reader did.
+    const rules::CardFace *lineFace = nullptr;
+    QList<const Server_Card *> remembered;
 };
 
 struct DrawReplacementPlan

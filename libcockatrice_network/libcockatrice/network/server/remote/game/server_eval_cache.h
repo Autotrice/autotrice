@@ -9,6 +9,7 @@
 #include <QHash>
 #include <QList>
 #include <QPair>
+#include <QSet>
 #include <QStringList>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -144,6 +145,11 @@ struct BoardEvalCache
     std::shared_ptr<const void> parsedRemovers;
     std::shared_ptr<const void> parsedKeywordGrants;
     QHash<QPair<const rules::CardFace *, bool>, QString> ptFaceUntrusted;
+
+    /// ControllerControls: the permanents each player controls by printed type word, from one board pass. Built
+    /// only while no type-changing static exists, so a type count is never a guess.
+    QHash<const Server_Player *, QHash<QString, int>> printedTypeCounts;
+    QSet<const Server_Player *> printedTypeCountsBuilt;
 
     bool globalNamesBuilt = false;
     rules::CardFacts::NameRef graveyardNames;

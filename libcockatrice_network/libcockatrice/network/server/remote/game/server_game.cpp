@@ -3836,6 +3836,8 @@ void Server_Game::setActivePlayer(int _activePlayer)
     // attackedYouTheirLastTurn: the outgoing player's attacks are now their last turn's; every other player keeps
     // what their own last turn left.
     rules->turnHistory->attackedPlayersLastTurn = rules->lastTurnHistory->attackedPlayersLastTurn;
+    // blockedSinceUpkeep: each player's window runs from the end of their own last upkeep, kept across turns.
+    rules->turnHistory->blockedSinceUpkeep = rules->lastTurnHistory->blockedSinceUpkeep;
     // attackedLastTurn: the outgoing player's attackers are now their last turn's; every other player keeps what their
     // own last turn left.
     rules->turnHistory->attackersLastTurnByController = rules->lastTurnHistory->attackersLastTurnByController;
@@ -3907,7 +3909,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
         phaseInActivePlayer();
         holdUntapRestricted();
     }
-    setActivePhase(skipUntap ? UPKEEP_PHASE : 0);
+    setActivePhase(skipUntap ? UPKEEP_PHASE : 0, /*turnChange=*/true);
     if (!skipUntap) {
         untapActivePlayer();
         untapForOtherPlayerStatics();
@@ -4436,7 +4438,7 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
 }
 } // namespace
 
-void Server_Game::setActivePhase(int newPhase)
+void Server_Game::setActivePhase(int newPhase, bool turnChange)
 {
     QMutexLocker locker(&gameMutex);
 
@@ -4474,6 +4476,16 @@ void Server_Game::setActivePhase(int newPhase)
         emptyManaPools(this);
     }
     activePhase = newPhase;
+    // blockedSinceUpkeep: a player's window runs from the end of their last upkeep (the upkeep trigger still reads
+    // it), so their record is dropped as the upkeep step ends. A turn change has already made the incoming player
+    // active, so the upkeep that ends is the outgoing one's.
+    if (gameStarted && newPhase != previousPhase && previousPhase == 1 && newPhase != 1) {
+        const int upkeepPlayer = turnChange ? rules->turnChange.outgoingPlayer : activePlayer;
+        if (upkeepPlayer >= 0) {
+            editTurnHistory().blockedSinceUpkeep.remove(upkeepPlayer);
+            serverrules::invalidateActiveEvalCache(this);
+        }
+    }
     // The draw step's first card (`FirstCardInDrawStep$`): snapshot every player's draw count as it begins, so a draw
     // made earlier in the turn (an upkeep draw) does not hide the step's own first card.
     if (gameStarted && newPhase != previousPhase) {
@@ -5216,7 +5228,7 @@ bool Server_Game::passTurn(bool force)
                     // board with no grant).
                     for (const GrantedTriggerSet::Line &grant : grantedTriggersOf(this, *library, card).lines) {
                         for (const QString &name : grant.svars) {
-                            addSpec(rules::TriggerSpec::parse(rules::effectTriggerLine(grant.face->svars.value(name))));
+                            addSpec(rules::TriggerSpec::parse(grantedTriggerLineOf(*grant.face, name)));
                         }
                     }
                 }
@@ -7102,12 +7114,67 @@ void Server_Game::noteAttackedPlayer(QPair<quintptr, int> source, int playerId, 
     }
 }
 
+void Server_Game::forgetDeclaredAttackers()
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    // The attackers of this combat were unconfirmed: a re-confirm offers their Attacks events again, so the count
+    // starts over instead of adding a second time.
+    editTurnHistory().attackersByCombat.remove(rules->turnHistory->combatsBegun);
+    serverrules::invalidateActiveEvalCache(this);
+}
+
+void Server_Game::noteAttackersConfirmed(int count)
+{
+    if (!automateCardEffects) {
+        return;
+    }
+    rules::TurnHistory &history = editTurnHistory();
+    if (count > 0) {
+        history.attackersByCombat[history.combatsBegun] = count;
+    } else {
+        history.attackersByCombat.remove(history.combatsBegun);
+    }
+    serverrules::invalidateActiveEvalCache(this);
+}
+
 void Server_Game::noteBlocksLocked(bool locked)
 {
     rules::TurnHistory &history = editTurnHistory();
     const int combat = history.combatsBegun;
+    auto onTable = [this](int playerId, int cardId) -> Server_Card * {
+        Server_AbstractPlayer *owner = getPlayers().value(playerId, nullptr);
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+        return table ? table->getCard(cardId) : nullptr;
+    };
+    // BLOCKED-SINCE-UPKEEP: both parties of a block, each under its own controller.
+    auto eachBlocked = [&](auto &&visit) {
+        for (const CombatAttack &attack : getCombat().getAttacks()) {
+            if (attack.blockers.isEmpty()) {
+                continue;
+            }
+            if (Server_Card *attacker = onTable(attack.attackerPlayerId, attack.attackerCardId)) {
+                visit(attack.attackerPlayerId, qMakePair(quintptr(attacker), attacker->getZoneChanges()));
+            }
+            for (const auto &entry : attack.blockers) {
+                if (Server_Card *blocker = onTable(entry.first, entry.second)) {
+                    visit(entry.first, qMakePair(quintptr(blocker), blocker->getZoneChanges()));
+                }
+            }
+        }
+    };
     if (!locked) {
         history.blockersByCombat.remove(combat);
+        eachBlocked([&history](int playerId, QPair<quintptr, int> key) {
+            auto it = history.blockedSinceUpkeep.find(playerId);
+            if (it != history.blockedSinceUpkeep.end()) {
+                it->remove(key);
+                if (it->isEmpty()) {
+                    history.blockedSinceUpkeep.erase(it);
+                }
+            }
+        });
         serverrules::invalidateActiveEvalCache(this);
         return;
     }
@@ -7115,14 +7182,13 @@ void Server_Game::noteBlocksLocked(bool locked)
     QSet<QPair<quintptr, int>> &blockers = history.blockersByCombat[combat];
     for (const auto &attack : getCombat().getAttacks()) {
         for (const auto &entry : attack.blockers) {
-            Server_AbstractPlayer *owner = getPlayers().value(entry.first, nullptr);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *blocker = table ? table->getCard(entry.second) : nullptr;
-            if (blocker) {
+            if (Server_Card *blocker = onTable(entry.first, entry.second)) {
                 blockers.insert(qMakePair(quintptr(blocker), blocker->getZoneChanges()));
             }
         }
     }
+    eachBlocked(
+        [&history](int playerId, QPair<quintptr, int> key) { history.blockedSinceUpkeep[playerId].insert(key); });
     serverrules::invalidateActiveEvalCache(this);
 }
 
@@ -7578,12 +7644,28 @@ void Server_Game::removeEffectStatic(const EffectStatic &entry)
     rules->effectStatics.removeOne(entry);
 }
 
-void Server_Game::markEffectStaticFired(int id)
+void Server_Game::markEffectStaticFired(int id, const QString &triggerSvar)
 {
     for (EffectStatic &entry : rules->effectStatics) {
-        if (entry.id == id && (entry.delayed || entry.oneOff || entry.boon)) {
+        if (entry.id != id) {
+            continue;
+        }
+        if (entry.delayed || entry.boon) {
+            entry.fired = true; // offered once, then lapses
+            return;
+        }
+        if (!entry.oneOffTriggers.contains(triggerSvar)) {
+            return;
+        }
+        // OneOff$ is per trigger: spend this one only, the entry's other triggers keep running. The trigger stays
+        // in the list so a pending offer keeps its ordinal.
+        entry.spentTriggers.insert(triggerSvar);
+        const bool anyLeft = std::any_of(entry.triggers.cbegin(), entry.triggers.cend(),
+                                         [&entry](const QString &name) { return !entry.spentTriggers.contains(name); });
+        if (!anyLeft) {
             entry.fired = true;
         }
+        return;
     }
 }
 
@@ -7621,16 +7703,16 @@ int Server_Game::getTurnEpoch() const
     return rules->turnHistoryEpoch;
 }
 
-int Server_Game::effectOfferCount(const QString &key) const
+int Server_Game::effectOfferCount(const QString &key, int epoch) const
 {
     const auto it = rules->effectOffers.constFind(key);
-    return it != rules->effectOffers.constEnd() && it->first == rules->turnHistoryEpoch ? it->second : 0;
+    return it != rules->effectOffers.constEnd() && it->first == epoch ? it->second : 0;
 }
 
-void Server_Game::addEffectOffer(const QString &key)
+void Server_Game::addEffectOffer(const QString &key, int epoch)
 {
     auto &entry = rules->effectOffers[key];
-    entry = {rules->turnHistoryEpoch, (entry.first == rules->turnHistoryEpoch ? entry.second : 0) + 1};
+    entry = {epoch, (entry.first == epoch ? entry.second : 0) + 1};
 }
 
 void Server_Game::removeEffectOffer(const QString &key, int epoch)

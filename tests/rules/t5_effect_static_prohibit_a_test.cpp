@@ -93,12 +93,11 @@ TEST(T5EffectStaticProhibitA, CombinedCombatAndActivationLineDropsTheActivationP
         parseOne(QStringLiteral("Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Card.IsRemembered"),
                  QStringLiteral("RememberObjects$ Targeted"));
     EXPECT_TRUE(both.supported()) << joined(both).toStdString();
-    // CantCrew has no server reader yet: it stays manual.
+    // CantCrew is read by serverrules::canCrew (#2483), which visits an Effect's lines too.
     const EffectStaticSpec crew =
         parseOne(QStringLiteral("Mode$ CantAttack,CantBlock,CantCrew | ValidCard$ Card.IsRemembered"),
                  QStringLiteral("RememberObjects$ Targeted"));
-    EXPECT_FALSE(crew.supported());
-    EXPECT_TRUE(crew.reasons.contains(QStringLiteral("static:mode.CantCrew"))) << joined(crew).toStdString();
+    EXPECT_TRUE(crew.supported()) << joined(crew).toStdString();
 }
 
 TEST(T5EffectStaticProhibitA, NumLoyaltyActIsSupported)

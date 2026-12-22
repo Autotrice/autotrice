@@ -3,8 +3,8 @@
 // the text change is an annotation kept as long as the object stays, so only Permanent (or none) is read.
 // ChangeZone: Duration$ UntilHostLeavesPlay is judged from every Origin part, not the raw string (Cloak and Dagger,
 // Entwined picks from hand and battlefield).
-// Goad (AsLongAsControl) and Protection (Permanent beside Gains$ Defined) keep their own accepted values: the server
-// has no duration for them yet, so they stay manual with their reason.
+// Goad (AsLongAsControl) keeps its own accepted value: the server has no duration for it yet, so it stays manual
+// with its reason. Protection reads Duration$ Permanent (the handler keeps the buff until the permanent leaves).
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -123,15 +123,15 @@ TEST(T8_124KeyDurationParamAcross4Effects, GoadAsLongAsControlStaysManual)
 
 // ---------------------------------------------------------------- Protection
 
-TEST(T8_124KeyDurationParamAcross4Effects, ProtectionPermanentBesideDefinedGainsStaysManual)
+TEST(T8_124KeyDurationParamAcross4Effects, ProtectionPermanentBesideDefinedGainsIsRead)
 {
-    // Opal Titan: Gains$ Defined TriggeredCard is a defined-value form Protection doesn't read, and its buff is
-    // until end of turn, so Duration$ Permanent is refused too.
-    const QStringList reasons =
-        reasonsOf("DB", "Protection | Gains$ Defined TriggeredCard | Duration$ Permanent | "
-                        "ConditionDefined$ TriggeredCard | ConditionPresent$ Card.nonColorless");
-    EXPECT_TRUE(has(reasons, "param:Protection.Duration")) << reasons.join(',').toStdString();
-    EXPECT_TRUE(has(reasons, "param:Protection.Gains")) << reasons.join(',').toStdString();
+    // Opal Titan: Gains$ Defined TriggeredCard protects from each colour of the spell the trigger is about, and
+    // Duration$ Permanent keeps the buff until the permanent leaves the battlefield (the trigger's
+    // ConditionDefined$ TriggeredCard gate is judged with the trigger).
+    EXPECT_TRUE(supported("DB", "Protection | Gains$ Defined TriggeredCard | Duration$ Permanent"));
+    // Another duration is not read: the handler only knows the turn's end and Permanent.
+    const QStringList other = reasonsOf("DB", "Protection | Gains$ Defined TriggeredCard | Duration$ UntilNextTurn");
+    EXPECT_TRUE(has(other, "param:Protection.Duration")) << other.join(',').toStdString();
     // A fixed colour gain stays read.
     EXPECT_TRUE(supported("SP", "Protection | ValidTgts$ Creature | Gains$ red"));
 }

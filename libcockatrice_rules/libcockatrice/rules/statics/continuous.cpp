@@ -427,7 +427,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // CONT-GRANTS-3: the server moves the enchanted permanent (Server_ControlStatics)
         } else if (zoneGrant.supported() &&
                    (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedZone") ||
-                    key == QLatin1String("EffectZone"))) {
+                    key == QLatin1String("EffectZone") ||
+                    (zoneGrant.graveyard && key == QLatin1String("AddHiddenKeyword")))) {
             continue; // ZoneKeywordGrant has checked these
         } else if (grantOk && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedDefined") ||
                                key == QLatin1String("EffectZone"))) {
@@ -588,6 +589,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("EffectZone") &&
                    reasons.contains(QStringLiteral("param:Continuous.EffectZone"))) {
             continue; // a reader already named the zone it cannot be hosted from
+        } else if (key == QLatin1String("EffectZone") && effectZonesWalked(ability) && typeGrant.supported() &&
+                   pt.kind == PtStatic::None && !pt.defining) {
+            continue; // TypeGrant is applied from the zone the walk hosts it in
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key
                                        : QStringLiteral("static-param:Continuous.") + key);

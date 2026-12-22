@@ -459,7 +459,9 @@ TEST_F(CounterDefinedTest, RemoveCounterAllSupport)
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Exile | CounterType$ TIME | "
                          "CounterNum$ 1")
                      .isEmpty());
-    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1").isEmpty());
+    // #2235: CounterNum$ defaults to one (Corrosion); an amount below one is still refused.
+    EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1"), QStringList{});
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 0").isEmpty());
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ Any | AllCounters$ True").isEmpty());
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | CounterType$ P1P1 | AllCounters$ True").isEmpty());
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True | CounterType$ P1P1").isEmpty());

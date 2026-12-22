@@ -114,7 +114,7 @@ const char *kScripts[][2] = {
      "EachVote$ Maybe\nSVar:VGain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ Gain\nSVar:VLose:DB$ "
      "GainLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
     {"expropriate",
-     "Name:Expropriate\nManaCost:7 U U\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBTime,DBMoney | "
+     "Name:Test Sorcery Alpha\nManaCost:7 U U\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBTime,DBMoney | "
      "EachVote$ True | SubAbility$ DBChange | SpellDescription$ Council's dilemma\nSVar:DBTime:DB$ AddTurn | "
      "Defined$ You | NumTurns$ 1 | SpellDescription$ Time\nSVar:DBMoney:DB$ ChooseCard | Defined$ You | Choices$ "
      "Permanent.RememberedPlayerOwn | Mandatory$ True | SubAbility$ DBControl | SpellDescription$ Money\n"
@@ -151,7 +151,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Pile Default", "Test Pile Zone", "Test Vote Message", "Test Vote Each",
-                             "Test Vote Each Bad", "Test Vote Sub", "Expropriate", "Test Vote Council"}) {
+                             "Test Vote Each Bad", "Test Vote Sub", "Test Sorcery Alpha", "Test Vote Council"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -400,7 +400,7 @@ TEST_F(ChoiceApisBTest, EachVoteRunsEveryVotedChoice)
 TEST_F(ChoiceApisBTest, ExpropriateStaysManual)
 {
     startGame();
-    CAST(spell, "Expropriate", players[0]);
+    CAST(spell, "Test Sorcery Alpha", players[0]);
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);

@@ -331,11 +331,14 @@ TEST(TriggerFiltersSpecTest, AbilityCastCostKindsAreRead)
 
 TEST(TriggerFiltersSpecTest, AbilityCastKindsTheServerDoesNotRaiseStayManual)
 {
+    // #2172 made bare `Activated` supported (any activated ability, as with no ValidSA$); an unknown property on it
+    // still is not.
     for (const char *sa : {"Activated.Ninjutsu", "Activated.Outlast", "Activated.Embalm", "SpellAbility.Bogus",
-                           "Activated.hasTapCost+Bogus", "Activated"}) {
+                           "Activated.hasTapCost+Bogus", "Activated.Bogus"}) {
         EXPECT_TRUE(
             specOf(QStringLiteral("Mode$ AbilityCast | ValidSA$ %1 | Execute$ X").arg(sa).toLatin1().constData())
                 .unsupported.contains("trigger-param:AbilityCast.ValidSA"))
             << sa;
     }
+    EXPECT_EQ(specOf("Mode$ AbilityCast | ValidSA$ Activated | Execute$ X").unsupported, QStringList{});
 }

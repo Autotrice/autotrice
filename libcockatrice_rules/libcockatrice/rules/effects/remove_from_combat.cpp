@@ -103,10 +103,17 @@ void registerRemoveFromCombatChecks(EffectRegistry &registry)
 {
     EffectCheck change;
     change.check = checkChangeCombatants;
+    // #2283: the handler reads only the source or the link's target (planChange), never another Defined$ form.
+    change.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     change.changesBoard = true;
     registry.add(QStringLiteral("ChangeCombatants"), change);
     EffectCheck check;
     check.check = checkRemoveFromCombat;
+    // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); a player keeps its
+    // reason.
+    check.readsDefined = [](const ScriptAbility &, const QString &form) {
+        return DefinedSpec::parse(form).isSupported();
+    };
     check.changesBoard = true;
     registry.add(QStringLiteral("RemoveFromCombat"), check);
 }

@@ -25,9 +25,12 @@ namespace rules
  *    `Targeted.<selector>` / `ThisTargetedCard.<selector>` keep only the ones matching the selector.
  *  - `ParentTarget`: the targets of the targeted link just before this one (`parent`); `ParentTarget.<selector>`
  *    filters them.
- *  - `Enchanted`, `Equipped`, `AttachedTo`: the permanent the source is attached to. `AttachedTo <defined>.<selector>`
- *    names the cards attached to the object `<defined>` names (`AttachedTo Targeted.Equipment`: the Equipment attached
- *    to the target), kept only when they match the selector.
+ *  - `Enchanted`, `Equipped`, `AttachedTo`: the permanent the source is attached to. `AttachedTo <selector>`
+ *    keeps it only when the host matches the selector. `AttachedTo <defined>.<selector>` names the cards attached
+ *    to the object `<defined>` names (`AttachedTo Targeted.Equipment`: the Equipment attached to the target),
+ *    kept only when they match the selector.
+ *  - `AttachedBy <card>`: the permanent that card was attached to (Forge's spelling). Only the trigger-subject
+ *    forms are read: the offer's record keeps the host of the card that set the trigger off as it left.
  *  - `Remembered`, `RememberedCard`, `RememberedLKI`, `DelayTriggerRemembered` / `DelayTriggerRememberedLKI`,
  *    `Remembered.<selector>`: the cards an earlier link of the same resolve remembered (the selector filters them);
  *    the `LKI` spellings read the same set, a remembered object whose card has left the battlefield included.
@@ -78,6 +81,9 @@ struct DefinedSpec
         /// selector (if any) matches it. `AttachedTo <defined>.<selector>`: the cards attached to the object the
         /// nested `<defined>` names (kept in `parts`), filtered by the selector.
         AttachedTo,
+        /// ATTACHED-BY-LKI: `AttachedBy <card>`: the permanent that card was attached to. The parts hold the one
+        /// card form; only the trigger-subject forms are read (an offer's record keeps the host of its card).
+        AttachedBy,
         Remembered,
         ValidCards,
         Triggered,  ///< TriggeredCard / TriggeredCardLKICopy: the permanent whose entering set the trigger off

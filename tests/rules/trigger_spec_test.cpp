@@ -331,8 +331,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             }
         }
     }
-    // #2138 added Destroyed, ManifestDread and SearchedLibrary, and the AttackerUnblockedOnce, BlockersDeclared,
-    // ManaAdded and SpellAbilityCopy spellings of existing modes.
+    // #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and SearchedLibrary, and the
+    // AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of existing modes.
     EXPECT_EQ(lines(names), lines(QSet<QString>{"AbilityCast",
                                                 "Adapt",
                                                 "Always",
@@ -383,6 +383,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "FinalChapter",
                                                 "FlippedCoin",
                                                 "FlippedCoinOnce",
+                                                "Foretell",
                                                 "FullyUnlock",
                                                 "GiveGift",
                                                 "Investigated",
@@ -393,6 +394,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "ManaExpend",
                                                 "ManifestDread",
                                                 "Mutates",
+                                                "PayLife",
                                                 "Phase",
                                                 "PhaseIn",
                                                 "PhaseOut",
@@ -481,6 +483,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "FightOnce",
                                                "FlippedCoin",
                                                "FlippedCoinOnce",
+                                               "Foretell",
                                                "FullyUnlock",
                                                "GiveGift",
                                                "Investigated",
@@ -496,6 +499,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "MilledAll",
                                                "MilledOnce",
                                                "Mutates",
+                                               "PayLife",
                                                "Phase",
                                                "PhaseIn",
                                                "PhaseOut",

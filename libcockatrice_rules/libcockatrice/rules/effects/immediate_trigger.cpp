@@ -36,8 +36,9 @@ struct CarriedReads
     bool unsupported = false; ///< reads a carried-object form the offer does not supply (CardCounters and kin)
 };
 
-/// Reads the Execute$ chain of @p execute through @p svars (following the SVar names it mentions).
-CarriedReads carriedReads(const QString &execute, const QMap<QString, QString> &svars)
+/// Reads the Execute$ chain of @p execute through @p svars (following the SVar names it mentions). @p carriedPlayers
+/// says whether `RememberObjects$` puts players into the reflexive trigger, so a player read is judged against it.
+CarriedReads carriedReads(const QString &execute, const QMap<QString, QString> &svars, bool carriedPlayers)
 {
     static const QRegularExpression notWord(QStringLiteral("[^A-Za-z0-9_]+"));
     static const QRegularExpression plainRemembered(QStringLiteral("\\bRemembered\\b"));
@@ -59,16 +60,32 @@ CarriedReads carriedReads(const QString &execute, const QMap<QString, QString> &
                 QString rest = text;
                 rest.remove(plainRemembered);
                 rest.remove(QLatin1String("TriggerRemembered$CardManaCost"));
-                // The carried cards' own facts (power, toughness, how many there are) are read from them too.
-                for (const char *word :
-                     {"TriggerRemembered$CardPower", "TriggerRemembered$CardToughness", "TriggerRemembered$Amount"}) {
-                    out.cards = out.cards || rest.contains(QLatin1String(word));
-                    rest.remove(QLatin1String(word));
+                // TriggerRemembered$<prop>: the carried cards themselves answer the list properties CountExpr
+                // reads (their types, power, mana value... and a Valid selector over them).
+                static const QSet<QString> cardFacts = {
+                    "Amount",    "CardPower",         "CardToughness",         "CardNumColors",       "CardTypes",
+                    "CardSumPT", "GreatestCardPower", "GreatestCardToughness", "GreatestCardManaCost"};
+                if (const int at = rest.indexOf(QLatin1String("TriggerRemembered$")); at >= 0) {
+                    const QString marker = QStringLiteral("TriggerRemembered$");
+                    const QString expr = rest.mid(at + marker.size()).trimmed();
+                    const QString head = expr.section(QLatin1Char('.'), 0, 0).section(QLatin1Char(','), 0, 0).trimmed();
+                    if (expr.startsWith(QLatin1String("Valid ")) || cardFacts.contains(head)) {
+                        out.cards = true;
+                    } else {
+                        out.unsupported = true; // a fact the carried objects don't supply
+                    }
+                    rest.truncate(at);
                 }
-                if (rest.contains(QLatin1String("TriggerRemembered$")) ||
-                    rest.contains(QLatin1String("IsRemembered"))) {
-                    out.unsupported = true; // a fact the carried objects don't supply (counters, a selector property)
-                } else if (rest.contains(QLatin1String("Remember")) || rest.contains(QLatin1String("DelayTrigger"))) {
+                if (rest.contains(QLatin1String("IsRemembered"))) {
+                    out.unsupported = true; // a selector property over the carried objects
+                } else if (rest.contains(QLatin1String("DelayTriggerRemembered"))) {
+                    // The carried objects read as a player (`ControlledBy DelayTriggerRemembered`) or as cards.
+                    if (carriedPlayers) {
+                        out.players = true;
+                    } else {
+                        out.cards = true;
+                    }
+                } else if (rest.contains(QLatin1String("Remember"))) {
                     out.cards = true;
                 }
             }
@@ -197,7 +214,7 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
         const bool carriesCmc = carried.allCarried && (carried.remembered ? hasCondDef : carried.cards);
         bool unread = true;
         if (svars) {
-            const CarriedReads reads = carriedReads(execute, *svars);
+            const CarriedReads reads = carriedReads(execute, *svars, carried.players);
             unread = reads.unsupported || (reads.cards && !(carried.allCarried && carried.cards)) ||
                      (reads.players && !(carried.allCarried && carried.players)) || (reads.cmc && !carriesCmc);
         }

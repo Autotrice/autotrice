@@ -1,8 +1,8 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -10,6 +10,7 @@
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
+
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
@@ -18,37 +19,37 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
-#include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <memory>
-
 
 namespace
 {
@@ -658,10 +659,25 @@ TEST_F(LethalTest, CombatDamageKillsTheLordAndTheCreatureItWasKeepingAliveInTheS
         ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, brc, ges), Response::RespOk);
     }
     // The brute's 4 damage goes 2 to the lord (lethal) and 2 to the bear (not lethal while the lord pumps it).
-    GameEventStorage dealt;
+    // #2347: the attacking player divides a multi-blocker attack, so the deal asks first and the answer deals.
+    GameEventStorage asked;
     GameCommand dealCommand;
     dealCommand.MutableExtension(Command_DealCombatDamage::ext);
-    ASSERT_EQ(send(players[0], dealCommand, dealt), Response::RespOk);
+    ASSERT_EQ(send(players[0], dealCommand, asked), Response::RespContextError) << "the division question waits";
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    int division = -1;
+    for (int i = 0; i < game->getPendingResolve()->spec.options.size(); ++i) {
+        if (game->getPendingResolve()->spec.options[i].label == QStringLiteral("2 to Test Lord, 2 to Test Bear")) {
+            division = i;
+        }
+    }
+    ASSERT_GE(division, 0);
+    GameEventStorage dealt;
+    GameCommand divide;
+    auto *answer = divide.MutableExtension(Command_PromptResponse::ext);
+    answer->set_prompt_id(game->getPendingResolve()->promptId);
+    answer->add_option(unsigned(division));
+    ASSERT_EQ(send(players[0], divide, dealt), Response::RespOk);
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Lord"), 1);
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);

@@ -68,6 +68,8 @@ void registerFlashbackGrantChecks(EffectRegistry &registry)
         return checkFlashbackPump(ability, playerChosen, nullptr);
     };
     check.checkWithSvars = checkFlashbackPump;
+    // #2283: checkFlashbackPump judges Defined$ against the card forms the handler reads; a player stays manual.
+    check.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     registry.add(QStringLiteral("Pump"), check);
     registry.add(QStringLiteral("PumpAll"), check);
 }
