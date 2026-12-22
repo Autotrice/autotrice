@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "game/undo_entries.h"
 #include "game_state_dump.h"
 #include "server_abstractuserinterface.h"
