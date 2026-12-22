@@ -91,11 +91,12 @@ TEST(T8_388ForEachLoopBodiesDefined, PlayerPassIsRememberedOpponentForm)
 
 TEST(T8_388ForEachLoopBodiesDefined, CombinedDefinedWordsStayManual)
 {
-    // Only the plain iteration-card word is read: a combined `Imprinted & Remembered` names no single card.
+    // A combined `Imprinted & Remembered` names two real cards (part 2 reads each part); CopyPermanent plans one
+    // subject, so its own reader still refuses it.
     const FaceSupport support =
         check(kRepeatCardsImprint, QStringLiteral("SVar:DBA:DB$ CopyPermanent | Defined$ Imprinted & Remembered\n"));
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_FALSE(support.abilities[0].supported);
-    EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("repeat:CopyPermanent.Defined")))
+    EXPECT_TRUE(reasonsOf(support).contains(QStringLiteral("defined:CopyPermanent")))
         << reasonsOf(support).toStdString();
 }

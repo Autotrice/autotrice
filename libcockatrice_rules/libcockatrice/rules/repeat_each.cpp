@@ -85,6 +85,33 @@ bool isImprintedCardForm(const QString &value)
     return v == QLatin1String("Imprinted") || v.startsWith(QLatin1String("Imprinted."));
 }
 
+/// `Imprinted & Remembered` (any order) under `UseImprinted$ True`: two real card sources. The pass imprints the
+/// iteration card and leaves the chain's remembered set alone, so each part names cards the handler can read - the
+/// two fighters of `Fight`, the cards a `Pump` acts on. The effect's own check still judges what it does with them.
+bool imprintedAndRemembered(const QString &value, bool useImprinted)
+{
+    if (!useImprinted) {
+        return false;
+    }
+    const QStringList parts = value.split(QLatin1Char('&'));
+    if (parts.size() < 2) {
+        return false;
+    }
+    bool imprinted = false;
+    bool remembered = false;
+    for (const QString &part : parts) {
+        const QString word = part.trimmed();
+        if (isImprintedCardForm(word)) {
+            imprinted = true;
+        } else if (isRememberedCardForm(word)) {
+            remembered = true;
+        } else {
+            return false;
+        }
+    }
+    return imprinted && remembered;
+}
+
 /// Every `Remembered` word in @p value with its `!` and the letters around it: `RememberedPlayerCtrl`,
 /// `!IsRemembered`, `Remembered` alone.
 QStringList rememberedWords(const QString &value)
@@ -716,6 +743,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                             (plan.useImprinted && trimmed == QLatin1String("Imprinted")))) {
                     plan.damageFromCard = true;
                     continue;
+                } else if (readsIterationCard(key) && imprintedAndRemembered(trimmed, plan.useImprinted)) {
+                    // `Imprinted & Remembered`: the pass imprints the iteration card and keeps the real remembered
+                    // set, so both parts are cards (Fight's two fighters). What the effect does with them is its
+                    // own check's business.
                 } else if (plan.useImprinted && value.contains(QLatin1String("Imprinted"))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key); // the source's own imprinted cards, not ours
                 } else if (key.startsWith(QLatin1String("Remember")) || key.startsWith(QLatin1String("Forget"))) {
@@ -727,6 +758,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                          svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
                         r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                     }
+                } else if ((key == QLatin1String("Defined") || namesIterationPlayer(key)) &&
+                           PlayerSpec::parse(value).kind == PlayerSpec::Kind::RememberedOwner) {
+                    // The owner of the iteration card: the pass frames the card as the remembered one, so the
+                    // resolver's RememberedOwner read names its owner. Left as written: the controller is not it.
                 } else if (value.contains(QLatin1String("Remembered"))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 } else if (svars.contains(value.trimmed()) &&
@@ -786,6 +821,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                        PlayerSpec::parse(value).kind == PlayerSpec::Kind::IsRemembered) {
                 // A remembered player kept to a base (`Player.Opponent+IsRemembered`): the pass frames its player
                 // as a remembered one, so the resolver's IsRemembered read names them, filtered by the base.
+            } else if ((key == QLatin1String("Defined") || namesIterationPlayer(key)) &&
+                       PlayerSpec::parse(value).kind == PlayerSpec::Kind::RememberedOwner) {
+                // The owner of the iteration card: the pass frames the card as the remembered one, so the
+                // resolver's RememberedOwner read names its owner. Left as written: the controller is not the owner.
             } else if (sub.api == QLatin1String("Token") && key == QLatin1String("TokenAttacking") &&
                        (value.trimmed() == QLatin1String("Remembered") ||
                         value.trimmed().startsWith(QLatin1String("RememberedPlayer")))) {
