@@ -231,6 +231,10 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         spec.negated = true;
     } else if (prop == QLatin1String("LostLifeThisTurn")) {
         spec.kind = K::LostLifeThisTurn;
+    } else if (prop == QLatin1String("attackedBySourceThisTurn")) {
+        // Angel of Destiny: `LosesGame | Defined$ Player.attackedBySourceThisTurn` names the players the source
+        // (the attacking permanent) attacked this turn; the turn history keeps that record.
+        spec.kind = K::AttackedBySourceThisTurn;
     } else if (prop == QLatin1String("lifeEQX")) {
         spec.kind = K::HighestLife;
     } else if (prop.startsWith(QLatin1String("lifeEQ"))) {

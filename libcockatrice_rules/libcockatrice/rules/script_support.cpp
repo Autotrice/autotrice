@@ -454,8 +454,9 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         // The opponents of the player the inner form names: supported when that form is.
         case PlayerSpec::Kind::OpponentOf:
             return definedPlayerSupported(PlayerSpec::parse(who).innerForm, scope);
-        // The resolver reads who lost life from the turn history.
+        // The resolver reads who lost life, or whom the source attacked, from the turn history.
         case PlayerSpec::Kind::LostLifeThisTurn:
+        case PlayerSpec::Kind::AttackedBySourceThisTurn:
             return true;
         // `Player.lifeEQX` is "life equals X", which the resolver only reads as the highest life total (WinsGame's
         // X). `Player.withMostLife` always means the highest.
@@ -5746,6 +5747,12 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         if (ability.api == QLatin1String("CopyPermanent") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
             ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted")) {
             registeredReasons.removeAll(QStringLiteral("defined:CopyPermanent.Targeted"));
+        }
+        // PROTECTION-PARENT-TARGET: `Protection | Defined$ Targeted` with no ValidTgts$ protects the permanent an
+        // earlier targeted link chose (the handler refuses a player or a card that has left, per resolve).
+        if (ability.api == QLatin1String("Protection") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted")) {
+            registeredReasons.removeAll(QStringLiteral("defined:Protection"));
         }
         // SEEK-DEFINED: a Seek reads the earlier target's player's library (seek_handler), so its player reason goes
         // for the forms the handler resolves (Defined$ Targeted / ParentTarget / TargetedController).

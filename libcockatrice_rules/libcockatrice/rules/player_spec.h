@@ -96,6 +96,9 @@ struct PlayerSpec
         OpponentOf,
         /// `Player.LostLifeThisTurn`: the players who lost life this turn, read from the turn history.
         LostLifeThisTurn,
+        /// `Player.attackedBySourceThisTurn`: the players the ability's source attacked this turn, read from the
+        /// turn history (an attacker is recorded by its identity and zone-change count).
+        AttackedBySourceThisTurn,
         /// `Player.lifeEQ<N>`: the players whose life total is exactly N. (`lifeEQX` is HighestLife above: the SVar
         /// is what names X, which the parser cannot see.)
         LifeEquals,
