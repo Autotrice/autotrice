@@ -816,6 +816,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_174_key_votecard_param_across_1_effects_test
   t8_181_hidden_rules_behind_started_slices_test
   train_t8_139_rest_of_mana_ability_predicates_on_a_test
+  t8_202_choices_names_colours_types_sources_test
   train_t8_208_last_known_information_copies_of_the_triggered_test
   train_t8_254_spell_and_ability_property_selector_selector_p4_test
   train_t8_267_effect_memory_remembered_and_imprinted_produc_p1_test
@@ -834,6 +835,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_434_effect_remembers_what_it_moved_test
   train_t8_415_face_down_options_on_dig_setstate_and_test
   t8_416_random_picks_and_shuffle_options_on_zone_test
+  t8_447_for_each_loop_leftovers_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

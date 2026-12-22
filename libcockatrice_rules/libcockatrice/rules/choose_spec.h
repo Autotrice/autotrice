@@ -33,6 +33,9 @@ struct ChooseSpec
     QStringList reasons;    ///< why the choice can't be automated (`choose:<why>`); empty when it can
     bool anyNumber = false; ///< `OrColors$ True`: one to five colours, stored together (comma separated)
     bool random = false;    ///< `Random$ True` (colour) / `AtRandom$ True` (name): the game picks, nobody is asked
+    /// `ExcludeColorsFrom$ Valid Card.Self`: the source permanent's own colours are dropped from the options when
+    /// the choice is made (Opulent Clomper). Only that one selector is read.
+    bool excludeSourceColors = false;
     /// N1: `NameCard` with `ValidCards$` and no list: the player types the name (PICK_TEXT, no options).
     bool open = false;
     QString validCards;       ///< N1: the `ValidCards$` filter the typed name's card must pass (checkNameFilter)
