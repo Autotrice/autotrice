@@ -253,6 +253,10 @@ struct CardFacts
     /// both, as the server keeps them). bottomOfZoneKnown is false in other zones.
     bool bottomOfZoneKnown = false;
     bool isBottomOfZone = false;
+    /// `Above`: the card is above the selector's source in the same ordered zone (a graveyard, where the server
+    /// keeps the top card first). aboveSourceKnown is false where the facts were built without a source in that zone.
+    bool aboveSourceKnown = false;
+    bool aboveSource = false;
     /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
     bool attackingYouKnown = false;
     bool attackingYou = false;
@@ -457,6 +461,13 @@ struct CardFacts
     /// attachedCardFacts is the complete list of this card's attachments (an empty list then means "none"), so an
     /// attachment selector can answer No instead of Unknown.
     bool attachedCardsKnown = false;
+    /// `Spell.IsTargeting <selector>`: the targets of a stack object, read from the arrows drawn from it.
+    /// stackTargetsKnown is false away from the stack or where the caller did not read the arrows, which makes the
+    /// property unanswerable rather than "targets nothing".
+    bool stackTargetsKnown = false;
+    QList<std::shared_ptr<const CardFacts>> targetCardFacts; ///< the card targets, as facts
+    QList<int> targetPlayerIds;                              ///< the player targets, by player id
+    int stackCasterId = -1; ///< who cast the stack object, for the `You` / `Opponent` target forms
     /// The resolving source's facts, for the source-relative attachment properties (`CanEnchantSource`,
     /// `CanBeEnchantedBy`, `CanEnchantEquippedBy`). Null where the caller did not read the source.
     std::shared_ptr<const CardFacts> sourceFacts;

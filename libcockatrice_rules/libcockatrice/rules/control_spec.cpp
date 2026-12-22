@@ -245,8 +245,11 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
     // TRIGGERED-SA-TARGETS: the triggering spell's targets are cards the shared Defined reader names; script_support
     // keeps it to a trigger whose event put the spell's arrows in the record.
     const bool triggeredSpellTargets = named.kind == DefinedSpec::TriggeredSpellAbilityTargets;
+    // ATTACHED-TO: the cards attached to the object the nested defined names (Fumble, Murderous Spoils) are read by
+    // the shared Defined reader; the handler resolves them through definedresolver.
+    const bool attachedTo = named.kind == DefinedSpec::AttachedTo && named.isSupported();
     if (!s.defined.isEmpty() && !isCardRef(s.defined) && s.defined != QLatin1String("Remembered") && !combinedOk &&
-        !triggeredSpellTargets) {
+        !triggeredSpellTargets && !attachedTo) {
         addReason(s, QStringLiteral("defined:") + s.defined);
     }
     if (s.targetsPlayer) {
@@ -369,11 +372,12 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     if (!s.defined.isEmpty() && !isCardRef(s.defined)) {
         addReason(s, QStringLiteral("defined:") + s.defined);
     }
-    // The dotless shared-type keys compare this link's target with the parent target, so they are read only
-    // beside `Defined$ ParentTarget` and only in the forms the exchange implements.
+    // The shared-type keys compare this link's target with the card the exchange names beside it, so both must name
+    // the same card: `Defined$ ParentTarget` (the earlier link's target) or `Defined$ TriggeredCard` (the permanent
+    // whose entry set the trigger off).
     s.sharedCardType = line.param(QStringLiteral("TargetsWithSharedCardType")).trimmed();
-    if (!s.sharedCardType.isEmpty() &&
-        (s.sharedCardType != QLatin1String("ParentTarget") || s.defined != QLatin1String("ParentTarget"))) {
+    static const QSet<QString> sharedTypeRefs = {QStringLiteral("ParentTarget"), QStringLiteral("TriggeredCard")};
+    if (!s.sharedCardType.isEmpty() && (s.sharedCardType != s.defined || !sharedTypeRefs.contains(s.sharedCardType))) {
         addReason(s, QStringLiteral("param:ExchangeControl.TargetsWithSharedCardType"));
     }
     for (const QString &raw :
