@@ -1789,9 +1789,11 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
     } else if (originFromDefined) {
-        reasons.append(gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::Triggered));
+        reasons.append(
+            gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::Triggered));
     } else if (origin == QLatin1String("Library") || origin == QLatin1String("Hand")) {
-        reasons.append(gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::TrueOnly));
+        reasons.append(
+            gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::TrueOnly));
     } else if (ability.has(QStringLiteral("GainControl"))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }

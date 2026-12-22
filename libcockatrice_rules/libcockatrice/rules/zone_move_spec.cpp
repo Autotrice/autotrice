@@ -477,39 +477,39 @@ static bool namesOnePlayer(const PlayerSpec &spec)
 {
     using K = PlayerSpec::Kind;
     switch (spec.kind) {
-    case K::Unsupported:
-    case K::Each:
-    case K::Opponents:
-    case K::RememberedPlayers:
-    case K::TargetedAndYou:
-    case K::ChosenAndYou:
-    case K::TriggeredCardOpponent:
-    case K::NonTriggeredCardController:
-    case K::NonTriggeredCardOwner:
-    case K::TriggeredTargets:
-    case K::OppNonTriggeredTarget:
-    case K::IsRemembered:
-    case K::IsCorrupted:
-    case K::AtMaxSpeed:
-    case K::NotAtMaxSpeed:
-    case K::ControlsCreature:
-    case K::ControlsPermanent:
-    case K::MostOfType:
-    case K::MostCardsInHand:
-    case K::HandCount:
-    case K::LostLifeThisTurn:
-    case K::LifeEquals:
-    case K::HighestLife:
-    case K::OpponentOf:
-    case K::Combined:
-        return false;
-    default:
-        return true;
+        case K::Unsupported:
+        case K::Each:
+        case K::Opponents:
+        case K::RememberedPlayers:
+        case K::TargetedAndYou:
+        case K::ChosenAndYou:
+        case K::TriggeredCardOpponent:
+        case K::NonTriggeredCardController:
+        case K::NonTriggeredCardOwner:
+        case K::TriggeredTargets:
+        case K::OppNonTriggeredTarget:
+        case K::IsRemembered:
+        case K::IsCorrupted:
+        case K::AtMaxSpeed:
+        case K::NotAtMaxSpeed:
+        case K::ControlsCreature:
+        case K::ControlsPermanent:
+        case K::MostOfType:
+        case K::MostCardsInHand:
+        case K::HandCount:
+        case K::LostLifeThisTurn:
+        case K::LifeEquals:
+        case K::HighestLife:
+        case K::OpponentOf:
+        case K::Combined:
+            return false;
+        default:
+            return true;
     }
 }
 
-QStringList gainControlReasons(const ScriptAbility &ability, const QString &destination, const QString &api,
-                               GainControlForms forms)
+QStringList
+gainControlReasons(const ScriptAbility &ability, const QString &destination, const QString &api, GainControlForms forms)
 {
     if (!ability.has(QStringLiteral("GainControl"))) {
         return {};
@@ -518,26 +518,27 @@ QStringList gainControlReasons(const ScriptAbility &ability, const QString &dest
     const PlayerSpec player = PlayerSpec::parse(who);
     bool ok = destination == QLatin1String("Battlefield") && !who.isEmpty() && who != QLatin1String("False");
     switch (forms) {
-    case GainControlForms::TrueOnly:
-        ok = ok && who == QLatin1String("True");
-        break;
-    case GainControlForms::Caster:
-        ok = ok && (who == QLatin1String("True") || who == QLatin1String("You"));
-        break;
-    case GainControlForms::Triggered:
-        ok = ok && (who == QLatin1String("True") || who == QLatin1String("You") ||
-                    who == QLatin1String("ParentTarget") || player.usesTriggered());
-        break;
-    case GainControlForms::NamedTaker:
-        ok = ok && (who == QLatin1String("True") || who == QLatin1String("You") ||
-                    who == QLatin1String("ParentTarget") || player.usesTriggered() || namesOnePlayer(player));
-        break;
+        case GainControlForms::TrueOnly:
+            ok = ok && who == QLatin1String("True");
+            break;
+        case GainControlForms::Caster:
+            ok = ok && (who == QLatin1String("True") || who == QLatin1String("You"));
+            break;
+        case GainControlForms::Triggered:
+            ok = ok && (who == QLatin1String("True") || who == QLatin1String("You") ||
+                        who == QLatin1String("ParentTarget") || player.usesTriggered());
+            break;
+        case GainControlForms::NamedTaker:
+            ok = ok && (who == QLatin1String("True") || who == QLatin1String("You") ||
+                        who == QLatin1String("ParentTarget") || player.usesTriggered() || namesOnePlayer(player));
+            break;
     }
     return ok ? QStringList() : QStringList{QStringLiteral("param:%1.GainControl").arg(api)};
 }
 
 QStringList checkVisibilityParams(const ScriptAbility &ability)
-{    QStringList reasons;
+{
+    QStringList reasons;
     auto refuse = [&](const QString &key) { reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key)); };
     const QString reveal = ability.param(QStringLiteral("Reveal")).trimmed();
     // Reveal$ True shows the moved cards, False keeps them private. The resolvers read no other value (`All` is
