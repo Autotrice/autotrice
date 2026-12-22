@@ -1407,8 +1407,8 @@ Legality afterStackTargetLegality(const rules::CardScriptLibrary &library,
         return Legality::Unknown;
     }
     const bool graveyard = after.counted == rules::AfterStackTargets::Counted::Graveyard;
-    const Server_CardZone *zone = player->getZones().value(
-        graveyard ? QString::fromLatin1(ZoneNames::GRAVE) : QString::fromLatin1(ZoneNames::HAND));
+    const Server_CardZone *zone = player->getZones().value(graveyard ? QString::fromLatin1(ZoneNames::GRAVE)
+                                                                     : QString::fromLatin1(ZoneNames::HAND));
     int matched = 0;
     for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
         const rules::CardFacts facts =
