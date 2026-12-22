@@ -1557,7 +1557,9 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         }
         for (const char *key : {"AttachedTo", "StaticEffect", "Transformed", "FaceDown", "Imprint", "Shuffle",
                                 "RememberChanged", "ForgetOtherRemembered", "LibraryPosition", "Attacking"}) {
-            if (ability.has(QLatin1String(key))) {
+            // ZONE-MOVE-OPTIONS: a move that ends in a library shuffles (shuffleReasons judged the value and origin).
+            if (ability.has(QLatin1String(key)) &&
+                !(QLatin1String(key) == QLatin1String("Shuffle") && destination == QLatin1String("Library"))) {
                 reasons.append(QStringLiteral("param:ChangeZone.") + QLatin1String(key));
             }
         }
@@ -1571,7 +1573,9 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     if ((imprinted || self) && origin == QLatin1String("Exile")) {
         // ZONE-SELF: the card's own move out of exile carries none of these.
         for (const char *key : {"Shuffle", "Imprint", "StaticEffect"}) {
-            if (self && ability.has(QLatin1String(key))) {
+            // ZONE-MOVE-OPTIONS: the self move shuffles when it ends in a library.
+            if (self && ability.has(QLatin1String(key)) &&
+                !(QLatin1String(key) == QLatin1String("Shuffle") && destination == QLatin1String("Library"))) {
                 reasons.append(QStringLiteral("param:ChangeZone.") + QLatin1String(key));
             }
         }

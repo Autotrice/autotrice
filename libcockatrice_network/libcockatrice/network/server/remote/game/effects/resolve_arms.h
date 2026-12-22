@@ -122,6 +122,8 @@ struct Step
     /// F1-5: an amount that reads what an earlier link changes is worked out when the step is reached (false: it can't
     /// be read now, the step is reported like an unreadable guard). The signed change, as `amount` is.
     guardedeffect::AmountReader lateAmount = {};
+    /// Draw: the drawn cards are revealed to everyone (`Reveal$ True/All`).
+    bool reveal = false;
 };
 
 /// The one target an arrow from the spell points at.

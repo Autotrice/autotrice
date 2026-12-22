@@ -604,6 +604,10 @@ DamageTokenPrevention effectTokenPrevention(Server_Game *game,
 /// skipped.
 void addRevealedCards(Event_GameLogNotice &notice, Server_CardZone *library, const QList<int> &ids);
 
+/// DRAW-REVEAL: the public notice for a draw that reveals what it drew (`Reveal$ True/All`): @p drawnCardIds are
+/// the cards now in @p drawer's hand.
+void noteRevealedDraw(GameEventStorage &ges, Server_Player *drawer, const QList<int> &drawnCardIds);
+
 /// The DAMAGE_PREVENTED notice for damage an effect stopped (effectPreventsDamage), sent to @p noticePlayerId's view.
 void noticeEffectPrevented(GameEventStorage &ges,
                            int noticePlayerId,
