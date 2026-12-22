@@ -92,4 +92,14 @@ TEST(T8253SpellAndAbilityPropertySelectorSelectorP3Test, TapPowerValueReadsTheSt
     EXPECT_FALSE(tapPowerReasons("Activated.Station+Bogus").isEmpty());
 }
 
+TEST(T8253SpellAndAbilityPropertySelectorSelectorP3Test, AUnionOfSpellAndAbilityIsRead)
+{
+    using rules::CostModifier;
+    const CostModifier tithe =
+        mod("Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | ValidSpell$ Spell,Activated.!ManaAbility | "
+            "Amount$ 1 | Condition$ PlayerTurn");
+    EXPECT_TRUE(tithe.isSupported()) << tithe.reasons.join(',').toStdString();
+    EXPECT_EQ(tithe.applies, CostModifier::Applies::Any);
+}
+
 } // namespace
