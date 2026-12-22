@@ -102,11 +102,13 @@ public:
                   bool _tapped = false,
                   int _libraryX = -1,
                   rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None,
-                  bool _exileFaceDown = false)
+                  bool _exileFaceDown = false,
+                  QString _counterType = QString(),
+                  int _counterAmount = 0)
         : moves(std::move(_moves)), origin(std::move(_origin)), gainControl(_gainControl), isSacrifice(_isSacrifice),
           destination(std::move(_destination)), omitted(_omitted), auras(_auras), game(_game), library(_library),
           caster(_caster), spellName(std::move(_spellName)), tapped(_tapped), libraryX(_libraryX), atEot(_atEot),
-          exileFaceDown(_exileFaceDown)
+          exileFaceDown(_exileFaceDown), counterType(std::move(_counterType)), counterAmount(_counterAmount)
     {
     }
 
@@ -306,6 +308,15 @@ private:
                 // `Tapped$ True`: state of this battlefield visit, so undo moving the card back clears it.
                 mutators::setCardTapped(destPlayer, ges, m.card->getId(), true, false);
             }
+            if (!counterType.isEmpty() && counterAmount > 0 && destination == ZoneNames::TABLE &&
+                m.card->getZone() == to) {
+                // `WithCountersType$`: like Tapped$, state of this battlefield visit: undo moves the card back and
+                // that clears the counters, so the step needs no counter undo of its own.
+                for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    (void)mutators::setCardCounterByType(ges, destPlayer->getPlayerId(), to, m.card, eachType.trimmed(),
+                                                         counterAmount);
+                }
+            }
             if (origin != QLatin1String(ZoneNames::EXILE)) {
                 moved << owner->getPlayerId() << m.card->getId() << slot;
                 continue;
@@ -353,7 +364,9 @@ private:
     bool tapped;
     int libraryX;
     rules::TokenEffect::EndStep atEot;
-    bool exileFaceDown; ///< ZONE-MOVE-OPTIONS `ExileFaceDown$ True`: the cards arrive in exile face down.
+    bool exileFaceDown;  ///< ZONE-MOVE-OPTIONS `ExileFaceDown$ True`: the cards arrive in exile face down.
+    QString counterType; ///< ZONE-MOVE-OPTIONS `WithCountersType$`: counters each moved card enters with.
+    int counterAmount;   ///< `WithCountersAmount$` (1 when only the type is given).
 };
 
 QString zoneNamed(rules::ZoneMoveSpec::Zone zone)
@@ -660,6 +673,8 @@ public:
         bool gainControl = false;
         bool tapped = false;
         bool exileFaceDown = false;
+        QString counterType;   ///< ZONE-MOVE-OPTIONS `WithCountersType$`: counters each moved card enters with.
+        int counterAmount = 0; ///< `WithCountersAmount$` (1 when only the type is given).
         QString destination = ZoneNames::GRAVE;
         if (link.api == QLatin1String("SacrificeAll")) {
             valid = link.param(QStringLiteral("ValidCards"));
@@ -738,6 +753,22 @@ public:
             tapped = spec.tapped;
             if (tapped && (destination != ZoneNames::TABLE || fromBattlefield)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+            }
+            // ZONE-MOVE-OPTIONS: `WithCountersType$` / `WithCountersAmount$`: each card enters with these counters
+            // (only a move onto the battlefield carries them; the support check judges the names and the amount).
+            if (!spec.withCountersType.isEmpty()) {
+                if (destination != ZoneNames::TABLE) {
+                    return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+                }
+                counterType = spec.withCountersType;
+                counterAmount = spec.withCountersAmount;
+                if (!spec.withCountersAmountExpr.isEmpty() &&
+                    !effectsupport::evalAmount(spec.withCountersAmountExpr, ctx, &counterAmount)) {
+                    return QStringLiteral("ChangeZoneAll can't work out the counter amount; resolve it by hand");
+                }
+                if (counterAmount < 1) {
+                    return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+                }
             }
             valid = spec.changeType;
         }
@@ -1180,9 +1211,10 @@ public:
                               QStringLiteral("resolve"));
             return reason;
         }
-        out.effects.append(std::make_shared<ZoneAllEffect>(
-            moves, originZone, gainControl, isSacrifice, destination, omitted, auras, ctx.game, ctx.library, ctx.caster,
-            ctx.spell ? ctx.spell->getName() : QString(), tapped, libraryX, atEot, exileFaceDown));
+        out.effects.append(std::make_shared<ZoneAllEffect>(moves, originZone, gainControl, isSacrifice, destination,
+                                                           omitted, auras, ctx.game, ctx.library, ctx.caster,
+                                                           ctx.spell ? ctx.spell->getName() : QString(), tapped,
+                                                           libraryX, atEot, exileFaceDown, counterType, counterAmount));
         if (untilHost) {
             for (const Move &m : moves) {
                 if (m.card != host) {

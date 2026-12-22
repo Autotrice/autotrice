@@ -202,6 +202,8 @@ QStringList attachedToSearchReasons(const ScriptAbility &ability)
 
 /// B5: `AttachedToPlayer$ Targeted` on a search of the caster's library onto the battlefield: the one Curse found
 /// enters attached to the player the parent link targeted ("put it onto the battlefield attached to target player").
+/// `AttachedToPlayer$ EnchantedPlayer` is the same move for a Curse whose own enchanted player is the host (Curse of
+/// Misfortunes): the handler reads it from the source when the search runs.
 /// The server checks that every card the search can find is a Curse that can enchant that player. Another host,
 /// several cards, another origin, `OriginAlternative$` or `AttachedTo$` too stay manual.
 QStringList attachedToPlayerSearchReasons(const ScriptAbility &ability, bool alternatives)
@@ -209,8 +211,9 @@ QStringList attachedToPlayerSearchReasons(const ScriptAbility &ability, bool alt
     if (!ability.has(QStringLiteral("AttachedToPlayer"))) {
         return {};
     }
-    bool ok = ability.param(QStringLiteral("AttachedToPlayer")).trimmed() == QLatin1String("Targeted") &&
-              !alternatives && !ability.has(QStringLiteral("AttachedTo")) &&
+    const QString who = ability.param(QStringLiteral("AttachedToPlayer")).trimmed();
+    bool ok = (who == QLatin1String("Targeted") || who == QLatin1String("EnchantedPlayer")) && !alternatives &&
+              !ability.has(QStringLiteral("AttachedTo")) &&
               ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
               ability.param(QStringLiteral("ChangeNum"), QStringLiteral("1")).trimmed() == QLatin1String("1");
     for (const char *key : {"DefinedPlayer", "Reorder", "Tapped", "RememberChanged", "DifferentNames"}) {

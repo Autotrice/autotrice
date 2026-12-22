@@ -727,7 +727,7 @@ TEST(ReplacementRunChain, UnlistedParameterLeavesFieldEmpty)
             QStringLiteral("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body | ") + QString::fromLatin1(extra)));
         EXPECT_FALSE(s.runChain.has_value()) << extra;
         EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << extra;
-        EXPECT_EQ(s.label, "Draw.Body") << extra;
+        EXPECT_EQ(s.label, "Draw.MadeUpApi") << extra;
     }
 }
 

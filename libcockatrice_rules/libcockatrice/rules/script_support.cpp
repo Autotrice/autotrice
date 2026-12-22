@@ -192,9 +192,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // for the sacrificed card set (read as SacValid$ when that is absent), ChangeNum$ is its generic amount (read
         // as Amount$ when that is absent), and Mode$ TgtChoose is the default pick the arm already asks (the affected
         // player chooses).
+        // ShowSacrificedCards$ True is a display hint: the sacrificed permanents leave a public zone and land in a
+        // public one, so the server already shows them to everyone (the resolve arm ignores it).
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
-          "RememberSacrificed", "Exploit", "Random", "PayerIsYou"}},
+          "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards"}},
         // LIFE-MANA-SMALL (#2059) APIs Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
         // ExchangePower are not listed: no server handler resolves them yet, so their cards stay manual (#2286).
         // checkLifeManaSmallParam keeps their parameter readers for when the handlers land.
@@ -2511,9 +2513,22 @@ void checkParams(const ScriptAbility &ability,
             // J5c: DestroyAll fills `blockingSource` / `blockedBySource` for every permanent it scans.
             // Q3c: a NameCard filter names cards, not permanents; ChooseSpec judges it (nameFilterSupported*).
             const bool nameFilter = ability.api == QLatin1String("NameCard");
-            const bool bindsX = (key == QLatin1String("ValidCards") && ability.api == QLatin1String("DestroyAll")) ||
-                                (key == QLatin1String("DiscardValid") && ability.api == QLatin1String("Discard")) ||
-                                (key == QLatin1String("SacValid") && ability.api == QLatin1String("Sacrifice"));
+            // SELX: the group parameters whose resolve binds the selector's X (or Y/named) SVar before matching.
+            // DestroyAll, Discard and Sacrifice bind through their arms; the combat group APIs bind through
+            // effectsupport::bindSelectorX in their handlers (pump_arm, tap_untap_all_handler, server_card_effects).
+            static const QHash<QString, QSet<QString>> boundKeys = {
+                {QStringLiteral("DestroyAll"), {QStringLiteral("ValidCards")}},
+                {QStringLiteral("Discard"), {QStringLiteral("DiscardValid")}},
+                {QStringLiteral("Sacrifice"), {QStringLiteral("SacValid")}},
+                {QStringLiteral("PumpAll"), {QStringLiteral("ValidCards")}},
+                {QStringLiteral("TapAll"), {QStringLiteral("ValidCards")}},
+                {QStringLiteral("UntapAll"), {QStringLiteral("ValidCards")}},
+                {QStringLiteral("TapOrUntapAll"), {QStringLiteral("ValidCards")}},
+                {QStringLiteral("TaporUntapAll"), {QStringLiteral("ValidCards")}},
+                {QStringLiteral("DamageAll"), {QStringLiteral("ValidCards")}},
+                {QStringLiteral("PutCounterAll"), {QStringLiteral("ValidCards"), QStringLiteral("ValidCards2")}},
+            };
+            const bool bindsX = boundKeys.value(ability.api).contains(key);
             // Q1c: these group APIs fill the combat relations for every permanent they scan (the server resolve calls
             // fillCombatRelations and refuses an Unknown answer). A cost that sacrifices the source leaves no combat
             // entry to read at resolve, so that keeps the refusal.
@@ -2532,15 +2547,15 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("ValidTgts") && allowed.contains(key)) {
-            const bool allowX = svars && svars->contains(QStringLiteral("X")) &&
-                                CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
             // J5c: a single-card target is judged with the source's combat entry (cardTargetLegality fills the
             // relations for a battlefield card), so every API may read the combat-reference forms. An ability whose
             // cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal.
             const QString cost = ability.param(QStringLiteral("Cost"));
             const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
             const bool combatRefs = !sacSource;
-            for (const QString &part : TargetSpec::parse(value, allowX, combatRefs).unsupported) {
+            // SELX: X, Y and named-value stat tests are read like the Valid group's: the server binds the variable
+            // the selector names (valid_selector's shared reader) when it works out the legal targets.
+            for (const QString &part : TargetSpec::parseWithSVars(value, svars, combatRefs).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
             continue;
@@ -4093,10 +4108,12 @@ void checkChain(const CardFace &face,
         }
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
-        const TargetSpec xSpec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true);
-        if (xSpec.cards.usesX() && face.svars.contains(QStringLiteral("X")) &&
-            CountExpr::parseAmount(QStringLiteral("X"), face.svars).usesTriggerRememberedCmc() &&
-            !flow.hasRememberedCmc) {
+        const TargetSpec xSpec = TargetSpec::parseWithSVars(ability.param(QStringLiteral("ValidTgts")), &face.svars);
+        // SELX: the variable the selector names (X today, any SVar with allowNamedVar) may be a trigger-remembered
+        // mana value; the chain only fills it when the trigger event carries a card.
+        const QString xVar = xSpec.cards.xVar;
+        if (xSpec.cards.usesX() && !xVar.isEmpty() && face.svars.contains(xVar) &&
+            CountExpr::parseAmount(xVar, face.svars).usesTriggerRememberedCmc() && !flow.hasRememberedCmc) {
             reasons.append(QStringLiteral("valid:cmcLEX"));
         }
     }

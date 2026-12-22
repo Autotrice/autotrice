@@ -2882,13 +2882,23 @@ static bool damageBodyAmountOk(const CardFace &face, const QString &raw, bool al
     return suffix.isEmpty() || form.match(suffix).hasMatch();
 }
 
+/// t5b: the APIs a DamageDone run chain can plan. Each one has a branch in damageChainLinkOk; the set also names a
+/// DamageDone refusal by its body API (`DamageDone.body:<api>`) so coverage groups by mechanism, not by SVar name.
+static const QSet<QString> &damageChainApis()
+{
+    static const QSet<QString> apis = {"PutCounter", "RemoveCounter", "DealDamage", "ChangeZone", "ImmediateTrigger",
+                                       "GainLife",   "Mill",          "Draw",       "Token",      "Dig"};
+    return apis;
+}
+
 /// t5b: one link of a DamageDone run chain: a PutCounter / RemoveCounter / GainLife / Draw / Token / Dig / Mill /
 /// DealDamage / ChangeZone / ImmediateTrigger whose parameters the planner reads, with no target of its own and no
 /// condition.
 static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
 {
     if (!link.isValid() || link.kind != QLatin1String("DB") || link.has(QStringLiteral("ValidTgts")) ||
-        link.has(QStringLiteral("UnlessCost")) || link.has(QStringLiteral("Optional"))) {
+        link.has(QStringLiteral("UnlessCost")) || link.has(QStringLiteral("Optional")) ||
+        !damageChainApis().contains(link.api)) {
         return false;
     }
     const QString who = link.param(QStringLiteral("Defined")).trimmed();
@@ -2935,12 +2945,15 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
     }
     if (link.api == QLatin1String("ImmediateTrigger")) {
         // The reflexive trigger runs an SVar of the same face; its amount is the replaced damage when it names one.
-        static const QSet<QString> keys = {"Execute", "TriggerAmount", "SubAbility", "SpellDescription",
-                                           "StackDescription"};
+        // RememberSVarAmount$ carries that number into the reflex chain (the server reads it as an amount).
+        static const QSet<QString> keys = {"Execute",    "TriggerAmount",    "RememberSVarAmount",
+                                           "SubAbility", "SpellDescription", "StackDescription"};
         const QString execute = link.param(QStringLiteral("Execute")).trimmed();
         return onlyKeys(link, keys) && !execute.isEmpty() && face.svars.contains(execute) &&
                (!link.has(QStringLiteral("TriggerAmount")) ||
-                damageBodyAmountOk(face, link.param(QStringLiteral("TriggerAmount")), true));
+                damageBodyAmountOk(face, link.param(QStringLiteral("TriggerAmount")), true)) &&
+               (!link.has(QStringLiteral("RememberSVarAmount")) ||
+                damageBodyAmountOk(face, link.param(QStringLiteral("RememberSVarAmount")), true));
     }
     if (link.api == QLatin1String("GainLife")) {
         static const QSet<QString> keys = {"Defined", "LifeAmount", "SubAbility", "SpellDescription",
@@ -2983,7 +2996,7 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
     return false;
 }
 
-/// t5b: every link of @p first (followed through `SubAbility$`) is one a DamageDone run chain can plan.
+/// t5b: every link of @p first (followed through `SubAbility$`) is a link a DamageDone run chain can plan.
 static bool damageChainOk(const CardFace &face, const ScriptAbility &first)
 {
     QSet<QString> seen;
@@ -3860,12 +3873,27 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         spec.enterRedirect = parseEnterRedirect(face, line);
     }
 
-    // Anything else is Unsupported; the label says what would be needed. A run-chain body is labelled by the first
-    // body API the event's allowlist does not take (the smaller key), so one event groups every SVar name.
+    // Anything else is Unsupported; the label says what would be needed. A body is labelled by the first API the
+    // event's allowlist does not take (`<Event>.body:<api>`): every card that needs the same body reader then
+    // groups together instead of one reason per card SVar.
     const QString with = line.param(QStringLiteral("ReplaceWith")).trimmed();
+    if (spec.kind == Unsupported && !with.isEmpty()) {
+        ReplacementSpec labelSpec = spec;
+        if (!labelSpec.runChain) {
+            labelSpec.runChain = ReplacementSpec::RunChain{with, ScriptAbility::parse(face.svars.value(with)), false};
+        }
+        const QString failedApi = labelSpec.firstUnsupportedBodyApi(face);
+        if (!failedApi.isEmpty()) {
+            // DamageDone names the body API after `.body:` so its chain reader groups on its own; every other
+            // event keeps the shorter `.<api>`.
+            spec.label = line.api +
+                         ((spec.events & DamageEvent) != 0 ? QStringLiteral(".body:") : QStringLiteral(".")) +
+                         failedApi;
+            return spec;
+        }
+    }
     if (!with.isEmpty()) {
-        const QString failedApi = spec.firstUnsupportedBodyApi(face);
-        spec.label += QLatin1Char('.') + (failedApi.isEmpty() ? with : failedApi);
+        spec.label += QLatin1Char('.') + with;
     } else if (line.has(QStringLiteral("Prevent"))) {
         spec.label += QStringLiteral(".Prevent");
     }
@@ -3974,13 +4002,10 @@ const QSet<QString> &bodyAllowFor(const QString &event)
     static const QSet<QString> shared = {"WinsGame", "Dig", "DigUntil", "GenericChoice"};
     static const QSet<QString> drawApis = {"WinsGame",   "Dig",        "DigUntil", "GenericChoice", "Draw",
                                            "ChangeZone", "PutCounter", "Mill",     "Token",         "GainLife"};
-    static const QSet<QString> damageApis = {
-        "PutCounter", "RemoveCounter", "DealDamage", "ChangeZone", "ImmediateTrigger",
-        "GainLife",   "Mill",          "Draw",       "Token",      "Dig"};
     static const QHash<QString, QSet<QString>> table = {
         {QStringLiteral("Draw"), drawApis},
         {QStringLiteral("DrawCards"), drawApis},
-        {QStringLiteral("DamageDone"), damageApis},
+        {QStringLiteral("DamageDone"), damageChainApis()},
     };
     const auto row = table.constFind(event);
     return row == table.constEnd() ? shared : row.value();
