@@ -4497,12 +4497,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 expandedHasTarget = true;
             }
             // DR2h: TempRemember$ Chooser: the picked branch (and the fallback) read the chooser as `Remembered`. The
-            // binding is written into the spliced link, so it lives and is undone with the chain.
+            // binding is written into the spliced link, so it lives and is undone with the chain. `Player.IsRemembered`
+            // in a branch always names the chooser (it runs for them); a bare `Remembered` only with TempRemember$.
             const bool tempRemember = link.has(QStringLiteral("TempRemember"));
             const QString fallbackName = link.param(QStringLiteral("FallbackAbility")).trimmed();
             const auto boundBranch = [&](const QString &svarName, const Server_Player *chooser) {
                 const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(svarName));
-                return tempRemember ? rules::bindTempRememberedChooser(parsed, chooser->getPlayerId()) : parsed;
+                return rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
             };
             if (!fallbackName.isEmpty() && !face.svars.contains(fallbackName)) {
                 halted = true;
