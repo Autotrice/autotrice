@@ -417,6 +417,12 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (ctx.spell && ctx.spell->getBargained() >= 0) {
             board.bargained = ctx.spell->getBargained() > 0; // the caster's answer as it resolves
         }
+        if (ctx.spell && ctx.spell->getZone() && ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+            !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
+            // KW-FORETELL: the spell keeps its foretell epoch while it is cast, so on the stack it says whether the
+            // foretell cost was paid (CR 702.143a); a card that was never foretold has -1.
+            board.foretold = ctx.spell->getForetoldEpoch() >= 0;
+        }
         const QMap<QString, QString> noSvars;
         const rules::Match holds = gate.named.evaluate(gate.named.measure(board, ctx.svars ? *ctx.svars : noSvars));
         if (holds == rules::Match::Unknown) {
