@@ -47,7 +47,7 @@ QString creature(const QString &lines)
 TEST(T813EffectMemory, RememberedBaseWithPropertiesIsSupported)
 {
     EXPECT_EQ(abilityReasons(spell(QStringLiteral("ChangeZoneAll | ChangeType$ Remembered.Aura+White+Attached+YouOwn "
-                                                   "| Origin$ Battlefield | Destination$ Hand"))),
+                                                  "| Origin$ Battlefield | Destination$ Hand"))),
               QStringList{})
         << "ChangeType$ Remembered.Aura+White+Attached+YouOwn";
     EXPECT_EQ(abilityReasons(spell(QStringLiteral("DestroyAll | ValidCards$ Remembered.Equipment+Attached"))),
@@ -55,7 +55,7 @@ TEST(T813EffectMemory, RememberedBaseWithPropertiesIsSupported)
         << "ValidCards$ Remembered.Equipment+Attached";
     // The bare base still reads the whole remembered set.
     EXPECT_EQ(abilityReasons(spell(QStringLiteral("ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ "
-                                                   "Remembered"))),
+                                                  "Remembered"))),
               QStringList{});
 }
 
