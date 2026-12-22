@@ -13,6 +13,7 @@
 #include "script_support.h"
 #include "target_spec.h"
 #include "valid_selector.h"
+#include "zone_move_spec.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -194,7 +195,7 @@ void parseTypesFrom(const QString &text, RepeatEachPlan &plan, QStringList &reas
             reasons << QStringLiteral("param:RepeatEach.RepeatTypesFrom:%1").arg(text);
             return;
         }
-        plan.zone = zone;
+        plan.zones = QStringList{zone};
     }
     if (selector.isEmpty()) {
         reasons << QStringLiteral("param:RepeatEach.RepeatTypesFrom:%1").arg(text);
@@ -640,21 +641,19 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             r << QStringLiteral("valid:") + part;
         }
         const QString zone = link.param(QStringLiteral("Zone"), QStringLiteral("Battlefield")).trimmed();
-        if (zone == QLatin1String("Battlefield")) {
-            plan.zone = QStringLiteral("table");
-        } else if (zone == QLatin1String("Graveyard")) {
-            plan.zone = QStringLiteral("grave");
-        } else if (zone == QLatin1String("Hand")) {
-            plan.zone = QStringLiteral("hand");
-        } else if (zone == QLatin1String("Exile")) {
-            plan.zone = QStringLiteral("rfg"); // ZoneNames::EXILE
-        } else if (zone == QLatin1String("Library")) {
-            plan.zone = QStringLiteral("deck"); // ZoneNames::DECK
-        } else {
+        if (!ZoneMoveSpec::serverZoneNames(zone, plan.zones)) {
             r << QStringLiteral("param:RepeatEach.Zone:%1").arg(zone);
         }
     } else if (!defined.isEmpty()) {
         plan.over = Over::DefinedCards;
+        if (link.has(QStringLiteral("Zone"))) {
+            // Zone$ says where the remembered cards are. The loop runs on the remembered set itself, so the word is
+            // read for the order prompt and checked like the RepeatCards pool.
+            const QString zone = link.param(QStringLiteral("Zone")).trimmed();
+            if (!ZoneMoveSpec::serverZoneNames(zone, plan.zones)) {
+                r << QStringLiteral("param:RepeatEach.Zone:%1").arg(zone);
+            }
+        }
         if (defined == QLatin1String("Targeted") || defined == QLatin1String("DirectRemembered") ||
             defined == QLatin1String("Remembered")) {
             // The legal targets of the earlier targeted link, or the cards earlier links remembered: read once the
@@ -697,7 +696,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         if (plan.over == Over::Players || plan.over == Over::Types) {
             r << QStringLiteral("param:RepeatEach.ChooseOrder");
         } else if (order == QLatin1String("True")) {
-            plan.chooseOrder = true;
+            if (plan.zones.size() > 1) {
+                r << QStringLiteral("param:RepeatEach.ChooseOrder:zones"); // the prompt shows one zone per card
+            } else {
+                plan.chooseOrder = true;
+            }
         } else if (order != QLatin1String("False")) {
             r << QStringLiteral("param:RepeatEach.ChooseOrder:%1").arg(order);
         }

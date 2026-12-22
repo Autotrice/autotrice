@@ -100,8 +100,9 @@ struct RepeatEachPlan
     /// The pool is this turn's cast cards (`ThisTurnCast_Card...`) instead of a zone's cards. Over::Types
     bool typesFromCast = false;
     QString typesFrom; ///< `RepeatTypesFrom$` as written, Over::Types
-    /// `Zone$` as a server zone name (`table`, `grave`, `hand`, `rfg`, `deck`), Over::Cards and the Over::Types pool
-    QString zone;
+    /// `Zone$` as server zone names (`table`, `grave`, `hand`, `rfg`, `deck`, ...), in the script's order: Over::Cards
+    /// scans each of them, the Over::Types pool is read from the one zone its `Valid<Zone>` prefix names.
+    QStringList zones;
     /// `StartingWith$` over players: `You` or `Opponent` (the next opponent) goes first and the others follow in turn
     /// order. Empty when the script doesn't say.
     QString startingWith;

@@ -39,6 +39,54 @@ bool ZoneMoveSpec::zoneFromName(const QString &name, Zone &out)
     return false;
 }
 
+QString ZoneMoveSpec::serverZoneName(const QString &forgeZone)
+{
+    Zone zone;
+    if (!zoneFromName(forgeZone.trimmed(), zone)) {
+        return {};
+    }
+    // The zone names of the protocol (ZoneNames): the rules library has no dependency on the utility library, so
+    // they are spelled here once instead of in each effect's if-chain.
+    switch (zone) {
+        case Zone::Battlefield:
+            return QStringLiteral("table");
+        case Zone::Hand:
+            return QStringLiteral("hand");
+        case Zone::Graveyard:
+            return QStringLiteral("grave");
+        case Zone::Library:
+            return QStringLiteral("deck");
+        case Zone::Exile:
+            return QStringLiteral("rfg");
+        case Zone::Stack:
+            return QStringLiteral("stack");
+        case Zone::Command:
+            return QStringLiteral("command");
+        case Zone::Sideboard:
+            return QStringLiteral("sb");
+        case Zone::Ante:
+        case Zone::Any: // `Any` / `All`: no single server zone
+            return {};
+    }
+    return {};
+}
+
+bool ZoneMoveSpec::serverZoneNames(const QString &forgeZones, QStringList &out)
+{
+    QStringList names;
+    for (const QString &part : forgeZones.split(QLatin1Char(','))) {
+        const QString name = serverZoneName(part);
+        if (name.isEmpty()) {
+            return false;
+        }
+        if (!names.contains(name)) {
+            names.append(name);
+        }
+    }
+    out = names;
+    return !out.isEmpty();
+}
+
 /// True when the SVar @p name is exactly "if this would leave the battlefield, exile it instead".
 static bool isExileInsteadOfLeaving(const QString &name, const QMap<QString, QString> &svars)
 {

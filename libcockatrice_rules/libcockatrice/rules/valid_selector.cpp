@@ -3157,9 +3157,17 @@ Match yardGreatestPowerMatch(const CardFacts &card)
     return known ? Match::Yes : Match::Unknown;
 }
 
-/// `greatestRememberedCMC`: the card's mana value is the greatest among the remembered cards (ties included).
+/// `greatestRememberedCMC`: the card is one of the remembered cards and its mana value is the greatest among them
+/// (ties included). Forge filters the remembered set first (`cards.contains(card)`), so a card outside it never
+/// matches however large its mana value is.
 Match greatestRememberedCMCMatch(const CardFacts &card)
 {
+    if (!card.rememberedKnown) {
+        return Match::Unknown; // no memory: never "every card"
+    }
+    if (!card.isRemembered) {
+        return Match::No;
+    }
     if (!card.cmcKnown) {
         return Match::Unknown;
     }
