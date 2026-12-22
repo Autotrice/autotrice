@@ -44,17 +44,21 @@ QStringList imprintReasons(const ScriptAbility &ability)
     return {};
 }
 
+} // namespace
+
 /// CHANGEZONE-V2/W13-COUNTERS: `WithCountersType$` / `WithCountersAmount$` on a move onto the battlefield ("return it
 /// with a +1/+1 counter on it"), on a targeted, `Defined$`, or untargeted hand/graveyard pick move. One counter type
 /// (any Forge counter name — keyword, P1P1, FINALITY, TIME...); the amount is an integer (1 when left out) or an `X` /
 /// `Count$...` expression that doesn't depend on targets or trigger values. A comma list of types places each one;
 /// decayed/exalted counters stay manual. The hand shapes (ZONE-COUNTERS) are checked by checkChangeZoneDefined. @p
 /// origins is the move's allowed origins for this shape; @p destination is the single destination the server grants the
-/// counters on (`Battlefield` for every caller but the self-exile shape, which grants them on the way to `Exile`).
+/// counters on (`Battlefield` for every caller but the self-exile shape, which grants them on the way to `Exile`). @p
+/// api names the effect the reason is reported under (ChangeZoneAll shares this reader).
 QStringList counterShapeReasons(const ScriptAbility &ability,
                                 const QSet<QString> &origins,
                                 const QString &destination,
-                                const QMap<QString, QString> *svars = nullptr)
+                                const QMap<QString, QString> *svars,
+                                const QString &api)
 {
     if (!ability.has(QStringLiteral("WithCountersType")) && !ability.has(QStringLiteral("WithCountersAmount"))) {
         return {};
@@ -100,10 +104,13 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
     }
     if (!typesOk || !ok || amount < 1 || !origins.contains(ability.param(QStringLiteral("Origin")).trimmed()) ||
         ability.param(QStringLiteral("Destination")).trimmed() != destination) {
-        return {QStringLiteral("param:ChangeZone.WithCounters")};
+        return {QStringLiteral("param:%1.WithCounters").arg(api)};
     }
     return {};
 }
+
+namespace
+{
 
 /// `pick`: the untargeted hand or graveyard pick also shuffles the cards it puts into a library ("shuffle any number
 /// of cards from your hand into your library"); it never combines with `Reorder$`.
@@ -1079,7 +1086,9 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
                                           "ChangeTypeDesc",
                                           "GainControl",
                                           "ChooseFromDefined",
-                                          "AtRandom"};
+                                          "AtRandom",
+                                          "WithCountersType",
+                                          "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     // Q6b: the pick is made among the cards a Defined$ value names (`ExiledWithSource`); `AtRandom$ True` picks one
     // of them at random instead of asking. Both read by planChosen.
@@ -1112,6 +1121,10 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
     }
     reasons.append(checkChangeNum(ability, svars));
     reasons.append(checkChangeType(ability, svars));
+    // ZONE-MOVE-OPTIONS: counters on the picked cards as they enter (a card exiled with the source returning to the
+    // battlefield with a finality counter). The command zone is the same pick. The shared reader judges the rest.
+    reasons.append(counterShapeReasons(ability, {QStringLiteral("Exile"), QStringLiteral("Command")},
+                                       QStringLiteral("Battlefield"), svars));
     if (ability.has(QStringLiteral("ForgetChanged")) &&
         ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.ForgetChanged"));
@@ -1674,8 +1687,8 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
             const int position = ability.param(QStringLiteral("LibraryPosition")).trimmed().toInt(&numeric);
             positionOk = numeric && position >= -1;
         }
-        const bool toLibraryAt = destination == QLatin1String("Library") &&
-                                 !ability.has(QStringLiteral("Shuffle")) && !ability.has(QStringLiteral("Reorder"));
+        const bool toLibraryAt = destination == QLatin1String("Library") && !ability.has(QStringLiteral("Shuffle")) &&
+                                 !ability.has(QStringLiteral("Reorder"));
         if (destination != QLatin1String("Battlefield") && !toLibraryAt) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         } else if (toLibraryAt && hasPosition && !positionOk) {
@@ -2358,7 +2371,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     }
     if (!ability.has(QStringLiteral("Duration"))) {
         return reasons;
-    }    // R1b: `Duration$ UntilHostLeavesPlay` rides on every shape the server links to the host (a targeted, Defined$ or
+    } // R1b: `Duration$ UntilHostLeavesPlay` rides on every shape the server links to the host (a targeted, Defined$ or
     // picked battlefield card, or a card picked from a hand) when it is exiled; any other duration or move stays
     // manual.
     reasons.removeAll(QStringLiteral("param:ChangeZone.Duration"));

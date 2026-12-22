@@ -130,7 +130,9 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "RememberLKI",
                                           "Imprint",
                                           "ExileFaceDown",
-                                          "Hidden"};
+                                          "Hidden",
+                                          "WithCountersType",
+                                          "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
     // nothing. Any other value would name them to the table.
@@ -216,6 +218,14 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
          spec.origins.first() == ZoneMoveSpec::Zone::Battlefield)) {
         reasons.append(QStringLiteral("param:ChangeZoneAll.Tapped"));
     }
+    // ZONE-MOVE-OPTIONS: `WithCountersType$` / `WithCountersAmount$` on a mass move onto the battlefield. The shared
+    // reader judges the counter names and the amount; the origin is any zone the batch moves out of (the origin shape
+    // itself is checked above).
+    reasons.append(
+        counterShapeReasons(ability,
+                            {QStringLiteral("Hand"), QStringLiteral("Graveyard"), QStringLiteral("Battlefield"),
+                             QStringLiteral("Exile"), QStringLiteral("Library")},
+                            QStringLiteral("Battlefield"), svars, QStringLiteral("ChangeZoneAll")));
     if (ability.has(QStringLiteral("GainControl"))) {
         const QString val = ability.param(QStringLiteral("GainControl")).trimmed();
         if ((val != QLatin1String("True") && val != QLatin1String("False")) ||
