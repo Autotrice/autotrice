@@ -617,11 +617,11 @@ PoolMemory poolMemoryOf(const QString &valid)
     return !anyMember ? PoolMemory::None : everyMember ? PoolMemory::Remembered : PoolMemory::Unreadable;
 }
 
-/// True when the links before a loop remember the cards they discard and touch the remembered set in no other way. Only
-/// a planned discard leaves its cards where the resolver can tell whose they will be (their owner's hand).
-bool remembersOnlyDiscards(const QList<ScriptAbility> &earlier)
+/// True when the links before a loop remember cards by one of @p producers (`Api.Key`) and touch the remembered set in
+/// no other way.
+bool remembersOnlyBy(const QList<ScriptAbility> &earlier, const QSet<QString> &producers)
 {
-    bool discards = false;
+    bool produced = false;
     for (const ScriptAbility &link : earlier) {
         for (const auto &[key, value] : link.params) {
             if ((!key.startsWith(QLatin1String("Remember")) && !key.startsWith(QLatin1String("Forget")) &&
@@ -629,13 +629,28 @@ bool remembersOnlyDiscards(const QList<ScriptAbility> &earlier)
                 value.trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) == 0) {
                 continue;
             }
-            if (link.api != QLatin1String("Discard") || key != QLatin1String("RememberDiscarded")) {
+            if (!producers.contains(link.api + QLatin1Char('.') + key)) {
                 return false;
             }
-            discards = true;
+            produced = true;
         }
     }
-    return discards;
+    return produced;
+}
+
+/// Only a planned discard leaves its cards where the resolver can tell whose they will be (their owner's hand).
+const QSet<QString> &discardProducers()
+{
+    static const QSet<QString> producers = {"Discard.RememberDiscarded"};
+    return producers;
+}
+
+/// The links whose remembered cards the resolver can loop over (its `rememberedRepeatBlocker` refuses any other).
+const QSet<QString> &loopProducers()
+{
+    static const QSet<QString> producers = {"Discard.RememberDiscarded", "Sacrifice.RememberSacrificed",
+                                            "Destroy.RememberDestroyed", "DestroyAll.RememberDestroyed"};
+    return producers;
 }
 
 /// True when @p zones (server names) holds every zone a card an earlier link discarded may be in by the time the loop
@@ -796,7 +811,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             // out of the remembered set where the resolver reaches the link (as `DefinedCards$ Remembered`). They
             // haven't moved yet there, so a loop that looks in some zones only can't be answered.
             if (memory == PoolMemory::Remembered && namesEveryLandingZone(plan.zones) &&
-                remembersOnlyDiscards(linksBefore(link, svars))) {
+                remembersOnlyBy(linksBefore(link, svars), discardProducers())) {
                 plan.deferred = true;
                 plan.fromRemembered = true;
             } else {
@@ -839,10 +854,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     }
     if (link.has(QStringLiteral("ClearRemembered"))) {
         const QString clear = link.param(QStringLiteral("ClearRemembered")).trimmed();
-        // #2586: only a loop deferred to where the remembered cards are known. With `UseImprinted$ True` the pass
-        // leaves the remembered set alone, so nothing would clear it.
+        // #2586: only a loop deferred to where the remembered cards are known, after links the resolver can loop over
+        // (Creeping Dread forgets a card first). With `UseImprinted$ True` the pass leaves the remembered set alone, so
+        // nothing would clear it.
         const bool overMemory = plan.deferred && plan.fromRemembered && !plan.directRemembered &&
-                                link.param(QStringLiteral("UseImprinted")).trimmed() != QLatin1String("True");
+                                link.param(QStringLiteral("UseImprinted")).trimmed() != QLatin1String("True") &&
+                                remembersOnlyBy(linksBefore(link, svars), loopProducers());
         if (clear == QLatin1String("False")) {
             // Forge's default: the remembered set stays.
         } else if (clear != QLatin1String("True")) {

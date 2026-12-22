@@ -176,6 +176,22 @@ SVar:X:Remembered$CardManaCost
     EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.ClearRemembered")));
 }
 
+TEST(T8ZoneMoveOptionsZone, CreepingDreadsLoopAfterForgettingACardStaysManual)
+{
+    // The real chain (c/creeping_dread.txt): the resolver refuses a loop over a set an earlier link took a card out of.
+    const RepeatEachPlan plan = loopOf(R"(Name:Creeping Dread
+Types:Enchantment
+SVar:TrigDiscard:DB$ Discard | Defined$ Player | NumCards$ 1 | Mode$ TgtChoose | RememberDiscarded$ True | SubAbility$ DBImprint
+SVar:DBImprint:DB$ Bookkeeping | ImprintCards$ ValidAll Card.IsRemembered+YouCtrl | SubAbility$ DBForget
+SVar:DBForget:DB$ Bookkeeping | ForgetObjects$ Imprinted | SubAbility$ DBRepeat
+SVar:DBRepeat:DB$ RepeatEach | DefinedCards$ Remembered | ClearRemembered$ True | RepeatSubAbility$ DBDmg | SubAbility$ DBCleanup
+SVar:DBDmg:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 3 | ConditionDefined$ Remembered | ConditionPresent$ Card.sharesCardTypeWith Imprinted+OppOwn
+SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True
+)");
+    EXPECT_FALSE(plan.clearRemembered);
+    EXPECT_TRUE(plan.reasons.contains(QStringLiteral("param:RepeatEach.ClearRemembered")));
+}
+
 TEST(T8ZoneMoveOptionsZone, RepeatCardsUnknownZoneWordStaysManual)
 {
     const RepeatEachPlan plan = planFor(QStringLiteral("RepeatCards$ Creature | Zone$ Ante"));
