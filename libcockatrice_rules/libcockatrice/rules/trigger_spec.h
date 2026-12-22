@@ -148,8 +148,8 @@ struct TriggerSpec
     /// A player a trigger-level key names (`OptionalDecider$`, `TriggerController$`).
     enum class TriggerPlayer
     {
-        Watcher,                ///< the watcher's controller (the default, and `You`)
-        TriggeredCardController, ///< the controller of the card the event is about
+        Watcher,                  ///< the watcher's controller (the default, and `You`)
+        TriggeredCardController,  ///< the controller of the card the event is about
         TriggeredSourceController ///< the controller of the object that dealt the damage (`TriggeredSourceController`)
     };
 
