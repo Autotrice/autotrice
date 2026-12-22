@@ -133,6 +133,12 @@ const char *kScripts[][2] = {
      "VoteSubAbility$ DBAfter\nSVar:VGain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ Gain\n"
      "SVar:VLose:DB$ GainLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\nSVar:DBAfter:DB$ GainLife | "
      "Defined$ You | LifeAmount$ 5\n"},
+    // AssignGroup: the caster sorts every player into a friend or foe group, then each choice runs once per player
+    // of its group with that player remembered.
+    {"assign_group",
+     "Name:Test Assign Group\nManaCost:B\nTypes:Sorcery\nA:SP$ AssignGroup | Defined$ Player | Choices$ AGFriend,AGFoe "
+     "| AILogic$ FriendOrFoe\nSVar:AGFriend:DB$ GainLife | Defined$ Remembered | LifeAmount$ 1 | SpellDescription$ "
+     "Friend\nSVar:AGFoe:DB$ GainLife | Defined$ Remembered | LifeAmount$ 2 | SpellDescription$ Foe\n"},
 };
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
@@ -151,7 +157,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Pile Default", "Test Pile Zone", "Test Vote Message", "Test Vote Each",
-                             "Test Vote Each Bad", "Test Vote Sub", "Test Sorcery Alpha", "Test Vote Council"}) {
+                             "Test Vote Each Bad", "Test Vote Sub", "Test Sorcery Alpha", "Test Vote Council",
+                             "Test Assign Group"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -478,6 +485,31 @@ TEST_F(ChoiceApisBTest, VoteSubAbilityRunsAfterTheVote)
     ASSERT_EQ(answerPending({0}), Response::RespOk);
     ASSERT_EQ(answerPending({0}), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 46) << "Gain (1) then the sub-ability (5)";
+}
+
+// AssignGroup: only the caster is asked, once per player; each choice then runs once per player of its group, with
+// that player remembered (Defined$ Remembered), and one undo takes the whole assignment back.
+TEST_F(ChoiceApisBTest, AssignGroupRunsEachChoiceForThePlayersOfItsGroup)
+{
+    startGame();
+    CAST(spell, "Test Assign Group", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_TRUE(request.has_prompt());
+    EXPECT_EQ(request.prompt().text(), "A: friend or foe");
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // A: friend
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // B: friend
+    ASSERT_EQ(answerPending({1}), Response::RespOk); // C: foe
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 41) << "A is a friend: 1 life";
+    EXPECT_EQ(players[1]->getLifeTotal(), 41) << "B is a friend: 1 life";
+    EXPECT_EQ(players[2]->getLifeTotal(), 42) << "C is a foe: 2 life";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    for (Server_Player *p : players) {
+        EXPECT_EQ(p->getLifeTotal(), 40) << "one undo takes back every group's choice";
+    }
 }
 
 } // namespace
