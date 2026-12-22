@@ -3639,14 +3639,29 @@ void considerCostStatic(CostChanges &out,
             break;
     }
     if (!forAbility && !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
-        // The shared spell/ability filter on the spell being priced. Targets and X are not read here: a form that
-        // needs them answers Unknown, which vetoes automatic pricing rather than guessing.
+        // The shared spell/ability filter on the spell being priced. Its chosen targets come from the arrows drawn
+        // for it, the same source the ValidTarget$ block below reads; with none drawn they are not chosen yet, so
+        // `Spell.IsTargeting` answers Unknown and vetoes automatic pricing rather than guessing. X is not read here.
         rules::SpellAbilityFacts saFacts;
         saFacts.isSpell = true;
         saFacts.spell = facts;
         saFacts.castModesKnown = castFacts.known;
         saFacts.castModes = castFacts.modes;
         saFacts.castModesUnclear = castFacts.unclear;
+        for (const Server_Arrow *arrow : caster->getArrows()) {
+            const Server_Card *start = arrow->getStartCard();
+            if (!start || (start != spell && start->getOfferedTriggerSource() != spell)) {
+                continue;
+            }
+            saFacts.targetsKnown = true;
+            const auto *target = dynamic_cast<const Server_Card *>(arrow->getTargetItem());
+            if (!target) {
+                continue; // a player target: a card selector never matches it
+            }
+            const Server_AbstractPlayer *owner = target->getZone() ? target->getZone()->getPlayer() : nullptr;
+            saFacts.targets.append(
+                serverrules::factsOf(library, target, owner == controller, target == source, false, source));
+        }
         const rules::Match held = mod.validSpellSelector.matches(saFacts);
         if (held == rules::Match::No) {
             return;
@@ -3666,15 +3681,30 @@ void considerCostStatic(CostChanges &out,
             veto();
             return;
         }
+        // A `ValidSpell$` filter narrows the count too: an earlier cast counts only when both filters say Yes, and a
+        // cast either filter can't judge vetoes. The spell being priced is judged Yes by both above, and is its own
+        // history entry: the history does not keep its targets or cast mode, so it is counted by identity.
+        const bool spellFilter = !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell");
         int earlier = 0;
         bool unknown = false;
         for (const rules::TurnCast &cast : history->casts) {
             if (cast.casterId != caster->getPlayerId()) {
                 continue;
             }
+            if (cast.card != 0 && cast.card == reinterpret_cast<quintptr>(spell)) {
+                ++earlier;
+                continue;
+            }
             const rules::Match m = mod.validCard.matches(cast.spell.card);
-            earlier += m == rules::Match::Yes ? 1 : 0;
-            unknown = unknown || m == rules::Match::Unknown;
+            rules::Match sm = rules::Match::Yes;
+            if (spellFilter) {
+                rules::SpellAbilityFacts castFacts;
+                castFacts.isSpell = true;
+                castFacts.spell = cast.spell.card;
+                sm = mod.validSpellSelector.matches(castFacts);
+            }
+            earlier += m == rules::Match::Yes && sm == rules::Match::Yes ? 1 : 0;
+            unknown = unknown || m == rules::Match::Unknown || sm == rules::Match::Unknown;
         }
         if (unknown) {
             veto();
