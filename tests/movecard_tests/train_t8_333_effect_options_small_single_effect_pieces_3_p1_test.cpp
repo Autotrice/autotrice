@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -34,6 +35,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -99,12 +101,19 @@ const char *kScripts[][2] = {
                    "A:SP$ Pump | ValidTgts$ Creature | CanBlockAny$ True | NumDef$ +1 | "
                    "SpellDescription$ Target creature gets +0/+1 and can block any number of creatures this turn.\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    // A targeted Pump granting a graveyard card a Flashback with its own price.
+    {"grave_gift", "Name:Grave Gift\nManaCost:1 R\nTypes:Instant\n"
+                   "A:SP$ Pump | ValidTgts$ Sorcery.YouCtrl | TgtZone$ Graveyard | PumpZone$ Graveyard | "
+                   "KW$ Flashback:2 R G | SpellDescription$ Target sorcery card in your graveyard gains flashback "
+                   "{2}{R}{G} until end of turn.\n"},
+    {"recall", "Name:Test Recall\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Ogre", "Test Wall", "Stand Firm", "Stand Firm"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Ogre", "Test Wall", "Stand Firm", "Stand Firm",
+                             "Grave Gift", "Test Recall"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -349,6 +358,35 @@ TEST_F(TrainT8333EffectOptionsSmallSingleEffectPieces3P1Test, UndoingThePumpTake
     EXPECT_EQ(block(players[1], wall, 0, bear->getId(), ges), Response::RespOk);
     block(players[1], wall, 0, ogre->getId(), ges);
     EXPECT_EQ(game->getCombat().blockedAttackCount(1, wall->getId()), 1);
+}
+
+TEST_F(TrainT8333EffectOptionsSmallSingleEffectPieces3P1Test, ATargetedPumpGrantsCostedFlashbackInTheGraveyard)
+{
+    startGame();
+    Server_Card *yard = put(players[0], "Test Recall", ZoneNames::GRAVE);
+    ASSERT_NE(yard, nullptr);
+    Server_Card *spell = put(players[0], "Grave Gift", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, yard), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    bool found = false;
+    for (const serverrules::PlayPermission &permission : game->getPlayBook().all()) {
+        if (permission.cardId == yard->getId()) {
+            found = true;
+            EXPECT_EQ(permission.altManaCost, QStringLiteral("2 R G"));
+            EXPECT_TRUE(permission.exileAfter);
+        }
+    }
+    EXPECT_TRUE(found) << "the costed Flashback is offered from the graveyard";
+}
+
+TEST(TrainT8333EffectOptionsSupport, CostedFlashbackPumpTakesPlainManaOnly)
+{
+    auto pump = [](const char *line) { return rules::checkAbilityLink(rules::ScriptAbility::parse(line)); };
+    const QString base = "SP$ Pump | ValidTgts$ Sorcery.YouCtrl | TgtZone$ Graveyard | PumpZone$ Graveyard | KW$ ";
+    EXPECT_TRUE(pump((base + "Flashback:2 R G").toLatin1()).isEmpty());
+    EXPECT_FALSE(pump((base + "Flashback:Sac<1/Creature>").toLatin1()).isEmpty());
 }
 
 } // namespace
