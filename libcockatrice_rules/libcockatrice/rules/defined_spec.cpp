@@ -205,6 +205,9 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = ExiledWith;
     } else if (v == QLatin1String("TopOfLibrary")) {
         spec.kind = TopOfLibrary;
+    } else if (v == QLatin1String("BottomOfLibrary")) {
+        // ZO1: the other end of the same named library card; ChangeZone reads it where it reads TopOfLibrary.
+        spec.kind = BottomOfLibrary;
     } else if (v == QLatin1String("Imprinted")) {
         spec.kind = Imprinted;
     } else if (v == QLatin1String("DiscardedCards") || v == QLatin1String("Discarded")) {
@@ -341,9 +344,11 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     // information), so no API's own live-object reader is required and there is no per-API allow list: the trigger
     // scope in script_support gates each form on the event that fills its record field, and a handler that can't act on
     // the object refuses at resolve.
-    // TopOfLibrary is read by Play (the top card of the caster's library is cast).
+    // TopOfLibrary is read by Play (the top card of the caster's library is cast); BottomOfLibrary by ChangeZone
+    // (the bottom card of the caster's library moves).
     if (kind == Unsupported || kind == ValidCards || kind == PlayerPart ||
-        (kind == TopOfLibrary && api != QLatin1String("Play"))) {
+        (kind == TopOfLibrary && api != QLatin1String("Play")) ||
+        (kind == BottomOfLibrary && api != QLatin1String("ChangeZone"))) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     return {};

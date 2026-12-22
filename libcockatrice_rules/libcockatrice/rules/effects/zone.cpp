@@ -1456,10 +1456,10 @@ QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin,
     return reasons;
 }
 
-/// ZO1: `Defined$ TopOfLibrary | Origin$ Library` moves the top card of the caster's library (none if empty) to the
-/// hand, the graveyard, exile (`ExileFaceDown$ True` for face down) or back to the bottom of the library
-/// (`LibraryPosition$ -1`). `Optional$ True` asks first; `ConditionDefined$ Remembered` gates it on the cards an
-/// earlier link remembered. `Destination$ Ante` and every other shape stay manual.
+/// ZO1: `Defined$ TopOfLibrary | BottomOfLibrary | Origin$ Library` moves the top (or bottom) card of the caster's
+/// library (none if empty) to the hand, the graveyard, exile (`ExileFaceDown$ True` for face down) or back to the
+/// bottom of the library (`LibraryPosition$ -1`). `Optional$ True` asks first; `ConditionDefined$ Remembered` gates it
+/// on the cards an earlier link remembered. `Destination$ Ante` and every other shape stay manual.
 QStringList checkChangeZoneTopOfLibrary(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"Origin",           "Destination",    "Defined",          "LibraryPosition",
@@ -1467,6 +1467,7 @@ QStringList checkChangeZoneTopOfLibrary(const ScriptAbility &ability, bool playe
                                           "ConditionCompare", "RememberChanged"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.TopOfLibrary")); // read here
+    reasons.removeAll(QStringLiteral("defined:ChangeZone.BottomOfLibrary")); // the same named card at the other end
     reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
     // Q6b: the exiled top card is remembered for a later link ("you may play that card this turn").
     if (ability.has(QStringLiteral("RememberChanged")) &&
@@ -1943,10 +1944,11 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         }
         return reasons;
     }
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
     if (!ability.has(QStringLiteral("ValidTgts")) &&
-        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TopOfLibrary")) {
+        (defined == QLatin1String("TopOfLibrary") || defined == QLatin1String("BottomOfLibrary"))) {
         if (ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Library")) {
-            return {QStringLiteral("defined:ChangeZone.TopOfLibrary")}; // only a library origin reads it
+            return {QStringLiteral("defined:ChangeZone.") + defined}; // only a library origin reads it
         }
         return checkChangeZoneTopOfLibrary(ability, playerChosen);
     }

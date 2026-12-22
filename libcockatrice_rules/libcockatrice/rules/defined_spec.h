@@ -101,6 +101,9 @@ struct DefinedSpec
         /// ZO1: the top card of the source controller's library when the line resolves (none if empty). Only
         /// `ChangeZone | Origin$ Library` reads it (checkChangeZone); reasons() refuses it for every other API.
         TopOfLibrary,
+        /// ZO1: the bottom card of the caster's library when the line resolves (none if empty). Only
+        /// `ChangeZone | Origin$ Library` reads it; reasons() refuses it for every other API.
+        BottomOfLibrary,
         /// `ValidGraveyard <selector>`: every card in any player's graveyard matching the selector when the link
         /// resolves. Only `ChangeZone | Origin$ Graveyard` reads it (reasons() refuses it for every other API).
         ValidGraveyard,
@@ -175,7 +178,7 @@ struct DefinedSpec
     [[nodiscard]] bool isSupported() const
     {
         return kind != Unsupported && kind != StackObject && kind != TopOfLibrary &&
-               (!readsSelector() || selectorErrors.isEmpty());
+               kind != BottomOfLibrary && (!readsSelector() || selectorErrors.isEmpty());
     }
     /// Reads the chain's one target, so an earlier link must have drawn an arrow.
     [[nodiscard]] bool needsTarget() const

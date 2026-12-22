@@ -22,6 +22,20 @@ AbilitySupport check(const char *trigger, const char *link)
     return checkSupport(face).abilities[0];
 }
 
+FaceSupport checkFace(const QString &ability)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + ability + QLatin1Char('\n');
+    return checkSupport(CardScript::parse(text).faces[0]);
+}
+
+QString reasonsOf(const FaceSupport &support)
+{
+    if (support.abilities.isEmpty()) {
+        return QStringLiteral("<no ability>");
+    }
+    return support.abilities[0].reasons.join(QLatin1Char(','));
+}
+
 QString joined(const AbilitySupport &s)
 {
     return s.reasons.join(QStringLiteral(", "));
@@ -77,4 +91,35 @@ TEST(T8_274CardValuedReferencesPart1, AlterAttributeKeepsAnUnknownFormManual)
     EXPECT_FALSE(s.supported);
     EXPECT_TRUE(s.reasons.contains(QStringLiteral("defined:AlterAttribute.ImprintedController")))
         << joined(s).toStdString();
+}
+
+// Grenzo, Dungeon Warden: "{2}: Put the bottom card of your library into your graveyard."
+TEST(T8_274CardValuedReferencesPart1, ChangeZoneReadsTheBottomOfLibrary)
+{
+    const FaceSupport support = checkFace(
+        QStringLiteral("ChangeZone | Defined$ BottomOfLibrary | Origin$ Library | Destination$ Graveyard | "
+                       "RememberChanged$ True"));
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_TRUE(support.abilities[0].supported) << reasonsOf(support).toStdString();
+}
+
+// The named card is the library's bottom: without a library origin the reader has nothing to name.
+TEST(T8_274CardValuedReferencesPart1, BottomOfLibraryNeedsALibraryOrigin)
+{
+    const FaceSupport support =
+        checkFace(QStringLiteral("ChangeZone | Defined$ BottomOfLibrary | Origin$ Graveyard | Destination$ Hand"));
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_FALSE(support.abilities[0].supported);
+    EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("defined:ChangeZone.BottomOfLibrary")))
+        << reasonsOf(support).toStdString();
+}
+
+// Only ChangeZone reads the bottom card: another API keeps the form as its reason.
+TEST(T8_274CardValuedReferencesPart1, BottomOfLibraryIsAChangeZoneWord)
+{
+    const DefinedSpec spec = DefinedSpec::parse(QStringLiteral("BottomOfLibrary"));
+    EXPECT_EQ(spec.kind, DefinedSpec::BottomOfLibrary);
+    EXPECT_TRUE(spec.reasons(QStringLiteral("ChangeZone"), false).isEmpty());
+    EXPECT_EQ(spec.reasons(QStringLiteral("Draw"), false).join(QLatin1Char(',')).toStdString(),
+              "defined:Draw.BottomOfLibrary");
 }
