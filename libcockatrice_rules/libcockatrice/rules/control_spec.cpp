@@ -226,7 +226,11 @@ parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = 
     const DefinedSpec named = DefinedSpec::parse(s.defined);
     const bool combinedOk =
         named.kind == DefinedSpec::Combined && named.reasons(QStringLiteral("GainControl"), false).isEmpty();
-    if (!s.defined.isEmpty() && !isCardRef(s.defined) && s.defined != QLatin1String("Remembered") && !combinedOk) {
+    // TRIGGERED-SA-TARGETS: the triggering spell's targets are cards the shared Defined reader names; script_support
+    // keeps it to a trigger whose event put the spell's arrows in the record.
+    const bool triggeredSpellTargets = named.kind == DefinedSpec::TriggeredSpellAbilityTargets;
+    if (!s.defined.isEmpty() && !isCardRef(s.defined) && s.defined != QLatin1String("Remembered") && !combinedOk &&
+        !triggeredSpellTargets) {
         addReason(s, QStringLiteral("defined:") + s.defined);
     }
     if (s.targetsPlayer) {
