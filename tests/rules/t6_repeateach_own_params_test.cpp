@@ -115,7 +115,7 @@ TEST(RepeatEachOwnParamsT6, LoopSourcesTheResolverCannotPlanStayManual)
                                "RepeatPlayers$ Player.HasCardsInHand_Card_LTX",
                                "RepeatPlayers$ TriggeredAttackedTarget",
                                "RepeatTypesFrom$ Card",
-                               "RepeatCards$ Card.greatestRememberedCMC | Zone$ Battlefield,Graveyard",
+                               "RepeatCards$ Creature | Zone$ Ante",
                                "RepeatPlayers$ Player | RepeatSpellAbilities$ Spell.OppCtrl",
                                "RepeatPlayers$ Player | RepeatTargeted$ True",
                                "RepeatPlayers$ Player | AmountFromVotes$ True",

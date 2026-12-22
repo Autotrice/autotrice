@@ -49,13 +49,13 @@ TEST(RepeatEachOwnParams, RepeatCardsReadsTheLibraryAndExile)
     // zones once they are spelled as the server names them.
     const RepeatEachPlan library = planFor(QStringLiteral("RepeatCards$ Creature | Zone$ Library"));
     EXPECT_TRUE(library.isSupported()) << library.reasons.join(",").toStdString();
-    EXPECT_EQ(library.zone, QStringLiteral("deck"));
+    EXPECT_EQ(library.zones, QStringList{QStringLiteral("deck")});
     const RepeatEachPlan exile = planFor(QStringLiteral("RepeatCards$ Creature | Zone$ Exile"));
     EXPECT_TRUE(exile.isSupported()) << exile.reasons.join(",").toStdString();
-    EXPECT_EQ(exile.zone, QStringLiteral("rfg"));
+    EXPECT_EQ(exile.zones, QStringList{QStringLiteral("rfg")});
     const RepeatEachPlan battlefield = planFor(QStringLiteral("RepeatCards$ Creature"));
     EXPECT_TRUE(battlefield.isSupported());
-    EXPECT_EQ(battlefield.zone, QStringLiteral("table"));
+    EXPECT_EQ(battlefield.zones, QStringList{QStringLiteral("table")});
 }
 
 TEST(RepeatEachOwnParams, UnknownRepeatZoneStaysManual)
@@ -66,14 +66,14 @@ TEST(RepeatEachOwnParams, UnknownRepeatZoneStaysManual)
         << plan.reasons.join(",").toStdString();
 }
 
-TEST(RepeatEachOwnParams, SeveralZonesAtOnceStayManual)
+TEST(RepeatEachOwnParams, SeveralZonesAtOnceScanEachZone)
 {
-    // Forge reads a comma separated zone list; the resolver repeats over one zone, so a list is not the same loop.
+    // Forge reads a comma separated zone list: the resolver scans each zone in turn (Scythe Specter's discard).
     const RepeatEachPlan plan =
         planFor(QStringLiteral("RepeatCards$ Card.Noted | Zone$ Battlefield,Graveyard,Exile,Library,Hand"));
-    EXPECT_FALSE(plan.isSupported());
-    EXPECT_TRUE(reasonContains(plan.reasons, QStringLiteral("param:RepeatEach.Zone:")))
-        << plan.reasons.join(",").toStdString();
+    EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_EQ(plan.zones, (QStringList{QStringLiteral("table"), QStringLiteral("grave"), QStringLiteral("rfg"),
+                                       QStringLiteral("deck"), QStringLiteral("hand")}));
 }
 
 TEST(RepeatEachOwnParams, IsCurseAndPrecostDescAreText)

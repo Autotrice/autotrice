@@ -49,23 +49,23 @@ TEST(RepeatTypesFrom, ValidZonePoolsNameTheirZone)
     const RepeatEachPlan library = planFor(QStringLiteral("RepeatTypesFrom$ ValidLibrary Card.IsImprinted"));
     EXPECT_TRUE(library.isSupported()) << library.reasons.join(",").toStdString();
     EXPECT_EQ(library.over, RepeatEachPlan::Over::Types);
-    EXPECT_EQ(library.zone, QStringLiteral("deck"));
+    EXPECT_EQ(library.zones, QStringList{QStringLiteral("deck")});
     EXPECT_EQ(library.typesValid, QStringLiteral("Card.IsImprinted"));
 
     // Grime Gorger: a graveyard pool owned by the defending player.
     const RepeatEachPlan graveyard =
         planFor(QStringLiteral("RepeatTypesFrom$ ValidGraveyard Card.OwnedBy TriggeredDefendingPlayer"));
     EXPECT_TRUE(graveyard.isSupported()) << graveyard.reasons.join(",").toStdString();
-    EXPECT_EQ(graveyard.zone, QStringLiteral("grave"));
+    EXPECT_EQ(graveyard.zones, QStringList{QStringLiteral("grave")});
 
     // Only I Know What Awaits: a bare `Valid` is the battlefield.
     const RepeatEachPlan battlefield = planFor(QStringLiteral("RepeatTypesFrom$ Valid Permanent.OppCtrl"));
     EXPECT_TRUE(battlefield.isSupported()) << battlefield.reasons.join(",").toStdString();
-    EXPECT_EQ(battlefield.zone, QStringLiteral("table"));
+    EXPECT_EQ(battlefield.zones, QStringList{QStringLiteral("table")});
 
     const RepeatEachPlan exile = planFor(QStringLiteral("RepeatTypesFrom$ ValidExile Card"));
     EXPECT_TRUE(exile.isSupported()) << exile.reasons.join(",").toStdString();
-    EXPECT_EQ(exile.zone, QStringLiteral("rfg"));
+    EXPECT_EQ(exile.zones, QStringList{QStringLiteral("rfg")});
 }
 
 TEST(RepeatTypesFrom, ChosenTypeInTheBodyIsThePassType)
@@ -85,7 +85,7 @@ TEST(RepeatTypesFrom, ThisTurnCastPoolReadsTheCastCards)
         planFor(QStringLiteral("RepeatTypesFrom$ ThisTurnCast_Card.nonCreature+YouCtrl+sharesCardTypeWith Remembered"));
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     EXPECT_TRUE(plan.typesFromCast);
-    EXPECT_TRUE(plan.zone.isEmpty());
+    EXPECT_TRUE(plan.zones.isEmpty());
     EXPECT_EQ(plan.typesValid, QStringLiteral("Card.nonCreature+YouCtrl+sharesCardTypeWith Remembered"));
 }
 

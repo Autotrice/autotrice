@@ -3863,21 +3863,25 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 } else {
                     const rules::ValidSelector selector = rules::ValidSelector::parse(plan.cardsValid);
                     for (Server_Player *p : players) {
-                        const Server_CardZone *zone = p->getZones().value(plan.zone);
-                        for (Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {
-                            if (!serverrules::exists(each)) {
-                                continue; // PHASING
-                            }
-                            const rules::Match m = selector.matches(
-                                factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent));
-                            if (m == rules::Match::Unknown) {
-                                halted = true;
-                                prompts.refusal = QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                                                      .arg(nameOf(each), plan.cardsValid);
-                                return;
-                            }
-                            if (m == rules::Match::Yes) {
-                                eachCard.append({each, p});
+                        // ZONE-MOVE-OPTIONS: Zone$ may name several zones (Scythe Specter's discarded card is
+                        // looked for in every zone): scan each of them, in the script's order.
+                        for (const QString &zoneName : plan.zones) {
+                            const Server_CardZone *zone = p->getZones().value(zoneName);
+                            for (Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {
+                                if (!serverrules::exists(each)) {
+                                    continue; // PHASING
+                                }
+                                const rules::Match m = selector.matches(
+                                    factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent));
+                                if (m == rules::Match::Unknown) {
+                                    halted = true;
+                                    prompts.refusal = QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                                          .arg(nameOf(each), plan.cardsValid);
+                                    return;
+                                }
+                                if (m == rules::Match::Yes) {
+                                    eachCard.append({each, p});
+                                }
                             }
                         }
                     }
@@ -3931,7 +3935,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                     .arg(entry.first->getId()); // ids repeat across players
                         o.label = nameOf(entry.first);
                         o.playerId = entry.second->getPlayerId();
-                        o.zoneName = plan.zone.isEmpty() ? QString(ZoneNames::TABLE) : plan.zone;
+                        o.zoneName = plan.zones.isEmpty() ? QString(ZoneNames::TABLE) : plan.zones.first();
                         o.cardId = entry.first->getId();
                         spec.options.append(o);
                     }
