@@ -522,9 +522,8 @@ bool choosePlayerChoicesSupported(const QString &who, const TriggerScope &scope)
 /// rearranges a library).
 const QSet<QString> &actorParams()
 {
-    static const QSet<QString> params = {"Placer",     "Tapper",  "Flipper",
-                                         "Sacrificer", "Decider", "DelayedTriggerDefinedPlayer",
-                                         "RearrangePlayer"};
+    static const QSet<QString> params = {
+        "Placer", "Tapper", "Flipper", "Sacrificer", "Decider", "DelayedTriggerDefinedPlayer", "RearrangePlayer"};
     return params;
 }
 

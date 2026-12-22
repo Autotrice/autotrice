@@ -47,25 +47,24 @@ TEST(T8_058TargetingTest, AnimatePtExpressionReadsAnEarlierTarget)
 TEST(T8_058TargetingTest, AnimatePtExpressionWithNoTargetStaysManual)
 {
     // No earlier link targeted anything: the count has nothing to read.
-    EXPECT_FALSE(supported("AB$ Animate | Defined$ Self | Power$ X | Duration$ Permanent",
-                           "SVar:X:Targeted$CardPower"));
+    EXPECT_FALSE(
+        supported("AB$ Animate | Defined$ Self | Power$ X | Duration$ Permanent", "SVar:X:Targeted$CardPower"));
     // A parent-target count with no earlier targeted link.
-    EXPECT_FALSE(supported("AB$ Animate | Defined$ Self | Power$ X | Duration$ Permanent",
-                           "SVar:X:ParentTargeted$CardPower"));
+    EXPECT_FALSE(
+        supported("AB$ Animate | Defined$ Self | Power$ X | Duration$ Permanent", "SVar:X:ParentTargeted$CardPower"));
 }
 
 // Tahngarth's Glare: `RearrangeTopOfLibrary | ValidTgts$ Opponent | NumCards$ 3 | SubAbility$ ...` then
 // `RearrangeTopOfLibrary | Defined$ You | RearrangePlayer$ Targeted | NumCards$ 3`.
 TEST(T8_058TargetingTest, RearrangePlayerTargetedIsRead)
 {
-    EXPECT_TRUE(supported(
-        "SP$ RearrangeTopOfLibrary | ValidTgts$ Opponent | NumCards$ 3 | RearrangePlayer$ Targeted"));
+    EXPECT_TRUE(supported("SP$ RearrangeTopOfLibrary | ValidTgts$ Opponent | NumCards$ 3 | RearrangePlayer$ Targeted"));
     EXPECT_TRUE(supported(
         "SP$ RearrangeTopOfLibrary | ValidTgts$ Opponent | NumCards$ 3 | SubAbility$ DBRearrange",
         "SVar:DBRearrange:DB$ RearrangeTopOfLibrary | Defined$ You | RearrangePlayer$ Targeted | NumCards$ 3"));
     // Asking another player to rearrange with nothing targeted is not something the server can do.
     EXPECT_FALSE(supported("SP$ RearrangeTopOfLibrary | NumCards$ 3 | RearrangePlayer$ Targeted"));
     // A remembered player set is not the one player a prompt is asked of.
-    EXPECT_FALSE(supported(
-        "SP$ RearrangeTopOfLibrary | ValidTgts$ Opponent | NumCards$ 3 | RearrangePlayer$ Remembered"));
+    EXPECT_FALSE(
+        supported("SP$ RearrangeTopOfLibrary | ValidTgts$ Opponent | NumCards$ 3 | RearrangePlayer$ Remembered"));
 }
