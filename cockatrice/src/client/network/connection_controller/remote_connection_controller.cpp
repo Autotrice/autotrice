@@ -631,7 +631,7 @@ void ConnectionController::onPromptForgotPasswordChallenge()
 
 void ConnectionController::updateWindowTitle()
 {
-    const QString appName = QStringLiteral("Cockatrice");
+    const QString appName = QStringLiteral("Autotrice (Cockatrice fork)");
     QString title;
 
     switch (remoteClient->getStatus()) {

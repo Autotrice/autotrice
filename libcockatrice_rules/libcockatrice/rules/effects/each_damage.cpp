@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // EachDamage: the support side. The resolve side is game/effects/each_damage_handler.cpp in the network library.
 //
 // "Each of these creatures deals damage equal to its power to that creature" (a one-sided fight). The damagers are

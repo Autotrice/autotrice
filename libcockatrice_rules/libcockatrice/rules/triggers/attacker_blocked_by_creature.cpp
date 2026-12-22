@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ AttackerBlockedByCreature: one blocker was declared for an attacker (once per attacker and blocker).
 // ValidCard$ is judged against the attacker, ValidBlocker$ against that blocker and ValidBlocked$ against the
 // attacker that was blocked.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Sacrificed: a permanent was sacrificed by an effect (Sacrifice, SacrificeAll) or as the cost of a mana
 // ability. ValidCard$ is judged against the permanent as it last was; ValidPlayer$ (You, Opponent, Player) against
 // whoever sacrificed it, who is always its controller. A permanent a player drags to the graveyard by hand is not a

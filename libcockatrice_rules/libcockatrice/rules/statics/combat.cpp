@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "../attack_restrict.h"
 #include "../block_restrict.h"
 #include "../cast_restriction.h"

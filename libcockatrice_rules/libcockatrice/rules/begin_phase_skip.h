@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef BEGIN_PHASE_SKIP_H
 #define BEGIN_PHASE_SKIP_H
 

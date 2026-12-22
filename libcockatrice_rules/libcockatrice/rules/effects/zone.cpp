@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // ChangeZone: the support side. The resolve side is game/effects/zone_handler.cpp in the network library.
 // One targeted card moves out of the battlefield (to the graveyard, exile, hand or library: what the resolver
 // always did) or out of a graveyard (to exile, hand, library or the battlefield: ZONE-S2). Hand, library and exile

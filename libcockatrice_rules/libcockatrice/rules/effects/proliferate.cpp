@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Proliferate: the support side. The resolve side is game/effects/proliferate_handler.cpp in the network library.
 
 #include "../count_expr.h"

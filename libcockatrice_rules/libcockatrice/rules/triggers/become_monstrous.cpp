@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ BecomeMonstrous: a permanent on a battlefield became monstrous (a Monstrosity effect resolved on it while it
 // was not monstrous yet). ValidCard$ is judged against the permanent. Forge's Adapt and BecomeRenowned modes are not
 // parsed: the server keeps no adapted or renowned flag for them to read, so those triggers stay manual.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Always: a state trigger (CR 603.8). It triggers whenever its gate (IsPresent$, CheckSVar$ and the like) is
 // true, and not again while that instance is pending. The server looks after each command, next to the state-based
 // actions. The gate is required, and it is not an intervening "if": it is not judged again as the ability resolves.
