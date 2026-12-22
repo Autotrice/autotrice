@@ -13788,8 +13788,9 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             skipped(duty, token, QStringLiteral("it is a commander and may go to the command zone"));
             continue;
         }
-        const QString forgeDestination =
-            what == EndStepDuty::What::Exile ? QStringLiteral("Exile") : QStringLiteral("Graveyard");
+        const QString forgeDestination = what == EndStepDuty::What::Exile          ? QStringLiteral("Exile")
+                                         : what == EndStepDuty::What::ReturnToHand ? QStringLiteral("Hand")
+                                                                                   : QStringLiteral("Graveyard");
         const effectsupport::MoveVerdict verdict =
             effectsupport::moveVerdict(*library, serverrules::livePlayers(game), token, controller, owner,
                                        QStringLiteral("Battlefield"), forgeDestination);
@@ -13797,7 +13798,9 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             skipped(duty, token, QStringLiteral("%1 changes where cards go").arg(verdict.blocker->getName()));
             continue;
         }
-        QString destination = what == EndStepDuty::What::Exile ? QString(ZoneNames::EXILE) : QString(ZoneNames::GRAVE);
+        QString destination = what == EndStepDuty::What::Exile          ? QString(ZoneNames::EXILE)
+                              : what == EndStepDuty::What::ReturnToHand ? QString(ZoneNames::HAND)
+                                                                        : QString(ZoneNames::GRAVE);
         int destinationX = 0;
         if (verdict.redirector) {
             destination = verdict.zone;

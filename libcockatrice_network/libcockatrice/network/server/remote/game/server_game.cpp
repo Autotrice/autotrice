@@ -2900,6 +2900,8 @@ EndStepDuty::What EndStepDuty::what() const
             return What::Exile;
         case EndStep::Destroy:
             return What::Destroy;
+        case EndStep::ReturnToHand:
+            return What::ReturnToHand;
         default:
             return What::Sacrifice;
     }
@@ -2918,6 +2920,8 @@ EndStepDuty::When EndStepDuty::when() const
         case EndStep::YourSacrificeUpkeep:
         case EndStep::YourExileUpkeep:
             return When::YourUpkeep;
+        case EndStep::SacrificeUpkeep:
+            return When::Upkeep;
         default:
             return When::EndStep;
     }
@@ -2978,6 +2982,9 @@ QList<EndStepDuty> Server_Game::takeDueEndStepDuties(DutyMoment moment)
                 break;
             case EndStepDuty::When::YourUpkeep:
                 isDue = moment == DutyMoment::Upkeep && duty.creatorId == activePlayer;
+                break;
+            case EndStepDuty::When::Upkeep:
+                isDue = moment == DutyMoment::Upkeep; // the next upkeep, whoever's it is
                 break;
         }
         if (isDue) {

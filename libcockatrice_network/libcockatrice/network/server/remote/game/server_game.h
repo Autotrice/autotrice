@@ -145,16 +145,19 @@ struct EndStepDuty
     {
         Exile,
         Sacrifice,
-        Destroy
+        Destroy,
+        ReturnToHand
     };
     What what() const;
-    /// The moment it is due: an end step (anyone's, or the creator's) or end of combat or the creator's upkeep.
+    /// The moment it is due: an end step (anyone's, or the creator's) or end of combat or an upkeep (anyone's, or the
+    /// creator's).
     enum class When
     {
         EndStep,
         YourEndStep,
         EndOfCombat,
-        YourUpkeep
+        YourUpkeep,
+        Upkeep
     };
     When when() const;
 };
