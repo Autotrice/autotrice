@@ -152,6 +152,9 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
     return same(a.activeFace, b.activeFace) && same(a.summoningSick, b.summoningSick) &&
            same(a.hasteReported, b.hasteReported) && same(a.damage, b.damage) && same(a.copyOf, b.copyOf) &&
            same(a.departedCopyOf, b.departedCopyOf) && same(a.departedZoneChanges, b.departedZoneChanges) &&
+           same(a.departedAttachedTo, b.departedAttachedTo) &&
+           same(a.departedAttachedToZoneChanges, b.departedAttachedToZoneChanges) &&
+           same(a.departedAttachedToHostZoneChanges, b.departedAttachedToHostZoneChanges) &&
            same(a.copyMods, b.copyMods) && same(a.tempCopy, b.tempCopy) &&
            same(a.tempCopyUntilPlayer, b.tempCopyUntilPlayer) && same(a.tempBeforeCopyOf, b.tempBeforeCopyOf) &&
            same(a.tempBeforeNote, b.tempBeforeNote) && same(a.tempBeforeMods, b.tempBeforeMods) &&

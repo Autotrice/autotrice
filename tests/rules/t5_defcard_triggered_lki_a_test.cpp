@@ -170,6 +170,10 @@ TEST(T5DefcardTriggeredLkiA, EveryTriggeredLkiShape)
         {"pump new card",
          triggered("ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ Trig",
                    "Pump | Defined$ TriggeredNewCardLKICopy | PumpZone$ Graveyard | NumAtt$ -1")},
+        // t8-208: the host of the trigger card, from the record its leaving kept.
+        {"destroy attached-by card",
+         triggeredWith("ChangesZone", "Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",
+                       "Destroy | Defined$ AttachedBy TriggeredCardLKICopy")},
     };
     for (const Case &each : cases) {
         EXPECT_TRUE(each.reasons.isEmpty())
@@ -188,14 +192,11 @@ TEST(T5DefcardTriggeredLkiA, TriggerScopeGate)
                      .isEmpty());
 }
 
-// Forms of this slice that still need another seam (attachments and spawner objects of the LKI card): pinned here so a
-// later change makes them deliberate.
+// Forms of this slice that still need another seam (spawner objects of the LKI card): pinned here so a later change
+// makes them deliberate.
 TEST(T5DefcardTriggeredLkiA, StillManualForms)
 {
     const auto manual = [](const QStringList &reasons, const char *label) { EXPECT_FALSE(reasons.isEmpty()) << label; };
-    manual(triggeredWith("ChangesZone", "Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",
-                         "Destroy | Defined$ AttachedBy TriggeredCardLKICopy"),
-           "the LKI card's attachments are not recorded");
     manual(triggered("Attacks | ValidCard$ Creature | Execute$ Trig",
                      "ChangeZone | Defined$ Self & Spawner>TriggeredAttackerLKICopy | Origin$ Battlefield | "
                      "Destination$ Hand"),
