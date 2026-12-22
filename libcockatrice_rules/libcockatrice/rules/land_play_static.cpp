@@ -38,11 +38,21 @@ LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (key == QLatin1String("Mode") || isIgnoredParam(key) || key == QLatin1String("Secondary") ||
-            allowed.contains(key) || StaticCondition::isGateKey(key)) {
+            key == QLatin1String("Origin") || allowed.contains(key) || StaticCondition::isGateKey(key)) {
             continue;
         }
-        // ValidCard$ (a set or a chosen name) and Origin$ are not read: the static stays manual.
+        // ValidCard$ (a set or a chosen name) is not read: the static stays manual.
         result.reasons.append(QStringLiteral("static-param:CantPlayLand.") + key);
+    }
+    // Origin$ names the zone the play is forbidden from, as one zone word.
+    const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+    if (!origin.isEmpty()) {
+        if (origin.contains(QLatin1Char(',')) || origin.contains(QLatin1Char('.')) ||
+            origin.contains(QLatin1Char('+')) || origin.contains(QLatin1Char(' '))) {
+            result.reasons.append(QStringLiteral("static-param:CantPlayLand.Origin"));
+        } else {
+            result.originZone = origin;
+        }
     }
     result.condition = StaticCondition::parseParams(ability);
     result.reasons.append(result.condition.reasons);
