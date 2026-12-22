@@ -16,10 +16,13 @@
 namespace rules
 {
 
-bool DamageParty::acceptsPlayer(bool controlledByYou, bool isDefendingPlayer) const
+bool DamageParty::acceptsPlayer(bool controlledByYou, bool isDefendingPlayer, bool attackedYouLastTurn) const
 {
     if (any) {
         return true;
+    }
+    if (attackedYouTheirLastTurn) {
+        return attackedYouLastTurn && (!attackedYouTheirLastTurnOpponent || !controlledByYou);
     }
     if (triggeredDefendingPlayer && isDefendingPlayer) {
         return true;
@@ -66,8 +69,9 @@ PlayerSpec playerForm(const QString &term)
 
 /// The alternatives of @p text that can't be read (empty when every one can). A player form is read by the shared
 /// player reader; the ones the damage trigger can judge are kept, the rest are returned so the caller names the
-/// parameter that sent them.
-QStringList parseParty(const QString &text, DamageParty &out)
+/// parameter that sent them. @p allowAttackedYou: `Player.attackedYouTheirLastTurn` is only meaningful on the damaged
+/// player, not on the damage source.
+QStringList parseParty(const QString &text, DamageParty &out, bool allowAttackedYou)
 {
     out = DamageParty();
     if (text.trimmed().isEmpty()) {
@@ -85,6 +89,14 @@ QStringList parseParty(const QString &text, DamageParty &out)
         } else if (term == QLatin1String("Opponent") || term == QLatin1String("Player.Opponent") ||
                    term == QLatin1String("Player.Other")) {
             out.opponent = true;
+        } else if (term == QLatin1String("Player.attackedYouTheirLastTurn") ||
+                   term == QLatin1String("Opponent.attackedYouTheirLastTurn")) {
+            if (!allowAttackedYou) {
+                unreadable.append(term);
+            } else {
+                out.attackedYouTheirLastTurn = true;
+                out.attackedYouTheirLastTurnOpponent = term.startsWith(QLatin1String("Opponent."));
+            }
         } else if (term.startsWith(QLatin1String("Player")) || term.startsWith(QLatin1String("You.")) ||
                    term.startsWith(QLatin1String("Opponent."))) {
             // A player with a property (EnchantedBy, TriggeredDefendingPlayer, ...). The defending player is the
@@ -136,11 +148,11 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     }
 
     const QString source = trigger.param(QStringLiteral("ValidSource")).trimmed();
-    for (const QString &term : parseParty(source, spec.source)) {
+    for (const QString &term : parseParty(source, spec.source, false)) {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + term);
     }
     const QString target = trigger.param(QStringLiteral("ValidTarget")).trimmed();
-    for (const QString &term : parseParty(target, spec.target)) {
+    for (const QString &term : parseParty(target, spec.target, true)) {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidTarget.") + term);
     }
     // TriggerController$ TriggeredSourceController: the trigger belongs to the damage source's controller. When the
@@ -240,7 +252,8 @@ bool damageMatches(const TriggerSpec &spec, const TriggerContext &context)
     }
     if (context.damageToPlayer) {
         // Combat damage dealt to a player is dealt to the defending player: the one the source attacks.
-        return d.target.acceptsPlayer(context.damageTargetYours, context.damageCombat);
+        return d.target.acceptsPlayer(context.damageTargetYours, context.damageCombat,
+                                      context.damageTargetAttackedYouLastTurn);
     }
     return d.target.cards && d.target.card.matches(context.damageTarget) == Match::Yes;
 }

@@ -220,6 +220,10 @@ struct CardFacts
     /// it. Each Known flag is set only by a caller that has the remembered cards and can read the combat state.
     bool blockedThisTurnKnown = false;
     bool blockedThisTurn = false;
+    /// BLOCKED-SINCE-UPKEEP: `blockedOrBeenBlockedSinceYourLastUpkeep`: the card blocked or was blocked since the end
+    /// of a player's last upkeep (TurnHistory::blockedSinceUpkeep). Known where the turn history is read.
+    bool blockedSinceUpkeepKnown = false;
+    bool blockedOrBeenBlockedSinceUpkeep = false;
     bool blockingRememberedKnown = false;
     bool blockingRemembered = false;
     bool blockedRememberedKnown = false;
@@ -264,6 +268,9 @@ struct CardFacts
         bool isTriggeredAttacker = false;
         bool attackedYouThisTurnKnown = false;
         bool attackedYouThisTurn = false;
+        /// ATTACKED-THIS-COMBAT: how many creatures were declared as attackers in the combat now going on
+        /// (`attackedThisCombat <op><n>`), from the turn history's per-combat count. -1 where the history is not read.
+        int attackersThisCombat = -1;
         /// T6-SEL-COMBAT-REFS: the card blocks an attacker controlled by the resolving player
         /// (`blockingCreatureYouCtrl`), or an attacker the source is attached to (`blockingEnchanted` /
         /// `blockingEquipped`; the facts carry one attachment relation, the call site's source).

@@ -1470,6 +1470,8 @@ QString confirmCombat(Server_Game *game,
         }
         state.clearTappedByDeclare();
         withdrawAttackOffers(game, ges);
+        // ATTACKED-THIS-COMBAT: the offers are withdrawn, so a re-confirm counts the attackers once, not twice.
+        game->forgetDeclaredAttackers();
         state.setAttackersConfirmed(false);
         sendChanged(game, ges);
         return {};
@@ -1497,6 +1499,13 @@ QString confirmCombat(Server_Game *game,
     }
     state.setAttackersConfirmed(true);
     offerAttackTriggers(game, library, ges, game->takeTriggerEvents());
+    // ATTACKED-THIS-COMBAT: the confirmed attackers are the combat's count. Set, not added: a re-confirm after an
+    // unconfirm replaces the count instead of counting the same attackers twice.
+    int declaredAttackers = 0;
+    for (const CombatAttack &attack : state.getAttacks()) {
+        declaredAttackers += attack.enteredAttacking ? 0 : 1;
+    }
+    game->noteAttackersConfirmed(declaredAttackers);
     refreshIssues(game, library);
     sendChanged(game, ges);
     return {};
@@ -2503,7 +2512,8 @@ QList<QList<int>> legalDivisions(int power, const QList<int> &lethal, bool tramp
 }
 } // namespace
 
-QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor){
+QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor)
+{
     unblockedChosen.clear();
     if (cmd.assignments_size() > 0) {
         return {}; // the dealer sent the numbers
@@ -2563,8 +2573,8 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
         const int pid = attack.attackerPlayerId;
         Server_Card *card = tableCard(game, pid, attack.attackerCardId);
         if (!card || !attack.blocked || attack.blockers.size() < 2 ||
-            !dealsInStep(combatKeywordsOf(library, card), info.step, state.getDamageStep(),
-                         state.getDealtFirstStrike(), {pid, attack.attackerCardId})) {
+            !dealsInStep(combatKeywordsOf(library, card), info.step, state.getDamageStep(), state.getDealtFirstStrike(),
+                         {pid, attack.attackerCardId})) {
             continue;
         }
         int power = 0;
