@@ -4817,7 +4817,7 @@ bool staticChainAsksNothing(const CardFace &face,
 {
     static const QSet<QString> apis = {"Effect",     "Animate",     "Pump",       "Draw",      "Intensify",
                                        "PutCounter", "Token",       "ChangeZone", "Sacrifice", "Phases",
-                                       "Cleanup",    "Bookkeeping", "StoreSVar"};
+                                       "Cleanup",    "Bookkeeping", "StoreSVar",  "Reveal",    "ImmediateTrigger"};
     static const QSet<QString> asks = {"OptionalDecider",
                                        "Optional",
                                        "UnlessCost",
@@ -4861,9 +4861,9 @@ bool staticChainAsksNothing(const CardFace &face,
                 continue;
             }
             if (link.api == QLatin1String("Bookkeeping")) {
-                // Only the memory forms the resolve reads; NoteNumber$, RememberAll$ and the noted-card resets
-                // stay manual.
-                static const QSet<QString> memory = {"Defined", "RememberObjects", "ForgetObjects", "SubAbility"};
+                // Only the memory forms the resolve reads; NoteNumber$ and the noted-card resets stay manual.
+                static const QSet<QString> memory = {"Defined",      "RememberObjects", "RememberAll", "RememberZone",
+                                                     "ImprintCards", "ForgetObjects",   "SubAbility"};
                 if (!memory.contains(param.first)) {
                     return false;
                 }
@@ -4875,9 +4875,15 @@ bool staticChainAsksNothing(const CardFace &face,
             }
         }
         if (link.api == QLatin1String("Bookkeeping")) {
+            // A memory form the resolve reads: the trigger's own objects (RememberObjects$), a selector over a
+            // zone (RememberAll$ with RememberZone$, judged by checkChain) or the cards an earlier link made
+            // (ImprintCards$, judged there too). A forget needs no run.
             const QString remember = link.param(QStringLiteral("RememberObjects")).trimmed();
-            if (remember.isEmpty() || link.has(QStringLiteral("ForgetObjects")) ||
-                (!DefinedSpec::parse(remember).isSupported() && !triggerPlayerWord(remember))) {
+            const bool readsRemember =
+                !remember.isEmpty() && (DefinedSpec::parse(remember).isSupported() || triggerPlayerWord(remember));
+            const bool readsRememberAll = !link.param(QStringLiteral("RememberAll")).trimmed().isEmpty();
+            const bool imprints = !link.param(QStringLiteral("ImprintCards")).trimmed().isEmpty();
+            if (link.has(QStringLiteral("ForgetObjects")) || (!readsRemember && !readsRememberAll && !imprints)) {
                 return false;
             }
         }
