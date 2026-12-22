@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -269,6 +270,13 @@ protected:
         return player->cmdPromptResponse(cmd, rc, ges);
     }
 
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
     static QStringList namesIn(Server_Player *player, const char *name)
     {
         QStringList out;
@@ -307,6 +315,11 @@ TEST_F(T8_201ChoicesTest, TheIterationPlayerAnswersTheTypeChoice)
     EXPECT_EQ(namesIn(p, ZoneNames::TABLE), QStringList{"Test Bear"});
     EXPECT_EQ(namesIn(players[1], ZoneNames::TABLE), QStringList{});
     EXPECT_EQ(namesIn(players[1], ZoneNames::GRAVE), QStringList{"Test Goblin"});
+    // The whole resolve undoes as one unit: the goblin is back on the battlefield.
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+    EXPECT_EQ(namesIn(players[1], ZoneNames::TABLE), QStringList{"Test Goblin"});
+    EXPECT_EQ(namesIn(players[1], ZoneNames::GRAVE), QStringList{});
 }
 
 // The opponent answers the number choice, and that number is the discard amount of the next link.
