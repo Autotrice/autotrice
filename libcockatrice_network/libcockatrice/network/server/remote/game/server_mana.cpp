@@ -5031,6 +5031,42 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             rules::AltCostPick pick;
             QStringList why;
             for (const rules::CostPart &part : cost.parts) {
+                if (part.kind == QLatin1String("Unattach") &&
+                    part.amountText.trimmed().startsWith(QLatin1String("OriginalHost"))) {
+                    // UNATTACH-COST: paid by taking the granting card off; no pick is asked.
+                    pick.kind = rules::AltCostPick::Unattach;
+                    pick.originalHost = true;
+                    pick.count = 1;
+                    pick.raw = part.raw;
+                    abilityPicked = true;
+                    continue;
+                }
+                // A `;` in a pick selector is Forge's "or": the first kind is the pick, the rest are alternatives
+                // the candidates are matched against too.
+                const QStringList kinds = part.selector.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+                if (kinds.size() > 1) {
+                    rules::CostPart first = part;
+                    first.selector = kinds.first().trimmed();
+                    rules::AltCostPick unionPick;
+                    QStringList firstWhy;
+                    bool everyKind = rules::AltCostPick::fromAbilityCostPart(first, unionPick, firstWhy);
+                    for (qsizetype i = 1; everyKind && i < kinds.size(); ++i) {
+                        rules::CostPart next = part;
+                        next.selector = kinds[i].trimmed();
+                        rules::AltCostPick parsed;
+                        QStringList nextWhy;
+                        everyKind =
+                            rules::AltCostPick::fromAbilityCostPart(next, parsed, nextWhy) && parsed.colors.isEmpty();
+                        if (everyKind) {
+                            unionPick.alternates.append(parsed.selector);
+                        }
+                    }
+                    if (everyKind) {
+                        pick = unionPick;
+                        abilityPicked = true;
+                    }
+                    continue;
+                }
                 if (rules::AltCostPick::fromAbilityCostPart(part, pick, why)) {
                     abilityPicked = true;
                 }

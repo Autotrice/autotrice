@@ -185,7 +185,18 @@ struct AltCostPick
 
     /// Whether @p facts is one of the card kinds this pick takes (the selector or an alternative; colour words are
     /// checked apart, as `colors`).
-    [[nodiscard]] bool accepts(const CardFacts &facts) const;
+    [[nodiscard]] bool accepts(const CardFacts &facts) const
+    {
+        if (selector.matches(facts) == Match::Yes) {
+            return true;
+        }
+        for (const ValidSelector &alternate : alternates) {
+            if (alternate.matches(facts) == Match::Yes) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /// COST-PAID-LKI: reads a `Sac<N/valid>`, `Sac<N/CARDNAME>` or `Discard<N/valid>` part of an activated ability's
     /// cost. False (the reasons say why) when it is another part or the server can't read it.
