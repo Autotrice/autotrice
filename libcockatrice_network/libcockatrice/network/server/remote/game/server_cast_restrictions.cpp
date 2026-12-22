@@ -371,14 +371,17 @@ QString activationRefusal(Server_Game *game,
 bool activationHasFlash(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         int activatorId,
-                        const Server_Card *source)
+                        const Server_Card *source,
+                        bool equipAbility)
 {
     if (!game->getAutomateCardEffects() || !source->getZone()) {
         return false;
     }
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     return eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, source, [&](const Provider &p) {
-        return p.spec.sa == rules::CastRestrictionStatic::SaKind::Loyalty &&
+        const bool kindMatches = p.spec.sa == rules::CastRestrictionStatic::SaKind::Loyalty ||
+                                 (equipAbility && p.spec.sa == rules::CastRestrictionStatic::SaKind::Equip);
+        return kindMatches &&
                p.spec.affectsCaster(activatorId == p.controller->getPlayerId(),
                                     activatorId == game->getActivePlayer()) &&
                cardMatches(library, p, source, sourceControllerId) && conditionHolds(game, library, p);

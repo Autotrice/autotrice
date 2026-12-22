@@ -623,8 +623,11 @@ struct LinkGate
             out.compare.op = ConditionCompare::EQ;
             out.compare.value = 0;
         }
-        out.selector =
-            ValidSelector::parse(present, true, false, false, false, true); // J5e: `Spell.Blue` on a targeted spell
+        // SELX: the selector may read an SVar the ability carries (`Card.cmcLEX`, `Permanent.cmcLEY`); the caller
+        // checks that the named value can be counted, and the resolver binds it before matching.
+        out.selector = ValidSelector::parse(present, /*allowX=*/true, /*allowY=*/true, /*allowCombatRefs=*/false,
+                                            /*allowNamedVar=*/false,
+                                            /*allowSpellBase=*/true); // J5e: `Spell.Blue` on a targeted spell
         for (const QString &part : out.selector.unsupported) {
             out.reasons.append(QStringLiteral("valid:") + part);
         }

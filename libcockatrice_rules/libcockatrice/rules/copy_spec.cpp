@@ -243,9 +243,12 @@ struct Parser
         }
     }
 
-    void validOf(const QString &text, ValidSelector &out)
+    void validOf(const QString &text, ValidSelector &out, bool allowX = false)
     {
-        out = ValidSelector::parse(text);
+        // SELX: a targeted copy reads the SVar its selector names (`Creature.cmcLEX`), which the server works out
+        // from the ability's SVar when it reads the legal targets. Other selector slots (Choices$, CloneTarget$)
+        // have no X binding, so they keep the plain parse.
+        out = allowX ? ValidSelector::parseWithSVars(text, &svars) : ValidSelector::parse(text);
         for (const QString &part : out.unsupported) {
             refuse(QStringLiteral("valid:") + part);
         }
@@ -584,7 +587,7 @@ struct Parser
             }
             // A player target (`Controller$ TargetedPlayer`) is not a card selector.
             if (!spec.targetsController()) {
-                validOf(cards, spec.tgts);
+                validOf(cards, spec.tgts, /*allowX=*/true);
             }
         } else if (key == QLatin1String("Controller")) {
             // already read: ValidTgts$ depends on it
