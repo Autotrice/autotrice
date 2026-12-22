@@ -90,33 +90,37 @@ public:
 };
 
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
-const char *kBlade = "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\n"
-                     "S:Mode$ Continuous | Affected$ Creature.EquippedBy | AddPower$ 1 | Description$ Equipped creature gets +1/+0.\n"
-                     "K:Equip:2\n";
-const char *kBanner = "Name:Test Banner\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:3:Creature.YouCtrl+Legendary:legendary creature\n";
-const char *kLocket = "Name:Test Locket\nManaCost:1\nTypes:Artifact\n"
-                      "A:AB$ Attach | Cost$ 1 | ValidTgts$ Creature.YouCtrl | SorcerySpeed$ True | SpellDescription$ Attach it.\n"
-                      "K:Equip:1\n";
-const char *kPriceyBlade = "Name:Test Pricey Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2:Creature.YouCtrl:creature you control:ReduceCost$ Y:Test\n";
+const char *kBlade =
+    "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\n"
+    "S:Mode$ Continuous | Affected$ Creature.EquippedBy | AddPower$ 1 | Description$ Equipped creature gets +1/+0.\n"
+    "K:Equip:2\n";
+const char *kBanner =
+    "Name:Test Banner\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:3:Creature.YouCtrl+Legendary:legendary creature\n";
+const char *kLocket =
+    "Name:Test Locket\nManaCost:1\nTypes:Artifact\n"
+    "A:AB$ Attach | Cost$ 1 | ValidTgts$ Creature.YouCtrl | SorcerySpeed$ True | SpellDescription$ Attach it.\n"
+    "K:Equip:1\n";
+const char *kPriceyBlade = "Name:Test Pricey Blade\nManaCost:1\nTypes:Artifact "
+                           "Equipment\nK:Equip:2:Creature.YouCtrl:creature you control:ReduceCost$ Y:Test\n";
 
-// CANTATTACH: real-card scripts, verbatim.
+// CANTATTACH: Forge-syntax scripts for invented cards.
 const char *kNaginata =
-    "Name:O-Naginata\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2\n"
+    "Name:Test Equipment Alpha\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2\n"
     "S:Mode$ CantAttach | ValidCard$ Card.Self | Target$ Creature.powerLT3 | Description$ CARDNAME can "
     "be attached only to a creature with power 3 or greater.\n"
     "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 3 | AddKeyword$ "
     "Trample | Description$ Equipped creature gets +3/+0 and has trample.\n";
 const char *kBrawler =
-    "Name:Goblin Brawler\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
+    "Name:Test Creature Bravo\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
     "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't "
     "be equipped.\n";
-const char *kHillGiant = "Name:Hill Giant\nManaCost:3 R\nTypes:Creature Giant\nPT:3/3\n";
+const char *kHillGiant = "Name:Test Creature Charlie\nManaCost:3 R\nTypes:Creature Giant\nPT:3/3\n";
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Blade", "Test Banner", "Test Locket", "Test Pricey Blade", "Test Bear", "Test Bear",
-                             "O-Naginata", "Goblin Brawler", "Hill Giant"}) {
+                             "Test Equipment Alpha", "Test Creature Bravo", "Test Creature Charlie"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -412,9 +416,9 @@ TEST_F(EquipEffectTest, ONaginataCantEquipACreatureWithPowerUnderThreeButEquipsH
 {
     // CANTATTACH: `ValidCard$ Card.Self | Target$ Creature.powerLT3` is checked when the Equip resolves.
     startGame();
-    Server_Card *naginata = put(players[0], "O-Naginata", ZoneNames::TABLE);
+    Server_Card *naginata = put(players[0], "Test Equipment Alpha", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    Server_Card *giant = put(players[0], "Hill Giant", ZoneNames::TABLE);
+    Server_Card *giant = put(players[0], "Test Creature Charlie", ZoneNames::TABLE);
     GameEventStorage ges;
     ASSERT_EQ(activate(players[0], naginata, 0, ges), Response::RespOk);
     Server_Card *token = stackTop(players[0]);
@@ -439,7 +443,7 @@ TEST_F(EquipEffectTest, GoblinBrawlerCantBeEquipped)
     // CANTATTACH: `ValidCard$ Card.Equipment | Target$ Card.Self` on the host refuses any Equipment.
     startGame();
     Server_Card *blade = put(players[0], "Test Blade", ZoneNames::TABLE);
-    Server_Card *brawler = put(players[0], "Goblin Brawler", ZoneNames::TABLE);
+    Server_Card *brawler = put(players[0], "Test Creature Bravo", ZoneNames::TABLE);
     GameEventStorage ges;
     ASSERT_EQ(activate(players[0], blade, 0, ges), Response::RespOk);
     Server_Card *token = stackTop(players[0]);

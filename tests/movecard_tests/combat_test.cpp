@@ -114,9 +114,9 @@ const char *kScripts[][2] = {
     {"forestwalker", "Name:Test Forestwalker\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:Forest\n"},
     {"ignoreforest", "Name:Test Ignore Forest\nManaCost:2\nTypes:Enchantment\nS:Mode$ IgnoreLandWalk | ValidKeyword$ "
                      "Landwalk:Forest\n"},
-    // Real Forge scripts: Saga Creatures (webatrice #133).
+    // Forge-syntax scripts: Saga Creatures (webatrice #133).
     {"summon_bahamut",
-     "Name:Summon: Bahamut\n"
+     "Name:Test Saga Alpha\n"
      "ManaCost:9\n"
      "Types:Enchantment Creature Saga Dragon\n"
      "PT:9/9\n"
@@ -128,7 +128,7 @@ const char *kScripts[][2] = {
      "SVar:DBDamage:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ X | SpellDescription$ Mega Flare.\n"
      "SVar:X:Count$Valid Permanent.YouCtrl+Other$CardManaCost\n"},
     {"summon_choco_mog",
-     "Name:Summon: Choco/Mog\n"
+     "Name:Test Saga Bravo\n"
      "ManaCost:2 W\n"
      "Types:Enchantment Creature Saga Bird Moogle\n"
      "PT:3/3\n"
@@ -151,7 +151,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Bear", "Test Bear", "Test Wall", "Test Knight", "Test Walker", "Test Flyer", "Test Spider", "Test Ogre",
           "Test Shade", "Test Fog Bank", "Test Forestwalker", "Test Ignore Forest", "Test Awakener", "Test Tapper",
-          "Test Vigil Tapper", "Summon: Bahamut", "Summon: Choco/Mog"}) {
+          "Test Vigil Tapper", "Test Saga Alpha", "Test Saga Bravo"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -380,10 +380,10 @@ protected:
 TEST_F(CombatTest, SagaCreaturesAttackAndBlock)
 {
     startGame();
-    Server_Card *bahamut = put(players[0], "Summon: Bahamut");
-    Server_Card *choco = put(players[0], "Summon: Choco/Mog");
-    Server_Card *theirBahamut = put(players[1], "Summon: Bahamut");
-    Server_Card *theirChoco = put(players[1], "Summon: Choco/Mog");
+    Server_Card *bahamut = put(players[0], "Test Saga Alpha");
+    Server_Card *choco = put(players[0], "Test Saga Bravo");
+    Server_Card *theirBahamut = put(players[1], "Test Saga Alpha");
+    Server_Card *theirChoco = put(players[1], "Test Saga Bravo");
     ASSERT_NE(bahamut, nullptr);
     ASSERT_NE(choco, nullptr);
     ASSERT_NE(theirBahamut, nullptr);

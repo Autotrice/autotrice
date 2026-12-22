@@ -1,5 +1,5 @@
 /** @file replace_qw_test.cpp
- *  @brief REPLACE-QW real-card scenarios: Game Trail (reveal or enter tapped), Hardened Scales and Pir (one more
+ *  @brief REPLACE-QW scenarios: Game Trail (reveal or enter tapped), Hardened Scales and Pir (one more
  *         counter, every kind), with undo.
  *  @ingroup Tests
  */
@@ -93,9 +93,9 @@ public:
 };
 
 const char *kScripts[][2] = {
-    // Real Forge scripts (abilities verbatim).
+    // Forge-syntax scripts (ability lines as in Forge syntax).
     {"gametrail",
-     "Name:Game Trail\nManaCost:no cost\nTypes:Land\n"
+     "Name:Test Land Alpha\nManaCost:no cost\nTypes:Land\n"
      "A:AB$ Mana | Cost$ T | Produced$ Combo R G | SpellDescription$ Add {R} or {G}.\n"
      "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | "
      "ReplacementResult$ Updated | Description$ As CARDNAME enters, you may reveal a Mountain or Forest card "
@@ -103,14 +103,14 @@ const char *kScripts[][2] = {
      "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Reveal<1/Mountain;Forest/Mountain or Forest> "
      "| UnlessPayer$ You | StackDescription$ enters tapped.\n"},
     {"hardenedscales",
-     "Name:Hardened Scales\nManaCost:G\nTypes:Enchantment\n"
+     "Name:Test Enchantment Bravo\nManaCost:G\nTypes:Enchantment\n"
      "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
      "ValidCounterType$ P1P1 | ReplaceWith$ AddOneMoreCounters | Description$ If one or more +1/+1 counters "
      "would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.\n"
      "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
      "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
     {"pir",
-     "Name:Pir, Imaginative Rascal\nManaCost:2 G\nTypes:Legendary Creature Human\nPT:1/1\n"
+     "Name:Test Creature Charlie\nManaCost:2 G\nTypes:Legendary Creature Human\nPT:1/1\n"
      "K:Partner with:Toothy, Imaginary Friend:Toothy\n"
      "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YourTeamCtrl+inZoneBattlefield | "
      "ReplaceWith$ AddOneMoreCounters | Description$ If one or more counters would be put on a permanent your team "
@@ -118,7 +118,7 @@ const char *kScripts[][2] = {
      "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
      "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
     {"docsamson",
-     "Name:Doc Samson, Super Psychiatrist\nManaCost:4 G\nTypes:Legendary Creature Gamma Doctor Hero\nPT:3/6\n"
+     "Name:Test Creature Delta\nManaCost:4 G\nTypes:Legendary Creature Gamma Doctor Hero\nPT:3/6\n"
      "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
      "Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters | Description$ If you would put one or "
      "more counters on a permanent you control, put that many plus one of each of those kinds of counters on that "
@@ -128,7 +128,7 @@ const char *kScripts[][2] = {
      "NICKNAME's power.\n"
      "SVar:X:ReplaceCount$CounterNum/Plus.1\nSVar:Y:Count$CardPower\n"},
     {"windingconstrictor",
-     "Name:Winding Constrictor\nManaCost:B G\nTypes:Creature Snake\nPT:2/3\n"
+     "Name:Test Creature Echo\nManaCost:B G\nTypes:Creature Snake\nPT:2/3\n"
      "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Artifact.YouCtrl+inZoneBattlefield,"
      "Creature.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters | Description$ If one or more counters "
      "would be put on an artifact or creature you control, that many plus one of each of those kinds of counters are "
@@ -139,7 +139,7 @@ const char *kScripts[][2] = {
      "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
      "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
     {"laezel",
-     "Name:Lae'zel, Vlaakith's Champion\nManaCost:2 W\nTypes:Legendary Creature Gith Warrior\nPT:3/3\n"
+     "Name:Test Creature Foxtrot\nManaCost:2 W\nTypes:Legendary Creature Gith Warrior\nPT:3/3\n"
      "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
      "Creature.YouCtrl+inZoneBattlefield,Planeswalker.YouCtrl+inZoneBattlefield,You | ReplaceWith$ "
      "AddOneMoreCounters | Description$ If you would put one or more counters on a creature or planeswalker you "
@@ -171,10 +171,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Game Trail", "Hardened Scales", "Pir, Imaginative Rascal", "Test Plusspell",
-                             "Test Plusspell", "Test Chargespell", "Forest", "Doc Samson, Super Psychiatrist",
-                             "Winding Constrictor", "Lae'zel, Vlaakith's Champion", "Test Vorinclex", "Test Minusspell",
-                             "Test Minusspell", "Test Expspell", "Test Expspell"}) {
+    for (const char *name :
+         {"Test Land Alpha", "Test Enchantment Bravo", "Test Creature Charlie", "Test Plusspell", "Test Plusspell",
+          "Test Chargespell", "Forest", "Test Creature Delta", "Test Creature Echo", "Test Creature Foxtrot",
+          "Test Vorinclex", "Test Minusspell", "Test Minusspell", "Test Expspell", "Test Expspell"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -483,9 +483,9 @@ TEST_F(ReplaceQwTest, GameTrailRevealEntersUntapped)
     Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
     ASSERT_NE(forest, nullptr);
     GameEventStorage enterGes;
-    Server_Card *trail = play(players[0], "Game Trail", enterGes);
+    Server_Card *trail = play(players[0], "Test Land Alpha", enterGes);
     ASSERT_NE(trail, nullptr);
-    ASSERT_EQ(trail->getName(), "Game Trail");
+    ASSERT_EQ(trail->getName(), "Test Land Alpha");
     EXPECT_FALSE(trail->getTapped()) << "waiting on the reveal prompt";
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_TRUE(game->getPendingResolve()->enterTapUnlessReveal);
@@ -506,8 +506,8 @@ TEST_F(ReplaceQwTest, GameTrailDeclineOrNoRevealEntersTappedAndMovesBackClean)
     startGame();
     put(players[0], "Forest", ZoneNames::HAND);
     GameEventStorage enterGes;
-    Server_Card *trail = play(players[0], "Game Trail", enterGes);
-    ASSERT_EQ(trail->getName(), "Game Trail");
+    Server_Card *trail = play(players[0], "Test Land Alpha", enterGes);
+    ASSERT_EQ(trail->getName(), "Test Land Alpha");
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage ges;
     ASSERT_EQ(answer(players[0], pendingId(), {1}, ges), Response::RespOk);
@@ -525,7 +525,7 @@ TEST_F(ReplaceQwTest, GameTrailDeclineOrNoRevealEntersTappedAndMovesBackClean)
     }
     Server_Card *inHand = nullptr;
     for (Server_Card *c : zone(players[0], ZoneNames::HAND)->getCards()) {
-        inHand = c->getName() == "Game Trail" ? c : inHand;
+        inHand = c->getName() == "Test Land Alpha" ? c : inHand;
     }
     ASSERT_NE(inHand, nullptr);
     EXPECT_FALSE(inHand->getTapped());
@@ -542,8 +542,8 @@ TEST_F(ReplaceQwTest, GameTrailDeclineOrNoRevealEntersTappedAndMovesBackClean)
         }
     }
     GameEventStorage noRevealGes;
-    trail = play(players[0], "Game Trail", noRevealGes);
-    ASSERT_EQ(trail->getName(), "Game Trail");
+    trail = play(players[0], "Test Land Alpha", noRevealGes);
+    ASSERT_EQ(trail->getName(), "Test Land Alpha");
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_TRUE(trail->getTapped());
     EXPECT_EQ(noticesOf(noRevealGes, Event_GameLogNotice::ENTERED_TAPPED).size(), 1);
@@ -552,7 +552,7 @@ TEST_F(ReplaceQwTest, GameTrailDeclineOrNoRevealEntersTappedAndMovesBackClean)
 TEST_F(ReplaceQwTest, HardenedScalesAddsOneMoreAndUndoes)
 {
     startGame();
-    put(players[0], "Hardened Scales", ZoneNames::TABLE);
+    put(players[0], "Test Enchantment Bravo", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Plusspell", ZoneNames::STACK);
@@ -574,7 +574,7 @@ TEST_F(ReplaceQwTest, HardenedScalesAddsOneMoreAndUndoes)
 TEST_F(ReplaceQwTest, PirAddsOneMoreOfEveryKindAndUndoes)
 {
     startGame();
-    Server_Card *pir = put(players[0], "Pir, Imaginative Rascal", ZoneNames::TABLE);
+    Server_Card *pir = put(players[0], "Test Creature Charlie", ZoneNames::TABLE);
     ASSERT_NE(pir, nullptr);
     Server_Card *spell = put(players[0], "Test Chargespell", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, pir), Response::RespOk);
@@ -588,7 +588,7 @@ TEST_F(ReplaceQwTest, PirAddsOneMoreOfEveryKindAndUndoes)
 TEST_F(ReplaceQwTest, PirIgnoresOpponentsPermanents)
 {
     startGame();
-    put(players[0], "Pir, Imaginative Rascal", ZoneNames::TABLE);
+    put(players[0], "Test Creature Charlie", ZoneNames::TABLE);
     Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Plusspell", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
@@ -600,13 +600,13 @@ TEST_F(ReplaceQwTest, PirIgnoresOpponentsPermanents)
 TEST_F(ReplaceQwTest, AutomationOffAddsNothingAndPromptsNothing)
 {
     startGame(false);
-    put(players[0], "Hardened Scales", ZoneNames::TABLE);
-    put(players[0], "Pir, Imaginative Rascal", ZoneNames::TABLE);
-    put(players[0], "Doc Samson, Super Psychiatrist", ZoneNames::TABLE);
-    put(players[0], "Winding Constrictor", ZoneNames::TABLE);
+    put(players[0], "Test Enchantment Bravo", ZoneNames::TABLE);
+    put(players[0], "Test Creature Charlie", ZoneNames::TABLE);
+    put(players[0], "Test Creature Delta", ZoneNames::TABLE);
+    put(players[0], "Test Creature Echo", ZoneNames::TABLE);
     put(players[0], "Forest", ZoneNames::HAND);
     GameEventStorage offGes;
-    Server_Card *trail = play(players[0], "Game Trail", offGes);
+    Server_Card *trail = play(players[0], "Test Land Alpha", offGes);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_FALSE(trail->getTapped());
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
@@ -628,7 +628,7 @@ int playerCounter(const Server_Player *player, const QString &name)
 TEST_F(ReplaceQwTest, DocSamsonAddsOneMoreOnlyForCountersYouPut)
 {
     startGame();
-    put(players[0], "Doc Samson, Super Psychiatrist", ZoneNames::TABLE);
+    put(players[0], "Test Creature Delta", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
     castAndResolve(players[0], "Test Plusspell", bear);
@@ -647,7 +647,7 @@ TEST_F(ReplaceQwTest, DocSamsonAddsOneMoreOnlyForCountersYouPut)
 TEST_F(ReplaceQwTest, WindingConstrictorCardsAndPlayerCounters)
 {
     startGame();
-    put(players[0], "Winding Constrictor", ZoneNames::TABLE);
+    put(players[0], "Test Creature Echo", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
     // An opponent's counters on their own creature: not yours, no extra.
@@ -669,7 +669,7 @@ TEST_F(ReplaceQwTest, WindingConstrictorCardsAndPlayerCounters)
 TEST_F(ReplaceQwTest, LaezelAddsOneMoreOnYourCreaturesAndYou)
 {
     startGame();
-    put(players[0], "Lae'zel, Vlaakith's Champion", ZoneNames::TABLE);
+    put(players[0], "Test Creature Foxtrot", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     castAndResolve(players[0], "Test Plusspell", bear);
     EXPECT_EQ(countOf(bear, "+1/+1"), 3);
