@@ -861,8 +861,9 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             const QString scanZone = kind == Kind::ValidGraveyard ? QString::fromLatin1(ZoneNames::GRAVE)
                                      : kind == Kind::ValidZone    ? zoneKeyOf(spec.zone)
                                                                   : QString::fromLatin1(ZoneNames::TABLE);
-            const bool zoneOk =
-                everyZone || (kind == Kind::ValidGraveyard ? zoneName == scanZone : anywhere || zoneName == scanZone);
+            // A caller that reads anywhere (a combined `Defined$` that moves the card from wherever it is) does not
+            // know the zone: each form scans the zone it names itself (the battlefield for a plain `Valid`).
+            const bool zoneOk = everyZone || anywhere || zoneName == scanZone;
             if (!spec.isSupported() || !ctx.library || (!everyZone && scanZone.isEmpty()) || !zoneOk) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.form);
             }
