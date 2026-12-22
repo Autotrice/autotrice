@@ -243,6 +243,20 @@ bool isFixedAmount(const CostPart &part)
     return !part.amountIsX && part.amount >= 1 && part.amountText.trimmed() == QString::number(part.amount);
 }
 
+/// `X1+`: Forge's X with a minimum of one (Rasputin, Jetfire), the same announced X as `X`. The server reads it like
+/// `X`; only the least amount differs, and the X path already asks for at least one.
+bool isXAmount(const CostPart &part)
+{
+    return part.amountIsX || part.amountText.trimmed() == QLatin1String("X1+");
+}
+
+/// A part's third argument that only names the source (`NICKNAME`, `CARDNAME`), not another card to pick.
+bool namesSource(const QString &description)
+{
+    return description.isEmpty() || description == QLatin1String("NICKNAME") ||
+           description == QLatin1String("CARDNAME");
+}
+
 /// A mana ability the server runs costs a mix of `T`, a plain mana part, `PayLife<N>` for a fixed N, counters, and one
 /// permanent to sacrifice or tap. Anything else (tapping several permanents, discarding, exiling from a graveyard...)
 /// names its part.
@@ -264,14 +278,14 @@ CostShape costShape(const ScriptAbility &ability)
     for (const CostPart &part : cost.parts) {
         if (part.kind == QLatin1String("PayLife") && !part.amountIsX && part.amount >= 1 && part.selector.isEmpty()) {
             shape.life += part.amount;
-        } else if (part.kind == QLatin1String("SubCounter") && part.amountIsX && shape.xCounter.isEmpty() &&
+        } else if (part.kind == QLatin1String("SubCounter") && isXAmount(part) && shape.xCounter.isEmpty() &&
                    !part.selector.isEmpty() && part.selector != QLatin1String("LOYALTY") &&
-                   part.description.isEmpty() && ability.api == QLatin1String("Mana")) {
+                   namesSource(part.description) && ability.api == QLatin1String("Mana")) {
             shape.xCounter = part.selector;
         } else if (part.kind == QLatin1String("SubCounter") && !part.amountIsX && part.amount >= 1 &&
                    shape.counterType.isEmpty() && !part.selector.isEmpty() &&
                    part.selector != QLatin1String("LOYALTY") && ability.api == QLatin1String("Mana") &&
-                   part.amountText.trimmed() == QString::number(part.amount)) {
+                   part.amountText.trimmed() == QString::number(part.amount) && namesSource(part.description)) {
             shape.counterType = part.selector;
             shape.counterAmount = part.amount;
         } else if (part.kind == QLatin1String("AddCounter") && !part.amountIsX && part.amount >= 1 &&
