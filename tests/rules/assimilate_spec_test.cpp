@@ -54,10 +54,8 @@ TEST(AssimilateSpecTest, BattlefieldTargetStaysManual)
     EXPECT_FALSE(supported("Assimilate | ValidTgts$ Creature.nonArtifact+OppCtrl | RememberTargets$ True"));
 }
 
-TEST(AssimilateSpecTest, ForEachPlayerIsReadByTheSharedTargetReader)
+TEST(AssimilateSpecTest, ForEachPlayerIsRead)
 {
-    // The rewritten ChangeZone allows TargetsForEachPlayer$ and the shared target reader judges it; OneEach is a
-    // bound the server can count from its SVar.
     EXPECT_TRUE(supported("Assimilate | TgtZone$ Graveyard | ValidTgts$ Creature.OppOwn | TargetMin$ 0 | "
                           "TargetMax$ OneEach | TargetsForEachPlayer$ True",
                           "SVar:OneEach:PlayerCountOpponents$Amount"));

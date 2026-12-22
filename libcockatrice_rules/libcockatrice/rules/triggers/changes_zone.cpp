@@ -249,7 +249,8 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 /// Only a clear yes offers; an unknown type or a selector the facts can't answer does not.
 bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    if (spec.staticCleanup || (spec.damagedBySource && !context.damagedBySource)) {
+    if (spec.staticCleanup || (spec.damagedBySource && !context.damagedBySource) ||
+        (spec.destroyedOnly && !context.destroyed)) {
         return false;
     }
     if (spec.excludedDestinations.contains(context.destinationZone) ||

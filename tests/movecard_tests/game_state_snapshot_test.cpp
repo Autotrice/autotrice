@@ -4,9 +4,11 @@
  */
 
 #include "game/game_config.h"
+#include "game/game_state_rules.h"
 #include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/undo_entries.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -16,6 +18,7 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <functional>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QPointer>
@@ -35,6 +38,8 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <memory>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -327,6 +332,58 @@ protected:
         return snapshot;
     }
 
+    /// Which parts of two snapshots differ, for failure messages.
+    static std::string why(const GameStateSnapshot &a, const GameStateSnapshot &b)
+    {
+        QStringList parts;
+        if (!(a.game == b.game)) {
+            parts << "game";
+        }
+        if (a.rules && b.rules) {
+            parts << differingRuleGroups(*a.rules, *b.rules);
+        }
+        if (a.zones != b.zones) {
+            parts << "zones";
+        }
+        return parts.join(',').toStdString();
+    }
+
+    /// UNDO-S2: runs @p change and checks that restore() and diff + apply() take the game back and forward again, and
+    /// returns the delta (held by the registry) so a test can check which part of it changed.
+    GameStateDelta &roundTrip(const std::function<void()> &change, const char *what)
+    {
+        deltas.push_back(std::make_unique<GameStateDelta>());
+        GameStateDelta &out = *deltas.back();
+        snapshots.push_back(std::make_unique<GameStateSnapshot>(GameStateSnapshot::capture(game)));
+        GameStateSnapshot &before = hold(*snapshots.back());
+        change();
+        snapshots.push_back(std::make_unique<GameStateSnapshot>(GameStateSnapshot::capture(game)));
+        GameStateSnapshot &after = hold(*snapshots.back());
+        EXPECT_FALSE(before.sameAs(after)) << what;
+        out = GameStateDelta::diff(before, after);
+        game->snapshotRegistry().hold(&out, out.referencedCards());
+        EXPECT_FALSE(out.isEmpty()) << what;
+
+        // restore equals capture, back and forth
+        EXPECT_TRUE(before.restore(game)) << what;
+        EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)))
+            << what << " (restore to before) " << why(before, GameStateSnapshot::capture(game));
+        EXPECT_TRUE(after.restore(game)) << what;
+        EXPECT_TRUE(after.sameAs(GameStateSnapshot::capture(game))) << what << " (restore to after)";
+        // diff plus apply equals capture
+        EXPECT_TRUE(out.apply(game)) << what;
+        const GameStateSnapshot again = GameStateSnapshot::capture(game);
+        EXPECT_TRUE(before.sameAs(again)) << what << " (apply)";
+        if (before.rules && again.rules) {
+            EXPECT_EQ(differingRuleGroups(*before.rules, *again.rules).join(',').toStdString(), "") << what;
+        }
+        EXPECT_TRUE(GameStateDelta::diff(before, again).isEmpty()) << what;
+        return out;
+    }
+
+    std::vector<std::unique_ptr<GameStateSnapshot>> snapshots;
+    std::vector<std::unique_ptr<GameStateDelta>> deltas;
+
     /// A play with the main kinds of change; leaves the token destroyed and returns it.
     Server_Card *mutate(Server_Card *&token)
     {
@@ -400,6 +457,115 @@ TEST_F(GameStateSnapshotTest, DiffThenApplyEqualsCapture)
     EXPECT_TRUE(GameStateDelta::diff(before, GameStateSnapshot::capture(game)).isEmpty());
 }
 
+TEST_F(GameStateSnapshotTest, TwoCapturesOfAnIdleGameAreTheSame)
+{
+    const GameStateSnapshot a = GameStateSnapshot::capture(game);
+    const GameStateSnapshot b = GameStateSnapshot::capture(game);
+    EXPECT_EQ(differingRuleGroups(*a.rules, *b.rules).join(',').toStdString(), "");
+    EXPECT_TRUE(a.game == b.game);
+    EXPECT_TRUE(a.sameAs(b));
+}
+
+TEST_F(GameStateSnapshotTest, PhaseAndStepRoundTrip)
+{
+    game->setActivePhase(2);
+    GameStateDelta &delta = roundTrip([&] { game->setActivePhase(5); }, "phase");
+    ASSERT_TRUE(delta.game.has_value());
+    EXPECT_EQ(delta.game->activePhase, 2);
+}
+
+TEST_F(GameStateSnapshotTest, ActivePlayerAndTurnRoundTrip)
+{
+    game->setActivePlayer(0);
+    GameStateDelta &delta = roundTrip([&] { game->nextTurn(); }, "next turn");
+    ASSERT_TRUE(delta.game.has_value());
+    EXPECT_EQ(delta.game->activePlayer, 0);
+    roundTrip([&] { game->setActivePlayer(1 - game->getActivePlayer()); }, "active player");
+}
+
+TEST_F(GameStateSnapshotTest, StackOrderAndSlotRoundTrip)
+{
+    Server_Card *first = put(players[0], ZoneNames::HAND);
+    Server_Card *second = put(players[1], ZoneNames::HAND);
+    // a round trip ends back at its "before", so the first cast is made outside it
+    GameStateDelta &cast = roundTrip(
+        [&] {
+            moveTo(players[0], first, ZoneNames::STACK);
+            EXPECT_EQ(game->getStackOrder().size(), 1);
+        },
+        "cast");
+    ASSERT_TRUE(cast.rules && cast.rules->stack);
+    EXPECT_FALSE(cast.rules->effects);
+    moveTo(players[0], first, ZoneNames::STACK);
+    roundTrip([&] { moveTo(players[1], second, ZoneNames::STACK); }, "second cast");
+    EXPECT_EQ(game->getStackOrder().size(), 1);
+    moveTo(players[1], second, ZoneNames::STACK);
+    ASSERT_EQ(game->getStackOrder().size(), 2);
+    roundTrip([&] { game->setStackSlot(players[1]->getPlayerId(), second->getId(), 0); }, "stack slot");
+}
+
+TEST_F(GameStateSnapshotTest, ContinuousEffectAndUntilEndOfTurnBuffRoundTrip)
+{
+    Server_Card *land = put(players[0], ZoneNames::TABLE);
+    GameStateDelta &effect = roundTrip(
+        [&] {
+            EffectStatic entry;
+            entry.controllerId = 0;
+            entry.sourcePlayerId = 0;
+            entry.sourceCardId = land->getId();
+            entry.statics << "StaticsA";
+            game->addEffectStatic(entry);
+        },
+        "effect static");
+    ASSERT_TRUE(effect.rules && effect.rules->effects);
+    GameStateDelta &buff = roundTrip(
+        [&] {
+            EndOfTurnBuff b;
+            b.targetPlayerId = 0;
+            b.targetCardId = land->getId();
+            b.addPower = 2;
+            b.addToughness = 2;
+            b.addKeywords << "Haste";
+            game->addEotBuffs({b});
+        },
+        "until end of turn buff");
+    ASSERT_TRUE(buff.rules && buff.rules->effects);
+}
+
+TEST_F(GameStateSnapshotTest, TriggerEventChangeOutsideItsIdentifyingFieldsIsSeenAndRestored)
+{
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::RolledDie;
+    event.name = "Die";
+    event.rollSides = 6;
+    game->setTriggerEvents({event});
+    // rollSides, providerId and counterType are not what names an event, but a restore has to put them back
+    roundTrip(
+        [&] {
+            TriggerEvent changed = event;
+            changed.rollSides = 20;
+            changed.providerId = "other";
+            changed.counterType = "+1/+1";
+            game->setTriggerEvents({changed});
+        },
+        "trigger event field");
+    ASSERT_EQ(game->takeTriggerEvents().size(), 1);
+}
+
+TEST_F(GameStateSnapshotTest, LandDropCountRoundTrip)
+{
+    GameStateDelta &delta = roundTrip([&] { EXPECT_EQ(game->noteLandPlayed(0), 1); }, "land drop");
+    ASSERT_TRUE(delta.rules && delta.rules->history);
+    roundTrip(
+        [&] {
+            game->noteLandPlayed(0);
+            EXPECT_EQ(game->noteLandPlayed(0), 2);
+        },
+        "second land drop");
+    game->noteLandPlayed(0);
+    roundTrip([&] { game->forgetLandPlayed(0); }, "land drop taken back");
+}
+
 TEST_F(GameStateSnapshotTest, TokenDestroyedAfterSnapshotComesBackAndIsParkedNotDeleted)
 {
     Server_Card *token = makeToken(players[0]);
@@ -465,6 +631,33 @@ TEST_F(GameStateSnapshotTest, DestroyingATokenParksTheHeldCardStashedBehindIt)
     EXPECT_FALSE(game->snapshotRegistry().isParked(land));
     EXPECT_EQ(land->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
     EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+}
+
+// #2149: transforming into a token retires it through the snapshot registry: a held snapshot keeps it alive, and
+// restoring that snapshot brings it back instead of writing to a freed object.
+TEST_F(GameStateSnapshotTest, TransformingIntoAHeldTokenParksItAndRestoreBringsItBack)
+{
+    WITH_APP;
+    QPointer<Server_Card> token = makeToken(players[0]);
+    ASSERT_NE(token, nullptr);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+    ASSERT_TRUE(before.referencedCards().contains(token.data()));
+
+    QPointer<Server_Card> shapeshifter = transformInto(players[0], token);
+    ASSERT_NE(shapeshifter, nullptr);
+    flushDeletes();
+    ASSERT_FALSE(token.isNull()) << "the held snapshot names the token, so it is parked, not freed";
+    EXPECT_TRUE(game->snapshotRegistry().isParked(token));
+
+    ASSERT_TRUE(before.restore(game));
+    EXPECT_EQ(token->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+    EXPECT_FALSE(game->snapshotRegistry().isParked(token));
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+    flushDeletes();
+    EXPECT_TRUE(shapeshifter.isNull()) << "the transform token is not in the snapshot, so it is deleted";
+    game->snapshotRegistry().release(&before);
+    flushDeletes();
 }
 
 // #2143: release() deletes a parked token; the card once stashed behind it is back in play and must survive.
@@ -534,10 +727,79 @@ TEST_F(GameStateSnapshotTest, ADeltaHoldsTheUnchangedStashOfACardItNames)
     flushDeletes();
     ASSERT_FALSE(land.isNull()) << "the delta needs the stash";
     EXPECT_TRUE(game->snapshotRegistry().isParked(land));
+    undoentries::clearKeyframes(game); // the undo history's own keyframe names the land too, so let it go
     game->snapshotRegistry().release(&delta);
     flushDeletes();
     EXPECT_TRUE(token.isNull());
     EXPECT_TRUE(land.isNull());
+}
+
+// #2149: transforming a token gives it up rather than stashing it; a held snapshot that names it parks it, so a
+// restore brings it back instead of writing to a freed card.
+TEST_F(GameStateSnapshotTest, TransformingAHeldTokenParksItAndRestoreBringsItBack)
+{
+    WITH_APP;
+    QPointer<Server_Card> soldier = makeToken(players[0]);
+    ASSERT_NE(soldier, nullptr);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+
+    QPointer<Server_Card> shifter = transformInto(players[0], soldier);
+    ASSERT_NE(shifter, nullptr);
+    flushDeletes();
+    ASSERT_FALSE(soldier.isNull()) << "the held token is parked, not freed";
+    EXPECT_TRUE(game->snapshotRegistry().isParked(soldier));
+    EXPECT_EQ(gamestate::Access::stashOf(shifter), nullptr) << "a token is never stashed";
+
+    ASSERT_TRUE(before.restore(game));
+    flushDeletes();
+    EXPECT_TRUE(shifter.isNull()) << "the snapshot does not name the new token";
+    ASSERT_FALSE(soldier.isNull());
+    EXPECT_FALSE(game->snapshotRegistry().isParked(soldier));
+    EXPECT_EQ(soldier->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
+}
+
+// #2149: with no snapshot holding it, a transformed token is still deleted.
+TEST_F(GameStateSnapshotTest, TransformingAnUnheldTokenDeletesIt)
+{
+    WITH_APP;
+    QPointer<Server_Card> soldier = makeToken(players[0]);
+    ASSERT_NE(soldier, nullptr);
+    QPointer<Server_Card> shifter = transformInto(players[0], soldier);
+    ASSERT_NE(shifter, nullptr);
+    flushDeletes();
+    EXPECT_TRUE(soldier.isNull());
+}
+
+// #2149: transforming a token that stashes a card moves the stash to the new token and gives up the old token; a
+// held snapshot naming the old token keeps it, and a restore puts the old token back with its stash.
+TEST_F(GameStateSnapshotTest, TransformingAHeldTokenThatStashesACardKeepsBoth)
+{
+    WITH_APP;
+    QPointer<Server_Card> land = put(players[0], ZoneNames::TABLE);
+    QPointer<Server_Card> first = transformInto(players[0], land);
+    ASSERT_NE(first, nullptr);
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+
+    // transformInto finds the new token: the first one leaves the table when it is transformed.
+    QPointer<Server_Card> second = transformInto(players[0], first);
+    ASSERT_NE(second, nullptr);
+    flushDeletes();
+    ASSERT_FALSE(first.isNull()) << "the held token is parked, not freed";
+    EXPECT_TRUE(game->snapshotRegistry().isParked(first));
+    EXPECT_EQ(gamestate::Access::stashOf(second), land.data()) << "the land moves to the new token";
+    EXPECT_EQ(gamestate::Access::stashOf(first), nullptr);
+
+    ASSERT_TRUE(before.restore(game));
+    flushDeletes();
+    EXPECT_TRUE(second.isNull());
+    ASSERT_FALSE(first.isNull());
+    ASSERT_FALSE(land.isNull());
+    EXPECT_EQ(first->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+    EXPECT_EQ(gamestate::Access::stashOf(first), land.data());
+    EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
 }
 
 TEST_F(GameStateSnapshotTest, RestoreKeepsTheCounterTypeWhenAnIdIsReused)

@@ -48,9 +48,8 @@ TEST(ChoicesNamecardSpecTest, ChooseNumberStaysManualForOtherShapes)
           "SP$ ChooseNumber | Min$ 0 | Max$ 500", "SP$ ChooseNumber | Min$ 0 | Max$ 3 | Defined$ Opponent"}) {
         EXPECT_FALSE(ChooseNumberSpec::parse(ScriptAbility::parse(line)).reasons.isEmpty()) << line;
     }
-    // A lone Min$ is a free number with a floor (Q3b2).
+    // A lone Min means "any number from Min up", read like no bounds; a random pick is read too.
     EXPECT_TRUE(ChooseNumberSpec::parse(ScriptAbility::parse("SP$ ChooseNumber | Min$ 0")).reasons.isEmpty());
-    // RANDOM-PICKS: Random$ True draws the number from the range.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChooseNumber | Min$ 0 | Max$ 3 | Random$ True | "
                                                       "SubAbility$ DBA"))
                     .isEmpty());

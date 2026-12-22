@@ -98,12 +98,12 @@ TEST(CopyPermanent, NumCopiesThroughCountExpr)
 TEST(CopyPermanent, ReasonsForEverythingElse)
 {
     const CopySpec eot = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | AtEOT$ ExileCombat");
-    EXPECT_EQ(eot.unsupported, (QStringList{"param:CopyPermanent.AtEOT"}));
+    EXPECT_TRUE(eot.isSupported()) << eot.unsupported.join(",").toStdString();
     const CopySpec nonLegendary =
         parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NonLegendary$ True | SetColor$ ChosenColor");
     EXPECT_EQ(nonLegendary.unsupported, (QStringList{"value:CopyPermanent.SetColor"}));
     const CopySpec remembered = parseLine("DB$ CopyPermanent | Defined$ RememberedLKI");
-    EXPECT_EQ(remembered.unsupported, (QStringList{"defined:CopyPermanent.RememberedLKI"}));
+    EXPECT_TRUE(remembered.isSupported()) << remembered.unsupported.join(",").toStdString();
     const CopySpec xPower = parseLine("DB$ CopyPermanent | Defined$ Self | SetPower$ X");
     EXPECT_EQ(xPower.unsupported, (QStringList{"expr:CopyPermanent.SetPower"}));
     const CopySpec longPump =
@@ -199,9 +199,9 @@ TEST(CloneSpec, TriggeredGainThisAbilityReadsAddSVarsThatNameThemselves)
     EXPECT_EQ(s.grantedAbility.split('\n').size(), 2);
     EXPECT_TRUE(s.grantedAbility.startsWith("SVar:TrigCopy:DB$ Clone"));
 
-    // The line must be one of the SVars it lists, and every name must exist on the face. Each half also keeps its
-    // own reason: the trigger grant is refused, and the AddSVars$ has nothing granted that runs it.
+    // The line must be one of the SVars it lists, and every name must exist on the face.
     const CopySpec notSelf = parseLine("DB$ Clone | ValidTgts$ Creature | GainThisAbility$ True | AddSVars$ X", svars);
+    // The gain form is refused, and nothing granted then runs the bare AddSVars$.
     EXPECT_EQ(notSelf.unsupported, (QStringList{"param:Clone.GainThisAbility", "param:Clone.AddSVars"}));
     const CopySpec missing =
         parseLine("DB$ Clone | ValidTgts$ Creature | GainThisAbility$ True | AddSVars$ Nope", svars);
@@ -241,6 +241,64 @@ TEST(CloneSpec, GainThisAbilityOnAnSvarLineWithoutAddSVars)
     EXPECT_EQ(loose.unsupported, (QStringList{"param:Clone.GainThisAbility"}));
 }
 
+TEST(CloneSpec, GrantedLinesMustCarryTheSvarsTheyRun)
+{
+    const QMap<QString, QString> chain{
+        {"TrigEnter",
+         "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigEnterBis"},
+        {"TrigEnterBis", "DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ TrigEnterTer"},
+        {"TrigEnterTer", "DB$ GainLife | LifeAmount$ 1"}};
+    // Execute$ names an SVar the copy does not keep.
+    const CopySpec missing =
+        parseLine("DB$ CopyPermanent | Defined$ Self | AddTriggers$ TrigEnter | AddSVars$ TrigEnter", chain);
+    EXPECT_EQ(missing.unsupported, (QStringList{"value:CopyPermanent.AddTriggers"}));
+    // The trigger and its first link are kept, but that link's own SubAbility$ is not.
+    const CopySpec deep = parseLine(
+        "DB$ CopyPermanent | Defined$ Self | AddTriggers$ TrigEnter | AddSVars$ TrigEnter,TrigEnterBis", chain);
+    EXPECT_EQ(deep.unsupported, (QStringList{"value:CopyPermanent.AddTriggers"}));
+    // Every SVar the chain reaches is granted: accepted.
+    const CopySpec complete = parseLine(
+        "DB$ CopyPermanent | Defined$ Self | AddTriggers$ TrigEnter | AddSVars$ TrigEnter,TrigEnterBis,TrigEnterTer",
+        chain);
+    EXPECT_TRUE(complete.isSupported()) << complete.unsupported.join(",").toStdString();
+}
+
+TEST(CloneSpec, GrantedAbilityChainMustBeGranted)
+{
+    const QMap<QString, QString> svars{
+        {"ABDraw", "AB$ Draw | Cost$ T | Defined$ You | NumCards$ 1 | SubAbility$ DBGain"},
+        {"DBGain", "DB$ GainLife | LifeAmount$ 2"}};
+    const CopySpec missing = parseLine("DB$ Clone | Choices$ Creature | AddAbilities$ ABDraw", svars);
+    EXPECT_EQ(missing.unsupported, (QStringList{"value:Clone.AddAbilities"}));
+    const CopySpec complete =
+        parseLine("DB$ Clone | Choices$ Creature | AddAbilities$ ABDraw | AddSVars$ DBGain", svars);
+    EXPECT_TRUE(complete.isSupported()) << complete.unsupported.join(",").toStdString();
+}
+
+TEST(CloneSpec, GrantedChainMayReachTheLineThatMadeTheCopy)
+{
+    // GainThisAbility$ encodes its own SVar, so a granted trigger may run it even when AddSVars$ is absent.
+    const QString line = "DB$ Clone | ValidTgts$ Creature | GainThisAbility$ True | AddTriggers$ TrigSelf";
+    const QMap<QString, QString> svars{
+        {"TrigSelf",
+         "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigCopy"},
+        {"TrigCopy", line}};
+    const CopySpec s = parseLine(line, svars);
+    EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();
+    EXPECT_EQ(s.grantedSelfSvar, QString("TrigCopy"));
+}
+
+TEST(CopySpec, BareAddSVarsPathsAreUnchanged)
+{
+    // Clone's bare AddSVars$ (nothing granted runs them) stays manual.
+    const QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl"}};
+    const CopySpec clone = parseLine("DB$ Clone | Choices$ Creature | AddSVars$ X", svars);
+    EXPECT_EQ(clone.unsupported, (QStringList{"param:Clone.AddSVars"}));
+    // A copied spell has no face to grant lines to: the key is refused as an unknown parameter and not walked.
+    const CopySpec spell = parseLine("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | AddSVars$ X", svars);
+    EXPECT_EQ(spell.unsupported, (QStringList{"param:CopySpellAbility.AddSVars"}));
+}
+
 TEST(CloneSpec, DefinedCardWithoutTargetOrChoices)
 {
     // Q5a: Clone of a card the ability names (Self, trigger card, remembered, imprinted, chosen).
@@ -253,16 +311,16 @@ TEST(CloneSpec, DefinedCardWithoutTargetOrChoices)
     const CopySpec withSelf = parseLine("DB$ Clone | Defined$ Imprinted | CloneTarget$ Self | Optional$ True");
     EXPECT_TRUE(withSelf.isSupported()) << withSelf.unsupported.join(",").toStdString();
     EXPECT_TRUE(withSelf.optional);
-    // Forms outside the slice stay manual.
-    // T5A-COPY-SUBJECT: Exiled / ExiledWith are subject forms the copy APIs share, so they are read.
+    // Forms outside the slice stay manual (Exiled / ExiledWith are subject forms read by the shared reader since
+    // T5A-COPY-SUBJECT).
     EXPECT_TRUE(parseLine("DB$ Clone | Defined$ Exiled").isSupported());
     EXPECT_TRUE(parseLine("DB$ Clone | Defined$ ExiledWith").isSupported());
     EXPECT_FALSE(parseLine("DB$ Clone | Defined$ TriggeredCards").isSupported());
     // A targeted or chosen Clone is not the defined form.
     EXPECT_FALSE(parseLine("DB$ Clone | ValidTgts$ Creature").clonesDefinedCard());
     EXPECT_FALSE(parseLine("DB$ Clone | Choices$ Creature").clonesDefinedCard());
-    // The same Defined$ on CopyPermanent keeps its own set.
-    EXPECT_FALSE(parseLine("DB$ CopyPermanent | Defined$ Imprinted").isSupported());
+    // The same Defined$ on CopyPermanent is a subject too (T6-COPY-SUBJECT).
+    EXPECT_TRUE(parseLine("DB$ CopyPermanent | Defined$ Imprinted").isSupported());
 }
 
 TEST(CloneSpec, ChoiceZoneGraveyardRejectedForNonEtbAbility)
@@ -315,8 +373,8 @@ TEST(CopySpellAbilitySpec, AmountExprAndReasons)
     EXPECT_TRUE(x.isSupported());
     const CopySpec other = parseLine("DB$ CopySpellAbility | Defined$ Parent | Controller$ You | UnlessCost$ 2 | "
                                      "TargetType$ Everything");
-    EXPECT_EQ(other.unsupported, (QStringList{"param:CopySpellAbility.Controller", "param:CopySpellAbility.UnlessCost",
-                                              "targettype:Everything"}));
+    EXPECT_EQ(other.unsupported, (QStringList{"param:CopySpellAbility.Controller",
+                                              "param:CopySpellAbility.UnlessCost", "targettype:Everything"}));
     // NumCopies is the CopyPermanent spelling.
     const CopySpec wrongKey = parseLine("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | NumCopies$ 2");
     EXPECT_EQ(wrongKey.unsupported, (QStringList{"param:CopySpellAbility.NumCopies"}));

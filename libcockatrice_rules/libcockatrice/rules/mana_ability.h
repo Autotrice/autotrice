@@ -212,6 +212,9 @@ struct TypeGrant
     TypeRemoval removal;     ///< taken away before `types` are added
     QStringList types;       ///< each type word added, `AllBasicLandType` expanded
     bool chosenType = false; ///< `AddType$ ChosenType`: also the type the source chose (Server_Card::chosenType)
+    /// `AddType$ AllNonBasicLandType`: every land type but the five basics (Planar Nexus). The server expands it from
+    /// the library's land types, since the parser has no library.
+    bool allNonBasicLandTypes = false;
     /// CONT-GRANTS-4: `AddAllCreatureTypes$ True`: each affected creature is every creature type (changeling).
     bool allCreatureTypes = false;
     int station = 0; ///< SET-PT-STATION: `Station$ N`, the grant holds only while the source has N+ charge counters
@@ -227,7 +230,7 @@ struct TypeGrant
     [[nodiscard]] bool supported() const
     {
         return present && unsupported.isEmpty() &&
-               (!types.isEmpty() || chosenType || removal.any() || allCreatureTypes);
+               (!types.isEmpty() || chosenType || removal.any() || allCreatureTypes || allNonBasicLandTypes);
     }
     StaticCondition condition; ///< the shared gate (Condition$, IsPresent$, CheckSVar$); not conditional when none
     /// @p anyZone: read the line even when its `AffectedZone$` names no battlefield (the server's cross-zone reader,

@@ -452,7 +452,8 @@ TEST(PlayPermissionGrantsSupport, NearMissesStayManual)
     const QString yard = "S:Mode$ Continuous | Affected$ Sorcery.YouOwn | AffectedZone$ Graveyard | ";
     EXPECT_TRUE(card(yard + "AddKeyword$ Flashback").isEmpty());
     EXPECT_TRUE(card(yard + "AddKeyword$ Flashback:R").isEmpty()) << "a plain-mana flashback cost is read (R2b)";
-    // A granted Flashback cost the play-permission reader can't price is informational: the player applies it by hand.
+    // A granted Flashback whose cost the server can't pay is carried as informational, like a printed K: line, and
+    // left to the players (#2098); another keyword beside it still stays manual.
     EXPECT_TRUE(card(yard + "AddKeyword$ Flashback:Sac<1/Creature>").isEmpty());
     EXPECT_TRUE(card(yard + "AddKeyword$ Flashback:X R").isEmpty());
     EXPECT_FALSE(card(yard + "AddKeyword$ Flashback & Trample").isEmpty());

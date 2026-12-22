@@ -103,19 +103,18 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
         const FaceSupport s =
             supportFor(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1")
                            .arg(QString::fromLatin1(k)));
-        // Continuous AddKeyword reads these forms since J2a (#1523); the landwalk land selectors and protection
-        // exceptions are read by the shared selector reader. A list, since some forms contain a space.
-        static const QStringList readNowList = {
-            QStringLiteral("Protection:Card.Black:black:Card.CardUID_HostCardUID"),
-            QStringLiteral("Protection:Card.ChosenColor:chosenColor:Card.CardUID_HostCardUID"),
-            QStringLiteral("Protection:Card.IsRingbearer:Ring-bearers"),
-            QStringLiteral("Afterlife:1"),
-            QStringLiteral("Annihilator:2"),
-            QStringLiteral("Flanking"),
-            QStringLiteral("Protection:Card.nonColorless:each color:Aura"),
-            QStringLiteral("Landwalk:Land.nonBasic:Nonbasic land"),
-            QStringLiteral("Landwalk:Land.Artifact:artifact land")};
-        const bool readNow = readNowList.contains(QString::fromLatin1(k));
+        // Continuous AddKeyword reads these forms since J2a (#1523).
+        const bool readNow = QStringList{"Protection:Card.Black:black:Card.CardUID_HostCardUID",
+                                         "Protection:Card.ChosenColor:chosenColor:Card.CardUID_HostCardUID",
+                                         "Protection:Card.IsRingbearer:Ring-bearers",
+                                         "Afterlife:1",
+                                         "Annihilator:2",
+                                         "Flanking",
+                                         "Protection:Card.nonColorless:each color:Aura",
+                                         "Landwalk:Land.nonBasic:Nonbasic land",
+                                         "Landwalk:Land.Artifact:artifact land",
+                                         "Ward:Sac<1/Permanent>"}
+                                 .contains(QString::fromLatin1(k));
         EXPECT_EQ(s.vetoedByStatic, !readNow) << k;
     }
 

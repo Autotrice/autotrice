@@ -18,6 +18,11 @@ struct TriggerContext
     int phaseCount = -1;                 ///< Phase events: this is the Nth time this phase began this turn; -1 unknown
     int mainPhaseCount = -1;             ///< Phase events: the Nth main phase (either one) this turn; -1 unknown
     bool controllerIsTurnPlayer = false; ///< Phase events: the watcher's controller is the turn player
+    /// Drawn / LifeGained / LifeLost events: the player it happened to is the turn player (`Player.Active`).
+    bool subjectIsTurnPlayer = false;
+    /// Phase events: this is the first upkeep of the game (`FirstUpkeepThisGame$`), from the turn number and the
+    /// per-turn phase tally.
+    bool firstUpkeepThisGame = false;
     bool turnPlayerIsMonarch = false;    ///< Phase events: the turn player holds the monarch designation
     bool turnPlayerIsEnchanted = false;  ///< Phase events: the watcher enchants the turn player
     bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
@@ -85,6 +90,9 @@ struct TriggerContext
     bool defendingPlayerPoisoned = false;    ///< the defending player has poison counters (DefendingPlayerPoisoned$)
     /// `AttackingPlayer$ Player.EnchantedBy`: the attacker's controller is the player the watcher (an Aura) enchants.
     bool attackerControllerIsEnchantedPlayer = false;
+    /// AttackerUnblocked / AttackerBlocked events: the watcher's controller controls the attacker
+    /// (`ValidAttackingPlayer$ You/Opponent`).
+    bool attackerIsController = false;
     /// AttackersDeclared / AttackersDeclaredOneTarget: every attacker of the same declaration (OneTarget: of the same
     /// attacked target), as the watcher sees them. ValidAttackersAmount$ counts the ones passing ValidAttackers$.
     QList<CardFacts> declared;
@@ -108,6 +116,7 @@ struct TriggerContext
     bool damageCombat = false;      ///< combat damage
     int damageAmount = 0;           ///< how much was dealt (DamageAmount$)
     bool damagedBySource = false;   ///< Dies events: the watcher dealt damage to the dead card this turn
+    bool destroyed = false;         ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
     int counterTotal = 0;           ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
     QStringList activationKinds;  ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")

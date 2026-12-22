@@ -541,6 +541,10 @@ TEST_F(ZoneAllRestTest, ThreeOriginUseAllOriginZonesShufflesAllAndUndoes)
     const int total1 =
         zone(players[1], ZoneNames::DECK)->getCards().size() + zone(players[1], ZoneNames::HAND)->getCards().size() +
         zone(players[1], ZoneNames::GRAVE)->getCards().size() + zone(players[1], ZoneNames::TABLE)->getCards().size();
+    const QList<int> before = libraryIds(players[1]);
+    const int tableBefore = zone(players[1], ZoneNames::TABLE)->getCards().size();
+    const int graveBefore = zone(players[1], ZoneNames::GRAVE)->getCards().size();
+    const int handBefore = zone(players[1], ZoneNames::HAND)->getCards().size();
     Server_Card *sway = put(players[0], "Test Sway", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], sway, ges), Response::RespOk);
@@ -549,11 +553,14 @@ TEST_F(ZoneAllRestTest, ThreeOriginUseAllOriginZonesShufflesAllAndUndoes)
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 0);
     EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), total1);
     GameEventStorage undoGes;
-    // The Shuffle handler keeps the order it replaced (#1830), so the sweep into the library can be undone.
-    EXPECT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk); // the shuffle is taken back
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), tableBefore);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), graveBefore);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(libraryIds(players[1]), before) << "the order the shuffle replaced is back";
 }
 
-TEST_F(ZoneAllRestTest, AutomationOffAndUnsupportedVariantRecordGap)
+TEST_F(ZoneAllRestTest, AutomationOffAndRuntimeRefusalRecordsGap)
 {
     startGame(false, false); // automation off
     put(players[1], "Test Bear", ZoneNames::TABLE);
@@ -566,11 +573,11 @@ TEST_F(ZoneAllRestTest, AutomationOffAndUnsupportedVariantRecordGap)
 
     startGame(false, true);
     const int gapsBefore = game->gapRecorder().total();
-    // Static unsupported shape records valid:TargetedPlayerOwn.
+    // A ChangeType$ that names no target matches nothing: the move is a no-op, not a refusal.
     Server_Card *manualOwn = put(players[0], "Test Manual Own", ZoneNames::STACK);
     GameEventStorage refGes;
-    EXPECT_NE(resolve(players[0], manualOwn, refGes), Response::RespOk);
-    EXPECT_GT(game->gapRecorder().total(), gapsBefore);
+    EXPECT_EQ(resolve(players[0], manualOwn, refGes), Response::RespOk);
+    EXPECT_EQ(game->gapRecorder().total(), gapsBefore) << "nothing was left to the players";
 
     // Runtime handler refusal (targeting self on ValidTgts$ Opponent) records refused:resolve.
     Server_Card *oppOnly = put(players[0], "Test Opp Only Exile", ZoneNames::STACK);

@@ -59,9 +59,8 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     if ((spec.endOfTurn || spec.untilNextTurnEnd) && spec.loseControl.size() > 1) {
         reasons.append(QStringLiteral("loseControl:combined"));
     }
-    if (!spec.addKeywords.isEmpty() && !spec.endOfTurn) {
-        reasons.append(QStringLiteral("param:GainControl.AddKWs"));
-    }
+    // AddKWs$ is always granted until end of turn (gain_control_handler applies it as an EOT buff), so it does not
+    // depend on the control's duration. The mass form (parseGainControlMassTake) still requires EOT for it.
     // Several permanents each change control. One card can't be handed to several players.
     const int targetMax = spec.targetMax < 0 ? 1 : spec.targetMax; // -1: not written
     if (targetMax < 1 || spec.targetMin > targetMax || (spec.controllerIsTarget && targetMax > 1)) {

@@ -20,6 +20,9 @@ TEST(SkipPhaseSpecTest, SupportedShapesPass)
 {
     for (const char *line : {
              "DB$ SkipPhase | Step$ Draw",
+             // Untap step and both main phases: automated by #1757.
+             "DB$ SkipPhase | Step$ Untap",
+             "DB$ SkipPhase | Phase$ Main",
              "DB$ SkipPhase | Defined$ You | Step$ Draw | Duration$ EndOfTurn",
              "SP$ SkipPhase | ValidTgts$ Player | Step$ Draw",
              "DB$ SkipPhase | ValidTgts$ Opponent | Phase$ BeginCombat | IsCurse$ True",
@@ -33,9 +36,6 @@ TEST(SkipPhaseSpecTest, SupportedShapesPass)
 
 TEST(SkipPhaseSpecTest, OtherStepsAndPhasesKeepAReason)
 {
-    // Untap and Main are read (extra_turn.cpp); other steps and phases are not.
-    EXPECT_EQ(reasons("DB$ SkipPhase | Step$ Untap"), QStringList{});
-    EXPECT_EQ(reasons("DB$ SkipPhase | Phase$ Main"), QStringList{});
     EXPECT_EQ(reasons("DB$ SkipPhase | Step$ Upkeep"), QStringList{"phase:SkipPhase.Upkeep"});
     EXPECT_EQ(reasons("DB$ SkipPhase | Phase$ End"), QStringList{"phase:SkipPhase.End"});
     EXPECT_FALSE(reasons("DB$ SkipPhase | Defined$ You").isEmpty());

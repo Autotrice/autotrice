@@ -23,10 +23,13 @@
 #include "choice_handlers.h"
 
 #include <QHash>
+#include <QRandomGenerator>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
+#include <libcockatrice/protocol/pb/event_shuffle.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -94,6 +97,27 @@ void arrangeTop(Server_Player *player, GameEventStorage &ges, const QList<int> &
                 break;
             }
         }
+    }
+}
+
+QList<int> idsOf(const Server_CardZone *zone)
+{
+    QList<int> ids;
+    for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+        ids.append(card->getId());
+    }
+    return ids;
+}
+
+/// Puts @p zone into the order @p ids gives (first at position 0), by moving each card in turn, so every client
+/// gets the exact moves. The caller has already checked the zone holds exactly those cards. A public zone addresses
+/// its cards by id (a hidden one would use the position).
+void applyOrder(Server_Player *owner, GameEventStorage &ges, Server_CardZone *zone, const QList<int> &ids)
+{
+    for (int i = ids.size() - 1; i >= 0; --i) {
+        CardToMove move;
+        move.set_card_id(ids[i]);
+        mutators::moveCard(owner, ges, zone, {&move}, zone, 0, 0);
     }
 }
 
@@ -292,6 +316,82 @@ private:
     QString spellName;
 };
 
+/// Shows cards to the caster alone (LookAt). Nothing moves, so there is nothing to undo.
+class LookEffect : public PlannedEffect
+{
+public:
+    LookEffect(Server_Player *_caster, Server_AbstractPlayer *_owner, QString _zone, QList<Server_Card *> _cards)
+        : caster(_caster), owner(_owner), zone(std::move(_zone)), cards(std::move(_cards))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        QList<int> ids;
+        for (const Server_Card *card : cards) {
+            ids.append(card->getId());
+        }
+        owner->revealCards(owner->getZones().value(zone), cards, ids, true, caster->getPlayerId(), false, ges);
+    }
+
+private:
+    Server_Player *caster;
+    Server_AbstractPlayer *owner;
+    QString zone;
+    QList<Server_Card *> cards;
+};
+
+/// Puts a zone into a new order (ReorderZone). The order is rechecked when it runs; undo puts the old order back.
+class ReorderZoneEffect : public PlannedEffect
+{
+public:
+    ReorderZoneEffect(Server_Player *_owner,
+                      QString _zoneName,
+                      QList<int> _before,
+                      QList<int> _after,
+                      bool _random,
+                      QString _spellName)
+        : owner(_owner), zoneName(std::move(_zoneName)), before(std::move(_before)), after(std::move(_after)),
+          random(_random), spellName(std::move(_spellName))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *zone = owner->getZones().value(zoneName);
+        if (!zone || idsOf(zone) != before) {
+            rules::reportGap(QStringLiteral("manual:zone-changed"), spellName);
+            return;
+        }
+        QList<int> final = after;
+        if (random) {
+            final = before;
+            std::shuffle(final.begin(), final.end(), *QRandomGenerator::global());
+        }
+        if (final == before) {
+            return;
+        }
+        applyOrder(owner, ges, zone, final);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = owner->getPlayerId();
+        step.data.insert(QStringLiteral("zoneOrder"), true);
+        step.data.insert(QStringLiteral("zoneName"), zoneName);
+        step.data.insert(QStringLiteral("before"), toVariants(before));
+        step.data.insert(QStringLiteral("after"), toVariants(final));
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Player *owner;
+    QString zoneName;
+    QList<int> before;
+    QList<int> after;
+    bool random;
+    QString spellName;
+};
+
 class RevealLookHandler : public EffectHandler
 {
 public:
@@ -302,7 +402,8 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("RearrangeTopOfLibrary"), QStringLiteral("RevealHand"), QStringLiteral("Reveal")};
+        return {QStringLiteral("RearrangeTopOfLibrary"), QStringLiteral("RevealHand"), QStringLiteral("Reveal"),
+                QStringLiteral("LookAt"), QStringLiteral("ReorderZone")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -313,15 +414,41 @@ public:
         if (link.api == QLatin1String("Reveal")) {
             return planReveal(link, ctx, out);
         }
+        if (link.api == QLatin1String("LookAt")) {
+            return planLookAt(link, ctx, out);
+        }
+        if (link.api == QLatin1String("ReorderZone")) {
+            return planReorderZone(link, ctx, out);
+        }
         return planRearrange(link, ctx, out);
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        if (step.data.contains(QStringLiteral("zoneOrder"))) {
+            Server_CardZone *zone =
+                p ? p->getZones().value(step.data.value(QStringLiteral("zoneName")).toString()) : nullptr;
+            if (!zone) {
+                return QStringLiteral("the zone that was reordered is no longer in the game");
+            }
+            const QList<int> after = fromVariants(step.data.value(QStringLiteral("after")));
+            // Cards that arrived since (the resolving spell itself moved to the graveyard after the effect) are
+            // left out: what was reordered must still be in the recorded order.
+            QList<int> kept;
+            for (int id : idsOf(zone)) {
+                if (after.contains(id)) {
+                    kept.append(id);
+                }
+            }
+            if (kept != after) {
+                return QStringLiteral("%1's zone has been reordered since").arg(p->getPlayerName());
+            }
+            return {};
+        }
         if (step.data.value(QStringLiteral("shuffled")).toBool()) {
             return QStringLiteral("a shuffle can't be undone: the old order is not kept");
         }
-        Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
         if (!deck) {
             return QStringLiteral("the player whose library was rearranged is no longer in the game");
@@ -336,9 +463,17 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
-        if (Server_Player *p = findLivePlayer(game, step.playerId)) {
-            arrangeTop(p, ges, fromVariants(step.data.value(QStringLiteral("looked"))));
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        if (!p) {
+            return;
         }
+        if (step.data.contains(QStringLiteral("zoneOrder"))) {
+            if (Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("zoneName")).toString())) {
+                applyOrder(p, ges, zone, fromVariants(step.data.value(QStringLiteral("before"))));
+            }
+            return;
+        }
+        arrangeTop(p, ges, fromVariants(step.data.value(QStringLiteral("looked"))));
     }
 
 private:
@@ -502,16 +637,19 @@ private:
         if (remember) {
             ctx.remembered->produced = true; // even a reveal of nothing: Remembered$Amount is then 0
         }
+        // CR 118.3: an unless-cost payment link (PayerIsYou$) judges "you" in RevealValid$ against the payer.
+        const bool payerIsYou = link.param(QStringLiteral("PayerIsYou")).trimmed() == QLatin1String("True");
         for (Server_Player *p : players) {
             Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
             if (!hand) {
                 return QStringLiteral("%1's hand is unavailable").arg(p->getPlayerName());
             }
+            const bool yours = payerIsYou || p == ctx.caster;
             QList<Server_Card *> candidates;
             for (Server_Card *c : hand->getCards()) {
-                const rules::Match m = anyCard ? rules::Match::Yes
-                                               : selector.matches(serverrules::factsOf(*ctx.library, c, p == ctx.caster,
-                                                                                       c == ctx.sourcePermanent));
+                const rules::Match m =
+                    anyCard ? rules::Match::Yes
+                            : selector.matches(serverrules::factsOf(*ctx.library, c, yours, c == ctx.sourcePermanent));
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
                         .arg(p->getPlayerName(), link.param(QStringLiteral("RevealValid")));
@@ -737,6 +875,103 @@ private:
             ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
             out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, imprinted));
         }
+        return {};
+    }
+
+    /// LookAt: the target card or the Defined$ set is shown to the caster alone. Nothing moves.
+    static QString planLookAt(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        if (!ctx.caster) {
+            return QStringLiteral("nobody is looking at the cards; resolve it by hand");
+        }
+        QList<EffectTarget> named;
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            if (!ctx.targetCard) {
+                return QStringLiteral("LookAt needs a card target, and there is none; resolve it by hand");
+            }
+            EffectTarget each;
+            each.card = ctx.targetCard;
+            each.controller = ctx.targetController;
+            named.append(each);
+        } else {
+            const rules::DefinedSpec defined =
+                rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"), QStringLiteral("You")));
+            if (defined.kind == rules::DefinedSpec::Remembered && (!ctx.remembered || !ctx.remembered->produced)) {
+                return {}; // nothing was remembered: there is nothing to look at
+            }
+            if (const QString why = definedresolver::resolveCardsAnywhere(defined, ctx, named); !why.isEmpty()) {
+                return why;
+            }
+        }
+        // One reveal per zone: revealCards takes the zone its cards are in.
+        QMap<QString, QPair<Server_AbstractPlayer *, QString>> groupZone; // key -> (owner, zone name)
+        QMap<QString, QList<Server_Card *>> groupCards;
+        for (const EffectTarget &each : named) {
+            Server_Card *card = each.card;
+            Server_CardZone *zone = card ? card->getZone() : nullptr;
+            Server_AbstractPlayer *owner = zone ? zone->getPlayer() : each.controller;
+            if (!card || !zone || !owner) {
+                continue;
+            }
+            const QString key = QStringLiteral("%1/%2").arg(owner->getPlayerId()).arg(zone->getName());
+            groupZone.insert(key, {owner, zone->getName()});
+            groupCards[key].append(card);
+        }
+        for (auto it = groupCards.cbegin(); it != groupCards.cend(); ++it) {
+            const auto &[owner, zoneName] = groupZone.value(it.key());
+            out.effects.append(std::make_shared<LookEffect>(ctx.caster, owner, zoneName, it.value()));
+        }
+        return {};
+    }
+
+    /// ReorderZone: the caster's graveyard is put in the order they choose, or shuffled when Random$ True.
+    static QString planReorderZone(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        if (!ctx.caster) {
+            return QStringLiteral("nobody is reordering the zone; resolve it by hand");
+        }
+        const QString zoneWord = link.param(QStringLiteral("Zone")).trimmed();
+        // The support check reads only the graveyard; the Forge word names the server's zone "grave".
+        const QString zoneName =
+            zoneWord == QLatin1String("Graveyard") ? QString::fromLatin1(ZoneNames::GRAVE) : QString();
+        Server_CardZone *zone = zoneName.isEmpty() ? nullptr : ctx.caster->getZones().value(zoneName);
+        if (!zone) {
+            return QStringLiteral("%1 is not a zone of %2").arg(zoneWord, ctx.caster->getPlayerName());
+        }
+        const QList<int> before = idsOf(zone);
+        if (before.size() < 2) {
+            return {};
+        }
+        const bool random = isTrue(link, QStringLiteral("Random"));
+        QList<int> after = before;
+        if (!random) {
+            QHash<QString, int> byKey;
+            PromptSpec spec;
+            spec.kind = PromptSpec::OrderCards;
+            spec.responderId = ctx.caster->getPlayerId();
+            spec.min = before.size();
+            spec.max = before.size();
+            spec.text =
+                QStringLiteral("Put the cards of your %1 in any order (first is on top)").arg(zoneName.toLower());
+            for (Server_Card *card : zone->getCards()) {
+                const PromptOption option = optionFor(card, ctx.caster->getPlayerId(), zoneName, card->getId());
+                spec.options.append(option);
+                byKey.insert(option.key, card->getId());
+            }
+            QStringList keys;
+            if (!ctx.ask(spec, keys)) {
+                return {};
+            }
+            after.clear();
+            for (const QString &key : keys) {
+                after.append(byKey.value(key));
+            }
+            if (after.size() != before.size()) {
+                return QStringLiteral("the order given doesn't match the cards in the zone; resolve it by hand");
+            }
+        }
+        out.effects.append(
+            std::make_shared<ReorderZoneEffect>(ctx.caster, zoneName, before, after, random, nameOf(ctx.spell)));
         return {};
     }
 };

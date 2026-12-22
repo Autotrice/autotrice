@@ -38,17 +38,16 @@ TEST(ChangezoneChecksvarSpecTest, UnmeasurableOrIncompleteGateStaysManual)
 {
     // Count$YourSpeed is read since the Speed work (#1349).
     EXPECT_TRUE(supported("AB", line(kSearch, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(),
-                          "SVar:X:Count$YourSpeed\n"));
+                           "SVar:X:Count$YourSpeed\n"));
     EXPECT_FALSE(supported("AB", line(kSearch, "CheckSVar$ Missing | SVarCompare$ GE7").toLatin1().constData(), kXY));
     EXPECT_FALSE(supported("AB", line(kSearch, "SVarCompare$ GE7").toLatin1().constData(), kXY));
 }
 
-TEST(ChangezoneChecksvarSpecTest, SpellGateIsMeasuredAtCastAndLinkStaysManual)
+TEST(ChangezoneChecksvarSpecTest, SpellAndLinkFormsStayManual)
 {
     // Positive control: the same lines without the gate are supported, so only CheckSVar can refuse the gated ones.
     EXPECT_TRUE(supported("SP", kSearchNoCost));
     EXPECT_TRUE(supported("DB", kSearchNoCost));
-    // CAST-SVAR: a spell's gate is measured when it is cast; a sub-ability has no cast step to measure it at.
     EXPECT_TRUE(supported("SP", line(kSearchNoCost, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(), kXY));
     EXPECT_FALSE(supported("DB", line(kSearchNoCost, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(), kXY));
 }

@@ -10,8 +10,7 @@ namespace
 {
 bool refused(const char *line, const QString &reason)
 {
-    const QString text =
-        QStringLiteral("Name:Test Dig\nManaCost:2 U\nTypes:Instant\nA:%1\n").arg(QString::fromUtf8(line));
+    const QString text = QStringLiteral("Name:Test Dig\nManaCost:2 U\nTypes:Instant\nA:%1\n").arg(QString::fromUtf8(line));
     const FaceSupport s = checkSupport(CardScript::parse(text).faces.value(0));
     for (const AbilitySupport &a : s.abilities) {
         if (a.reasons.contains(reason)) {
@@ -42,9 +41,9 @@ TEST(DigChoserTest, CasterChoiceStillRefusesTheTargetsHand)
                         QStringLiteral("dig:targeted-destination")));
 }
 
-TEST(DigChoserTest, CasterChooserIsReadAndUntargetedTargetedStaysRefused)
+TEST(DigChoserTest, OtherChoosersAndUntargetedStayRefused)
 {
-    // Choser$ You is the caster, who chooses from the targeted player's library (library_look.cpp reads it).
+    // A chooser of the caster's own is read now.
     EXPECT_FALSE(refused("SP$ Dig | ValidTgts$ Player | DigNum$ 3 | Choser$ You | DestinationZone$ Graveyard",
                          QStringLiteral("param:Dig.Choser")));
     EXPECT_TRUE(refused("SP$ Dig | DigNum$ 3 | Choser$ Targeted | DestinationZone$ Graveyard",

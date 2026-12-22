@@ -87,10 +87,16 @@ TEST(RemoveTypesStatic, WhatItCannotReadStaysManual)
     EXPECT_FALSE(grantOf("Mode$ Continuous | Affected$ Land | AddType$ Swamp | RemoveLandTypes$ True | "
                          "RemoveCardTypes$ True")
                      .supported());
-    // A gate it can measure: YouDontOwn is a selector property the server reads (Q7b), so the presence count is
-    // judged like the plain YouCtrl one.
+    // A gate the server can't measure: owners aren't tracked on the battlefield (#2295).
+    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
+                         "Permanent.YouCtrl+YouDontOwn | PresentCompare$ LT3")
+                     .supported());
+    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
+                         "Creature.OppOwn | PresentZone$ Graveyard,Battlefield")
+                     .supported());
+    // Off the battlefield a card is listed under its owner, so the same property is read there.
     EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
-                        "Permanent.YouCtrl+YouDontOwn | PresentCompare$ LT3")
+                        "Creature.YouOwn | PresentZone$ Graveyard | PresentCompare$ GE1")
                     .supported());
     // Another zone: All includes the battlefield and the other zones, so the grant is read (the server matches the
     // card's own zone).
@@ -171,10 +177,14 @@ TEST(RemoveTypesStatic, WithPowerOrKeywordsOnlyWhenTheSelectorTestsNoType)
     EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Vehicle | AddKeyword$ "
                          "Crew:5 | RemoveCardTypes$ True | RemoveArtifactTypes$ True")
                      .supported());
-    // AddAbility$ is the ability grant reader's key (TypeGrant allows it), so it doesn't refuse the type change.
+    // An ability grant is another layer read by its own server path, so it no longer blocks the type change
+    // (automated by #1791); a granted static, which may itself change types, still does.
     EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Self | AddType$ Dragon | RemoveCreatureTypes$ True | "
                         "AddAbility$ Pump")
                     .supported());
+    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Self | AddType$ Dragon | RemoveCreatureTypes$ True | "
+                         "AddStaticAbility$ Pump")
+                     .supported());
 }
 
 TEST(RemoveTypesStatic, RealCards)

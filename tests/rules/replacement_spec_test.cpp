@@ -205,14 +205,12 @@ TEST(ReplacementRedirect, OtherLinesHaveNoRedirect)
     EXPECT_EQ(t.kind, ReplacementSpec::SelfEntersTapped);
     EXPECT_TRUE(t.isApplied());
 
-    // A battlefield-destination ChangeZone is not a graveyard redirect: it is a supported MoveBodyLine (S2a1)
-    // that sends the card to exile instead.
+    // A battlefield-destination ChangeZone is not a graveyard redirect.
     const ReplacementSpec bf =
         parse(face("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir",
                    "DB$ ChangeZone | Destination$ Exile | Defined$ ReplacedCard"));
     EXPECT_FALSE(bf.redirect.present);
-    EXPECT_EQ(bf.kind, ReplacementSpec::MoveBodyLine);
-    EXPECT_TRUE(bf.isApplied());
+    expectStillManual(bf);
 
     const ReplacementSpec damage = parse(face("Event$ DamageDone | ValidTarget$ Card.Self | Prevent$ True"));
     EXPECT_FALSE(damage.redirect.present);
@@ -393,16 +391,16 @@ TEST(ReplacementCounterAmount, PlusOneDoubleAndOneFewer)
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
     EXPECT_EQ(s.counterAmount.apply(1), 0);
     EXPECT_EQ(s.counterAmount.apply(0), 0);
-    // Vorinclex, Halving Season: half, rounded down.
-    s = counterLine(kCounters, "X", "ReplaceCount$CounterNum/HalfDown");
-    EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_EQ(s.counterAmount.apply(3), 1);
 }
 
 TEST(ReplacementCounterAmount, UnreadableLinesStayManual)
 {
-    // an amount the layer does not read (a third), other players' counters and the Command zone
+    // an amount the layer does not read (three times), other players' counters and the Command zone
     EXPECT_EQ(counterLine(kCounters, "ReplaceCount$CounterNum/Thrice").kind, ReplacementSpec::Unsupported);
+    // automated by #1811: half, rounded down (Vorinclex, Halving Season).
+    const ReplacementSpec half = counterLine(kCounters, "ReplaceCount$CounterNum/HalfDown");
+    EXPECT_EQ(half.kind, ReplacementSpec::CounterAmountLine);
+    EXPECT_EQ(half.counterAmount.apply(5), 2);
     EXPECT_EQ(counterLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ValidCounterType$ "
                           "P1P1 | ReplaceWith$ Rep",
                           "ReplaceCount$CounterNum/Twice")
@@ -475,13 +473,15 @@ TEST(ReplacementCounterAmount, SourceYouAndPlayerYouLines)
     EXPECT_FALSE(s.counterAmount.cards);
     EXPECT_EQ(s.counterAmount.apply(1), 2);
 
-    // Sources the layer doesn't read stay manual; an opponent source is read (the server knows who put the counters).
-    const ReplacementSpec opponent =
-        oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | "
+    // #1811 reads ValidSource$ Opponent too (Vorinclex, Halving Season): the server passes who puts the counters.
+    s = oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | "
                     "ValidCard$ Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters");
-    EXPECT_EQ(opponent.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_TRUE(opponent.counterAmount.sourceOpponent);
-    EXPECT_EQ(oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ TriggeredCard | "
+    EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
+    EXPECT_TRUE(s.counterAmount.sourceOpponent);
+    EXPECT_FALSE(s.counterAmount.sourceYou);
+
+    // Sources and players the layer doesn't read stay manual.
+    EXPECT_EQ(oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Card.Creature | "
                           "ValidCard$ Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters")
                   .kind,
               ReplacementSpec::Unsupported);
@@ -555,7 +555,8 @@ TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
         parse(face("Event$ DamageDone | Prevent$ True | ValidSource$ Desert | ValidTarget$ Creature.Self"));
     EXPECT_EQ(desert.kind, ReplacementSpec::DamagePrevention);
     EXPECT_TRUE(desert.prevention.permanentSupported());
-    // S5a reads `Self` on an Effect's line against its holder card, so the target filter is understood there too.
+    // automated by #1805: on an Effect's line `Self` is the Effect's holder card, which the server passes as the
+    // line's holder, so the Effect form is read too.
     EXPECT_TRUE(desert.prevention.supported());
 
     const ReplacementSpec you = parse(
@@ -564,14 +565,17 @@ TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
     EXPECT_TRUE(you.prevention.nonCombatOnly);
     EXPECT_TRUE(you.prevention.targetYou);
 
-    // Conditional or unreadable shields stay manual. ActiveZones$ Command is read now (an emblem-like holder,
-    // t5b-repl-prevent-filters); a zone the line never sits in stays manual.
+    // Conditional or unreadable shields stay manual.
     for (const char *line :
          {"Event$ DamageDone | Prevent$ True | ValidTarget$ Card.Self | PlayerTurn$ False",
           "Event$ DamageDone | ActiveZones$ Graveyard | Prevent$ True | ValidTarget$ Creature.YouCtrl"}) {
         const ReplacementSpec s = parse(face(line));
         EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << line;
     }
+    // automated by #2025 (Command-zone holders; kept by #2096).
+    EXPECT_EQ(
+        parse(face("Event$ DamageDone | ActiveZones$ Command | Prevent$ True | ValidTarget$ Creature.YouCtrl")).kind,
+        ReplacementSpec::DamagePrevention);
     // An IsPresent$ gate on the shield's own permanent is read by the selector code now (it is no longer manual).
     const ReplacementSpec present = parse(face("Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.Self | "
                                                "IsPresent$ Artifact.Creature+YouCtrl+attacking"));
@@ -699,7 +703,7 @@ TEST(ReplacementRunChain, PlainDrawLineFillsField)
     EXPECT_EQ(s.runChain->body.api, "MadeUpApi");
     EXPECT_FALSE(s.runChain->optional);
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
-    EXPECT_EQ(s.label, "Draw.Body");
+    EXPECT_EQ(s.label, "Draw.MadeUpApi");
     EXPECT_FALSE(s.isApplied());
     EXPECT_FALSE(s.bodySupported(f)); // the allow-list starts empty
 }
@@ -735,9 +739,14 @@ TEST(ReplacementRunChain, PartialOrWrongEmptyLibraryTripleLeavesFieldEmpty)
                      .runChain.has_value());
 }
 
-TEST(ReplacementRunChain, OtherEventsOrBodiesLeaveFieldEmpty)
+TEST(ReplacementRunChain, OtherEventsReadTheSharedBodyButStayUnsupported)
 {
-    EXPECT_FALSE(parse(drawFace("Event$ GainLife | ValidPlayer$ You | ReplaceWith$ Body")).runChain.has_value());
+    // The shared reader reads any event's `ReplaceWith$` body; the event-keyed allow-list keeps it unsupported.
+    const CardFace gainLife = drawFace("Event$ GainLife | ValidPlayer$ You | ReplaceWith$ Body");
+    const ReplacementSpec other = parse(gainLife);
+    ASSERT_TRUE(other.runChain.has_value());
+    EXPECT_FALSE(other.bodySupported(gainLife));
+    EXPECT_EQ(other.label, "GainLife.MadeUpApi");
     EXPECT_FALSE(parse(drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Missing")).runChain.has_value());
     EXPECT_FALSE(
         parse(drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", "Not a DB ability")).runChain.has_value());
@@ -924,14 +933,19 @@ TEST(ReplacementRunChain, DigBodiesAreSupportedAndNotVetoed)
 
 TEST(ReplacementRunChain, UnreadableDigBodiesStayRefused)
 {
-    for (const char *body : {"DB$ Dig | ChangeNum$ All", "DB$ Dig | DigNum$ 3 | DestinationZone2$ Exile",
-                             "DB$ Dig | DigNum$ 3 | ChangeNum$ Any", "DB$ Dig | DigNum$ 3 | Optional$ True",
-                             "DB$ Dig | DigNum$ 3 | SubAbility$ Next", "DB$ Dig | DigNum$ 3 | ValidTgts$ Player",
-                             "DB$ Dig | DigNum$ 3 | RememberChanged$ True"}) {
+    for (const char *body :
+         {"DB$ Dig | ChangeNum$ All", "DB$ Dig | DigNum$ 3 | DestinationZone2$ Exile",
+          "DB$ Dig | DigNum$ 3 | ChangeNum$ Any", "DB$ Dig | DigNum$ 3 | Optional$ True",
+          "DB$ Dig | DigNum$ 3 | DestinationZone$ Battlefield | Tapped$ True", "DB$ Dig | DigNum$ 3 | SubAbility$ Next",
+          "DB$ Dig | DigNum$ 3 | ValidTgts$ Player", "DB$ Dig | DigNum$ 3 | RememberChanged$ True"}) {
         CardFace f = drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", body);
         const ReplacementSpec s = parse(f);
         EXPECT_FALSE(s.bodySupported(f)) << body;
     }
+    // automated by #2021: DestinationZone$ is read (the registry's Dig handler puts the picks onto the battlefield).
+    CardFace bf = drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body",
+                           "DB$ Dig | DigNum$ 3 | DestinationZone$ Battlefield");
+    EXPECT_TRUE(parse(bf).bodySupported(bf));
 }
 
 // C1-7: `Optional$ True` on a body line, and who decides.
@@ -971,11 +985,14 @@ TEST(ReplacementRunChain, OtherOptionalDecidersStayRefused)
 
 TEST(ReplacementRunChain, OptionalBodiesWithoutAHandlerStayRefused)
 {
-    // An optional body runs when its API is one the planner runs (a PutCounter on the holder is read now, see
-    // t5_repl_draw_bodies_spec_test); an API it can't run stays refused.
+    // A Pump link is not one a draw body may run: the body stays refused.
     CardFace f = drawFace("Event$ Draw | ValidPlayer$ You | Optional$ True | ReplaceWith$ Body",
-                          "DB$ Effect | StaticAbilities$ X");
+                          "DB$ Pump | Defined$ Self | NumAtt$ +1 | NumDef$ +1");
     EXPECT_FALSE(parse(f).bodySupported(f));
+    // automated by #2021: an optional PutCounter on the permanent itself runs (DrawBodyTest.OptionalPutCounter*).
+    CardFace counter = drawFace("Event$ Draw | ValidPlayer$ You | Optional$ True | ReplaceWith$ Body",
+                                "DB$ PutCounter | Defined$ Self | CounterType$ STUDY | CounterNum$ 1");
+    EXPECT_TRUE(parse(counter).bodySupported(counter));
 }
 
 // C1-8: GenericChoice between supported branches (Abundance), DigUntil in the forms the server runs.
@@ -1096,25 +1113,36 @@ TEST(ReplacementRunChain, HandSizeConditionIsReadForOneOrFewer)
 
 TEST(ReplacementRunChain, UnreadableDrawBodiesStayRefused)
 {
-    // Defined$ Opponent, Mandatory$ True and a zero draw are read by the widened chain planner (#2021; the server
-    // skips draws of zero), and an optional draw is asked of the controller like any optional body.
-    for (const char *body : {"DB$ Draw | Defined$ You | NumCards$ X", "DB$ Draw | Defined$ You | SubAbility$ Next",
-                             "DB$ Draw | Defined$ You | ValidTgts$ Player", "DB$ Draw | Defined$ You & You",
-                             "DB$ Draw | NumCards$ ReplaceCount$Number/Times.2"}) {
+    for (const char *body :
+         {"DB$ Draw | Defined$ TriggeredPlayer", "DB$ Draw | Defined$ You | NumCards$ X",
+          "DB$ Draw | Defined$ You | SubAbility$ Next", "DB$ Draw | Defined$ You | ValidTgts$ Player",
+          "DB$ Draw | Defined$ You & You", "DB$ Draw | Defined$ You | UnlessCost$ 1",
+          "DB$ Draw | NumCards$ ReplaceCount$Number/Times.2", "DB$ Draw | NumCards$ 1 | Optional$ True"}) {
         CardFace f =
             drawFace("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ Body", body);
         EXPECT_FALSE(parse(f).bodySupported(f)) << body;
     }
+    // automated by #2021: a Draw link the fast draw body does not read runs link by link through the body planner
+    // (an opponent word, Mandatory$, a zero count).
+    for (const char *body :
+         {"DB$ Draw | Defined$ Opponent", "DB$ Draw | Defined$ You | Mandatory$ True", "DB$ Draw | NumCards$ 0"}) {
+        CardFace f =
+            drawFace("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ Body", body);
+        EXPECT_TRUE(parse(f).bodySupported(f)) << body;
+    }
+    // "May" draws are asked per draw by a handler; a draw body has none.
+    CardFace opt =
+        drawFace("Event$ Draw | ValidPlayer$ Opponent | Optional$ True | ReplaceWith$ Body", "DB$ Draw | Defined$ You");
+    EXPECT_FALSE(parse(opt).bodySupported(opt));
     // Only the first link may draw; a draw after another link has no handler.
     CardFace later =
         drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", "DB$ Dig | DigNum$ 1 | SubAbility$ Next");
     later.svars.insert("Next", "DB$ Draw | Defined$ You");
     EXPECT_FALSE(parse(later).bodySupported(later));
-    // A Number$ other than GE2 keeps the DrawBody conversion out, but a chain body is planned link by link and does
-    // not read it (bodySupported reads runChain->number only in the DrawBody branch).
+    // A Number$ other than GE2 is not read.
     CardFace number = drawFace("Event$ DrawCards | ValidPlayer$ Opponent | Number$ GE3 | ReplaceWith$ Body",
                                "DB$ Draw | Defined$ You");
-    EXPECT_TRUE(parse(number).bodySupported(number));
+    EXPECT_FALSE(parse(number).bodySupported(number));
 }
 
 // S2a2: an enter-tapped line held by an Effect (no ActiveZones$) or active from the command zone.

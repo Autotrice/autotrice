@@ -1,5 +1,5 @@
 // "This spell can't be countered" (Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen) is an
-// applied replacement; conditional and global forms have their own kinds. Scripts are made-up cards.
+// applied replacement; conditional or global forms stay Unsupported. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -30,25 +30,38 @@ TEST(SelfUncounterableSpecTest, PlainSelfFormIsApplied)
     EXPECT_EQ(spec.events, ReplacementSpec::CounterEvent);
 }
 
-TEST(SelfUncounterableSpecTest, ConditionalAndGlobalFormsAreRead)
+TEST(SelfUncounterableSpecTest, ConditionalAndGlobalFormsStayUnsupported)
 {
-    const auto kindOf = [](const char *line) {
+    for (const char *line :
+         {// A condition whose comparison is not read.
+          "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | CheckSVar$ X | SVarCompare$ XX5",
+          // A zone where the shield never is.
+          "Event$ Counter | ValidSA$ Spell | Layer$ CantHappen | ActiveZones$ Graveyard",
+          // An ability kind in ValidSA$.
+          "Event$ Counter | ValidCard$ Card.Other | ValidSA$ Activated | Layer$ CantHappen",
+          "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell,Activated | Layer$ CantHappen"}) {
         CardFace face;
-        return parseReplacement(line, face).kind;
-    };
-    // A CheckSVar$ condition is judged when the counter resolves (CR 101.2), so the self form is still applied.
-    EXPECT_EQ(kindOf("Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | CheckSVar$ X | "
-                     "SVarCompare$ GE5"),
-              ReplacementSpec::SelfCantBeCountered);
-    // A global form is a grant read for the spells its selector matches.
+        EXPECT_EQ(parseReplacement(line, face).kind, ReplacementSpec::Unsupported) << line;
+    }
+}
+
+TEST(SelfUncounterableSpecTest, ReadableConditionalAndGlobalFormsAreApplied)
+{
+    // automated by #1793: a readable condition on the self form, and battlefield grants without ActiveZones$.
+    {
+        CardFace face;
+        EXPECT_EQ(parseReplacement("Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | "
+                                   "CheckSVar$ X | SVarCompare$ GE5",
+                                   face)
+                      .kind,
+                  ReplacementSpec::SelfCantBeCountered);
+    }
     for (const char *line : {"Event$ Counter | ValidSA$ Spell | Layer$ CantHappen",
                              "Event$ Counter | ValidCard$ Card.Other | ValidSA$ Spell | Layer$ CantHappen",
                              "Event$ Counter | ValidSA$ Spell.YouCtrl | Layer$ CantHappen"}) {
-        EXPECT_EQ(kindOf(line), ReplacementSpec::GrantedCantBeCountered) << line;
+        CardFace face;
+        EXPECT_EQ(parseReplacement(line, face).kind, ReplacementSpec::GrantedCantBeCountered) << line;
     }
-    // A ValidSA$ list naming more than one kind of thing to counter stays unsupported.
-    EXPECT_EQ(kindOf("Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell,Activated | Layer$ CantHappen"),
-              ReplacementSpec::Unsupported);
 }
 
 TEST(SelfUncounterableSpecTest, FaceIsAutomatedNotVetoed)

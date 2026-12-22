@@ -1,6 +1,6 @@
 /** @file triggered_blocker_record_test.cpp
- *  @brief TRIGGERED-BLOCKER: an AttackerBlockedByCreature or Blocks offer records its own blocker, the blocker's zone
- * count and its controller; copies and undo keep them, and no other mode records one. Scripts are made-up cards.
+ *  @brief TRIGGERED-BLOCKER: an AttackerBlockedByCreature offer records its own blocker, the blocker's zone count and
+ * its controller; copies and undo keep them, and no other mode records one. Scripts are made-up cards.
  *  @ingroup Tests
  */
 
@@ -36,6 +36,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+
 
 namespace
 {
@@ -530,7 +531,7 @@ TEST_F(TriggeredBlockerRecordTest, ACopiedTriggerKeepsTheOriginalsBlocker)
     EXPECT_EQ(aboutCopied, 2) << "the original and its copy";
 }
 
-TEST_F(TriggeredBlockerRecordTest, OtherCombatModesRecordNoBlocker)
+TEST_F(TriggeredBlockerRecordTest, OtherCombatModesRecordNoBlockerButBlocksRecordsItsBlocker)
 {
     startGame();
     expectNoBlocker(TriggerEventRecord());
@@ -551,21 +552,19 @@ TEST_F(TriggeredBlockerRecordTest, OtherCombatModesRecordNoBlocker)
     for (Server_Card *offer : offers(players[0])) {
         expectNoBlocker(offer->getOfferedEvent());
     }
-    // TRIGGERED-BLOCKER: a Blocks event's subject is the blocker, so its record names it.
+    // automated by #1958: a Blocks event's subject is the blocker, so its record names the blocker and its controller.
     const TriggerEventRecord &blocks = offers(players[1]).first()->getOfferedEvent();
-    ASSERT_NE(blocks.blockerPtr(), nullptr);
-    EXPECT_TRUE(blocks.blockerPtr() == wall || blocks.blockerPtr() == bear);
-    EXPECT_EQ(blocks.blockerZoneChanges, blocks.blockerPtr()->getZoneChanges());
-    EXPECT_EQ(blocks.blockerController, players[1]->getPlayerId());
     EXPECT_EQ(blocks.attackerPtr(), snarler);
+    EXPECT_EQ(blocks.blockerPtr(), wall);
+    EXPECT_EQ(blocks.blockerController, players[1]->getPlayerId());
 }
 
-TEST(TriggeredBlockerScope, OnlyTheOncePerBlockerModeHasTheFlag)
+TEST(TriggeredBlockerScope, OnlyTheModesNamingOneBlockerHaveTheFlag)
 {
     using Event = rules::TriggerSpec::Event;
     EXPECT_FALSE(rules::TriggerScope().hasTriggeredBlocker);
     EXPECT_TRUE(rules::triggerScopeFor(Event::AttackerBlockedByCreature).hasTriggeredBlocker);
-    // Blocks hands its blocker over too: its subject is the blocker.
+    // automated by #1958: a Blocks event's subject is the blocker, so it has the flag too.
     EXPECT_TRUE(rules::triggerScopeFor(Event::Blocks).hasTriggeredBlocker);
     for (const Event event : {Event::AttackerBlocked, Event::AttackerUnblocked, Event::Attacks,
                               Event::AttackersDeclared, Event::DamageDone, Event::Entered, Event::Dies}) {

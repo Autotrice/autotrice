@@ -115,7 +115,7 @@ AnimateSpec ZoneMoveSpec::animateOfStaticEffect(const QString &svarName,
         } else if (key == QLatin1String("AddReplacementEffect") && isExileInsteadOfLeaving(value, svars)) {
             exileIfLeaves = true;
         } else if (key == QLatin1String("RemoveCardTypes") || key == QLatin1String("RemoveSubTypes") ||
-                   key == QLatin1String("RemoveCreatureTypes")) {
+                   key == QLatin1String("RemoveCreatureTypes") || key == QLatin1String("RemoveAllAbilities")) {
             animate.params.append({key, value});
         } else {
             reasons.append(bad); // static abilities, other replacements, RemoveAllAbilities, names...: stay manual
@@ -228,6 +228,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("RememberChanged")) {
             isTrue(key, value, spec.rememberChanged);
+        } else if (key == QLatin1String("RememberSearcher")) {
+            // T6: a search's RememberSearcher$ keeps the found cards for the later links, as RememberChanged$ does.
+            isTrue(key, value, spec.rememberChanged);
         } else if (key == QLatin1String("ForgetChanged")) {
             isTrue(key, value, spec.forgetChanged); // the moved cards are dropped from the remembered set
         } else if (key == QLatin1String("ChooseFromDefined") && !spec.all && !value.isEmpty()) {
@@ -242,13 +245,15 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.rememberLki);
         } else if (key == QLatin1String("Tapped")) {
             isTrue(key, value, spec.tapped);
-        } else if (key == QLatin1String("Shuffle") && !spec.all) {
+        } else if (key == QLatin1String("Shuffle")) {
+            // ZONE-MOVE-OPTIONS: every variant reads it (ChangeZoneAll shuffles after the batch too).
             isTrue(key, value, spec.shuffle);
-        } else if (key == QLatin1String("ShuffleNonMandatory") && !spec.all) {
+        } else if (key == QLatin1String("ShuffleNonMandatory")) {
             isTrue(key, value, spec.shuffleNonMandatory);
         } else if (key == QLatin1String("DifferentNames") && !spec.all) {
             isTrue(key, value, spec.differentNames);
-        } else if (key == QLatin1String("NoShuffle") && !spec.all) {
+        } else if (key == QLatin1String("NoShuffle")) {
+            // Only a library search has anything to not shuffle (checked below, with its origin).
             isTrue(key, value, spec.noShuffle);
         } else if (key == QLatin1String("Attacking")) {
             isTrue(key, value, spec.attacking);
@@ -287,8 +292,10 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             if (!spec.faceDownSetType.contains(QStringLiteral("Creature"))) {
                 refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
             }
-        } else if (key == QLatin1String("ExileFaceDown") && !spec.all) {
-            isTrue(key, value, spec.exileFaceDown); // the exiled cards are face down
+        } else if (key == QLatin1String("ExileFaceDown")) {
+            // ZONE-MOVE-OPTIONS: the cards go to exile face down, for every variant that can exile (ChangeZone,
+            // ChangeZoneAll, Dig). Only a move into exile reads it (checked below).
+            isTrue(key, value, spec.exileFaceDown);
         } else if (key == QLatin1String("StaticEffect") && !spec.all) {
             spec.staticEffect = value; // CHANGEZONE-STATIC
         } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
@@ -303,6 +310,13 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay")) {
             spec.untilHostLeaves =
                 true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
+        } else if (key == QLatin1String("LeaveBattlefield")) {
+            // CHANGEZONE-LEAVE: "if it would leave the battlefield, exile it instead" on an entering card.
+            if (value == QLatin1String("Exile") && !spec.all) {
+                spec.leaveExile = true;
+            } else {
+                refuse(QStringLiteral("param:%1.LeaveBattlefield").arg(ability.api));
+            }
         } else if (key == QLatin1String("AtEOT")) {
             // The end-step duty on the moved permanents, shared with Token/Animate/Pump: only actions the duty
             // runner knows.
@@ -314,8 +328,14 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             spec.targetsController = value;
         } else if (key == QLatin1String("MaxTotalTargetCMC") && !spec.all && !value.trimmed().isEmpty()) {
             spec.maxTotalTargetCmc = value.trimmed();
+        } else if (key == QLatin1String("MaxTotalTargetPower") && !spec.all && !value.trimmed().isEmpty()) {
+            spec.maxTotalTargetPower = value.trimmed();
         } else if (key == QLatin1String("TargetsWithDifferentCMC") && !spec.all) {
             isTrue(key, value, spec.targetsWithDifferentCmc);
+        } else if (key == QLatin1String("TargetsWithSameCreatureType") && !spec.all) {
+            isTrue(key, value, spec.targetsWithSameCreatureType);
+        } else if (key == QLatin1String("TargetsWithDifferentNames") && !spec.all) {
+            isTrue(key, value, spec.targetsWithDifferentNames);
         } else if (key == QLatin1String("WithCountersType") && !spec.all) {
             spec.withCountersType = value.toUpper();
         } else if (key == QLatin1String("WithCountersAmount") && !spec.all) {
@@ -435,7 +455,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
     }
     if (spec.exileFaceDown && spec.destination != Zone::Exile) {
-        refuse(QStringLiteral("param:ChangeZone.ExileFaceDown")); // only an exile can be face down
+        // only an exile can be face down
+        refuse(QStringLiteral("param:%1.ExileFaceDown").arg(ability.api));
     }
     return spec;
 }

@@ -29,8 +29,8 @@ TEST(ChangecombatantsSpecTest, TargetedAttackerPicksNewDefender)
 
 TEST(ChangecombatantsSpecTest, UnsupportedFormsStayManual)
 {
-    // A card made earlier in the chain (Kari Zev's conjured Ragavan).
-    EXPECT_FALSE(supported("DB$ ChangeCombatants | Defined$ Remembered | Attacking$ True"));
+    // A card made earlier in the chain (Kari Zev's conjured Ragavan) is read as Remembered now.
+    EXPECT_TRUE(supported("DB$ ChangeCombatants | Defined$ Remembered | Attacking$ True"));
     // No attacker named at all.
     EXPECT_FALSE(supported("DB$ ChangeCombatants | Attacking$ True"));
     // Blocker reassignment and other Attacking values.

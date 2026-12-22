@@ -95,7 +95,8 @@ TEST(T5ContGainsAbilitiesOfTest, EveryOtherFormStaysManual)
         const QStringList reasons = reasonsOf(kGains + QLatin1String(rest));
         EXPECT_TRUE(std::any_of(reasons.cbegin(), reasons.cend(),
                                 [](const QString &reason) {
-                                    return reason.startsWith(QLatin1String("static-param:Continuous.Gains")) ||
+                                    return reason.startsWith(QLatin1String("static-param:Continuous.Gain")) ||
+                                           reason.startsWith(QLatin1String("param:Continuous.Gain")) ||
                                            reason.startsWith(QLatin1String("zone:")) ||
                                            reason.startsWith(QLatin1String("valid:"));
                                 }))

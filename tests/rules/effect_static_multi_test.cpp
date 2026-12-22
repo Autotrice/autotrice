@@ -155,7 +155,7 @@ TEST(EffectStaticMultiTest, ExileOnMovedWatchesTheStackForRememberedSpells)
         parseMoved("DB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big");
     EXPECT_EQ(stack.reasons, QStringList{});
     EXPECT_EQ(stack.exileOnMoved, QString("Stack"));
-    // ForgetOnMoved watches the same zones as ExileOnMoved, the Stack included (a remembered spell).
+    // ForgetOnMoved still knows only the card zones the server prunes in place.
     EXPECT_FALSE(parseMoved("DB$ Effect | RememberObjects$ Self | ForgetOnMoved$ Stack | StaticAbilities$ Big")
                      .reasons.contains("param:Effect.ForgetOnMoved.Stack"));
     // An unknown zone is still refused.
@@ -199,9 +199,8 @@ TEST(EffectStaticMultiTest, ForgetOnCastRememberedSelectorStaysManual)
                     .reasons.contains("param:Effect.ForgetOnCast.IsRemembered"));
 }
 
-TEST(EffectStaticMultiTest, ForgetOnCastWithATargetStaysManualAndPermanentDurationIsRead)
+TEST(EffectStaticMultiTest, ForgetOnCastWithATargetOrDurationStaysManual)
 {
-    // Duration$ Permanent is the same life the effect has until its spell binds, so it is accepted.
     EXPECT_FALSE(parse("DB$ Effect | StaticAbilities$ Cheaper | ForgetOnCast$ Card.YouCtrl | Duration$ Permanent")
                      .reasons.contains("param:Effect.ForgetOnCast.shape"));
     EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Cheaper | ForgetOnCast$ Card.YouCtrl | ValidTgts$ Creature")
@@ -240,9 +239,9 @@ TEST(EffectStaticMultiTest, EffectOwnerIsReadAsAPlayerReference)
 
 TEST(EffectStaticMultiTest, EffectOwnerFormsTheServerCannotReadStayManual)
 {
+    // Remembered forms are judged by the chain (a producer must come first; t6_chooser_player_params_b_test).
     for (const char *text :
-         {"DB$ Effect | EffectOwner$ RememberedOwner | StaticAbilities$ Cheaper",
-          "DB$ Effect | EffectOwner$ Nonsense | StaticAbilities$ Cheaper",
+         {"DB$ Effect | EffectOwner$ Nonsense | StaticAbilities$ Cheaper",
           "DB$ Effect | EffectOwner$ Player.Opponent | RememberObjects$ Remembered | StaticAbilities$ Cheaper",
           "DB$ Effect | ValidTgts$ Creature | EffectOwner$ TriggeredPlayer | StaticAbilities$ Cheaper",
           "DB$ Effect | ValidTgts$ Player | EffectOwner$ TargetedController | StaticAbilities$ Cheaper"}) {

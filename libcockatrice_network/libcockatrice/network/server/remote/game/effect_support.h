@@ -321,6 +321,10 @@ struct MoveFollowUp
     QString svar;                          ///< the first link after the move (an SVar of @c face)
     const Server_Card *source = nullptr;   ///< the permanent or effect card holding the line
     const Server_Card *moved = nullptr;    ///< the card that moved; the links read it as `Remembered`
+    /// T8-003: counters the body puts on the card where it lands (`WithCountersType$` on its ChangeZone), run before
+    /// the links. Empty when the body puts none.
+    QString counterType;
+    int counterAmount = 0;
 };
 
 /// F2-5: one result of a move that several replacement lines can change in different ways.
@@ -599,6 +603,10 @@ DamageTokenPrevention effectTokenPrevention(Server_Game *game,
 /// so clients can show what a reveal-until effect turned up (cockatrice-commander#636). Ids not in @p library are
 /// skipped.
 void addRevealedCards(Event_GameLogNotice &notice, Server_CardZone *library, const QList<int> &ids);
+
+/// DRAW-REVEAL: the public notice for a draw that reveals what it drew (`Reveal$ True/All`): @p drawnCardIds are
+/// the cards now in @p drawer's hand.
+void noteRevealedDraw(GameEventStorage &ges, Server_Player *drawer, const QList<int> &drawnCardIds);
 
 /// The DAMAGE_PREVENTED notice for damage an effect stopped (effectPreventsDamage), sent to @p noticePlayerId's view.
 void noticeEffectPrevented(GameEventStorage &ges,

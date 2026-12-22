@@ -77,6 +77,12 @@ struct ReplacementBodyRequest
     /// elsewhere).
     int replacedAmount = 0;
     int replacedSourceControllerId = -1;
+    /// S2b: the replaced damage is combat damage, so the redirected damage stays combat for `IsCombat$` lines and
+    /// `Mode$ DamageDone | IsCombat$ True` watchers.
+    bool combat = false;
+    /// S2b: the damage's source card, so the redirected damage can be prevented, note DamageDone triggers and be
+    /// judged for infect or commander damage.
+    Server_Card *replacedSourceCard = nullptr;
     /// S5b: what a replacing Effect remembers, when the line is held by an Effect (@ref hasRemembered). A permanent's
     /// own line leaves it false and its memory is read from the card.
     QList<Server_Card *> rememberedCards;

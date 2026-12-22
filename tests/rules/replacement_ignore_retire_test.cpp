@@ -3,7 +3,6 @@
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
-#include <libcockatrice/rules/begin_phase_skip.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -51,8 +50,15 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
     const Case cases[] = {
         {"Event$ Counter | ActiveZones$ Battlefield | ValidSA$ Spell | ReplaceWith$ Nothing",
          ReplacementSpec::CounterEvent, "replacement:Counter.Nothing", false},
+        // A self can't-be-countered line outside the battlefield stays manual (the IsPresent$ form on the
+        // battlefield is automated by #1793; see below).
+        {"Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | ActiveZones$ Graveyard | Layer$ CantHappen",
+         ReplacementSpec::CounterEvent, "replacement:Counter", true},
         {"Event$ LoseMana | ValidPlayer$ You | ReplaceWith$ ConvertMana | ActiveZones$ Battlefield",
          ReplacementSpec::LoseManaEvent, "replacement:LoseMana.ConvertMana", false},
+        // A skip gated on an unread CheckSVar$ stays manual (the plain skip is automated by #1810; see below).
+        {"Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Untap | Skip$ True | CheckSVar$ X",
+         ReplacementSpec::BeginPhaseEvent, "replacement:BeginPhase", false},
         {"Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True", ReplacementSpec::BeginTurnEvent,
          "replacement:BeginTurn", false},
     };
@@ -72,66 +78,51 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
         EXPECT_FALSE(s.vetoedByStatic) << c.line;
         EXPECT_TRUE(s.vetoReasons.contains(QString::fromLatin1(c.expectedReason))) << c.line;
     }
-}
 
-TEST(ReplacementIgnoreRetireTest, SelfCantBeCounteredIsAnAppliedLine)
-{
-    const char *line = "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | IsPresent$ Card | Layer$ CantHappen";
-    const ReplacementSpec spec = parseReplacement(line);
-    EXPECT_FALSE(spec.isInert()) << line;
-    EXPECT_TRUE(spec.isApplied()) << line;
-    EXPECT_EQ(spec.kind, ReplacementSpec::SelfCantBeCountered) << line;
-    EXPECT_EQ(spec.events, ReplacementSpec::CounterEvent) << line;
-    EXPECT_TRUE(spec.selfOnly) << line;
-
-    const FaceSupport s = supportForReplacement(line);
-    EXPECT_FALSE(s.vetoed) << line;
-    EXPECT_FALSE(s.vetoedByReplacement) << line;
-    EXPECT_TRUE(s.vetoReasons.isEmpty()) << line;
-}
-
-TEST(ReplacementIgnoreRetireTest, BeginPhaseSkipIsReadByItsOwnReaderAndDoesNotVeto)
-{
-    const char *line = "Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Untap | Skip$ True";
-    const ReplacementSpec spec = parseReplacement(line);
-    EXPECT_FALSE(spec.isInert()) << line;
-    // ReplacementSpec leaves the skip to BeginPhaseSkip, so the spec stays Unsupported but the face does not veto.
-    EXPECT_FALSE(spec.isApplied()) << line;
-    EXPECT_EQ(spec.kind, ReplacementSpec::Unsupported) << line;
-    EXPECT_EQ(spec.events, ReplacementSpec::BeginPhaseEvent) << line;
-    EXPECT_TRUE(BeginPhaseSkip::parse(ScriptAbility::parse(QString::fromLatin1(line))).supported) << line;
-
-    const FaceSupport s = supportForReplacement(line);
-    EXPECT_FALSE(s.vetoed) << line;
-    EXPECT_FALSE(s.vetoedByReplacement) << line;
-    EXPECT_TRUE(s.vetoReasons.isEmpty()) << line;
-}
-
-TEST(ReplacementIgnoreRetireTest, GameLossShieldIsReadAndGameWinStaysInert)
-{
-    const char *loss = "Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen";
-    const ReplacementSpec shield = parseReplacement(loss);
-    EXPECT_FALSE(shield.isInert()) << loss;
-    EXPECT_TRUE(shield.isApplied()) << loss; // the can't-lose layer, S5c
-    EXPECT_EQ(shield.kind, ReplacementSpec::GameLossShieldLine) << loss;
-    EXPECT_EQ(shield.events, 0) << loss;
+    // automated by #1793: a conditional self can't-be-countered line is applied by the counter gate.
     {
-        const FaceSupport s = supportForReplacement(loss);
-        EXPECT_FALSE(s.vetoed) << loss;
-        EXPECT_FALSE(s.vetoedByReplacement) << loss;
-        EXPECT_TRUE(s.vetoReasons.isEmpty()) << loss;
+        const char *line =
+            "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | IsPresent$ Card | Layer$ CantHappen";
+        const ReplacementSpec spec = parseReplacement(line);
+        EXPECT_EQ(spec.kind, ReplacementSpec::SelfCantBeCountered) << line;
+        EXPECT_TRUE(spec.isApplied()) << line;
+        EXPECT_FALSE(supportForReplacement(line).vetoed) << line;
+    }
+    // automated by #1810: a plain "skip your untap step" line stays Unsupported as a spec but is applied by
+    // Server_Game::takePhaseSkip (BeginPhaseSkip), so it does not veto the face.
+    {
+        const char *line =
+            "Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Untap | Skip$ True";
+        EXPECT_EQ(parseReplacement(line).kind, ReplacementSpec::Unsupported) << line;
+        const FaceSupport s = supportForReplacement(line);
+        EXPECT_FALSE(s.vetoed) << line;
+        EXPECT_FALSE(s.vetoedByReplacement) << line;
+    }
+}
+
+TEST(ReplacementIgnoreRetireTest, GameLossAndGameWinStayInertAndDoNotVeto)
+{
+    // A GameLoss line the shield reader does not read (outside the battlefield) stays an inert notice.
+    for (const char *line : {"Event$ GameLoss | ActiveZones$ Graveyard | ValidPlayer$ You | Layer$ CantHappen",
+                             "Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Layer$ CantHappen"}) {
+        const ReplacementSpec spec = parseReplacement(line);
+        EXPECT_TRUE(spec.isInert()) << line;
+        EXPECT_EQ(spec.kind, ReplacementSpec::Inert) << line;
+        EXPECT_EQ(spec.events, 0) << line;
+
+        const FaceSupport s = supportForReplacement(line);
+        EXPECT_FALSE(s.vetoed) << line;
+        EXPECT_FALSE(s.vetoedByReplacement) << line;
+        EXPECT_TRUE(s.vetoReasons.isEmpty()) << line;
     }
 
-    const char *win = "Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Layer$ CantHappen";
-    const ReplacementSpec notice = parseReplacement(win);
-    EXPECT_TRUE(notice.isInert()) << win;
-    EXPECT_EQ(notice.kind, ReplacementSpec::Inert) << win;
-    EXPECT_EQ(notice.events, 0) << win;
+    // automated by #1810: a battlefield "you can't lose the game" line is the applied GameLoss shield.
     {
-        const FaceSupport s = supportForReplacement(win);
-        EXPECT_FALSE(s.vetoed) << win;
-        EXPECT_FALSE(s.vetoedByReplacement) << win;
-        EXPECT_TRUE(s.vetoReasons.isEmpty()) << win;
+        const char *line = "Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen";
+        const ReplacementSpec spec = parseReplacement(line);
+        EXPECT_EQ(spec.kind, ReplacementSpec::GameLossShieldLine) << line;
+        EXPECT_TRUE(spec.isApplied()) << line;
+        EXPECT_FALSE(supportForReplacement(line).vetoed) << line;
     }
 }
 

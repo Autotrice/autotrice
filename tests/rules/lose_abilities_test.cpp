@@ -105,10 +105,9 @@ TEST(LoseAbilitiesTest, UnsupportedValuesZonesAndCombinationsStayManual)
                        "RemoveCreatureTypes$ True | RemoveAllAbilities$ True");
     EXPECT_TRUE(reasonsFor(withTypeRemoval).isEmpty()); // layer 4 is TypeGrant's, layer 6 is this static's
 
-    // RemoveLandTypes beside AddType is TypeGrant's (the Blood Moon shape), so the line runs with the removal.
     const QString withLandTypes = QStringLiteral(
         "Mode$ Continuous | Affected$ Land | AddType$ Swamp | RemoveLandTypes$ True | RemoveAllAbilities$ True");
-    EXPECT_TRUE(reasonsFor(withLandTypes).isEmpty()) << reasonsFor(withLandTypes).join(',').toStdString();
+    EXPECT_TRUE(reasonsFor(withLandTypes).isEmpty());
 
     const QString withCda = QStringLiteral(
         "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ 1 | SetToughness$ 1 | RemoveAllAbilities$ True");

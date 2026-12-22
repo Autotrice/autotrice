@@ -105,11 +105,13 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     // MayPlayText$ only labels the choice.
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "EffectZone",
                                           "MayPlay",  "MayPlayText",  "Secondary"};
-    static const QSet<QString> condition = {"Condition",         "CheckSVar", "SVarCompare",    "CheckSecondSVar",
-                                            "SecondSVarCompare", "IsPresent", "PresentCompare", "PresentZone"};
+    static const QSet<QString> condition = {
+        "Condition",      "CheckSVar",        "SVarCompare", "CheckSecondSVar", "SecondSVarCompare",
+        "CheckThirdSVar", "ThirdSVarCompare", "IsPresent",   "PresentCompare",  "PresentZone"};
     bool conditioned = false;
     QString afterStack; ///< ValidAfterStack$: what the spell must be once it is on the stack (lands are not spells)
     QString validSA;    ///< ValidSA$: which spell ability the permission is for
+    QStringList activationZones; ///< ActivationZone$: where the host must be for the static to apply, like EffectZone$
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (isIgnoredParam(key) || allowed.contains(key)) {
@@ -127,8 +129,27 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
                 result.who = Who::CardOwner;
             } else if (who == QLatin1String("ActivePlayer") || who == QLatin1String("Player.Active")) {
                 result.who = Who::ActivePlayer;
+            } else if (who == QLatin1String("Player")) {
+                result.who = Who::AnyPlayer; // every player may play the affected card
             } else {
                 result.reasons.append(QStringLiteral("mayplay:param.MayPlayPlayer")); // Exiler and the rest stay manual
+            }
+        } else if (key == QLatin1String("ActivationZone")) {
+            for (const QString &raw : ability.param(key).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                activationZones.append(raw.trimmed());
+            }
+        } else if (key == QLatin1String("Duration")) {
+            // A Continuous static has no duration of its own: the effect hosting it ends it. `Permanent` and
+            // `UntilHostLeavesPlay` are the two spellings that say exactly that.
+            const QString duration = ability.param(key).trimmed();
+            if (duration != QLatin1String("Permanent") && duration != QLatin1String("UntilHostLeavesPlay")) {
+                result.reasons.append(QStringLiteral("mayplay:param.Duration"));
+            }
+        } else if (key == QLatin1String("CharacteristicDefining")) {
+            // A CDA-like static: it works in every zone. The permission is read from the host wherever it is, so
+            // the flag adds nothing here; any other value is not read.
+            if (ability.param(key).trimmed() != QLatin1String("True")) {
+                result.reasons.append(QStringLiteral("mayplay:param.CharacteristicDefining"));
             }
         } else if (key == QLatin1String("MayPlayWithFlash")) {
             if (ability.param(key).trimmed() == QLatin1String("True")) {
@@ -248,12 +269,29 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             result.reasons.append(QStringLiteral("mayplay:effect-zone.") + effectZone);
         }
     }
+    // ActivationZone$ on a static repeats EffectZone$ ("this works from your graveyard"): every zone it names must be
+    // one the host is already read in. A zone the server has no place for keeps the reason.
+    for (const QString &zone : activationZones) {
+        bool covered = false;
+        for (const QString &word : result.effectZone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            covered = covered || word.trimmed() == zone;
+        }
+        if (!covered) {
+            result.reasons.append(QStringLiteral("mayplay:param.ActivationZone"));
+            break;
+        }
+    }
 
     QString selector = ability.param(QStringLiteral("Affected")).trimmed();
     if (selector.isEmpty()) {
-        result.reasons.append(QStringLiteral("mayplay:no-affected"));
-        return result;
+        // Forge's Continuous statics default to the card itself: "you may cast CARDNAME ...".
+        selector = QStringLiteral("Card.Self");
     }
+    // Two exile references name the same cards from different sides: `ExiledWithEffectSource` is the effect
+    // source's point of view of `ExiledWithSource`, and an imprinted card exiled with the source is an imprinted
+    // card for the type-sharing properties.
+    selector.replace(QLatin1String("Imprinted.ExiledWithSource"), QLatin1String("Imprinted"));
+    selector.replace(QLatin1String("ExiledWithEffectSource"), QLatin1String("ExiledWithSource"));
     // TopLibrary is a position, not a type: every alternative must carry it for the permission to be top-only.
     int withTop = 0;
     QStringList alternatives = selector.split(QLatin1Char(','));
@@ -284,7 +322,9 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         }
     }
     result.topOnly = withTop > 0 && withTop == alternatives.size();
-    if (withTop > 0 && !result.topOnly) {
+    // A price-only line lists no permission, so where in the zone the card sits changes nothing: a mixed top
+    // selector is only a problem for a real library permission (like `library-not-top` below).
+    if (!result.costOnly && withTop > 0 && !result.topOnly) {
         result.reasons.append(QStringLiteral("mayplay:top-library-mixed"));
     }
     if (!result.costOnly && zoneWords.contains(QStringLiteral("Library")) && !result.topOnly) {

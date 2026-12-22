@@ -38,6 +38,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 namespace
 {
 
@@ -247,6 +249,15 @@ protected:
         return n;
     }
 
+    static QList<int> libraryIds(Server_Player *player)
+    {
+        QList<int> ids;
+        for (const Server_Card *card : player->getZones().value(ZoneNames::DECK)->getCards()) {
+            ids.append(card->getId());
+        }
+        return ids;
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -434,6 +445,8 @@ TEST_F(ChangeZoneSourceTooTest, BothOwnersShuffle)
     Server_Card *bear = put(other, "Test Bear", ZoneNames::TABLE);
     const int mine = me->getZones().value(ZoneNames::DECK)->getCards().size();
     const int theirs = other->getZones().value(ZoneNames::DECK)->getCards().size();
+    const QList<int> mineOrder = libraryIds(me);
+    const QList<int> theirsOrder = libraryIds(other);
     Server_Card *token = activate(me, stalker);
     ASSERT_NE(token, nullptr);
     ASSERT_EQ(arrow(me, token, bear), Response::RespOk);
@@ -444,10 +457,11 @@ TEST_F(ChangeZoneSourceTooTest, BothOwnersShuffle)
     EXPECT_EQ(other->getZones().value(ZoneNames::DECK)->getCards().size(), theirs + 1);
     EXPECT_EQ(count(me, ZoneNames::DECK, "Test Stalker"), 1);
     EXPECT_GE(testRng.calls - draws, mine + theirs) << "both libraries were shuffled";
-    // Whole-state undo puts both libraries back as they were, shuffle included.
-    EXPECT_EQ(undoResolve(me), Response::RespOk) << "the undo restores the shuffled libraries";
-    EXPECT_EQ(me->getZones().value(ZoneNames::DECK)->getCards().size(), mine);
-    EXPECT_EQ(other->getZones().value(ZoneNames::DECK)->getCards().size(), theirs);
+    ASSERT_EQ(undoResolve(me), Response::RespOk) << "both shuffles are taken back";
+    EXPECT_EQ(count(me, ZoneNames::TABLE, "Test Stalker"), 1);
+    EXPECT_EQ(count(other, ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(libraryIds(me), mineOrder) << "the order the shuffle replaced is back";
+    EXPECT_EQ(libraryIds(other), theirsOrder) << "the order the shuffle replaced is back";
 }
 
 TEST_F(ChangeZoneSourceTooTest, GraveyardSourceReturnsWithItsTarget)

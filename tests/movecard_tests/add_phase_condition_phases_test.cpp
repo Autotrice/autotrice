@@ -32,6 +32,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+
 namespace
 {
 
@@ -98,14 +99,16 @@ const char *kScripts[][2] = {
     {"Test Add Main", "Name:Test Add Main\nManaCost:1\nTypes:Sorcery\nA:SP$ AddPhase | ExtraPhase$ Combat | "
                       "ConditionPhases$ Main1,Main2 | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
     {"Test Add Bad", "Name:Test Add Bad\nManaCost:1\nTypes:Sorcery\nA:SP$ AddPhase | ExtraPhase$ Combat | "
-                     "ConditionPhases$ Main\n"},
+                     "ConditionPhases$ Main1,Bogus\n"},
+    {"Test Add Plain Main", "Name:Test Add Plain Main\nManaCost:1\nTypes:Sorcery\nA:SP$ AddPhase | "
+                            "ExtraPhase$ Combat | ConditionPhases$ Main\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Add Main", "Test Add Bad"}) {
+    for (const char *name : {"Test Add Main", "Test Add Bad", "Test Add Plain Main"}) {
         for (int copy = 0; copy < 4; ++copy) {
             deck.addCard(name, "main");
         }
@@ -243,7 +246,7 @@ TEST_F(ConditionPhasesTest, SupportCheck)
     const QStringList unknown =
         checkAbilityLink(ScriptAbility::parse("SP$ AddPhase | ExtraPhase$ Combat | ConditionPhases$ Main1,Bogus"));
     EXPECT_TRUE(unknown.contains("param:AddPhase.ConditionPhases"));
-    // Plain "Main" means both main phases, which the resolver reads (add_phase.cpp).
+    // Plain "Main" means both main phases (automated by #1757).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddPhase | ExtraPhase$ Combat | ConditionPhases$ Main")),
               QStringList{});
 }
@@ -294,19 +297,23 @@ TEST_F(ConditionPhasesTest, UndoRemovesTheQueuedPhase)
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 
-TEST_F(ConditionPhasesTest, PlainMainAddsInBothMainPhases)
+TEST_F(ConditionPhasesTest, UnknownPhaseNameStaysManual)
 {
     startGame();
     Server_Player *caster = players[game->getActivePlayer()];
     game->setActivePhase(kMain1);
-    Server_Card *spell = put(caster, "Test Add Bad", ZoneNames::STACK);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(caster, spell, ges), Response::RespOk);
-    EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
-    // Undo takes the queued phase back (and the spell to the stack), so the same spell can resolve again in main 2.
-    ASSERT_EQ(undoResolve(caster), Response::RespOk);
+    resolve(caster, put(caster, "Test Add Bad", ZoneNames::STACK), ges);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
+}
+
+// Plain "Main" holds in either main phase (automated by #1757).
+TEST_F(ConditionPhasesTest, PlainMainHoldsInBothMainPhases)
+{
+    startGame();
+    Server_Player *caster = players[game->getActivePlayer()];
     game->setActivePhase(kMain2);
-    ASSERT_EQ(resolve(caster, spell, ges), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test Add Plain Main", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
 }

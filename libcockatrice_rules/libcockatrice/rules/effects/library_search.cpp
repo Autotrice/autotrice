@@ -82,12 +82,41 @@ QStringList eachChangeTypes(const QString &changeType)
 namespace
 {
 
-/// RAMP-SEARCH: whether every path from @p next to the end of the chain shuffles the library, so a link that says
-/// `Shuffle$ False` or `NoShuffle$ True` is safe to automate. A shuffle is `DB$ Shuffle`, a `ChangeZone` /
-/// `ChangeZoneAll` that shuffles a library (`Shuffle$ True` out of or into one), or a plain library search that does
-/// not say `Shuffle$ False` / `NoShuffle$ True` (a search shuffles by default). A `Branch$` shuffles only when both
-/// of its branches do; a gated or optional link may be skipped, and its shuffle with it.
-bool chainShuffles(const QString &next, const QMap<QString, QString> &svars, int depth)
+/// The player a Forge player word names, normalized so the same library matches however it is spelled: an absent
+/// name is the caster.
+QString libraryOwner(const QString &who)
+{
+    const QString text = who.trimmed();
+    if (text.isEmpty() || text == QLatin1String("You") || text == QLatin1String("Caster")) {
+        return QStringLiteral("You");
+    }
+    if (text == QLatin1String("Opponent") || text == QLatin1String("Opponents")) {
+        return QStringLiteral("Opponent");
+    }
+    if (text == QLatin1String("Player") || text == QLatin1String("All")) {
+        return QStringLiteral("Player");
+    }
+    return text;
+}
+
+/// The library a link shuffles: the player its `Defined$` names (a `Shuffle`), or the player whose zone a move acts
+/// on (`DefinedPlayer$` first, then `Defined$`), else the caster's.
+QString shuffledLibrary(const ScriptAbility &link)
+{
+    const QString player = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+    if (!player.isEmpty()) {
+        return libraryOwner(player);
+    }
+    return libraryOwner(link.param(QStringLiteral("Defined")));
+}
+
+/// RAMP-SEARCH: whether every path from @p next to the end of the chain shuffles the searched library (@p searched,
+/// the searcher's player word), so a link that says `Shuffle$ False` or `NoShuffle$ True` is safe to automate. A
+/// shuffle is `DB$ Shuffle`, a `ChangeZone` / `ChangeZoneAll` that shuffles the searched library (`Shuffle$ True` out
+/// of or into it), or a plain library search that does not say `Shuffle$ False` / `NoShuffle$ True` (a search
+/// shuffles by default). A `Branch$` shuffles only when both of its branches do; a gated or optional link may be
+/// skipped, so its own shuffle does not count, but its `SubAbility` still runs and is walked.
+bool chainShuffles(const QString &next, const QMap<QString, QString> &svars, int depth, const QString &searched)
 {
     if (next.isEmpty() || depth >= 12 || !svars.contains(next)) {
         return false;
@@ -99,34 +128,39 @@ bool chainShuffles(const QString &next, const QMap<QString, QString> &svars, int
     if (link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost")) ||
         std::any_of(link.params.cbegin(), link.params.cend(),
                     [](const auto &pair) { return pair.first.startsWith(QLatin1String("Condition")); })) {
-        return false;
+        return chainShuffles(link.param(QStringLiteral("SubAbility")), svars, depth + 1, searched);
     }
-    if (link.api == QLatin1String("Shuffle")) {
+    if (link.api == QLatin1String("Shuffle") && !link.has(QStringLiteral("ValidTgts")) &&
+        shuffledLibrary(link) == searched) {
         return true;
     }
     if (link.api == QLatin1String("Branch")) {
-        return chainShuffles(link.param(QStringLiteral("TrueSubAbility")), svars, depth + 1) &&
-               chainShuffles(link.param(QStringLiteral("FalseSubAbility")), svars, depth + 1);
+        return chainShuffles(link.param(QStringLiteral("TrueSubAbility")), svars, depth + 1, searched) &&
+               chainShuffles(link.param(QStringLiteral("FalseSubAbility")), svars, depth + 1, searched);
     }
     if ((link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
         link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True") &&
         (link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library") ||
-         link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library"))) {
+         link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) &&
+        shuffledLibrary(link) == searched) {
         return true;
     }
     if (link.api == QLatin1String("ChangeZone") && !link.has(QStringLiteral("ValidTgts")) &&
         !link.has(QStringLiteral("Defined")) &&
         link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
         link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") &&
-        link.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True")) {
+        link.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True") &&
+        shuffledLibrary(link) == searched) {
         return true;
     }
-    return chainShuffles(link.param(QStringLiteral("SubAbility")), svars, depth + 1);
+    return chainShuffles(link.param(QStringLiteral("SubAbility")), svars, depth + 1, searched);
 }
 
 bool laterLinkShuffles(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
-    return svars && chainShuffles(ability.param(QStringLiteral("SubAbility")), *svars, 0);
+    // Only a shuffle of the library the search acted on settles the search's own shuffle.
+    return svars && chainShuffles(ability.param(QStringLiteral("SubAbility")), *svars, 0,
+                                  libraryOwner(ability.param(QStringLiteral("DefinedPlayer"))));
 }
 
 } // namespace
@@ -206,6 +240,8 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
+    // T6: RememberSearcher$ remembers the found cards, like RememberChanged$ (the handler reads the spec flag).
+    allowed.insert(QStringLiteral("RememberSearcher"));
     if (ability.has(QStringLiteral("ValidTgts"))) {
         allowed.unite({QStringLiteral("ValidTgts"), QStringLiteral("TargetMin"), QStringLiteral("TargetMax")});
     }
@@ -264,9 +300,11 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         }
     }
     // Q6b: only the caster's own search imprints the found cards on the source (distant_memories); a search of
-    // another player's library by their choice keeps its pick on their side.
-    if (ability.has(QStringLiteral("Imprint")) &&
-        (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("DefinedPlayer")))) {
+    // another player's library by their choice keeps its pick on their side. T6: `Chooser$ You` means the caster
+    // picks even when `DefinedPlayer$` names the library's owner (Jace, Architect of Thought), so it imprints.
+    const bool casterChooses = ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("You");
+    if (ability.has(QStringLiteral("Imprint")) && (ability.has(QStringLiteral("ValidTgts")) ||
+                                                   (ability.has(QStringLiteral("DefinedPlayer")) && !casterChooses))) {
         reasons.append(QStringLiteral("param:ChangeZone.Imprint"));
     }
     if (ability.has(QStringLiteral("ForgetOtherRemembered")) &&
@@ -418,8 +456,19 @@ void registerShuffleChecks(EffectRegistry &registry)
 {
     EffectCheck check;
     check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        static const QSet<QString> allowed = {"Defined"};
-        QStringList reasons = checkLinkParams(ability, allowed, playerChosen); // Defined$ must name the caster
+        // T6-VALIDTGTS: `ValidTgts$ Player` names the player who shuffles (the handler shuffles that target's
+        // library); one player only, and `Defined$` may not name someone else.
+        QSet<QString> allowed = {"Defined"};
+        if (ability.has(QStringLiteral("ValidTgts"))) {
+            allowed.unite({QStringLiteral("ValidTgts"), QStringLiteral("TargetMin"), QStringLiteral("TargetMax"),
+                           QStringLiteral("TgtPrompt")});
+        }
+        QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+        reasons.append(playerOnlyTargetReasons(ability));
+        if (ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
+            ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+            reasons.append(QStringLiteral("param:Shuffle.Defined"));
+        }
         return reasons;
     };
     registry.add(QStringLiteral("Shuffle"), check);

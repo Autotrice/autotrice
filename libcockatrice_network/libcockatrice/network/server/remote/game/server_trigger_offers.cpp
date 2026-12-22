@@ -17,8 +17,10 @@
 #include "server_player.h"
 #include "server_prompt.h"
 #include "server_rules_support.h"
+#include "undo_entries.h"
 
 #include <QHash>
+#include <QMap>
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
@@ -642,6 +644,17 @@ void offerTriggers(Server_Game *game,
                 w.printedLost = (loss.kind == AbilityLossKind::Lost);
                 w.lossUnknown = (loss.kind == AbilityLossKind::Unknown);
                 watchers.append(w);
+                // U-MECH-MUTATE: every card merged into a permanent keeps its own trigger lines. One watcher per
+                // component, named after it, so its offers carry that component's name and its own line index and
+                // resolve against its own script. Ability loss is the host's, for all of them.
+                if (card->isMerged() && card->getCopyOf().isEmpty()) {
+                    for (const Server_Card *component : card->getMergedCards()) {
+                        Watcher merged{card, -1, component->getName(), component->getProviderId(), QString(), player};
+                        merged.printedLost = w.printedLost;
+                        merged.lossUnknown = w.lossUnknown;
+                        watchers.append(merged);
+                    }
+                }
             }
         }
     }
@@ -1221,10 +1234,19 @@ void offerTriggers(Server_Game *game,
                 return watcher.card && judged.attachedBy.contains(reinterpret_cast<quintptr>(watcher.card.data()));
             };
             if (event.kind == rules::TriggerSpec::Event::CounterAddedOnce ||
-                event.kind == rules::TriggerSpec::Event::CounterAdded) {
-                // ValidSource$ (Mode$ CounterPlayerAddedAll, CounterAdded): who put the counters on.
-                context.sourceKnown = event.counterPutter >= 0;
-                context.sourceIsController = event.counterPutter == watcher.controller->getPlayerId();
+                event.kind == rules::TriggerSpec::Event::CounterAdded ||
+                event.kind == rules::TriggerSpec::Event::CounterRemovedOnce ||
+                event.kind == rules::TriggerSpec::Event::CounterRemoved) {
+                // ValidSource$ / ValidPlayer$: who put the counters on or took them off. The counter actor when
+                // the turn history named one, else the player the counter change was made by.
+                const int actor = event.counterPutter >= 0 ? event.counterPutter : event.sourceControllerId;
+                context.sourceKnown = actor >= 0;
+                context.sourceIsController = actor == watcher.controller->getPlayerId();
+            }
+            if (event.kind == rules::TriggerSpec::Event::Taps || event.kind == rules::TriggerSpec::Event::Untaps) {
+                // ValidPlayer$: who tapped or untapped it, carried as the event's source controller.
+                context.sourceKnown = event.sourceControllerId >= 0;
+                context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
             }
             if (rule->subjectIsSpell) {
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
@@ -1238,11 +1260,14 @@ void offerTriggers(Server_Game *game,
                 context.casterIsEnchantedPlayer = watcher.card && event.controllerId >= 0 &&
                                                   watcher.card->getEnchantedPlayerId() == event.controllerId;
                 context.spell.card.youControl = context.casterIsController;
+                // IsSingleTarget$: the event says whether the spell or ability has one target and can have no other.
+                context.spellOnlyTarget = event.spellOnlyTarget;
                 // `Card.ChosenType` / `.ChosenColor`: the chosen state is the trigger source's, read from the
                 // permanent that watches the cast (Reflections of Littjara). No source card: unanswerable.
                 context.spell.card.sourceChosenKnown = watcher.card != nullptr;
                 context.spell.card.sourceChosenType = watcher.card ? watcher.card->getChosenType() : QString();
                 context.spell.card.sourceChosenColor = watcher.card ? watcher.card->getChosenColor() : QString();
+                context.spell.card.sourceChosenName = watcher.card ? watcher.card->getChosenName() : QString();
                 // M1-4: `MayPlaySource` asks whether this watcher's own permission let the spell be cast.
                 // CS7: two permissions covering the cast leave the answer Unknown for each of them (CR 601.2: the
                 // player picks); `castSources` lists them, so a watcher not in it is a plain No.
@@ -1283,7 +1308,6 @@ void offerTriggers(Server_Game *game,
                     };
                     context.spellTargetEvent = true;
                     context.spellTarget = toFacts(event.target);
-                    context.spellOnlyTarget = event.spellOnlyTarget;
                     context.priorTargets.clear();
                     for (const SpellTargetRecord &prior : event.priorTargets) {
                         context.priorTargets.append(toFacts(prior));
@@ -1313,6 +1337,8 @@ void offerTriggers(Server_Game *game,
             } else if (rule->subjectIsPlayer) {
                 // A player drew or gained life: no card is named, only whose it happened to.
                 context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();
+                // `Player.Active` / `+Active` / `+!Active`: the player it happened to is (not) the turn player.
+                context.subjectIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
                 context.firstCardInDrawStep =
                     event.kind == rules::TriggerSpec::Event::Drawn ? event.firstCardInDrawStep : -1;
@@ -1329,6 +1355,10 @@ void offerTriggers(Server_Game *game,
             } else if (rule->subjectless) {
                 // No card moved: there is no subject to judge, only whose turn it is.
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
+                // FirstUpkeepThisGame$: the first upkeep the game ever offered is turn 1's first upkeep (an
+                // extra turn never comes before turn 1, and an extra upkeep is the second of its turn).
+                context.firstUpkeepThisGame = event.kind == rules::TriggerSpec::Event::Phase && event.phase == 1 &&
+                                              context.phaseCount == 1 && game->getTurnNumber() == 1;
                 context.turnPlayerIsMonarch =
                     event.turnPlayerId >= 0 &&
                     game->getDesignationHolder(Command_SetDesignation::MONARCH) == event.turnPlayerId;
@@ -1378,6 +1408,7 @@ void offerTriggers(Server_Game *game,
                                       : watcher.card        ? (subject && watcher.card.data() == subject)
                                                             : watcher.leaverEvent == e;
                 context.destinationZone = event.destinationZone;
+                context.destroyed = event.destroyed;
                 // DAMAGED-BY: the watcher as it is now, or as it left in this command.
                 context.damagedBySource =
                     watcher.effectId < 0 &&
@@ -1537,6 +1568,7 @@ void offerTriggers(Server_Game *game,
                     fillAttacked(context, event.defenderPlayerId, event.defenderCardId, event.defenderIsPlaneswalker,
                                  event.defenderIsBattle);
                     context.attackAlone = event.attackAlone;
+                    context.attackerIsController = event.controllerId == watcherId;
                     context.attackerControllerIsEnchantedPlayer =
                         watcher.card && watcher.card->getEnchantedPlayerId() == event.controllerId;
                     // ValidAttackersAmount$: the declaration's attackers (OneTarget: those at this target) as this
@@ -2691,6 +2723,9 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::Drawn, // a Draw effect's cards
         Event::Taps, Event::Untaps, Event::BecomeMonstrous,
         Event::TurnFaceUp, // a SetState effect turned a face-down permanent up (the flip hook notes the same event)
+        // A Room's door an effect unlocked or locked (UnlockDoor), and the second door's FullyUnlock: the active face
+        // moves to the door the effect left showing, so the offer is that half's trigger.
+        Event::DoorUnlocked, Event::FullyUnlock,
         // counters an effect or an ability put on or took off (costs too)
         Event::CounterAddedOnce, Event::CounterAdded, Event::CounterRemovedOnce, Event::CounterRemoved,
         Event::Transformed, Event::Scry, Event::Surveil, Event::RingTempts, Event::RingTemptsPlayer,
@@ -2721,6 +2756,8 @@ bool offeredByAutomation(const TriggerEvent &event)
         // performed by their handler during a resolve.
         Event::PhaseIn, Event::PhaseOut, Event::PhaseOutAll, Event::Unattached, Event::Fight, Event::FightOnce,
         Event::Investigated, Event::Connives, Event::Discover,
+        // A manifest dread and a library search are performed by their handler during a resolve.
+        Event::ManifestDread, Event::SearchedLibrary,
         // A counterspell resolved by an effect (Step::Counter in the resolver).
         Event::Countered,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
@@ -2750,9 +2787,11 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
     ResolveRecord first;
     ResolveRecord all; // what every resolve here recorded, for one undo unit
     QList<QPair<int, int>> madeOffers;
+    QMap<int, QList<QPair<int, int>>> madeOffersByPass; // the offers each pass's zone batches made
     bool any = false;
     int firstPlayerId = -1;
     QString firstName;
+    QList<QPair<int, ResolveRecord>> made; // each resolve on its own, with the pass it ran in
     for (int pass = 0; pass < kMaxPasses && !queue.isEmpty(); ++pass) {
         bool progressed = false;
         for (const QPair<int, int> &entry : queue) {
@@ -2791,6 +2830,16 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
             all.offeredTokens.append(record.offeredTokens);
             all.resolvedLimitUses.append(record.resolvedLimitUses);
             all.citysBlessingGrantedTo.append(record.citysBlessingGrantedTo);
+            {
+                ResolveRecord own = record;
+                own.kind = ResolveRecord::Spell;
+                own.noSpell = true;
+                own.spellCardId = -1;
+                own.spellWasToken = false;
+                own.spellName = cardName;
+                own.casterPlayerId = player->getPlayerId();
+                made.append({pass, own});
+            }
             progressed = true;
             Event_GameLogNotice notice;
             notice.set_card_name(cardName.toStdString());
@@ -2809,6 +2858,7 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
         QList<QPair<int, int>> created;
         offerZoneBatches(ges, &created);
         madeOffers.append(created);
+        madeOffersByPass[pass].append(created);
         queue.clear();
         queue.swap(staticOfferQueue); // static offers this pass made run in the next one
     }
@@ -2824,17 +2874,32 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
         joinToLastResolve(all);
         return;
     }
-    // After combat damage, a manual move or a phase change there is no spell record to join: one of its own, with
-    // no spell to put back (noSpell).
-    first.steps.append(all.steps);
-    first.offeredTokens = all.offeredTokens;
-    first.resolvedLimitUses = all.resolvedLimitUses;
-    first.citysBlessingGrantedTo = all.citysBlessingGrantedTo;
-    first.kind = ResolveRecord::Spell;
-    first.noSpell = true;
-    first.spellCardId = -1;
-    first.spellWasToken = false;
-    first.spellName = firstName;
-    first.casterPlayerId = firstPlayerId;
-    pushResolveRecord(first);
+    // After combat damage, a manual move or a phase change there is no spell record to join: each trigger is a record
+    // of its own, with no spell to put back (noSpell), so each can be undone alone. Triggers one pass resolved
+    // together share a group id, for a client that shows them as one line with a count.
+    undoentries::closeSegment(this); // what the command did before the triggers keeps its own entry
+    // Each pass's offers ride on the last trigger of that pass: undo takes the newest first, so the tokens a pass's
+    // batch offered are withdrawn when its group is taken back, not only with the final trigger.
+    for (int i = 0; i < made.size(); ++i) {
+        const bool lastOfPass = i + 1 == made.size() || made.at(i + 1).first != made.at(i).first;
+        if (lastOfPass) {
+            made[i].second.offeredTokens.append(madeOffersByPass.value(made.at(i).first));
+        }
+    }
+    for (int i = 0; i < made.size(); ++i) {
+        int groupStart = i;
+        int groupEnd = i;
+        while (groupEnd + 1 < made.size() && made.at(groupEnd + 1).first == made.at(i).first) {
+            ++groupEnd;
+        }
+        const int size = groupEnd - groupStart + 1;
+        const int groupId = size > 1 ? undoentries::newGroupId(this) : 0;
+        for (int j = groupStart; j <= groupEnd; ++j) {
+            ResolveRecord record = made.at(j).second;
+            record.groupId = groupId;
+            record.groupSize = size;
+            pushResolveRecord(record);
+        }
+        i = groupEnd;
+    }
 }

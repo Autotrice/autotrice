@@ -957,9 +957,11 @@ bool selectorTestsNoType(const QString &selector, bool keepsCreature = false)
     // A line that never takes the Creature card type away leaves a bare `Creature` test true in every layer.
     const QSet<QString> bases =
         keepsCreature ? QSet<QString>{"Card", "Permanent", "Creature"} : QSet<QString>{"Card", "Permanent"};
+    // IsRemembered reads the effect's remembered set, never a type: a type change on the same line can't change
+    // which cards it names.
     static const QSet<QString> props = {"Self",    "Other",      "Enchanted", "EnchantedBy", "EquippedBy",
                                         "YouCtrl", "OppCtrl",    "tapped",    "untapped",    "attacking",
-                                        "token",   "YouDontOwn", "YouOwn"};
+                                        "token",   "YouDontOwn", "YouOwn",    "IsRemembered"};
     for (const QString &term : selector.split(QLatin1Char(','))) {
         const QString base = term.section(QLatin1Char('.'), 0, 0).trimmed();
         if (!bases.contains(base)) {
@@ -1141,6 +1143,8 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         }
         if (type == QLatin1String("AllBasicLandType")) {
             result.types += basics;
+        } else if (type == QLatin1String("AllNonBasicLandType")) {
+            result.allNonBasicLandTypes = true; // expanded by the server, which has the library's land types
         } else if (type == QLatin1String("ChosenType")) {
             result.chosenType = true;
         } else if (type.contains(QLatin1Char(' ')) || type.startsWith(QLatin1String("Chosen")) ||

@@ -62,7 +62,10 @@ QStringList checkEachDamage(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("param:EachDamage.EachToItself"));
         }
     } else if (ability.has(QStringLiteral("ValidTgts"))) {
-        if (ability.has(QStringLiteral("Defined"))) {
+        // t8-023: `Defined$ Targeted` names the very card the arrow chose (each_damage_handler reads ctx.targets);
+        // any other Defined$ beside ValidTgts$ names a second subject the handler would ignore.
+        if (ability.has(QStringLiteral("Defined")) &&
+            ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Targeted")) {
             reasons.append(QStringLiteral("targets:EachDamage.defined"));
         } else if (const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
                    spec.players != TargetSpec::None && (spec.hasCards || spec.activeOnly)) {

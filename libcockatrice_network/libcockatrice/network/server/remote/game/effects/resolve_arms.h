@@ -76,6 +76,8 @@ struct Step
     bool shuffle = false;
     /// LeaveBattlefield: the cards are sacrificed (noted for Mode$ Sacrificed triggers and TurnHistory::sacrifices)
     bool sacrificed = false;
+    /// LeaveBattlefield: the cards are destroyed (a Destroy effect or lethal damage), for Mode$ Destroyed (#2269)
+    bool destroyed = false;
     /// LeaveBattlefield: the permanent whose exploit ability this sacrifice is (Mode$ Exploited); null otherwise
     Server_Card *exploiter = nullptr;
     /// LeaveBattlefield: the permanent whose graveyard redirect sent these cards to `destination` (one notice per step)
@@ -120,6 +122,8 @@ struct Step
     /// F1-5: an amount that reads what an earlier link changes is worked out when the step is reached (false: it can't
     /// be read now, the step is reported like an unreadable guard). The signed change, as `amount` is.
     guardedeffect::AmountReader lateAmount = {};
+    /// Draw: the drawn cards are revealed to everyone (`Reveal$ True/All`).
+    bool reveal = false;
 };
 
 /// The one target an arrow from the spell points at.

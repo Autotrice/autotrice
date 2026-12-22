@@ -50,8 +50,19 @@ void checkOptionalForCaster(const ScriptAbility &ability, QStringList &reasons)
 
 QStringList checkScry(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ScryNum", "Defined"};
+    // T6-VALIDTGTS: `ValidTgts$ Player` names the player who scries: the handler looks at that player's library and
+    // asks them to order it. The arrow is the link's own (one player), and `Defined$` may not name another player.
+    QSet<QString> allowed = {"ScryNum", "Defined"};
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        allowed.unite({QStringLiteral("ValidTgts"), QStringLiteral("TargetMin"), QStringLiteral("TargetMax"),
+                       QStringLiteral("TgtPrompt")});
+    }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    reasons.append(playerOnlyTargetReasons(ability));
+    if (ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
+        ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+        reasons.append(QStringLiteral("param:Scry.Defined"));
+    }
     checkOptionalForCaster(ability, reasons);
     if (!ability.has(QStringLiteral("ScryNum"))) {
         // Without ScryNum$ it is scry 1, as in Forge.
@@ -86,6 +97,10 @@ QStringList checkSurveil(const ScriptAbility &ability, bool playerChosen, const 
         ability.param(QStringLiteral("RememberKept")).trimmed() == QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Surveil.RememberKept")); // one card goes one way
     }
+    if (!ability.has(QStringLiteral("Amount"))) {
+        // Without Amount$ it is surveil 1, as in Forge (the handler reads the missing amount as 1 too).
+        return reasons;
+    }
     // Like Scry, Amount may be computed when the Surveil resolves; it is checked against the cap then.
     bool isInteger = false;
     ability.param(QStringLiteral("Amount")).trimmed().toInt(&isInteger);
@@ -117,6 +132,9 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
                                           "Tapped",
                                           "Attacking",
                                           "ExileFaceDown",
+                                          "ExileWithCounters",
+                                          "DestZone2Optional",
+                                          "FromBottom",
                                           "WithCounters",
                                           "WithCountersAmount",
                                           "WithMayLook",
@@ -262,6 +280,18 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
+    // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library instead of the top.
+    flag(QStringLiteral("FromBottom"), true);
+    // DIG-PARAMS: DestZone2Optional$ asks before the rest cards go to DestinationZone2$ (declined, they stay in the
+    // library at LibraryPosition2$).
+    flag(QStringLiteral("DestZone2Optional"), true);
+    // DIG-PARAMS: ExileWithCounters$ <type> marks the exiled cards with a counter of that type.
+    if (ability.has(QStringLiteral("ExileWithCounters"))) {
+        const QString counterType = ability.param(QStringLiteral("ExileWithCounters")).trimmed();
+        if (!toExile || counterType.isEmpty() || counterType.contains(QLatin1Char(','))) {
+            reasons.append(QStringLiteral("param:Dig.ExileWithCounters"));
+        }
+    }
     // WithMayLook$ True lets the digger (the activator, whoever's library it is) look at the cards exiled face down;
     // the server keeps that permission per card and player (Server_Card::addMayLookFaceDown), so a targeted Dig or
     // one of another player's cards works too. Only exiling face down has anything to look at.

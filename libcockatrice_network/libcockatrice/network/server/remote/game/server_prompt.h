@@ -79,6 +79,9 @@ struct PromptSpec
     /// The resolve counted cards inside a library (Count$ValidLibrary), so the numbers and the text may give that
     /// count away: only the responder gets them (Server_Game::fillPrompt).
     bool hidesAmounts = false;
+    /// The source card is in a hidden zone (a card in hand): the prompt sent to the other players carries no
+    /// card id or name (Server_Game::fillPrompt).
+    bool hidesSource = false;
     /// Set when re-planning a condition that is no longer payable: consumes/validates a buffered answer if one
     /// exists, or returns true with empty keys without opening a new prompt if unanswered.
     bool noPromptIfUnanswered = false;

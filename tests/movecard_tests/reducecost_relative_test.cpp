@@ -27,6 +27,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+
 namespace
 {
 
@@ -220,36 +221,37 @@ rules::CostModifier parse(const char *line, const QMap<QString, QString> &svars 
     return rules::CostModifier::parse(rules::ScriptAbility::parse(QString::fromLatin1(line)), svars);
 }
 
-TEST(ReduceCostRelativeParse, RelativeIsReadForBoardCountsOfAnyStatic)
+TEST(ReduceCostRelativeParse, ReadableUnlessTheCountIsPaidWhileCasting)
 {
     const QMap<QString, QString> svars = {{"X", "Count$ValidGraveyard Creature.YouOwn"}, {"Y", "SVar$X/Times.2"}};
-    const auto self =
-        parse("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ Y | Relative$ True", svars);
+    const auto self = parse("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ Y | Relative$ True", svars);
     EXPECT_TRUE(self.isSupported()) << self.reasons.join(",").toStdString();
-    // A board count is read from the caster's side of the spell being priced, whichever static carries it.
-    EXPECT_TRUE(
-        parse("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ Y | Relative$ True", svars)
-            .isSupported());
-    // Counts read at cast time of the spell's own costs stay manual.
-    EXPECT_FALSE(parse("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ Z | Relative$ True",
+    // Another card's static reads a board count from the caster's side of the table (automated by #1806)...
+    const auto other =
+        parse("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ Y | Relative$ True", svars);
+    EXPECT_TRUE(other.isSupported()) << other.reasons.join(",").toStdString();
+    // ...but not a count of what is paid while casting the spell being priced.
+    EXPECT_FALSE(parse("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ Z | Relative$ True",
                        {{"Z", "Count$xPaid"}})
                      .isSupported());
+    // Counts read at cast time of the spell's own costs stay manual.
+    EXPECT_FALSE(
+        parse("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ Z | Relative$ True", {{"Z", "Count$xPaid"}})
+            .isSupported());
 }
 
 TEST(ReduceCostRelativeParse, CastTimeValuesStayManualInEveryShape)
 {
     const char *line = "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ %1 | Relative$ True";
     const auto refused = [&](const char *amount, const QMap<QString, QString> &svars) {
-        const auto mod =
-            parse(QString::fromLatin1(line).arg(QString::fromLatin1(amount)).toLatin1().constData(), svars);
+        const auto mod = parse(QString::fromLatin1(line).arg(QString::fromLatin1(amount)).toLatin1().constData(), svars);
         return !mod.isSupported();
     };
     // Announce$-filled placeholders (Explosive Singularity, March of ...).
     EXPECT_TRUE(refused("Tapped", {{"Tapped", "Number$0"}}));
     EXPECT_TRUE(refused("Y", {{"Y", "SVar$Exiled/Times.2"}, {"Exiled", "Number$0"}}));
     // xPaid on the right of an operator, inside Compare, behind a minus, and as a bare SVar.
-    EXPECT_TRUE(
-        refused("A", {{"A", "SVar$B/Plus.X"}, {"B", "Count$ValidGraveyard Creature.YouOwn"}, {"X", "Count$xPaid"}}));
+    EXPECT_TRUE(refused("A", {{"A", "SVar$B/Plus.X"}, {"B", "Count$ValidGraveyard Creature.YouOwn"}, {"X", "Count$xPaid"}}));
     EXPECT_TRUE(refused("A", {{"A", "Count$Compare X GE1.5.3"}, {"X", "Count$xPaid"}}));
     EXPECT_TRUE(refused("-X", {{"X", "Count$xPaid"}}));
     EXPECT_TRUE(refused("X", {{"X", "Count$xPaid"}}));

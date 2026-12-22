@@ -18,7 +18,8 @@ TEST(MustAttackDefender, NamesEachSupportedDefender)
     EXPECT_EQ(parse("EffectSource").defenderMask, CombatRestriction::SourcePermanent);
     EXPECT_EQ(parse("EnchantedController").defenderMask, CombatRestriction::EnchantedController);
     EXPECT_TRUE(parse("Player.Other").isSupported());
-    // A chosen defender is read too: the server compares the attacked player with the choice.
-    EXPECT_TRUE(parse("ChosenPlayer").isSupported());
+    // automated by #2062: the player an Effect's ChoosePlayer link picked (stamped on the EffectStatic).
     EXPECT_EQ(parse("ChosenPlayer").defenderMask, CombatRestriction::ChosenPlayer);
+    EXPECT_TRUE(parse("ChosenPlayer").isSupported());
+    EXPECT_FALSE(parse("ChosenCard").isSupported());
 }

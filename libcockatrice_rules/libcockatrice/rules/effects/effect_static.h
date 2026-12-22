@@ -81,10 +81,10 @@ inline constexpr const char *kEndsEffectNoopSvar = "EndsEffectNoop";
 /// as `Remembered`, so the chain check must treat them as produced.
 [[nodiscard]] bool effectTriggerRemembers(const QString &svarValue);
 
-/// DELAYED-ABILITY-LINE: the trigger line (`DB$ DelayedTrigger | ...`) an `AB$` / `SP$ DelayedTrigger` line stands for:
-/// the line without what belongs to the activated ability itself (its cost, targets, timing limits and SubAbility
-/// chain). CardScript::parse stores it as a synthetic SVar so the trigger offer path can read the line back from the
-/// face; DelayedTriggerSpec::parse looks it up by the same text. Empty when @p link is not an A: line of that API.
+/// DELAYED-ABILITY-LINE: the trigger line (`DB$ DelayedTrigger | ...`) an `AB$` / `SP$` / `DB$ DelayedTrigger` line
+/// stands for: the line without what belongs to the activated ability itself (its cost, targets, timing limits and
+/// SubAbility chain). CardScript::parse stores it as a synthetic SVar so the trigger offer path can read the line back
+/// from the face; DelayedTriggerSpec::parse looks it up by the same text. Empty when @p link is not a line of that API.
 [[nodiscard]] QString delayedAbilityLineText(const ScriptAbility &link);
 
 /// What a `DelayedTrigger` link registers, as far as the server can run it (DELAY-S1): a one-shot trigger of the
@@ -142,6 +142,10 @@ struct DelayedTriggerSpec
     /// `ConditionDefined$ Remembered` with no `RememberObjects$` of its own: the condition reads the cards the chain
     /// remembered so far ("if a land was put onto the battlefield this way"); the trigger itself carries none.
     bool conditionOnChain = false;
+    /// A bare `ConditionPresent$` (no `ConditionDefined$`): the condition reads every card in `ConditionZone$`
+    /// (Battlefield when it names none) when the link resolves, not the carried cards, as Forge does. `YouCtrl`
+    /// means the caster.
+    bool conditionOnZone = false;
     QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const
@@ -293,8 +297,8 @@ struct EffectStaticSpec
     bool endsWhenRememberedLeave = false;
     bool endsWhenImprintedLeave = false;
     /// `ExileOnMoved$ Zone`: the effect ends when a remembered card leaves that zone. `ForgetOnMoved$ Zone`: that card
-    /// is dropped from the remembered set instead. Zone is Battlefield, Exile, Graveyard or (ExileOnMoved only) Stack;
-    /// empty when absent.
+    /// is dropped from the remembered set instead. Zone is Battlefield, Exile, Graveyard or (ExileOnMoved only) Stack,
+    /// or a comma list of them; empty when absent.
     QString exileOnMoved;
     QString forgetOnMoved;
     /// `ForgetCounter$ Type`: a remembered card is dropped from the set once it has no counter of that type left

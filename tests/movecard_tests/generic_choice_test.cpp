@@ -618,26 +618,29 @@ TEST_F(GenericChoiceTest, ABranchTheChooserCanPayIsOfferedBesideTheOther)
 TEST_F(GenericChoiceTest, UnsupportedShapesStayManualWithAReason)
 {
     startGame();
-    // AtRandom$ True is read: the server picks one choice itself, so the spell resolves without asking.
-    {
-        CAST(spell, "Test Random", players[0]);
-        GameEventStorage ges;
-        EXPECT_FALSE(requestOf(ges).has_prompt());
-        const int before = players[0]->getLifeTotal();
-        resolve(players[0], spell, ges);
-        EXPECT_FALSE(requestOf(ges).has_prompt()) << "AtRandom picks without asking";
-        EXPECT_GT(players[0]->getLifeTotal(), before) << "one of the gain-life choices ran";
-    }
-    // Optional$ True and an unread TempRemember$ value stay manual: nothing prompts and nothing happens.
+    // Test Random (AtRandom$ True) is no longer manual (automated by #1922): see AtRandomPicksABranchWithoutAsking.
     for (const char *name : {"Test Gated", "Test Remember"}) {
         CAST(spell, name, players[0]);
         GameEventStorage ges;
-        const int before = players[0]->getLifeTotal();
         EXPECT_FALSE(requestOf(ges).has_prompt());
         resolve(players[0], spell, ges);
         EXPECT_FALSE(requestOf(ges).has_prompt()) << name << " must not prompt";
-        EXPECT_EQ(players[0]->getLifeTotal(), before) << name;
+        EXPECT_EQ(players[0]->getLifeTotal(), 40) << name;
     }
+}
+
+// automated by #1922 (RANDOM-PICKS): `AtRandom$ True` picks one of the Choices$ with the server's RNG, so nobody is
+// asked and exactly one branch runs.
+TEST_F(GenericChoiceTest, AtRandomPicksABranchWithoutAsking)
+{
+    startGame();
+    CAST(spell, "Test Random", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_FALSE(requestOf(ges).has_prompt());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    const int life = players[0]->getLifeTotal();
+    EXPECT_TRUE(life == 43 || life == 44) << life;
 }
 
 TEST_F(GenericChoiceTest, AutomationOffAsksNothing)

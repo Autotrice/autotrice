@@ -6,8 +6,6 @@
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
-#include <libcockatrice/rules/player_spec.h>
-
 namespace rules
 {
 
@@ -41,18 +39,6 @@ QStringList checkFixedTokens(const ScriptAbility &ability, bool playerChosen)
     }
     if (ability.has(QStringLiteral("ValidTgts")) && !playerTarget) {
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));
-    }
-    if (!defined.isEmpty()) {
-        // The handler makes the tokens for You or for a player the chain targets; any other player word
-        // (Defined$ Player, TriggeredPlayer, ...) is not resolved, so it stays manual even though the shared
-        // post-pass knows it as a player form.
-        static const QSet<QString> handlerPlayers = {"You", "Targeted", "ParentTarget", "TargetedController"};
-        if (!handlerPlayers.contains(defined) && PlayerSpec::parse(defined).kind != PlayerSpec::Kind::Unsupported &&
-            (PlayerSpec::parse(defined).kind == PlayerSpec::Kind::You ||
-             PlayerSpec::parse(defined).kind == PlayerSpec::Kind::Each ||
-             PlayerSpec::parse(defined).kind == PlayerSpec::Kind::Opponents)) {
-            reasons.append(QStringLiteral("param:%1.Defined-player").arg(ability.api));
-        }
     }
     if (maker && ability.has(QString::fromLatin1(maker->amountParam))) {
         bool ok = false;

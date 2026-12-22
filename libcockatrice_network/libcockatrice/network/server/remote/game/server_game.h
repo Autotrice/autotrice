@@ -63,6 +63,7 @@ class QTimer;
 class GameEventContainer;
 class GameReplay;
 class Server_Room;
+class Command_AddTestPlayer;
 class Server_AbstractPlayer;
 class Server_Card;
 class Server_ArrowTarget;
@@ -186,10 +187,20 @@ struct ControlEffect
 };
 
 class SnapshotRegistry;
+namespace gamestate
+{
+struct GameStateDelta;
+struct RulesAccess;
+}
+namespace undoentries
+{
+struct State;
+}
 
 class Server_Game : public QObject
 {
     Q_OBJECT
+    friend struct gamestate::RulesAccess; // game_state_rules.cpp: whole game and rules state capture and restore
     friend struct SimGameAccess; // tests/sim/sim_runner reads the reconnect snapshot
 public:
     /// S2a2: the game's day/night state (CR 730). Only a `DayTime$ Neither` enter line changes it so far; it is kept
@@ -209,15 +220,21 @@ public:
     {
         return snapshotRegistryPtr;
     }
+    /// UNDO-S3: the keyframes and capture scope of this game (created on first use).
+    undoentries::State &undoState();
 
 private:
     SnapshotRegistry *snapshotRegistryPtr = nullptr; ///< a child of this game, deleted with it
+    undoentries::State *undoStatePtr = nullptr;      ///< keyframes and the open capture scope (undo_entries.h)
     struct RulesState;
     std::unique_ptr<RulesState> rules;
     ServerJournal journal; ///< L1: this turn's gated commands
     Server_Room *room;
     int nextPlayerId;
     std::atomic<qint64> nextArrowId = 1;
+    /// Offers the last single-card draw command made (see setLastDrawOffers), and who drew.
+    int lastDrawPlayerId = -1;
+    QList<QPair<int, int>> lastDrawOffers;
     int hostId;
     ServerInfo_User *creatorInfo;
     QMap<int, Server_AbstractParticipant *> participants;
@@ -227,7 +244,10 @@ private:
     // references (all keyed by player id) keep working.
     QList<int> seatOrder;
     QList<int> seatHistory; ///< seatOrder including the seats of players who left or conceded
-    QSet<QString> allPlayersEver, allSpectatorsEver;
+    QSet<QString> allPlayersEver, allSpectatorsEver; ///< real users only: test players (#2325) are never stored
+    int testPlayersAdded = 0;
+    int testPlayerCascade = 0; ///< #2325: >0 while an admin's test players leave with them                        ///<
+                               ///< #2325: numbers the default "Test player N" names
     bool gameStarted;
     bool gameClosed;
     int gameId;
@@ -255,6 +275,7 @@ private:
     bool shufflePlayers;
     bool commanderRules;
     bool automateCardEffects;
+    int destroyDepth = 0;        ///< DestroyScope nesting (#2269)
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
     bool draftComplete = false;  ///< the draft is over; the game may start
@@ -281,7 +302,8 @@ private:
     void registerTurnHooks();
     /// D4: runs the EndStepDuty entries due at @p moment, in one undoable record.
     void runDuties(DutyMoment moment);
-    static constexpr int MAX_RESOLVE_HISTORY = 50;
+    static constexpr int MAX_RESOLVE_HISTORY = 50; ///< records (spells, combat damage); Snapshot entries not counted
+    static constexpr int MAX_UNDO_ENTRIES = 50;    ///< records and Snapshot entries together
     void runEndStepHooks();
     /// Offers the Phase triggers of every phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not offered
     /// yet this turn; going backward only reaches @p toPhase itself. Sends its own events, like the end-step hooks.
@@ -539,8 +561,35 @@ public:
     int getCommandResolveDepth() const;
     /// Adds offers and undo steps to record @p number (getResolveDepth), if it is still in the history.
     void addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps);
+    /// A record (spell, combat damage) is in the history. Snapshot entries are not counted: the callers that look at
+    /// "the last record" mean the last resolve, whatever commands came after it.
     bool hasResolveHistory() const;
     const ResolveRecord &lastResolveRecord() const;
+    /// UNDO-S3: pushes a Snapshot entry holding the reverse @p delta of one command (or server action) by @p actorId.
+    /// Evicts the oldest entries beyond MAX_UNDO_ENTRIES and releases what they pinned.
+    /// @p step marks a server step entry (a rewind point at the start of a step): it does not count toward the cap.
+    void pushSnapshotEntry(int actorId,
+                           const QString &label,
+                           std::shared_ptr<const gamestate::GameStateDelta> delta,
+                           bool step = false,
+                           bool nameHidden = false,
+                           const QString &cardName = QString(),
+                           const QString &cardProviderId = QString());
+    /// Replaces the newest Snapshot entry's delta (a later segment of the same chain joined it).
+    void replaceLastSnapshotDelta(std::shared_ptr<const gamestate::GameStateDelta> delta);
+    /// UNDO-S5: a rewind applied a Snapshot entry; the command's end sends every participant one full game state.
+    void markRewindResync()
+    {
+        rewindResyncPending = true;
+    }
+    /// UNDO-S5: sends the events @p ges holds so far, then (once) the full state as Event_GameStateChanged, so a
+    /// client's final state after a rewind is the resync. Does nothing unless markRewindResync was called.
+    void flushRewindResync(GameEventStorage &ges);
+    /// The newest entry of any kind (what Command_UndoResolve takes back), if there is one.
+    bool hasUndoEntries() const;
+    const ResolveRecord &lastUndoEntry() const;
+    /// The id the next pushed entry gets (a keyframe remembers it).
+    int nextUndoEntryId() const;
     /// QOL-UNDO-TO-POINT: how many records are in the history, and which one has @p id (-1: none; folded members
     /// have no id of their own).
     int resolveRecordCount() const;
@@ -565,6 +614,8 @@ public:
     void flushRulesState();
     /// QOL-UNDO-TO-POINT: the resolve list differs from what the last flush sent.
     bool resolveHistoryChanged() const;
+    void trimResolveHistory();
+    void releaseEntry(const ResolveRecord &entry);
     void clearResolveHistory();
     /// EVENT-CARD-AMOUNTS: fills @p event.facts with the subject card's last-known facts (as it is now, at event time)
     /// when the mode reads them (TriggeredCard$CardPower) and the event did not already carry them. Face-down cards,
@@ -695,6 +746,35 @@ public:
     /// effect or a mana ability's cost. Call before the move, while it is still what it was. Nothing when automation is
     /// off.
     void noteSacrificed(QObject *card, int controllerId);
+    /// #2269: while one is alive, a card moved from a battlefield is destroyed (a Destroy effect, or lethal damage or
+    /// deathtouch, CR 701.8 and 704.5g-h), so its Dies event is marked for Mode$ Destroyed. Sacrifice, zero toughness
+    /// and the legend rule move cards outside one.
+    class DestroyScope
+    {
+    public:
+        explicit DestroyScope(Server_Game *game, bool active = true) : game(active ? game : nullptr)
+        {
+            if (this->game) {
+                ++this->game->destroyDepth;
+            }
+        }
+        ~DestroyScope()
+        {
+            if (game) {
+                --game->destroyDepth;
+            }
+        }
+        DestroyScope(const DestroyScope &) = delete;
+        DestroyScope &operator=(const DestroyScope &) = delete;
+
+    private:
+        Server_Game *game;
+    };
+    /// Whether a DestroyScope is alive: the cards being moved now are destroyed.
+    bool isDestroying() const
+    {
+        return destroyDepth > 0;
+    }
     /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when
     /// automation is off.
     void noteTappedForMana(QObject *card, int playerId, const QString &produced);
@@ -726,6 +806,8 @@ public:
     /// EnterPromptQueue::advance: finishes the entry of each card whose question is settled, then asks the next one
     /// once no prompt is open.
     void openDeferredEnterPrompt(GameEventStorage &ges);
+    /// Opens the next miracle offer a draw left waiting (a draw during a resolve can't interrupt it), in turn order.
+    void openDeferredMiraclePrompt(GameEventStorage &ges);
     /// Applies the player's answer to a "pay N life or enter tapped" replacement prompt (pending.enterTapUnlessLife),
     /// or to a "reveal a card from your hand or enter tapped" one (pending.enterTapUnlessReveal, SNARL).
     Response::ResponseCode
@@ -774,6 +856,23 @@ public:
                    const GameRoleInfo &roleInfo,
                    bool broadcastUpdate = true);
     void removeParticipant(Server_AbstractParticipant *participant, Event_Leave::LeaveReason reason);
+
+    /// #2325: may @p caller add or remove test players? The server must allow them ([game] allow_test_players), and
+    /// the caller must be a seated admin, not a test player itself, and not acting through a judge-forced command.
+    bool testPlayerCommandAllowed(const Server_AbstractParticipant *caller, const GameEventStorage &ges) const;
+    /// #2325: seats a test player controlled by @p controller with one of the controller's saved decks.
+    Response::ResponseCode addTestPlayer(Server_AbstractParticipant *controller,
+                                         const Command_AddTestPlayer &cmd,
+                                         ResponseContainer &rc,
+                                         GameEventStorage &ges);
+    /// #2325: removes the test player @p playerId that @p controller controls, before the game starts.
+    Response::ResponseCode
+    removeTestPlayer(Server_AbstractParticipant *controller, int playerId, const GameEventStorage &ges);
+    /// #2325: true when @p viewer is the admin seat controlling the test player @p playerId, so it sees what that
+    /// player sees (its hand, prompts and other private events).
+    bool controlsTestPlayer(const Server_AbstractParticipant *viewer, int playerId) const;
+    /// #2325: the test player @p playerId if @p controller controls it and the server still allows test players.
+    Server_AbstractParticipant *controlledTestPlayer(const Server_AbstractParticipant *controller, int playerId) const;
     void removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_AbstractPlayer *player);
     void unattachCards(GameEventStorage &ges, Server_AbstractPlayer *player);
     /// Recomputes everything the server derives from the board (today: P/T from additive statics) and
@@ -1000,6 +1099,21 @@ public:
     /// Replaces a player's stops; bits above the last phase are dropped.
     void setPhaseStops(int playerId, quint32 mask);
     qint64 generateArrowId();
+    /// Offers the last single-card draw command made, so an undo draw can withdraw them (CR 603.2).
+    void setLastDrawOffers(int playerId, const QList<QPair<int, int>> &offers)
+    {
+        lastDrawPlayerId = playerId;
+        lastDrawOffers = offers;
+    }
+    /// The offers of @p playerId's last single-card draw (empty, and cleared, for anyone else's).
+    QList<QPair<int, int>> takeLastDrawOffers(int playerId)
+    {
+        const bool mine = lastDrawPlayerId == playerId;
+        lastDrawPlayerId = -1;
+        const QList<QPair<int, int>> offers = mine ? lastDrawOffers : QList<QPair<int, int>>();
+        lastDrawOffers.clear();
+        return offers;
+    }
     void removeArrows(int newPhase, bool force = false);
     /// A player's pass-turn: halts at the first skipped phase another player has a stop on, else nextTurn().
     /// Returns true when it halted.
@@ -1071,6 +1185,7 @@ public:
     prepareGameEvent(const ::google::protobuf::Message &gameEvent, int playerId, GameEventContext *context = nullptr);
     GameEventContext prepareGameEventContext(const ::google::protobuf::Message &gameEventContext);
 
+    bool rewindResyncPending = false;
     void sendGameStateToPlayers();
     void sendGameEventContainer(GameEventContainer *cont,
                                 GameEventStorageItem::EventRecipients recipients = GameEventStorageItem::SendToPrivate |

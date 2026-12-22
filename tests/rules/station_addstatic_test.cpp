@@ -32,11 +32,20 @@ TEST(StationAddStaticTest, KeywordPtAndLandPlayGrantsAreSupported)
 
 TEST(StationAddStaticTest, PlayPermissionGrantIsSupported)
 {
-    // A granted MayPlay static in the graveyard is read (PlayPermissionStatic), so Station can grant it.
-    EXPECT_TRUE(
+    // automated by #1780: a Station MayPlay grant holds at its charge threshold.
+    const QStringList reasons =
         reasonsOf(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | Station$ 8 | AddStaticAbility$ Cast\n"
                                  "SVar:Cast:Mode$ Continuous | Affected$ Permanent.nonLand+YouOwn | MayPlay$ True | "
-                                 "AffectedZone$ Graveyard\n"))
+                                 "AffectedZone$ Graveyard\n"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
+}
+
+TEST(StationAddStaticTest, UnreadGrantedStaticStaysManual)
+{
+    // A granted line the server has no reader for (a name change) keeps the Station grant manual.
+    EXPECT_FALSE(
+        reasonsOf(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | Station$ 8 | AddStaticAbility$ Rename\n"
+                                 "SVar:Rename:Mode$ Continuous | Affected$ Creature.YouCtrl | SetName$ Test Name\n"))
             .isEmpty());
 }
 

@@ -102,8 +102,8 @@ TEST(TriggerAttacks, AttackersDeclaredBatch)
 TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
 {
     auto reasons = [](const QString &line) { return specOf(line).attacks.unsupported; };
-    // TRIGGER-VALID-SADDLE: IsSaddled is judged for Mode$ Attacks (lifted into the self state) and, as a
-    // ValidSelector card-state flag, in a batch or a multi-alternative selector too.
+    // TRIGGER-VALID-SADDLE: IsSaddled is judged for Mode$ Attacks. A batch or a multi-alternative selector reads it as
+    // the generic saddled-this-turn card fact (automated by #1975).
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self+IsSaddled | Execute$ X").isEmpty());
     EXPECT_TRUE(reasons("Mode$ AttackersDeclared | ValidAttackers$ Card.Self+IsSaddled | Execute$ X").isEmpty());
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self+IsSaddled,Creature.YouCtrl | Execute$ X").isEmpty());

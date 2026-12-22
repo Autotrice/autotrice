@@ -702,6 +702,26 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-LIVING-WEAPON (CR 702.92a): "when this Equipment enters, create a 0/0 black Phyrexian Germ creature token,
+    // then attach this Equipment to it". Written as the enters trigger, the token remembered and the Attach that puts
+    // the Equipment onto it: one resolve chain, so the 0/0 Germ is never on the battlefield unattached (an SBA would
+    // bin it). The Germ is Forge's token script; its stats and abilities come from the token script, not from here.
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QStringLiteral("Living Weapon")) ||
+            face.svars.contains(QStringLiteral("LivingWeaponToken"))) {
+            continue;
+        }
+        face.triggers.append(ScriptAbility::parse(
+            QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                           "Execute$ LivingWeaponToken | TriggerDescription$ Living weapon (When this Equipment "
+                           "enters, create a 0/0 black Phyrexian Germ creature token, then attach this to it.)")));
+        face.svars.insert(QStringLiteral("LivingWeaponToken"),
+                          QStringLiteral("DB$ Token | TokenScript$ b_0_0_phyrexian_germ | TokenOwner$ You | "
+                                         "RememberTokens$ True | SubAbility$ LivingWeaponAttach"));
+        face.svars.insert(QStringLiteral("LivingWeaponAttach"),
+                          QStringLiteral("DB$ Attach | Defined$ Remembered | SubAbility$ LivingWeaponCleanup"));
+        face.svars.insert(QStringLiteral("LivingWeaponCleanup"), QStringLiteral("DB$ Cleanup | ClearRemembered$ True"));
+    }
     // KW-EXPLOIT (CR 702.110): "when this creature enters, you may sacrifice a creature". Exploit$ marks the sacrifice
     // so the server notes it for Mode$ Exploited triggers.
     for (CardFace &face : script.faces) {
@@ -1095,13 +1115,31 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
-    // DELAYED-ABILITY-LINE: an `AB$` / `SP$ DelayedTrigger` line registers its trigger when the ability resolves. The
-    // trigger offer path reads the trigger line back as an SVar of the face, so the trigger part of the line (without
-    // its cost, targets and SubAbility chain) is stored under a synthetic name. Equal lines share one SVar.
+    // DELAYED-ABILITY-LINE: an `AB$` / `SP$` / `DB$ DelayedTrigger` line registers its trigger when the ability
+    // resolves. The trigger offer path reads the trigger line back as an SVar of the face, so the trigger part of the
+    // line (without its cost, targets and SubAbility chain) is stored under a synthetic name. Equal lines share one
+    // SVar. The line may itself live in an SVar (a SubAbility chain link), so the face's SVars are scanned too.
     for (CardFace &face : script.faces) {
         QStringList texts;
         for (const ScriptAbility &ability : std::as_const(face.abilities)) {
             const QString text = delayedAbilityLineText(ability);
+            if (!text.isEmpty() && !texts.contains(text)) {
+                texts << text;
+            }
+        }
+        for (const QString &svarValue : std::as_const(face.svars)) {
+            if (!svarValue.contains(QLatin1String("DelayedTrigger"))) {
+                continue; // cheap pre-filter: most SVars hold no delayed trigger
+            }
+            ScriptAbility line = ScriptAbility::parse(svarValue);
+            // `Condition$ Kicked` (and kin) gate whether the link makes the trigger at all; the support check
+            // drops them before judging the link, so the trigger line stored here must not carry them.
+            for (int i = line.params.size() - 1; i >= 0; --i) {
+                if (line.params[i].first == QLatin1String("Condition")) {
+                    line.params.removeAt(i);
+                }
+            }
+            const QString text = delayedAbilityLineText(line);
             if (!text.isEmpty() && !texts.contains(text)) {
                 texts << text;
             }

@@ -1776,11 +1776,12 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                     QStringLiteral("not automated yet (%1)").arg(manaPlan.reasons.join(QStringLiteral(", "))), true);
         }
         if (ability.lifeCost + manaPlan.payment.life > 0 &&
-            serverrules::payableLife(player) < ability.lifeCost + manaPlan.payment.life) {
+            serverrules::payableLife(player, rules::LifePayment::ManaAbility) <
+                ability.lifeCost + manaPlan.payment.life) {
             return refused(QStringLiteral("you do not have the life it costs"));
         }
     }
-    if (ability.lifeCost > 0 && serverrules::payableLife(player) < ability.lifeCost) {
+    if (ability.lifeCost > 0 && serverrules::payableLife(player, rules::LifePayment::ManaAbility) < ability.lifeCost) {
         return refused(QStringLiteral("you have %1 life and it costs %2 to tap")
                            .arg(player->getLifeTotal())
                            .arg(ability.lifeCost));
@@ -2816,8 +2817,10 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 return problem;
             }
         }
-        if (record.altLifePlayer >= 0 && !game->getPlayers().value(record.altLifePlayer, nullptr)) {
-            return QStringLiteral("the player who gained life has left the game");
+        for (const ManaRecord::AltLifeGain &gain : record.altLifeGains) {
+            if (gain.playerId >= 0 && !game->getPlayers().value(gain.playerId, nullptr)) {
+                return QStringLiteral("a player who gained life has left the game");
+            }
         }
         if (record.loyaltyRecorded) {
             const Server_Card *source = table ? table->getCard(record.loyaltySourceId) : nullptr;
@@ -2949,8 +2952,10 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     }
     if (record.kind == ManaRecord::PayCost) {
         // ALT-COST-PICK: what the alternative cost moved goes back, newest first.
-        if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(record.altLifePlayer, nullptr))) {
-            gainer->changeLife(-record.altLifeAmount, ges);
+        for (const ManaRecord::AltLifeGain &gain : record.altLifeGains) {
+            if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(gain.playerId, nullptr))) {
+                gainer->changeLife(-gain.amount, ges);
+            }
         }
         QMap<QPair<int, int>, int> restoredIds;
         for (auto it = record.altLeft.crbegin(); it != record.altLeft.crend(); ++it) {
@@ -3312,6 +3317,17 @@ rules::BoardView costBoard(Server_Game *game,
         board.yourLife = life->getCount();
     }
     board.startingLife = game->getStartingLifeTotal();
+    // The facts only a running game knows, from the controller's side, as the effect board reads them
+    // (effect_support.cpp): `Count$StartingPlayer`, `Count$YourTurns`, `Count$InOwnMainPhase` and `Count$Night`
+    // (#2296).
+    const int starting = game->getStartingPlayer();
+    if (starting >= 0) {
+        board.startingPlayer = starting == controller->getPlayerId();
+    }
+    board.yourTurns = game->getTurnsTaken(controller->getPlayerId());
+    const int phase = game->getActivePhase(); // the two main phases are 3 and 9
+    board.inOwnMainPhase = game->getActivePlayer() == controller->getPlayerId() && (phase == 3 || phase == 9);
+    board.isNight = game->getDayTime() == Server_Game::DayTime::Night;
     return board;
 }
 
@@ -3849,10 +3865,12 @@ bool discardCostBlocked(Server_Game *game,
 /// ALT-COST-PICK: the cards an alternative cost's card part may take: matching cards in the payer's hand, or matching
 /// permanents the payer controls that can leave the battlefield the way the cost says. A Tap pick takes untapped
 /// permanents; one that came under the payer's control this turn may pay (CR 302.6 is only about {T} costs).
+/// @p spell is the card being cast: the source a filter's `Self` names (a bare `SharesColorWith`, #2289).
 QList<Server_Card *> altPickCards(Server_Game *game,
                                   Server_Player *player,
                                   const rules::CardScriptLibrary &library,
-                                  const rules::AltCostPick &pick)
+                                  const rules::AltCostPick &pick,
+                                  const Server_Card *spell)
 {
     QList<Server_Card *> result;
     const bool fromHand = pick.kind == rules::AltCostPick::ExileFromHand || pick.kind == rules::AltCostPick::Discard;
@@ -3871,7 +3889,7 @@ QList<Server_Card *> altPickCards(Server_Game *game,
         if (pick.kind == rules::AltCostPick::Tap && card->getTapped()) {
             continue;
         }
-        rules::CardFacts facts = serverrules::factsOf(library, card, true);
+        rules::CardFacts facts = serverrules::factsOf(library, card, true, false, false, spell);
         facts.ownerKnown = !fromTable;
         facts.youOwn = true;
         if (pick.selector.matches(facts) != rules::Match::Yes) {
@@ -3965,7 +3983,7 @@ QList<Server_Card *> beholdCards(Server_Game *game,
     rules::AltCostPick fromHand;
     fromHand.kind = rules::AltCostPick::ExileFromHand;
     fromHand.selector = behold.selector;
-    QList<Server_Card *> result = altPickCards(game, player, library, fromHand);
+    QList<Server_Card *> result = altPickCards(game, player, library, fromHand, spell);
     result.removeAll(const_cast<Server_Card *>(spell));
     for (const Server_Card *card : result) {
         inHand.insert(card->getId());
@@ -4005,14 +4023,19 @@ void applyAltPicks(Server_Game *game,
                    QList<RememberedObject> *paidObjects = nullptr)
 {
     if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
-        auto *opponent = qobject_cast<Server_Player *>(game->getPlayers().value(chosen.value(0), nullptr));
-        if (opponent) {
+        for (const int id : chosen) {
+            auto *opponent = qobject_cast<Server_Player *>(game->getPlayers().value(id, nullptr));
+            if (!opponent) {
+                continue;
+            }
             // LIFE-GAIN-REPLACE: the opponent's gain may be replaced (+1, twice); undo takes back what really came.
             const int lifeBefore = opponent->getLifeTotal();
             mutators::changeLife(opponent, ges, pick.count);
             const int gained = opponent->getLifeTotal() - lifeBefore;
-            record.altLifePlayer = opponent->getPlayerId();
-            record.altLifeAmount = gained; // payable only if they can gain (checked when offered)
+            ManaRecord::AltLifeGain gain;
+            gain.playerId = opponent->getPlayerId();
+            gain.amount = gained; // payable only if they can gain (checked when offered)
+            record.altLifeGains.append(gain);
             issues << QStringLiteral("%1 gained %2 life").arg(opponent->getPlayerName()).arg(gained);
         }
         return;
@@ -4302,6 +4325,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
 {
     CostPayResult result;
     result.cardName = spell->getFaceDown() ? QString() : spell->getName();
+    // What a life cost paid here is for: an offered ability (or a keyword ability such as cycling) is an activated
+    // ability, a special action (foretell, turning face up) is no spell or ability cost, and anything else is a spell.
+    rules::LifePayment lifeCause = rules::LifePayment::Spell;
+    if (spell->isOfferedAbility() || request.purposeKind == rules::SpendPurpose::Ability) {
+        lifeCause = rules::LifePayment::Activated;
+    } else if (spell->isOfferedTrigger()) {
+        lifeCause = rules::LifePayment::Any; // a trigger's cost: the cause is not one this reader judges
+    } else if (request.purposeKind != rules::SpendPurpose::Other) {
+        lifeCause = rules::LifePayment::NotACost; // foretell / turn face up are special actions (CR 116.2)
+    }
 
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (library) {
@@ -4605,6 +4638,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, unavailable.join(QStringLiteral("; ")));
         }
         cost = chosen->cost;
+        if (cost.mana.xCount() > 0 && !request.hasX) {
+            // X-PAID: an X in the alternative cost needs the payer's X (the announced one when the printed cost has X).
+            return refusedPayment(result,
+                                  QStringLiteral("the alternative cost has X: send x to choose it, or pay by hand"));
+        }
         result.altCharged = true;
         sneakChosen = chosen->sneak;
         result.evokeCharged = chosen->evoke;
@@ -4631,7 +4669,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
                 QList<Server_Player *> opponents;
                 for (Server_Player *other : serverrules::livePlayers(game)) {
-                    if (other != player && serverrules::canGainLife(other)) {
+                    if (other == player) {
+                        continue;
+                    }
+                    // `Player.Other`: every other player gains the life, so none of them is skipped.
+                    if (pick.eachOther || serverrules::canGainLife(other)) {
                         opponents.append(other);
                     }
                 }
@@ -4639,7 +4681,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     return refusedPayment(result,
                                           QStringLiteral("alt-cost: there is no opponent to gain life: pay by hand"));
                 }
-                if (request.hasAltPicks) {
+                if (pick.eachOther) {
+                    // No choice to make: each of them gains it (undo takes back each one's gain).
+                    for (Server_Player *other : opponents) {
+                        altChosen << other->getPlayerId();
+                    }
+                } else if (request.hasAltPicks) {
                     bool found = false;
                     for (Server_Player *other : opponents) {
                         found =
@@ -4664,7 +4711,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                 }
             } else {
-                QList<Server_Card *> candidates = altPickCards(game, player, *library, pick);
+                QList<Server_Card *> candidates = altPickCards(game, player, *library, pick, spell);
                 candidates.removeAll(spell); // a spell can't pay for itself
                 if (pick.kind == rules::AltCostPick::Tap) {
                     // A permanent this payment taps for mana (or convoke) can't be tapped for the cost as well.
@@ -4807,7 +4854,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (escapePick && !request.altCost && !request.hasCost && costProblems.isEmpty() && library && !altPickSpec) {
         // Escape (CR 702.138): the other graveyard cards are exiled as part of the cost. Too few of them, and the cast
         // stays as it was (priced, the exile left to the player).
-        const QList<Server_Card *> candidates = altPickCards(game, player, *library, *escapePick);
+        const QList<Server_Card *> candidates = altPickCards(game, player, *library, *escapePick, spell);
         if (candidates.size() < escapePick->count) {
             result.issues
                 << QStringLiteral("Escape: %1 isn't there to exile; exile the cards by hand").arg(escapePick->raw);
@@ -4871,7 +4918,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     altChosen << source->getId();
                 } else {
-                    QList<Server_Card *> candidates = altPickCards(game, player, *library, pick);
+                    QList<Server_Card *> candidates = altPickCards(game, player, *library, pick, spell);
                     if (pick.kind == rules::AltCostPick::Tap) {
                         // A permanent this payment taps for mana (or convoke) can't be tapped for the cost as well.
                         QSet<int> tappedForMana(request.convokePicks.cbegin(), request.convokePicks.cend());
@@ -4973,7 +5020,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         int maxX = kMaxX / qMax(1, cost.mana.xCount());
         if (lifeXParts > 0) {
             // `PayLife<X>`: X is paid as life, so it is 0 up to the life the player can pay (CR 119.4).
-            maxX = qMin(maxX, serverrules::payableLife(player) / lifeXParts);
+            maxX = qMin(maxX, serverrules::payableLife(player, lifeCause) / lifeXParts);
         }
         if (request.x < 0 || request.x > maxX) {
             return refusedPayment(result, QStringLiteral("X must be between 0 and %1").arg(maxX));
@@ -5662,6 +5709,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
 
     if (result.spend.life > 0 && !serverrules::canLoseLife(player)) {
         return refusedPayment(result, QStringLiteral("your life total can't change, so you can't pay life"));
+    }
+    if (result.spend.life > 0 && serverrules::payableLife(player, lifeCause) < result.spend.life) {
+        return refusedPayment(result, QStringLiteral("a static ability stops you from paying life for this"));
     }
 
     // Everything checked: tap the sources, spend the mana and life, and record it as one undo step.

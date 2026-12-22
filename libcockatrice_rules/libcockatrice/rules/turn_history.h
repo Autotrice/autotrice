@@ -240,9 +240,13 @@ struct TurnHistory
     anyMove(const QString &to, const QString &from, const ValidSelector &selector, int viewerId) const;
     /// Spells cast by anyone this turn that match @p filter as seen by @p viewerId. @p sourceCard, the resolving
     /// source's identity, answers `CastSaSource` for each cast entry (its mana cost is read from the source's own
-    /// entry for the `$CardManaCost` form).
-    [[nodiscard]] std::optional<int>
-    countCasts(const SpellFilter &filter, int viewerId, std::optional<quintptr> sourceCard = std::nullopt) const;
+    /// entry for the `$CardManaCost` form). @p distinctTypes counts how many of those type words the matching spells
+    /// have between them instead of counting the spells (`Count$ThisTurnCast_...$CardTypes`); nullopt when a matching
+    /// spell's type line is not known.
+    [[nodiscard]] std::optional<int> countCasts(const SpellFilter &filter,
+                                                int viewerId,
+                                                std::optional<quintptr> sourceCard = std::nullopt,
+                                                const QStringList &distinctTypes = {}) const;
     /// True when no spell cast this turn could have been warped: every cast card's printed keywords are known and none
     /// is Warp, and no cast was dropped. False when one may have been (the server does not record the cost a spell was
     /// cast with).

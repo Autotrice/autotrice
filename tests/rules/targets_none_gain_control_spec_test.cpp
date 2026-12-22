@@ -27,10 +27,12 @@ TEST(TargetsNoneGainControlSpecTest, NoSubjectReadsSelf)
 TEST(TargetsNoneGainControlSpecTest, NamedFormsStillRead)
 {
     EXPECT_TRUE(supported("GainControl | Defined$ Self | NewController$ You"));
+    // The card a ChooseCard link kept, read by the shared Defined reader (automated by #2137).
+    EXPECT_TRUE(supported("GainControl | Defined$ ChosenCard | NewController$ You"));
 }
 
 TEST(TargetsNoneGainControlSpecTest, UnsupportedStaysRefused)
 {
-    EXPECT_FALSE(supported("GainControl | Defined$ ChosenCard | NewController$ You"));
+    EXPECT_FALSE(supported("GainControl | Defined$ Bogus | NewController$ You"));
     EXPECT_FALSE(supported("GainControl | NewController$ Opponent"));
 }

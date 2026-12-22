@@ -101,6 +101,9 @@ const char *kScripts[][2] = {
     {"turn_phases", "Name:Test Turn Phases\nManaCost:1 U\nTypes:Sorcery\n"
                     "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBDraw\n"
                     "SVar:DBDraw:DB$ Draw | NumCards$ 1 | ConditionPlayerTurn$ True | ConditionPhases$ Main1\n"},
+    {"turn_bad_phase", "Name:Test Turn Bad Phase\nManaCost:1 U\nTypes:Sorcery\n"
+                       "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBDraw\n"
+                       "SVar:DBDraw:DB$ Draw | NumCards$ 1 | ConditionPlayerTurn$ True | ConditionPhases$ Bogus\n"},
     {"turn_untap", "Name:Test Turn Untap\nManaCost:1 U\nTypes:Sorcery\n"
                    "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBUntap\n"
                    "SVar:DBUntap:DB$ Untap | Defined$ Self | ConditionPlayerTurn$ True\n"},
@@ -322,8 +325,13 @@ TEST_F(LinkTurnManaGateTest, TheGatedShapesAreSupportedAndUnreadableOnesStayRefu
     }
     EXPECT_TRUE(reasonsOf(server.library, "Test Odd Turn").contains("param:Draw.ConditionPlayerTurn"));
     EXPECT_TRUE(reasonsOf(server.library, "Test Bad Mana").contains("param:Draw.ConditionManaSpent"));
-    // The generic gate reads ConditionPhases alongside the turn condition, so the shape is automated.
-    EXPECT_TRUE(reasonsOf(server.library, "Test Turn Phases").isEmpty());
+    // H8: an Untap of Self no longer reads the keys itself (only the untap of the remembered cards does), so the
+    // generic gate takes its turn condition. A second condition the gate reads stands beside the turn: automated by
+    // #1921 (ConditionPhases is measured by linkgate::check). One it can't read stays manual.
+    EXPECT_TRUE(reasonsOf(server.library, "Test Turn Phases").isEmpty())
+        << reasonsOf(server.library, "Test Turn Phases").join(' ').toStdString();
+    EXPECT_TRUE(reasonsOf(server.library, "Test Turn Bad Phase").contains("param:Draw.ConditionPhases"))
+        << reasonsOf(server.library, "Test Turn Bad Phase").join(' ').toStdString();
 }
 
 TEST_F(LinkTurnManaGateTest, YourTurnOnlyDrawsOnYourTurn)

@@ -62,6 +62,9 @@ bool isCardRef(const QString &v)
         QStringLiteral("ChosenCard"),
         QStringLiteral("CorrectedSelf"),
         QStringLiteral("Imprinted"),
+        // T6u: the card that granted a granted ability; the shared Defined reader names it on the ability token,
+        // and nobody on a printed ability (like Enchanted/Equipped when the source isn't attached).
+        QStringLiteral("OriginalHost"),
     };
     return refs.contains(v);
 }

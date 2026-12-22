@@ -198,6 +198,13 @@ const char *kScripts[][2] = {
      "TriggerDescription$ When CARDNAME enters, move a Curse you control to an opponent of your choice.\n"
      "SVar:TrigAttach:DB$ Attach | Object$ Valid Aura.YouCtrl | PlayerChoices$ Opponent | ChoiceTitle$ Choose an "
      "opponent\n"},
+    // ATTACH-CHOOSER: an opponent's creature triggers the Attach, and that player (the triggering card's
+    // controller) picks the host instead of the Aura's controller.
+    {"chooseraura", "Name:Chooser Aura\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Land\n"
+                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
+                    "TriggerZones$ Battlefield | Execute$ TrigAttach | TriggerDescription$ Whenever an opponent's "
+                    "creature enters, attach CARDNAME to a land of that player's choice.\n"
+                    "SVar:TrigAttach:DB$ Attach | Choices$ Land | Object$ Self | Chooser$ TriggeredCardController\n"},
     // ATTACH-NONCREATURE: a `DB$ Attach` that puts an Aura on a targeted non-creature permanent.
     {"landbinder",
      "Name:Land Binder\nManaCost:2 G\nTypes:Creature Human Druid\nPT:2/2\n"
@@ -238,7 +245,8 @@ std::string makeDeck()
                              "Curse Keeper",
                              "Curse Mover",
                              "Land Binder",
-                             "Sword Bearer"}) {
+                             "Sword Bearer",
+                             "Chooser Aura"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -950,6 +958,46 @@ TEST_F(AttachNonSpellTest, PlayerChoicesAsksWhichOpponentAndMovesTheCurse)
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(hex->getEnchantedPlayerId(), players[0]->getPlayerId());
+}
+
+TEST_F(AttachNonSpellTest, TheChooserOfAnAttachChoiceIsAskedInsteadOfTheCaster)
+{
+    // ATTACH-CHOOSER: `Chooser$ TriggeredCardController` asks the controller of the triggering card, not the
+    // controller of the Aura that runs the Attach (Kudzu / Steam Vines).
+    startGame();
+    Server_Card *hostA = put(players[0], "Forest", ZoneNames::TABLE);
+    Server_Card *hostB = put(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Chooser Aura", ZoneNames::TABLE);
+    ASSERT_NE(aura, nullptr);
+    ASSERT_NE(hostA, nullptr);
+    ASSERT_NE(hostB, nullptr);
+    Command_AttachCard attach;
+    attach.set_start_zone(ZoneNames::TABLE);
+    attach.set_card_id(aura->getId());
+    attach.set_target_player_id(players[0]->getPlayerId());
+    attach.set_target_zone(ZoneNames::TABLE);
+    attach.set_target_card_id(hostA->getId());
+    ResponseContainer rc(0);
+    GameEventStorage attached;
+    ASSERT_EQ(players[0]->cmdAttachCard(attach, rc, attached), Response::RespOk);
+    ASSERT_EQ(aura->getParentCard(), hostA);
+
+    ASSERT_NE(enter(players[1], "Grizzly Bears"), nullptr);
+    Server_Card *offer = offerOn(players[0]); // the Aura's controller controls the trigger
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], offer, asked), Response::RespOk);
+    const ServerInfo_Prompt ask = promptOf(asked);
+    ASSERT_EQ(ask.kind(), ServerInfo_Prompt::PICK_CARDS);
+    const int pick = optionFor(ask, hostB);
+    ASSERT_GE(pick, 0);
+
+    // The prompt belongs to the land's controller: that player answers, and the Aura moves to their land.
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], ask.prompt_id(), {unsigned(pick)}, done), Response::RespOk);
+    EXPECT_EQ(aura->getParentCard(), hostB);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(aura->getParentCard(), hostA);
 }
 
 TEST_F(AttachNonSpellTest, AnAuraIsAttachedToATargetedLand)

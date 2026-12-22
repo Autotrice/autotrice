@@ -97,8 +97,8 @@ TEST(PlayerTargetFormsTest, TargetingPlayerNeedsATargetAndAReadableChooser)
     // A chooser no one can resolve.
     EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ Player.Frobnicated"),
               QStringList{"param:Destroy.TargetingPlayer"});
-    // The controller is a readable player form too: the shared target reader judges TargetingPlayer$ for every API
-    // and only requires a player form the resolver reads.
+    // automated by #1934: the shared target reader reads any defined player as the chooser, so the controller
+    // (the default chooser anyway) is accepted too.
     EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ You"), QStringList{});
     // A trigger's player is only known inside a trigger.
     EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ TriggeredPlayer"),
@@ -111,10 +111,13 @@ TEST(PlayerTargetFormsTest, TargetingPlayerNeedsATargetAndAReadableChooser)
               QStringList{"param:Destroy.TargetingPlayerControls"});
 }
 
-TEST(PlayerTargetFormsTest, TargetingPlayerIsJudgedForEveryApi)
+TEST(PlayerTargetFormsTest, TargetingPlayerIsReadOnAnyTargetedApiOnly)
 {
-    // The server asks the chosen player through the pick prompt whatever the effect, so Draw reads it as well.
-    EXPECT_TRUE(check("DB$ Draw | ValidTgts$ Player | TargetingPlayer$ Player.Opponent | NumCards$ 1").isEmpty());
+    // automated by #1934: the shared pick prompt reads TargetingPlayer$ for every targeted API, Draw included.
+    EXPECT_EQ(check("DB$ Draw | ValidTgts$ Player | TargetingPlayer$ Player.Opponent | NumCards$ 1"), QStringList{});
+    // With no target of its own there is nothing to pick: still refused.
+    EXPECT_TRUE(check("DB$ Draw | Defined$ You | TargetingPlayer$ Player.Opponent | NumCards$ 1")
+                    .contains(QStringLiteral("param:Draw.TargetingPlayer")));
 }
 
 TEST(PlayerTargetFormsTest, TriggeredChooserIsReadInsideATrigger)
@@ -149,8 +152,7 @@ TEST(PlayerTargetFormsTest, PlayerTargetMassTakeStillRead)
 {
     EXPECT_EQ(check("DB$ GainControl | ValidTgts$ Player | AllValid$ Creature.TargetedPlayerCtrl | NewController$ You"),
               QStringList{});
-    // TargetedPlayer names the player the mass take targeted, a single-player form the handler resolves.
-    EXPECT_TRUE(check("DB$ GainControl | ValidTgts$ Opponent | AllValid$ Permanent.StrictlyOther+YouCtrl | "
-                      "NewController$ TargetedPlayer")
-                    .isEmpty());
+    EXPECT_FALSE(check("DB$ GainControl | ValidTgts$ Opponent | AllValid$ Permanent.StrictlyOther+YouCtrl | "
+                       "NewController$ TargetedPlayer")
+                     .isEmpty());
 }

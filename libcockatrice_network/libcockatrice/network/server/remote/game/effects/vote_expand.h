@@ -11,6 +11,10 @@
 // Defined$ names who votes (Player: everyone; Opponent: the opponents; You). StoreVoteNum$ True: the branch spliced for
 // a Choices$ SVar reads that choice's vote count as `VoteNum`; the number is inlined into the link's amounts
 // (voteexpand::withVoteNum) so each branch keeps its own. The VoteTiedAbility$ branch has no count of its own.
+// EachVote$ True (council's dilemma, secret council) runs a choice once for each vote cast for it, with that vote's
+// voter as the remembered player (Forge's VoteEffect): the passes go in Choices$ order, each choice's votes in voting
+// order, and the caller plans each pass the way it plans a RepeatEach iteration over that one player.
+// VoteMessage$ replaces the prompt's text, and VoteSubAbility$ is spliced in after the vote's branches.
 
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -23,6 +27,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/repeat_each.h>
 
 namespace voteexpand
 {
@@ -75,16 +80,36 @@ inline rules::ScriptAbility withVoteNum(rules::ScriptAbility link, int count)
     return link;
 }
 
+/// The RepeatEach a choice of an EachVote$ vote is planned as, once per vote: over the voter, who is the remembered
+/// player. @p svars carries `VoteNum` (as `Number$0`) when the vote stores its counts.
+inline rules::RepeatEachPlan eachVotePlan(const QString &key, const QMap<QString, QString> &svars)
+{
+    return rules::RepeatEachPlan::parse(
+        rules::ScriptAbility::parse(
+            QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ %1").arg(key)),
+        svars);
+}
+
+/// One vote of an EachVote$ vote: @p voter cast it for the Choices$ SVar @p key. @p votes is that choice's vote count
+/// for StoreVoteNum$ True (the branch's `VoteNum`), -1 otherwise.
+struct VotePass
+{
+    Server_Player *voter = nullptr;
+    QString key;
+    int votes = 0;
+};
+
 /// Expands @p link when it is a Vote: asks each vote through @p ask, then hands each SVar link the votes pick to
-/// @p splice. Returns false (doing nothing) for any other API. On an unreadable choice it sets @p halted and
+/// @p splice. With EachVote$ True the votes go to @p splicePasses instead, one VotePass per vote. Returns false (doing nothing) for any other API. On an unreadable choice it sets @p halted and
 /// @p refusal; a missing answer stops through @p ask, as every other prompt of the resolve does.
-template <typename Ask, typename Splice>
+template <typename Ask, typename Splice, typename SplicePasses>
 bool splice(const rules::ScriptAbility &link,
             const rules::CardFace &face,
             Server_Player *caster,
             const QList<Server_Player *> &players,
             Ask &&ask,
             Splice &&spliceLink,
+            SplicePasses &&splicePasses,
             bool &halted,
             QString &refusal)
 {
@@ -124,13 +149,34 @@ bool splice(const rules::ScriptAbility &link,
     }
     const bool secret = link.param(QStringLiteral("Secretly")).trimmed() == QLatin1String("True");
     const bool storeVotes = link.param(QStringLiteral("StoreVoteNum")).trimmed() == QLatin1String("True");
+    const bool eachVote = link.param(QStringLiteral("EachVote")).trimmed() == QLatin1String("True");
+    const QString message = link.param(QStringLiteral("VoteMessage")).trimmed();
+    if (eachVote) {
+        // Every choice must plan as a pass over its voter before anyone votes, so a choice the server can't run for
+        // each vote is refused up front rather than after all the votes were cast.
+        QMap<QString, QString> svars = face.svars;
+        if (storeVotes && !svars.contains(QStringLiteral("VoteNum"))) {
+            svars.insert(QStringLiteral("VoteNum"), QStringLiteral("Number$0"));
+        }
+        for (const PromptOption &option : std::as_const(options)) {
+            const rules::RepeatEachPlan plan = eachVotePlan(option.key, svars);
+            if (!plan.isSupported() || plan.over != rules::RepeatEachPlan::Over::Players || plan.deferred) {
+                halted = true;
+                refusal = QStringLiteral("this vote's choice can't be run for each vote; resolve it by hand");
+                gaplog::recordGap(caster->getGame(), QStringLiteral("refused:resolve"), face.name, {}, link.api,
+                                  plan.reasons.value(0, refusal), QStringLiteral("resolve"));
+                return true;
+            }
+        }
+    }
     QList<int> votes(options.size(), 0);
+    QList<QList<Server_Player *>> votersOf(options.size()); // each choice's voters, in voting order
     QStringList cast; // "<player>: <choice>", in voting order, shown to the later voters (open voting)
     for (Server_Player *voter : voters) {
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;
         spec.responderId = voter->getPlayerId();
-        spec.text = QStringLiteral("Vote for one");
+        spec.text = message.isEmpty() ? QStringLiteral("Vote for one") : message;
         if (!secret && !cast.isEmpty()) {
             spec.text += QStringLiteral(" (votes so far: %1)").arg(cast.join(QStringLiteral(", ")));
         }
@@ -141,23 +187,38 @@ bool splice(const rules::ScriptAbility &link,
         for (int i = 0; i < options.size(); ++i) {
             if (options.at(i).key == keys.value(0)) {
                 ++votes[i];
+                votersOf[i].append(voter);
                 cast.append(QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()),
                                                          options.at(i).label));
             }
         }
     }
-    int most = 0;
-    for (int count : votes) {
-        most = qMax(most, count);
-    }
     QStringList winners;
-    for (int i = 0; i < options.size(); ++i) {
-        if (most > 0 && votes.at(i) == most) {
-            winners.append(options.at(i).key);
+    if (eachVote) {
+        // EachVote$: each vote runs its choice once, with the voter remembered, in Choices$ order.
+        QList<VotePass> passes;
+        for (int i = 0; i < options.size(); ++i) {
+            for (Server_Player *voter : std::as_const(votersOf.at(i))) {
+                passes.append(VotePass{voter, options.at(i).key, storeVotes ? votes.at(i) : -1});
+            }
+        }
+        splicePasses(passes);
+        if (halted) {
+            return true;
+        }
+    } else {
+        int most = 0;
+        for (int count : votes) {
+            most = qMax(most, count);
+        }
+        for (int i = 0; i < options.size(); ++i) {
+            if (most > 0 && votes.at(i) == most) {
+                winners.append(options.at(i).key);
+            }
         }
     }
     const QString tied = link.param(QStringLiteral("VoteTiedAbility")).trimmed();
-    if (winners.size() > 1 && !tied.isEmpty()) {
+    if (!eachVote && winners.size() > 1 && !tied.isEmpty()) {
         winners = QStringList{tied};
     }
     for (const QString &winner : winners) {
@@ -171,6 +232,11 @@ bool splice(const rules::ScriptAbility &link,
         if (halted) {
             return true;
         }
+    }
+    // VoteSubAbility$ runs after the vote's branches.
+    const QString sub = link.param(QStringLiteral("VoteSubAbility")).trimmed();
+    if (!sub.isEmpty()) {
+        spliceLink(rules::ScriptAbility::parse(face.svars.value(sub)));
     }
     return true;
 }

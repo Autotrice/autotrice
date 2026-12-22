@@ -44,15 +44,15 @@ TEST(GoadStaticTest, OtherGoadValuesStayManual)
                     .contains(QStringLiteral("static-param:Continuous.Goad")));
 }
 
-TEST(GoadStaticTest, HiddenKeywordIsReadAndUnreadSelectorIsNot)
+TEST(GoadStaticTest, OtherUnsupportedKeysAreNotHidden)
 {
     const QString base = QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | ");
-    // The combat reader knows this hidden keyword ("must be blocked if able"), so it runs beside Goad.
+    // The hidden keyword is read now.
     EXPECT_TRUE(
         reasonsOf(base +
                   QStringLiteral("AddPower$ 3 | Goad$ True | AddHiddenKeyword$ CARDNAME must be blocked if able.\n"))
             .isEmpty());
-    // A selector the server cannot read is not hidden by Goad.
+    // A selector the server cannot read.
     EXPECT_FALSE(
         reasonsOf(QStringLiteral("S:Mode$ Continuous | Affected$ Creature.powerLTY+OppCtrl | Goad$ True\n")).isEmpty());
 }

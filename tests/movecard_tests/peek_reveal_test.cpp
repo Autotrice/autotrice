@@ -35,6 +35,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+
 namespace
 {
 
@@ -98,6 +99,9 @@ const char *kScripts[][2] = {
     {"everyone", "Name:Test Everyone\nManaCost:U\nTypes:Sorcery\nA:SP$ PeekAndReveal | Defined$ Player | "
                  "RememberRevealed$ True\n"},
     {"spy", "Name:Test Spy\nManaCost:U\nTypes:Sorcery\nA:SP$ PeekAndReveal | Defined$ Opponent | NoReveal$ True\n"},
+    {"peekremember", "Name:Test Peek Remember\nManaCost:U\nTypes:Sorcery\nA:SP$ PeekAndReveal | NoPeek$ True | "
+                     "NoReveal$ True | RememberPeeked$ True | SubAbility$ DBHand\n"
+                     "SVar:DBHand:DB$ ChangeZone | Origin$ Library | Destination$ Hand | Defined$ Remembered\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -105,7 +109,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Peek", "Test Reveal", "Test Maybe", "Test Zombie Look", "Test Everyone", "Test Spy"}) {
+         {"Test Peek", "Test Reveal", "Test Maybe", "Test Zombie Look", "Test Everyone", "Test Spy",
+          "Test Peek Remember"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -311,9 +316,9 @@ TEST_F(PeekRevealTest, SupportCheck)
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealValid$ Card.sharesCreatureTypeWith Targeted"))
             .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealOptional$ Maybe")).isEmpty());
-    // ImprintRevealed is read on a spell too: the resolve's memory keeps the cards when there is no permanent.
-    EXPECT_TRUE(
-        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True")).isEmpty());
+    // A spell keeps the imprinted cards in the resolve's memory (automated by #1953).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True")),
+              QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True")),
               QStringList{});
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("PeekAndReveal")), nullptr);
@@ -431,6 +436,21 @@ TEST_F(PeekRevealTest, PeekingAtOpponentsAsksTheCasterOncePerLibrary)
     const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
     ASSERT_EQ(notices.size(), 2);
     EXPECT_EQ(notices[0].reason().find("Test Bear"), std::string::npos);
+}
+
+// NoPeek$ hides the cards from the player, but Forge still remembers them for the later links.
+TEST_F(PeekRevealTest, NoPeekStillRemembersTheLookedAtCards)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Peek Remember");
+    ASSERT_NE(spell, nullptr);
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    Server_Card *top = deck->getCards().first();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::HAND)->getCards().contains(top))
+        << "the remembered top card went to the hand";
+    EXPECT_FALSE(deck->getCards().contains(top));
 }
 
 } // namespace

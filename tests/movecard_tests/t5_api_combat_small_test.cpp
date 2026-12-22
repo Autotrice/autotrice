@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -130,15 +131,55 @@ const char *kScripts[][2] = {
     {"ox", "Name:Test Ox\nManaCost:2 W\nTypes:Creature Ox\nPT:1/4\n"
            "S:Mode$ Continuous | AffectedDefined$ Self | CanBlockAmount$ 1\n"},
     {"walker", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker Test\nLoyalty:3\n"},
+    // #2069: real cards, as written in the Forge card scripts.
+    {"gustcloak", R"SCRIPT(Name:Gustcloak Sentinel
+ManaCost:2 W W
+Types:Creature Human Soldier
+PT:3/3
+T:Mode$ AttackerBlocked | ValidCard$ Card.Self | Execute$ TrigUntapRemove | TriggerZones$ Battlefield | OptionalDecider$ You | TriggerDescription$ Whenever CARDNAME becomes blocked, you may untap it and remove it from combat.
+SVar:TrigUntapRemove:DB$ Untap | SubAbility$ DBRemoveCombat
+SVar:DBRemoveCombat:DB$ RemoveFromCombat
+Oracle:Whenever Gustcloak Sentinel becomes blocked, you may untap it and remove it from combat.
+)SCRIPT"},
+    {"dazzling", R"SCRIPT(Name:Dazzling Beauty
+ManaCost:2 W
+Types:Instant
+Text:Cast this spell only during the declare blockers step.
+A:SP$ BecomesBlocked | ValidTgts$ Creature.attacking+unblocked | TgtPrompt$ Select target unblocked attacking creature | SubAbility$ DelTrigSlowtrip | ActivationPhases$ Declare Blockers | SpellDescription$ Target unblocked attacking creature becomes blocked. (This spell works on creatures that can't be blocked.) Draw a card at the beginning of the next turn's upkeep.
+SVar:DelTrigSlowtrip:DB$ DelayedTrigger | NextTurn$ True | Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | Execute$ DrawSlowtrip | TriggerDescription$ Draw a card.
+SVar:DrawSlowtrip:DB$ Draw | Defined$ You
+Oracle:Cast this spell only during the declare blockers step.\nTarget unblocked attacking creature becomes blocked. (This spell works on creatures that can't be blocked.)\nDraw a card at the beginning of the next turn's upkeep.
+)SCRIPT"},
+    {"nobleox", R"SCRIPT(Name:Noble Ox
+ManaCost:3 W
+Types:Creature Noble Ox
+PT:2/4
+K:Flash
+S:Mode$ Continuous | AffectedDefined$ Self | CanBlockAny$ True | Description$ CARDNAME can block any number of creatures.
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigBlock | TriggerDescription$ When CARDNAME enters the battlefield, all unblocked creatures attacking you become blocked by CARDNAME.
+SVar:TrigBlock:DB$ Block | DefinedAttacker$ Valid Creature.attackingYou+unblocked | DefinedBlocker$ Self
+AI:RemoveDeck:All
+Oracle:Flash\nWhen Noble Ox enters the battlefield, all unblocked creatures attacking you become blocked by Noble Ox.\nNoble Ox can block any number of creatures.
+)SCRIPT"},
+    {"prideguardian", R"SCRIPT(Name:Pride Guardian
+ManaCost:W
+Types:Creature Cat Monk
+PT:0/3
+K:Defender
+T:Mode$ Blocks | ValidCard$ Card.Self | Execute$ TrigGainLife | TriggerDescription$ Whenever CARDNAME blocks, you gain 3 life.
+SVar:TrigGainLife:DB$ GainLife | Defined$ You | LifeAmount$ 3
+SVar:HasBlockEffect:TRUE
+Oracle:Defender\nWhenever Pride Guardian blocks, you gain 3 life.
+)SCRIPT"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Ogre", "Test Wall", "Test Mark", "Test Aim Mark", "Test Lurer", "Test Swapper",
-          "Test Assigner", "Test Sentinel", "Test Forcer", "Test Ox", "Test Walker"}) {
+    for (const char *name : {"Test Bear", "Test Ogre", "Test Wall", "Test Mark", "Test Aim Mark", "Test Lurer",
+                             "Test Swapper", "Test Assigner", "Test Sentinel", "Test Forcer", "Test Ox", "Test Walker",
+                             "Gustcloak Sentinel", "Dazzling Beauty", "Noble Ox", "Pride Guardian"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -360,6 +401,38 @@ protected:
             count += card->isOfferedTrigger() ? 1 : 0;
         }
         return count;
+    }
+
+    /// How many triggers @p player's offers on the stack stand for (identical ones from one event share a token).
+    static int members(Server_Player *player)
+    {
+        int count = 0;
+        for (const Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            count += card->isOfferedTrigger() ? card->getOfferCount() : 0;
+        }
+        return count;
+    }
+
+    /// The defender (@p player) confirms their blockers.
+    Response::ResponseCode confirmBlockers(Server_Player *player, bool unconfirm = false)
+    {
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+        confirm.set_unconfirm(unconfirm);
+        GameEventStorage ges;
+        return player->cmdConfirmCombat(confirm, rc, ges);
+    }
+
+    /// Puts @p spell (already on @p player's stack) at @p targets and resolves it.
+    Response::ResponseCode
+    castAt(Server_Player *player, Server_Card *spell, const QList<Server_Card *> &targets, GameEventStorage &ges)
+    {
+        for (Server_Card *target : targets) {
+            if (arrow(player, spell, target) != Response::RespOk) {
+                return Response::RespInternalError;
+            }
+        }
+        return resolveCard(player, spell, ges);
     }
 
     static QString refusalOf(const GameEventStorage &ges)
@@ -653,6 +726,192 @@ TEST_F(T5ApiCombatSmallTest, SwitchBlockRefusesMoreBlocksThanTheBlockerCanTake)
     EXPECT_TRUE(attackOf(bear)->blockers.contains({defender, wallId}));
     EXPECT_TRUE(attackOf(bear)->blockers.contains({defender, oxId}));
     EXPECT_TRUE(attackOf(ogre)->blockers.contains({defender, oxId}));
+}
+
+// ---- #2069: block events raised by effects -------------------------------------------------------------------------
+// Gustcloak Sentinel, Pride Guardian, Dazzling Beauty and Noble Ox are the real Forge scripts. "Unblocked" only exists
+// once the blockers are declared (confirmed here), so Dazzling Beauty and Noble Ox act after the confirmation; the
+// Test Mark's BecomesBlocked and the Test Forcer's Block act before it, while the defender is still declaring.
+
+TEST_F(T5ApiCombatSmallTest, DazzlingBeautyAfterTheBlockersFiresGustcloakSentinelOnce)
+{
+    startGame();
+    Server_Card *sentinel = place(players[0], "Gustcloak Sentinel", ZoneNames::TABLE);
+    ASSERT_NE(sentinel, nullptr);
+    attackAndAdvance({sentinel});
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    ASSERT_EQ(members(players[0]), 0) << "unblocked: no becomes-blocked trigger yet";
+
+    Server_Card *spell = place(players[1], "Dazzling Beauty", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(castAt(players[1], spell, {sentinel}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_NE(attackOf(sentinel), nullptr);
+    EXPECT_TRUE(attackOf(sentinel)->blocked);
+    EXPECT_EQ(members(players[0]), 1) << "Gustcloak Sentinel's becomes-blocked trigger";
+}
+
+TEST_F(T5ApiCombatSmallTest, DazzlingBeautyFiresTheUnblockedSentinelButNotTheBlockedOneAgain)
+{
+    startGame();
+    Server_Card *sentinel = place(players[0], "Gustcloak Sentinel", ZoneNames::TABLE);
+    Server_Card *other = place(players[0], "Gustcloak Sentinel", ZoneNames::TABLE);
+    ASSERT_NE(sentinel, nullptr);
+    ASSERT_NE(other, nullptr);
+    attackAndAdvance({sentinel, other});
+    Server_Card *guardian = place(players[1], "Pride Guardian", ZoneNames::TABLE);
+    ASSERT_NE(guardian, nullptr);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(block(players[1], guardian, players[0]->getPlayerId(), other->getId(), ges), Response::RespOk);
+    }
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    ASSERT_EQ(members(players[0]), 1) << "the blocked Sentinel's trigger, from the declaration";
+    ASSERT_EQ(members(players[1]), 1) << "Pride Guardian's blocks trigger, from the declaration";
+
+    Server_Card *spell = place(players[1], "Dazzling Beauty", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(castAt(players[1], spell, {sentinel}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(attackOf(sentinel)->blocked);
+    EXPECT_EQ(members(players[0]), 2) << "the unblocked Sentinel now becomes blocked too";
+    EXPECT_EQ(members(players[1]), 1) << "Dazzling Beauty adds no blocker, so nothing blocks";
+}
+
+TEST_F(T5ApiCombatSmallTest, BecomesBlockedBeforeTheConfirmationFiresGustcloakSentinelOnlyOnce)
+{
+    startGame();
+    Server_Card *sentinel = place(players[0], "Gustcloak Sentinel", ZoneNames::TABLE);
+    ASSERT_NE(sentinel, nullptr);
+    attackAndAdvance({sentinel});
+
+    Server_Card *spell = place(players[1], "Test Mark", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolveCard(players[1], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    }
+    EXPECT_TRUE(attackOf(sentinel)->blocked);
+    EXPECT_EQ(members(players[0]), 1) << "the trigger fires when the effect makes it blocked";
+
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    EXPECT_EQ(members(players[0]), 1) << "confirming the blockers must not offer it a second time";
+
+    // Unconfirming and confirming again neither takes it back nor offers it again.
+    ASSERT_EQ(confirmBlockers(players[1], true), Response::RespOk);
+    EXPECT_EQ(members(players[0]), 1);
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    EXPECT_EQ(members(players[0]), 1);
+}
+
+TEST_F(T5ApiCombatSmallTest, NobleOxAfterTheBlockersFiresEachTriggerOnceAcrossAReconfirmation)
+{
+    startGame();
+    Server_Card *sentinel = place(players[0], "Gustcloak Sentinel", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(sentinel, nullptr);
+    ASSERT_NE(bear, nullptr);
+    attackAndAdvance({sentinel, bear});
+    Server_Card *guardian = place(players[1], "Pride Guardian", ZoneNames::TABLE);
+    ASSERT_NE(guardian, nullptr);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(block(players[1], guardian, players[0]->getPlayerId(), bear->getId(), ges), Response::RespOk);
+    }
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    ASSERT_EQ(members(players[1]), 1) << "Pride Guardian's blocks trigger";
+
+    // Noble Ox (flash) resolves; its enters trigger blocks every unblocked attacker: the Sentinel, not the bear.
+    Server_Card *oxSpell = place(players[1], "Noble Ox", ZoneNames::STACK);
+    ASSERT_NE(oxSpell, nullptr);
+    {
+        // As a client's command: the enters trigger is offered when the command finishes.
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(oxSpell->getId());
+        ResponseContainer local(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->processGameCommand(command, local, ges), Response::RespOk)
+            << refusalOf(ges).toStdString();
+    }
+    ASSERT_EQ(members(players[1]), 2) << "Noble Ox's enters trigger joins Pride Guardian's";
+    Server_Card *oxTrigger = zone(players[1], ZoneNames::STACK)->getCards().last();
+    ASSERT_TRUE(oxTrigger->isOfferedTrigger());
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolveCard(players[1], oxTrigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    }
+    Server_Card *ox = nullptr;
+    for (Server_Card *card : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        ox = card->getName() == QLatin1String("Noble Ox") ? card : ox;
+    }
+    ASSERT_NE(ox, nullptr);
+    EXPECT_TRUE(attackOf(sentinel)->blockers.contains({players[1]->getPlayerId(), ox->getId()}));
+    EXPECT_FALSE(attackOf(bear)->blockers.contains({players[1]->getPlayerId(), ox->getId()}));
+    EXPECT_EQ(members(players[0]), 1) << "the Sentinel's becomes-blocked trigger, from Noble Ox";
+
+    // Unconfirming takes the offers back; confirming again offers each of them once.
+    ASSERT_EQ(confirmBlockers(players[1], true), Response::RespOk);
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    EXPECT_EQ(members(players[0]), 1);
+    EXPECT_EQ(members(players[1]), 1);
+}
+
+TEST_F(T5ApiCombatSmallTest, AnEarlyEffectBlockTakenBackLetsTheNextBlockFireAgain)
+{
+    startGame();
+    Server_Card *sentinel = place(players[0], "Gustcloak Sentinel", ZoneNames::TABLE);
+    ASSERT_NE(sentinel, nullptr);
+    attackAndAdvance({sentinel});
+    Server_Card *forcer = place(players[1], "Test Forcer", ZoneNames::TABLE);
+    Server_Card *guardian = place(players[1], "Pride Guardian", ZoneNames::TABLE);
+    ASSERT_NE(forcer, nullptr);
+    ASSERT_NE(guardian, nullptr);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(activate(players[1], forcer, {}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    }
+    ASSERT_EQ(members(players[0]), 1) << "the Sentinel's becomes-blocked trigger, from the forced block";
+
+    // The defender takes the forced block back, leaving the Sentinel unblocked, and declares Pride Guardian on it.
+    {
+        Command_DeclareBlocker cmd;
+        cmd.set_card_id(forcer->getId());
+        cmd.set_attacker_player_id(players[0]->getPlayerId());
+        cmd.set_attacker_card_id(sentinel->getId());
+        cmd.set_remove(true);
+        ResponseContainer local(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->cmdDeclareBlocker(cmd, local, ges), Response::RespOk);
+    }
+    ASSERT_FALSE(attackOf(sentinel)->blocked);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(block(players[1], guardian, players[0]->getPlayerId(), sentinel->getId(), ges), Response::RespOk);
+    }
+    const int before = members(players[1]);
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    EXPECT_EQ(members(players[0]), 2) << "unblocked again, the Sentinel becomes blocked again by Pride Guardian";
+    EXPECT_EQ(members(players[1]), before + 1) << "Pride Guardian's blocks trigger";
+}
+
+TEST_F(T5ApiCombatSmallTest, AnEarlyForcedBlockFiresItsBlocksTriggerOnlyOnce)
+{
+    startGame();
+    Server_Card *sentinel = place(players[0], "Gustcloak Sentinel", ZoneNames::TABLE);
+    ASSERT_NE(sentinel, nullptr);
+    attackAndAdvance({sentinel});
+    Server_Card *forcer = place(players[1], "Test Forcer", ZoneNames::TABLE);
+    ASSERT_NE(forcer, nullptr);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(activate(players[1], forcer, {}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    }
+    ASSERT_EQ(members(players[0]), 1) << "the Sentinel's becomes-blocked trigger";
+    ASSERT_EQ(members(players[1]), 1) << "the forcer's blocks trigger";
+
+    ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
+    EXPECT_EQ(members(players[0]), 1) << "the confirmation must not offer the becomes-blocked trigger again";
+    EXPECT_EQ(members(players[1]), 1) << "the confirmation must not offer the blocks trigger again";
 }
 
 } // namespace

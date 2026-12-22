@@ -489,23 +489,24 @@ TEST_F(ChangeZoneForgetTest, ExilePickMovesARememberedCardAndForgetsIt)
     EXPECT_EQ(players[0]->getLifeTotal(), life + 4);
 }
 
-TEST_F(ChangeZoneForgetTest, ExilePickOutsideTheRememberedCardsIsRefused)
+TEST_F(ChangeZoneForgetTest, ExilePickOutsideTheRememberedCardsIsAutomated)
 {
     const char *base = "DB$ ChangeZone | Hidden$ True | Origin$ Exile | Destination$ Hand | ChangeType$ ";
     EXPECT_EQ(reasonsFor((std::string(base) + "Bear.IsRemembered | ForgetChanged$ True").c_str()), QStringList{});
-    // ZONE-EXILE-PICK: an exile pick may name the remembered cards or any card of yours in exile.
+    // The exile pick is not limited to the remembered cards (automated by #1366).
     EXPECT_EQ(reasonsFor((std::string(base) + "Bear.YouOwn").c_str()), QStringList{});
     EXPECT_EQ(reasonsFor((std::string(base) + "Bear.IsRemembered,Land.YouOwn").c_str()), QStringList{});
+    // An exile pick into the library still stays manual.
     EXPECT_FALSE(reasonsFor("DB$ ChangeZone | Hidden$ True | Origin$ Exile | Destination$ Library | "
                             "ChangeType$ Bear.IsRemembered")
                      .isEmpty());
-    // The server moves the picked card even though it was not a remembered one.
+    // The server runs an unremembered exile pick: the only matching card (Mandatory$, ChangeNum$ 1) goes to the hand.
     startGame();
     put(players[0], "Test Bear", ZoneNames::EXILE);
     Server_Card *spell = put(players[0], "Test Exileany", ZoneNames::STACK);
     const int inHand = count(players[0], ZoneNames::HAND, "Test Bear");
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), inHand + 1);
     EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 0);
 }

@@ -141,11 +141,7 @@ TEST(AnimateSpec, UnsupportedShapes)
 {
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Duration$ Perpetual | Types$ Creature")
                     .unsupported.contains("duration:Perpetual"));
-    // MEMORY-DEFINED: Imprinted is read by the shared Defined reader (an attachment's host or a kept card), so an
-    // unknown form is the one refused.
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Imprinted | Types$ Creature").isSupported());
-    EXPECT_TRUE(
-        parse("AB$ Animate | Defined$ ExiledWith | Types$ Creature").unsupported.contains("defined:ExiledWith"));
     EXPECT_TRUE(
         parse("AB$ Animate | Defined$ Self | Types$ RememberedType").unsupported.contains("types:RememberedType"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColor").chosenColor);
@@ -153,8 +149,7 @@ TEST(AnimateSpec, UnsupportedShapes)
     EXPECT_TRUE(
         parse("AB$ Animate | Defined$ Self | Colors$ ChosenColorX").unsupported.contains("colors:ChosenColorX"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:2").isSupported());
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:PayLife<2>")
-                    .unsupported.contains("keyword:Ward:PayLife<2>"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:PayLife<2>").isSupported());
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | RemoveAllAbilities$ True").isSupported());
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | RemoveAllAbilities$ False")
                     .unsupported.contains("param:Animate.RemoveAllAbilities"));

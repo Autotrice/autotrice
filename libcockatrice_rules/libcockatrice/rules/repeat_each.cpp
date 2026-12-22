@@ -13,6 +13,7 @@
 
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -73,6 +74,38 @@ bool isRememberedCardForm(const QString &value)
            v.startsWith(QLatin1String("Remembered."));
 }
 
+/// An `Imprinted` word naming the iteration card under `UseImprinted$ True`: Forge imprints the iteration card, so
+/// `AttachedTo$ Imprinted` / `Object$ Imprinted` find it while the pass runs, and `Remembered` keeps its real set.
+bool isImprintedCardForm(const QString &value)
+{
+    const QString v = value.trimmed();
+    return v == QLatin1String("Imprinted") || v.startsWith(QLatin1String("Imprinted."));
+}
+
+/// Every `Remembered` word in @p value with its `!` and the letters around it: `RememberedPlayerCtrl`,
+/// `!IsRemembered`, `Remembered` alone.
+QStringList rememberedWords(const QString &value)
+{
+    static const QRegularExpression word(QStringLiteral("!?[A-Za-z]*Remembered[A-Za-z]*"));
+    QStringList words;
+    for (auto it = word.globalMatch(value); it.hasNext();) {
+        words << it.next().captured(0);
+    }
+    return words;
+}
+
+/// The `Remembered` words a pass over players can judge: the pass frames its player as the remembered one, so
+/// `RememberedPlayerCtrl` / `RememberedPlayerOwn` name that player's cards and `IsRemembered` the chain's own set.
+bool playerPassWords(const QString &value)
+{
+    static const QSet<QString> words = {"Remembered",          "IsRemembered",         "!IsRemembered",
+                                        "RememberedPlayer",    "RememberedPlayerCtrl", "!RememberedPlayerCtrl",
+                                        "RememberedPlayerOwn", "!RememberedPlayerOwn"};
+    const QStringList found = rememberedWords(value);
+    return !found.isEmpty() &&
+           std::all_of(found.cbegin(), found.cend(), [](const QString &word) { return words.contains(word); });
+}
+
 /// Inner keys whose value is a player the iteration supplies: the iteration's player over players, or the iteration
 /// card's controller over cards. Each handler reads them through PlayerSpec (or the shared player resolver).
 bool namesIterationPlayer(const QString &key)
@@ -112,51 +145,127 @@ bool parseAmount(const QString &text, RepeatEachPlan::Amount &out)
     return true;
 }
 
-/// REPEAT-COUNTS: `Count$Valid <sel>` / `Count$ValidGraveyard <sel>` where every alternative is limited to the
-/// iteration player's cards by the word `RememberedPlayerCtrl`. @p out.stat becomes the same count of the targeted
-/// player's cards. The words left over must be ones CountExpr can judge, and none may name another player or card of
-/// the chain.
-bool parseCountAmount(const QString &text, RepeatEachPlan::Amount &out)
+/// The SVars a per-iteration count may name in its math. One that reads the chain's own remembered, targeted or
+/// chosen state is not the iteration's, so it is left out and CountExpr refuses the expression that names it.
+QMap<QString, QString> iterationSvars(const QMap<QString, QString> &svars)
 {
-    static const QRegularExpression shape(QStringLiteral(
-        "^Count\\$(Valid|ValidGraveyard) ([^$/]+)"
-        "((?:/(?:Twice|Thrice|HalfUp|HalfDown|(?:Plus|Minus|Times|LimitMax|LimitMin|DivideEvenlyUp|DivideEvenlyDown)"
-        "\\.\\d+))*)$"));
+    static const QRegularExpression chainState(QStringLiteral("Remember|Target|Trigger|Chosen|Imprint"));
+    QMap<QString, QString> out;
+    for (auto it = svars.cbegin(); it != svars.cend(); ++it) {
+        if (!chainState.match(it.value()).hasMatch()) {
+            out.insert(it.key(), it.value());
+        }
+    }
+    return out;
+}
+
+/// True when a rewritten selector still names the chain's remembered, targeted, chosen or imprinted state rather than
+/// the iteration's own object (the `TargetedPlayer*` forms are the rewrite of the iteration player itself).
+bool namesChainState(const QString &selector)
+{
     static const QRegularExpression chainState(
         QStringLiteral("Remember|Target|Trigger|Chosen|Imprint|Defend|Source|AttachedBy|EquippedBy|EnchantedBy"));
-    // A graveyard is read from its owner's side, with no source card among its cards.
-    static const QRegularExpression viewpoint(QStringLiteral("You|Opp|Self|Other"));
+    QString rest = selector;
+    rest.remove(QStringLiteral("TargetedPlayerCtrl"));
+    rest.remove(QStringLiteral("TargetedPlayer"));
+    return chainState.match(rest).hasMatch();
+}
+
+/// A math suffix CountExpr can read: the literal ops, and the ones whose operand is an integer or an SVar name.
+const QRegularExpression &mathSuffix()
+{
+    static const QRegularExpression shape(QStringLiteral(
+        "^(?:/(?:Twice|Thrice|HalfUp|HalfDown|(?:Plus|Minus|Times|LimitMax|LimitMin|DivideEvenlyUp|DivideEvenlyDown)"
+        "\\.(?:\\d+|[A-Za-z_][A-Za-z0-9_]*)))*$"));
+    return shape;
+}
+
+/// REPEAT-COUNTS: a count read once per iteration, of the cards of the player the iteration is on. `Remembered`
+/// player words are rewritten to the targeted-player forms the resolver hands the count: `RememberedPlayerCtrl` (and
+/// the bare `RememberedPlayer`/`Player.IsRemembered`) become `TargetedPlayerCtrl`/`TargetedPlayer`, a graveyard is
+/// read from its owner's side (`TargetedPlayer$ValidGraveyard <sel>.YouOwn`), and a hand only exposes its size
+/// (`ValidHand Card.TargetedPlayerOwn`). @p text is the SVar's text. The words left over must be ones CountExpr can
+/// judge: none may name another player or card of the chain. Named math operands are read from @p svars when that SVar
+/// itself reads no chain state.
+bool parseCountAmount(const QString &text, const QMap<QString, QString> &svars, RepeatEachPlan::Amount &out)
+{
+    const QString all = text.trimmed();
     // REPEAT-HISTORY: the iteration player's own turn history ("loses life equal to the life they lost this turn").
     static const QRegularExpression history(QStringLiteral(
         "^PlayerCountRemembered\\$(LifeLostThisTurn|CardsDrawn)((?:/(?:Twice|Thrice|HalfUp|HalfDown))*)$"));
-    if (const QRegularExpressionMatch h = history.match(text.trimmed()); h.hasMatch()) {
+    if (const QRegularExpressionMatch h = history.match(all); h.hasMatch()) {
         out.stat = QStringLiteral("TargetedPlayer$") + h.captured(1) + h.captured(2);
         out.count = true;
         return CountExpr::parse(out.stat, {}).isSupported();
     }
-    const QRegularExpressionMatch m = shape.match(text.trimmed());
-    if (!m.hasMatch()) {
+    const qsizetype space = all.indexOf(QLatin1Char(' '));
+    if (space <= 0) {
         return false;
     }
-    const bool graveyard = m.captured(1) == QLatin1String("ValidGraveyard");
-    QStringList counted;
-    for (const QString &alternative : m.captured(2).split(QLatin1Char(','))) {
-        const QString base = alternative.trimmed().section(QLatin1Char('.'), 0, 0);
-        QStringList props = alternative.trimmed().section(QLatin1Char('.'), 1).split(QLatin1Char('+'));
-        if (props.removeAll(QStringLiteral("RememberedPlayerCtrl")) != 1) {
-            return false;
-        }
-        const QString rest = base + QLatin1Char('.') + props.join(QLatin1Char('+'));
-        if (chainState.match(rest).hasMatch() || (graveyard && viewpoint.match(rest).hasMatch())) {
-            return false;
-        }
-        props.append(graveyard ? QStringLiteral("YouOwn") : QStringLiteral("TargetedPlayerCtrl"));
-        counted << base + QLatin1Char('.') + props.join(QLatin1Char('+'));
+    const QString head = all.left(space);
+    QString selector = all.mid(space + 1);
+    QString math;
+    if (const qsizetype slash = selector.indexOf(QLatin1Char('/')); slash >= 0) {
+        math = selector.mid(slash);
+        selector = selector.left(slash);
     }
-    out.stat = (graveyard ? QStringLiteral("TargetedPlayer$ValidGraveyard ") : QStringLiteral("Count$Valid ")) +
-               counted.join(QLatin1Char(',')) + m.captured(3);
+    // A `$` past the head names a card property summed over the count (`...$CardPower`): not a plain count.
+    if (selector.contains(QLatin1Char('$')) || !mathSuffix().match(math).hasMatch()) {
+        return false;
+    }
+    if (head != QLatin1String("Count$Valid") && head != QLatin1String("Count$ValidGraveyard") &&
+        head != QLatin1String("Count$ValidHand") && head != QLatin1String("PlayerCountRemembered$Valid")) {
+        return false;
+    }
+    const bool graveyard = head == QLatin1String("Count$ValidGraveyard");
+    const bool hand = head == QLatin1String("Count$ValidHand");
+    const bool playerCount = head == QLatin1String("PlayerCountRemembered$Valid");
+    // A graveyard is read from its owner's side, with no source card among its cards.
+    static const QRegularExpression viewpoint(QStringLiteral("You|Opp|Self|Other"));
+    QStringList counted;
+    for (const QString &alternative : selector.split(QLatin1Char(','))) {
+        QString part = alternative.trimmed();
+        if (!playerCount && !part.contains(QLatin1String("RememberedPlayer"))) {
+            return false;
+        }
+        part.replace(QLatin1String("RememberedPlayer"), QLatin1String("TargetedPlayer"));
+        part.replace(QLatin1String("Player.IsRemembered"), QLatin1String("TargetedPlayer"));
+        if (playerCount) {
+            // "the remembered player's cards": the iteration player stands in for "you" in the selector.
+            part.replace(QLatin1String("YouCtrl"), QLatin1String("TargetedPlayerCtrl"));
+        }
+        if (hand) {
+            // Only the size of a hand is public: a plain card selector reads it as that player's own cards.
+            if (part != QLatin1String("Card.TargetedPlayerCtrl")) {
+                return false;
+            }
+            counted << QStringLiteral("Card.TargetedPlayerOwn");
+            continue;
+        }
+        QString base = part.section(QLatin1Char('.'), 0, 0);
+        QStringList props = part.section(QLatin1Char('.'), 1).split(QLatin1Char('+'));
+        if (graveyard) {
+            // Read as the targeted player's graveyard, whose cards are all theirs.
+            props.removeAll(QStringLiteral("TargetedPlayerCtrl"));
+            const QString rest = base + QLatin1Char('.') + props.join(QLatin1Char('+'));
+            if (namesChainState(rest) || viewpoint.match(rest).hasMatch()) {
+                return false;
+            }
+            props << QStringLiteral("YouOwn");
+        } else if (namesChainState(part)) {
+            return false;
+        }
+        counted << (props.isEmpty() ? base : base + QLatin1Char('.') + props.join(QLatin1Char('+')));
+    }
+    if (counted.isEmpty()) {
+        return false;
+    }
+    out.stat = (graveyard ? QStringLiteral("TargetedPlayer$ValidGraveyard ")
+                : hand    ? QStringLiteral("Count$ValidHand ")
+                          : QStringLiteral("Count$Valid ")) +
+               counted.join(QLatin1Char(',')) + math;
     out.count = true;
-    return CountExpr::parse(out.stat, {}).isSupported();
+    return CountExpr::parse(out.stat, iterationSvars(svars)).isSupported();
 }
 
 bool takesCountAmount(const QString &api, const QString &key)
@@ -237,6 +346,28 @@ QString countedSelector(const RepeatEachPlan::Amount &amount)
 bool leavesGraveyardAlone(const RepeatEachPlan::Amount &amount, const ScriptAbility &sub)
 {
     return sub.api == QLatin1String("Token") && amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard "));
+}
+
+/// A count of the iteration player's own cards on the battlefield: the plan reads `RememberedPlayerCtrl` as
+/// `TargetedPlayerCtrl`, and the resolver hands the count that pass's player. Each pass is planned before it runs,
+/// so a link of the same pass that changes only that player's cards runs after the read.
+bool iterationScopedCount(const RepeatEachPlan::Amount &amount)
+{
+    return amount.count && amount.stat.startsWith(QLatin1String("Count$Valid ")) &&
+           amount.stat.contains(QLatin1String("TargetedPlayerCtrl"));
+}
+
+/// True when @p sub acts on the iteration player alone: Defined$/UnlessPayer$ (or a key the iteration supplies the
+/// player for) names that player, which the parser wrote as the remembered player.
+bool actsOnIterationPlayer(const ScriptAbility &sub)
+{
+    for (const auto &[key, value] : sub.params) {
+        if ((key == QLatin1String("Defined") || key == QLatin1String("UnlessPayer") || namesIterationPlayer(key)) &&
+            value.trimmed() == QLatin1String(kRememberedPlayer)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// The turn-history facts a count reads: a LoseLife changes the life lost, a Draw the cards drawn.
@@ -325,14 +456,21 @@ bool rememberedChoices(QString &choices, const QMap<QString, QString> &svars, QS
         QStringList props;
         QStringList unmeasured;
         bool controlled = false;
+        bool chained = false; // reads only the chain's own remembered cards (`IsRemembered`)
         QString most;
         for (const QString &prop :
              alternative.trimmed().section(QLatin1Char('.'), 1).split(QLatin1Char('+'), Qt::SkipEmptyParts)) {
             if (prop != QLatin1String("cmcEQX")) {
                 unmeasured << prop;
             }
-            if (prop == QLatin1String("RememberedPlayerCtrl") || prop == QLatin1String("ControlledBy Remembered")) {
+            if (prop == QLatin1String("RememberedPlayerCtrl") || prop == QLatin1String("ControlledBy Remembered") ||
+                prop == QLatin1String("RememberedPlayerOwn") || prop == QLatin1String("!RememberedPlayerCtrl") ||
+                prop == QLatin1String("!ControlledBy Remembered") || prop == QLatin1String("!RememberedPlayerOwn")) {
                 controlled = true;
+                props << prop;
+            } else if (prop == QLatin1String("IsRemembered") || prop == QLatin1String("!IsRemembered")) {
+                chained = true;
+                props << prop;
             } else if (prop == QLatin1String("greatestPowerControlledByRemembered") &&
                        base == QLatin1String("Creature")) {
                 controlled = true;
@@ -354,7 +492,7 @@ bool rememberedChoices(QString &choices, const QMap<QString, QString> &svars, QS
                 props << prop;
             }
         }
-        if (!controlled || (index++ > 0 && most != greatest)) {
+        if (!(controlled || chained) || (index++ > 0 && most != greatest)) {
             return false;
         }
         greatest = most;
@@ -396,6 +534,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         }
         if (key == QLatin1String("RepeatOptionalMessage")) {
             continue; // the text of the per-player question; the question itself is RepeatOptionalForEachPlayer
+        }
+        if (key == QLatin1String("OptionPrompt")) {
+            continue; // the text of the optional question; the question itself is Optional/RepeatOptionalForEachPlayer
         }
         // PER-API routing: the link's own target is picked in the zones the shared reader routes for RepeatEach.
         if (key == QLatin1String("TgtZone") && targetZonesSupported(link)) {
@@ -440,8 +581,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             plan.deferred = true;
             plan.directRemembered = defined == QLatin1String("DirectRemembered");
             plan.fromRemembered = defined != QLatin1String("Targeted");
+        } else if (defined == QLatin1String("ChosenCard")) {
+            // The cards an earlier ChooseCard of the same chain chose: planned by the time the resolver reaches this
+            // link, so it is spliced there like the remembered set (see fromChosen).
+            plan.deferred = true;
+            plan.fromChosen = true;
         } else if (defined != QLatin1String("Self")) {
-            // Remembered, ChosenCard and the like read state the planner holds only after the chain is expanded.
+            // RememberedLKI and the like read state the planner holds only after the chain is expanded.
             r << QStringLiteral("param:RepeatEach.DefinedCards:%1").arg(defined);
         }
     } else if (players == QLatin1String("Player")) {
@@ -538,8 +684,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 } else if (namesIterationPlayer(key) && isRememberedPlayerForm(trimmed)) {
                     // The iteration card's controller stands in for the remembered player (as Defined above).
                     value = QString::fromLatin1(kRememberedController);
-                } else if (namesIterationCard(key) && isRememberedCardForm(trimmed)) {
-                    // The iteration card is the remembered card; the resolver frames the pass with it.
+                } else if (namesIterationCard(key) &&
+                           (isRememberedCardForm(trimmed) || (plan.useImprinted && isImprintedCardForm(trimmed)))) {
+                    // The iteration card is the remembered one (or, with UseImprinted$, the imprinted one); the
+                    // resolver frames the pass with it.
                 } else if (readsIterationCard(key) &&
                            (isRememberedCardForm(trimmed) ||
                             (key != QLatin1String("Defined") && key != QLatin1String("DefinedCards") &&
@@ -590,7 +738,13 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("Choices") &&
                        value.contains(QLatin1String("Remembered"))) {
                 QString greatest;
-                if (!rememberedChoices(value, svars, greatest)) {
+                const QString zone = sub.param(QStringLiteral("ChoiceZone")).trimmed();
+                if (value.contains(QLatin1String("RememberedPlayerOwn")) &&
+                    (zone.isEmpty() || zone == QLatin1String("Battlefield"))) {
+                    // The server doesn't track who owns a permanent (a control change moves it between
+                    // battlefields), so "a permanent that player owns" can't be read (Expropriate, #2255).
+                    r << QStringLiteral("repeat:ChooseCard.Choices.ownedPermanent");
+                } else if (!rememberedChoices(value, svars, greatest)) {
                     r << QStringLiteral("repeat:ChooseCard.Choices");
                 } else {
                     params.append({QStringLiteral("ChoiceController"), QString::fromLatin1(kRememberedPlayer)});
@@ -605,11 +759,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                         (sub.api == QLatin1String("ChangeZone") &&
                          (key == QLatin1String("DefinedPlayer") || key == QLatin1String("Chooser"))) ||
                         namesIterationPlayer(key)) &&
-                       isRememberedForm(value)) {
+                       isRememberedPlayerForm(value)) {
                 // J4c: a ChangeZone's `DefinedPlayer$ Remembered` / `Chooser$ Player.IsRemembered` is the iteration's
                 // player too: that player's zone, picked by them
                 // (a Token's TokenOwner$ is the iteration's player: the tokens are owned by that player)
                 // Q8a: and a body's `UnlessPayer$ Remembered` is the iteration's player: they pay or decline.
+                // T6u: `ChooseCard | Defined$ RememberedPlayer` is the iteration's player choosing (Noble Heritage).
                 value = QString::fromLatin1(kRememberedPlayer);
             } else if (sub.api == QLatin1String("Token") && key == QLatin1String("TokenAttacking") &&
                        (value.trimmed() == QLatin1String("Remembered") ||
@@ -642,13 +797,20 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                      svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 }
+            } else if (key == QLatin1String("DefinedCards") && playerPassWords(value)) {
+                // A card set picked from the iteration player's cards (`ValidHand Card...RememberedPlayerCtrl`): the
+                // pass frames its player as the remembered one, and the discard reads it while the pass runs.
             } else if (value.contains(QLatin1String("Remembered"))) {
                 r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
             } else if (svars.contains(value.trimmed()) &&
                        svars.value(value.trimmed()).contains(QLatin1String("Remembered"))) {
                 Amount amount;
+                // The gate is an amount too: measured from the iteration's own count, it is written into the link
+                // per iteration instead of being read from the SVar's text.
+                const bool condition = key == QLatin1String("ConditionCheckSVar");
                 if (!parseAmount(svars.value(value.trimmed()), amount) &&
-                    !(takesCountAmount(sub.api, key) && parseCountAmount(svars.value(value.trimmed()), amount))) {
+                    !((takesCountAmount(sub.api, key) || condition) &&
+                      parseCountAmount(svars.value(value.trimmed()), svars, amount))) {
                     r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
                 } else if (linkIndex != 0 && !amount.count) {
                     // A count is checked against every link of the iteration below (.after-iteration), so it may sit
@@ -657,6 +819,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 } else {
                     amount.link = linkIndex;
                     amount.key = key;
+                    amount.condition = condition;
                     plan.amounts.append(amount);
                 }
             }
@@ -721,18 +884,31 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         }
         linkfacts::Writes iteration;
         linkfacts::Writes beforeAmount;
+        // REPEAT-SCOPED: a count of the iteration player's own board survives the pass's own writes when every
+        // writing link acts on that same player (each pass is planned before it runs, and another pass touches only
+        // the other players' cards). Only links at or after the count's own link qualify: the count is read before
+        // the pass runs, so a link ahead of it that writes that player's board leaves it stale.
+        bool scopedWrites = iterationScopedCount(amount);
         for (int i = 0; i < plan.chain.size(); ++i) {
             const ScriptAbility &sub = plan.chain.at(i);
             // `DamageMap$ True` deals all the damage at once, after the last iteration.
             if ((!damageTogether || sub.api != QLatin1String("DealDamage")) && !leavesGraveyardAlone(amount, sub)) {
                 iteration.add(sub);
+                if (scopedWrites) {
+                    linkfacts::Writes one;
+                    one.add(sub);
+                    if (linkfacts::conflicts(countReads(amount), one) &&
+                        (i < amount.link || !actsOnIterationPlayer(sub))) {
+                        scopedWrites = false;
+                    }
+                }
                 if (i < amount.link) {
                     beforeAmount.add(sub);
                 }
             }
         }
         const QString where = QStringLiteral("repeat:%1.%2").arg(plan.chain[amount.link].api, amount.key);
-        if (linkfacts::conflicts(countReads(amount), iteration)) {
+        if (linkfacts::conflicts(countReads(amount), iteration) && !scopedWrites) {
             r << where + QStringLiteral(".after-iteration");
         }
         // A turn-history count is read before the pass runs, so a link before it in this iteration that changes
@@ -823,7 +999,9 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
         ScriptAbility &sub = out[amount.link];
         for (auto &pair : sub.params) {
             if (pair.first == amount.key) {
-                pair.second = QString::number(rounded(playerId >= 0 ? stat(amount.stat) : 1, amount.round));
+                const QString value = QString::number(rounded(playerId >= 0 ? stat(amount.stat) : 1, amount.round));
+                // A gate's SVar is read by the link's own check as an amount: write the number as one.
+                pair.second = amount.condition ? QStringLiteral("Number$%1").arg(value) : value;
             }
         }
     }

@@ -50,10 +50,9 @@ TEST(MoveCounterForms, ParentTargetGivesAndThisTargetGets)
               QStringList{});
     // No target of its own, two targets, or a Defined$ besides: stays manual.
     EXPECT_FALSE(reasonsOf("DB$ MoveCounter | Source$ ParentTarget | CounterType$ P1P1").isEmpty());
-    EXPECT_TRUE(
-        reasonsOf("DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
-                  "CounterType$ P1P1")
-            .contains(QStringLiteral("defined:MoveCounter.Source.ParentTarget")));
+    EXPECT_TRUE(reasonsOf("DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
+                          "CounterType$ P1P1")
+                    .contains(QStringLiteral("defined:MoveCounter.Source.ParentTarget")));
     EXPECT_FALSE(
         reasonsOf("DB$ MoveCounter | Source$ ParentTarget | Defined$ Self | ValidTgts$ Creature | CounterType$ P1P1")
             .isEmpty());
@@ -66,15 +65,14 @@ TEST(MoveCounterForms, TheTriggeringPermanentAsReceiverNeedsSourceSelf)
     EXPECT_FALSE(reasonsOf("DB$ MoveCounter | Defined$ TriggeredCardLKICopy | CounterType$ P1P1").isEmpty());
 }
 
-TEST(MoveCounterForms, TargetsWithSameControllerIsReadFromTheSharedTargetKey)
+TEST(MoveCounterForms, TargetsWithSameControllerOnlyOnTheTwoTargetForm)
 {
     EXPECT_EQ(reasonsOf("AB$ MoveCounter | Cost$ 1 G | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
                         "TargetsWithSameController$ True | CounterType$ P1P1 | CounterNum$ 1"),
               QStringList{});
-    // The shared target reader judges the key whenever the link draws targets, so the one-target form is read too.
-    EXPECT_EQ(reasonsOf("AB$ MoveCounter | Cost$ 1 G | ValidTgts$ Creature | Source$ Self | "
-                        "TargetsWithSameController$ True | CounterType$ P1P1 | CounterNum$ 1"),
-              QStringList{});
+    EXPECT_FALSE(reasonsOf("AB$ MoveCounter | Cost$ 1 G | ValidTgts$ Creature | Source$ Self | "
+                           "TargetsWithSameController$ True | CounterType$ P1P1 | CounterNum$ 1")
+                     .contains(QStringLiteral("param:MoveCounter.TargetsWithSameController")));
     EXPECT_TRUE(reasonsOf("AB$ MoveCounter | Cost$ 1 G | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
                           "TargetsWithSameController$ False | CounterType$ P1P1 | CounterNum$ 1")
                     .contains(QStringLiteral("param:MoveCounter.TargetsWithSameController")));

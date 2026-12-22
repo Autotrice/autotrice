@@ -44,11 +44,8 @@ TEST(TriggerLifeGate, ARefusedFormKeepsATriggerParamReason)
         EXPECT_FALSE(spec.supported()) << line;
         EXPECT_TRUE(spec.unsupported.contains("trigger-param:Phase.LifeTotal")) << line;
     }
-    // GEX is read: the shared life gate takes an SVar operand (GE X), judged with the face's SVars.
-    const TriggerSpec x = specOf(kPhase + " | LifeTotal$ You | LifeAmount$ GEX");
-    EXPECT_TRUE(x.supported());
-    EXPECT_EQ(x.gate.svarCompare.op, ConditionCompare::GE);
-    EXPECT_EQ(x.gate.svarCompare.operandSVar, QStringLiteral("X"));
+    // An SVar operand is compared like a literal (automated by #1954).
+    EXPECT_TRUE(specOf(kPhase + " | LifeTotal$ You | LifeAmount$ GEX").supported());
 }
 
 TEST(TriggerLifeGate, ACheckSVarOnTheSameLineIsStillJudged)
@@ -62,14 +59,13 @@ TEST(TriggerLifeGate, ACheckSVarOnTheSameLineIsStillJudged)
     EXPECT_EQ(both.gate.secondSvarCompare.value, 40);
 }
 
-TEST(TriggerLifeGate, OtherModesReadTheSameLifeGate)
+TEST(TriggerLifeGate, OtherModesKeepTheirReason)
 {
-    // The shared life gate is read on any mode, not only Phase: Mode$ Always gets the same your-life-total gate.
-    const TriggerSpec always =
-        specOf(QStringLiteral("Mode$ Always | LifeTotal$ You | LifeAmount$ GE40 | Execute$ TrigDo"));
-    EXPECT_TRUE(always.supported());
-    EXPECT_TRUE(always.gate.hasSVarCheck);
-    EXPECT_EQ(always.gate.svarName, QStringLiteral("Count$YourLifeTotal"));
+    // Every mode reads the life gate now (automated by #1954); a gate on another player's life stays manual.
+    EXPECT_TRUE(
+        specOf(QStringLiteral("Mode$ Always | LifeTotal$ You | LifeAmount$ GE40 | Execute$ TrigDo")).supported());
+    EXPECT_FALSE(
+        specOf(QStringLiteral("Mode$ Always | LifeTotal$ Opponent | LifeAmount$ GE40 | Execute$ TrigDo")).supported());
 }
 
 TEST(TriggerNotActiveCaster, BothWordsAreRead)

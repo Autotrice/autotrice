@@ -113,15 +113,16 @@ TEST(T5ReplMovedChains, ExileThenDelayedTriggerStaysManual)
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
 }
 
-TEST(T5ReplMovedChains, ExileThenSelfExileRunsTheFollowUp)
+TEST(T5ReplMovedChains, ExileThenSelfExileStaysManual)
 {
-    // An Effect that exiles a card and then exiles itself: its own card leaves the command zone.
+    // An Effect that exiles a card and then exiles itself. The follow-up is planned by the ChangeZone handler, which
+    // can't move a card out of the command zone except onto the battlefield, so the line stays manual (#2298).
     const ReplacementSpec s = parseLine(
         "Event$ Moved | ValidCard$ Card.IsRemembered | Origin$ Stack | Destination$ Graveyard | ReplaceWith$ DBExile",
         "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile | SubAbility$ ExileSelf",
         {{"ExileSelf", "DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self"}});
-    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
-    EXPECT_EQ(s.moveBody.followUpSvar, "ExileSelf");
+    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
+    EXPECT_TRUE(why(s).contains(QStringLiteral("zone:ChangeZone.Origin.Command"))) << why(s).toStdString();
 }
 
 TEST(T5ReplMovedChains, EffectHostedRememberedSpellWithExiledWithSourceStaysManual)

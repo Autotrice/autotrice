@@ -78,9 +78,7 @@ TEST(AbilityCastSpec, FormsTheEventCannotTellStayManual)
          {"ValidCard$ Elemental.inZoneBattlefield", "ValidSA$ SpellAbility.!ManaAbility",
           "ValidCard$ Artifact | ValidSA$ SpellAbility.!ManaAbility",
           "ValidCard$ Artifact.inZoneBattlefield | ValidSA$ Activated.!hasTapCost",
-          "ValidSA$ Activated.Loyalty+CountersRemovedToPayGE2",
-          // TargetsValid$ is judged when a target of the ability is chosen, which the record carries.
-          "ValidSA$ Activated.Loyalty | TargetsValid$ Player"}) {
+          "ValidSA$ Activated.Loyalty+CountersRemovedToPayGE2", "ValidSA$ Activated.Loyalty | TargetsValid$ Player"}) {
         EXPECT_TRUE(parse(QStringLiteral("Mode$ AbilityCast | ") + line).unsupported.isEmpty()) << line;
     }
 }
@@ -121,7 +119,7 @@ TEST(AbilityCastSpec, CopyingTheAbility)
         return rules::checkSupport(script.faces.first()).abilities.value(0).supported;
     };
     EXPECT_TRUE(supported("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True"));
-    // t6-defplayer-triggered: the activator is kept for the chain, so the trigger's activator is read.
+    // The activator is kept for the chain now.
     EXPECT_TRUE(supported("DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 2"));
 }
 

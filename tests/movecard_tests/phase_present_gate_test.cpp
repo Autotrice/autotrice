@@ -21,6 +21,7 @@
 #include <QList>
 #include <QProcessEnvironment>
 #include <QString>
+#include <functional>
 #include <gtest/gtest.h>
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -37,10 +38,10 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
@@ -61,7 +62,6 @@
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -309,14 +309,14 @@ protected:
         return card;
     }
 
-    /// Offers made when player 0's upkeep begins. @p tapAfterTurnStarts is tapped once the turn (and its untap
-    /// step) has begun, so a test can see the source tapped at the upkeep.
-    int offersAtUpkeep(Server_Card *tapAfterTurnStarts = nullptr)
+    /// Offers made when player 0's upkeep begins. @p afterUntap runs once player 0's untap step is done: since #2013
+    /// the server untaps player 0's permanents there (CR 502.3), so a tapped state the gate reads is set after it.
+    int offersAtUpkeep(const std::function<void()> &afterUntap = {})
     {
         game->nextTurn();
         game->nextTurn();
-        if (tapAfterTurnStarts) {
-            tapAfterTurnStarts->setTapped(true);
+        if (afterUntap) {
+            afterUntap();
         }
         const auto before = offers(players[0]).size();
         game->setActivePhase(1);
@@ -330,9 +330,7 @@ TEST_F(PhasePresentGateTest, PresentDefinedSelfLooksOnlyAtTheSource)
     Server_Card *card = watcher("Test Tapped Gate");
     ASSERT_NE(card, nullptr);
     EXPECT_EQ(offersAtUpkeep(), 0) << "untapped";
-    // The untap step untaps the source, so it is tapped after the turn has begun: PresentDefined$ Self then
-    // sees only the source, and it is tapped.
-    EXPECT_EQ(offersAtUpkeep(card), 1) << "tapped";
+    EXPECT_EQ(offersAtUpkeep([card] { card->setTapped(true); }), 1);
 }
 
 TEST_F(PhasePresentGateTest, StrictlySelfInYourGraveyard)

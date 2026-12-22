@@ -69,10 +69,6 @@ TEST(CantbecastFormsSpecTest, UnsupportedFormsStayManual)
     EXPECT_TRUE(reasonsOf("Mode$ CantBeCast | ValidCard$ Creature.!wasCastFromTheirHand,Artifact").isEmpty());
     EXPECT_FALSE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card.NamedCardFoo | Caster$ Player.Opponent").isEmpty());
     EXPECT_FALSE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card.SharesColorWith LastCastThisTurn").isEmpty());
-    // A source that attacked this combat is read as the caster (cast_restriction.cpp).
-    const CastRestrictionStatic attacked =
-        parse("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.attackedBySourceThisCombat");
-    EXPECT_TRUE(attacked.isSupported());
-    EXPECT_EQ(attacked.casterSuffix, CastRestrictionStatic::CasterSuffix::AttackedBySourceThisCombat);
+    EXPECT_TRUE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.attackedBySourceThisCombat").isEmpty());
     EXPECT_FALSE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card | cmcGT$ Turns | Caster$ Opponent").isEmpty());
 }

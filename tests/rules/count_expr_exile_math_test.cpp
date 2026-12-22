@@ -41,10 +41,8 @@ TEST(CountExprExileMath, ValidExileCountsOwnCards)
     EXPECT_EQ(amount("Count$ValidExile Instant.YouOwn,Sorcery.YouOwn", {}, board), 2);
 }
 
-TEST(CountExprExileMath, ValidExileReadsEverySupportedSelector)
+TEST(CountExprExileMath, ValidExileUnhandledSelectorsStayManual)
 {
-    // ExiledWithSource is a selector property the server reads (Q7b); the count answers Unknown when the exile
-    // records aren't known rather than refusing to parse.
     EXPECT_TRUE(CountExpr::parseAmount("Count$ValidExile Card.ExiledWithSource$CardPower", {}).isSupported());
     BoardView board;
     board.exileKnown = true;

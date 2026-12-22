@@ -33,6 +33,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+
 namespace
 {
 
@@ -263,9 +264,10 @@ TEST_F(FixedTokensTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X"), false, &opponentCount), QStringList{});
     const QMap<QString, QString> unreadable{{"X", "Count$Colors"}};
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X"), false, &unreadable).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Defined$ Player")).isEmpty());
-    // TGT-VALIDTGTS-ON-UNTARGETED: a player target is the one who investigates.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player")), QStringList{});
+    // #1983: Investigate reads ValidTgts$ naming a player and Defined$ Player (refused at resolve when it names no
+    // single player).
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Defined$ Player")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player")).isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ Investigate | RememberInvestigatingPlayers$ True")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Investigate")), nullptr);

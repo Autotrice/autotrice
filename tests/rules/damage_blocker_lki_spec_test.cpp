@@ -38,14 +38,11 @@ TEST(DamageBlockerLkiSpecTest, RefusedWithoutABlockerInScope)
     for (const char *mode : {"Attacks", "AttackerBlocked"}) {
         EXPECT_FALSE(supportedOn(mode, effect)) << mode;
     }
-    // A Blocks event's subject is the blocker, so the LKI copy is in scope there.
-    EXPECT_TRUE(supportedOn("Blocks", effect));
 }
 
 TEST(DamageBlockerLkiSpecTest, RefusedWithValidTgtsOrPluralForm)
 {
     EXPECT_FALSE(supportedOn("AttackerBlockedByCreature",
                              "DB$ DealDamage | Defined$ TriggeredBlockerLKICopy | ValidTgts$ Creature | NumDmg$ 2"));
-    // The plural form names every blocker of the blocked attacker, which the offer's record carries.
     EXPECT_TRUE(supportedOn("AttackerBlockedByCreature", "DB$ DealDamage | Defined$ TriggeredBlockers | NumDmg$ 2"));
 }

@@ -201,11 +201,13 @@ TEST(ReplacementMovedExile, FollowUpsTheBodyPlannerCannotRunStayRefused)
         f.svars.insert("Next", sub);
         return ReplacementSpec::parse(f, f.replacements[0]).kind;
     };
-    // GainLife is a link the planner runs; a missing link, a loop, and a target of its own are not.
-    EXPECT_EQ(kind("DB$ GainLife | LifeAmount$ 2"), ReplacementSpec::MoveBodyLine);
+    // No handler for Draw, no such link, a loop, and a target of its own.
+    EXPECT_NE(kind("DB$ Draw | NumCards$ 1"), ReplacementSpec::MoveBodyLine);
     EXPECT_NE(kind("DB$ Missing"), ReplacementSpec::MoveBodyLine);
     EXPECT_NE(kind("DB$ Token | TokenScript$ x | SubAbility$ Next"), ReplacementSpec::MoveBodyLine);
     EXPECT_NE(kind("DB$ Token | TokenScript$ x | ValidTgts$ Creature"), ReplacementSpec::MoveBodyLine);
+    // automated by #2116: a GainLife follow-up is planned by the replacement body planner.
+    EXPECT_EQ(kind("DB$ GainLife | LifeAmount$ 2"), ReplacementSpec::MoveBodyLine);
 }
 
 TEST(ReplacementMovedExile, UnsupportedMoveBodiesStayRefused)
@@ -236,8 +238,12 @@ TEST(ReplacementMovedExile, UnsupportedMoveBodiesStayRefused)
                    "ReplaceWith$ X",
                    "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile"),
               ReplacementSpec::MoveBodyLine);
-    // An entering card's line is read when its body sends the card elsewhere: the move verdict applies it where it
-    // can (a spell resolving) and refuses it elsewhere.
+    // An entering card sent to the graveyard instead is not a move body. (Entering exiled instead, Containment
+    // Priest style, is automated by #1972; see T5ReplMovedRedirect.EnteringCreatureIsExiledInstead.)
+    EXPECT_NE(kind("Event$ Moved | ActiveZones$ Battlefield | Destination$ Battlefield | "
+                   "ValidCard$ Creature.!token+!wasCast | ReplaceWith$ X",
+                   "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Graveyard | Defined$ ReplacedCard"),
+              ReplacementSpec::MoveBodyLine);
     EXPECT_EQ(kind("Event$ Moved | ActiveZones$ Battlefield | Destination$ Battlefield | "
                    "ValidCard$ Creature.!token+!wasCast | ReplaceWith$ X",
                    "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard"),

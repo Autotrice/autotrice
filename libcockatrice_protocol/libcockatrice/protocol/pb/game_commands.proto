@@ -298,6 +298,17 @@ message GameCommand {
         /// Server: Server_Player::cmdCommanderParty
         /// Client: reflected via Event_GameStateChanged.commander_party
         COMMANDER_PARTY = 1368;
+
+        /// Automated card effects: answer (or withdraw) a pending rewind request.
+        /// Server: Server_AbstractParticipant::cmdRewindVote
+        /// Client: reflected via Event_RewindResolved, then the rewind's own events
+        REWIND_VOTE = 1369;
+
+        /// Admin-only test players (#2325, servers with [game] allow_test_players only): seat / remove a test player.
+        /// Server: Server_AbstractParticipant::cmdAddTestPlayer / cmdRemoveTestPlayer. Client: Event_Join / Event_Leave,
+        /// Response_AddTestPlayer
+        ADD_TEST_PLAYER = 1370;
+        REMOVE_TEST_PLAYER = 1371;
     }
 
     extensions 100 to max;

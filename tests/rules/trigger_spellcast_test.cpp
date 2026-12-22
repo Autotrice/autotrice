@@ -93,10 +93,14 @@ TEST(TriggerSpellCast, ActivatingPlayerAndOptional)
         specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Opponent | Execute$ X");
     EXPECT_EQ(playerOpp.activator, TriggerSpec::PlayerFilter::Opponent);
     EXPECT_EQ(playerOpp.unsupported, QStringList{});
-    const TriggerSpec otherPlayer =
+    // #1929 reads Player.Other as an opponent: no team formats are modelled, so every other player is an opponent.
+    const TriggerSpec playerOther =
         specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Other | Execute$ X");
-    EXPECT_EQ(otherPlayer.activator, TriggerSpec::PlayerFilter::Opponent); // Player.Other is every other player
-    EXPECT_EQ(otherPlayer.unsupported, QStringList{});
+    EXPECT_EQ(playerOther.activator, TriggerSpec::PlayerFilter::Opponent);
+    EXPECT_EQ(playerOther.unsupported, QStringList{});
+    EXPECT_EQ(
+        specOf("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Chosen | Execute$ X").unsupported,
+        (QStringList{"trigger-param:SpellCast.ValidActivatingPlayer"}));
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | OptionalDecider$ Opponent | Execute$ X").unsupported,
               (QStringList{"trigger-param:SpellCast.OptionalDecider"}));
 }
@@ -173,8 +177,10 @@ TEST(TriggerSpellCast, UnsupportedShapesNameTheirReason)
     EXPECT_TRUE(specOf("Mode$ SpellCast | ValidCard$ Card.wasCastFromExile | Execute$ X").unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card.notARealProperty | Execute$ X").unsupported,
               (QStringList{"trigger-valid:Card.notARealProperty"}));
-    // Exile is a zone a watcher can sit in, so a spell cast there is watched like a graveyard cast.
+    // Exile watchers are automated by #1929; a hand watcher still stays manual.
     EXPECT_TRUE(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Exile | Execute$ X").unsupported.isEmpty());
+    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").unsupported,
+              (QStringList{"trigger-zone:TriggerZones.Hand"}));
     EXPECT_TRUE(
         specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Graveyard | Execute$ X").unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | ActivatorThisTurnCast$ EQX | Execute$ X").unsupported,

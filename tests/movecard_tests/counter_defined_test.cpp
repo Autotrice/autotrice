@@ -133,9 +133,8 @@ const char *kScripts[][2] = {
                   "A:SP$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 2\n"},
     {"venom", "Name:Test Venom\nManaCost:B\nTypes:Sorcery\n"
               "A:SP$ PutCounter | Defined$ Player.Opponent | CounterType$ POISON | CounterNum$ 3\n"},
-    {"kindset",
-     "Name:Test Kindset\nManaCost:W\nTypes:Sorcery\n"
-     "A:SP$ PutCounter | Choices$ Creature.YouCtrl | ChoiceTitle$ Pick one | CounterTypes$ P1P1,P1P1,Flying\n"},
+    {"kindset", "Name:Test Kindset\nManaCost:W\nTypes:Sorcery\n"
+                "A:SP$ PutCounter | Choices$ Creature.YouCtrl | ChoiceTitle$ Pick one | CounterTypes$ P1P1,P1P1,Flying\n"},
     {"sharer", "Name:Test Sharer\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
                "A:AB$ PutCounter | Cost$ 0 | Choices$ Creature.Other+YouCtrl | CounterType$ EachFromSource | "
                "EachFromSource$ Self\n"},
@@ -166,18 +165,16 @@ std::string makeDeck(const QStringList &extra = {})
     for (const QString &name : extra) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Test Adapter", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind",
-                             "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner",
-                             "Test Lifehydra", "Test Energizer", "Test Energizer", "Test Venom"}) {
+    for (const char *name : {"Test Adapter", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Lifehydra", "Test Energizer", "Test Energizer", "Test Venom"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name :
-         {"Test Bolsterer", "Test Bolsterer", "Test Rallier", "Test Rallier", "Test Supporter", "Test Squire",
-          "Test Wall", "Test Idol", "Test Kindset", "Test Sharer", "Test Bequeather", "Test Sweeper", "Test Sweeper",
-          "Test Scrubber", "Test Scrubber", "Test Nibbler", "Test Nibbler"}) {
+    for (const char *name : {"Test Bolsterer", "Test Bolsterer", "Test Rallier", "Test Rallier", "Test Supporter",
+                             "Test Squire", "Test Wall", "Test Idol", "Test Kindset", "Test Sharer", "Test Bequeather",
+                             "Test Sweeper", "Test Sweeper", "Test Scrubber", "Test Scrubber", "Test Nibbler",
+                             "Test Nibbler"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -327,8 +324,10 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode
-    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
+    static Response::ResponseCode answer(Server_Player *player,
+                                         unsigned promptId,
+                                         std::initializer_list<unsigned> options,
+                                         GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -426,8 +425,10 @@ protected:
         return zone(player, ZoneNames::STACK)->getCards().last();
     }
 
-    static Response::ResponseCode
-    answerAmounts(Server_Player *player, unsigned promptId, std::initializer_list<int> amounts, GameEventStorage &ges)
+    static Response::ResponseCode answerAmounts(Server_Player *player,
+                                                unsigned promptId,
+                                                std::initializer_list<int> amounts,
+                                                GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -444,6 +445,8 @@ protected:
     }
 };
 
+
+
 TEST_F(CounterDefinedTest, RemoveCounterAllSupport)
 {
     using rules::checkAbilityLink;
@@ -452,53 +455,30 @@ TEST_F(CounterDefinedTest, RemoveCounterAllSupport)
     EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | AllCounters$ True"),
               QStringList{});
     EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Permanent | AllCounterTypes$ True"), QStringList{});
-    EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 2"),
-              QStringList{});
+    EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 2"), QStringList{});
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Exile | CounterType$ TIME | "
                          "CounterNum$ 1")
                      .isEmpty());
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1").isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ Any | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ Any | AllCounters$ True").isEmpty());
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | CounterType$ P1P1 | AllCounters$ True").isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True | CounterType$ P1P1").isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True | CounterNum$ 1").isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True | AllCounters$ True").isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounters$ False | CounterType$ P1P1").isEmpty());
-    EXPECT_FALSE(
-        reasons(
-            "SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ False | CounterType$ P1P1 | CounterNum$ 1")
-            .isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1")
-            .isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1")
-            .isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1,M1M1 | CounterNum$ 1").isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ ChosenFromList | AllCounters$ True")
-            .isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ EachFromSource | AllCounters$ True")
-            .isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ EachNotOn | AllCounters$ True").isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ ENERGY | AllCounters$ True").isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | AllCounters$ True | CounterNum$ 1")
-            .isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True | CounterType$ P1P1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True | CounterNum$ 1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounters$ False | CounterType$ P1P1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ False | CounterType$ P1P1 | CounterNum$ 1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1,M1M1 | CounterNum$ 1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ ChosenFromList | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ EachFromSource | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ EachNotOn | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ ENERGY | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | AllCounters$ True | CounterNum$ 1").isEmpty());
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 0").isEmpty());
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ -1").isEmpty());
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ X").isEmpty());
-    EXPECT_FALSE(
-        reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ All").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ All").isEmpty());
 }
 
 TEST_F(CounterDefinedTest, RemoveCounterAllResolves)
@@ -592,39 +572,31 @@ TEST_F(CounterDefinedTest, SupportCheck)
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PutCounter | Cost$ 2 G U | Adapt$ 1")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PutCounter | Cost$ X X G | Monstrosity$ 3")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
-                  "DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ 1")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ 1")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
-                  "SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1,CHARGE | CounterNum$ 2")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1,CHARGE | CounterNum$ 2")),
               QStringList{});
     // Defined$ forms on both counter effects, through the Defined resolver.
-    EXPECT_EQ(
-        checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 1"),
-                         false, nullptr, {}, true),
-        QStringList{});
-    EXPECT_EQ(checkAbilityLink(
-                  ScriptAbility::parse("DB$ RemoveCounter | Defined$ Enchanted | CounterType$ P1P1 | CounterNum$ 1")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 1"), false,
+                               nullptr, {}, true),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Equipped | CounterType$ P1P1")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ RemoveCounter | Defined$ Enchanted | CounterType$ P1P1 | CounterNum$ 1")),
               QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Equipped | CounterType$ P1P1")), QStringList{});
     // What stays manual, and why.
-    // CHOSEN-STATE made Defined$ ChosenCard readable; DELAY-S1 reads DelayTriggerRemembered as the delayed trigger's
-    // Remembered set, which this chain has no earlier remembering link to supply.
-    // DELAY-S1 reads DelayTriggerRemembered as the delayed trigger's Remembered set, which the delayed trigger
-    // carries into the resolve, so a standalone link needs no earlier remembering link.
-    EXPECT_TRUE(
-        checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ DelayTriggerRemembered | CounterType$ P1P1"))
-            .isEmpty());
+    // CHOSEN-STATE made Defined$ ChosenCard readable; #1989 read DelayTriggerRemembered as the remembered set.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ DelayTriggerRemembered | CounterType$ P1P1"))
+                     .contains(QStringLiteral("defined:PutCounter.DelayTriggerRemembered")));
+    // A Defined$ form the resolver doesn't know still stays manual.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Convoked | CounterType$ P1P1"))
+                    .contains(QStringLiteral("defined:PutCounter.Convoked")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ PutCounter | Adapt$ 1 | CounterType$ P1P1"))
                     .contains(QStringLiteral("param:PutCounter.Adapt-with-CounterType")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ PutCounter | Adapt$ N"))
                     .contains(QStringLiteral("expr:PutCounter.Adapt")));
-    EXPECT_TRUE(checkAbilityLink(
-                    ScriptAbility::parse("DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ ExistingCounter"))
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ ExistingCounter"))
                     .contains(QStringLiteral("counter:PutCounter.type")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
-                                     "DB$ PutCounter | Choices$ Creature.YouCtrl | Defined$ Self | CounterType$ P1P1"))
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Choices$ Creature.YouCtrl | Defined$ Self | CounterType$ P1P1"))
                     .contains(QStringLiteral("param:PutCounter.Choices-with-subject")));
     // H8: a ConditionDefined$ with no ConditionPresent$ / ConditionCompare$ / ConditionZone$ gates nothing in Forge,
     // so it no longer refuses the link.
@@ -633,9 +605,8 @@ TEST_F(CounterDefinedTest, SupportCheck)
                          "DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | ConditionDefined$ Targeted"))
                      .contains(QStringLiteral("param:PutCounter.ConditionPresent")));
     // A plain PutCounter stays with the built-in effect.
-    EXPECT_FALSE(EffectHandlerRegistry::instance()
-                     .find(QStringLiteral("PutCounter"))
-                     ->handles(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1")));
+    EXPECT_FALSE(EffectHandlerRegistry::instance().find(QStringLiteral("PutCounter"))->handles(
+        ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1")));
 }
 
 TEST_F(CounterDefinedTest, AdaptPutsCountersOnlyWithNone)
@@ -857,23 +828,17 @@ TEST_F(CounterDefinedTest, PlayerCounterSupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(
-        checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 1")),
-        QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
-                  "DB$ PutCounter | Defined$ Player.Opponent | CounterType$ POISON | CounterNum$ 1")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 1")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Player.Opponent | CounterType$ POISON | CounterNum$ 1")),
               QStringList{});
     // A kind the server doesn't put on players, and a player form it can't name, stay manual.
-    EXPECT_TRUE(
-        checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ You | CounterType$ P1P1 | CounterNum$ 1"))
-            .contains(QStringLiteral("defined:PutCounter.You")));
-    EXPECT_TRUE(checkAbilityLink(
-                    ScriptAbility::parse("DB$ PutCounter | Defined$ Imaginary | CounterType$ ENERGY | CounterNum$ 1"))
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ You | CounterType$ P1P1 | CounterNum$ 1"))
+                    .contains(QStringLiteral("defined:PutCounter.You")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Imaginary | CounterType$ ENERGY | CounterNum$ 1"))
                     .contains(QStringLiteral("defined:PutCounter.Imaginary")));
-    EXPECT_TRUE(
-        EffectHandlerRegistry::instance()
-            .find(QStringLiteral("PutCounter"))
-            ->handles(ScriptAbility::parse("DB$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 1")));
+    EXPECT_TRUE(EffectHandlerRegistry::instance().find(QStringLiteral("PutCounter"))->handles(
+        ScriptAbility::parse("DB$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 1")));
 }
 
 TEST_F(CounterDefinedTest, EnergyGoesOnTheCasterCreatedOnFirstUseAndUndoes)
@@ -926,7 +891,8 @@ TEST_F(CounterDefinedTest, RealEnergyScriptsAreSupportedWhenTheCardsFolderIsSet)
         ASSERT_NE(card, nullptr) << name;
         const QString link = card->faces.first().svars.value(QStringLiteral("TrigEnergy"));
         ASSERT_FALSE(link.isEmpty()) << name;
-        EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse(link), false, nullptr, {}, false), QStringList{});
+        EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse(link), false, nullptr, {}, false),
+                  QStringList{});
     }
 }
 
@@ -1119,8 +1085,7 @@ TEST_F(CounterDefinedTest, SupportCheckAndExpansion)
 }
 
 TEST_F(CounterDefinedTest, SupportPutsACounterOnEachTargetAndUndoes)
-{
-    startGame();
+{    startGame();
     Server_Card *first = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *untouched = put(players[0], "Test Bear", ZoneNames::TABLE);
@@ -1135,6 +1100,17 @@ TEST_F(CounterDefinedTest, SupportPutsACounterOnEachTargetAndUndoes)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(first, "+1/+1"), 0);
     EXPECT_EQ(countOf(second, "+1/+1"), 0);
+}
+
+// TargetMin$ 0 (support is "up to N"): resolving with no target chosen does nothing instead of refusing.
+TEST_F(CounterDefinedTest, SupportWithNoTargetDoesNothing)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Supporter", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(pendingId(), 0u);
 }
 
 TEST_F(CounterDefinedTest, RealSupportCardsAreSupportedWhenTheCardsFolderIsSet)
@@ -1162,9 +1138,8 @@ TEST_F(CounterDefinedTest, SupportCheckKindSetsAndEachFromSource)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ EachFromSource | EachFromSource$ Self")),
               QStringList{});
-    EXPECT_TRUE(
-        checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterTypes$ P1P1,ChosenFromList"))
-            .contains(QStringLiteral("counter:PutCounter.type")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterTypes$ P1P1,ChosenFromList"))
+                    .contains(QStringLiteral("counter:PutCounter.type")));
     // No triggering card outside a trigger that hands one over.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ EachFromSource | "
                                                       "EachFromSource$ TriggeredCardLKICopy"))

@@ -29,6 +29,22 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
             return false;
         }
         const ScriptAbility link = ScriptAbility::parse(svars->value(next));
+        // A later link that shuffles the library makes the earlier insertion order irrelevant: an explicit
+        // `DB$ Shuffle`, a move that shuffles into or out of a library, or a plain library search (it shuffles
+        // unless it says not to, and a `Reorder$` search orders the cards instead).
+        const bool searchShuffles = link.api == QLatin1String("ChangeZone") &&
+                                    link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+                                    !link.has(QStringLiteral("Defined")) && !link.has(QStringLiteral("Reorder")) &&
+                                    link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") &&
+                                    link.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True");
+        const bool moveShuffles =
+            (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
+            link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True") &&
+            (link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library") ||
+             link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library"));
+        if (link.api == QLatin1String("Shuffle") || searchShuffles || moveShuffles) {
+            return true;
+        }
         const bool nonLibMove =
             (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
             !link.param(QStringLiteral("Origin")).contains(QLatin1String("Library"));
@@ -101,6 +117,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "RememberChanged",
                                           "LibraryPosition",
                                           "RandomOrder",
+                                          "Random",
                                           "UseAllOriginZones",
                                           "Tapped",
                                           "Defined",
@@ -112,6 +129,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "ForgetChanged",
                                           "RememberLKI",
                                           "Imprint",
+                                          "ExileFaceDown",
                                           "Hidden"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
@@ -130,12 +148,16 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         // Q8a: a RepeatEach iteration's player is a resolved player form, like You/Opponent/Player.
         const bool namedPlayer = who == QLatin1String("You") || spec.kind == PlayerSpec::Kind::Each ||
                                  spec.kind == PlayerSpec::Kind::Opponents || isRememberedPlayer(who);
+        // T6-DEFINED-KEY: the other target player forms definedresolver::resolvePlayers reads (the owner of the
+        // target card, the target and the caster, the target or its controller) are read the same way as Targeted.
         const bool chainPlayer = who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
-                                 who == QLatin1String("TargetedController") || who == QLatin1String("ParentTarget") ||
+                                 who == QLatin1String("TargetedController") || who == QLatin1String("TargetedOwner") ||
+                                 who == QLatin1String("TargetedAndYou") ||
+                                 who == QLatin1String("TargetedOrController") || who == QLatin1String("ParentTarget") ||
                                  spec.usesTriggered();
         if (ability.has(QStringLiteral("ValidTgts")) || (!namedPlayer && !chainPlayer)) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.Defined"));
-        } else if (namedPlayer) {
+        } else {
             reasons.removeAll(QStringLiteral("defined:ChangeZoneAll.") + who);
         }
     }
@@ -144,6 +166,14 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         reasons.append(QStringLiteral("targets:ChangeZoneAll"));
     }
     const ZoneMoveSpec spec = ZoneMoveSpec::parse(ability);
+    // Random$ True: the moved cards are put in a random order. A move into a shuffled library already is
+    // (Mine, Mine, Mine!); anywhere else the server keeps the script order, so it stays manual.
+    if (ability.has(QStringLiteral("Random")) &&
+        (ability.param(QStringLiteral("Random")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True") || !spec.hasDestination ||
+         spec.destination != ZoneMoveSpec::Zone::Library)) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.Random"));
+    }
     // RememberChanged$ True: the cards the link moves are remembered for the later links of the resolve. Any other
     // value (or a leftover from another resolve) stays manual.
     if (ability.has(QStringLiteral("RememberChanged")) &&
@@ -193,6 +223,12 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
              (!spec.hasDestination || spec.destination != ZoneMoveSpec::Zone::Battlefield))) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.GainControl"));
         }
+    }
+    // ZONE-MOVE-OPTIONS: `ExileFaceDown$ True` exiles the moved cards face down. The spec judges the destination
+    // (a move that does not end in exile cannot be face down); only the value is left to check here.
+    if (ability.has(QStringLiteral("ExileFaceDown")) &&
+        ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.ExileFaceDown"));
     }
     bool playerTargeted = false;
     if (ability.has(QStringLiteral("ValidTgts"))) {

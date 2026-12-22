@@ -43,10 +43,9 @@ TEST(RemoveCreatureTypesLayers, CreatureSelectorIsStableWhileTheTypeStays)
                     .vetoed);
 }
 
-TEST(RemoveCreatureTypesLayers, KeywordGrantBesideRemovalIsReadAndSetNameStaysManual)
+TEST(RemoveCreatureTypesLayers, WhatStaysManual)
 {
-    // The keyword is granted in layer 6 after the same line's RemoveAllAbilities$ (see LoseAbilitiesTest's
-    // Stasis-Field shape), so the combination runs.
+    // A keyword on the same line is granted after the line's own RemoveAllAbilities$: automated by #1669.
     EXPECT_FALSE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 1 | SetToughness$ 1 | "
                            "AddType$ Citizen | RemoveCreatureTypes$ True | RemoveAllAbilities$ True | "
                            "AddKeyword$ Defender")

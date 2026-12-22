@@ -27,7 +27,7 @@ TEST(TriggeredSourceCounter, DamageDoneModes)
 
 TEST(TriggeredSourceCounter, SeveralSourcesOrOtherApisStayManual)
 {
-    // RememberCards$ remembers the permanents the counters go on for the later links (counter_defined.cpp).
+    // The RememberCards$ form's family reason is settled with the trigger's scope (automated by #1871).
     EXPECT_TRUE(supported("DamageDone", QString(kPut) + " | RememberCards$ True"));
     EXPECT_FALSE(supported("DamageDoneOnce", kPut));
     // H10b: Destroy reads the damage source too (the resolver names it), but only with one source per offer.
@@ -35,7 +35,7 @@ TEST(TriggeredSourceCounter, SeveralSourcesOrOtherApisStayManual)
     EXPECT_TRUE(supported("DamageDone", "DB$ Destroy | Defined$ TriggeredSource"));
     EXPECT_FALSE(supported("DamageDoneOnce", "DB$ Destroy | Defined$ TriggeredSourceLKICopy"));
     EXPECT_FALSE(supported("ChangesZone", "DB$ Destroy | Defined$ TriggeredSourceLKICopy"));
-    // The shared defined-card path reads the damage source for other card effects too (definedresolver names it).
+    // Pump reads the damage source through definedresolver too (automated by #1958).
     EXPECT_TRUE(supported("DamageDone", "DB$ Pump | Defined$ TriggeredSourceLKICopy | NumAtt$ 1"));
 }
 

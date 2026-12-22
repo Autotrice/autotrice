@@ -136,20 +136,20 @@ TEST(DefinedKeyOnApisA, HandlerLimitedDefinedFormsStayManual)
     EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ Amass | Type$ Goblin | Num$ 2 | "
                                                   "Defined$ TargetedController")),
                         QStringLiteral("param:Amass.Defined")));
-    EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ Branch | Defined$ TriggeredTarget | "
-                                                  "BranchConditionSVar$ X | BranchConditionSVarCompare$ EQ0 | "
-                                                  "TrueSubAbility$ DBTrue | FalseSubAbility$ DBFalse"),
-                                   QStringLiteral("SVar:X:Number$1\nSVar:DBTrue:DB$ GainLife | LifeAmount$ 1\n"
-                                                  "SVar:DBFalse:DB$ LoseLife | Defined$ You | LifeAmount$ 1")),
-                        QStringLiteral("param:Branch.Defined")));
+    EXPECT_FALSE(reasonsFor(QStringLiteral("A:SP$ Branch | Defined$ TriggeredTarget | "
+                                           "BranchConditionSVar$ X | BranchConditionSVarCompare$ EQ0 | "
+                                           "TrueSubAbility$ DBTrue | FalseSubAbility$ DBFalse"),
+                            QStringLiteral("SVar:X:Number$1\nSVar:DBTrue:DB$ GainLife | LifeAmount$ 1\n"
+                                           "SVar:DBFalse:DB$ LoseLife | Defined$ You | LifeAmount$ 1"))
+                     .contains(QStringLiteral("param:Branch.Defined")));
     EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ Incubate | Defined$ TargetedController | Amount$ 2")),
                         QStringLiteral("param:Incubate.Defined")));
     EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ RollDice | Defined$ Player | Sides$ 20")),
                         QStringLiteral("param:RollDice.Defined")));
-    EXPECT_TRUE(refused(reasonsFor(QStringLiteral("A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBChange"),
-                                   QStringLiteral("SVar:DBChange:DB$ ChangeText | Defined$ ParentTarget | "
-                                                  "ChangeTypeWord$ Choose Choose | Duration$ Permanent")),
-                        QStringLiteral("param:ChangeText.Defined")));
+    EXPECT_FALSE(reasonsFor(QStringLiteral("A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBChange"),
+                            QStringLiteral("SVar:DBChange:DB$ ChangeText | Defined$ ParentTarget | "
+                                           "ChangeTypeWord$ Choose Choose | Duration$ Permanent"))
+                     .contains(QStringLiteral("param:ChangeText.Defined")));
 }
 
 TEST(DefinedKeyOnApisA, EffectReadsSelfAndItsOwnRememberedTargets)

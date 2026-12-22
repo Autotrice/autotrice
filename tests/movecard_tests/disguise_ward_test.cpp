@@ -488,21 +488,21 @@ TEST_F(DisguiseWardTest, RetargetingAfterAnUndoneWardResolveDoesNotOfferWardTwic
         ASSERT_EQ(send(players[1], undo), Response::RespOk);
     }
     ASSERT_EQ(offers(players[1]).size(), 1) << "the undo restores the Ward offer";
-    // The undo also restores the spell's arrow, so take it off before pointing the spell again.
-    Server_Arrow *restored = nullptr;
+    // The undo also restores the bolt's arrow at the Warden, and a second identical arrow is refused, so take the
+    // arrow away and point the bolt at the Warden again.
+    int arrowId = -1;
     for (Server_Arrow *arrow : players[0]->getArrows()) {
-        if (arrow->getTargetItem() == warden) {
-            restored = arrow;
+        if (arrow->getStartCard() == bolt && arrow->getTargetItem() == warden) {
+            arrowId = arrow->getId();
         }
     }
-    ASSERT_NE(restored, nullptr) << "the undo restores the arrow";
-    Server_Card *spell = restored->getStartCard();
+    ASSERT_GE(arrowId, 0) << "the undo restores the bolt's target";
     {
-        GameCommand command;
-        command.MutableExtension(Command_DeleteArrow::ext)->set_arrow_id(restored->getId());
-        ASSERT_EQ(send(players[0], command), Response::RespOk);
+        GameCommand del;
+        del.MutableExtension(Command_DeleteArrow::ext)->set_arrow_id(arrowId);
+        ASSERT_EQ(send(players[0], del), Response::RespOk);
     }
-    ASSERT_EQ(arrowCmd(players[0], spell, players[1], warden), Response::RespOk);
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[1], warden), Response::RespOk);
     EXPECT_EQ(offers(players[1]).size(), 1) << "no second offer for the same spell, permanent and Ward";
     // A different spell at the same permanent still gets its own offer.
     CAST_AT(players[0], warden, bolt2);

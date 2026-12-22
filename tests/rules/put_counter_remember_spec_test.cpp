@@ -36,10 +36,9 @@ TEST(PutCounterRemember, PowerUpOnAnActivatedPutCounterIsSupported)
               QStringList{});
 }
 
-TEST(PutCounterRemember, OptionalRememberIsRead)
+TEST(PutCounterRemember, OptionalRememberIsSupported)
 {
-    // A declined Optional producer leaves the remembered set known: empty cards, or a number that keeps its
-    // earlier value (t5a-remember-other-producers-a).
+    // automated by #1947: a declined Optional$ producer leaves a known, empty remembered list
     for (const char *key : {"RememberPut", "RememberCards"}) {
         const QString line =
             QStringLiteral(

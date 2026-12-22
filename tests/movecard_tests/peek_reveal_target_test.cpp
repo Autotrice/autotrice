@@ -228,7 +228,7 @@ TEST_F(PeekRevealTargetTest, SupportCheck)
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | RevealOptional$ True"))
             .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ImprintRevealed$ Maybe")).isEmpty());
-    // A spell keeps the imprinted cards in the resolve's memory (there is no permanent to hold them).
+    // A spell keeps the imprinted cards in the resolve's memory (automated by #1953).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | NoPeek$ True | ImprintRevealed$ True")),
               QStringList{});
 }

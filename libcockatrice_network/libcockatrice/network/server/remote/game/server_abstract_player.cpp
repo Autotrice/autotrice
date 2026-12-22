@@ -818,6 +818,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 diesEv.providerId = card.card->getProviderId();
                 diesEv.faceDown = card.card->getFaceDown();
                 diesEv.token = card.card->getDestroyOnZoneChange();
+                diesEv.destroyed = game->isDestroying();
                 diesEv.controllerId = startzone->getPlayer()->getPlayerId();
                 diesEv.ownerId = targetzone->getPlayer()->getPlayerId();
                 if (lki && lki->hasDiesFacts) {
@@ -2411,6 +2412,8 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         return Response::RespNameNotFound;
     }
 
+    // COUNT: one command may make several plain tokens; ATTACH_TO/TRANSFORM_INTO still handle exactly one card.
+    const int count = qBound(1, cmd.count(), effectsupport::MAX_TOKENS_PER_RESOLVE);
     int xCoord = cmd.x();
     int yCoord = cmd.y();
 
@@ -2419,6 +2422,11 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         Server_CardZone *targetZone = zones.value(nameFromStdString(cmd.target_zone()));
         if (targetZone) {
             targetCard = targetZone->getCard(cmd.target_card_id());
+            if (targetCard && count > 1 &&
+                (cmd.target_mode() == Command_CreateToken::ATTACH_TO ||
+                 cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO)) {
+                return Response::RespFunctionNotAllowed;
+            }
             if (targetCard && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO) {
                 if (targetCard->getParentCard()) {
                     ges.enqueueGameEvent(makeAttachCardEvent(targetCard), playerId);
@@ -2511,30 +2519,39 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         }
     }
 
-    if (zone->hasCoords()) {
-        bool dontStackSameName = cmd.face_down();
-        xCoord = zone->getFreeGridColumn(xCoord, yCoord, cardName, dontStackSameName);
-    }
-    if (xCoord < 0) {
-        xCoord = 0;
-    }
-    if (yCoord < 0) {
-        yCoord = 0;
-    }
+    // Each token is made in turn, so getFreeGridColumn sees the earlier ones and gives every token its own slot; each
+    // gets its own create events and enters triggers, and the whole command stays one undo step.
+    const int baseX = xCoord;
+    const int baseY = yCoord;
+    Server_Card *card = nullptr;
+    for (int made = 0; made < count; ++made) {
+        int tokenX = baseX;
+        int tokenY = baseY;
+        if (zone->hasCoords()) {
+            bool dontStackSameName = cmd.face_down();
+            tokenX = zone->getFreeGridColumn(tokenX, tokenY, cardName, dontStackSameName);
+        }
+        if (tokenX < 0) {
+            tokenX = 0;
+        }
+        if (tokenY < 0) {
+            tokenY = 0;
+        }
 
-    Server_Card *card =
-        createTokenCard(zone, {cardName, cardProviderId, scriptKey, scriptTypes}, xCoord, yCoord, cardAnnotation,
-                        cmd.destroy_on_zone_change(), ges, cmd.face_down(), cardColor, cardPt, nextTokenMark);
-    nextTokenMark = AbilityTokenMark();
+        card = createTokenCard(zone, {cardName, cardProviderId, scriptKey, scriptTypes}, tokenX, tokenY, cardAnnotation,
+                               cmd.destroy_on_zone_change(), ges, cmd.face_down(), cardColor, cardPt, nextTokenMark);
+        nextTokenMark = AbilityTokenMark();
 
-    // MANUAL-TOKEN-TRIGGERS: a token made by hand enters the battlefield like one an effect creates, so the command
-    // handler offers the watchers' enters triggers (noteEntered does nothing when automation is off). A token that
-    // replaces another card in place, an ability token on the stack and a face-down one are not noted.
-    if (game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE && !isTransformInto && !cmd.face_down()) {
-        game->noteEntered(card);
-    }
-    if (!manualTypes.isEmpty()) {
-        card->setManualTypes(manualTypes);
+        // MANUAL-TOKEN-TRIGGERS: a token made by hand enters the battlefield like one an effect creates, so the command
+        // handler offers the watchers' enters triggers (noteEntered does nothing when automation is off). A token that
+        // replaces another card in place, an ability token on the stack and a face-down one are not noted.
+        if (game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE && !isTransformInto &&
+            !cmd.face_down()) {
+            game->noteEntered(card);
+        }
+        if (!manualTypes.isEmpty()) {
+            card->setManualTypes(manualTypes);
+        }
     }
 
     // check if the token is a replacement for an existing card
@@ -2669,7 +2686,11 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
             }
 
             targetCard->resetState();
-            card->setStashedCard(targetCard);
+            // A token (or a card already holding a stash) is not stashed: it is retired through the registry, so a
+            // held snapshot that names it parks it instead of writing to freed memory (#2149).
+            if (Server_Card *replaced = card->setStashedCard(targetCard)) {
+                SnapshotRegistry::retire(game, replaced);
+            }
             break;
         }
     }
@@ -3384,7 +3405,8 @@ void Server_AbstractPlayer::getInfo(ServerInfo_Player *info,
 
     // Deck lists are only shared with other players when the game is in Open Decklists mode,
     // so a player joining an open lobby can see every deck that was loaded before they joined.
-    if (deck && (recipient == this || game->getShareDecklistsOnLoad())) {
+    if (deck &&
+        (recipient == this || game->getShareDecklistsOnLoad() || game->controlsTestPlayer(recipient, playerId))) {
         info->set_deck_list(deck->writeToString_Native().toStdString());
     }
 

@@ -64,8 +64,14 @@ struct CombatIssue
 
 /// The combat of the current turn. Pure bookkeeping: it never touches cards and never refuses
 /// anything. The commands in the combat namespace do the checking and keep the board in step.
+namespace gamestate
+{
+struct RulesAccess;
+}
+
 class CombatState
 {
+    friend struct gamestate::RulesAccess; // game_state_rules.cpp: whole-state comparison for undo snapshots
 private:
     QList<CombatAttack> attacks;
     bool attackersConfirmed_ = false;
@@ -77,6 +83,12 @@ private:
     QList<CombatIssue> issues_;
     QList<QPair<int, int>> attackOffers_;
     QList<QPair<int, int>> blockOffers_;
+    /// #2069: block events an effect raised before the blockers were confirmed (Noble Ox entering in the declare
+    /// attackers step, Dazzling Beauty before the defender confirms). Confirming the blockers offers the whole combat,
+    /// so it skips these to fire each event once: the attackers (player id, card id) that already offered "becomes
+    /// blocked", and the (attacker, blocker) pairs that already offered "blocked by" / "blocks". Per combat.
+    QSet<QPair<int, int>> effectBlockedOffered_;
+    QSet<QPair<QPair<int, int>, QPair<int, int>>> effectBlockPairsOffered_;
     /// KW-NINJUTSU / KW-SNEAK: (payer player id, card id) (an ability token on the activator's stack, or a spell cast
     /// for its Sneak cost) -> (defender player id, defender card id) of the attacker returned to pay for it; the card
     /// put onto the battlefield attacks the same defender. Card ids are only unique per player, so the payer is part of
@@ -101,6 +113,32 @@ public:
     void setBlockOffers(const QList<QPair<int, int>> &offers)
     {
         blockOffers_ = offers;
+    }
+    /// #2069: the block events an effect already offered before the blockers were confirmed.
+    bool effectOfferedBlocked(const QPair<int, int> &attacker) const
+    {
+        return effectBlockedOffered_.contains(attacker);
+    }
+    bool effectOfferedBlockPair(const QPair<int, int> &attacker, const QPair<int, int> &blocker) const
+    {
+        return effectBlockPairsOffered_.contains({attacker, blocker});
+    }
+    void noteEffectOfferedBlocked(const QPair<int, int> &attacker)
+    {
+        effectBlockedOffered_.insert(attacker);
+    }
+    void noteEffectOfferedBlockPair(const QPair<int, int> &attacker, const QPair<int, int> &blocker)
+    {
+        effectBlockPairsOffered_.insert({attacker, blocker});
+    }
+    /// A block taken back: its pair's events may fire again if it is made again, and an attacker left unblocked
+    /// may become blocked again (CR 509.3c).
+    void forgetEffectOffers(const QPair<int, int> &attacker, const QPair<int, int> &blocker, bool nowUnblocked)
+    {
+        effectBlockPairsOffered_.remove({attacker, blocker});
+        if (nowUnblocked) {
+            effectBlockedOffered_.remove(attacker);
+        }
     }
     bool isActive() const
     {
@@ -409,8 +447,14 @@ public:
     /// first.
     QString askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
 
+    /// Asks the attacking player how each multi-blocker attacker divides its combat damage (rule 510.1c),
+    /// recording the answers in `divisionChosen` for the plan.
+    QString askDivision(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
+
     /// Attackers (player id, card id) whose controller chose to assign as though unblocked (see askUnblocked).
     QSet<QPair<int, int>> unblockedChosen;
+    /// Attackers (player id, card id) whose controller chose a division: the damage for each blocker, in order.
+    QMap<QPair<int, int>, QList<int>> divisionChosen;
 
     /// Reverses a CombatDamage record; checks everything first, so a refusal changes nothing.
     static QString undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges);

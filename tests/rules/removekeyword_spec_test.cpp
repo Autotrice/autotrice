@@ -45,8 +45,10 @@ TEST(RemovekeywordSpecTest, AffectedDefinedSelfIsSupported)
 
 TEST(RemovekeywordSpecTest, ParameterisedKeywordsStayManual)
 {
-    // A protection form the keyword walk carries is removed like the printed one.
+    // A parameterised keyword the keyword walk carries is removed like the printed one: automated by #2097.
     EXPECT_FALSE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Protection:Card.Red"));
+    // One it cannot read (a player quality) stays manual.
+    EXPECT_TRUE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Protection:Player.Opponent"));
     EXPECT_TRUE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Ward:2"));
 }
 

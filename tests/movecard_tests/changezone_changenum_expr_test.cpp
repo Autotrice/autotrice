@@ -235,6 +235,15 @@ bool onStack(Server_Card *card)
     return card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK);
 }
 
+static QList<int> libraryIds(Server_Player *player)
+{
+    QList<int> ids;
+    for (const Server_Card *card : player->getZones().value(ZoneNames::DECK)->getCards()) {
+        ids.append(card->getId());
+    }
+    return ids;
+}
+
 TEST_F(ChangezoneChangenumExprTest, LibrarySearchWithCountOfZeroTakesNothingAndResolves)
 {
     startGame();
@@ -242,16 +251,18 @@ TEST_F(ChangezoneChangenumExprTest, LibrarySearchWithCountOfZeroTakesNothingAndR
     ASSERT_NE(spell, nullptr);
     const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
     const int library = zone(players[0], ZoneNames::DECK)->getCards().size();
+    const QList<int> before = libraryIds(players[0]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr); // nothing to choose
     EXPECT_FALSE(onStack(spell));                  // it resolved (X = 0 creatures)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
-    // The shuffle's old order is kept and restored, so the resolve can be taken back like any other.
+    ASSERT_NE(libraryIds(players[0]), before) << "the search still shuffled";
+    // The shuffle is taken back: the library gets its old order again.
     GameEventStorage undone;
-    EXPECT_EQ(undoResolve(players[0], undone), Response::RespOk);
-    EXPECT_TRUE(onStack(spell));
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(libraryIds(players[0]), before) << "the order the shuffle replaced is back";
 }
 
 TEST_F(ChangezoneChangenumExprTest, LibrarySearchWithPositiveCountAsksForThatMany)

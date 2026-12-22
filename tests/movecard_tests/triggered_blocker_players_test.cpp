@@ -40,6 +40,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+
 namespace
 {
 
@@ -439,9 +440,9 @@ TEST(TriggeredBlockerPlayersSupport, OnlyATriggerThatRecordsABlockerIsSupported)
             QByteArray(head) +
             "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" + effect + "\n";
         EXPECT_TRUE(supported(blocked.constData())) << effect;
-        // A Blocks trigger's subject is the blocker itself, so it records the blocker and its controller too.
-        const QByteArray blocks =
-            QByteArray(head) + "T:Mode$ Blocks | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" + effect + "\n";
+        // automated by #1958: a Blocks trigger records its subject as the blocker (and that blocker's controller).
+        const QByteArray blocks = QByteArray(head) + "T:Mode$ Blocks | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" +
+                                  effect + "\n";
         EXPECT_TRUE(supported(blocks.constData())) << effect;
         // A trigger without the record is refused.
         for (const char *mode : {"Attacks | ValidCard$ Card.Self", "AttackerBlocked | ValidCard$ Card.Self",
@@ -453,14 +454,13 @@ TEST(TriggeredBlockerPlayersSupport, OnlyATriggerThatRecordsABlockerIsSupported)
     }
 }
 
-TEST(TriggeredBlockerPlayersSupport, TheReflexiveFormReadsTheSpawnersBlockerRecord)
+TEST(TriggeredBlockerPlayersSupport, TheReflexiveFormStaysRefused)
 {
     const char *script = "Name:T\nManaCost:G\nTypes:Creature Wolf\nPT:2/2\n"
                          "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | Execute$ Imm\n"
                          "SVar:Imm:DB$ ImmediateTrigger | Execute$ Eff\n"
                          "SVar:Eff:DB$ LoseLife | Defined$ TriggeredBlockerController | LifeAmount$ 3\n";
-    // The reflexive chain inherits the spawner's trigger scope, so the recorded blocker is still named.
-    EXPECT_TRUE(supported(script));
+    EXPECT_FALSE(supported(script));
 }
 
 TEST(TriggeredBlockerPlayersSupport, OtherTriggeredPlayerNamesAreUnchanged)

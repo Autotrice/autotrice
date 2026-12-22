@@ -50,9 +50,9 @@ struct EffectStatic
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
     /// `ExileOnMoved$ Zone` with nothing remembered: the effect ends when its source card leaves that zone
-    /// (@ref exileOnMovedSourceZone), the object its lines read as `EffectSource`.
+    /// (@ref exileOnMovedSourceZones), the object its lines read as `EffectSource`.
     bool exileOnMovedSource = false;
-    QString exileOnMovedSourceZone; ///< the zone name (ZoneNames) the source is watched in
+    QStringList exileOnMovedSourceZones; ///< the zone names (ZoneNames) the source is watched in
     /// The source's zone-change count when the effect was made: a card that left and came back is a new object.
     int watchedSourceZoneChanges = -1;
     /// `Boon$ True`: the effect's one-shot trigger; once it resolves the effect is removed (undo puts it back).
@@ -109,6 +109,9 @@ struct EffectStatic
     /// the host's id then, which tells a host that left and came back (a new object) from the one that exiled the card.
     /// Kept while the card stays in exile.
     bool exiledWith = false;
+    /// MELD (#2067): with exiledWith, sourceCard is a melded permanent and remembered[0] the other half it is
+    /// represented by. exilelinks::followMelded moves that half to wherever the melded permanent goes.
+    bool melded = false;
     /// EXILED-WITH: sourceCard's zone-change count when the record was made (-1: unstamped, compare sourceCardId).
     /// A host that left and came back is a new object: its count differs. A change of controller leaves it
     /// alone, though it gives the card a new id.

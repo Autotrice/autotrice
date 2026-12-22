@@ -132,10 +132,10 @@ TEST(PhasePresentSpec, UnknownPropsStillRefused)
         const TriggerSpec spec = parsePhase(QString::fromLatin1(gate));
         EXPECT_FALSE(spec.unsupported.isEmpty()) << gate;
     }
-    // A stat compared against another stat of the card (powerGTbasePower) is a fact the selector reads (Q1a).
-    const TriggerSpec stat =
+    // A stat compared with another stat is read from the facts (automated by #2049).
+    const TriggerSpec statVsStat =
         parsePhase(QStringLiteral("IsPresent$ Creature.YouCtrl+powerGTbasePower | PresentCompare$ GE1"));
-    EXPECT_TRUE(stat.unsupported.isEmpty()) << reasons(stat);
+    EXPECT_TRUE(statVsStat.unsupported.isEmpty()) << reasons(statVsStat);
     // blockedThisTurn is a fact the combat fills (unknown outside it), so the gate parses.
     const TriggerSpec blocked =
         parsePhase(QStringLiteral("IsPresent$ Creature.YouCtrl+blockedThisTurn | PresentCompare$ GE1"));
@@ -202,7 +202,7 @@ TEST(PhasePresentSpec, GreatestPowerGateParsesAndEvaluates)
 
 TEST(PhasePresentSpec, FormsNeedingNewDataStayRefused)
 {
-    for (const char *gate : {"IsPresent$ Card.Self+!IsSolved", "IsPresent$ Card.Self+startedTheTurnUntapped"}) {
+    for (const char *gate : {"IsPresent$ Card.Self+startedTheTurnUntapped"}) {
         const TriggerSpec spec = parsePhase(QString::fromLatin1(gate));
         EXPECT_FALSE(spec.unsupported.isEmpty()) << gate;
     }

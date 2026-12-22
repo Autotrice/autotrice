@@ -24,6 +24,7 @@
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
+#include "../server_trigger_offers.h"
 #include "token_replace.h"
 
 #include <QVariant>
@@ -121,9 +122,10 @@ public:
                    QList<int> _manifested,
                    QList<int> _graveyard,
                    bool _cloaked = false,
-                   bool _tapped = false)
+                   bool _tapped = false,
+                   bool _dread = false)
         : player(_player), looked(std::move(_looked)), manifested(std::move(_manifested)),
-          graveyard(std::move(_graveyard)), cloaked(_cloaked), tapped(_tapped)
+          graveyard(std::move(_graveyard)), cloaked(_cloaked), tapped(_tapped), dread(_dread)
     {
     }
 
@@ -159,6 +161,16 @@ public:
         if (placed.isEmpty()) {
             return;
         }
+        // Mode$ ManifestDread: the player manifested dread, noted once per instruction after the cards were put
+        // where they went (the trigger may read the graveyard card this way).
+        Server_Game *game = player->getGame();
+        if (dread && game && game->getAutomateCardEffects()) {
+            TriggerEvent event;
+            event.kind = rules::TriggerSpec::Event::ManifestDread;
+            event.controllerId = player->getPlayerId();
+            event.turnPlayerId = game->getActivePlayer();
+            game->noteTriggerEvent(event);
+        }
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
         step.handler = kManifest;
@@ -174,6 +186,7 @@ private:
     QList<int> graveyard;
     bool cloaked;
     bool tapped;
+    bool dread;
 };
 
 /// MANIFEST-DEFINED: manifests cards taken from the Remembered set. Each card leaves the zone it is in (usually exile
@@ -388,20 +401,40 @@ public:
             return planRemembered(ctx, out, manifesters.first(), limit, remember, cloak, tapped);
         }
         int amount = 1;
-        if (!dread && (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
-                       amount < 0)) { // a computed 0 manifests nothing
+        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
+            amount < 0) { // a computed 0 manifests nothing
             return QStringLiteral("Manifest with a computed amount is not resolved by the server yet");
         }
         if (remember) {
             ctx.remembered->produced = true; // even when nothing is manifested, the remembering is known (empty)
         }
+        // Once a question is pending, later links would ask out of order: stop planning there.
+        EffectPlanContext inner = ctx;
+        bool pending = false;
+        if (inner.ask) {
+            const auto outerAsk = inner.ask;
+            inner.ask = [&pending, outerAsk](const PromptSpec &spec, QStringList &keys) {
+                const bool answered = !pending && outerAsk(spec, keys);
+                pending = pending || !answered;
+                return answered;
+            };
+        }
         for (Server_Player *player : manifesters) {
             if (!player || player->getConceded()) {
                 continue;
             }
-            const QString why = planOne(link, ctx, out, player, dread, amount, remember, cloak, tapped);
-            if (!why.isEmpty()) {
-                return why;
+            // Manifest dread is done once per Amount$, each looking at the next two cards. Nothing moves while
+            // planning, so the cards an earlier one takes are excluded by hand.
+            QSet<const Server_Card *> planned;
+            for (int i = 0; i < (dread ? amount : 1) && !pending; ++i) {
+                const QString why =
+                    planOne(link, inner, out, player, dread, dread ? 1 : amount, remember, cloak, tapped, planned);
+                if (!why.isEmpty()) {
+                    return why;
+                }
+            }
+            if (pending) {
+                return {};
             }
         }
         return {};
@@ -451,16 +484,30 @@ public:
                     int amount,
                     bool remember,
                     bool cloak,
-                    bool tapped) const
+                    bool tapped,
+                    QSet<const Server_Card *> &planned) const
     {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
         if (!deck) {
             return QStringLiteral("no library to manifest from");
         }
-        const QList<Server_Card *> top = deck->getCards().mid(0, dread ? 2 : amount);
+        const int want = dread ? 2 : amount;
+        QList<Server_Card *> top;
+        for (Server_Card *card : deck->getCards()) {
+            if (int(top.size()) >= want) {
+                break; // an amount of 0 takes none
+            }
+            if (planned.contains(card)) {
+                continue; // an earlier Manifest dread of this resolve looks past it
+            }
+            top.append(card);
+        }
         QList<int> looked;
         for (const Server_Card *card : top) {
             looked.append(card->getId());
+        }
+        for (const Server_Card *card : std::as_const(top)) {
+            planned.insert(card); // the next dread looks at the cards after these
         }
         if (looked.isEmpty()) {
             return {}; // an empty library: nothing to manifest
@@ -508,7 +555,7 @@ public:
                 }
             }
         }
-        out.effects.append(std::make_shared<ManifestEffect>(player, looked, manifested, graveyard, cloak, tapped));
+        out.effects.append(std::make_shared<ManifestEffect>(player, looked, manifested, graveyard, cloak, tapped, dread));
         return {};
     }
 

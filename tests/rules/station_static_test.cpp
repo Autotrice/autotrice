@@ -38,18 +38,17 @@ SVar:Lose:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 2
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
 }
 
-TEST(StationStaticTest, ThresholdStaticGrantingAGraveyardPlayPermissionIsRead)
+TEST(StationStaticTest, AnUnrunnableThresholdStaticStaysManual)
 {
-    // MayPlay$ from the graveyard is a live whole-zone permission the server runs (play_permission_static), so the
-    // hosted static is readable and the station threshold is supported.
     const QStringList reasons = reasonsOf(R"(Name:Test Hulk
 ManaCost:4
 Types:Artifact Spacecraft
 K:Station
 S:Mode$ Continuous | AffectedDefined$ Self | Station$ 3 | AddStaticAbility$ Fly
-SVar:Fly:Mode$ Continuous | Affected$ Card.YouOwn | MayPlay$ True | AffectedZone$ Graveyard
+SVar:Fly:Mode$ Continuous | Affected$ Creature.YouCtrl | SetName$ Test Name
 )");
-    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
+    // A granted name change has no server reader. (A granted graveyard MayPlay runs since #1780.)
+    EXPECT_FALSE(reasons.isEmpty());
 }
 
 } // namespace

@@ -98,6 +98,7 @@ const char *kScripts[][2] = {
     {"incubatezero",
      "Name:Test Incubate Zero\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Incubate | Amount$ X\nSVar:X:Number$2/Minus.2\n"},
     {"dread", "Name:Test Dread\nManaCost:2 U\nTypes:Sorcery\nA:SP$ ManifestDread\n"},
+    {"dreadtwo", "Name:Test Dread Two\nManaCost:2 U\nTypes:Sorcery\nA:SP$ ManifestDread | Amount$ 2\n"},
     {"incubate", "Name:Test Incubate\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Incubate | Amount$ 3\n"},
     // Its front face would draw a card on entering: a face-down entry must not trigger it.
     {"herald",
@@ -137,6 +138,7 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Manifester", "main");
     deck.addCard("Test Dread", "main");
+    deck.addCard("Test Dread Two", "main");
     deck.addCard("Test Incubate", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Herald", "main");
@@ -420,13 +422,15 @@ TEST_F(ManifestTest, ManifestPutsTopCardsFaceDownWithoutTriggersAndUndoes)
 TEST_F(ManifestTest, DreadManifestsThePickAndBinsTheOtherAndUndoes)
 {
     startGame();
-    // Make the top two cards tell apart: the Incubate spell on top, a Herald under it.
+    // Make the top two cards tell apart: the Incubate spell on top, a Herald under it (both placed, so the
+    // shuffled deck order plays no part).
     Server_Card *spell = put(players[0], "Test Dread", ZoneNames::STACK);
     Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
     Server_Card *incubate = put(players[0], "Test Incubate", ZoneNames::HAND);
-    {
+    Server_Card *herald = put(players[0], "Test Herald", ZoneNames::HAND);
+    for (Server_Card *card : {herald, incubate}) { // Incubate last: it ends on top
         CardToMove move;
-        move.set_card_id(incubate->getId());
+        move.set_card_id(card->getId());
         GameEventStorage g;
         ASSERT_EQ(players[0]->moveCard(g, players[0]->getZones().value(ZoneNames::HAND), {&move}, deck, 0, 0),
                   Response::RespOk);
@@ -456,6 +460,50 @@ TEST_F(ManifestTest, DreadManifestsThePickAndBinsTheOtherAndUndoes)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
     EXPECT_EQ(topNames(players[0], 2), (QStringList{"Test Incubate", "Test Herald"}));
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::GRAVE), grave);
+}
+
+// Amount$ repeats manifest dread: each repetition looks at the next two cards.
+TEST_F(ManifestTest, DreadTwiceLooksAtTheNextCardsAndBinsTheRestAndUndoes)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Dread Two", ZoneNames::STACK);
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    // Four distinguishable cards on top; each moved to the top, so the last one put is on top.
+    for (const char *name : {"Test Incubate", "Test Manifest X", "Test Herald", "Test Manifest Zero"}) {
+        Server_Card *card = put(players[0], name, ZoneNames::HAND);
+        ASSERT_NE(card, nullptr);
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage g;
+        ASSERT_EQ(players[0]->moveCard(g, players[0]->getZones().value(ZoneNames::HAND), {&move}, deck, 0, 0),
+                  Response::RespOk);
+    }
+    ASSERT_EQ(topNames(players[0], 4),
+              (QStringList{"Test Manifest Zero", "Test Herald", "Test Manifest X", "Test Incubate"}));
+    const int library = sizeOf(players[0], ZoneNames::DECK);
+    const int grave = sizeOf(players[0], ZoneNames::GRAVE);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest first = requestOf(ges);
+    ASSERT_EQ(first.prompt().options_size(), 2);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], first.prompt().prompt_id(), {0}, second), Response::RespOk); // manifest the top
+    const Event_PromptRequest ask2 = requestOf(second);
+    ASSERT_EQ(ask2.prompt().options_size(), 2) << "the second dread asks about the next two cards";
+    EXPECT_EQ(ask2.prompt().options(0).label(), "Test Manifest X");
+    EXPECT_EQ(ask2.prompt().options(1).label(), "Test Incubate");
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], ask2.prompt().prompt_id(), {0}, done), Response::RespOk);
+
+    EXPECT_EQ(faceDownOf(players[0]).size(), 2);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library - 4);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::GRAVE), grave + 3); // two binned and the spell
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
+    EXPECT_EQ(topNames(players[0], 4),
+              (QStringList{"Test Manifest Zero", "Test Herald", "Test Manifest X", "Test Incubate"}));
     EXPECT_EQ(sizeOf(players[0], ZoneNames::GRAVE), grave);
 }
 

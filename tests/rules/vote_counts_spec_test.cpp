@@ -54,9 +54,8 @@ TEST(VoteCountsSpecTest, VoterFormsOtherThanPlayer)
     EXPECT_FALSE(supported("Vote | Defined$ Bogus | Choices$ DBA,DBB | StoreVoteNum$ True", kBranches));
 }
 
-TEST(VoteCountsSpecTest, SecretVoteIsReadAndCardVotesStayManual)
+TEST(VoteCountsSpecTest, SecretVotesAreSupportedAndCardVotesStayManual)
 {
-    // Secretly$ True hides the votes so far; the counts still decide.
     EXPECT_TRUE(
         supported("Vote | Defined$ Player | Choices$ DBA,DBB | StoreVoteNum$ True | Secretly$ True", kBranches));
     // VotePlayer$ (voting for a player) is deferred to a later slice: it stays manual here.

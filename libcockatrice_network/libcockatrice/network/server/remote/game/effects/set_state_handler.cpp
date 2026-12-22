@@ -11,9 +11,13 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_effect_statics.h"
+#include "../server_eval_cache.h"
+#include "../server_exile_links.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -42,6 +46,13 @@ const QString kManualPower = QStringLiteral("manualPowerDelta");
 const QString kManualToughness = QStringLiteral("manualToughnessDelta");
 // Undo data of a Meld's exiled-with record: the EffectStatic id to drop.
 const QString kExileLinkId = QStringLiteral("exileLinkId");
+// Undo data of a Meld's return of the melded permanent from exile, and of a melded half following it.
+const QString kMeldReturned = QStringLiteral("meldReturned");
+const QString kMeldFollowed = QStringLiteral("meldFollowed");
+// Undo data of an UnlockDoor step: the door lists before and after, and the active face when the step moved it.
+const QString kUnlockDoors = QStringLiteral("unlockDoors");
+const QString kDoorFaceBefore = QStringLiteral("doorFaceBefore");
+const QString kDoorFaceAfter = QStringLiteral("doorFaceAfter");
 
 /// Shows the other face of the permanent. The face is worked out when this runs, so two links that name the same
 /// permanent turn it twice. Undo restores the face that was up, and is refused once the face has changed again.
@@ -177,9 +188,12 @@ private:
     Server_Card *card;
 };
 
-/// MELD (#2067): exiles the other half and shows the meld face on the source (CR 712.4). The exiled card
-/// stays linked to the source as exiled with it. One effect, so one undo unit: the face is put back, the link is
-/// dropped and the exiled half returns with its state, in that order.
+/// MELD (#2067): exiles both halves, then returns the source to the battlefield showing the meld face as one new
+/// object (CR 701.37a, 712.4). The other half stays in exile, linked to the melded permanent: exiled with it
+/// (Defined$ ExiledWith) and melded with it, so it follows the melded permanent when that leaves the battlefield
+/// (exilelinks::followMelded). `Tapped$` / `Attacking$` are applied to the melded permanent; it attacks what the
+/// source attacked. One effect, so one undo unit: the link is dropped, the melded permanent goes back to exile, and
+/// both halves return with their state, in that order.
 class MeldEffect : public PlannedEffect
 {
 public:
@@ -187,8 +201,11 @@ public:
                Server_Player *_controller,
                Server_Card *_source,
                Server_Card *_other,
-               QString _meldFace)
-        : game(_game), controller(_controller), source(_source), other(_other), meldFace(std::move(_meldFace))
+               QString _meldFace,
+               bool _tapped,
+               bool _attacking)
+        : game(_game), controller(_controller), source(_source), other(_other), meldFace(std::move(_meldFace)),
+          tapped(_tapped), attacking(_attacking)
     {
     }
 
@@ -200,51 +217,74 @@ public:
             source->getFaceDown() || other->getFaceDown()) {
             return; // the board changed since the plan: nothing is done
         }
-        // The other half leaves for exile as one LeaveBattlefield step, so undo restores its state and place.
+        // Whom the source attacks, for `Attacking$ True` (read before it leaves combat).
+        int defenderPlayerId = -1;
+        int defenderCardId = -1;
+        if (const CombatAttack *attack = game->getCombat().findAttack(controller->getPlayerId(), source->getId())) {
+            defenderPlayerId = attack->defenderPlayerId;
+            defenderCardId = attack->defenderCardId;
+        }
+        // Both halves leave for exile as one LeaveBattlefield step, so undo restores their state and place.
+        const int playerId = controller->getPlayerId();
         ResolveUndoStep leave;
         leave.kind = ResolveUndoStep::LeaveBattlefield;
-        leave.leftBattlefield.append(effectsupport::snapshotCard(other, controller->getPlayerId(),
-                                                                 controller->getPlayerId(), ZoneNames::EXILE, 0));
-        for (Server_Card *attached : other->getAttachedCards()) {
-            if (attached->getZone() && attached->getZone()->getPlayer()) {
-                leave.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
-                                                  controller->getPlayerId(), other->getId()});
+        for (Server_Card *half : {other, source}) {
+            leave.leftBattlefield.append(effectsupport::snapshotCard(half, playerId, playerId, ZoneNames::EXILE, 0));
+            for (Server_Card *attached : half->getAttachedCards()) {
+                if (attached->getZone() && attached->getZone()->getPlayer()) {
+                    leave.detachedAttachments.append(
+                        {attached->getZone()->getPlayer()->getPlayerId(), attached->getId(), playerId, half->getId()});
+                }
             }
         }
-        effectsupport::moveCards(ges, controller, table, {other}, exile, 0);
-        ResolveSnapshotCard &snap = leave.leftBattlefield.last();
-        if (!snap.wasToken) {
-            snap.movedCardId = other->getId();
-        }
+        effectsupport::moveCards(ges, controller, table, {other, source}, exile, 0);
+        leave.leftBattlefield[0].movedCardId = other->getId();
+        leave.leftBattlefield[1].movedCardId = source->getId();
         undoSteps.append(leave);
-        // The source is the card the other half was exiled with (Defined$ ExiledWith reads it).
+        if (other->getZone() != exile || source->getZone() != exile) {
+            return; // a replacement sent a half elsewhere: nothing is melded (CR 701.37c)
+        }
+        // The source comes back as the melded permanent, a new object showing the meld face.
+        const int fromId = source->getId();
+        effectsupport::moveCards(ges, controller, exile, {source}, table, 0, meldFace);
+        if (source->getZone() != table) {
+            return;
+        }
+        ResolveUndoStep back;
+        back.kind = ResolveUndoStep::Handler;
+        back.handler = kFamily;
+        back.playerId = playerId;
+        back.cardId = source->getId();
+        back.data.insert(kMeldReturned, true);
+        back.data.insert(QStringLiteral("fromId"), fromId);
+        back.data.insert(QStringLiteral("origin"), QString::fromLatin1(ZoneNames::EXILE));
+        back.data.insert(QStringLiteral("zone"), QString::fromLatin1(ZoneNames::TABLE));
+        back.data.insert(QStringLiteral("after"), meldFace);
+        undoSteps.append(back);
+        if (tapped && !source->getTapped()) {
+            mutators::setCardTapped(controller, ges, source, true, false); // undone by the move back to exile
+        }
+        if (attacking && defenderPlayerId >= 0) {
+            combat::enterAttacking(game, ges, controller, source, defenderPlayerId, defenderCardId);
+        }
+        // The melded permanent is what the other half was exiled with, and what it is melded with.
         EffectStatic entry;
-        entry.controllerId = controller->getPlayerId();
-        entry.sourcePlayerId = controller->getPlayerId();
+        entry.controllerId = playerId;
+        entry.sourcePlayerId = playerId;
         entry.sourceCardId = source->getId();
         entry.sourceCard = source;
         entry.exiledWith = true;
+        entry.melded = true;
         entry.sourceZoneChanges = source->getZoneChanges();
         entry.duration = serverrules::Duration::permanent();
         entry.remembered.append({other, other->getId(), ZoneNames::EXILE});
         ResolveUndoStep record;
         record.kind = ResolveUndoStep::Handler;
         record.handler = kFamily;
-        record.playerId = controller->getPlayerId();
+        record.playerId = playerId;
         record.data.insert(kExileLinkId, game->addEffectStatic(entry));
         undoSteps.append(record);
-        // The meld face, with the same undo data as a transform's face change.
-        ResolveUndoStep face;
-        face.kind = ResolveUndoStep::Handler;
-        face.handler = kFamily;
-        face.playerId = controller->getPlayerId();
-        face.cardId = source->getId();
-        face.data.insert(QStringLiteral("before"), source->getActiveFace());
-        face.data.insert(QStringLiteral("after"), meldFace);
-        if (controller->setCardAttrHelper(ges, face.playerId, ZoneNames::TABLE, face.cardId, AttrActiveFace,
-                                          meldFace) == Response::RespOk) {
-            undoSteps.append(face);
-        }
+        serverrules::invalidateActiveEvalCache(game);
     }
 
 private:
@@ -253,6 +293,83 @@ private:
     Server_Card *source;
     Server_Card *other;
     QString meldFace;
+    bool tapped;
+    bool attacking;
+};
+
+/// Unlocks or locks one door of a Room (CR 709.5): the door list on the permanent changes, the active face moves to
+/// the door the change leaves showing, and the game notes the DoorUnlocked (and FullyUnlock) events. Undo puts both
+/// the list and the face back.
+class UnlockDoorEffect : public PlannedEffect
+{
+public:
+    UnlockDoorEffect(Server_AbstractPlayer *_controller, Server_Card *_card, QStringList _before, QStringList _after)
+        : controller(_controller), card(_card), before(std::move(_before)), after(std::move(_after))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(card->getId()) != card || card->getUnlockedDoors() != before) {
+            return;
+        }
+        // The evaluated half and its trigger lines come from the active face, so it follows the door that changed: the
+        // door just unlocked, or the one still unlocked after a lock.
+        const QString faceBefore = card->getActiveFace();
+        const QString faceAfter = faceAfterChange(faceBefore);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = controller->getPlayerId();
+        step.cardId = card->getId();
+        step.data.insert(kUnlockDoors, true);
+        step.data.insert(QStringLiteral("before"), before);
+        step.data.insert(QStringLiteral("after"), after);
+        if (!faceAfter.isEmpty() && faceAfter != faceBefore) {
+            if (controller->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrActiveFace,
+                                              faceAfter) != Response::RespOk) {
+                return;
+            }
+            step.data.insert(kDoorFaceBefore, faceBefore);
+            step.data.insert(kDoorFaceAfter, faceAfter);
+        }
+        card->setUnlockedDoors(after);
+        serverrules::invalidateActiveEvalCache(controller->getGame());
+        Server_Game *game = controller->getGame();
+        for (const QString &door : after) {
+            if (!before.contains(door)) {
+                game->noteCardEvent(rules::TriggerSpec::Event::DoorUnlocked, card);
+            }
+        }
+        if (before.size() < 2 && after.size() >= 2) {
+            game->noteCardEvent(rules::TriggerSpec::Event::FullyUnlock, card); // CR 709.5i
+        }
+        undoSteps.append(step);
+    }
+
+private:
+    /// The face the Room shows after this change: the newly unlocked door, else the remaining unlocked door when the
+    /// locked one was showing, else the face that was already up.
+    QString faceAfterChange(const QString &faceBefore) const
+    {
+        for (const QString &door : after) {
+            if (!before.contains(door)) {
+                return door;
+            }
+        }
+        for (const QString &door : before) {
+            if (!after.contains(door)) {
+                return after.contains(faceBefore) ? faceBefore : after.value(0);
+            }
+        }
+        return faceBefore;
+    }
+
+    Server_AbstractPlayer *controller;
+    Server_Card *card;
+    QStringList before;
+    QStringList after;
 };
 
 class SetStateHandler : public EffectHandler
@@ -265,11 +382,14 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("SetState"), QStringLiteral("Meld")};
+        return {QStringLiteral("SetState"), QStringLiteral("Meld"), QStringLiteral("UnlockDoor")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("UnlockDoor")) {
+            return planUnlockDoor(link, ctx, out);
+        }
         rules::SetStateSpec spec;
         const bool parsed = rules::SetStateSpec::parseAbility(nullptr, link, spec);
         // The resolver has already measured a ConditionCheckSVar$ gate; a link that reaches here passed it.
@@ -366,6 +486,38 @@ public:
         if (step.data.contains(kExileLinkId)) {
             return {}; // the exiled-with record of a meld already taken back leaves nothing to check
         }
+        if (step.data.contains(kMeldReturned)) {
+            Server_Player *p = findLivePlayer(game, step.playerId);
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
+            if (!permanent) {
+                return QStringLiteral("the melded permanent is no longer on the battlefield");
+            }
+            if (permanent->getActiveFace() != step.data.value(QStringLiteral("after")).toString()) {
+                return QStringLiteral("%1 has been turned over since the meld").arg(nameOf(permanent));
+            }
+            return {};
+        }
+        if (step.data.contains(kMeldFollowed)) {
+            return followedCard(game, step) ? QString()
+                                            : QStringLiteral("a melded card has moved since it followed its permanent");
+        }
+        if (step.data.contains(kUnlockDoors)) {
+            Server_Player *p = findLivePlayer(game, step.playerId);
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
+            if (!permanent) {
+                return QStringLiteral("the Room is no longer on the battlefield");
+            }
+            if (permanent->getUnlockedDoors() != step.data.value(QStringLiteral("after")).toStringList()) {
+                return QStringLiteral("%1's doors have changed since the resolve").arg(nameOf(permanent));
+            }
+            if (step.data.contains(kDoorFaceBefore) &&
+                permanent->getActiveFace() != step.data.value(kDoorFaceAfter).toString()) {
+                return QStringLiteral("%1 has been turned over since the resolve").arg(nameOf(permanent));
+            }
+            return {};
+        }
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
         const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
@@ -399,7 +551,23 @@ public:
             game->removeEffectStaticById(step.data.value(kExileLinkId).toInt());
             return;
         }
+        if (step.data.contains(kMeldReturned) || step.data.contains(kMeldFollowed)) {
+            backToExile(game, step, ges);
+            return;
+        }
         Server_Player *p = findLivePlayer(game, step.playerId);
+        if (step.data.contains(kUnlockDoors)) {
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
+                permanent->setUnlockedDoors(step.data.value(QStringLiteral("before")).toStringList());
+                serverrules::invalidateActiveEvalCache(game);
+                if (step.data.contains(kDoorFaceBefore)) {
+                    p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrActiveFace,
+                                         step.data.value(kDoorFaceBefore).toString());
+                }
+            }
+            return;
+        }
         if (step.data.contains(kTurnedUp)) {
             undoTurnFaceUp(p, step, ges);
             return;
@@ -413,6 +581,79 @@ public:
     }
 
 private:
+    /// UnlockDoor: unlocks or locks one door of a target Room (CR 709.5). A Room on the battlefield has one
+    /// unlocked door; unlocking opens the other half, locking closes the second one again.
+    static QString planUnlockDoor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        if (!ctx.caster) {
+            return QStringLiteral("nobody is changing the doors; resolve it by hand");
+        }
+        bool targetMin0 = false;
+        link.param(QStringLiteral("TargetMin")).trimmed().toInt(&targetMin0);
+        if (!ctx.targetCard && targetMin0) {
+            return {}; // an optional target that wasn't taken: nothing to unlock
+        }
+        Server_Card *card = ctx.targetCard;
+        Server_CardZone *table = card ? card->getZone() : nullptr;
+        if (!card || !table || table->getName() != ZoneNames::TABLE) {
+            return QStringLiteral("UnlockDoor needs a permanent on the battlefield as its target");
+        }
+        if (ctx.isLeaving && ctx.isLeaving(card)) {
+            return QStringLiteral("%1 is leaving the battlefield; change its doors by hand").arg(nameOf(card));
+        }
+        if (card->getFaceDown() || !card->getCopyOf().isEmpty() || !card->getTokenScript().isEmpty()) {
+            return QStringLiteral("%1 is face down, a token or a copy; change its doors by hand").arg(nameOf(card));
+        }
+        if (!ctx.library) {
+            return QStringLiteral("no card scripts; change the doors by hand");
+        }
+        const auto lookup = ctx.library->find(card->getName());
+        if (!lookup || !lookup.script->isSplit()) {
+            return QStringLiteral("%1 is not a Room the server can read").arg(nameOf(card));
+        }
+        const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
+        if (layout.faceNames.size() != 2) {
+            return QStringLiteral("%1 does not have two doors").arg(nameOf(card));
+        }
+        QString mode = link.param(QStringLiteral("Mode")).trimmed();
+        if (mode == QLatin1String("LockOrUnlock")) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickMode;
+            spec.responderId = ctx.caster->getPlayerId();
+            spec.min = 1;
+            spec.max = 1;
+            spec.text = QStringLiteral("Lock or unlock a door of %1?").arg(nameOf(card));
+            spec.options = {{QStringLiteral("unlock"), QStringLiteral("Unlock a door")},
+                            {QStringLiteral("lock"), QStringLiteral("Lock a door")}};
+            QStringList keys;
+            if (!ctx.ask(spec, keys)) {
+                return {};
+            }
+            mode = keys.value(0) == QLatin1String("lock") ? QStringLiteral("Lock") : QStringLiteral("Unlock");
+        }
+        QStringList before = card->getUnlockedDoors();
+        QStringList after = before;
+        if (mode == QLatin1String("Unlock")) {
+            for (const QString &face : layout.faceNames) {
+                if (!after.contains(face)) {
+                    after.append(face);
+                    break;
+                }
+            }
+        } else if (mode == QLatin1String("Lock")) {
+            if (after.size() >= 2) {
+                after.removeLast();
+            }
+        } else {
+            return QStringLiteral("this door change is done by hand");
+        }
+        if (after == before) {
+            return {};
+        }
+        out.effects.append(std::make_shared<UnlockDoorEffect>(ctx.caster, card, before, after));
+        return {};
+    }
+
     /// MELD (#2067): only when both named halves are on the activator's battlefield and the source can show the meld
     /// face. Anything else is refused with a gap reason rather than automated wrongly.
     static QString planMeld(const rules::ScriptAbility &link,
@@ -486,10 +727,72 @@ private:
         if (other->getFaceDown()) {
             return refuse(QStringLiteral("%1 is face down; meld by hand").arg(otherName));
         }
-        out.effects.append(std::make_shared<MeldEffect>(ctx.game, ctx.caster, source, other, spec.meldName));
+        // CR 701.37b: only two cards melds; a token copy of a half does not.
+        if (source->getDestroyOnZoneChange() || other->getDestroyOnZoneChange()) {
+            return refuse(QStringLiteral("a token can't meld; meld by hand"));
+        }
+        // CR 701.37b: only a pair the player both owns and controls melds.
+        for (const Server_Card *half :
+             {static_cast<const Server_Card *>(source), static_cast<const Server_Card *>(other)}) {
+            if (effectsupport::cardOwner(ctx.game, half, ctx.caster) != ctx.caster) {
+                return refuse(QStringLiteral("%1 is owned by another player; meld by hand").arg(nameOf(half)));
+            }
+        }
+        // `SecondaryType$`: the other half must be of that type (Forge looks the secondary up by it).
+        const QString secondaryType = link.param(QStringLiteral("SecondaryType")).trimmed();
+        if (!secondaryType.isEmpty() && folded(otherName) == folded(spec.meldSecondary)) {
+            const rules::CardFace *otherFace = serverrules::faceOf(*ctx.library, other);
+            if (!otherFace || !otherFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(secondaryType)) {
+                return refuse(QStringLiteral("%1 is not a %2; meld by hand").arg(otherName, secondaryType));
+            }
+        }
+        const auto isTrue = [&](const char *param) {
+            return link.param(QLatin1String(param)).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+        };
+        out.effects.append(std::make_shared<MeldEffect>(ctx.game, ctx.caster, source, other, spec.meldName,
+                                                        isTrue("Tapped"), isTrue("Attacking")));
         return {};
     }
 
+public:
+    /// MELD: the card a Meld step put on the battlefield (kMeldReturned) or a follow step moved out of exile
+    /// (kMeldFollowed), where the step left it; null when it has moved since.
+    static Server_Card *followedCard(Server_Game *game, const ResolveUndoStep &step)
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *zone = p ? p->getZones().value(step.data.value(QStringLiteral("zone")).toString()) : nullptr;
+        if (!zone) {
+            return nullptr;
+        }
+        if (zone->getType() == ServerInfo_Zone::HiddenZone) {
+            // A library addresses its cards by position: the card must still be there, under its name.
+            Server_Card *card = zone->getCards().value(step.data.value(QStringLiteral("slot")).toInt(), nullptr);
+            return card && card->getName() == step.data.value(QStringLiteral("name")).toString() ? card : nullptr;
+        }
+        return zone->getCard(step.cardId);
+    }
+
+    /// MELD: puts the card of a kMeldReturned or kMeldFollowed step back into its owner's exile, under the id it had
+    /// there, so the earlier steps of the record find it.
+    static void backToExile(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_Card *card = followedCard(game, step);
+        Server_CardZone *from = card ? card->getZone() : nullptr;
+        Server_CardZone *exile = p ? p->getZones().value(ZoneNames::EXILE) : nullptr;
+        if (!card || !from || !exile) {
+            return;
+        }
+        CardToMove move;
+        move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? int(from->getCards().indexOf(card))
+                                                                        : card->getId());
+        mutators::moveCard(p, ges, from, {&move}, exile, 0, 0, false);
+        if (card->getZone() == exile) {
+            card->setId(step.data.value(QStringLiteral("fromId")).toInt());
+        }
+    }
+
+private:
     /// Hides the permanent again as if it had never been turned up (no trigger).
     static void undoTurnFaceUp(Server_Player *p, const ResolveUndoStep &step, GameEventStorage &ges)
     {
@@ -546,4 +849,90 @@ private:
 std::shared_ptr<const EffectHandler> effecthandlers::makeSetStateHandler()
 {
     return std::make_shared<SetStateHandler>();
+}
+
+void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
+{
+    if (!game || !game->getAutomateCardEffects() || !game->getGameStarted()) {
+        return;
+    }
+    ResolveRecord record;
+    record.noSpell = true;
+    record.spellName = QStringLiteral("A melded permanent left the battlefield");
+    int casterId = -1;
+    const QList<EffectStatic> entries = game->getEffectStatics(); // a copy: the loop drops entries
+    for (const EffectStatic &entry : entries) {
+        if (!entry.melded || entry.remembered.isEmpty()) {
+            continue;
+        }
+        // Where the melded permanent's card is now. The host is compared, and only read once found in a zone.
+        Server_CardZone *hostZone = nullptr;
+        for (Server_AbstractPlayer *each : game->getPlayers()) {
+            for (Server_CardZone *zone : each->getZones()) {
+                if (zone && zone->getCards().contains(const_cast<Server_Card *>(entry.sourceCard))) {
+                    hostZone = zone;
+                }
+            }
+        }
+        const bool onTable = hostZone && hostZone->getName() == QLatin1String(ZoneNames::TABLE);
+        if (onTable && entry.sourceCard->getZoneChanges() == entry.sourceZoneChanges) {
+            continue; // still the melded permanent
+        }
+        // The link ends here for good, like returnOrphaned's: undoing the follow leaves the half in exile unlinked
+        // rather than restoring a link that would move it again at once while the melded card is still gone.
+        game->removeEffectStaticById(entry.id);
+        if (casterId < 0) {
+            casterId = entry.controllerId;
+        }
+        // CR 712.4c: the melded permanent's cards go to the same zone. Back on a battlefield (a new object), on the
+        // stack or already in exile, the other half stays where it is.
+        if (!hostZone || onTable || hostZone->getName() == QLatin1String(ZoneNames::EXILE) ||
+            hostZone->getName() == QLatin1String(ZoneNames::STACK) ||
+            !serverrules::rememberedObjectPresent(game, entry.remembered.first())) {
+            continue;
+        }
+        Server_Card *card = nullptr;
+        Server_Player *owner = nullptr;
+        for (Server_AbstractPlayer *each : game->getPlayers()) {
+            const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE);
+            for (Server_Card *candidate : exile ? exile->getCards() : QList<Server_Card *>()) {
+                if (candidate == entry.remembered.first().card &&
+                    candidate->getId() == entry.remembered.first().cardId) {
+                    card = candidate;
+                    owner = qobject_cast<Server_Player *>(each);
+                }
+            }
+        }
+        Server_CardZone *from = owner ? owner->getZones().value(ZoneNames::EXILE) : nullptr;
+        Server_CardZone *to = owner ? owner->getZones().value(hostZone->getName()) : nullptr;
+        if (!card || !from || !to || owner->getConceded()) {
+            continue;
+        }
+        const bool hidden = to->getType() == ServerInfo_Zone::HiddenZone;
+        // In a library the other half goes just under the melded card, so the pair stays together.
+        const int x = hidden ? int(hostZone->getCards().indexOf(const_cast<Server_Card *>(entry.sourceCard))) + 1 : 0;
+        const int fromId = card->getId();
+        effectsupport::moveCards(ges, owner, from, {card}, to, hidden ? qMin(x, int(to->getCards().size())) : 0);
+        if (card->getZone() != to) {
+            continue;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = owner->getPlayerId();
+        step.cardId = card->getId();
+        step.data.insert(kMeldFollowed, true);
+        step.data.insert(QStringLiteral("fromId"), fromId);
+        step.data.insert(QStringLiteral("origin"), QString::fromLatin1(ZoneNames::EXILE));
+        step.data.insert(QStringLiteral("zone"), to->getName());
+        step.data.insert(QStringLiteral("slot"), int(to->getCards().indexOf(card)));
+        step.data.insert(QStringLiteral("name"), card->getName());
+        record.steps.append(step);
+    }
+    if (!record.steps.isEmpty()) {
+        record.casterPlayerId = casterId;
+        game->pushResolveRecord(record);
+        serverrules::invalidateActiveEvalCache(game);
+        game->recomputeStatics(ges);
+    }
 }

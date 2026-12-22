@@ -33,6 +33,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -479,12 +480,15 @@ public:
             result.taker = ctx.caster;
         }
         result.shuffle = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
+        const bool shuffleOnlyWhenNoneFound =
+            link.param(QStringLiteral("ShuffleCondition")).trimmed() == QLatin1String("NoneFound");
         const auto isTrue = [&link](const char *key) {
             return link.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True");
         };
         result.keepRest = isTrue("NoMoveRevealed");
         // Without a FoundDestination$ a NoMoveRevealed$ dig moves nothing at all: the found card stays in the library.
-        result.foundStays = result.keepRest && !link.has(QStringLiteral("FoundDestination"));
+        // NoMoveFound$ keeps the found card in the library while the rest still moves.
+        result.foundStays = (result.keepRest && !link.has(QStringLiteral("FoundDestination"))) || isTrue("NoMoveFound");
         if (result.foundStays) {
             result.foundZone = ZoneNames::DECK;
         }
@@ -524,12 +528,31 @@ public:
         if (amount < 1) {
             return {}; // a computed amount of nothing digs nothing, and the chain goes on
         }
+        // MinTotalCMC$: reveal until the revealed cards' total mana value reaches N (the card that crosses it is the
+        // found one). MaxRevealed$: stop after that many cards, found or not (Thought Dissector).
+        int minTotalCmc = 0;
+        if (link.has(QStringLiteral("MinTotalCMC")) &&
+            !effectsupport::amountOf(link, QStringLiteral("MinTotalCMC"), ctx, &minTotalCmc)) {
+            return QStringLiteral("DigUntil needs a total mana value the server can read; resolve it by hand");
+        }
+        int maxRevealed = kMaxRevealed;
+        if (link.has(QStringLiteral("MaxRevealed")) &&
+            !effectsupport::amountOf(link, QStringLiteral("MaxRevealed"), ctx, &maxRevealed)) {
+            return QStringLiteral("DigUntil needs a reveal cap the server can read; resolve it by hand");
+        }
+        if (maxRevealed < 1) {
+            return {}; // a cap of nothing reveals nothing, and the chain goes on
+        }
         QList<Server_Card *> foundCards;
         QList<Server_Card *> revealed;
+        int totalCmc = 0;
         int unchecked = 0;
         for (Server_Card *card : deck->getCards()) {
             if (revealed.size() >= kMaxRevealed) {
                 return QStringLiteral("this would reveal more than %1 cards; resolve it by hand").arg(kMaxRevealed);
+            }
+            if (revealed.size() >= maxRevealed) {
+                break; // the script's own cap: reveal nothing more, found or not
             }
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine, false);
             facts.ownerKnown = true; // a library is its owner's
@@ -566,6 +589,17 @@ public:
                 m = keys.isEmpty() ? rules::Match::No : rules::Match::Yes;
             }
             revealed.append(card);
+            if (minTotalCmc > 0) {
+                if (!facts.manaCostKnown) {
+                    return QStringLiteral("can't tell the mana value of a revealed card; resolve it by hand");
+                }
+                totalCmc += rules::ManaCost::parse(facts.manaCost).manaValue();
+                if (totalCmc >= minTotalCmc) {
+                    foundCards.append(card); // the card that crosses the total is the found one
+                    break;
+                }
+                continue;
+            }
             if (m == rules::Match::Yes) {
                 foundCards.append(card);
                 if (foundCards.size() >= amount) {
@@ -575,6 +609,23 @@ public:
         }
         if (revealed.isEmpty()) {
             return {}; // an empty library reveals nothing
+        }
+        // NoneFoundDestination$ / NoneFoundLibraryPosition$: where the revealed cards go when no card matched
+        // (Tunnel Vision puts them back on top instead of into the graveyard).
+        if (foundCards.isEmpty() && link.has(QStringLiteral("NoneFoundDestination"))) {
+            result.restZone = zoneOf(link.param(QStringLiteral("NoneFoundDestination")).trimmed());
+            const QString nonePosition =
+                link.param(QStringLiteral("NoneFoundLibraryPosition"), QStringLiteral("-1")).trimmed();
+            result.restTop = result.restZone == QLatin1String(ZoneNames::DECK) && nonePosition == QLatin1String("0");
+            if (result.restZone == QLatin1String(ZoneNames::DECK) && !result.restTop &&
+                nonePosition != QLatin1String("-1")) {
+                return QStringLiteral("the revealed cards go to library position %1, which the server doesn't place; "
+                                      "resolve it by hand")
+                    .arg(nonePosition);
+            }
+        }
+        if (shuffleOnlyWhenNoneFound && !foundCards.isEmpty()) {
+            result.shuffle = false; // ShuffleCondition$ NoneFound: only a dig that found nothing shuffles
         }
         // OptionalFoundMove$: the caster says whether the found cards move; declined ones go with the rest.
         QList<Server_Card *> movedCards = foundCards;

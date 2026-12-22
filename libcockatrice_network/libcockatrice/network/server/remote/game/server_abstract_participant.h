@@ -64,6 +64,7 @@ class Command_UndoResolve;
 class Command_ActivateAbility;
 class Command_TapForMana;
 class Command_UndoMana;
+class Command_RewindVote;
 class Command_SetPhaseStops;
 class Command_SetFreeformBattlefield;
 class Command_SetCardPrinting;
@@ -75,6 +76,8 @@ class Command_DealCombatDamage;
 class Command_ChangeZoneProperties;
 class Command_SetPlaymat;
 class Command_SetPlayerOrder;
+class Command_AddTestPlayer;
+class Command_RemoveTestPlayer;
 
 class Server_AbstractParticipant : public Server_ArrowTarget, public ServerInfo_User_Container
 {
@@ -85,6 +88,10 @@ protected:
     int pingTime;
     int playerId;
     GameRoleInfo roleInfo;
+    /// #2325: the player id of the admin seat that controls this test player, or -1 for a normal seat.
+    int testPlayerControllerId = -1;
+    /// #2325: the controlling admin's user id, whose saved decks this test player loads.
+    int testPlayerDeckOwnerId = -1;
     virtual void getPlayerProperties(ServerInfo_PlayerProperties &result);
     /// Routes @p command to its cmdX handler; processGameCommand wraps this.
     Response::ResponseCode dispatchGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges);
@@ -128,6 +135,24 @@ public:
     bool isJudge() const
     {
         return roleInfo.isJudge;
+    }
+    /// #2325: an admin-only test player, a seat with no session of its own.
+    bool isTestPlayer() const
+    {
+        return testPlayerControllerId != -1;
+    }
+    int getTestPlayerControllerId() const
+    {
+        return testPlayerControllerId;
+    }
+    int getTestPlayerDeckOwnerId() const
+    {
+        return testPlayerDeckOwnerId;
+    }
+    void markAsTestPlayer(int controllerPlayerId, int deckOwnerUserId)
+    {
+        testPlayerControllerId = controllerPlayerId;
+        testPlayerDeckOwnerId = deckOwnerUserId;
     }
     Server_Game *getGame() const
     {
@@ -189,6 +214,13 @@ public:
     cmdSetCardPrinting(const Command_SetCardPrinting &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    /// #2325: seat / remove an admin-only test player (Server_Game::testPlayerCommandAllowed gates both).
+    Response::ResponseCode
+    cmdAddTestPlayer(const Command_AddTestPlayer &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    Response::ResponseCode
+    cmdRemoveTestPlayer(const Command_RemoveTestPlayer &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    /// UNDO-S4: an answer to (or the withdrawal of) the pending rewind request.
+    Response::ResponseCode cmdRewindVote(const Command_RewindVote &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual int getManaActionsRecorded() const
     {
         return 0;

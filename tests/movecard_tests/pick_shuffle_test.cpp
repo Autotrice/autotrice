@@ -20,28 +20,30 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_shuffle.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -97,24 +99,17 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"voucher", "Name:Test Voucher\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ Library "
-                "| Shuffle$ True | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
-    {"optvoucher", "Name:Test Optional Voucher\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | "
-                   "Destination$ Library | Shuffle$ True | ChangeType$ Card | ChangeNum$ 1\n"},
-    {"mayvoucher", "Name:Test May Voucher\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ "
-                   "Library | Shuffle$ True | ChangeType$ Card | ChangeNum$ 1 | Optional$ True\n"},
-    {"aimed", "Name:Test Aimed Voucher\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Player | Origin$ Hand "
-              "| Destination$ Library | Shuffle$ True | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
-    {"stream",
-     "Name:Test Stream\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ Library | "
-     "DefinedPlayer$ You | Hidden$ True | ChangeNum$ 1 | Mandatory$ True | ChangeType$ Card.YouOwn | Shuffle$ True\n"},
+    {"voucher", "Name:Test Voucher\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ Library | Shuffle$ True | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
+    {"optvoucher", "Name:Test Optional Voucher\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ Library | Shuffle$ True | ChangeType$ Card | ChangeNum$ 1\n"},
+    {"mayvoucher", "Name:Test May Voucher\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ Library | Shuffle$ True | ChangeType$ Card | ChangeNum$ 1 | Optional$ True\n"},
+    {"aimed", "Name:Test Aimed Voucher\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Player | Origin$ Hand | Destination$ Library | Shuffle$ True | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
+    {"stream", "Name:Test Stream\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ Library | DefinedPlayer$ You | Hidden$ True | ChangeNum$ 1 | Mandatory$ True | ChangeType$ Card.YouOwn | Shuffle$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Voucher", "Test Stream", "Test Optional Voucher", "Test May Voucher", "Test Aimed Voucher"}) {
+    for (const char *name : {"Test Voucher", "Test Stream", "Test Optional Voucher", "Test May Voucher", "Test Aimed Voucher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -242,8 +237,10 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static Response::ResponseCode
-    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
+    static Response::ResponseCode answer(Server_Player *player,
+                                         unsigned promptId,
+                                         std::initializer_list<unsigned> options,
+                                         GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -258,6 +255,15 @@ protected:
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
     }
+
+    static QList<int> libraryIds(Server_Player *player)
+    {
+        QList<int> ids;
+        for (const Server_Card *card : zone(player, ZoneNames::DECK)->getCards()) {
+            ids.append(card->getId());
+        }
+        return ids;
+    }
 };
 
 static bool hasShuffle(const GameEventStorage &ges, int playerId = -1)
@@ -271,9 +277,7 @@ static bool hasShuffle(const GameEventStorage &ges, int playerId = -1)
     return false;
 }
 
-#define CAST(spell, name, p)                                                                                           \
-    Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
-    ASSERT_NE(spell, nullptr)
+#define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
 
 static int inZone(Server_Player *p, const char *z, const QString &name)
 {
@@ -339,24 +343,26 @@ TEST_F(PickShuffleTest, InteractivePickShufflesAndHidesTheCardFromOpponents)
             item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) &&
             event.GetExtension(Event_MoveCard::ext).target_zone() == ZoneNames::DECK) {
             sawMove = true;
-            EXPECT_TRUE(event.GetExtension(Event_MoveCard::ext).card_name().empty())
-                << "opponents don't learn the card";
+            EXPECT_TRUE(event.GetExtension(Event_MoveCard::ext).card_name().empty()) << "opponents don't learn the card";
         }
     }
     EXPECT_TRUE(sawMove);
 }
 
-TEST_F(PickShuffleTest, NothingToPickStillShufflesAndUndoIsRefused)
+TEST_F(PickShuffleTest, NothingToPickStillShufflesAndUndoRestoresTheOrder)
 {
     startGame();
     CAST(spell, "Test Voucher", players[0]);
     ASSERT_EQ(handSize(players[0]), 0);
+    const QList<int> before = libraryIds(players[0]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_TRUE(hasShuffle(ges, players[0]->getPlayerId())) << "an empty hand still shuffles";
+    ASSERT_NE(libraryIds(players[0]), before) << "the shuffle changed the order";
     GameEventStorage undoEvents;
-    EXPECT_EQ(undoResolve(players[0], undoEvents), Response::RespOk) << "a shuffle is undone";
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(libraryIds(players[0]), before) << "the order the shuffle replaced is back";
 }
 
 TEST_F(PickShuffleTest, DecliningAnOptionalPickStillShuffles)
@@ -365,6 +371,7 @@ TEST_F(PickShuffleTest, DecliningAnOptionalPickStillShuffles)
     put(players[0], "Test Bear", ZoneNames::HAND);
     CAST(spell, "Test Optional Voucher", players[0]);
     const int library = zone(players[0], ZoneNames::DECK)->getCards().size();
+    const QList<int> before = libraryIds(players[0]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
@@ -375,8 +382,11 @@ TEST_F(PickShuffleTest, DecliningAnOptionalPickStillShuffles)
     EXPECT_EQ(handSize(players[0]), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
     EXPECT_TRUE(hasShuffle(done, players[0]->getPlayerId()));
+    ASSERT_NE(libraryIds(players[0]), before) << "the declined pick still shuffled";
     GameEventStorage undoEvents;
-    EXPECT_EQ(undoResolve(players[0], undoEvents), Response::RespOk) << "a shuffle is undone";
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(libraryIds(players[0]), before) << "the order the shuffle replaced is back";
+    EXPECT_EQ(handSize(players[0]), 1) << "the declined card stayed in hand";
 }
 
 TEST_F(PickShuffleTest, DecliningOptionalTrueSkipsShuffle)

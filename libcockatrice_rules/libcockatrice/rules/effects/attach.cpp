@@ -10,8 +10,9 @@
 // the source permanent) to its one target or to the one card `Defined$` names. ATTACH-PARAMS: `TargetMin$ 0` /
 // `TargetMax$ 1` ("up to one target": none chosen does nothing) and `Object$ Targeted` with a `Defined$` host ("attach
 // up to one target Equipment to CARDNAME") are read too. ATTACH-CHOICES: `Choices$` (with ChoiceTitle$, Optional$,
-// Move$) lets the caster pick the host, or the Aura / Equipment, from a battlefield selector. Several targets, a
-// player host for `DB$ Attach`/`Choices$` and another player choosing stay manual. ATTACH-REMEMBER: a step's
+// Move$) lets the caster pick the host, or the Aura / Equipment, from a battlefield selector. ATTACH-CHOOSER: a
+// `Chooser$` naming one player (Kudzu's TriggeredCardController) has that player answer the pick instead. Several
+// targets and a player host for `DB$ Attach`/`Choices$` stay manual. ATTACH-REMEMBER: a step's
 // `RememberAttached$ True` remembers the attached permanent (not the host) for the later links. SorcerySpeed$
 // and ActivationLimit$ are advisory and never enforced.
 
@@ -80,8 +81,13 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
     // ATTACH-CHOICES: `Choices$` is picked by the caster from a battlefield selector: the host when `Object$` (default
     // Self) is attached, the Aura or Equipment when only `Defined$` names the host.
     if (choosing) {
+        // ATTACH-CHOOSER: the picking player, resolved by the server's chooser reader. A form that names one
+        // player is asked; a set of players (or an unreadable form) can't answer as one.
         const QString chooser = ability.param(QStringLiteral("Chooser")).trimmed();
-        if (!chooser.isEmpty() && chooser != QLatin1String("You")) {
+        const PlayerSpec::Kind chooserKind = PlayerSpec::parse(chooser).kind;
+        if (!chooser.isEmpty() &&
+            (chooserKind == PlayerSpec::Kind::Unsupported || chooserKind == PlayerSpec::Kind::Each ||
+             chooserKind == PlayerSpec::Kind::Opponents || chooserKind == PlayerSpec::Kind::OppNonTriggeredTarget)) {
             reasons.append(QStringLiteral("attach:chooser"));
         }
         if (ability.has(QStringLiteral("Choices"))) {
@@ -143,6 +149,13 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
         // A `Valid <selector>` host is read like any other card set: the one card it names is attached to, and the
         // handler refuses when it names more than one.
         reasons.append(host.reasons(QStringLiteral("Attach"), true));
+        // ATTACH-SELF (#2285): the host is Self and `Object$` is absent (the handler defaults it to Self) or also
+        // Self: the step would attach the permanent to itself, which the handler can only refuse. A `Choices$` host
+        // is the chosen card (Defined$ Self is then the object), so it is not this shape.
+        if (host.kind == DefinedSpec::Self && !choosing &&
+            (!ability.has(QStringLiteral("Object")) || DefinedSpec::parse(objectForm).kind == DefinedSpec::Self)) {
+            reasons.append(QStringLiteral("defined:Attach.") + defined);
+        }
         if (host.kind == DefinedSpec::Combined) {
             reasons.append(QStringLiteral("defined:Attach.") + defined); // one host only
         }
@@ -238,8 +251,11 @@ QStringList checkUnattach(const ScriptAbility &ability, bool playerChosen)
         reasons.append(QStringLiteral("unattach:not-an-ability"));
         return reasons;
     }
+    // UNATTACH-DEFINED: every card form the shared resolver reads is detached by the handler (an Aura's host, a
+    // card an earlier link chose or remembered, a delayed trigger's last known information, a Valid selector over
+    // this link's target). A player form or a form no resolver reads stays manual.
     const DefinedSpec spec = DefinedSpec::parse(defined);
-    if (spec.kind != DefinedSpec::Enchanted && spec.kind != DefinedSpec::ChosenCard) {
+    if (!spec.reasons(QStringLiteral("Unattach"), true).isEmpty()) {
         reasons.append(QStringLiteral("unattach:defined"));
     }
     return reasons;

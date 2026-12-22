@@ -390,8 +390,11 @@ TEST_F(RevealLookTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ RevealHand | ValidTgts$ Opponent | Look$ True")),
               QStringList{});
+    // automated by #1953: ImprintRevealed$ True keeps the revealed hand as Imprinted; another value stays manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ RevealHand | ValidTgts$ Opponent | ImprintRevealed$ True")),
               QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ RevealHand | ValidTgts$ Opponent | ImprintRevealed$ Maybe"))
+                    .contains(QStringLiteral("param:RevealHand.ImprintRevealed")));
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("DB$ RevealHand | ValidTgts$ Opponent | Optional$ True")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("RearrangeTopOfLibrary")), nullptr);

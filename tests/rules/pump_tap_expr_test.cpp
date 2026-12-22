@@ -62,10 +62,13 @@ TEST(PumpTapExpr, PumpAllZone)
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Hand"))
             .isEmpty());
-    // M5c: a stack pump is read too (the spell there is followed until the turn ends).
+    // PumpZone$ Stack is read since #1786; a zone the checker names nowhere (Command) stays manual.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Stack"))
             .isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Command"))
+            .contains("param:PumpAll.PumpZone"));
     EXPECT_TRUE(checkAbilityLink(
                     ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | Duration$ UntilNextEndStep"))
                     .contains("param:PumpAll.Duration"));

@@ -41,6 +41,7 @@
 #include <libcockatrice/utility/zone_names.h>
 // The global RNG_Abstract *rng these tests set is defined once in movecard_rng.cpp (grouped target).
 
+
 namespace
 {
 
@@ -376,16 +377,23 @@ TEST_F(PumpParamsTest, SupportCheck)
                              "SP$ PumpAll | ValidCards$ Creature | NumAtt$ +1 | Duration$ EndOfTurn"}) {
         EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(line), false, nullptr).isEmpty()) << line;
     }
-    // A choice with a keyword the server can't grant names that keyword (Suspend is grantable since PUMP-COST-KW).
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Echo:2"),
+    // A cost-bearing keyword such as Suspend is granted as written, its rules left to the players (#1918).
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Suspend"),
                                  false, nullptr)
-                    .contains("pump-param:KW.Echo:2"));
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | KWChoice$ Flying,Echo:2"),
-                                  false, nullptr)
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | Duration$ UntilNextEndStep"),
-                                  false, nullptr)
-                     .isEmpty());
+                    .isEmpty());
+    // A choice with a keyword the server can't grant names that keyword.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
+                                     "SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Protection from everything"),
+                                 false, nullptr)
+                    .contains("pump-param:KW.Protection from everything"));
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | KWChoice$ Flying,Protection from everything"),
+            false, nullptr)
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | Duration$ UntilNextEndStep"), false, nullptr)
+            .isEmpty());
 }
 
 TEST_F(PumpParamsTest, GrantedShroudStopsEveryTargeterUntilEndOfTurnAndUndoRemovesIt)

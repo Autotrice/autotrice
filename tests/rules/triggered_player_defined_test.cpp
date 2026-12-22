@@ -83,21 +83,26 @@ TEST(TriggeredPlayerDefined, ActivatedAbilityKeepsTheReason)
               QStringList{"defined:SkipPhase.TriggeredTarget"});
 }
 
-// OppNonTriggeredTarget is each other opponent of a damage trigger (#973), so the damage trigger reads it.
-TEST(TriggeredPlayerDefined, OppNonTriggeredTargetIsReadOnADamageTrigger)
+TEST(TriggeredPlayerDefined, OppNonTriggeredTargetStaysManual)
 {
     for (const char *api : {"Poison | Num$ 1", "RevealHand", "SkipPhase | Phase$ BeginCombat"}) {
         const QString link = QStringLiteral("DB$ %1 | Defined$ OppNonTriggeredTarget").arg(QLatin1String(api));
+        // A damage trigger that names the damaged player reads the other opponents (automated by #1871).
         EXPECT_TRUE(check(kDamage, link.toUtf8().constData()).supported) << qPrintable(link);
+        // A trigger with no damaged player still stays manual.
+        const AbilitySupport s = check(kEtb, link.toUtf8().constData());
+        EXPECT_FALSE(s.supported) << qPrintable(link);
+        EXPECT_FALSE(s.reasons.isEmpty()) << qPrintable(link);
     }
 }
 
-TEST(TriggeredPlayerDefined, ValidTgtsLinkReadsTheTriggeredTargetToo)
+TEST(TriggeredPlayerDefined, ValidTgtsLinkActsOnItsOwnTarget)
 {
-    // The damage trigger names the damaged player, so TriggeredTarget is a player whether or not the link also
-    // targets one of its own (#1902: a link's own ValidTgts$ supplies the target words too).
-    EXPECT_TRUE(check(kDamage, "DB$ Poison | ValidTgts$ Player | Defined$ TriggeredTarget | Num$ 1").supported);
-    EXPECT_TRUE(check(kDamage, "DB$ RevealHand | ValidTgts$ Player | Defined$ TriggeredTarget").supported);
+    // The link's own target is the subject and Defined$ is not read beside it, as in Forge (automated by #1871).
+    const AbilitySupport poison = check(kDamage, "DB$ Poison | ValidTgts$ Player | Defined$ TriggeredTarget | Num$ 1");
+    EXPECT_TRUE(poison.supported);
+    const AbilitySupport hand = check(kDamage, "DB$ RevealHand | ValidTgts$ Player | Defined$ TriggeredTarget");
+    EXPECT_TRUE(hand.supported);
 }
 
 /// The real sample scripts (read from FORGE_CARDSFOLDER; skipped when it is unset).
