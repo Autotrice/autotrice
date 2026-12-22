@@ -421,9 +421,9 @@ TEST_F(ManaEffectTest, ManaEqualToPowerAfterACounterFromTheSameAbilityIsLeftToTh
     act.set_ability_index(0);
     ResponseContainer rc(0);
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->cmdActivateAbility(act, rc, ges), Response::RespOk);
-    Server_Card *token = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
-    EXPECT_EQ(resolve(players[0], token), Response::RespContextError);
+    EXPECT_EQ(players[0]->cmdActivateAbility(act, rc, ges), Response::RespFunctionNotAllowed);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_FALSE(maestro->getTapped());
     EXPECT_EQ(pool(players[0], "r"), 0);
     EXPECT_TRUE(maestro->getCounters().isEmpty());
 }
