@@ -295,7 +295,9 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
                                        "DestinationAlternative",
                                        "DestAltSVar",
                                        "DestAltSVarCompare",
-                                       "AlreadyRevealed"};
+                                       "AlreadyRevealed",
+                                       "WithCountersType",
+                                       "WithCountersAmount"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
@@ -457,6 +459,9 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
             reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
         }
     }
+    // ZONE-MOVE-OPTIONS: `WithCountersType$` / `WithCountersAmount$` on a search that puts the found card onto the
+    // battlefield; the shared reader judges the counter names and the amount.
+    reasons.append(counterShapeReasons(ability, {QStringLiteral("Library")}, QStringLiteral("Battlefield"), svars));
     return reasons;
 }
 
