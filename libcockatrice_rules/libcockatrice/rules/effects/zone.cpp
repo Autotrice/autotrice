@@ -112,6 +112,28 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
 namespace
 {
 
+/// CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` is read for a move into exile whose origin is the
+/// battlefield, or the hand when `ChangeType$` names the cards to pick there. Every origin part counts: the exile
+/// link rides the moved cards whichever pick supplied them (a two-zone `Hand,Battlefield` pick links both), so a
+/// comma list of those zones is the same shape. Any other origin or destination stays manual.
+bool untilHostShapeRead(const ScriptAbility &ability)
+{
+    if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile") ||
+        !ability.has(QStringLiteral("Origin"))) {
+        return false;
+    }
+    for (const QString &part : ability.param(QStringLiteral("Origin")).split(QLatin1Char(','))) {
+        const QString zone = part.trimmed();
+        if (zone == QLatin1String("Battlefield")) {
+            continue;
+        }
+        if (zone != QLatin1String("Hand") || !ability.has(QStringLiteral("ChangeType"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// `pick`: the untargeted hand or graveyard pick also shuffles the cards it puts into a library ("shuffle any number
 /// of cards from your hand into your library"); it never combines with `Reorder$`.
 /// CHANGEZONE-V4: `Shuffle$ True` on a move into a library ("its owner shuffles it into their library"): the cards come
@@ -2205,15 +2227,12 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     // The two-destination forms are checked centrally in checkChangeZone (they ride several shapes).
     reasons.append(faceDownReasons(ability, ability.param(QStringLiteral("Origin")).trimmed(),
                                    ability.param(QStringLiteral("Destination")).trimmed())); // FACEDOWN
-    // CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` on a battlefield-to-exile move (an O-Ring, a Defined$ card,
-    // or a pick of the caster's permanents) or, R1b, a pick from a hand (Brain Maggot: needs ChangeType$); any other
-    // duration, or another move, stays manual.
-    const QString durationOrigin = ability.param(QStringLiteral("Origin")).trimmed();
-    if (ability.has(QStringLiteral("Duration")) &&
-        (ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("UntilHostLeavesPlay") ||
-         (durationOrigin != QLatin1String("Battlefield") &&
-          !(durationOrigin == QLatin1String("Hand") && ability.has(QStringLiteral("ChangeType")))) ||
-         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"))) {
+    // CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` on a move into exile from the battlefield, or from the
+    // hand (`ChangeType$` names the pick) or a comma list of those zones (an O-Ring, a Defined$ card, a pick of the
+    // caster's permanents: Cloak and Dagger, Entwined); any other duration, origin or destination stays manual.
+    const QString durationValue = ability.param(QStringLiteral("Duration")).trimmed();
+    if (!durationValue.isEmpty() &&
+        (durationValue != QLatin1String("UntilHostLeavesPlay") || !untilHostShapeRead(ability))) {
         reasons.append(QStringLiteral("param:ChangeZone.Duration"));
     }
     reasons.append(imprintReasons(ability));
@@ -2383,13 +2402,10 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         return reasons;
     } // R1b: `Duration$ UntilHostLeavesPlay` rides on every shape the server links to the host (a targeted, Defined$ or
     // picked battlefield card, or a card picked from a hand) when it is exiled; any other duration or move stays
-    // manual.
+    // manual. The same reader as the shape check above decides.
     reasons.removeAll(QStringLiteral("param:ChangeZone.Duration"));
-    const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
     if (ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("UntilHostLeavesPlay") ||
-        (origin != QLatin1String("Battlefield") &&
-         !(origin == QLatin1String("Hand") && ability.has(QStringLiteral("ChangeType")))) ||
-        ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+        !untilHostShapeRead(ability)) {
         reasons.append(QStringLiteral("param:ChangeZone.Duration"));
     }
     return reasons;
