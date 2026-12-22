@@ -77,13 +77,15 @@ bool readPlayerTerm(const QString &part, TargetSpec &spec, bool &anyTurnPlayerTe
                 spec.players = TargetSpec::Any;
             }
             return true;
-        // Lost life this turn: the turn history answers it for the target picker (playerTargetLegality).
+        // Lost life this turn: the turn history answers it for the target picker (playerTargetLegality). Only the
+        // `Player.` base is read: an `Opponent.` spelling would otherwise widen to every player.
         case K::LostLifeThisTurn:
+            if (part != QLatin1String("Player.LostLifeThisTurn")) {
+                return false;
+            }
             spec.lostLifeThisTurn = true;
             anyTurnPlayerTerm = true;
-            if (spec.players == TargetSpec::None) {
-                spec.players = TargetSpec::Any;
-            }
+            spec.players = TargetSpec::Any;
             return true;
         default:
             return false;

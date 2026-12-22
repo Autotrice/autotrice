@@ -34,7 +34,7 @@ TEST(T6SelPlayerBase, TargetSpecNamesTheParameter)
     // selector: the same property groups with every other `ValidTgts$` row.
     for (const char *valid :
          {"Player.!CardOwner", "Player.EnchantedBy",
-          "Player.OpponentOf TriggeredPlayer+withMoreCreaturesThanTriggeredPlayer", "Any.wasDealtDamageThisTurn"}) {
+          "Player.OpponentOf TriggeredPlayer+withMoreCreaturesThanTriggeredPlayer", "Any.dealtDamageThisTurn"}) {
         const TargetSpec spec = TargetSpec::parse(QString::fromLatin1(valid));
         EXPECT_FALSE(spec.isSupported()) << valid;
         EXPECT_EQ(spec.unsupported, QStringList{QStringLiteral("ValidTgts.") + QString::fromLatin1(valid)}) << valid;
