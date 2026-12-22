@@ -181,6 +181,7 @@ void registerSetStateChecks(EffectRegistry &registry);
 void registerZoneChecks(EffectRegistry &registry);
 void registerAirbendChecks(EffectRegistry &registry);
 void registerZoneAllChecks(EffectRegistry &registry);
+void registerBalanceChecks(EffectRegistry &registry);
 void registerFixedTokensChecks(EffectRegistry &registry);
 void registerGainControlChecks(EffectRegistry &registry);
 void registerFightChecks(EffectRegistry &registry);

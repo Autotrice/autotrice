@@ -113,6 +113,9 @@ struct RememberedCards
     /// carry them only exists once the plan runs.
     QHash<const Server_Card *, QStringList> plannedTypes;
     QHash<const Server_Card *, QStringList> plannedEnchant;
+    /// BALANCE: the cards an earlier Balance link of this chain plans to sacrifice or discard, by card id, so a later
+    /// link (creature after land) does not count a land creature twice.
+    QSet<int> balanceLeaving;
 };
 
 struct EffectPlanContext
@@ -516,6 +519,7 @@ std::shared_ptr<const EffectHandler> makeMultiplyCounterHandler();
 std::shared_ptr<const EffectHandler> makeZoneHandler();
 std::shared_ptr<const EffectHandler> makeAirbendHandler();
 std::shared_ptr<const EffectHandler> makeZoneAllHandler();
+std::shared_ptr<const EffectHandler> makeBalanceHandler();
 std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
 /// Explore (CR 701.44, effects/explore_handler.cpp).
 std::shared_ptr<const EffectHandler> makeExploreHandler();
