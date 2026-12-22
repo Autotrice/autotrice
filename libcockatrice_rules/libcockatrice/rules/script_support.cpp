@@ -201,11 +201,15 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
           "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards"}},
-        // LIFE-MANA-SMALL (#2059) APIs BidLife, ChangeX and DrainMana are not listed: no server
-        // handler resolves them yet, so their cards stay manual (#2286). checkLifeManaSmallParam keeps their
-        // parameter readers for when the handlers land. Balance is judged by its own family
-        // (effects/balance.cpp); ExchangeLifeVariant, ExchangePower and ChooseEvenOdd are registered EffectCheck
-        // families now that their handlers exist (effect_registry.cpp).
+        // LIFE-MANA-SMALL (#2059) API BidLife is not listed: no server handler resolves it yet, so its cards stay
+        // manual (#2286). checkLifeManaSmallParam keeps its parameter reader for when the handler lands. ChangeX and
+        // DrainMana have handlers now: ChangeX is judged at the link and by checkLifeManaSmallParam (only the spell a
+        // trigger is about), DrainMana by checkLifeManaSmallParam (the pool-emptying Defined$ forms; gaining or
+        // remembering the drained mana stays manual). Balance is judged by its own family (effects/balance.cpp);
+        // ExchangeLifeVariant, ExchangePower and ChooseEvenOdd are registered EffectCheck families now that their
+        // handlers exist (effect_registry.cpp).
+        {"ChangeX", {}},
+        {"DrainMana", {"ValidTgts", "TargetMin", "TargetMax"}},
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
         {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
@@ -1544,6 +1548,19 @@ QStringList discardDefinedReasons(const ScriptAbility &ability)
     return reasons;
 }
 
+/// ChangeX: the X it changes is the X of the spell ability a trigger is about (`Defined$ TriggeredSpellAbility`),
+/// which only a trigger whose event carries a spell has. The server handler reads the same form.
+bool changeXTriggerForm(const ScriptAbility &ability, const TriggerScope &triggerScope)
+{
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    const DefinedSpec spec = DefinedSpec::parse(defined);
+    return spec.kind == DefinedSpec::StackObject && spec.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility &&
+           triggerScope.hasTriggeredSpell;
+}
+
+/// The one `Value$` expression of ChangeX that is more than an integer: twice the X paid for the triggering spell.
+const QString kChangeXTwice = QStringLiteral("TriggeredSpellAbility>Count$xPaid/Twice");
+
 /// LIFE-MANA-SMALL: the parameters of the long-tail APIs BidLife, ChangeX, DrainMana,
 /// ExchangeLifeVariant and ExchangePower. Unused until those APIs have handlers and rejoin the allowed set (#2286).
 /// Returns true when it judged @p key, adding a reason when the value is not one the effect reads.
@@ -1572,32 +1589,37 @@ bool checkLifeManaSmallParam(const ScriptAbility &ability,
         return true;
     }
     if (api == QLatin1String("ChangeX")) {
+        // The Defined$ form (the spell a trigger is about) is judged for the whole link, so a link without one is
+        // refused too; only Value$ is left here.
         if (key == QLatin1String("Defined")) {
-            const DefinedSpec spec = DefinedSpec::parse(value);
-            const bool triggered =
-                spec.kind == DefinedSpec::StackObject && spec.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
-            if (!triggered || !triggerScope.hasTriggeredSpell) {
-                reasons.append(QStringLiteral("defined:ChangeX.") + value.trimmed());
-            }
-        } else if (key == QLatin1String("Value")) {
+            return true;
+        }
+        if (key == QLatin1String("Value")) {
             bool ok = false;
             value.trimmed().toInt(&ok);
-            if (!ok) {
+            if (!ok && value.trimmed() != kChangeXTwice) {
                 reasons.append(QStringLiteral("expr:ChangeX.Value")); // an expression over X is not read yet
             }
-        } else {
-            return false;
+            return true;
         }
-        return true;
+        return false;
     }
     if (api == QLatin1String("DrainMana")) {
-        if (key != QLatin1String("DrainMana") && key != QLatin1String("RememberDrainedMana")) {
-            return false; // Defined is a player the shared reader judges
+        if (key == QLatin1String("Defined")) {
+            // Only the forms the handler can name a player with (definedresolver::resolvePlayers): the pool is
+            // emptied for those players.
+            static const QSet<QString> allowed = {"Targeted", "TargetedController", "Player", "You", "Opponent"};
+            if (!allowed.contains(value.trimmed())) {
+                reasons.append(QStringLiteral("defined:DrainMana.") + value.trimmed());
+            }
+            return true;
         }
-        if (value.trimmed() != QLatin1String("True")) {
+        if (key == QLatin1String("DrainMana") || key == QLatin1String("RememberDrainedMana")) {
+            // The mana goes nowhere (DrainMana$ True gives it to the caster) or is read later as an amount.
             reasons.append(QStringLiteral("param:DrainMana.") + key);
+            return true;
         }
-        return true;
+        return false;
     }
     if (api == QLatin1String("ExchangeLifeVariant")) {
         if (key != QLatin1String("Mode")) {
@@ -2146,6 +2168,21 @@ void checkParams(const ScriptAbility &ability,
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
             continue;
+        }
+        if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("Discover")) {
+            // Discover's Defined$ names the one player who discovers. The server reads it through definedresolver
+            // (discover_handler.cpp), and effects/discover.cpp accepts the single-player forms and keeps
+            // `discover:player` for the rest. A player word the chain's context supplies is judged here, like the
+            // other actors; the card reader below refuses every player part but Pump's.
+            const QString who = value.trimmed();
+            const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+            const bool chosen = kind == PlayerSpec::Kind::ChosenPlayer || kind == PlayerSpec::Kind::ChosenAndYou;
+            if ((chosen && playerChosen) || definedPlayerSupported(who, triggerScope) ||
+                chainTargetPlayerSupported(ability, who, hasTarget) ||
+                parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")),
+                                            loneParentTarget)) {
+                continue;
+            }
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api) &&
             !triggeredCounterForm && !triggeredSourceForm) {
@@ -2799,6 +2836,7 @@ void checkParams(const ScriptAbility &ability,
 /// without the face's SVars (its plain `check`), the offered trigger or an earlier link's target, so a reason
 /// that only needed that context is re-judged here. One pass for every family, so none needs a per-API patch.
 static void settleRegisteredReasons(const ScriptAbility &ability,
+                                    const EffectCheck &family,
                                     QStringList &reasons,
                                     bool playerChosen,
                                     const QMap<QString, QString> *svars,
@@ -2846,17 +2884,22 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             // (TriggeredTarget: the damaged permanent, not the damaged player) is left to their own judgment.
             const DefinedSpec named = DefinedSpec::parse(what);
             // LKI-TRIGGERED: the family checked the link without the trigger; the offer's record supplies the
-            // object the form names (the LKICopy spelling reads it like the plain one).
-            const bool supplied = (named.kind == DefinedSpec::Triggered && triggerScope.readsTriggeredCard()) ||
-                                  (named.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
-                                  (named.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
-                                  (named.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
-                                  (named.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
-                                  (named.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource);
+            // object the form names (the LKICopy spelling reads it like the plain one). A family whose Defined$
+            // names players has no use for a card (#2283).
+            const bool supplied =
+                !family.definedNamesPlayers &&
+                ((named.kind == DefinedSpec::Triggered && triggerScope.readsTriggeredCard()) ||
+                 (named.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
+                 (named.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
+                 (named.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
+                 (named.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
+                 (named.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource));
             // A form the trigger's record supplies is settled whatever the API: the family judged the link with
             // no trigger. Otherwise a card-defined API keeps its own judgment of the form.
             const bool cardForm = named.isSupported() && takesDefinedCards(ability.api) && !supplied;
-            if (!cardForm) {
+            // #2283: only a form the family's handler reads; one it refuses at resolve keeps its reason.
+            const bool read = !family.readsDefined || family.readsDefined(ability, what);
+            if (!cardForm && read) {
                 settled = supplied || definedPlayerSupported(what, triggerScope) ||
                           chainTargetPlayerSupported(ability, what, hasTarget) ||
                           parentTargetPlayerSupported(what, hasTarget, ownTarget, loneParentTarget);
@@ -5439,8 +5482,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             // REG-CONTEXT: the family checked the link without the face's SVars (for `check`), the offered trigger
             // or an earlier link's target. One pass re-judges every family's reasons for those, so a family needs
             // no per-API patch of its own.
-            settleRegisteredReasons(ability, registeredReasons, playerChosen, svars, triggerScope, hasTarget,
-                                    loneParentTarget);
+            settleRegisteredReasons(ability, *registered, registeredReasons, playerChosen, svars, triggerScope,
+                                    hasTarget, loneParentTarget);
         }
         // F1: an Effect that remembers `Targeted` with no ValidTgts of its own keeps the parent link's target (the
         // handler reads the parent's targets); with no earlier target there is nothing to keep.
@@ -5680,6 +5723,11 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                 reasons.append(QStringLiteral("craft:") + reason);
             }
         }
+    }
+    if (ability.api == QLatin1String("ChangeX") && !changeXTriggerForm(ability, triggerScope)) {
+        // ChangeX rewrites the X of the spell a trigger is about; any other subject is not read. Judged for the
+        // whole link so a ChangeX with no Defined$ is refused too.
+        reasons.append(QStringLiteral("defined:ChangeX.") + ability.param(QStringLiteral("Defined")).trimmed());
     }
     const auto api = supportedApis().constFind(ability.api);
     if (api == supportedApis().constEnd()) {

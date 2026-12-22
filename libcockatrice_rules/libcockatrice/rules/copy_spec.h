@@ -5,6 +5,7 @@
 
 #include "card_script.h"
 #include "count_expr.h"
+#include "target_spec.h"
 #include "token_effect.h"
 #include "valid_selector.h"
 
@@ -110,6 +111,7 @@ struct CopySpec
     // CopySpellAbility.
     bool mayChooseTarget = false; ///< `MayChooseTarget$ True`: the copy's controller may choose new targets
     QString targetType;           ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
+    StackTargetKinds targetTypeSpec; ///< the same value read by the shared stack-target reader
 
     // Clone.
     /// Q5a: a Clone whose `Defined$` names the card to copy (`Self`, `Remembered`, `Imprinted`, `ChosenCard`,
