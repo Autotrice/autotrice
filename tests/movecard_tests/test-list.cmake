@@ -823,6 +823,7 @@ set(MOVECARD_STANDARD_TESTS
   train_t8_339_replacement_bodies_draw_p1_test
   train_t8_341_replacement_bodies_draw_p3_test
   t8_367_card_valued_references_choosecard_forms_p1_test
+  train_t8_444_guards_after_damage_destroy_or_counter_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test
