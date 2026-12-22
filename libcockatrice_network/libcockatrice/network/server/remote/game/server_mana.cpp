@@ -3935,7 +3935,11 @@ CostChanges costChanges(Server_Game *game,
                     for (const GrantedStatic &entry : grants.of(card)) {
                         considerCostStatic(out, game, pricedFor, library, entry.ability, *entry.face, card,
                                            ZoneNames::TABLE, other, subject, caster, false, std::nullopt, castFacts);
-                        if (entry.uncertain && out.vetoer.isEmpty()) {
+                        // A special action is only put in doubt by a grant that prices special actions.
+                        const bool relevant = pricedFor != PricedFor::SpecialAction ||
+                                              rules::CostModifier::parse(entry.ability, entry.face->svars).applies ==
+                                                  rules::CostModifier::Applies::SpecialAction;
+                        if (entry.uncertain && relevant && out.vetoer.isEmpty()) {
                             out.vetoer = card->getName();
                         }
                     }

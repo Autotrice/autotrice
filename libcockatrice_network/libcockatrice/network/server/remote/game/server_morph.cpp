@@ -114,6 +114,14 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     }
     request.cost = cloakTurnUp ? cloakCost : spec.cost;
     CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+    // The price is not the one on the card when a static changed it: say which ones did.
+    QStringList changedBy;
+    for (const CostAdjustment &adjustment : std::as_const(paid.adjustments)) {
+        changedBy << adjustment.cardName;
+    }
+    const QString changed = changedBy.isEmpty()
+                                ? QString()
+                                : QStringLiteral("the cost is changed by %1").arg(changedBy.join(QStringLiteral(", ")));
     if (paid.outcome != CostPayResult::Paid) {
         QStringList why = paid.issues;
         if (!paid.reason.isEmpty()) {
@@ -121,6 +129,9 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
         }
         if (why.isEmpty()) {
             why << QStringLiteral("the turn-face-up cost was not paid");
+        }
+        if (!changed.isEmpty()) {
+            why << changed;
         }
         event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
         event.set_reason(why.join(QStringLiteral("; ")).toStdString());
@@ -133,6 +144,16 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     record.turnedUpRecorded = true;
     record.megamorphRecorded = spec.megamorph;
     recordManaAction(record);
+    if (!changed.isEmpty()) {
+        QString spent = paid.spend.spend.toString();
+        if (paid.spend.life > 0) {
+            spent += QStringLiteral(", %1 life").arg(paid.spend.life);
+        }
+        event.set_notice_type(Event_GameLogNotice::COST_PAID);
+        event.set_value(paid.spend.spend.total());
+        event.set_reason(QStringLiteral("turned face up: %1; %2").arg(spent, changed).toStdString());
+        ges.enqueueGameEvent(event, playerId);
+    }
     const Response::ResponseCode flipped = Server_AbstractPlayer::cmdFlipCard(cmd, rc, ges);
     if (spec.megamorph && flipped == Response::RespOk && !card->getFaceDown()) {
         // CR 702.37b: a Megamorph permanent turned face up gets a +1/+1 counter. Command_UndoMana takes it off again.
