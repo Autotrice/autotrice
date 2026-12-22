@@ -119,6 +119,13 @@ TEST(T5EffectStaticProhibitB, ModesTheServerAlreadyReadsStaySupported)
     EXPECT_TRUE(parseOne(QStringLiteral("Mode$ CantPlayLand | Player$ You")).supported());
 }
 
+TEST(T5EffectStaticProhibitB, EffectHostedUntapOtherPlayerIsRead)
+{
+    // #2379: the untap step reads UntapOtherPlayer from Effect statics as well as printed ones.
+    const EffectStaticSpec spec = parseOne(QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl"));
+    EXPECT_TRUE(spec.supported()) << joined(spec).toStdString();
+}
+
 TEST(T5EffectStaticProhibitB, ModesWithoutAServerReaderStayManual)
 {
     // No server reader enforces these from an Effect's statics yet, so hosting them stays manual with the mode reason
@@ -131,7 +138,6 @@ TEST(T5EffectStaticProhibitB, ModesWithoutAServerReaderStayManual)
         {QStringLiteral("CantTransform"), QStringLiteral("Mode$ CantTransform")},
         {QStringLiteral("CanAdapt"), QStringLiteral("Mode$ CanAdapt")},
         {QStringLiteral("CantBecomeMonarch"), QStringLiteral("Mode$ CantBecomeMonarch")},
-        {QStringLiteral("UntapOtherPlayer"), QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl")},
         {QStringLiteral("Panharmonicon"),
          QStringLiteral("Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Creature.YouCtrl")},
         {QStringLiteral("AlternativeCost"),

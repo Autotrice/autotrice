@@ -30,8 +30,9 @@ TEST(T5ApiTurnStructure, EndOfTurnArmsAnEndStepDuty)
     EXPECT_TRUE(supported("EndOfTurn | Defined$ Self | AtEOT$ Sacrifice"));
     EXPECT_TRUE(supported("EndOfTurn | Defined$ Targeted | AtEOT$ Exile"));
     EXPECT_TRUE(supported("EndOfTurn | Defined$ Remembered | AtEOT$ Destroy"));
-    // A duty runner action it knows: the sacrifice one is the default, but a hand/library destination is manual.
-    EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self | AtEOT$ Hand").isEmpty());
+    // A duty runner action it knows: #2409 added the return to hand, but a library destination is still manual.
+    EXPECT_TRUE(supported("EndOfTurn | Defined$ Self | AtEOT$ Hand"));
+    EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self | AtEOT$ Library").isEmpty());
     // Nothing to do at the end step.
     EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self").isEmpty());
     // The activation count (Dragon Whelp's fourth activation) is not kept for an ability with no ActivationLimit$.

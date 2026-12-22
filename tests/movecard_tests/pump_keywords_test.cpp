@@ -608,8 +608,12 @@ TEST_F(PumpKeywordsTest, ToxicGrantFallsBackToManualLikeThePrintedKeyword)
     EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).contains(QStringLiteral("Toxic:1")));
     attack(bear);
     GameEventStorage ges;
-    EXPECT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespContextError);
-    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    // #2317 gave every format a poison counter, so the granted Toxic is dealt like the printed keyword (no longer
+    // manual): the damage and one poison counter.
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+    ASSERT_NE(players[1]->getPoisonCounterId(), -1);
+    EXPECT_EQ(players[1]->getCounters().value(players[1]->getPoisonCounterId())->getCount(), 1);
 }
 
 TEST_F(PumpKeywordsTest, WitherGrantIsNeverOrdinaryCreatureDamage)

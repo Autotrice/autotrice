@@ -256,14 +256,20 @@ TEST(T5DefcardTriggeredLkiB, ConditionDefinedReadsTheSpellTargets)
         << reasons.join(QStringLiteral("; ")).toStdString();
 }
 
-// GainControl's own card-form list lives in control_spec (owned by another slice): pinned manual here, listed
-// under Still manual in the PR.
+// #2414 reads GainControl of the triggering spell's targets (Dack Fayden's emblem) through the shared Defined reader
+// when the link takes no target of its own; a trigger whose event has no spell, or a link with its own target, stays
+// manual. The test keeps its name.
 TEST(T5DefcardTriggeredLkiB, GainControlSpellAbilityTargetsStaysManual)
 {
     const QStringList reasons = scripted("SpellCast", "ValidActivatingPlayer$ You | TargetsValid$ Creature",
                                          "GainControl | Defined$ TriggeredSpellAbilityTargets | NewController$ You");
-    EXPECT_TRUE(hasReason(reasons, QStringLiteral("defined:TriggeredSpellAbilityTargets")))
+    EXPECT_FALSE(hasReason(reasons, QStringLiteral("defined:TriggeredSpellAbilityTargets")))
         << reasons.join(QStringLiteral("; ")).toStdString();
+    const QStringList noSpell =
+        scripted("ChangesZone", "Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature",
+                 "GainControl | Defined$ TriggeredSpellAbilityTargets | NewController$ You");
+    EXPECT_TRUE(hasReason(noSpell, QStringLiteral("defined:GainControl.TriggeredSpellAbilityTargets")))
+        << noSpell.join(QStringLiteral("; ")).toStdString();
 }
 
 // The spawner's objects are not carried by a delayed trigger's offer record yet: pinned so a later change is

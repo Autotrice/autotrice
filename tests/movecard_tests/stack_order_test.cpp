@@ -26,6 +26,8 @@
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_resolve_history_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_stack_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -401,8 +403,20 @@ TEST_F(StackOrderTest, CommandProcessingFlushesAfterTheCommandsOwnEvents)
     const Event_StackChanged *event = stackChangedIn(ges);
     ASSERT_NE(event, nullptr);
     EXPECT_EQ(event->stack_order_size(), 1);
-    // The stack event is the last one queued.
-    EXPECT_TRUE(ges.getGameEventList().last()->getGameEvent().HasExtension(Event_StackChanged::ext));
+    // The stack event comes after the command's own events. #2310 publishes the command's undo history entry once
+    // its undo scope finishes, so only Event_ResolveHistoryChanged may follow it.
+    const auto &events = ges.getGameEventList();
+    int stackAt = -1;
+    for (int i = 0; i < events.size(); ++i) {
+        if (events.at(i)->getGameEvent().HasExtension(Event_StackChanged::ext)) {
+            stackAt = i;
+        }
+    }
+    ASSERT_GE(stackAt, 1);
+    EXPECT_TRUE(events.at(stackAt - 1)->getGameEvent().HasExtension(Event_MoveCard::ext));
+    for (int i = stackAt + 1; i < events.size(); ++i) {
+        EXPECT_TRUE(events.at(i)->getGameEvent().HasExtension(Event_ResolveHistoryChanged::ext)) << i;
+    }
 }
 
 TEST_F(StackOrderTest, ReorderingInsideOneZoneKeepsTheGlobalSlot)

@@ -377,13 +377,15 @@ TEST_F(ChangeZoneSourceTooTest, BothReturnToHandAndUndoPutsBothBack)
     };
     expectBothBack();
 
-    // The ability that came back no longer knows its source (a limit of the resolver's undo). Resolving it again is
-    // refused instead of moving the target alone.
+    // #2124: the undo restores the whole game state, so the ability that came back still knows its source. Resolving
+    // it again moves both again (never the target alone), and a second undo puts both back.
     ASSERT_FALSE(me->getZones().value(ZoneNames::STACK)->getCards().isEmpty());
     token = me->getZones().value(ZoneNames::STACK)->getCards().last();
     GameEventStorage again;
-    EXPECT_NE(resolve(me, token, again), Response::RespOk);
-    EXPECT_TRUE(refusalOf(again).contains(QStringLiteral("lost track"))) << refusalOf(again).toStdString();
+    ASSERT_EQ(resolve(me, token, again), Response::RespOk) << refusalOf(again).toStdString();
+    EXPECT_EQ(count(me, ZoneNames::HAND, "Test Wizard"), 1);
+    EXPECT_EQ(count(other, ZoneNames::HAND, "Test Bear"), bears + 1);
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
     expectBothBack();
 }
 

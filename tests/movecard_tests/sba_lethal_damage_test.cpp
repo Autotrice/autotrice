@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -658,10 +659,25 @@ TEST_F(LethalTest, CombatDamageKillsTheLordAndTheCreatureItWasKeepingAliveInTheS
         ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, brc, ges), Response::RespOk);
     }
     // The brute's 4 damage goes 2 to the lord (lethal) and 2 to the bear (not lethal while the lord pumps it).
-    GameEventStorage dealt;
+    // #2347: the attacking player divides a multi-blocker attack, so the deal asks first and the answer deals.
+    GameEventStorage asked;
     GameCommand dealCommand;
     dealCommand.MutableExtension(Command_DealCombatDamage::ext);
-    ASSERT_EQ(send(players[0], dealCommand, dealt), Response::RespOk);
+    ASSERT_EQ(send(players[0], dealCommand, asked), Response::RespContextError) << "the division question waits";
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    int division = -1;
+    for (int i = 0; i < game->getPendingResolve()->spec.options.size(); ++i) {
+        if (game->getPendingResolve()->spec.options[i].label == QStringLiteral("2 to Test Lord, 2 to Test Bear")) {
+            division = i;
+        }
+    }
+    ASSERT_GE(division, 0);
+    GameEventStorage dealt;
+    GameCommand divide;
+    auto *answer = divide.MutableExtension(Command_PromptResponse::ext);
+    answer->set_prompt_id(game->getPendingResolve()->promptId);
+    answer->add_option(unsigned(division));
+    ASSERT_EQ(send(players[0], divide, dealt), Response::RespOk);
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Lord"), 1);
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);

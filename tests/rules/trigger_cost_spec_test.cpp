@@ -93,9 +93,15 @@ TEST(TriggerCostSpec, ExiledMoveToGraveOtherShapesStayRefused)
     EXPECT_FALSE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ ExiledMoveToGrave<1/Card/card>"));
     EXPECT_FALSE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ ExiledMoveToGrave<X/Card.OppOwn/card>",
                                   "SVar:X:Count$Valid Artifact.YouCtrl\n"));
-    // The pick itself stays refused when it keeps the cards exiled, takes them for itself or isn't opponent-only.
+    // The pick itself stays refused when it keeps the cards exiled or takes them for itself. #2215 reads any exile
+    // pick into its owner's graveyard (Binding Negotiation), so a pick that isn't opponent-only is read as a link now;
+    // the cost above still needs the OppOwn form, and a pick that also taps stays refused.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Exile | Destination$ Graveyard | "
+                                                      "Hidden$ True | ChangeType$ Card | ChangeNum$ 1"))
+                    .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Exile | Destination$ Graveyard | "
-                                                       "Hidden$ True | ChangeType$ Card | ChangeNum$ 1"))
+                                                       "Hidden$ True | ChangeType$ Card.OppOwn | ChangeNum$ 1 | "
+                                                       "Tapped$ True"))
                      .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Exile | Destination$ Graveyard | "
                                                        "Hidden$ True | ChangeType$ Card.OppOwn | ChangeNum$ 1 | "

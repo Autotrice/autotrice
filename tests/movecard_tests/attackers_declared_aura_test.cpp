@@ -386,8 +386,13 @@ TEST(AuraAttackersSpecTest, OnlyTheDeclaredBatchFormWithoutACountIsRead)
         return rules::AttacksSpec::parse(ability).unsupported;
     };
     EXPECT_TRUE(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature.EnchantedBy Aura.YouCtrl").isEmpty());
+    // #1937 reads `EnchantedBy <selector>` as a nested selector on the live attachments, so a counted batch and the
+    // per-attacker mode are read too; an SVar count still stays manual.
+    EXPECT_TRUE(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature.EnchantedBy Aura.YouCtrl | "
+                        "ValidAttackersAmount$ GE2")
+                    .isEmpty());
     EXPECT_FALSE(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature.EnchantedBy Aura.YouCtrl | "
-                         "ValidAttackersAmount$ GE2")
+                         "ValidAttackersAmount$ X")
                      .isEmpty());
-    EXPECT_FALSE(reasons("Mode$ Attacks | ValidCard$ Creature.EnchantedBy Aura.YouCtrl").isEmpty());
+    EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Creature.EnchantedBy Aura.YouCtrl").isEmpty());
 }

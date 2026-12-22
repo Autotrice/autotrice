@@ -81,6 +81,8 @@ TEST(BookkeepingStoresvar, BookkeepingFormsThatStayManual)
                              "DB$ Bookkeeping | ClearNotedCardsFor$ BattleBolas", "DB$ Bookkeeping | NoteNumber$ 2"}) {
         EXPECT_FALSE(supported(line)) << line;
     }
-    // A forget of an Effect's memory needs the Effect's state, which the server keeps elsewhere.
-    EXPECT_FALSE(supported("DB$ Bookkeeping | ForgetObjects$ ChosenCard"));
+    // #2404 made ForgetObjects$ supported, ChosenCard and Imprinted included (the server drops them from the resolve's
+    // memory and the source's); a memory form the server can't read still stays manual.
+    EXPECT_TRUE(supported("DB$ Bookkeeping | ForgetObjects$ ChosenCard"));
+    EXPECT_FALSE(supported("DB$ Bookkeeping | ForgetObjects$ Foobar"));
 }

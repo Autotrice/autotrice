@@ -105,9 +105,10 @@ const char *kScripts[][2] = {
                      "A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ DBMove\n"
                      "SVar:DBMove:DB$ ChangeZoneAll | Defined$ ParentTarget | Origin$ Graveyard | "
                      "Destination$ Exile | ChangeType$ Card\n"},
-    {"sweep_owner", "Name:Test Sweep Owner\nManaCost:1 B\nTypes:Sorcery\n"
+    // #2217 made ChangeZoneAll read Defined$ TargetedOwner; Player.NotedForExileDraw is still not read.
+    {"sweep_noted", "Name:Test Sweep Noted\nManaCost:1 B\nTypes:Sorcery\n"
                     "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBMove\n"
-                    "SVar:DBMove:DB$ ChangeZoneAll | Defined$ TargetedOwner | Origin$ Graveyard | "
+                    "SVar:DBMove:DB$ ChangeZoneAll | Defined$ Player.NotedForExileDraw | Origin$ Graveyard | "
                     "Destination$ Exile | ChangeType$ Card\n"},
     // ChangeZoneAll reading the trigger's record.
     {"triggerer", "Name:Test Triggerer\nManaCost:1 B\nTypes:Creature\nPT:1/1\n"
@@ -140,7 +141,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Sweep Controller", "Test Sweep Target", "Test Sweep Parent", "Test Sweep Owner", "Test Triggerer",
+         {"Test Sweep Controller", "Test Sweep Target", "Test Sweep Parent", "Test Sweep Noted", "Test Triggerer",
           "Test Imprinter", "Test Three Zone Picker", "Test Lib Remember", "Test Name Sweeper"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
@@ -432,12 +433,12 @@ TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllUnsupportedPlayerFormMovesN
     Server_Card *host = put(players[1], "Test Bear", ZoneNames::TABLE);
     ASSERT_NE(host, nullptr);
     put(players[1], "Test Bear", ZoneNames::GRAVE);
-    Server_Card *spell = put(players[0], "Test Sweep Owner", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Sweep Noted", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     aim(players[0], spell, players[1], host, ZoneNames::TABLE);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 1) << "TargetedOwner is not read on ChangeZoneAll";
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 1) << "Player.NotedForExileDraw is not read on ChangeZoneAll";
 }
 
 // Q2a 2): another player's hand pick is exiled and imprinted on the source permanent, and one undo takes it back.

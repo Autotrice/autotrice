@@ -68,7 +68,9 @@ TEST(ChangezoneNoneNorevealSpecTest, UntargetedExilePickNotAmongRememberedCardsI
 
 TEST(ChangezoneNoneNorevealSpecTest, ExilePickOtherShapesStayManual)
 {
-    EXPECT_FALSE(supported("ChangeZone | Origin$ Exile | Destination$ Graveyard | ChangeType$ Creature"));
+    // #2215 made an exile pick into the graveyard supported (Binding Negotiation); the library is still not read.
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Exile | Destination$ Graveyard | ChangeType$ Creature"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Exile | Destination$ Library | ChangeType$ Creature"));
     EXPECT_FALSE(supported("ChangeZone | Origin$ Exile | Destination$ Hand | ChangeType$ Creature | Hidden$ False"));
     EXPECT_FALSE(
         supported("ChangeZone | ValidTgts$ Player | Origin$ Exile | Destination$ Hand | ChangeType$ Creature"));
@@ -154,8 +156,10 @@ TEST(ChangezoneNoneNorevealSpecTest, OwnTwoZonePickOtherShapesStayManual)
 
 TEST(ChangezoneNoneNorevealSpecTest, CommandZonePickOtherShapesStayManual)
 {
-    // A pick needs ChangeType$; other destinations, a target and ForgetChanged$ are not read.
-    EXPECT_FALSE(supported("ChangeZone | Origin$ Command | Destination$ Hand"));
+    // #2161 made a pick with no ChangeType$ supported (every commander is a candidate, Derevi); other destinations, a
+    // target and ForgetChanged$ are not read.
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Command | Destination$ Hand"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Command | Destination$ Library"));
     EXPECT_FALSE(supported("ChangeZone | Origin$ Command | Destination$ Graveyard | ChangeType$ Card"));
     EXPECT_FALSE(
         supported("ChangeZone | Origin$ Command | Destination$ Hand | ChangeType$ Card | ForgetChanged$ True"));

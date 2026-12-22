@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/rewind_vote.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -477,8 +478,13 @@ TEST_F(CombatDamageUndo, DoubleUndoRefuses)
     startGame();
     damageDealt();
     ASSERT_EQ(undo(players[0]), Response::RespOk);
+    // #2131: the defender's blocker confirmation is an undo entry of its own now, so a second undo does not take back
+    // anything: it only asks player 1 to approve rewinding their action. A third undo while that asks is refused.
+    EXPECT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_TRUE(rewindvote::isPending(game));
     EXPECT_NE(undo(players[0]), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(phase(), kCombatDamage);
 }
 
 TEST_F(CombatDamageUndo, FirstStrikeTwoStepsUndoesBothAfterAdvance)

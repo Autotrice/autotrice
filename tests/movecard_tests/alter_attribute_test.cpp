@@ -104,8 +104,9 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"suspectall", "Name:Test Suspect All\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid "
                    "Creature.YouCtrl | Attributes$ Suspected\n"},
+    // #2066 made `Attributes$ Saddled` supported (a one-way designation); un-saddling (`Activate$ False`) stays manual.
     {"saddle", "Name:Test Saddle\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid Creature.YouCtrl | "
-               "Attributes$ Saddled\n"},
+               "Attributes$ Saddled | Activate$ False\n"},
     {"unsuspect", "Name:Test Unsuspect\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid "
                   "Creature.YouCtrl | Attributes$ Suspected | Activate$ False\n"},
 };

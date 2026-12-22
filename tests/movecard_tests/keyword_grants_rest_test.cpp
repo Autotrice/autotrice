@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_player.h"
@@ -673,11 +674,16 @@ TEST_F(KeywordGrantsRestTest, GrantedToxicMatchesCombatRefusal)
     GameEventStorage blkGes;
     ASSERT_EQ(players[1]->cmdConfirmCombat(confirmBlock, rc, blkGes), Response::RespOk);
 
+    // #1295 automated Toxic on combat damage: a granted Toxic:1 is read like a printed one, so the damage is dealt and
+    // the defender also gets a poison counter.
     Command_DealCombatDamage dmg;
     ResponseContainer dmgRc(0);
     GameEventStorage dmgGes;
-    EXPECT_EQ(players[0]->cmdDealCombatDamage(dmg, dmgRc, dmgGes), Response::RespContextError);
-    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(players[0]->cmdDealCombatDamage(dmg, dmgRc, dmgGes), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+    const Server_Counter *poison = players[1]->getCounters().value(players[1]->getPoisonCounterId(), nullptr);
+    ASSERT_NE(poison, nullptr);
+    EXPECT_EQ(poison->getCount(), 1);
 }
 
 } // namespace

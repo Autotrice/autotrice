@@ -318,7 +318,10 @@ TEST_F(DealDamageDefinedTest, EnchantedDamagesTheHostAndRefusesWhenUnattached)
         GameEventStorage ges;
         EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError); // attached to nothing
         EXPECT_EQ(bear->getDamage(), 0);
-        ASSERT_EQ(undoResolve(players[0]), Response::RespContextError); // nothing resolved, nothing to undo
+        // #2131: every command is an undo entry now, so the undo takes back the latest one instead of refusing for
+        // want of a resolve; the refused resolve dealt nothing, and nothing is dealt by taking it back.
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(bear->getDamage(), 0);
     }
     aura->setParentCard(bear);
     Server_Card *token = activate(players[0], aura, 0);

@@ -1270,7 +1270,9 @@ TEST_F(SagaChaptersTest, AnUrzaStyleChapterTwoGrantsATokenAbilityThatActivatesPa
     EXPECT_EQ(granted[0].svar, QStringLiteral("ABToken"));
 
     bool listed = false;
-    for (const auto &ability : query(players[0], saga).abilities()) {
+    // Keep the answer alive: a range-for over a member of the temporary would read it after it is destroyed.
+    const Response_CardSupport support = query(players[0], saga);
+    for (const auto &ability : support.abilities()) {
         if (ability.ability_key() == granted[0].key.toStdString()) {
             listed = true;
             EXPECT_TRUE(ability.automated()) << ability.reason();
