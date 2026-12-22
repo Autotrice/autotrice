@@ -117,7 +117,8 @@ void markTriggerRemembered(rules::CardFacts &facts,
                            Server_Game *game,
                            int effectId,
                            const Server_Card *subject,
-                           const QString &originZone)
+                           const QString &originZone,
+                           const QString &destinationZone)
 {
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if (entry.id != effectId || (!entry.remembers && !entry.imprints)) {
@@ -128,10 +129,16 @@ void markTriggerRemembered(rules::CardFacts &facts,
         const QString zone = !originZone.isEmpty()           ? originZone
                              : subject && subject->getZone() ? subject->getZone()->getName()
                                                              : QString();
+        // The remembered card may be recorded at either end of this move: a trigger set up after its card already
+        // moved (the DelayedTrigger resolves after the ChangeZone that brought it in) remembers it where it arrived,
+        // and one that watches the card leave remembers it where it was.
+        const auto inZone = [&](const RememberedObject &object) {
+            return object.zone == zone || (!destinationZone.isEmpty() && object.zone == destinationZone);
+        };
         const auto holds = [&](const QList<RememberedObject> &list) {
             return std::any_of(list.cbegin(), list.cend(), [&](const RememberedObject &object) {
                 return subject && object.card == subject && !(object.recorded && object.object.isNull()) &&
-                       object.zone == zone &&
+                       inZone(object) &&
                        (object.zoneChanges < 0 || subject->getZoneChanges() - object.zoneChanges <= 1);
             });
         };

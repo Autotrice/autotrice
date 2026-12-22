@@ -764,6 +764,56 @@ const QSet<QString> &delayedTriggerAbilityKeys()
     return keys;
 }
 
+/// The keys a caller may have stripped from a delayed trigger link before judging it: the resolver's generic gate
+/// (LinkGate::without) and the gift / optional-cost / kicked gates. The stored SVar is the line as written, so it may
+/// still carry them.
+bool delayedGateKey(const QString &key)
+{
+    static const QSet<QString> keys = {"IsPresent",      "PresentCompare",  "PresentZone",     "PresentDefined",
+                                       "IsPresent2",     "PresentCompare2", "PresentZone2",    "PresentPlayer2",
+                                       "CheckSVar",      "SVarCompare",     "CheckSecondSVar", "SecondSVarCompare",
+                                       "CheckThirdSVar", "ThirdSVarCompare"};
+    return key.startsWith(QLatin1String("Condition")) || keys.contains(key);
+}
+
+QList<QPair<QString, QString>> withoutDelayedGateKeys(const QList<QPair<QString, QString>> &params)
+{
+    QList<QPair<QString, QString>> out;
+    for (const auto &param : params) {
+        if (!delayedGateKey(param.first)) {
+            out.append(param);
+        }
+    }
+    return out;
+}
+
+/// DELAYED-ABILITY-LINE: the SVar of @p svars holding @p link's trigger line. The gate of a link is measured by the
+/// resolver and stripped before the effect is judged, while the SVar is stored from the line as written: a line that
+/// differs only in gate keys is the same trigger. The closest one wins.
+QString matchingDelayedSvar(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    QString best;
+    qsizetype bestExtra = -1;
+    for (auto it = svars.constBegin(); it != svars.constEnd(); ++it) {
+        const ScriptAbility other = ScriptAbility::parse(it.value());
+        if (other.kind != link.kind || other.api != link.api) {
+            continue;
+        }
+        if (other.params == link.params) {
+            return it.key();
+        }
+        if (withoutDelayedGateKeys(other.params) != withoutDelayedGateKeys(link.params)) {
+            continue;
+        }
+        const qsizetype extra = other.params.size() - link.params.size();
+        if (best.isEmpty() || extra < bestExtra) {
+            best = it.key();
+            bestExtra = extra;
+        }
+    }
+    return best;
+}
+
 QString delayedAbilityLineText(const ScriptAbility &link)
 {
     // AB$ / SP$: an activated or spell line; DB$: a link of a SubAbility chain (the DelayedTrigger may be written in
@@ -826,13 +876,7 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     if (link.kind != QLatin1String("DB")) {
         r << QStringLiteral("delayed:ability-line"); // the trigger line is read from an SVar; this line has none
     } else {
-        for (auto it = svars.constBegin(); it != svars.constEnd(); ++it) {
-            const ScriptAbility other = ScriptAbility::parse(it.value());
-            if (other.kind == link.kind && other.api == link.api && other.params == link.params) {
-                spec.svar = it.key();
-                break;
-            }
-        }
+        spec.svar = matchingDelayedSvar(link, svars);
         if (spec.svar.isEmpty()) {
             r << QStringLiteral("delayed:ability-line");
         }
@@ -899,8 +943,9 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
             r << QStringLiteral("delayed:ChangesZone.ValidCard");
         }
         // The remembered cards are matched against the zone they were in when remembered, so any single named zone
-        // the server tracks works (`Origin$ Any` has no zone to compare and stays manual).
-        static const QSet<QString> origins = {"Battlefield", "Graveyard", "Exile", "Hand"};
+        // the server tracks works. `Origin$ Any` is the union of them: the offer names the card in either end of the
+        // move (server_effect_statics markTriggerRemembered), so it has no one zone to compare and is read the same.
+        static const QSet<QString> origins = {"Any", "Battlefield", "Graveyard", "Exile", "Hand"};
         if (!origins.contains(link.param(QStringLiteral("Origin")).trimmed())) {
             r << QStringLiteral("delayed:ChangesZone.Origin");
         }
@@ -1868,6 +1913,20 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 spec.reasons.append(QStringLiteral("static:MayPlay:not-remembered")); // nothing this link remembers
             }
             spec.mayPlay.append(name);
+            continue;
+        }
+        // MAYLOOKAT-EFFECT: `MayLookAt$` hosted by an Effect (a look at the cards it exiled, or at face-down
+        // permanents). Read by serverrules::applyTopCardStatics beside the printed statics. A look the server
+        // cannot show (a hand, a shared look at hidden exile) stays manual with the look's own reason.
+        const LookTopStatic look = LookTopStatic::parse(ability);
+        if (look.present) {
+            if (look.isSupported()) {
+                continue;
+            }
+            spec.reasons.append(QStringLiteral("static:MayLookAt"));
+            for (const QString &why : look.reasons) {
+                spec.reasons.append(QStringLiteral("static:MayLookAt:") + why);
+            }
             continue;
         }
         if (!CostModifier::castAffinityOf(ability).isEmpty()) {
