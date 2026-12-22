@@ -71,10 +71,17 @@ CopySpec copy(const QString &atEot)
 }
 } // namespace
 
-TEST(TokenTimedDuty, CopyPermanentStillRefusesTheNewForms)
+// #2193 made CopyPermanent read AtEOT$ through the shared end-step table, so the copy handler arms every timed form
+// the duty runner knows. Values outside that table still stay manual.
+TEST(TokenTimedDuty, CopyPermanentRunsTheEndStepFormsAndRefusesTheRest)
 {
     for (const char *form : {"ExileCombat", "SacrificeCombat", "YourSacrifice", "YourExile", "YourSacrificeUpkeep"}) {
-        EXPECT_FALSE(copy(QString::fromLatin1(form)).isSupported()) << form;
+        EXPECT_TRUE(copy(QString::fromLatin1(form)).isSupported()) << form;
     }
     EXPECT_TRUE(copy(QStringLiteral("Exile")).isSupported());
+    for (const char *form : {"Library", "YourSacrificeLater"}) {
+        const CopySpec spec = copy(QString::fromLatin1(form));
+        EXPECT_FALSE(spec.isSupported()) << form;
+        EXPECT_TRUE(spec.unsupported.contains(QStringLiteral("param:CopyPermanent.AtEOT"))) << form;
+    }
 }

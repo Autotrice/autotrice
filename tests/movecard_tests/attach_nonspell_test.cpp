@@ -524,7 +524,9 @@ TEST_F(AttachNonSpellTest, SupportCheck)
           "DB$ Attach | Choices$ Creature | PlayerChoices$ Player",
           "DB$ Attach | Object$ ParentTarget | Move$ True | Choices$ Permanent",
           "DB$ Attach | Defined$ Self & Remembered", "DB$ Attach | ValidTgts$ Creature | Defined$ Self",
-          "DB$ Attach | Defined$ Valid Creature", "DB$ Attach",
+          // #2145 made a lone `Defined$ Valid <sel>` host supported (asserted below); combined with another host it
+          // is still more than one host.
+          "DB$ Attach | Defined$ Valid Creature & Self", "DB$ Attach",
           "DB$ Attach | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ MaxTargets",
           "DB$ Attach | ValidTgts$ Creature | TargetMax$ 2",
           "DB$ Attach | ValidTgts$ Equipment | Object$ Targeted | Defined$ Targeted",
@@ -533,6 +535,8 @@ TEST_F(AttachNonSpellTest, SupportCheck)
           "DB$ Attach | ValidTgts$ Player", "DB$ Attach | Choices$ Creature | PlayerChoices$ Opponent"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(line)).isEmpty()) << line;
     }
+    // #2145: a `Valid <sel>` host is read; the handler refuses at resolve when it names more than one permanent.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Attach | Defined$ Valid Creature")), QStringList{});
     // A face whose only gap was the step is now fully automated.
     const auto lookup = server.library.find(QStringLiteral("Test Creature Charlie"));
     ASSERT_TRUE(lookup);

@@ -138,7 +138,9 @@ const QMap<QString, QString> kEndSvars{
     {"ExileSelf", "DB$ ChangeZone | Origin$ Command | Destination$ Exile"},
     {"ExileSelfDefined", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"},
     {"ExileMore", "DB$ ChangeZone | Origin$ Command | Destination$ Exile | SubAbility$ ExileSelf"},
-    {"ExileHand", "DB$ ChangeZone | Origin$ Command | Destination$ Hand"},
+    // #2161 reads an origin-less `Origin$ Command` move as the caster's commander pick, so the near miss names the
+    // Effect itself.
+    {"ExileHand", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Hand"},
     {"AnyCast", "Mode$ SpellCast | ValidActivatingPlayer$ You | TriggerZones$ Command | Execute$ ExileSelfDefined | "
                 "Static$ True"},
     {"CastMore", "Mode$ SpellCast | TriggerZones$ Command | Execute$ ExileMore | Static$ True"},

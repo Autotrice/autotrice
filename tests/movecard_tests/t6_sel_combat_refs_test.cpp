@@ -315,10 +315,13 @@ TEST(CombatRefsScriptSupport, ValidTgtsReadsCombatForEveryTargetingApi)
 {
     auto reasons = [](const char *text) { return checkAbilityLink(ScriptAbility::parse(text), false); };
     EXPECT_TRUE(reasons("SP$ TargetOnly | ValidTgts$ Creature.blockedThisTurn").isEmpty());
-    EXPECT_TRUE(reasons("SP$ ChangeZone | ValidTgts$ Creature.blockedBySource").isEmpty());
+    // A ChangeZone needs its zones to be readable at all; the combat form is what this checks.
+    EXPECT_TRUE(
+        reasons("SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature.blockedBySource")
+            .isEmpty());
     EXPECT_TRUE(reasons("SP$ GainControl | ValidTgts$ Creature.attackedYouThisTurn").isEmpty());
     EXPECT_TRUE(reasons("SP$ DealDamage | Cost$ Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource")
-                    .contains("valid:blockingSource"));
+                    .contains("valid:ValidTgts.blockingSource")); // #2170 names the target parameter
 }
 
 // The server fills the block facts the new forms read from the combat state and the source's attachment.

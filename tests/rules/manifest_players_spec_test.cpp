@@ -79,9 +79,11 @@ TEST(ManifestPlayersSpecTest, OtherDefinedFormsAndShuffleStayManual)
     EXPECT_FALSE(supported("Manifest | Defined$ Self"));
     EXPECT_FALSE(supported("Manifest | RememberManifested$ True | SubAbility$ DBMan",
                            "SVar:DBMan:DB$ Manifest | Defined$ Remembered.Creature\n"));
-    // Shuffle$ needs the shuffle-undo slice, and Choices$ is a card pick.
-    EXPECT_FALSE(supported("Manifest | RememberManifested$ True | SubAbility$ DBMan",
-                           "SVar:DBMan:DB$ Manifest | Defined$ Remembered | Shuffle$ True\n"));
+    // #2236 made Shuffle$ True on a remembered pile a no-op (supported); shuffling the library after taking its top
+    // card still needs the shuffle-undo slice, and Choices$ is a card pick.
+    EXPECT_TRUE(supported("Manifest | RememberManifested$ True | SubAbility$ DBMan",
+                          "SVar:DBMan:DB$ Manifest | Defined$ Remembered | Shuffle$ True\n"));
+    EXPECT_FALSE(supported("Manifest | Shuffle$ True"));
     EXPECT_FALSE(supported("Manifest | Choices$ Card.Creature"));
     // Defined$ ValidLibrary with a triggered controller is a separate slice.
     EXPECT_FALSE(supported("Manifest | Defined$ ValidLibrary Card.TopLibrary+ControlledBy TriggeredTarget"));

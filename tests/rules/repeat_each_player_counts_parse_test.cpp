@@ -39,8 +39,9 @@ QString countOf(const QString &x, const QString &sub = kLose)
 TEST(RepeatEachPlayerCounts, TheIterationPlayerBecomesTheTargetedPlayer)
 {
     EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl"), "Count$Valid Creature.TargetedPlayerCtrl");
+    // #2200 rewrites the words in place instead of moving the player word last.
     EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl+tapped/Times.2"),
-              "Count$Valid Creature.tapped+TargetedPlayerCtrl/Times.2");
+              "Count$Valid Creature.TargetedPlayerCtrl+tapped/Times.2");
     EXPECT_EQ(countOf("Count$Valid Land.RememberedPlayerCtrl,Creature.nonGod+RememberedPlayerCtrl"),
               "Count$Valid Land.TargetedPlayerCtrl,Creature.nonGod+TargetedPlayerCtrl");
     EXPECT_EQ(countOf("Count$ValidGraveyard Card.RememberedPlayerCtrl/HalfUp"),
@@ -60,7 +61,6 @@ TEST(RepeatEachPlayerCounts, OtherCountsAreRefused)
 {
     for (const char *x : {
              "Count$Valid Creature.RememberedPlayerCtrl,Land",             // an alternative about everyone
-             "Count$Valid Creature.!RememberedPlayerCtrl",                 // the others' cards
              "Count$Valid Creature.attacking RememberedPlayer",            // combat
              "Count$Valid Card.IsRemembered+RememberedPlayerCtrl",         // remembered cards
              "Count$Valid Creature.RememberedPlayerCtrl+ChosenColor",      // set by another link
@@ -69,14 +69,21 @@ TEST(RepeatEachPlayerCounts, OtherCountsAreRefused)
              "Count$Valid Creature.RememberedPlayerCtrl/Minus.Y",          // a named operand
              "Count$Valid Creature.RememberedPlayerCtrl/ThirdUp",          // math the server doesn't do
              "Count$ValidGraveyard Card.YouOwn+RememberedPlayerCtrl",      // two owners
-             "Count$ValidHand Card.RememberedPlayerCtrl",                  // a hidden zone
+             "Count$ValidHand Creature.RememberedPlayerCtrl",              // a hidden zone: only its size is public
              "RememberedLKI$Valid Card.RememberedPlayerCtrl",
          }) {
         EXPECT_EQ(countOf(x), "repeat:LoseLife.LifeAmount.expr") << x;
     }
+    // #2200: the CountExpr judges the words left over, so the others' cards are a plain count, and a hand's size is
+    // public.
+    EXPECT_EQ(countOf("Count$Valid Creature.!RememberedPlayerCtrl"), "Count$Valid Creature.!TargetedPlayerCtrl");
+    EXPECT_EQ(countOf("Count$ValidHand Card.RememberedPlayerCtrl"), "Count$ValidHand Card.TargetedPlayerOwn");
+    // #2200 measures a ConditionCheckSVar$ count per iteration too; a key outside the amount table is still refused.
     EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl",
                       "DB$ LoseLife | Defined$ Remembered | LifeAmount$ 1 | ConditionCheckSVar$ X"),
-              "repeat:LoseLife.ConditionCheckSVar.expr")
+              "Count$Valid Creature.TargetedPlayerCtrl");
+    EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl", "DB$ Pump | Defined$ Self | NumAtt$ X"),
+              "repeat:Pump.NumAtt.expr")
         << "only amounts are replaced";
     EXPECT_FALSE(planFor("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBB", "Number$1").isSupported());
 }
@@ -98,8 +105,9 @@ TEST(RepeatEachPlayerCounts, AnEarlierIterationMayNotChangeTheCount)
     EXPECT_FALSE(planFor("DB$ Sacrifice | Defined$ Remembered | Amount$ 1 | SacValid$ Creature | SubAbility$ DBB",
                          creatures, {{"DBB", kLose}})
                      .isSupported());
-    // Life may feed a static that grants flying, unless all the damage is dealt at once after the loop.
-    const QString burn = "DB$ DealDamage | Defined$ Remembered | NumDmg$ X";
+    // Life may feed a static that grants flying, unless all the damage is dealt at once after the loop. (#2239 lets a
+    // pass write its own player's board, so the damage goes to a player the iteration doesn't name.)
+    const QString burn = "DB$ DealDamage | Defined$ You | NumDmg$ X";
     const QString flyers = "Count$Valid Creature.withFlying+RememberedPlayerCtrl";
     EXPECT_FALSE(planFor(burn, flyers).isSupported());
     EXPECT_TRUE(planFor(burn, flyers, {}, kRepeat + " | DamageMap$ True").isSupported());
@@ -135,7 +143,9 @@ TEST(RepeatEachImprinted, UseImprintedOverRepeatCardsReadsTheCardsController)
 
 TEST(RepeatEachImprinted, ImprintedAsACardAndOverPlayersStayRefused)
 {
-    const QMap<QString, QString> card{{"DBA", "DB$ Draw | Defined$ Imprinted | NumCards$ 1"}};
+    // #2415 reads `Defined$ Imprinted` as the iteration card (the Draw link's own check still refuses a card there,
+    // defined:Draw.Imprinted); a selector over the source's imprinted cards is not the iteration card.
+    const QMap<QString, QString> card{{"DBA", "DB$ DestroyAll | ValidCards$ Creature.IsImprinted"}};
     EXPECT_FALSE(rules::RepeatEachPlan::parse(rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | "
                                                                           "UseImprinted$ True | RepeatSubAbility$ DBA"),
                                               card)

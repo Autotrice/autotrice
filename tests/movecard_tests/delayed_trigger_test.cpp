@@ -588,15 +588,13 @@ TEST_F(DelayedTriggerTest, ChangesZoneSupportCheck)
     using rules::DelayedTriggerSpec;
     using rules::ScriptAbility;
     for (const char *name : {"a good day to die", "searing blood", "desperate measures"}) {
-        QMap<QString, QString> faceSvars; // the script's SVar: lines
+        // #2346: the delayed trigger's line (without SpellDescription$ and the other ability keys) is read from the
+        // synthetic SVar CardScript::parse adds, so the face's SVars are taken from the parsed script, not the raw
+        // SVar: lines.
+        QMap<QString, QString> faceSvars;
         for (const auto &script : kScripts) {
-            if (QString(script[0]) != name) {
-                continue;
-            }
-            for (const QString &line : QString(script[1]).split('\n')) {
-                if (line.startsWith("SVar:")) {
-                    faceSvars.insert(line.section(':', 1, 1), line.section(':', 2));
-                }
+            if (QString(script[0]) == name) {
+                faceSvars = rules::CardScript::parse(QString(script[1])).faces[0].svars;
             }
         }
         const DelayedTriggerSpec spec =
@@ -610,6 +608,8 @@ TEST_F(DelayedTriggerTest, ChangesZoneSupportCheck)
                       "Card.IsTriggerRemembered | Origin$ Graveyard | Destination$ Exile | Execute$ Heal"},
         {"FromAny", "DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | ValidCard$ "
                     "Card.IsTriggerRemembered | Origin$ Any | Destination$ Exile | Execute$ Heal"},
+        {"FromLibrary", "DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | ValidCard$ "
+                        "Card.IsTriggerRemembered | Origin$ Library | Destination$ Exile | Execute$ Heal"},
         {"Heal", "DB$ GainLife | Defined$ You | LifeAmount$ 2"},
     };
     auto parse = [&](const char *name) {
@@ -617,7 +617,10 @@ TEST_F(DelayedTriggerTest, ChangesZoneSupportCheck)
     };
     EXPECT_TRUE(parse("Self").reasons.contains("delayed:ChangesZone.ValidCard"));
     EXPECT_TRUE(parse("FromGrave").supported()) << parse("FromGrave").reasons.join(",").toStdString();
-    EXPECT_TRUE(parse("FromAny").reasons.contains("delayed:ChangesZone.Origin")) << "Any names no zone to compare";
+    // #2411 made `Origin$ Any` supported (the offer matches the remembered card at either end of the move); a zone the
+    // server does not track the remembered card in stays manual.
+    EXPECT_TRUE(parse("FromAny").supported()) << parse("FromAny").reasons.join(",").toStdString();
+    EXPECT_TRUE(parse("FromLibrary").reasons.contains("delayed:ChangesZone.Origin"));
 }
 
 TEST_F(DelayedTriggerTest, ExileOriginWatchesTheRememberedCardLeaveExile)

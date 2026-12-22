@@ -90,6 +90,7 @@ TEST(T6SelNumericVarA, ValidTgtsReadsX)
     EXPECT_TRUE(supported("A:AB$ Tap | Cost$ T | ValidTgts$ Creature.powerLEX", "SVar:X:Count$xPaid"));
     EXPECT_TRUE(supported("A:SP$ Destroy | ValidTgts$ Permanent.nonLand+cmcLEX+OppCtrl", "SVar:X:Count$xPaid"));
     EXPECT_FALSE(supported("A:AB$ Tap | Cost$ T | ValidTgts$ Creature.powerLEX"));
-    EXPECT_TRUE(
-        reasonsOf("A:AB$ Tap | Cost$ T | ValidTgts$ Creature.powerLEX").contains(QStringLiteral("valid:powerLEX")));
+    // #2170 names the target parameter in the reason.
+    EXPECT_TRUE(reasonsOf("A:AB$ Tap | Cost$ T | ValidTgts$ Creature.powerLEX")
+                    .contains(QStringLiteral("valid:ValidTgts.powerLEX")));
 }

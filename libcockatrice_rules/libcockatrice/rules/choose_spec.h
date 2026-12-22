@@ -98,7 +98,10 @@ struct ChooseCardSpec
     bool ofRememberedPlayer = false; ///< only the iteration player's cards are candidates
     int controllerId = -1;           ///< that player; -1 in the support check
     bool chooserCards = false; ///< `ControlledByPlayer$ Chooser`/`You`: only the chooser's own cards are candidates
-    QString greatest;          ///< `Power` or `CMC`: only the candidates with the most of it
+    /// `StartingWith$ You|Opponent`: which chooser answers first when several choose ("each player chooses, starting
+    /// with you"); the others follow. Empty when the script doesn't say (or no other player chooses).
+    QString startingWith;
+    QString greatest; ///< `Power` or `CMC`: only the candidates with the most of it
     /// Every `ChoiceZone$` entry, in script order (default `Battlefield`). A list (`Hand,Graveyard`) pools the cards
     /// of each zone; an unknown zone is named in @ref reasons and left out.
     QStringList zones;
