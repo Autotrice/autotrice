@@ -8793,6 +8793,32 @@ QString runResolveSegment(SegmentContext &seg,
                     subjects.append(t);
                 }
             }
+            if (api == QLatin1String("Destroy") && link.has(QStringLiteral("MaxTotalTargetCMC"))) {
+                // MaxTotalTargetCMC: the targets' total mana value may not pass the limit (Rampaging Yao Guai).
+                // Nothing has moved yet, so a refusal changes nothing.
+                int limit = 0;
+                if (!effectsupport::evalAmount(link.param(QStringLiteral("MaxTotalTargetCMC")), handlerContext,
+                                               &limit)) {
+                    return QStringLiteral("can't work out the mana value limit of the targets; resolve it by hand");
+                }
+                int total = 0;
+                for (const Target &each : subjects) {
+                    if (!each.card) {
+                        return QStringLiteral("this spell targets a card, not a player");
+                    }
+                    const rules::CardFacts facts = factsOf(library, each.card, true, false, false, nullptr, false);
+                    if (!facts.cmcKnown) {
+                        return QStringLiteral("can't tell the mana value of %1; resolve it by hand")
+                            .arg(nameOf(each.card));
+                    }
+                    total += facts.cmc;
+                }
+                if (total > std::max(limit, 0)) {
+                    return QStringLiteral("the targets' total mana value is %1, over the limit of %2; change an arrow")
+                        .arg(total)
+                        .arg(std::max(limit, 0));
+                }
+            }
             Step step{Step::LeaveBattlefield, {}, 0};
             step.destroyed = api == QLatin1String("Destroy"); // #2269
             if (api == QLatin1String("ChangeZone")) {
@@ -13788,8 +13814,9 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             skipped(duty, token, QStringLiteral("it is a commander and may go to the command zone"));
             continue;
         }
-        const QString forgeDestination =
-            what == EndStepDuty::What::Exile ? QStringLiteral("Exile") : QStringLiteral("Graveyard");
+        const QString forgeDestination = what == EndStepDuty::What::Exile          ? QStringLiteral("Exile")
+                                         : what == EndStepDuty::What::ReturnToHand ? QStringLiteral("Hand")
+                                                                                   : QStringLiteral("Graveyard");
         const effectsupport::MoveVerdict verdict =
             effectsupport::moveVerdict(*library, serverrules::livePlayers(game), token, controller, owner,
                                        QStringLiteral("Battlefield"), forgeDestination);
@@ -13797,7 +13824,9 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             skipped(duty, token, QStringLiteral("%1 changes where cards go").arg(verdict.blocker->getName()));
             continue;
         }
-        QString destination = what == EndStepDuty::What::Exile ? QString(ZoneNames::EXILE) : QString(ZoneNames::GRAVE);
+        QString destination = what == EndStepDuty::What::Exile          ? QString(ZoneNames::EXILE)
+                              : what == EndStepDuty::What::ReturnToHand ? QString(ZoneNames::HAND)
+                                                                        : QString(ZoneNames::GRAVE);
         int destinationX = 0;
         if (verdict.redirector) {
             destination = verdict.zone;

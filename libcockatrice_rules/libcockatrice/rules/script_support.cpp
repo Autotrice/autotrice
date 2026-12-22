@@ -85,7 +85,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // known values). ForgetOtherTargets: drops what earlier links remembered, beside RememberTargets$.
         {"Destroy",
          {"ValidTgts", "Defined", "NoRegen", "TargetMin", "TargetMax", "RememberDestroyed", "RememberLKI",
-          "ForgetOtherTargets"}},
+          "ForgetOtherTargets", "MaxTotalTargetCMC"}},
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // KW-CRAFT: the synthetic `AB$ Craft` of a `K:Craft` keyword. Craft$ carries the keyword's
         // cost/materials text, judged by CraftSpec (craft_spec.h).
@@ -112,7 +112,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Imprint: the milled cards are kept on the source permanent (CHOSEN-STATE).
         // UnlessAI$ is an AI hint for the unless cost: the server asks the human payer, so any value is read.
         {"Mill",
-         {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberMilled", "Imprint", "UnlessAI"}},
+         {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberMilled", "Imprint", "UnlessAI",
+          "Mode"}},
         // Designations the server already tracks for Commander games (monarch, the initiative).
         {"BecomeMonarch", {"Defined", "ValidTgts"}},
         {"TakeInitiative", {"Defined", "ValidTgts", "TargetMin", "TargetMax"}},
@@ -2455,13 +2456,20 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("MaxTotalTargetCMC") && ability.api == QLatin1String("Destroy")) {
+            // The Destroy arm enforces the cap when it plans the targets, so the limit it can work out is read.
+            reasons.append(targetLimitReasons(ability, svars, key));
+            continue;
+        }
         if (key == QLatin1String("Mode") && ability.api == QLatin1String("Discard")) {
             // Hand: each affected player discards their whole hand, nothing to choose (wheels).
             // RevealDiscardAll: the hand is revealed and every DiscardValid$ card goes.
             // Random: the server's RNG picks. RevealYouChoose/LookYouChoose/YouChoose: the controller picks.
+            // RevealTgtChoose: the hand is revealed and the link's target picks (Rakdos Augermage).
             // Defined: exactly the cards Defined / DefinedCards names go, nobody picks (discard_sacrifice_arm).
-            static const QSet<QString> modes = {"TgtChoose",     "Hand",      "Random",           "RevealYouChoose",
-                                                "LookYouChoose", "YouChoose", "RevealDiscardAll", "Defined"};
+            static const QSet<QString> modes = {"TgtChoose",        "Hand",          "Random",
+                                                "RevealYouChoose",  "LookYouChoose", "YouChoose",
+                                                "RevealDiscardAll", "Defined",       "RevealTgtChoose"};
             if (!modes.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:Discard.Mode"));
             } else if (value.trimmed() == QLatin1String("Defined") && !ability.has(QStringLiteral("DefinedCards")) &&
@@ -3134,6 +3142,12 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     }
     if (api == QLatin1String("Mill") && !ability.has(QStringLiteral("NumCards"))) {
         reasons.append(QStringLiteral("expr:Mill.NumCards"));
+    }
+    // Forge's Mill reads no Mode: Mode$ TgtChoose (Vicious Rumors) is a no-op, the top cards are milled. Any other
+    // mode would claim a choice the server does not make.
+    if (api == QLatin1String("Mill") && ability.has(QStringLiteral("Mode")) &&
+        ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose")) {
+        reasons.append(QStringLiteral("param:Mill.Mode"));
     }
     if (api == QLatin1String("Counter")) {
         // RememberCounteredCMC$ True: the countered spell's mana value is kept for `Count$RememberedNumber` in the
@@ -5668,6 +5682,36 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     dropCostAnnounceReasons(ability, reasons, svars, triggerScope, hasTarget);
     dropUnreadActivationReasons(ability, reasons);
     return attributedZoneReasons(reasons);
+}
+
+QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars, const QString &key)
+{
+    if (!ability.has(key)) {
+        return {};
+    }
+    if (!ability.has(QStringLiteral("ValidTgts")) ||
+        (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true).players != TargetSpec::None &&
+         !TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true).hasCards) ||
+        ability.has(QStringLiteral("Defined"))) {
+        return {QStringLiteral("param:%1.%2").arg(ability.api, key)}; // only a targeted card move reads it
+    }
+    const QString text = ability.param(key).trimmed();
+    bool ok = false;
+    const int amount = text.toInt(&ok);
+    if (ok && amount >= 0) {
+        return {};
+    }
+    if (!ok && svars && !text.isEmpty()) {
+        const CountExpr expr = CountExpr::parseAmount(text, *svars);
+        if (expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget() && !expr.usesTriggeredCard() &&
+            !expr.usesTriggeredAttacker() && !expr.usesTriggeredSpell() && !expr.usesTriggeredDefendingPlayer() &&
+            !expr.usesTriggeredPlayer() && !expr.usesTriggerRememberedCmc() && !expr.usesTriggerLifeAmount() &&
+            !expr.usesTriggerDamageAmount() && !expr.usesTriggerAmount() && !expr.usesTriggerStormCount() &&
+            !expr.usesTriggerAttackerCount()) {
+            return {};
+        }
+    }
+    return {QStringLiteral("param:%1.%2").arg(ability.api, key)};
 }
 
 QStringList checkAbilityLink(const ScriptAbility &ability,

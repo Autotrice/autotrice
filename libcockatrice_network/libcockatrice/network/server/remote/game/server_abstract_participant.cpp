@@ -57,6 +57,7 @@
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand_size.pb.h>
 #include <libcockatrice/protocol/pb/command_kick_from_game.pb.h>
 #include <libcockatrice/protocol/pb/command_leave_game.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -393,6 +394,16 @@ Response::ResponseCode Server_AbstractParticipant::cmdRewindVote(const Command_R
         return Response::RespFunctionNotAllowed;
     }
     return rewindvote::vote(game, playerId, cmd.vote(), ges);
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdKeepHandSize(const Command_KeepHandSize & /*cmd*/,
+                                                                   ResponseContainer & /*rc*/,
+                                                                   GameEventStorage &ges)
+{
+    if (isSpectator() || !game->getGameStarted()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    return game->keepHandSize(playerId, ges) ? Response::RespOk : Response::RespContextError;
 }
 
 Response::ResponseCode Server_AbstractParticipant::cmdPromptResponse(const Command_PromptResponse & /*cmd*/,
@@ -737,7 +748,7 @@ Response::ResponseCode Server_AbstractParticipant::cmdNextTurn(const Command_Nex
         return Response::RespFunctionNotAllowed;
     }
 
-    game->passTurn();
+    game->passTurn(true); // a judge's pass is forced: it does not wait on a hand over its limit
     return Response::RespOk;
 }
 
@@ -1136,6 +1147,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
         g->applyAdvisorySbas(ges, isUndo);
     }
+    // HAND-SIZE-HOLD: a discard (or any change) that brings the held hand within its limit lets the turn go on.
+    bool handHoldReleased = false;
+    if (response == Response::RespOk && g->handSizeHeldPlayer() != -1 && type != GameCommand::NEXT_TURN &&
+        type != GameCommand::KEEP_HAND_SIZE) {
+        handHoldReleased = g->releaseHandSizeHoldIfMet(ges);
+    }
     const qint64 sbaNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     serverrules::flushPlayState(g, ges);
@@ -1154,7 +1171,8 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         Server_AbstractParticipant *const active = g->getParticipants().value(g->getActivePlayer(), nullptr);
         const bool drawHopPending = !handDraw && active && active->pendingDrawHopEpoch == g->getTurnHistoryEpoch() &&
                                     g->getActivePhase() == drawPhase;
-        const bool turnStart = g->takeTurnStart() && type == GameCommand::NEXT_TURN;
+        const bool turnStart = g->takeTurnStart() && (type == GameCommand::NEXT_TURN ||
+                                                      type == GameCommand::KEEP_HAND_SIZE || handHoldReleased);
         // A rewind holds the server's step advance until a player acts; an undo itself is not that action.
         if (type != GameCommand::UNDO_RESOLVE && type != GameCommand::UNDO_MANA) {
             undoentries::releaseAutoAdvanceHold(g);
@@ -1350,6 +1368,8 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
             return cmdAddTestPlayer(command.GetExtension(Command_AddTestPlayer::ext), rc, ges);
         case GameCommand::REMOVE_TEST_PLAYER:
             return cmdRemoveTestPlayer(command.GetExtension(Command_RemoveTestPlayer::ext), rc, ges);
+        case GameCommand::KEEP_HAND_SIZE:
+            return cmdKeepHandSize(command.GetExtension(Command_KeepHandSize::ext), rc, ges);
         case GameCommand::REWIND_VOTE:
             return cmdRewindVote(command.GetExtension(Command_RewindVote::ext), rc, ges);
         case GameCommand::PROMPT_RESPONSE:
