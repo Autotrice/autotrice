@@ -1327,7 +1327,8 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     }
     // CHANGEZONE-HOST: a remembered card returned transformed may enter attached to the parent link's target (a
     // permanent or a player) or to the permanent that set the trigger off. The server finds that host when the move
-    // runs; a different host or shape stays manual.
+    // runs; a different host or shape stays manual. A player host also works when the card returns from a graveyard
+    // (a double-faced Curse that died transformed back, attached to the player it targets).
     if (ability.has(QStringLiteral("AttachedTo")) || ability.has(QStringLiteral("AttachedToPlayer"))) {
         const bool one = ability.has(QStringLiteral("AttachedTo")) != ability.has(QStringLiteral("AttachedToPlayer"));
         const QString host =
@@ -1339,8 +1340,9 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
         const bool hostOk = ability.has(QStringLiteral("AttachedTo"))
                                 ? host == QLatin1String("ParentTarget") || host == QLatin1String("TriggeredCardLKICopy")
                                 : host == QLatin1String("ParentTarget");
-        if (!one || !hostOk || !transformed || origin != QLatin1String("Exile") ||
-            destination != QLatin1String("Battlefield")) {
+        const bool originOk = origin == QLatin1String("Exile") ||
+                              (origin == QLatin1String("Graveyard") && ability.has(QStringLiteral("AttachedToPlayer")));
+        if (!one || !hostOk || !transformed || !originOk || destination != QLatin1String("Battlefield")) {
             reasons.append(QStringLiteral("param:ChangeZone.AttachedTo"));
         }
     }
@@ -1538,6 +1540,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                                           "StaticEffectCheckSVar",
                                           "StaticEffectSVarCompare",
                                           "AttachedTo",
+                                          "AttachedToPlayer",
                                           "Hidden"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // A card named by `Defined$` is moved by the effect's controller: `DefinedPlayer$ You` restates that and is
@@ -1698,11 +1701,11 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
     }
     // "Return it transformed": the card that set the trigger off (or the card itself, Skin Invasion) from a graveyard
-    // to the battlefield. A copy has no second face the server can return (backFaceToEnter refuses it).
+    // to the battlefield. A copy has no second face the server can return (backFaceToEnter refuses it). Returning it
+    // attached to a player (Radiant Grace) is read too: the handler attaches it once it has entered.
     const bool transformed = ability.param(QStringLiteral("Transformed")).trimmed() == QLatin1String("True") &&
                              (kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew ||
-                              (self && origin == QLatin1String("Graveyard") &&
-                               ability.param(QStringLiteral("AttachedToPlayer")).isEmpty())) &&
+                              (self && origin == QLatin1String("Graveyard"))) &&
                              origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield") &&
                              !ability.has(QStringLiteral("FaceDown")) && !ability.has(QStringLiteral("StaticEffect"));
     if (ability.has(QStringLiteral("Transformed")) && !transformed) {
@@ -1726,6 +1729,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
             reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
         }
     } else if ((kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew || self ||
+                kind == DefinedSpec::ChosenCard ||
                 ((kind == DefinedSpec::Targeted || kind == DefinedSpec::ValidGraveyard) &&
                  destination == QLatin1String("Battlefield"))) &&
                origin == QLatin1String("Graveyard") &&
