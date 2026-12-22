@@ -245,13 +245,15 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.rememberLki);
         } else if (key == QLatin1String("Tapped")) {
             isTrue(key, value, spec.tapped);
-        } else if (key == QLatin1String("Shuffle") && !spec.all) {
+        } else if (key == QLatin1String("Shuffle")) {
+            // ZONE-MOVE-OPTIONS: every variant reads it (ChangeZoneAll shuffles after the batch too).
             isTrue(key, value, spec.shuffle);
-        } else if (key == QLatin1String("ShuffleNonMandatory") && !spec.all) {
+        } else if (key == QLatin1String("ShuffleNonMandatory")) {
             isTrue(key, value, spec.shuffleNonMandatory);
         } else if (key == QLatin1String("DifferentNames") && !spec.all) {
             isTrue(key, value, spec.differentNames);
-        } else if (key == QLatin1String("NoShuffle") && !spec.all) {
+        } else if (key == QLatin1String("NoShuffle")) {
+            // Only a library search has anything to not shuffle (checked below, with its origin).
             isTrue(key, value, spec.noShuffle);
         } else if (key == QLatin1String("Attacking")) {
             isTrue(key, value, spec.attacking);
