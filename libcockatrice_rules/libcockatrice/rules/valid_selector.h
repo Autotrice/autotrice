@@ -422,6 +422,12 @@ struct CardFacts
     /// damage record. dealtDamageByKnown is false where the history is not kept or was truncated.
     bool dealtDamageByKnown = false;
     bool dealtDamageByThisTurn = false;
+    /// DAMAGED-BY: the cards that damaged this card this turn (`DamagedBy <selector>`), as facts of those cards so
+    /// the nested selector is judged like any other card (a bare `DamagedBy` is `DamagedBy Self`). damagedByKnown is
+    /// false where the turn history is not read (automation off, or truncated), which makes the property
+    /// unanswerable rather than "no".
+    bool damagedByKnown = false;
+    QList<std::shared_ptr<const CardFacts>> damagedBySources;
     /// `equipped`: an Equipment is attached to the card. equippedKnown is false when an attached card's types are
     /// unknown.
     bool equippedKnown = false;
@@ -807,6 +813,12 @@ public:
     [[nodiscard]] bool usesDefender() const
     {
         return source.contains(QLatin1String("DefenderCtrl"));
+    }
+    /// DAMAGED-BY: the selector reads this turn's damage history (`DamagedBy`), so the caller has to fill
+    /// CardFacts::damagedBySources (serverrules::fillDamagedByFacts) before matching.
+    [[nodiscard]] bool readsDamagedBy() const
+    {
+        return source.contains(QLatin1String("DamagedBy"));
     }
 
     [[nodiscard]] Match matches(const CardFacts &card) const;
