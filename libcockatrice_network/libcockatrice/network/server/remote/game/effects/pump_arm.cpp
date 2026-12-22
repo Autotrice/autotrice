@@ -270,13 +270,14 @@ QString planPumpArm(PlanArmContext &arm,
         }
         if (hasBuff && !durationOver) {
             step.buffs.append(proto);
-            // RememberPumped$: the cards this link really changed are the chain's Remembered cards (Forge's
-            // PumpEffect adds each card it pumps).
-            if (link.param(QStringLiteral("RememberPumped")).trimmed() == QLatin1String("True") && aimedSubject) {
-                arm.remembered.produced = true;
-                if (!arm.remembered.cards.contains(aimedSubject)) {
-                    arm.remembered.cards.append(aimedSubject);
-                }
+        }
+        // RememberPumped$: the cards this link pumped join the chain's Remembered cards (Forge's PumpEffect adds
+        // every card it pumps), even when the amount was 0: a later pass counts them (Starlight Spectacular).
+        if (!durationOver && link.param(QStringLiteral("RememberPumped")).trimmed() == QLatin1String("True") &&
+            aimedSubject) {
+            arm.remembered.produced = true;
+            if (!arm.remembered.cards.contains(aimedSubject)) {
+                arm.remembered.cards.append(aimedSubject);
             }
         }
         if (noUntap) {

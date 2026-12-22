@@ -1043,7 +1043,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
         board.highestDiscarded = ctx.remembered->highestDiscarded;
     }
-    if (ctx.remembered && ctx.remembered->produced) {
+    if (ctx.remembered && (ctx.remembered->produced || ctx.remembered->cleared)) {
+        // An explicit ClearRemembered leaves the set known-empty: amounts over it read 0 (not "unknown"), and the
+        // source permanent's stored cards do not stand in for it.
         QList<rules::CardFacts> list;
         for (const Server_Card *card : ctx.remembered->cards) {
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;

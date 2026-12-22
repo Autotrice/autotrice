@@ -828,6 +828,7 @@ set(MOVECARD_STANDARD_TESTS
   t8_434_effect_remembers_what_it_moved_test
   train_t8_415_face_down_options_on_dig_setstate_and_test
   t8_416_random_picks_and_shuffle_options_on_zone_test
+  t8_447_for_each_loop_leftovers_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test
