@@ -648,10 +648,13 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
         reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
                 "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController")
             .isEmpty());
-    // For any creature the decider is another player, but the decider is only recorded: no prompt is lost that a
-    // `You` line would keep (the may-prompt is not implemented for any decider, t8-226 part 1).
+    // For any creature the decider is another player: the reason stays until the offer can go to that player.
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+                      "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController"),
+              QStringList{"trigger-param:ChangesZone.OptionalDecider"});
+    // Other decider words are unchanged: `You` is the watcher whatever the card filter.
     EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
-                        "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController")
+                        "Execute$ TrigDraw | OptionalDecider$ You")
                     .isEmpty());
     // ActivationLimit$ reaches the spec of every mode, and TriggerZones$ Graveyard is judged for SpellCast and Attacks.
     EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ChangesZoneAll | ValidCards$ Card.token+YouCtrl | "
