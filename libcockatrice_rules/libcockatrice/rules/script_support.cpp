@@ -373,6 +373,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::TriggeredTargetController:
             // The trigger aimed at a player (damagedPlayer) or at a card (damagedCard, also the host of Attached).
             return scope.hasTriggeredTarget || scope.hasTriggeredTargetCard;
+        case PlayerSpec::Kind::TriggeredCauseController:
+            return scope.hasTriggeredCauseController;
         case PlayerSpec::Kind::TriggeredAttackerOwner:
             return scope.hasTriggeredAttacker;
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
@@ -785,6 +787,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredPlayer = true;
             scope.hasTriggeredCardOwner = true;
             scope.hasTriggeredCardController = true; // the player who discarded/cycled (the event's controllerId)
+            scope.hasTriggeredCauseController = true; // the spell or ability that made them discard (ValidCause$)
             break;
         case TriggerSpec::Event::Attacks:
         case TriggerSpec::Event::AttackerBlocked:
@@ -5381,6 +5384,10 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     QStringList triggeredReasons;
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         const DefinedSpec named = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+        // A player's counter (radiation, energy, ...) goes on the player the form names: the damaged player of a
+        // damage trigger is that player even when the form's card reading has no card.
+        const bool playerCounter =
+            isCounterApi(ability.api) && !playerCounterName(ability.param(QStringLiteral("CounterType"))).isEmpty();
         // A leave trigger's TriggeredCard is the card it became in its new zone (defined_resolver reads the record's
         // new card). A graveyard link reads it there; elsewhere the card is not in the link's zone and stays manual.
         const bool newCardForm = ability.api == QLatin1String("ChangeZone") && named.usesTriggered() &&
@@ -5398,7 +5405,9 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             (named.usesTriggeredSource() &&
              !(named.plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) ||
             (named.usesTriggeredTargetCard() &&
-             !(named.plural ? triggerScope.hasTriggeredTargets : triggerScope.hasTriggeredTargetCard)) ||
+             !(named.plural
+                   ? triggerScope.hasTriggeredTargets
+                   : (triggerScope.hasTriggeredTargetCard || (playerCounter && triggerScope.hasTriggeredTarget)))) ||
             (named.usesTriggeredSpellAbilityTargets() && !triggerScope.hasTriggeredSpellAbilityTargets) ||
             (named.usesTriggeredCards() && !triggerScope.hasTriggeredCards)) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
@@ -5428,6 +5437,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         QStringList registeredReasons;
         if (ability.api == QLatin1String("Branch")) { // the sides read the trigger and target
             registeredReasons = BranchPlan::check(ability, playerChosen, svars, triggerScope, hasTarget);
+        } else if (registered->checkWithScope) {
+            registeredReasons = registered->checkWithScope(ability, playerChosen, svars, triggerScope);
         } else {
             registeredReasons = registered->checkWithSvars ? registered->checkWithSvars(ability, playerChosen, svars)
                                                            : registered->check(ability, playerChosen);
@@ -5447,6 +5458,15 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             (keptForm == QLatin1String("Targeted") || keptForm == QLatin1String("ParentTarget") ||
              imprintedForm == QLatin1String("Targeted"))) {
             registeredReasons.removeAll(QStringLiteral("targets:none"));
+        }
+        // GAINCONTROL-TRIGGERED-SA-TARGETS: gain control of the triggering spell's targets (Dack Fayden's emblem).
+        // ControlSpec keeps the form out of its card list (it is checked without a trigger), but the shared Defined
+        // reader names those cards, so it stands when this trigger's event put the spell's arrows in the record and
+        // the link takes no target of its own.
+        if ((ability.api == QLatin1String("GainControl") || ability.api == QLatin1String("GainControlVariant")) &&
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredSpellAbilityTargets") &&
+            !ability.has(QStringLiteral("ValidTgts")) && triggerScope.hasTriggeredSpellAbilityTargets) {
+            registeredReasons.removeAll(QStringLiteral("defined:TriggeredSpellAbilityTargets"));
         }
         // GAINCONTROL-TRIGGERED: `NewController$ TriggeredPlayer / TriggeredTarget / TriggeredSourceController` is read
         // from the offered trigger's record, so it is refused where this trigger's event doesn't fill that field.
@@ -5746,6 +5766,16 @@ QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability
     bool playerChosen = false;
     ChainFlow flow;
     checkChain(face, ability, reasons, targeted, playerChosen, flow);
+    return attributedZoneReasons(reasons);
+}
+
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, const TriggerScope &triggerScope)
+{
+    QStringList reasons;
+    int targeted = 0;
+    bool playerChosen = false;
+    ChainFlow flow;
+    checkChain(face, ability, reasons, targeted, playerChosen, flow, 0, triggerScope);
     return attributedZoneReasons(reasons);
 }
 

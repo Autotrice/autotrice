@@ -95,6 +95,9 @@ struct TriggerScope
     /// STACK-OBJECTS: Defined$ TriggeredSourceSA: the trigger's event has a source spell ability (a spell cast, a
     /// copied spell, a targeting spell or ability, an activated ability).
     bool hasTriggeredSourceSA = false;
+    /// Defined$ TriggeredCauseController: the event recorded the controller of the spell or ability that caused it
+    /// (a discard).
+    bool hasTriggeredCauseController = false;
     bool hasTriggeredAbilityCard = false; ///< TriggeredSpellAbility$CardManaCost: the Saga of a final chapter
     bool hasTriggeredCardFacts =
         false; ///< TriggeredCard$CardPower and kin: the event card's last-known facts (kept after it leaves)

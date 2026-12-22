@@ -134,6 +134,10 @@ struct TriggerEventRecord
     /// ability (BecomesTarget): last known, kept after the source leaves or changes hands (CR 608.2h); -1 unknown.
     /// Defined$ TriggeredSourceController. Z: n/a (on the offer token); R: no; U: yes (whole record).
     int damageSourceController = -1;
+    /// The controller of the spell or ability that caused the event (the discard a Discarded trigger is about),
+    /// recorded when it happened; -1 unknown. Defined$ TriggeredCauseController. Z: n/a (on the offer token);
+    /// R: no; U: yes (whole record).
+    int causeController = -1;
 
     /// COPY-BATCH: a ChangesZoneAll trigger's own matching cards (Defined$ TriggeredCards), as they were when the
     /// event fired. Parallel to batchZoneChanges. Z: n/a (on the offer token); R: no; U: yes (whole record).
