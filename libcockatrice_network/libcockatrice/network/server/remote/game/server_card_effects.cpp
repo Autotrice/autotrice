@@ -3678,6 +3678,35 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         const Server_CardZone *zone = p->getZones().value(zoneName);
         return zone ? int(zone->getCards().size()) : 0;
     };
+    // CARD-VOTE: the cards one voter may vote for: on the battlefield (the only zone a card vote reads), the cards
+    // `VoteCard$` accepts, judged as that voter sees them ("you" is the voter, CR 701.38). A card the selector can't
+    // judge refuses the vote rather than leaving it out.
+    const auto votePool = [&](Server_Player *voter, const rules::ScriptAbility &link, QList<Server_Card *> &pool,
+                              QString &why) {
+        const rules::ValidSelector selector =
+            rules::ValidSelector::parseWithSVars(link.param(QStringLiteral("VoteCard")), &expandedSvars);
+        if (!selector.isSupported()) {
+            why = QStringLiteral("this vote's cards can't be read; resolve it by hand");
+            return false;
+        }
+        for (Server_Player *player : std::as_const(players)) {
+            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *each : table ? table->getCards() : QList<Server_Card *>()) {
+                const rules::CardFacts facts = serverrules::factsOf(library, each, player == voter,
+                                                                    each == sourcePermanent, false, sourcePermanent);
+                const rules::Match match = selector.matches(facts);
+                if (match == rules::Match::Unknown) {
+                    why =
+                        QStringLiteral("can't tell whether %1 may be voted for; resolve it by hand").arg(nameOf(each));
+                    return false;
+                }
+                if (match == rules::Match::Yes) {
+                    pool.append(each);
+                }
+            }
+        }
+        return true;
+    };
     auto expand = [&](auto &&self, const rules::ScriptAbility &rawLink, int depth) -> void {
         if (halted) {
             return;
@@ -4909,6 +4938,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                    minigames::expand(
                        link, face, library, caster, players, chain, ask,
                        [&](const auto &b) { self(self, b, depth + 1); }, definedPlayers, halted, prompts.refusal)) {
+        } else if (linkCheck.isEmpty() &&
+                   voteexpand::cardVote(
+                       link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); }, votePool,
+                       [&](const QList<Server_Card *> &winners) {
+                           // CARD-VOTE: the cards with the most votes become this resolve's Remembered set, so
+                           // VoteSubAbility$ reads them as `Defined$ Remembered`.
+                           for (Server_Card *winner : winners) {
+                               if (!delayedCards.contains(winner)) {
+                                   delayedCards.append(winner);
+                               }
+                           }
+                           delayedRemembers = true;
+                       },
+                       halted, prompts.refusal)) {
         } else if (
             voteexpand::splice(
                 link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); },
