@@ -270,8 +270,15 @@ struct EffectStaticSpec
     /// `RememberObjects$ Valid <selector>`: the selector text; the effect remembers the battlefield permanents that
     /// match it when it resolves. Empty for every other form.
     QString rememberValid;
-    /// True when @ref rememberObjects is `TriggeredPlayer`: the link remembers a player, not a card.
+    /// True when the link remembers a player: `TriggeredPlayer`, `TriggeredActivator`, `TargetedPlayer`, or
+    /// `Targeted` on a player-only target. The player is kept beside the cards (@ref rememberObjects) when the value
+    /// names both (`TargetedPlayer & RememberedCard`).
     bool remembersPlayer = false;
+    /// FX-S4-PARTS: the player form of `RememberObjects$` (one part of a `&` list, or the whole value), read by
+    /// PlayerSpec: `TargetedPlayer`, `TriggeredPlayer`, `TriggeredActivator`, or `Targeted` for a player-only
+    /// target. Empty when the value names no player. The server resolves it from the chain's targets or the offered
+    /// trigger's record.
+    QString rememberPlayerForm;
     /// `RememberObjects$ TriggeredCard`: the link remembers the spell (or permanent) the trigger it is chained from was
     /// about. The server reads it from the offered trigger's event; the support check only lets it stand in the
     /// `Execute$` chain of a SpellCast trigger (where the event supplies that spell).

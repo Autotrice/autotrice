@@ -789,7 +789,7 @@ public:
             }
             emblemText = lines.join(QLatin1Char('\n'));
         }
-        if (form.isEmpty() && imprintForm.isEmpty()) {
+        if (form.isEmpty() && imprintForm.isEmpty() && !spec.remembersPlayer) {
             auto plain = std::make_shared<EffectStaticEffect>(ctx.game, entry);
             plain->setStackable(spec.stackable);
             plain->setEmblemCard(emblemName, emblemText);
@@ -813,11 +813,17 @@ public:
                                         std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
                                                     [](const EffectTarget &t) { return t.player && !t.card; });
         if (spec.remembersPlayer || targetedPlayerOnly) {
-            // FX-S4-PLAYER: the effect remembers the triggering event's player (no card list to carry).
+            // FX-S4-PLAYER: the effect remembers a player. FX-S4-PARTS: a `&` value may remember cards beside it,
+            // gathered below into the same entry.
+            const rules::PlayerSpec who = rules::PlayerSpec::parse(
+                targetedPlayerOnly || spec.rememberPlayerForm.isEmpty() ? QStringLiteral("Targeted")
+                                                                        : spec.rememberPlayerForm);
             QList<int> playerIds;
-            if (form == QLatin1String("Targeted")) {
-                // F3-10: the player the link targets.
-                for (const EffectTarget &target : ctx.targets) {
+            if (who.kind == rules::PlayerSpec::Kind::TargetedPlayer) {
+                // F3-10: the player the link targets, or the parent link's when this one has none.
+                const QList<EffectTarget> &named =
+                    link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
+                for (const EffectTarget &target : named) {
                     if (target.player && !target.card) {
                         playerIds.append(target.player->getPlayerId());
                     }
@@ -829,8 +835,12 @@ public:
                                           "hand");
                 }
             } else {
-                const int playerId =
-                    ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEventPlayer() : -1;
+                int playerId = -1;
+                if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+                    const auto &record = ctx.spell->getOfferedEvent();
+                    playerId =
+                        who.kind == rules::PlayerSpec::Kind::TriggeredActivator ? record.activator : record.player;
+                }
                 if (playerId < 0) {
                     return QStringLiteral(
                         "this effect remembers the triggering player, which is not known here; apply it by hand");
@@ -839,10 +849,12 @@ public:
             }
             entry.remembersPlayer = true;
             entry.rememberedPlayers = playerIds;
-            auto playerEffect = std::make_shared<EffectStaticEffect>(ctx.game, entry);
-            playerEffect->setEmblemCard(emblemName, emblemText);
-            out.effects.append(playerEffect);
-            return {};
+            if (form.isEmpty() && imprintForm.isEmpty()) {
+                auto playerEffect = std::make_shared<EffectStaticEffect>(ctx.game, entry);
+                playerEffect->setEmblemCard(emblemName, emblemText);
+                out.effects.append(playerEffect);
+                return {};
+            }
         }
 
         // The source is where its own effect can name it: on the battlefield, or (an ability that exiled it as its
