@@ -407,7 +407,10 @@ public:
                                    namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("IsImprinted"));
         const bool zonePool = !playSelf && !imprintedPool && link.has(QStringLiteral("Valid")) &&
                               link.has(QStringLiteral("ValidZone")) &&
-                              !namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered"));
+                              (!namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("IsRemembered")) ||
+                               (namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("ExiledWithSource")) &&
+                                link.param(QStringLiteral("ValidZone")).trimmed() ==
+                                    QLatin1String(ZoneNames::EXILE)));
         // COPY-FROM-NAME: the card to copy is the one with the name chosen earlier (NameCard); it is not remembered.
         const bool copyFromChosenName =
             link.param(QStringLiteral("CopyFromChosenName")).trimmed() == QLatin1String("True");
@@ -726,6 +729,11 @@ public:
             facts.youOwn = mine;
             facts.rememberedKnown = true;
             facts.isRemembered = targetedPlay ? true : (ctx.remembered && ctx.remembered->cards.contains(card));
+            if (!facts.isRemembered && exiledWithPool && ctx.sourcePermanent) {
+                // A pool over the source's exiled-with records: when this resolve wrote no memory, the source's
+                // stored set is what `IsRemembered` reads.
+                facts.isRemembered = ctx.sourcePermanent->getRememberedCards().contains(card);
+            }
             if (validSel.usesX()) {
                 int x = 0;
                 if (!effectsupport::evalAmount(validSel.xVar, ctx, &x)) {
