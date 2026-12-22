@@ -89,8 +89,8 @@ struct StaticCondition
     /// `Condition$
     /// PlayerTurn|NotPlayerTurn|Threshold|Hellbent|Metalcraft|Delirium|Monarch|FatefulHour|Blessing|MaxSpeed` (the
     /// controller's turn, 7+ cards in their graveyard, no cards in hand, 3+ artifacts, 4+ card types in the graveyard,
-    /// they are the monarch, 5 or less life, they have the city's blessing), plus `Revolt`, `Bargain` (a cast flag)
-    /// and `Evolve` (the entering creature against the source); empty for none.
+    /// they are the monarch, 5 or less life, they have the city's blessing), plus `Revolt`, `Bargain` and `Foretold`
+    /// (cast flags) and `Evolve` (the entering creature against the source); empty for none.
     QString named;
 
     [[nodiscard]] bool isSupported() const
@@ -105,8 +105,8 @@ struct StaticCondition
     /// @p name is not that form. A cast flag: the kick count is fixed when the spell is cast.
     static int kickedCount(const QString &name);
 
-    /// Whether @p name is a cast flag (the kick count, `Bargain`): it is fixed when the spell was cast, so no
-    /// earlier link of the resolve can change it.
+    /// Whether @p name is a cast flag (the kick count, `Bargain`, `Foretold`): it is fixed when the spell was cast, so
+    /// no earlier link of the resolve can change it.
     static bool isCastFlag(const QString &name);
 
     /// Parses the condition of a Continuous static. A static without condition parameters (or any other
