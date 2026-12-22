@@ -1,0 +1,437 @@
+// Card shape census: which kinds of ability line exist in the Forge cardsfolder, how many cards share each, which of
+// them the rules engine automates, and which a test already names. Then a greedy set-cover choice of cards to probe.
+//
+// Needs FORGE_CARDSFOLDER (skips otherwise). Output (to the test's temp dir when the env var is unset; paths printed):
+//   CARD_SHAPES_TSV  one row per line-shape: key, automated, manual, cards, deck_weight, samples, covered, changed
+//   CARD_PICKS_TSV   up to 200 picks: rank, card, file, newly covered line-shapes
+// Optional: CARD_SHAPES_BASE=<git rev> sets `changed` for shapes whose ApiName appears in the file name of a file in
+// `git diff --name-only <rev>` (underscores ignored, API of 4+ letters; a rough hint, not a proof).
+//
+//   FORGE_CARDSFOLDER=<cardsfolder> CARD_SHAPES_TSV=shapes.tsv CARD_PICKS_TSV=picks.tsv card_shape_driver
+//
+// Line-shape key = `<kind>:<api>[<sorted param names>]`, one per ability line. Kind is SP/AB/DB (A: lines and the DB$
+// sub-abilities in SVars), T (Mode), S (Mode), R (Event), K (keyword name + number of `:` fields). Parameter values are
+// dropped except this short allowlist of the ones that change the engine path (written `Name=value`):
+//   Defined      verbatim.
+//   Origin, Destination   verbatim.
+//   ValidTgts    the class only: the sorted base types before any `.` ("Creature.Other,Player" -> Creature,Player).
+//   Cost         the sorted cost kinds: mana, T, Sac, PayLife, SubCounter, ... (the token before `<`; amounts dropped).
+//
+// Verdict per card: automated when checkSupport finds no reason on any face; otherwise manual with the first reasons.
+// Covered: some card with the line-shape has a face name in a file under tests/ (case-insensitive, whole words).
+// Deck weight: the number of docs/priority-decks/*.txt decks running a card, summed over the cards of a line-shape
+// (0 when the directory is missing). Picks: weight = deck weight, or card count when no decks are present; ties and
+// zero-weight shapes break by card count.
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QMap>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSet>
+#include <algorithm>
+#include <iostream>
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+
+using namespace rules;
+
+namespace
+{
+QString costKinds(const QString &cost)
+{
+    QStringList kinds;
+    int depth = 0;
+    QString tok;
+    auto flush = [&] {
+        if (tok.isEmpty())
+            return;
+        const int lt = tok.indexOf('<');
+        QString k = lt >= 0 ? tok.left(lt) : tok;
+        static const QRegularExpression mana(R"(^(\d+|[WUBRGCXSP]|[WUBRG]/[WUBRGP])+$)");
+        if (lt < 0 && mana.match(k).hasMatch())
+            k = "mana";
+        kinds << k;
+        tok.clear();
+    };
+    for (const QChar c : cost) {
+        if (c == '<')
+            ++depth;
+        else if (c == '>')
+            --depth;
+        if (c.isSpace() && depth == 0)
+            flush();
+        else
+            tok += c;
+    }
+    flush();
+    kinds.removeDuplicates();
+    kinds.sort();
+    return kinds.join(',');
+}
+
+QString targetClass(const QString &valid)
+{
+    QStringList bases;
+    for (const QString &alt : valid.split(',', Qt::SkipEmptyParts))
+        bases << alt.trimmed().section('.', 0, 0);
+    bases.removeDuplicates();
+    bases.sort();
+    return bases.join(',');
+}
+
+QString lineShape(const QString &kind, const ScriptAbility &a)
+{
+    QStringList names;
+    QSet<QString> seen;
+    for (const auto &[k, v] : a.params) {
+        if (seen.contains(k))
+            continue;
+        seen.insert(k);
+        if (k == "Defined" || k == "Origin" || k == "Destination")
+            names << k + "=" + v.trimmed();
+        else if (k == "ValidTgts")
+            names << k + "=" + targetClass(v);
+        else if (k == "Cost")
+            names << k + "=" + costKinds(v);
+        else
+            names << k;
+    }
+    names.sort();
+    return kind + ":" + a.api + "[" + names.join(',') + "]";
+}
+
+QStringList faceShapes(const CardFace &face)
+{
+    QSet<QString> out;
+    for (const ScriptAbility &a : face.abilities)
+        out << lineShape(a.kind, a); // SP / AB / DB
+    for (const ScriptAbility &a : face.triggers)
+        out << lineShape("T", a);
+    for (const ScriptAbility &a : face.statics)
+        out << lineShape("S", a);
+    for (const ScriptAbility &a : face.replacements)
+        out << lineShape("R", a);
+    for (const QString &k : face.keywords) {
+        const QStringList parts = k.split(':');
+        out << QString("K:%1[%2]").arg(parts.value(0).trimmed()).arg(parts.size() - 1);
+    }
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        const ScriptAbility a = ScriptAbility::parse(it.value());
+        if (a.isValid() && a.kind == "DB")
+            out << lineShape("DB", a);
+    }
+    return QStringList(out.cbegin(), out.cend());
+}
+
+struct CardRec
+{
+    QString name, file;
+    QStringList faceNames;
+    bool automated = false;
+    QString reason;
+    QStringList shapes;
+    int weight = 0; ///< decks running it
+};
+
+struct ShapeRec
+{
+    int automated = 0, manual = 0, weight = 0;
+    QList<int> cards;
+    bool covered = false, changed = false;
+};
+
+/// Everything under tests/ lowercased, with an index from word to its start offsets.
+struct TestText
+{
+    QString text;
+    QHash<QStringView, QList<int>> words;
+
+    void load(const QString &dir)
+    {
+        QDirIterator it(dir, {"*.cpp", "*.h", "*.hpp", "*.txt", "*.py", "*.json", "*.md", "*.cmake"}, QDir::Files,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            QFile f(it.next());
+            if (f.open(QIODevice::ReadOnly))
+                text += QString::fromUtf8(f.readAll()).toLower() + '\n';
+        }
+        const int n = text.size();
+        for (int i = 0; i < n;) {
+            if (!text[i].isLetterOrNumber()) {
+                ++i;
+                continue;
+            }
+            int j = i;
+            while (j < n && text[j].isLetterOrNumber())
+                ++j;
+            words[QStringView(text).mid(i, j - i)].append(i);
+            i = j;
+        }
+    }
+
+    bool contains(const QString &name) const
+    {
+        const QString low = name.toLower();
+        const QStringView lv(low);
+        // Find the name's rarest word, then verify the whole name around each of its occurrences.
+        int bestOff = -1, bestLen = 0, bestCount = INT_MAX;
+        for (int i = 0; i < low.size();) {
+            if (!low[i].isLetterOrNumber()) {
+                ++i;
+                continue;
+            }
+            int j = i;
+            while (j < low.size() && low[j].isLetterOrNumber())
+                ++j;
+            const auto it = words.constFind(lv.mid(i, j - i));
+            const int c = it == words.constEnd() ? 0 : it->size();
+            if (c == 0)
+                return false;
+            if (c < bestCount) {
+                bestCount = c;
+                bestOff = i;
+                bestLen = j - i;
+            }
+            i = j;
+        }
+        if (bestOff < 0)
+            return false;
+        for (const int p : words.value(lv.mid(bestOff, bestLen))) {
+            const int start = p - bestOff;
+            if (start < 0 || start + low.size() > text.size())
+                continue;
+            if (QStringView(text).mid(start, low.size()) != lv)
+                continue;
+            if (start > 0 && text[start - 1].isLetterOrNumber())
+                continue;
+            if (start + low.size() < text.size() && text[start + low.size()].isLetterOrNumber())
+                continue;
+            return true;
+        }
+        return false;
+    }
+};
+
+QString outPath(const char *env, const QString &fallback)
+{
+    const QString p = qEnvironmentVariable(env);
+    return p.isEmpty() ? QDir::temp().absoluteFilePath(fallback) : p;
+}
+
+bool writeTsv(const QString &path, const QStringList &lines)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text))
+        return false;
+    f.write(lines.join('\n').toUtf8() + "\n");
+    std::cout << "wrote " << path.toStdString() << "\n";
+    return true;
+}
+} // namespace
+
+TEST(CardShapes, ShapeKeys)
+{
+    const ScriptAbility ab = ScriptAbility::parse(
+        "AB$ Draw | Cost$ 2 T Sac<1/Creature.Other> | ValidTgts$ Creature.Other,Player | NumCards$ 2 | Defined$ You");
+    EXPECT_EQ(lineShape("AB", ab).toStdString(),
+              std::string("AB:Draw[Cost=Sac,T,mana,Defined=You,NumCards,ValidTgts=Creature,Player]"));
+    EXPECT_EQ(costKinds("1 W PayLife<2> SubCounter<1/P1P1>").toStdString(), "PayLife,SubCounter,mana");
+}
+
+TEST(CardShapes, Census)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty())
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    const QDir repo(QFileInfo(QString::fromUtf8(__FILE__)).dir().absoluteFilePath("../.."));
+
+    // Deck weights: decks per folded front-face name.
+    QHash<QString, int> deckCount;
+    int deckFiles = 0;
+    const QString decksDir = repo.absoluteFilePath("docs/priority-decks");
+    if (QDir(decksDir).exists()) {
+        QDirIterator di(decksDir, {"*.txt"}, QDir::Files);
+        static const QRegularExpression cardLine(R"(^(\d+)\s*x?\s+(.+)$)");
+        while (di.hasNext()) {
+            const QString path = di.next();
+            if (QFileInfo(path).fileName().compare("README.txt", Qt::CaseInsensitive) == 0)
+                continue;
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly))
+                continue;
+            ++deckFiles;
+            QSet<QString> inDeck;
+            for (const QString &raw : QString::fromUtf8(f.readAll()).split('\n')) {
+                const QString line = raw.trimmed();
+                if (line.startsWith('#'))
+                    continue;
+                const auto m = cardLine.match(line);
+                if (m.hasMatch())
+                    inDeck << CardScriptLibrary::foldName(m.captured(2).section("//", 0, 0).trimmed());
+            }
+            for (const QString &n : inDeck)
+                ++deckCount[n];
+        }
+    }
+    const bool haveWeights = deckFiles > 0;
+
+    // Read every script and ask script_support for the verdict.
+    QList<CardRec> cards;
+    QDirIterator it(folder, {"*.txt"}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        const CardScript script = CardScript::parse(QString::fromUtf8(f.readAll()));
+        if (script.faces.isEmpty())
+            continue;
+        CardRec c;
+        c.file = QFileInfo(path).fileName();
+        c.name = script.faces[0].name;
+        QSet<QString> shapes, reasons;
+        for (const CardFace &face : script.faces) {
+            c.faceNames << face.name;
+            const FaceSupport support = checkSupport(face);
+            for (const QString &r : support.vetoReasons)
+                reasons << r;
+            for (const AbilitySupport &a : support.abilities)
+                for (const QString &r : a.reasons)
+                    reasons << r;
+            for (const QString &s : faceShapes(face))
+                shapes << s;
+        }
+        c.automated = reasons.isEmpty();
+        QStringList rs(reasons.cbegin(), reasons.cend());
+        rs.sort();
+        c.reason = rs.mid(0, 3).join("; ");
+        c.shapes = QStringList(shapes.cbegin(), shapes.cend());
+        c.shapes.sort();
+        c.weight = deckCount.value(CardScriptLibrary::foldName(c.name.section("//", 0, 0).trimmed()));
+        cards << c;
+    }
+    ASSERT_FALSE(cards.isEmpty());
+    std::sort(cards.begin(), cards.end(), [](const CardRec &a, const CardRec &b) { return a.name < b.name; });
+
+    TestText tests;
+    tests.load(repo.absoluteFilePath("tests"));
+
+    // Optional: files changed since a base revision.
+    QStringList changedFiles;
+    if (const QString base = qEnvironmentVariable("CARD_SHAPES_BASE"); !base.isEmpty()) {
+        QProcess git;
+        git.setWorkingDirectory(repo.absolutePath());
+        git.start("git", {"diff", "--name-only", base});
+        if (git.waitForFinished(60000))
+            for (const QString &p : QString::fromUtf8(git.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts))
+                changedFiles << QFileInfo(p).fileName().toLower().remove('_');
+    }
+
+    QMap<QString, ShapeRec> shapes;
+    int automatedCards = 0, coveredCards = 0;
+    for (int i = 0; i < cards.size(); ++i) {
+        const CardRec &c = cards[i];
+        bool named = false;
+        for (const QString &n : c.faceNames)
+            if (!n.isEmpty() && tests.contains(n)) {
+                named = true;
+                break;
+            }
+        automatedCards += c.automated;
+        coveredCards += named;
+        for (const QString &s : c.shapes) {
+            ShapeRec &r = shapes[s];
+            (c.automated ? r.automated : r.manual)++;
+            r.weight += c.weight;
+            r.cards << i;
+            r.covered |= named;
+        }
+    }
+    for (auto sit = shapes.begin(); sit != shapes.end(); ++sit) {
+        const QString api = sit.key().section(':', 1).section('[', 0, 0).toLower();
+        if (api.size() >= 4)
+            for (const QString &cf : changedFiles)
+                if (cf.contains(api)) {
+                    sit->changed = true;
+                    break;
+                }
+    }
+
+    QList<QString> keys = shapes.keys();
+    std::stable_sort(keys.begin(), keys.end(), [&](const QString &a, const QString &b) {
+        return shapes[a].cards.size() > shapes[b].cards.size();
+    });
+    QStringList tsv{"line_shape\tautomated\tmanual\tcards\tdeck_weight\tsamples\tcovered\tchanged"};
+    int uncoveredAutomated = 0;
+    for (const QString &k : keys) {
+        const ShapeRec &r = shapes[k];
+        QList<int> order = r.cards;
+        std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+            if (cards[a].automated != cards[b].automated)
+                return cards[a].automated;
+            return cards[a].weight > cards[b].weight;
+        });
+        QStringList samples;
+        for (int i = 0; i < std::min<int>(3, order.size()); ++i)
+            samples << cards[order[i]].name;
+        if (r.automated && !r.covered)
+            ++uncoveredAutomated;
+        tsv << QString("%1\t%2\t%3\t%4\t%5\t%6\t%7\t%8")
+                   .arg(k).arg(r.automated).arg(r.manual).arg(r.cards.size())
+                   .arg(haveWeights ? r.weight : 0).arg(samples.join(" | ")).arg(r.covered ? 1 : 0)
+                   .arg(r.changed ? 1 : 0);
+    }
+
+    // Greedy set cover of the uncovered line-shapes of automated cards.
+    auto shapeWeight = [&](const QString &s) {
+        const ShapeRec &r = shapes[s];
+        return (haveWeights ? double(r.weight) : double(r.cards.size())) + r.cards.size() * 1e-6;
+    };
+    QSet<QString> covered;
+    for (const QString &k : keys)
+        if (shapes[k].covered)
+            covered << k;
+    QList<int> candidates;
+    for (int i = 0; i < cards.size(); ++i)
+        if (cards[i].automated)
+            candidates << i;
+    QStringList picks{"rank\tcard\tfile\tnewly_covered"};
+    int automatedUncoveredLeft = uncoveredAutomated;
+    for (int rank = 1; rank <= 200 && automatedUncoveredLeft > 0; ++rank) {
+        int best = -1;
+        double bestGain = 0;
+        for (const int i : candidates) {
+            double g = 0;
+            for (const QString &s : cards[i].shapes)
+                if (!covered.contains(s))
+                    g += shapeWeight(s);
+            if (g > bestGain) {
+                bestGain = g;
+                best = i;
+            }
+        }
+        if (best < 0)
+            break;
+        QStringList fresh;
+        for (const QString &s : cards[best].shapes)
+            if (!covered.contains(s)) {
+                covered << s;
+                fresh << s;
+                if (shapes[s].automated)
+                    --automatedUncoveredLeft;
+            }
+        picks << QString("%1\t%2\t%3\t%4").arg(rank).arg(cards[best].name, cards[best].file, fresh.join(" ; "));
+    }
+
+    std::cout << "scripts read: " << cards.size() << ", automated: " << automatedCards
+              << ", named in tests: " << coveredCards << ", line-shapes: " << shapes.size()
+              << ", uncovered automated line-shapes: " << uncoveredAutomated << ", decks: " << deckFiles << "\n";
+    ASSERT_TRUE(writeTsv(outPath("CARD_SHAPES_TSV", "card-shapes.tsv"), tsv));
+    ASSERT_TRUE(writeTsv(outPath("CARD_PICKS_TSV", "card-picks.tsv"), picks));
+    EXPECT_GT(shapes.size(), 0);
+}
