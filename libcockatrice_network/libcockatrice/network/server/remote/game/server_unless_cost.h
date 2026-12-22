@@ -274,7 +274,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     }
     if (part.kind == QLatin1String("RemoveAnyCounter")) {
         const QString where = part.description.section(QLatin1Char('/'), 0, 0);
-        if (!where.isEmpty() && !rules::isSourceSelector(where)) {
+        const bool namesSource = where == QLatin1String("CARDNAME") || where == QLatin1String("NICKNAME");
+        if (!where.isEmpty() && !namesSource) {
             // t8-317: a permanent the payer controls that has a counter, picked by the ChooseCard link.
             const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
             if (!table) {
