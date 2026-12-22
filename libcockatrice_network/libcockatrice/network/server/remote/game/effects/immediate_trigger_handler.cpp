@@ -170,7 +170,7 @@ private:
     QList<QPointer<Server_ArrowTarget>> carried;       ///< the cards the offer carries
     QList<int> carriedPlayers;                         ///< the player ids the offer carries
     QList<QPointer<Server_ArrowTarget>> carriedChosen; ///< `RememberObjects$ ChosenCard` cards
-    TriggerEventRecord spawnerEvent;                  ///< the spawning trigger's record (see Server_Card)
+    TriggerEventRecord spawnerEvent;                   ///< the spawning trigger's record (see Server_Card)
 public:
     bool carriedKnown = false; ///< the offer carries @ref carried and @ref carriedPlayers
 };

@@ -19,8 +19,8 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -96,11 +96,11 @@ const char *kScripts[][2] = {
                   "Destination$ Battlefield\n"},
     // When it attacks, a delayed trigger at end of combat returns the attacker: `Spawner>TriggeredAttackerLKICopy`.
     {"bouncer", "Name:Test Bouncer\nManaCost:1 U\nTypes:Creature Spirit\nPT:2/1\n"
-                 "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ DelBounce | TriggerZones$ Battlefield\n"
-                 "SVar:DelBounce:DB$ DelayedTrigger | Mode$ Phase | Phase$ EndCombat | ValidPlayer$ Player | "
-                 "Execute$ BounceCritter\n"
-                 "SVar:BounceCritter:DB$ ChangeZone | Defined$ Spawner>TriggeredAttackerLKICopy | "
-                 "Origin$ Battlefield | Destination$ Hand\n"},
+                "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ DelBounce | TriggerZones$ Battlefield\n"
+                "SVar:DelBounce:DB$ DelayedTrigger | Mode$ Phase | Phase$ EndCombat | ValidPlayer$ Player | "
+                "Execute$ BounceCritter\n"
+                "SVar:BounceCritter:DB$ ChangeZone | Defined$ Spawner>TriggeredAttackerLKICopy | "
+                "Origin$ Battlefield | Destination$ Hand\n"},
     // A delayed trigger that names the spawner's card with no record in its own event: it must do nothing.
     {"plain", "Name:Test Plain Delay\nManaCost:1 G\nTypes:Creature Human\nPT:1/2\n"
               "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ DelBounce | TriggerZones$ Battlefield\n"
@@ -218,8 +218,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(index); // hidden zones address a card by position
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         return card;
@@ -232,8 +231,8 @@ protected:
     }
 
     /// Moves @p card between two zones, which may belong to different players, outside any command.
-    static void move(Server_Player *from, const char *fromZone, Server_Card *card, Server_Player *to,
-                     const char *toZone)
+    static void
+    move(Server_Player *from, const char *fromZone, Server_Card *card, Server_Player *to, const char *toZone)
     {
         CardToMove item;
         item.set_card_id(card->getId());

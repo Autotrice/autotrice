@@ -72,48 +72,48 @@ TEST(SpawnerSubjectsTest, UnknownSpawnerSubjectStaysManual)
 TEST(SpawnerSubjectsTest, DelayedReturnOfTheSpawnerCardIsSupported)
 {
     expectSupported("Name:Test Desert Return\nManaCost:1 G\nTypes:Enchantment\n"
-                              "T:Mode$ ChangesZone | ValidCard$ Land.YouOwn | Origin$ Hand,Library | "
-                              "Destination$ Graveyard | TriggerZones$ Battlefield | Execute$ TrigDelay\n"
-                              "SVar:TrigDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | "
-                              "ValidPlayer$ You | Execute$ TrigReturn\n"
-                              "SVar:TrigReturn:DB$ ChangeZone | Defined$ Spawner>TriggeredCard | "
-                              "GainControl$ True | Origin$ Graveyard | Destination$ Battlefield\n");
+                    "T:Mode$ ChangesZone | ValidCard$ Land.YouOwn | Origin$ Hand,Library | "
+                    "Destination$ Graveyard | TriggerZones$ Battlefield | Execute$ TrigDelay\n"
+                    "SVar:TrigDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | "
+                    "ValidPlayer$ You | Execute$ TrigReturn\n"
+                    "SVar:TrigReturn:DB$ ChangeZone | Defined$ Spawner>TriggeredCard | "
+                    "GainControl$ True | Origin$ Graveyard | Destination$ Battlefield\n");
 }
 
 // Contempt: the delayed trigger returns the Aura itself and the attacker that set the spawning trigger off.
 TEST(SpawnerSubjectsTest, DelayedBounceOfSpawnerAttackerAndSelfIsSupported)
 {
     expectSupported("Name:Test Bounce Aura\nManaCost:1 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
-                              "T:Mode$ Attacks | ValidCard$ Card.EnchantedBy | Execute$ DelBounce | "
-                              "TriggerZones$ Battlefield\n"
-                              "SVar:DelBounce:DB$ DelayedTrigger | Mode$ Phase | Phase$ EndCombat | "
-                              "ValidPlayer$ Player | Execute$ BounceCritter\n"
-                              "SVar:BounceCritter:DB$ ChangeZone | "
-                              "Defined$ Self & Spawner>TriggeredAttackerLKICopy | Origin$ Battlefield | "
-                              "Destination$ Hand\n");
+                    "T:Mode$ Attacks | ValidCard$ Card.EnchantedBy | Execute$ DelBounce | "
+                    "TriggerZones$ Battlefield\n"
+                    "SVar:DelBounce:DB$ DelayedTrigger | Mode$ Phase | Phase$ EndCombat | "
+                    "ValidPlayer$ Player | Execute$ BounceCritter\n"
+                    "SVar:BounceCritter:DB$ ChangeZone | "
+                    "Defined$ Self & Spawner>TriggeredAttackerLKICopy | Origin$ Battlefield | "
+                    "Destination$ Hand\n");
 }
 
 // Infinite Authority: the delayed trigger destroys the creature that blocked the enchanted creature.
 TEST(SpawnerSubjectsTest, DelayedDestroyOfTheSpawnerBlockerIsSupported)
 {
     expectSupported("Name:Test Block Punish\nManaCost:W W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
-                              "T:Mode$ AttackerBlockedByCreature | ValidCard$ Creature.EnchantedBy | "
-                              "ValidBlocker$ Creature.toughnessLE3 | Execute$ DelTrigBlocker | "
-                              "TriggerZones$ Battlefield\n"
-                              "SVar:DelTrigBlocker:DB$ DelayedTrigger | Mode$ Phase | Phase$ EndCombat | "
-                              "ValidPlayer$ Player | Execute$ TrigDestroyBlocker\n"
-                              "SVar:TrigDestroyBlocker:DB$ Destroy | Defined$ Spawner>TriggeredBlockerLKICopy | "
-                              "RememberDestroyed$ True\n");
+                    "T:Mode$ AttackerBlockedByCreature | ValidCard$ Creature.EnchantedBy | "
+                    "ValidBlocker$ Creature.toughnessLE3 | Execute$ DelTrigBlocker | "
+                    "TriggerZones$ Battlefield\n"
+                    "SVar:DelTrigBlocker:DB$ DelayedTrigger | Mode$ Phase | Phase$ EndCombat | "
+                    "ValidPlayer$ Player | Execute$ TrigDestroyBlocker\n"
+                    "SVar:TrigDestroyBlocker:DB$ Destroy | Defined$ Spawner>TriggeredBlockerLKICopy | "
+                    "RememberDestroyed$ True\n");
 }
 
 // Breeches, the Blastmaker: the reflexive trigger copies the spell that spawned it.
 TEST(SpawnerSubjectsTest, ReflexCopyOfTheSpawnerSpellIsSupported)
 {
     expectSupported("Name:Test Copy Reflex\nManaCost:1 U\nTypes:Creature Goblin\nPT:1/1\n"
-                              "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | TriggerZones$ Battlefield | "
-                              "Execute$ TrigFlip | ValidActivatingPlayer$ You\n"
-                              "SVar:TrigFlip:AB$ FlipCoin | WinSubAbility$ DBImmediate\n"
-                              "SVar:DBImmediate:DB$ ImmediateTrigger | Execute$ TrigCopy\n"
-                              "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ Spawner>TriggeredSpellAbility | "
-                              "MayChooseTarget$ True\n");
+                    "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | TriggerZones$ Battlefield | "
+                    "Execute$ TrigFlip | ValidActivatingPlayer$ You\n"
+                    "SVar:TrigFlip:AB$ FlipCoin | WinSubAbility$ DBImmediate\n"
+                    "SVar:DBImmediate:DB$ ImmediateTrigger | Execute$ TrigCopy\n"
+                    "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ Spawner>TriggeredSpellAbility | "
+                    "MayChooseTarget$ True\n");
 }

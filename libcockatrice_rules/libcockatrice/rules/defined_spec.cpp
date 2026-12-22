@@ -250,12 +250,11 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     if (spawner) {
         // SPAWNER-REF: the offer carries the spawning trigger's event record, so a Spawner> form names its Triggered*
         // objects (or its stack objects); nothing else of the spawner is kept.
-        const bool recordForm =
-            kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker || kind == TriggeredBlocker ||
-            kind == TriggeredTarget || kind == TriggeredSource || kind == TriggeredCards ||
-            kind == TriggeredSpellAbilityTargets ||
-            (kind == StackObject &&
-             (stackRef == StackRef::TriggeredSpellAbility || stackRef == StackRef::TriggeredSourceSA));
+        const bool recordForm = kind == Triggered || kind == TriggeredNew || kind == TriggeredAttacker ||
+                                kind == TriggeredBlocker || kind == TriggeredTarget || kind == TriggeredSource ||
+                                kind == TriggeredCards || kind == TriggeredSpellAbilityTargets ||
+                                (kind == StackObject && (stackRef == StackRef::TriggeredSpellAbility ||
+                                                         stackRef == StackRef::TriggeredSourceSA));
         if (!recordForm) {
             return {QStringLiteral("defined:%1.%2").arg(api, form)};
         }

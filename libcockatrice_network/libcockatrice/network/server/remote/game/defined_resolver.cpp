@@ -394,11 +394,11 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             const TriggerEventRecord *record = event;
             if (spec.plural) {
                 // The plural spelling names every such object of the event, which the record keeps in a list.
-                const QList<Server_Card *> named =
-                    spec.kind == Kind::TriggeredAttacker
-                        ? (record ? record->eventAttackerPtrs() : QList<Server_Card *>())
-                    : spec.kind == Kind::TriggeredBlocker ? (record ? record->eventBlockerPtrs() : QList<Server_Card *>())
-                                                          : QList<Server_Card *>();
+                const QList<Server_Card *> named = spec.kind == Kind::TriggeredAttacker
+                                                       ? (record ? record->eventAttackerPtrs() : QList<Server_Card *>())
+                                                   : spec.kind == Kind::TriggeredBlocker
+                                                       ? (record ? record->eventBlockerPtrs() : QList<Server_Card *>())
+                                                       : QList<Server_Card *>();
                 if (named.isEmpty()) {
                     return QStringLiteral("the cards that set the trigger off have moved since (or do not exist); "
                                           "resolve it by hand");
@@ -418,7 +418,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return {};
             }
             // This offer's own record: one trigger per blocker, never the last one declared.
-            Server_Card *named = !record                                   ? nullptr
+            Server_Card *named = !record                               ? nullptr
                                  : spec.kind == Kind::TriggeredNew     ? record->newCardPtr()
                                  : spec.kind == Kind::TriggeredBlocker ? record->blockerPtr()
                                                                        : record->attackerPtr();

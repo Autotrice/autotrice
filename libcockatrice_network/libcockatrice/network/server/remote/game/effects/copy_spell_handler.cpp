@@ -269,8 +269,7 @@ public:
         const bool controlledByOriginal = controller == QLatin1String("TriggeredCardController");
         // SPAWNER-REF: the spell that spawned a reflex trigger, read from the spawning trigger's record.
         const rules::DefinedSpec definedSubject = rules::DefinedSpec::parse(spec.defined);
-        const bool spawnerSubject = definedSubject.spawner &&
-                                    definedSubject.kind == rules::DefinedSpec::StackObject &&
+        const bool spawnerSubject = definedSubject.spawner && definedSubject.kind == rules::DefinedSpec::StackObject &&
                                     definedSubject.stackRef == rules::DefinedSpec::StackRef::TriggeredSpellAbility;
         if (controller == QLatin1String("You") ||
             (controlledByOriginal && spec.validTgts.isEmpty() &&
@@ -307,11 +306,11 @@ public:
             // the trigger that spawned this reflex link instead of the reflex's own.
             Server_Card *original = nullptr;
             if (spawnerSubject) {
-                original = ctx.spell && ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent().spellPtr()
-                                                                     : nullptr;
+                original =
+                    ctx.spell && ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent().spellPtr() : nullptr;
             } else {
-                original = spec.defined == QLatin1String("TriggeredSourceSA") ? ctx.triggeredSourceSa
-                                                                              : ctx.triggeredSpell;
+                original =
+                    spec.defined == QLatin1String("TriggeredSourceSA") ? ctx.triggeredSourceSa : ctx.triggeredSpell;
             }
             if (!original || !original->getZone() ||
                 original->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {

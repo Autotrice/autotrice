@@ -673,8 +673,9 @@ private:
 public:
     /// Every field of this card (board attributes, links, offer data and the whole CardRulesState) as a value.
     [[nodiscard]] Server_CardState captureAll() const;
-    /// Puts back ALL of @p state in place, including what CardRulesState::restore() keeps live (activeFace, summoningSick,
-    /// damage, resolving, phasing). Writes the fields directly: no events, no triggers, no zone bookkeeping.
+    /// Puts back ALL of @p state in place, including what CardRulesState::restore() keeps live (activeFace,
+    /// summoningSick, damage, resolving, phasing). Writes the fields directly: no events, no triggers, no zone
+    /// bookkeeping.
     void restoreAll(const Server_CardState &state);
     Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone = nullptr);
     ~Server_Card() override;
