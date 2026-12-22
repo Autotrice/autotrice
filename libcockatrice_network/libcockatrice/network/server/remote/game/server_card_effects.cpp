@@ -60,6 +60,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/cant_regenerate.h>
@@ -1446,6 +1447,56 @@ QList<Target> pickRandomTargets(QList<Target> pool, int count)
     return picked;
 }
 
+/// T5-TARGET-CONSTRAINTS: `TargetsWithoutSameCreatureType$ True`: no two arrows may name creatures that share a
+/// creature type (Rivals' Duel: "choose two target creatures that share no creature types"). Reading a target's
+/// creature types is a battlefield fact: a card whose types can't be read refuses, never passes.
+QString sharedCreatureTypeReason(const rules::CardScriptLibrary &library,
+                                 Server_Player *caster,
+                                 const rules::ScriptAbility &link,
+                                 const QList<Target> &targets)
+{
+    if (link.param(QStringLiteral("TargetsWithoutSameCreatureType")).trimmed() != QLatin1String("True") ||
+        targets.size() < 2) {
+        return {};
+    }
+    QList<QPair<QStringList, bool>> seen; // creature subtypes, changeling
+    for (const Target &each : targets) {
+        if (!each.card || !each.controller) {
+            return QStringLiteral("can't tell the creature types of one of the targets; resolve it by hand");
+        }
+        const rules::CardFacts facts = factsOf(library, each.card, each.controller == caster);
+        if (!facts.typesKnown) {
+            return QStringLiteral("can't tell the creature types of %1; resolve it by hand").arg(nameOf(each.card));
+        }
+        QStringList subtypes;
+        for (const QString &word : facts.types) {
+            if (!rules::isCardTypeWord(word) && rules::subtypeOwner(word) == QLatin1String("Creature")) {
+                subtypes.append(word);
+            }
+        }
+        seen.append({subtypes, facts.changeling});
+    }
+    for (int i = 0; i < seen.size(); ++i) {
+        for (int j = i + 1; j < seen.size(); ++j) {
+            const QStringList &a = seen.at(i).first;
+            const QStringList &b = seen.at(j).first;
+            const bool aAny = seen.at(i).second || !a.isEmpty();
+            const bool bAny = seen.at(j).second || !b.isEmpty();
+            if (!aAny || !bAny) {
+                continue; // no creature type on one side: nothing can be shared
+            }
+            bool shares = seen.at(i).second || seen.at(j).second;
+            for (const QString &type : a) {
+                shares = shares || b.contains(type);
+            }
+            if (shares) {
+                return QStringLiteral("this spell's targets must share no creature type; change an arrow");
+            }
+        }
+    }
+    return {};
+}
+
 /// The refusal for @p count arrows on a link that takes @p min..@p max, or an empty string.
 QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int count)
 {
@@ -1597,6 +1648,10 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
         if (same && controllers.size() > 1) {
             return QStringLiteral("this spell's targets must share one controller; change an arrow");
         }
+    }
+    // TargetsWithoutSameCreatureType$ True: the arrows name creatures of pairwise different creature types.
+    if (const QString reason = sharedCreatureTypeReason(library, caster, link, targets); !reason.isEmpty()) {
+        return reason;
     }
     return {};
 }

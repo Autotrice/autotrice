@@ -4032,6 +4032,12 @@ rules::Match phaseGateHolds(Server_Game *game,
                 return rules::Match::No;
             }
         }
+    } else if (spec.designation == rules::TriggerSpec::DesignationCondition::YouCommittedCrimeThisTurn) {
+        // CR 700.13: the turn history counts each player's crimes this turn (the CommitCrime trigger reads it too).
+        const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+        if (!history || history->crimes.value(controller->getPlayerId()) <= 0) {
+            return rules::Match::No;
+        }
     } else if (spec.designation != rules::TriggerSpec::DesignationCondition::None) {
         const bool initiative = spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
         const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE

@@ -479,6 +479,8 @@ QStringList targetZoneRoute(const QString &api)
         {QStringLiteral("FlipCoin"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
         {QStringLiteral("GenericChoice"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
         {QStringLiteral("RepeatEach"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
+        // A vote names the spell it votes on, which is on the stack (Split Decision).
+        {QStringLiteral("Vote"), {QStringLiteral("Stack")}},
     };
     return routes.value(api);
 }
