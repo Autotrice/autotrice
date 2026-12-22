@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ RolledDie: a player rolled a die (a resolved RollDice link; a coin flip is not a die). ValidPlayer$ is who
 // rolled; ValidResult$ narrows the number rolled ("4", "1,2", "GE4", "LE3", "EQ6", "GT4", "LT3"); Natural$ True is
 // accepted because the server rolls no modifiers, so every result is natural. ValidSides$ N narrows to a die with N

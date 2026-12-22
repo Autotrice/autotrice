@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ LandPlayed: a land was played (CR 305.1: a land drop, not a land put onto the battlefield by an effect).
 // ValidCard$ is judged against the land on the battlefield. Origin$ names the zone it was played from. ValidSA$ is read
 // only as `SpellAbility.MayPlaySource` (CS7: the land was played through this permanent's own play permission, judged

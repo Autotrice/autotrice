@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ CommitCrime (CR 700.13): a player targeted an opponent, something an opponent controls, or a card in an
 // opponent's graveyard with a spell or ability they control. The server notes at most one event per spell or ability
 // (Server_AbstractPlayer::cmdCreateArrow). ValidPlayer$ You / Opponent (or none: any player) is who committed it;

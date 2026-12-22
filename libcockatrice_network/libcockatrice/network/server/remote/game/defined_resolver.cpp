@@ -1014,6 +1014,12 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 byId(offer->getOfferedEvent().blockerController);
             }
             return {};
+        case Kind::TriggeredCauseController:
+            // The controller of the spell or ability that caused the event, recorded when it happened.
+            if (offer) {
+                byId(offer->getOfferedEvent().causeController);
+            }
+            return {};
         case Kind::TriggeredTargetController: {
             // The controller of the thing the trigger was aimed at: the damaged player, the controller of the damaged
             // permanent (or the host an Aura became attached to). The record keeps the object as it was; a card that

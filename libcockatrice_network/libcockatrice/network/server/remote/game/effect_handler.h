@@ -481,20 +481,27 @@ enum class RememberMode
 {
     Append,
     Replace,
-    Clear
+    Clear,
+    /// Drops the named cards / players from the set instead of adding them (the Bookkeeping ForgetObjects$ link).
+    Remove
 };
 /// F3-3: writes @p cards and @p players (player ids) into what @p source remembers between resolves, when the plan
 /// runs and the source is still on the battlefield. Replace and Clear make the memory known; Append keeps it as
-/// known or unknown as it was (appending to an unknown memory leaves it unknown). Undo puts back the old cards,
-/// players and known flag (the ChooseCard family undoes it).
+/// known or unknown as it was (appending to an unknown memory leaves it unknown). Remove drops the named objects
+/// and keeps the known flag. Undo puts back the old cards, players and known flag (the ChooseCard family undoes it).
 std::shared_ptr<PlannedEffect> makeRememberEffect(Server_Card *source,
                                                   const QList<Server_Card *> &cards,
                                                   const QList<int> &players,
                                                   RememberMode mode);
 /// CHOSEN-STATE: adds @p cards to the cards imprinted on @p source when the plan runs (undone by the ChooseCard
-/// family).
-std::shared_ptr<PlannedEffect>
-makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards, bool skipUnmoved = false);
+/// family). Remove drops them instead.
+std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source,
+                                                 const QList<Server_Card *> &cards,
+                                                 bool skipUnmoved = false,
+                                                 RememberMode mode = RememberMode::Append);
+/// CHOSEN-STATE: drops @p cards from the cards chosen on @p source (the Bookkeeping ForgetObjects$ ChosenCard form);
+/// undone by the ChooseCard family.
+std::shared_ptr<PlannedEffect> makeForgetChosenEffect(Server_Card *source, const QList<Server_Card *> &cards);
 /// CHANGEZONE-V4: shuffles @p player's library (library_search_handler.cpp). Its undo step is refused: the old order is
 /// gone.
 std::shared_ptr<PlannedEffect> makeShuffleEffect(Server_Player *player);

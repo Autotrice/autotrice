@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ LifeGained: a player's life total went up. Conditions on the amount, the source or the turn keep the trigger
 // manual.
 

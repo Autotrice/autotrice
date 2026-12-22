@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Repeat: the support side. The resolve side is effectsupport::repeatPasses (game/effects/repeat_expand.cpp in
 // the network library), which the resolver's expand step calls.
 //
@@ -13,6 +15,7 @@
 #include "../effect_registry.h"
 #include "../link_facts.h"
 #include "../planned_set_zones.h"
+#include "../script_support.h"
 #include "../static_condition.h"
 
 namespace rules
@@ -385,7 +388,10 @@ bool checkStop(const ScriptAbility &repeat,
     return true;
 }
 
-QStringList checkRepeat(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+QStringList checkRepeat(const ScriptAbility &ability,
+                        bool playerChosen,
+                        const QMap<QString, QString> *svars,
+                        const TriggerScope &triggerScope)
 {
     static thread_local int nesting = 0;
     if (!svars) {
@@ -464,7 +470,7 @@ QStringList checkRepeat(const ScriptAbility &ability, bool playerChosen, const Q
         twice.svars.insert(keys[i], lineOf(link, i + 1 < keys.size() ? keys[i + 1] : QString()));
     }
     ++nesting;
-    reasons.append(checkAbilityChain(twice, ScriptAbility::parse(twice.svars.value(keys.first()))));
+    reasons.append(checkAbilityChain(twice, ScriptAbility::parse(twice.svars.value(keys.first())), triggerScope));
     --nesting;
     reasons.removeDuplicates();
     return reasons;
@@ -480,7 +486,14 @@ void registerRepeatChecks(EffectRegistry &registry)
         Q_UNUSED(playerChosen)
         return QStringList{QStringLiteral("param:Repeat.svars")};
     };
-    check.checkWithSvars = checkRepeat;
+    check.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
+        return checkRepeat(ability, playerChosen, svars, TriggerScope());
+    };
+    // The repeated pass is a sub-chain: judged in the offered trigger's context, it reads the trigger's objects.
+    check.checkWithScope = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
+                              const TriggerScope &triggerScope) {
+        return checkRepeat(ability, playerChosen, svars, triggerScope);
+    };
     check.changesBoard = true;
     check.changesHand = true;
     registry.add(QStringLiteral("Repeat"), check);

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "static_condition.h"
 
 #include "gap_report.h"
@@ -587,7 +589,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         if (selector == QLatin1String("Card.StrictlySelf")) {
             selector = QStringLiteral("Card.Self");
         }
-        result.presentSelector = ValidSelector::parse(selector, /*allowX=*/false, /*allowY=*/false,
+        // The X of `counters_GEX_CHARGE` reads the face's own SVar, which measure() binds from svars.
+        result.presentSelector = ValidSelector::parse(selector, /*allowX=*/true, /*allowY=*/false,
                                                       /*allowCombatRefs=*/true);
         for (const QString &part : result.presentSelector.unsupported) {
             result.reasons.append(QStringLiteral("selector:") + part);
@@ -681,6 +684,9 @@ QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars, b
             check(thirdSvarCompare.operandSVar);
         }
     }
+    if (hasPresence && presentSelector.usesX()) {
+        check(presentSelector.xVar); // `counters_GEX_CHARGE`: the value must be computable from svars
+    }
     if (hasPresence && !presentCompare.operandSVar.isEmpty()) {
         check(presentCompare.operandSVar);
     }
@@ -717,9 +723,17 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
     if (hasPresence) {
         int total = 0;
         bool known = true;
+        // `counters_GEX_CHARGE`: the selector's X is the face's SVar, evaluated on this board like CheckSVar$.
+        ValidSelector selector = presentSelector;
+        if (selector.usesX()) {
+            const std::optional<int> x = evalSVar(selector.xVar, board, svars);
+            if (x) {
+                selector.bindX(*x);
+            }
+        }
         const auto scan = [&](const QList<CardFacts> &cards) {
             for (const CardFacts &card : cards) {
-                const Match m = presentSelector.matches(card);
+                const Match m = selector.matches(card);
                 if (m == Match::Unknown) {
                     known = false;
                 } else if (m == Match::Yes) {

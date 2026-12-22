@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Connive (CR 701.50): the support side. The resolve side is game/effects/connive_handler.cpp in the network library.
 //
 // "Draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on this creature." The

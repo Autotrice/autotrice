@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "token_effect.h"
 
 #include "count_expr.h"
@@ -158,7 +160,13 @@ TokenEffect::EndStep TokenEffect::endStepFromName(const QString &name)
     if (v == QLatin1String("YourExileUpkeep")) {
         return EndStep::YourExileUpkeep;
     }
-    return EndStep::None; // Hand, Library, ...: no end-step duty runs them
+    if (v == QLatin1String("Hand")) {
+        return EndStep::ReturnToHand;
+    }
+    if (v == QLatin1String("SacrificeUpkeep")) {
+        return EndStep::SacrificeUpkeep;
+    }
+    return EndStep::None; // Library, ...: no end-step duty runs them
 }
 
 bool tokenParamReadsTarget(const QString &text, const QMap<QString, QString> *svars)
@@ -291,23 +299,9 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("AtEOT")) {
-            if (value == QLatin1String("Exile")) {
-                effect.atEot = TokenEffect::EndStep::Exile;
-            } else if (value == QLatin1String("Sacrifice")) {
-                effect.atEot = TokenEffect::EndStep::Sacrifice;
-            } else if (value == QLatin1String("Destroy")) {
-                effect.atEot = TokenEffect::EndStep::Destroy;
-            } else if (value == QLatin1String("ExileCombat")) {
-                effect.atEot = TokenEffect::EndStep::ExileCombat;
-            } else if (value == QLatin1String("SacrificeCombat")) {
-                effect.atEot = TokenEffect::EndStep::SacrificeCombat;
-            } else if (value == QLatin1String("YourSacrifice")) {
-                effect.atEot = TokenEffect::EndStep::YourSacrifice;
-            } else if (value == QLatin1String("YourExile")) {
-                effect.atEot = TokenEffect::EndStep::YourExile;
-            } else if (value == QLatin1String("YourSacrificeUpkeep")) {
-                effect.atEot = TokenEffect::EndStep::YourSacrificeUpkeep;
-            } else {
+            // The shared end-step reader names the action and its moment.
+            effect.atEot = TokenEffect::endStepFromName(value);
+            if (effect.atEot == TokenEffect::EndStep::None) {
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("RememberTokens") || key == QLatin1String("RememberOriginalTokens")) {

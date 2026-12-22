@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // PreventDamage: the support side. The resolve side is game/effects/prevent_damage_handler.cpp in the network
 // library. A prevention shield ("prevent the next N damage that would be dealt to target creature this turn") on the
 // ability's own permanent, one targeted permanent or one targeted player (keyed with card id -1). The amount is an
