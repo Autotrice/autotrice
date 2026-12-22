@@ -125,7 +125,13 @@ struct StackTargetKinds
     QList<Term> terms;
     QStringList unsupported;
 
-    static StackTargetKinds parse(const QString &text, const Options &options = {});
+    static StackTargetKinds parse(const QString &text, const Options &options);
+    /// GCC can't use Options' member initializers in a default argument inside this class, so the plain form is an
+    /// overload.
+    static StackTargetKinds parse(const QString &text)
+    {
+        return parse(text, Options{});
+    }
 
     [[nodiscard]] bool isSupported() const
     {
