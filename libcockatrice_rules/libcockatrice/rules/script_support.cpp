@@ -185,14 +185,16 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
         {"Discard",
          {"Mode", "NumCards", "Defined", "DefinedCards", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid",
-          "RememberDiscarded", "RememberDiscardingPlayers", "RevealNumber"}},
-        // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
-        // T6u: ValidCard$ is Forge's other name for the sacrificed card set (read as SacValid$ when that is absent),
-        // ChangeNum$ is its generic amount (read as Amount$ when that is absent), and Mode$ TgtChoose is the default
-        // pick the arm already asks (the affected player chooses).
+          "RememberDiscarded", "RememberDiscardingPlayers", "RevealNumber", "PayerIsYou"}},
+        // PayerIsYou$ True (on Discard and Sacrifice): an unless-cost payment link, where "you" in the card filter is
+        // the affected player paying it (CR 118.3), not the link's controller. RememberSacrificed (LKI-PAID): the
+        // sacrificed cards stay remembered for the later links of the resolve. T6u: ValidCard$ is Forge's other name
+        // for the sacrificed card set (read as SacValid$ when that is absent), ChangeNum$ is its generic amount (read
+        // as Amount$ when that is absent), and Mode$ TgtChoose is the default pick the arm already asks (the affected
+        // player chooses).
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
-          "RememberSacrificed", "Exploit", "Random"}},
+          "RememberSacrificed", "Exploit", "Random", "PayerIsYou"}},
         // LIFE-MANA-SMALL (#2059) APIs Balance, BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
         // ExchangePower are not listed: no server handler resolves them yet, so their cards stay manual (#2286).
         // checkLifeManaSmallParam keeps their parameter readers for when the handlers land.

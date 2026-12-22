@@ -2541,6 +2541,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::HistoryCast:
             if (board.turnHistory) {
+                const QStringList types = node.cardTypes ? cardTypeWords() : QStringList{};
                 std::optional<int> casterId;
                 if (node.castByTriggeredPlayer) {
                     casterId = board.triggeredPlayerId;
@@ -2549,7 +2550,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                         casterId = board.triggeredActivator->id;
                     }
                 } else {
-                    value = board.turnHistory->countCasts(node.spellFilter, board.viewerId, board.sourceIdentity);
+                    value =
+                        board.turnHistory->countCasts(node.spellFilter, board.viewerId, board.sourceIdentity, types);
                     break;
                 }
                 if (casterId) {
@@ -2560,7 +2562,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                             theirs.casts.append(cast);
                         }
                     }
-                    value = theirs.countCasts(node.spellFilter, board.viewerId, board.sourceIdentity);
+                    value = theirs.countCasts(node.spellFilter, board.viewerId, board.sourceIdentity, types);
                 }
             }
             break;
@@ -4596,16 +4598,24 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     // `.ControlledBy TriggeredPlayer|TriggeredActivator` form: the caster is judged here, the rest by the spell filter.
     if (keyword.startsWith(QLatin1String("ThisTurnCast_"))) {
         QString filterText = keyword.mid(13);
+        QString argText = arg;
+        // `$CardTypes`: the distinct card types of the matching casts instead of their number (April O'Neil).
+        for (QString *text : {&filterText, &argText}) {
+            if (text->endsWith(QLatin1String("$CardTypes"))) {
+                text->chop(10);
+                node->cardTypes = true;
+            }
+        }
         bool theirCasts = false;
         bool activatorCasts = false;
         if ((filterText.endsWith(QLatin1String(".ControlledBy")) ||
              filterText.endsWith(QLatin1String("+ControlledBy"))) &&
-            (arg == QLatin1String("TriggeredPlayer") || arg == QLatin1String("TriggeredActivator"))) {
+            (argText == QLatin1String("TriggeredPlayer") || argText == QLatin1String("TriggeredActivator"))) {
             filterText.chop(13);
-            theirCasts = arg == QLatin1String("TriggeredPlayer");
-            activatorCasts = arg == QLatin1String("TriggeredActivator");
-        } else if (!arg.isEmpty()) {
-            filterText += QLatin1Char(' ') + arg;
+            theirCasts = argText == QLatin1String("TriggeredPlayer");
+            activatorCasts = argText == QLatin1String("TriggeredActivator");
+        } else if (!argText.isEmpty()) {
+            filterText += QLatin1Char(' ') + argText;
         }
         node->kind = Node::HistoryCast;
         node->castByTriggeredPlayer = theirCasts;
