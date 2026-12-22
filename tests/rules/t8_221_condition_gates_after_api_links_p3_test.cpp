@@ -129,15 +129,15 @@ QString card(const char *name)
 // The source permanent remembers the exiled spell from the earlier resolve; the Play gate reads that stored set.
 TEST(T8_221ConditionGates, StoredRememberedAmountIsReadable)
 {
-    EXPECT_FALSE(has(reasonsFor(card("Spell Queller")), QStringLiteral("condition:Remembered")))
+    EXPECT_TRUE(reasonsFor(card("Spell Queller")).isEmpty())
         << reasonsFor(card("Spell Queller")).join(' ').toStdString();
 }
 
-// The reflexive trigger runs in the same resolve as the Dig, so the set the Dig planned is in hand.
+// The reflexive trigger runs in the same resolve as the Dig, so the set the Dig planned is in hand (and stored on the
+// permanent by the time the reflex guard reads it).
 TEST(T8_221ConditionGates, ReflexiveTriggerSeesTheParentChainsRememberedCards)
 {
-    EXPECT_FALSE(
-        has(reasonsFor(card("Gilgamesh, Master-at-Arms")), QStringLiteral("condition:Remembered-without-producer")))
+    EXPECT_TRUE(reasonsFor(card("Gilgamesh, Master-at-Arms")).isEmpty())
         << reasonsFor(card("Gilgamesh, Master-at-Arms")).join(' ').toStdString();
 }
 
@@ -145,9 +145,8 @@ TEST(T8_221ConditionGates, ReflexiveTriggerSeesTheParentChainsRememberedCards)
 // re-reads the count when the step runs, so it may read the cards, not only their size.
 TEST(T8_221ConditionGates, AGateReadsThePlannedSetsPropertiesWhenTheGuardIsReread)
 {
-    EXPECT_FALSE(afterReason(reasonsFor(card("Rowdy Crew")))) << reasonsFor(card("Rowdy Crew")).join(' ').toStdString();
-    EXPECT_FALSE(afterReason(reasonsFor(card("Essence Flux"))))
-        << reasonsFor(card("Essence Flux")).join(' ').toStdString();
+    EXPECT_TRUE(reasonsFor(card("Rowdy Crew")).isEmpty()) << reasonsFor(card("Rowdy Crew")).join(' ').toStdString();
+    EXPECT_TRUE(reasonsFor(card("Essence Flux")).isEmpty()) << reasonsFor(card("Essence Flux")).join(' ').toStdString();
 }
 
 // Still manual: the gate on the target after damage reads a keyword selector, which the link facts cannot prove

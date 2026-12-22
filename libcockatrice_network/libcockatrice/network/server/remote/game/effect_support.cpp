@@ -1027,6 +1027,23 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
         board.remembered = list;
         board.rememberedAmount = ctx.remembered->amount;
+    } else if (ctx.sourcePermanent && source == ctx.sourcePermanent && source->isRememberedKnown() &&
+               source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        // F3-5: no earlier link of this resolve remembered: the source permanent's stored cards stand for them,
+        // the same fallback the ConditionPresent gate reads (link_condition_gate.cpp, Kind::Remembered). Without
+        // known stored memory the list stays unset, so a count over it is manual, never zero.
+        QList<rules::CardFacts> list;
+        for (const Server_Card *card : source->getRememberedCards()) {
+            const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
+            rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+            if (card->getFaceDown()) {
+                facts.typesKnown = false;
+                facts.powerKnown = false;
+                facts.cmcKnown = false;
+            }
+            list.append(facts);
+        }
+        board.remembered = list;
     }
     // Imprinted$...: the cards an earlier link of this resolve imprinted (a spell has no permanent to keep them on).
     if (ctx.remembered && !ctx.remembered->imprinted.isEmpty()) {
@@ -4379,7 +4396,7 @@ struct DrawLine
     int rankClass = 0;
     QString kind;
     const Server_Card *holder = nullptr;
-    bool prevent = false; ///< t5b: `Prevent$ True`: the draw is skipped
+    bool prevent = false;  ///< t5b: `Prevent$ True`: the draw is skipped
     bool optional = false; ///< t8-339: `Prevent$ True | Optional$ True`: the controller is asked first
     const Server_Player *controller = nullptr; ///< who answers an optional line
 };
