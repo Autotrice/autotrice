@@ -12,6 +12,7 @@
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -518,7 +519,7 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
         const Server_CardZone *own = card->getZone();
         const Server_Player *owner = own ? qobject_cast<const Server_Player *>(own->getPlayer()) : nullptr;
         const bool ringGrant = card->isRingBearer() && owner && serverrules::ringLevelOf(owner) >= 2;
-        if (!cache->anyTriggerGrant && !cache->anyStaticGrantor && !ringGrant) {
+        if (!cache->anyTriggerGrant && !cache->anyStaticGrantor && !cache->anyGainedAbilities && !ringGrant) {
             return result;
         }
     }
@@ -541,11 +542,31 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
         }
         result.lines.append({line.source, line.face, grant.triggers});
     });
+    // GRANTED-ABILITIES-REST: GainsTriggerAbsOf$ gives the printed triggered abilities of the cards it names, offered
+    // like a granted trigger but named after the card the ability is printed on (its SVars hold the chain).
+    for (const GainedAbility &gained : gainedAbilitiesOf(game, library, card, true)) {
+        if (!gained.svar.startsWith(QLatin1String("#T"))) {
+            continue;
+        }
+        result.lines.append({gained.grantor, gained.face, {gained.svar}, true, gained.printedOn});
+    }
     return result;
 }
 
-QList<GainedAbility>
-gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+rules::ScriptAbility grantedTriggerLineOf(const rules::CardFace &face, const QString &svar)
+{
+    if (svar.startsWith(QLatin1String("#T"))) {
+        bool ok = false;
+        const int index = svar.mid(2).toInt(&ok);
+        return ok && index >= 0 && index < face.triggers.size() ? face.triggers[index] : rules::ScriptAbility();
+    }
+    return rules::effectTriggerLine(face.svars.value(svar));
+}
+
+QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       const Server_Card *card,
+                                       bool includeTriggers)
 {
     QList<GainedAbility> result;
     const Server_CardZone *own = card ? card->getZone() : nullptr;
@@ -567,7 +588,8 @@ gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
     walk.forEach([&](const ContinuousStatic &line) {
         if (line.effect || line.uncertain ||
             (!line.ability->has(QStringLiteral("GainsAbilitiesOf")) &&
-             !line.ability->has(QStringLiteral("GainsAbilitiesOfDefined")))) {
+             !line.ability->has(QStringLiteral("GainsAbilitiesOfDefined")) &&
+             !line.ability->has(QStringLiteral("GainsTriggerAbsOf")))) {
             return; // cheap test first: most statics grant nothing
         }
         const rules::GainedAbilities gains = rules::GainedAbilities::parse(*line.ability, *line.face);
@@ -576,11 +598,12 @@ gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
             return;
         }
         QSet<QString> seen;
-        const auto add = [&](const rules::CardFace *face, const QString &svar, const rules::ScriptAbility &ability) {
+        const auto add = [&](const rules::CardFace *face, const QString &svar, const rules::ScriptAbility &ability,
+                             const Server_Card *printedOn) {
             const QString name = face->name + svar;
             if (!seen.contains(name)) {
                 seen.insert(name);
-                result.append({line.source, face, svar, grantKey(line, name), ability});
+                result.append({line.source, face, svar, grantKey(line, name), ability, printedOn});
             }
         };
         // One card the abilities may come from: @p player's, on the battlefield when @p table (else in a graveyard or
@@ -598,31 +621,45 @@ gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
                 facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
                 facts.youOwn = player == line.player;
             }
-            if (gains.fromDefined == rules::GainedAbilities::FromDefined::ChosenCard) {
-                // factsOf is asked with the static's source, so the chosen cards are known here.
-                if (!facts.chosenCardKnown || !facts.isChosenCard) {
-                    return;
+            bool gainsActivated = gains.hasFrom;
+            if (gainsActivated) {
+                if (gains.fromDefined == rules::GainedAbilities::FromDefined::ChosenCard) {
+                    // factsOf is asked with the static's source, so the chosen cards are known here.
+                    gainsActivated = facts.chosenCardKnown && facts.isChosenCard;
+                } else if (gains.fromDefined == rules::GainedAbilities::FromDefined::None) {
+                    gainsActivated = gains.from.matches(facts) == rules::Match::Yes;
                 }
-            } else if (gains.fromDefined == rules::GainedAbilities::FromDefined::None &&
-                       gains.from.matches(facts) != rules::Match::Yes) {
+            }
+            const bool gainsTriggered =
+                includeTriggers && gains.hasTriggersFrom && gains.triggersFrom.matches(facts) == rules::Match::Yes;
+            if (!gainsActivated && !gainsTriggered) {
                 return;
             }
             if (!table || !serverrules::losesIntrinsicAbilities(library, from)) {
-                for (int i = 0; i < face->abilities.size(); ++i) {
-                    const QString svar = QStringLiteral("#%1").arg(i);
-                    const rules::ScriptAbility ability = rules::grantedAbilityLine(*face, svar);
-                    if (ability.kind == QLatin1String("AB") && gains.filter.accepts(ability)) {
-                        add(face, svar, ability);
+                if (gainsActivated) {
+                    for (int i = 0; i < face->abilities.size(); ++i) {
+                        const QString svar = QStringLiteral("#%1").arg(i);
+                        const rules::ScriptAbility ability = rules::grantedAbilityLine(*face, svar);
+                        if (ability.kind == QLatin1String("AB") && gains.filter.accepts(ability)) {
+                            add(face, svar, ability, from);
+                        }
+                    }
+                }
+                // GRANTED-ABILITIES-REST: GainsTriggerAbsOf$ copies the printed triggered abilities too (Koh, the Face
+                // Stealer). `#T<n>` is the marker the offer path resolves back to face->triggers[n].
+                if (gainsTriggered) {
+                    for (int i = 0; i < face->triggers.size(); ++i) {
+                        add(face, QStringLiteral("#T%1").arg(i), face->triggers[i], from);
                     }
                 }
             }
-            if (facts.types.contains(QLatin1String("Land"))) {
+            if (gainsActivated && facts.types.contains(QLatin1String("Land"))) {
                 for (const auto &[type, letter] : basics) {
                     if (facts.types.contains(type)) {
                         const rules::ScriptAbility mana =
                             rules::ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ ") + letter);
                         if (gains.filter.accepts(mana)) {
-                            add(face, QLatin1Char('#') + letter, mana);
+                            add(face, QLatin1Char('#') + letter, mana, from);
                         }
                     }
                 }
