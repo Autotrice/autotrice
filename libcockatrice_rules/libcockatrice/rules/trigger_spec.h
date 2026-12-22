@@ -264,7 +264,10 @@ struct TriggerSpec
         YouAreMonarch,
         OpponentIsMonarch,
         YouHaveInitiative,
-        YouHaveMostLife ///< `You.withMostLife`: no other player has more life
+        YouHaveMostLife, ///< `You.withMostLife`: no other player has more life
+        /// `You.committedCrimeThisTurn`: the watcher's controller committed a crime this turn (CR 700.13), the turn
+        /// history's per-player count the CommitCrime trigger also reads.
+        YouCommittedCrimeThisTurn
     };
     DesignationCondition designation = DesignationCondition::None;
     /// Phase: `Revolt$ True`, an intervening "if" that a permanent you controlled left the battlefield this turn;

@@ -93,7 +93,8 @@ inline bool designationCondition(const QString &text, TriggerSpec::DesignationCo
         {QStringLiteral("You.isMonarch"), TriggerSpec::DesignationCondition::YouAreMonarch},
         {QStringLiteral("Opponent.isMonarch"), TriggerSpec::DesignationCondition::OpponentIsMonarch},
         {QStringLiteral("You.hasInitiative"), TriggerSpec::DesignationCondition::YouHaveInitiative},
-        {QStringLiteral("You.withMostLife"), TriggerSpec::DesignationCondition::YouHaveMostLife}};
+        {QStringLiteral("You.withMostLife"), TriggerSpec::DesignationCondition::YouHaveMostLife},
+        {QStringLiteral("You.committedCrimeThisTurn"), TriggerSpec::DesignationCondition::YouCommittedCrimeThisTurn}};
     const auto found = designations.constFind(text.trimmed());
     if (found == designations.constEnd()) {
         return false;
