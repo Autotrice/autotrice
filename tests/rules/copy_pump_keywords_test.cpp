@@ -32,4 +32,6 @@ TEST(CopyPumpKeywords, WithoutAtEotStaysManual)
     // A populate copies with no exceptions, so its pumped keywords stay manual: the handler refuses them (#2290).
     EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste | AtEOT$ Sacrifice")
                     .contains(QStringLiteral("copy:exceptions")));
+    // Haste until end of turn is no exception for a populate (pumpIsHasteUntilEot is false there), so it stays manual.
+    EXPECT_FALSE(reasons("DB$ CopyPermanent | Populate$ True | PumpKeywords$ Haste | PumpDuration$ EOT").isEmpty());
 }

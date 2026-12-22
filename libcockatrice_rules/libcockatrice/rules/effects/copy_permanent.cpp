@@ -107,9 +107,11 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         }
     }
     // `PumpKeywords$` on tokens that leave at the next end step is applied as keywords on the token (a token made
-    // this turn only outlives the pump by an end step it doesn't survive); otherwise it stays manual.
+    // this turn only outlives the pump by an end step it doesn't survive); otherwise it stays manual. A populate
+    // copies with no exceptions (copy_permanent_handler.cpp modsOf), so its pump is never applied as keywords.
     const bool pumpAsKeywords = spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
-                                (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot());
+                                (spec.atEot != TokenEffect::EndStep::None || spec.pumpIsHasteUntilEot()) &&
+                                !spec.populate;
     // A Clone that lasts until end of turn is undone at cleanup (Server_Card::setTempCopy).
     const bool tempClone = spec.api == CopySpec::Api::Clone && (spec.duration == CopySpec::Duration::EndOfTurn ||
                                                                 spec.duration == CopySpec::Duration::UntilYourNextTurn);
@@ -149,7 +151,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
              (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
         }
-        // PumpKeywords$ without AtEOT$ is not a copy exception; a populate with exceptions is left manual too.
+        // PumpKeywords$ without AtEOT$ is not a copy exception; a populate with exceptions (pumped keywords
+        // included) is left manual too.
         const bool exceptions = spec.nonLegendary || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
                                 spec.setsPower || spec.setsToughness || spec.setsColor || spec.setsCreatureTypes ||
                                 spec.removeCardTypes || spec.removeSubTypes || !spec.newName.isEmpty();
@@ -159,9 +162,6 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         const bool tokenTarget = targeted && !spec.targetsController() && targetsOnlyTokens(spec);
         if ((tokenTarget && (exceptions || (!spec.pumpKeywords.isEmpty() && !spec.pumpIsHasteUntilEot()))) ||
             (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || (spec.populate && exceptions) ||
-            // A populate copies with no exceptions; pumped keywords other than an end-of-turn haste are one
-            // (copy_permanent_handler.cpp modsOf), so the handler leaves them by hand (#2290).
-            (spec.populate && !spec.pumpKeywords.isEmpty() && !spec.pumpIsHasteUntilEot()) ||
             (!spec.definedName.isEmpty() && (exceptions || !spec.pumpKeywords.isEmpty()))) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }
