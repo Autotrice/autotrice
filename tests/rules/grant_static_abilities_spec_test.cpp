@@ -114,7 +114,7 @@ TEST(GrantStaticAbilitiesSpecTest, CantRegenerateIsGranted)
     EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();
     EXPECT_EQ(s.statics, QStringList{"St"});
     // A selector the regenerate reader can't judge keeps the line manual, with the inner reason.
-    const AnimateSpec damaged = parse(kAnimate, {{"St", "Mode$ CantRegenerate | ValidCard$ Creature.DamagedBy"}});
+    const AnimateSpec damaged = parse(kAnimate, {{"St", "Mode$ CantRegenerate | ValidCard$ Creature.blockingSource"}});
     EXPECT_FALSE(damaged.isSupported());
     EXPECT_TRUE(damaged.unsupported.contains("grants:staticAbilities.CantRegenerate"));
 }
