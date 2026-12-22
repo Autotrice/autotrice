@@ -2248,22 +2248,48 @@ bool manaTypeMayBeReplaced(Server_Game *game, const rules::CardScriptLibrary &li
         const auto &produce = rules::cachedReplacementSpec(face, line).manaProduce;
         return !produce.bodyRead || produce.needsChoice || produce.type >= 0 || produce.color >= 0;
     };
+    // Its own lines, or ones a static of it grants (AddReplacementEffect$).
+    const auto printsOne = [&](const rules::CardFace &face) {
+        for (const rules::ScriptAbility &line : face.replacements) {
+            if (changesType(face, line)) {
+                return true;
+            }
+        }
+        for (const rules::ScriptAbility &line : face.statics) {
+            for (const char *key : {"AddReplacementEffect", "AddReplacementEffects"}) {
+                for (const QString &name :
+                     line.param(QLatin1String(key)).split(QStringLiteral(" & "), Qt::SkipEmptyParts)) {
+                    if (changesType(face, rules::ScriptAbility::parse(face.svars.value(name.trimmed())))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    };
     const auto search = [&] {
         for (const Server_Player *player : livePlayers(game)) {
             for (const char *name : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
                 const Server_CardZone *zone = player->getZones().value(name, nullptr);
                 for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                     const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
-                    if (face && std::any_of(face->replacements.cbegin(), face->replacements.cend(),
-                                            [&](const auto &line) { return changesType(*face, line); })) {
+                    if (face && printsOne(*face)) {
                         return true;
                     }
                 }
             }
         }
-        for (const EffectReplacementSource &effect : effectReplacementSources(game, library)) {
-            if (effect.face && std::any_of(effect.lines.cbegin(), effect.lines.cend(),
-                                           [&](const auto &line) { return changesType(*effect.face, line); })) {
+        // Read from the records themselves: effectReplacementSources also judges granted lines, which reads facts and
+        // would come back here.
+        for (const EffectStatic &effect : game->getEffectStatics()) {
+            if (effect.replacements.isEmpty()) {
+                continue;
+            }
+            const Server_Card *source = effectSourceCard(game, effect);
+            const rules::CardFace *face = source ? printedFaceOf(library, source) : nullptr;
+            if (face && std::any_of(effect.replacements.cbegin(), effect.replacements.cend(), [&](const QString &name) {
+                    return changesType(*face, rules::ScriptAbility::parse(face->svars.value(name)));
+                })) {
                 return true;
             }
         }
