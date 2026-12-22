@@ -5317,6 +5317,38 @@ bool Server_Game::releaseHandSizeHoldIfMet(GameEventStorage &ges)
     return true;
 }
 
+namespace
+{
+/// BEGIN-TURN-SKIP: whether a permanent on the board skips @p turnPlayerId's extra turn
+/// (rules::ReplacementSpec::ExtraTurnSkip: "if a player would begin an extra turn, that player skips that turn
+/// instead"). The line's controller may be that player, an opponent, or (unnamed) every player.
+bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibrary *library, int turnPlayerId)
+{
+    if (!library) {
+        return false;
+    }
+    for (Server_AbstractPlayer *each : game.getPlayers()) {
+        const auto *player = qobject_cast<const Server_Player *>(each);
+        const Server_CardZone *table =
+            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(*library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (spec.kind == rules::ReplacementSpec::ExtraTurnSkipLine &&
+                    spec.extraTurnSkip.appliesTo(turnPlayerId, player->getPlayerId())) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+} // namespace
+
 void Server_Game::nextTurn(bool force)
 {
     QMutexLocker locker(&gameMutex);
@@ -5417,13 +5449,17 @@ void Server_Game::nextTurn(bool force)
                     .allowed();
         }
     }
+    const rules::CardScriptLibrary *standingLibrary =
+        room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
     // CR 500.7: extra turns go first, the most recently added one before the others. A turn its player skips
     // (500.11) is not taken, and the next one in the queue is.
     while (beginTurnAllowed && !rules->extraTurnQueue.isEmpty()) {
         const RulesState::PendingExtraTurn extraTurn = rules->extraTurnQueue.takeLast();
         const int extraPlayer = extraTurn.playerId;
         Server_AbstractPlayer *extra = players.value(extraPlayer);
-        if (!extra || extra->getConceded() || takeSkippedTurn(extraPlayer)) {
+        // BEGIN-TURN-SKIP: a standing "that player skips that turn instead" line drops the extra turn.
+        if (standingSkipsExtraTurn(*this, standingLibrary, extraPlayer) || !extra || extra->getConceded() ||
+            takeSkippedTurn(extraPlayer)) {
             continue;
         }
         rolledFirstPlayer = -1;
@@ -7060,6 +7096,30 @@ void Server_Game::noteAttackedPlayer(QPair<quintptr, int> source, int playerId, 
             }
         }
     }
+}
+
+void Server_Game::noteBlocksLocked(bool locked)
+{
+    rules::TurnHistory &history = editTurnHistory();
+    const int combat = history.combatsBegun;
+    if (!locked) {
+        history.blockersByCombat.remove(combat);
+        serverrules::invalidateActiveEvalCache(this);
+        return;
+    }
+    // Union, never shrink: a blocker that leaves combat still blocked this turn (rule 509.1h).
+    QSet<QPair<quintptr, int>> &blockers = history.blockersByCombat[combat];
+    for (const auto &attack : getCombat().getAttacks()) {
+        for (const auto &entry : attack.blockers) {
+            Server_AbstractPlayer *owner = getPlayers().value(entry.first, nullptr);
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *blocker = table ? table->getCard(entry.second) : nullptr;
+            if (blocker) {
+                blockers.insert(qMakePair(quintptr(blocker), blocker->getZoneChanges()));
+            }
+        }
+    }
+    serverrules::invalidateActiveEvalCache(this);
 }
 
 int Server_Game::getTurnHistoryEpoch() const
