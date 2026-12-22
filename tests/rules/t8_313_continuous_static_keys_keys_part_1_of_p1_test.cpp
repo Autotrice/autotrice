@@ -76,7 +76,8 @@ TEST(ContinuousGrantedAbility, DealDamageWithGatedGainControlRider)
         "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddAbility$ Hit\n"
         "SVar:Hit:AB$ DealDamage | Cost$ T Unattach<OriginalHost/Test Relic> | NumDmg$ 2 | DamageSource$ OriginalHost "
         "| ValidTgts$ Creature | SubAbility$ Take\n"
-        "SVar:Take:DB$ GainControl | NewController$ TargetedController | Defined$ OriginalHost | ConditionDefined$ Self "
+        "SVar:Take:DB$ GainControl | NewController$ TargetedController | Defined$ OriginalHost | ConditionDefined$ "
+        "Self "
         "| ConditionPresent$ Ninja | ConditionCompare$ EQ0\n");
     const QStringList reasons = reasonsOf(f);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
