@@ -1149,7 +1149,9 @@ static bool unpromptedPick(const ScriptAbility &ability);
 static bool builtInGuardable(const ScriptAbility &ability,
                              const QMap<QString, QString> &svars,
                              bool targetStays = false,
-                             bool rememberedGate = false)
+                             bool rememberedGate = false,
+                             bool imprintedGate = false,
+                             bool memoryReadable = false)
 {
     static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
                                        "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone", "Sacrifice"};
@@ -1181,8 +1183,11 @@ static bool builtInGuardable(const ScriptAbility &ability,
         if (pair.first == QLatin1String("SubAbility")) {
             continue;
         }
-        if (asking.contains(pair.first) || value.contains(QLatin1String("Remembered")) ||
-            value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {
+        // A Remembered amount or property is readable when the set it reads is planned (memoryReadable): the
+        // resolver hands the guard those cards when the step is reached.
+        if (asking.contains(pair.first) || (value.contains(QLatin1String("Remembered")) && !memoryReadable) ||
+            (value.contains(QLatin1String("Imprinted")) && !imprintedGate) ||
+            value.contains(QLatin1String("ChosenCard"))) {
             return false;
         }
     }
@@ -1275,7 +1280,9 @@ static bool branchGuardable(const CardFace &face, const ScriptAbility &branch, c
 static bool guardedWhenReached(const CardFace &face,
                                const ScriptAbility &ability,
                                bool targetStays = false,
-                               bool rememberedGate = false)
+                               bool rememberedGate = false,
+                               bool imprintedGate = false,
+                               bool memoryReadable = false)
 {
     // The server resolves the plain forms of these outside their registered handlers (which take only special forms),
     // so no guard exists for them.
@@ -1284,11 +1291,11 @@ static bool guardedWhenReached(const CardFace &face,
                api == QLatin1String("Token") || api == QLatin1String("Draw");
     };
     // F1-5: the plain built-in forms of those APIs are guarded too (Step::guard in the resolver).
-    const auto guardable = [&](const ScriptAbility &link, bool stays = false) {
-        return builtInGuardable(link, face.svars, stays, rememberedGate) ||
+    const auto guardable = [&](const ScriptAbility &link, bool stays = false, bool imprinted = false) {
+        return builtInGuardable(link, face.svars, stays, rememberedGate, imprinted, memoryReadable) ||
                (EffectRegistry::instance().find(link.api) && !plainFormOutsideHandler(link.api));
     };
-    if (!guardable(ability, targetStays)) {
+    if (!guardable(ability, targetStays, imprintedGate)) {
         return false;
     }
     const QString condition = conditionTextOf(ability);
@@ -3391,6 +3398,9 @@ struct ChainFlow
     /// T5b: an earlier rememberer's set may not be there when the gate runs: Token remembers the token groups it
     /// makes, which do not exist while the chain is planned.
     bool rememberedPending = false;
+    /// IMPRINT-GATE: an earlier link imprints the card it moves (`Imprint$ True` / `ImprintCards$`), so a later
+    /// `ConditionDefined$ Imprinted` gate reads the imprinted set when its step is reached.
+    bool imprintedPlanned = false;
     /// DR2g: an earlier `RememberDamaged$ True` link can damage a player. The Remembered list holds permanents only,
     /// so its size (`Remembered$Amount`) would miss them.
     bool rememberedMayMissPlayers = false;
@@ -3726,15 +3736,22 @@ void checkChain(const CardFace &face,
             // only a set that may still be pending (Token's groups) keeps the gate manual.
             const bool rememberedGate = remembered && gate.defined.kind == DefinedSpec::Remembered &&
                                         !gate.parentTarget && flow.rememberedPlanned && !flow.rememberedPending;
+            // IMPRINT-GATE: the same for a gate on the cards an earlier link imprinted: the guard reads the
+            // imprinted set (the source's plus the plan's) when the step is reached.
+            const bool imprinted = !gate.onBattlefield && gate.defined.kind == DefinedSpec::Imprinted;
+            const bool imprintedGate = imprinted && flow.imprintedPlanned;
             // A targeted gate reads the card where the earlier links left it. That is only wrong when it may have
             // left the battlefield (CR 608.2h): a selector that reads what a card keeps in every zone (types,
             // colours, name, mana value) gives the same answer after a move, so the guard may re-read it.
+            // A gate on the link's own target is read live: the target is chosen when this link runs, so no
+            // earlier link can have moved it (a ParentTarget gate is the earlier chain's target, not this one's).
+            const bool ownTargetLink = ability.has(QStringLiteral("ValidTgts")) && !gate.parentTarget;
             const bool targetMoveStable =
                 !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
                 linkfacts::selectorSurvivesMove(ability.param(QStringLiteral("ConditionPresent")));
             const bool targetMovedGate =
                 !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted && !targetMoveStable &&
-                (flow.targetMoved || flow.writes.targetLinks > 1 || ability.has(QStringLiteral("ValidTgts")));
+                !ownTargetLink && (flow.targetMoved || flow.writes.targetLinks > 1);
             const bool isPausingLink = pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
                                        ability.api == QLatin1String("Surveil");
             const bool pausesConditionHere = flow.plain && !flow.paused && !ability.has(QStringLiteral("Optional")) &&
@@ -3745,11 +3762,14 @@ void checkChain(const CardFace &face,
             // the earlier links write still refuses through `disturbed` above.
             const bool guardOk =
                 guardedWhenReached(face, ability,
-                                   (!flow.targetMoved || targetMoveStable) && flow.writes.targetLinks <= 1 &&
-                                       !ability.has(QStringLiteral("ValidTgts")),
-                                   rememberedGate);
+                                   ownTargetLink || ((!flow.targetMoved || targetMoveStable) &&
+                                                     flow.writes.targetLinks <= 1 &&
+                                                     !ability.has(QStringLiteral("ValidTgts"))),
+                                   rememberedGate, imprintedGate,
+                                   flow.rememberedPlanned && !flow.rememberedPending);
             if ((disturbed || xMayChange) &&
-                !((guardOk && (!remembered || rememberedGate) && !targetMovedGate) || pausesConditionHere)) {
+                !((guardOk && (!remembered || rememberedGate) && (!imprinted || imprintedGate) && !targetMovedGate) ||
+                  pausesConditionHere)) {
                 reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
             } else if (targetMovedGate && flow.targetMoved && flow.paused && isPausingLink) {
                 // A second or later pause is a resume-segment link: the server measures no gate there, so it would
@@ -4508,6 +4528,12 @@ void checkChain(const CardFace &face,
             } else {
                 flow.rememberedPending = true;
             }
+        }
+        // IMPRINT-GATE: an earlier link imprints cards the resolver can read at step time (the source's imprinted
+        // cards, plus the ones the plan keeps in game/effect_handler.h).
+        if (key.startsWith(QLatin1String("Imprint")) && !value.trimmed().isEmpty() &&
+            value.trimmed() != QLatin1String("False")) {
+            flow.imprintedPlanned = true;
         }
     }
     if (ability.api == QLatin1String("ChangeZone") &&
