@@ -4451,11 +4451,10 @@ private:
         // W21-9 ZONE-CHOOSER: a Chooser$ naming one player the trigger already carries (`Chooser$
         // TriggeredTarget`) makes that player the picker. The other Chooser$ forms keep their own reader.
         const QString chooserWord = link.param(QStringLiteral("Chooser")).trimmed();
-        if (chooser &&
-            rules::PlayerSpec::parse(chooserWord == QLatin1String("DefendingPlayer")
-                                         ? QStringLiteral("TriggeredDefendingPlayer")
-                                         : chooserWord)
-                .usesTriggered()) {
+        if (chooser && rules::PlayerSpec::parse(chooserWord == QLatin1String("DefendingPlayer")
+                                                    ? QStringLiteral("TriggeredDefendingPlayer")
+                                                    : chooserWord)
+                           .usesTriggered()) {
             if (const QString reason = effecthandlers::chooserFor(link, ctx, chooser, chooser); !reason.isEmpty()) {
                 return reason;
             }

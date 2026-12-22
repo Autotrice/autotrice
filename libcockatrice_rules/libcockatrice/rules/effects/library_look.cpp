@@ -226,9 +226,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         // ChangeType$ is the older spelling of the same pick filter (Chrome Courier). One filter only: a Dig that
         // names both and disagrees with itself stays manual.
         const QString changeType = ability.param(QStringLiteral("ChangeType")).trimmed();
-        if (changeType.isEmpty() ||
-            (!ability.param(QStringLiteral("ChangeValid")).trimmed().isEmpty() &&
-             ability.param(QStringLiteral("ChangeValid")).trimmed() != changeType)) {
+        if (changeType.isEmpty() || (!ability.param(QStringLiteral("ChangeValid")).trimmed().isEmpty() &&
+                                     ability.param(QStringLiteral("ChangeValid")).trimmed() != changeType)) {
             reasons.append(QStringLiteral("param:Dig.ChangeType"));
         } else {
             for (const QString &part : ValidSelector::unsupportedWithSVars(changeType, svars)) {

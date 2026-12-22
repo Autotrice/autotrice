@@ -22,8 +22,8 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -115,8 +115,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Zombie", "Test Plains", "Test Dig Any", "Test Dig Creature",
-                             "Test Specter"}) {
+    for (const char *name :
+         {"Test Bear", "Test Zombie", "Test Plains", "Test Dig Any", "Test Dig Creature", "Test Specter"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -209,7 +209,8 @@ protected:
                 if (cards[i]->getName() == name) {
                     const QList<Server_Card *> before = zone(player, to)->getCards();
                     CardToMove move;
-                    move.set_card_id(QString::fromLatin1(from) == QLatin1String(ZoneNames::DECK) ? i : cards[i]->getId());
+                    move.set_card_id(QString::fromLatin1(from) == QLatin1String(ZoneNames::DECK) ? i
+                                                                                                 : cards[i]->getId());
                     GameEventStorage ges;
                     EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
                               Response::RespOk);
@@ -260,8 +261,8 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, unsigned option,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, unsigned option, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
