@@ -84,15 +84,16 @@ inline bool playerAccepts(TriggerSpec::PlayerFilter filter, int active, bool isC
     }
 }
 
-/// `CheckDefinedPlayer$`: the word names a designation the server tracks (the monarch, the initiative), read
-/// beside the gate by serverrules::phaseGateHolds. False for any other condition (a life or type count, a
-/// remembered player ...), which keeps its `trigger-param:<mode>.CheckDefinedPlayer` reason.
+/// `CheckDefinedPlayer$`: the word names a designation the server tracks (the monarch, the initiative, the
+/// player with the most life), read beside the gate by serverrules::phaseGateHolds. False for any other condition
+/// (a type count, a remembered player ...), which keeps its `trigger-param:<mode>.CheckDefinedPlayer` reason.
 inline bool designationCondition(const QString &text, TriggerSpec::DesignationCondition &out)
 {
     static const QHash<QString, TriggerSpec::DesignationCondition> designations = {
         {QStringLiteral("You.isMonarch"), TriggerSpec::DesignationCondition::YouAreMonarch},
         {QStringLiteral("Opponent.isMonarch"), TriggerSpec::DesignationCondition::OpponentIsMonarch},
-        {QStringLiteral("You.hasInitiative"), TriggerSpec::DesignationCondition::YouHaveInitiative}};
+        {QStringLiteral("You.hasInitiative"), TriggerSpec::DesignationCondition::YouHaveInitiative},
+        {QStringLiteral("You.withMostLife"), TriggerSpec::DesignationCondition::YouHaveMostLife}};
     const auto found = designations.constFind(text.trimmed());
     if (found == designations.constEnd()) {
         return false;
@@ -116,6 +117,57 @@ inline void readDesignation(const ScriptAbility &trigger, TriggerSpec &spec)
     } else if (!spec.unsupported.contains(reason)) {
         spec.unsupported.append(reason);
     }
+}
+
+/// The player a trigger-level key names, from its Forge word: `You` is the watcher's controller and
+/// `TriggeredCardController` the controller of the card the event is about. False for any other word (a later part
+/// of this mechanism adds forms here).
+inline bool triggerPlayer(const QString &text, TriggerSpec::TriggerPlayer &out)
+{
+    static const QHash<QString, TriggerSpec::TriggerPlayer> players = {
+        {QStringLiteral("You"), TriggerSpec::TriggerPlayer::Watcher},
+        {QStringLiteral("TriggeredCardController"), TriggerSpec::TriggerPlayer::TriggeredCardController}};
+    const auto found = players.constFind(text.trimmed());
+    if (found == players.constEnd()) {
+        return false;
+    }
+    out = *found;
+    return true;
+}
+
+/// Reads `OptionalDecider$` into spec.optionalDecider (who decides the may) and takes the mode's reason back when
+/// the word is one triggerPlayer judges. False when it names another player: the reason stays.
+inline bool readOptionalDecider(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    if (!trigger.has(QStringLiteral("OptionalDecider"))) {
+        return true;
+    }
+    TriggerSpec::TriggerPlayer decider = TriggerSpec::TriggerPlayer::Watcher;
+    if (!triggerPlayer(trigger.param(QStringLiteral("OptionalDecider")), decider)) {
+        return false;
+    }
+    spec.optionalDecider = decider;
+    spec.optional = true;
+    spec.unsupported.removeAll(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".OptionalDecider"));
+    return true;
+}
+
+/// Reads `TriggerController$` into spec.triggerController (whose the trigger is). Only
+/// `TriggeredCardController` is read: the watcher's own controller is the default, and `You` on a trigger line
+/// does not say which player the card's controller is (the reason stays, as before).
+inline bool readTriggerController(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    if (!trigger.has(QStringLiteral("TriggerController"))) {
+        return true;
+    }
+    TriggerSpec::TriggerPlayer controller = TriggerSpec::TriggerPlayer::Watcher;
+    if (!triggerPlayer(trigger.param(QStringLiteral("TriggerController")), controller) ||
+        controller != TriggerSpec::TriggerPlayer::TriggeredCardController) {
+        return false;
+    }
+    spec.triggerController = controller;
+    spec.unsupported.removeAll(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".TriggerController"));
+    return true;
 }
 
 /// `Phase$` as Cockatrice phase numbers: a comma list of steps, each a name or an `A->B` range (first to last, in

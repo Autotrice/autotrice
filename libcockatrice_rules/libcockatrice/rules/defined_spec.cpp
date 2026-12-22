@@ -210,8 +210,11 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         }
     } else if (v == QLatin1String("ChosenCard")) {
         spec.kind = ChosenCard;
-    } else if (v == QLatin1String("ExiledWith") || v == QLatin1String("ExiledWithSource")) {
-        // ExiledWithSource is the same record: the cards the source exiled that are still in exile.
+    } else if (v == QLatin1String("Exiled") || v == QLatin1String("ExiledWith") ||
+               v == QLatin1String("ExiledWithSource")) {
+        // ExiledWithSource is the same record: the cards the source exiled that are still in exile. `Exiled` is
+        // Forge's spelling of the card a cost exiled (a card script writes it after `ExileFromGrave<...>`), which the
+        // ability token records as an object like the sacrificed and discarded cost cards.
         spec.kind = ExiledWith;
     } else if (v == QLatin1String("TopOfLibrary")) {
         spec.kind = TopOfLibrary;
