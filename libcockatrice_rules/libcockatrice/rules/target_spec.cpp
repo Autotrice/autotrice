@@ -198,6 +198,26 @@ TargetSpec TargetSpec::parseWithSVars(const QString &text, const QMap<QString, Q
     return parseTargets(text, true, allowCombatRefs, true, true, svars);
 }
 
+ControllerProperty parseControllerProperty(const QString &text)
+{
+    // The one property whose meaning the target picker can judge: Forge's `cmcLECardsInGraveyard`.
+    if (text.trimmed() == QLatin1String("cmcLECardsInGraveyard")) {
+        return ControllerProperty::ManaValueAtMostGraveyard;
+    }
+    return ControllerProperty::None;
+}
+
+bool controllerPropertyMatches(ControllerProperty property, int manaValue, int graveyardSize)
+{
+    switch (property) {
+        case ControllerProperty::ManaValueAtMostGraveyard:
+            return manaValue >= 0 && graveyardSize >= 0 && manaValue <= graveyardSize;
+        case ControllerProperty::None:
+            break;
+    }
+    return false;
+}
+
 StackTargetKinds StackTargetKinds::parse(const QString &text, const Options &options)
 {
     StackTargetKinds kinds;

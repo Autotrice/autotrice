@@ -612,10 +612,15 @@ bool chainTargetPlayerSupported(const ScriptAbility &ability, const QString &who
 
 /// `ParentTarget`: the target of the latest targeted link before this one, read as a player. It is certain only
 /// when that link took one target, and never beside this link's own ValidTgts$ (that target is then the latest).
+/// `ParentTargetedController` names that parent target's controller explicitly, so it is read beside an own
+/// ValidTgts$ too, as long as the parent took one target.
 /// @p loneParentTarget defaults to true for callers outside a chain walk: they know no parent, and ParentTarget
 /// has always stood for them when the chain carried a target at all.
 bool parentTargetPlayerSupported(const QString &who, bool hasTarget, bool ownTarget, bool loneParentTarget)
 {
+    if (who == QLatin1String("ParentTargetedController")) {
+        return hasTarget && loneParentTarget;
+    }
     return who == QLatin1String("ParentTarget") && hasTarget && !ownTarget && loneParentTarget;
 }
 
@@ -655,7 +660,17 @@ bool sharedTargetKeySupported(const ScriptAbility &ability,
         }
         const QString who = ability.param(key).trimmed();
         return definedPlayerSupported(who, triggerScope) || chainTargetPlayerSupported(ability, who, hasTarget) ||
-               parentTargetPlayerSupported(who, hasTarget, true, loneParentTarget);
+               parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")), loneParentTarget);
+    }
+    if (key == QLatin1String("TargetsWithControllerProperty")) {
+        // T5-TARGET-KEYS: the target's controller must have a property the server can judge (Drown in the Loch:
+        // the target's mana value is at most the cards in its controller's graveyard). The property is read once
+        // by the shared reader; the server checks it on every arrow and offered target.
+        if (!ability.has(QStringLiteral("ValidTgts"))) {
+            shared = false;
+            return false;
+        }
+        return parseControllerProperty(ability.param(key)) != ControllerProperty::None;
     }
     if (key == QLatin1String("TargetsForEachPlayer") || key == QLatin1String("TargetsWithSameController") ||
         key == QLatin1String("TargetsWithDifferentControllers")) {
@@ -919,6 +934,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredTarget = true;
             scope.hasTriggeredTargetCard = true;
             scope.hasTriggeredSourceController = true;
+            // The damaged player, or the controller of the damaged planeswalker: the offer records it as the
+            // event's defending player, so `TriggeredDefendingPlayer` reads it (Storm the Citadel).
+            scope.hasTriggeredDefendingPlayer = true;
             // LKI-TRIGGERED: the offer's record keeps every source and every damaged thing of a merged batch.
             scope.hasTriggeredSources = true;
             scope.hasTriggeredTargets = true;

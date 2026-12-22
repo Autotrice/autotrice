@@ -1291,6 +1291,36 @@ bool tokenOwnerReadsTarget(const rules::ScriptAbility &link, const QMap<QString,
     return false;
 }
 
+/// T5-TARGET-KEYS: `TargetsWithControllerProperty$`: the controller of the target must have the named property
+/// (Drown in the Loch: the target's mana value is at most the cards in its controller's graveyard). Empty when the
+/// target may be taken; the rules check keeps an unknown property manual before this.
+QString controllerPropertyReason(const rules::CardScriptLibrary &library,
+                                 const rules::ScriptAbility &link,
+                                 Server_Player *caster,
+                                 Server_Card *card,
+                                 Server_Player *controller)
+{
+    const rules::ControllerProperty property =
+        rules::parseControllerProperty(link.param(QStringLiteral("TargetsWithControllerProperty")));
+    if (property == rules::ControllerProperty::None) {
+        return {};
+    }
+    if (!controller) {
+        return QStringLiteral("can't tell who controls this target; resolve it by hand");
+    }
+    const rules::CardFacts facts = serverrules::factsOf(library, card, controller == caster);
+    if (!facts.cmcKnown) {
+        return QStringLiteral("can't tell the target's mana value; resolve it by hand");
+    }
+    const Server_CardZone *graveyard = controller->getZones().value(QLatin1String(ZoneNames::GRAVE));
+    const int graveyardSize = graveyard ? int(graveyard->getCards().size()) : 0;
+    if (!rules::controllerPropertyMatches(property, facts.cmc, graveyardSize)) {
+        return QStringLiteral("the target's mana value must be at most the cards in its controller's graveyard; "
+                              "change the arrow");
+    }
+    return {};
+}
+
 Legality readTarget(const rules::CardScriptLibrary &library,
                     Server_Player *caster,
                     const Server_Card *spell,
@@ -1339,6 +1369,13 @@ Legality readTarget(const rules::CardScriptLibrary &library,
         const Legality targeting = counterTargetingLegality(library, caster, link, card, controller, reasonOut);
         if (targeting != Legality::Legal) {
             return targeting;
+        }
+    }
+    if (link.has(QStringLiteral("TargetsWithControllerProperty"))) {
+        const QString propertyReason = controllerPropertyReason(library, link, caster, card, controller);
+        if (!propertyReason.isEmpty()) {
+            reasonOut = propertyReason;
+            return Legality::Illegal;
         }
     }
     target.card = card;
@@ -1415,10 +1452,13 @@ QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int
 /// TargetsWithDefinedController$ on a targeted effect other than ChangeZone (which checks its own, in the zone
 /// handler): the players the link names, read from the offered trigger's record. @p active is false when the link has
 /// no such key. An empty @p named with @p active set means the player could not be told, which refuses every target.
+/// @p parentTargetController is the controller of the latest targeted link's one target, for
+/// `ParentTargetedController`; null when that link took none or several.
 QString namedTargetController(Server_Player *caster,
                               const Server_Card *spell,
                               const Server_Card *source,
                               const rules::ScriptAbility &link,
+                              Server_Player *parentTargetController,
                               QList<Server_Player *> &named,
                               bool &active)
 {
@@ -1435,6 +1475,7 @@ QString namedTargetController(Server_Player *caster,
     context.caster = caster;
     context.spell = const_cast<Server_Card *>(spell);
     context.sourcePermanent = const_cast<Server_Card *>(source);
+    context.parentTargetController = parentTargetController;
     context.players = livePlayers(game);
     const QString reason = definedresolver::resolvePlayers(
         rules::PlayerSpec::parse(link.param(QStringLiteral("TargetsWithDefinedController")).trimmed()), context, named);
@@ -1462,7 +1503,8 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
                         const QStringList &otherZones,
                         bool dropIllegal,
                         bool allowX = false,
-                        std::optional<int> xValue = std::nullopt)
+                        std::optional<int> xValue = std::nullopt,
+                        Server_Player *parentTargetController = nullptr)
 {
     QList<Target> seenTargets;
     for (const Server_Arrow *arrow : arrows) {
@@ -1493,7 +1535,8 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
     // TargetsWithDefinedController$: every target is a card controlled by the player the link names.
     QList<Server_Player *> named;
     bool constrained = false;
-    if (const QString reason = namedTargetController(caster, spell, source, link, named, constrained);
+    if (const QString reason = namedTargetController(caster, spell, source, link, parentTargetController, named,
+                                                    constrained);
         !reason.isEmpty()) {
         return reason;
     }
@@ -1542,7 +1585,8 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
                          bool allowX,
                          std::optional<int> xValue,
                          QList<Target> &out,
-                         bool &unknownSeen)
+                         bool &unknownSeen,
+                         Server_Player *parentTargetController = nullptr)
 {
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true, allowX, allowX);
@@ -1553,7 +1597,7 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
     QString ignored;
     QList<Server_Player *> named;
     bool constrained = false;
-    if (!namedTargetController(caster, spell, source, link, named, constrained).isEmpty()) {
+    if (!namedTargetController(caster, spell, source, link, parentTargetController, named, constrained).isEmpty()) {
         unknownSeen = true; // the named player can't be told: offer nothing, and the caller refuses
         return;
     }
@@ -1587,7 +1631,8 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
                                        spell, xValue, link.api == QLatin1String("CopySpellAbility"));
                 if (legality == Legality::Unknown) {
                     unknownSeen = true;
-                } else if (legality == Legality::Legal && (!constrained || named.contains(controller))) {
+                } else if (legality == Legality::Legal && (!constrained || named.contains(controller)) &&
+                           controllerPropertyReason(library, link, caster, card, controller).isEmpty()) {
                     Target target;
                     target.card = card;
                     target.controller = controller;
@@ -5927,6 +5972,21 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 for (int i = 0; i < ranges.size(); ++i) {
                     QList<Target> found;
                     const rules::ScriptAbility &rangeLink = supportedLinks.at(ranges.at(i).index);
+                    // T5-TARGET-KEYS: the controller of the latest targeted link's one target, for
+                    // `TargetsWithDefinedController$ ParentTargetedController` (an untargeted link's parent is
+                    // the latest targeted one).
+                    Server_Player *parentTargetController = nullptr;
+                    for (int before = i - 1; before >= 0; --before) {
+                        const QList<Target> &earlier = linkTargets.value(ranges.at(before).index);
+                        if (earlier.isEmpty()) {
+                            continue;
+                        }
+                        if (earlier.size() == 1) {
+                            parentTargetController =
+                                earlier.first().controller ? earlier.first().controller : earlier.first().player;
+                        }
+                        break;
+                    }
                     if (rangeLink.param(QStringLiteral("TargetsAtRandom")).trimmed() == QLatin1String("True") &&
                         rangeLink.api != QLatin1String("Counter")) {
                         // T5-TARGET-CONSTRAINTS: the card picks its targets at random; the arrows only fix
@@ -5937,7 +5997,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         QList<Target> candidates;
                         bool unknownSeen = false;
                         collectLegalTargets(library, caster, card, sourcePermanent, rangeLink, ranges.at(i).otherZones,
-                                            players, allowX, targetX, candidates, unknownSeen);
+                                            players, allowX, targetX, candidates, unknownSeen,
+                                            parentTargetController);
                         if (wantsUniqueTargets(rangeLink)) {
                             QList<Target> taken;
                             for (int before = 0; before < i; ++before) {
@@ -5955,7 +6016,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                     } else if (const QString reason = readLinkTargets(
                                    library, caster, card, sourcePermanent, rangeLink, assigned.at(i), found,
-                                   droppedTargets, ranges.at(i).otherZones, dropIllegal, allowX, targetX);
+                                   droppedTargets, ranges.at(i).otherZones, dropIllegal, allowX, targetX,
+                                   parentTargetController);
                                !reason.isEmpty()) {
                         return reason;
                     }
