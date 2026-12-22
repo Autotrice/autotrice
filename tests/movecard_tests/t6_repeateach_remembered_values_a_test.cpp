@@ -142,6 +142,10 @@ const char *kChangeAllScript = "Name:Test Repeat Bounce\nManaCost:1 U\nTypes:Sor
                                "A:SP$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBBody\n"
                                "SVar:DBBody:DB$ ChangeZoneAll | Origin$ Battlefield | Destination$ Hand | ChangeType$ "
                                "Creature.RememberedPlayerCtrl\n";
+const char *kProtectAllScript = "Name:Test Repeat Protect\nManaCost:1 U\nTypes:Sorcery\n"
+                                "A:SP$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBBody\n"
+                                "SVar:DBBody:DB$ ProtectionAll | ValidCards$ Creature.RememberedPlayerCtrl | Gains$ "
+                                "red\n";
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -157,6 +161,7 @@ const char *kScripts[][2] = {
     {"repeat_destroy", kDestroyAllScript},
     {"repeat_sacrifice", kSacrificeAllScript},
     {"repeat_bounce", kChangeAllScript},
+    {"repeat_protect", kProtectAllScript},
 };
 
 std::string makeDeck()
@@ -171,7 +176,7 @@ std::string makeDeck()
         deck.addCard("Test Repeat Change", "main");
     }
     for (const char *name : {"Test Repeat Damage", "Test Repeat Counter", "Test Repeat Tap", "Test Repeat Destroy",
-                             "Test Repeat Sacrifice", "Test Repeat Bounce"}) {
+                             "Test Repeat Sacrifice", "Test Repeat Bounce", "Test Repeat Protect"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -361,6 +366,14 @@ TEST_F(T6RepeateachRememberedValuesATest, MassBodiesActOnlyOnTheIterationPlayers
                         buff.addPower == 1 && buff.addToughness == 1;
              });
          }},
+        {"Test Repeat Protect",
+         [this](Server_Player *owner, Server_Card *card) {
+             const auto buffs = game->getEotBuffs();
+             return std::any_of(buffs.cbegin(), buffs.cend(), [&](const EndOfTurnBuff &buff) {
+                 return buff.targetPlayerId == owner->getPlayerId() && buff.targetCardId == card->getId() &&
+                        buff.addKeywords.contains(QStringLiteral("Protection:Card.Red"));
+             });
+         }},
         {"Test Repeat Counter", [](Server_Player *, Server_Card *card) { return !card->getCounters().isEmpty(); }},
         {"Test Repeat Tap", [](Server_Player *, Server_Card *card) { return card->getTapped(); }},
         {"Test Repeat Damage", left},
@@ -384,6 +397,7 @@ TEST_F(T6RepeateachRememberedValuesATest, MassBodiesActOnlyOnTheIterationPlayers
         EXPECT_TRUE(each.hit(players[2], bears[2])) << each.spell;
         GameEventStorage undone;
         ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk) << each.spell;
+        EXPECT_TRUE(game->getEotBuffs().isEmpty()) << each.spell;
         for (int i = 0; i < 3; ++i) {
             const auto cards = zone(players[i], ZoneNames::TABLE)->getCards();
             EXPECT_EQ(std::count_if(cards.cbegin(), cards.cend(),

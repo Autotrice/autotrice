@@ -3529,6 +3529,34 @@ struct CastFacts
 /// One cost static of @p source (on @p sourceZone, controlled by @p controller) looked at for @p spell cast by
 /// @p caster. Adds to @p out: applied when it applies and is plain, vetoes when it might apply but can't be
 /// computed (condition, amount counted at cast time, selector the server can't answer), nothing otherwise.
+/// #2533: a spell whose script names no target anywhere (no `ValidTgts$`, no Enchant, Bestow or Mutate) never has one,
+/// so `Spell.IsTargeting` is No for it without waiting for an arrow. False when that can't be told.
+bool neverTargets(const rules::CardScriptLibrary &library, const QString &cardName)
+{
+    const auto found = library.find(cardName);
+    if (!found) {
+        return false;
+    }
+    const auto names = [](const rules::ScriptAbility &ability) { return ability.has(QStringLiteral("ValidTgts")); };
+    for (const rules::CardFace &face : found.script->faces) {
+        if (!face.copyFaceFrom.isEmpty() || std::any_of(face.abilities.cbegin(), face.abilities.cend(), names)) {
+            return false;
+        }
+        for (const QString &keyword : face.keywords) {
+            if (keyword.startsWith(QLatin1String("Enchant")) || keyword.startsWith(QLatin1String("Bestow")) ||
+                keyword.startsWith(QLatin1String("Mutate"))) {
+                return false;
+            }
+        }
+        for (const QString &svar : face.svars) {
+            if (svar.contains(QLatin1String("ValidTgts$"))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 void considerCostStatic(CostChanges &out,
                         Server_Game *game,
                         bool forAbility,
@@ -3656,6 +3684,8 @@ void considerCostStatic(CostChanges &out,
                     serverrules::factsOf(library, card, owner == controller, card == source, false, source));
             }
         }
+        saFacts.targetsKnown =
+            saFacts.targetsKnown || (!spell->getFaceDown() && neverTargets(library, spell->getName()));
         saFacts.castModesKnown = castFacts.known;
         saFacts.castModes = castFacts.modes;
         saFacts.castModesUnclear = castFacts.unclear;
@@ -3678,10 +3708,22 @@ void considerCostStatic(CostChanges &out,
             veto();
             return;
         }
+        // The spell being priced is its card's latest cast; it passed both filters above, with its targets.
+        qsizetype own = -1;
+        for (qsizetype i = 0; i < history->casts.size(); ++i) {
+            if (history->casts.at(i).card == reinterpret_cast<quintptr>(spell)) {
+                own = i;
+            }
+        }
         int earlier = 0;
         bool unknown = false;
-        for (const rules::TurnCast &cast : history->casts) {
+        for (qsizetype i = 0; i < history->casts.size(); ++i) {
+            const rules::TurnCast &cast = history->casts.at(i);
             if (cast.casterId != caster->getPlayerId()) {
+                continue;
+            }
+            if (i == own) {
+                ++earlier;
                 continue;
             }
             rules::Match m = mod.validCard.matches(cast.spell.card);
@@ -3690,6 +3732,8 @@ void considerCostStatic(CostChanges &out,
                 rules::SpellAbilityFacts earlierFacts;
                 earlierFacts.isSpell = true;
                 earlierFacts.spell = cast.spell.card;
+                // The history keeps no targets: only a spell that can't have any is told apart, another vetoes.
+                earlierFacts.targetsKnown = neverTargets(library, cast.spell.card.name);
                 const rules::Match held = mod.validSpellSelector.matches(earlierFacts);
                 m = held == rules::Match::Yes ? m : held;
             }

@@ -221,6 +221,17 @@ bool parseAmount(const QString &text, RepeatEachPlan::Amount &out)
     return true;
 }
 
+/// An amount (`X`, or signed: `-X`) whose SVar counts the iteration player's own counters
+/// (`PlayerCountRemembered$Counters.Poison`).
+bool namesRememberedPlayerCounters(const QString &value, const QMap<QString, QString> &svars)
+{
+    QString name = value.trimmed();
+    if (name.startsWith(QLatin1Char('-')) || name.startsWith(QLatin1Char('+'))) {
+        name.remove(0, 1);
+    }
+    return svars.value(name).trimmed().startsWith(QLatin1String("PlayerCountRemembered$Counters."));
+}
+
 /// The SVars a per-iteration count may name in its math. One that reads the chain's own remembered, targeted or
 /// chosen state is not the iteration's, so it is left out and CountExpr refuses the expression that names it.
 QMap<QString, QString> iterationSvars(const QMap<QString, QString> &svars)
@@ -975,6 +986,14 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                      svars.value(value.trimmed()).contains(QLatin1String("Remembered")))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 }
+            } else if (sub.api == QLatin1String("TwoPiles") && key == QLatin1String("ValidCards")) {
+                // #2527: the handler separates the remembered cards or `DefinedCards$` and never reads ValidCards$
+                // (Make an Example, Stand or Fall), so the resolver refuses this link.
+                r << QStringLiteral("repeat:TwoPiles.ValidCards");
+            } else if (namesRememberedPlayerCounters(value, svars)) {
+                // Phyresis Outbreak: `-X` from the pass player's counters. It is worked out when the resolve is
+                // planned, before an earlier link (`Poison`) gives them, and no check here sees that link.
+                r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
             } else if ((key == QLatin1String("DefinedCards") ||
                         (readsIterationPlayerSelector(key) && ValidSelector::parse(value).isSupported())) &&
                        playerPassWords(value)) {

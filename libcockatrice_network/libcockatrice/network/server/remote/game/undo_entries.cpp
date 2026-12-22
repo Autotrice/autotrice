@@ -5,7 +5,6 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_game.h"
-#include "server_prompt.h"
 
 #include <libcockatrice/protocol/get_pb_extension.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -185,17 +184,6 @@ bool madeOwnRecord(Server_Game *game, const State &state)
     return game->getResolvesRecorded() != state.chainResolves || state.joinedRecord;
 }
 
-/// The command opened a resolve's prompt. That resolve is not done: the record its answer makes is what undo takes
-/// back, so opening the prompt is no entry of its own (the command's finish discards it too). A prompt that was already
-/// open is another command's, and an enter prompt with no resolve record belongs to a card moved by hand (a land
-/// play), whose move the answer doesn't take back: neither hides this command's own work.
-bool waitsOnOwnResolve(Server_Game *game, const State &state)
-{
-    const PendingResolve *pending = game->getPendingResolve();
-    return pending && pending->promptId != state.promptAtStart && !pending->enterCopy &&
-           pending->enterTapUnlessLife <= 0 && !pending->enterTapUnlessReveal;
-}
-
 /// Ends the chain's current segment as an entry when it moved or changed something (or @p force: the command's own
 /// first segment, which is an entry even when only the phase moved). Otherwise it stays open, for the step boundary.
 void closeChainSegment(Server_Game *game,
@@ -230,7 +218,9 @@ void closeChainSegment(Server_Game *game,
 /// The command's own work, before the server's steps start, is an entry of the command's label.
 void flushCommandWork(Server_Game *game, State &state)
 {
-    if (madeOwnRecord(game, state) || waitsOnOwnResolve(game, state)) {
+    // While a prompt is open the command's finish() pushes no entry either (see processGameCommand): the record the
+    // answer makes is what undo takes back. (A land played by hand has no such record, #2569.)
+    if (madeOwnRecord(game, state) || game->getPendingResolve() != nullptr) {
         return;
     }
     const bool force = !state.commandFlushed && state.outerKind == ScopeKind::Command;
@@ -270,7 +260,6 @@ Scope::Scope(Server_Game *_game,
     state.commandFlushed = false;
     state.stepEntry = false;
     state.joinedRecord = false;
-    state.promptAtStart = game->getPendingResolve() ? game->getPendingResolve()->promptId : -1;
     state.outerActor = actorId;
     state.outerLabel = label;
     state.outerHidden = labelHidden;
