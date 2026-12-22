@@ -548,6 +548,22 @@ struct CardFacts
     /// (keywordsIncomplete), which may have added one.
     bool noAbilitiesKnown = false;
     bool noAbilities = false;
+    /// MANA-ABILITY-PROPS: the card's mana abilities as far as the caller read them, and what they can produce
+    /// (letters in WUBRGC order; `C` is colourless). A fact is one-sided: hasManaAbility and a listed type are
+    /// certain, while `!hasManaAbility` and an unlisted type need manaFactsKnown / producedManaKnown (a granted,
+    /// gained or lost ability could change them).
+    bool hasManaAbility = false;
+    bool manaFactsKnown = false;
+    QStringList producedMana;
+    bool producedManaKnown = false;
+    /// `canProduceSameManaTypeWith`: the source card's produced mana, read the same way.
+    QStringList sourceProducedMana;
+    bool sourceProducedManaKnown = false;
+    /// ACTIVATED-ABILITY-PROPS: `hasAbility Activated[.hasTapCost]`: an activated ability, and one whose cost taps
+    /// the permanent. What is found is certain; a No needs activatedAbilitiesKnown (no grant or loss could add one).
+    bool hasActivatedAbility = false;
+    bool hasTapAbility = false;
+    bool activatedAbilitiesKnown = false;
     /// `IsRenowned`: the creature is renowned (CR 702.111, a designation the server keeps on the card).
     bool renownedKnown = false;
     bool renowned = false;
