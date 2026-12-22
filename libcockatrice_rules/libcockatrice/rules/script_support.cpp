@@ -2860,15 +2860,12 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             // A form the trigger's record supplies is settled whatever the API: the family judged the link with
             // no trigger. Otherwise a card-defined API keeps its own judgment of the form.
             const bool cardForm = named.isSupported() && takesDefinedCards(ability.api) && !supplied;
-            // #2283: only a form the family's handler reads; one it refuses at resolve keeps its reason. A
-            // card-defined API reads the supplied card through definedresolver::resolveCards whatever its player
-            // forms.
+            // #2283: only a form the family's handler reads; one it refuses at resolve keeps its reason.
             const bool read = !family.readsDefined || family.readsDefined(ability, what);
-            if (!cardForm) {
-                settled = (supplied && (read || takesDefinedCards(ability.api))) ||
-                          (read && (definedPlayerSupported(what, triggerScope) ||
-                                    chainTargetPlayerSupported(ability, what, hasTarget) ||
-                                    parentTargetPlayerSupported(what, hasTarget, ownTarget, loneParentTarget)));
+            if (!cardForm && read) {
+                settled = supplied || definedPlayerSupported(what, triggerScope) ||
+                          chainTargetPlayerSupported(ability, what, hasTarget) ||
+                          parentTargetPlayerSupported(what, hasTarget, ownTarget, loneParentTarget);
             }
         } else if (kind == QLatin1String("param") &&
                    (what == QLatin1String("TargetMin") || what == QLatin1String("TargetMax")) &&
@@ -5448,8 +5445,8 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             // REG-CONTEXT: the family checked the link without the face's SVars (for `check`), the offered trigger
             // or an earlier link's target. One pass re-judges every family's reasons for those, so a family needs
             // no per-API patch of its own.
-            settleRegisteredReasons(ability, *registered, registeredReasons, playerChosen, svars, triggerScope, hasTarget,
-                                    loneParentTarget);
+            settleRegisteredReasons(ability, *registered, registeredReasons, playerChosen, svars, triggerScope,
+                                    hasTarget, loneParentTarget);
         }
         // F1: an Effect that remembers `Targeted` with no ValidTgts of its own keeps the parent link's target (the
         // handler reads the parent's targets); with no earlier target there is nothing to keep.

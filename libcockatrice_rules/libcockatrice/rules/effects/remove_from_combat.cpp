@@ -109,8 +109,11 @@ void registerRemoveFromCombatChecks(EffectRegistry &registry)
     registry.add(QStringLiteral("ChangeCombatants"), change);
     EffectCheck check;
     check.check = checkRemoveFromCombat;
-    // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); a player keeps its reason.
-    check.readsDefined = [](const ScriptAbility &, const QString &form) { return DefinedSpec::parse(form).isSupported(); };
+    // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); a player keeps its
+    // reason.
+    check.readsDefined = [](const ScriptAbility &, const QString &form) {
+        return DefinedSpec::parse(form).isSupported();
+    };
     check.changesBoard = true;
     registry.add(QStringLiteral("RemoveFromCombat"), check);
 }

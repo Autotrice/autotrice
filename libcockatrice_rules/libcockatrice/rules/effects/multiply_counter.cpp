@@ -7,6 +7,7 @@
 //  - `CounterType$ K`: only that kind is multiplied; absent means every kind the permanent has.
 // The subject comes from an arrow or from Defined$ (Self when absent). Counters on players (`Defined$ You`) stay manual.
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -48,8 +49,11 @@ void registerMultiplyCounterChecks(EffectRegistry &registry)
     EffectCheck check;
     check.check = checkMultiplyCounter;
     check.changesBoard = true;
-    // #2283: the handler reads card-valued Defined$ forms only; counters on players stay manual.
-    check.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
+    // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); counters on a
+    // Defined$ player stay manual.
+    check.readsDefined = [](const ScriptAbility &, const QString &form) {
+        return DefinedSpec::parse(form).isSupported();
+    };
     registry.add(QStringLiteral("MultiplyCounter"), check);
 }
 
