@@ -687,109 +687,130 @@ QString bonusLetters(Server_Game *game,
 {
     QString letters;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
+    // Battlefield permanents hold the ordinary bonuses; a `TriggerZones$ Command` one (Sisay, a plane) is held by a
+    // card in the command zone and applies from there only. The two are never mixed: a commander's battlefield
+    // trigger must not fire from the command zone, nor a command-zone one from the battlefield.
+    struct BonusHolder
+    {
+        Server_Player *player;
+        const Server_Card *card;
+        bool commandZone;
+    };
+    QList<BonusHolder> holders;
     for (Server_Player *holder : players) {
-        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *source : table->getCards()) {
-            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
-            if (!face) {
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+            const Server_CardZone *zone = holder->getZones().value(zoneName, nullptr);
+            if (!zone) {
                 continue;
             }
-            for (const rules::ManaBonus &bonus : rules::manaBonuses(*face)) {
-                if (bonus.activatorYou && holder != player) {
+            const bool fromCommand = qstrcmp(zoneName, ZoneNames::COMMAND) == 0;
+            for (const Server_Card *held : zone->getCards()) {
+                holders.append({holder, held, fromCommand});
+            }
+        }
+    }
+    for (const BonusHolder &entry : holders) {
+        Server_Player *holder = entry.player;
+        const Server_Card *source = entry.card;
+        const bool fromCommand = entry.commandZone;
+        const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+        if (!face) {
+            continue;
+        }
+        for (const rules::ManaBonus &bonus : rules::manaBonuses(*face)) {
+            if (bonus.commandZone != fromCommand) {
+                continue;
+            }
+            if (bonus.activatorYou && holder != player) {
+                continue;
+            }
+            const rules::Match match = bonus.valid.matches(serverrules::factsOf(
+                library, tapped, holder == player, source == tapped, source->getParentCard() == tapped, source));
+            if (match == rules::Match::No) {
+                continue;
+            }
+            if (match == rules::Match::Unknown || !bonus.unsupported.isEmpty()) {
+                unreadable = source->getName();
+                continue;
+            }
+            // The trigger's intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$ ...) is judged now,
+            // with the tapping player as "you" and the bonus's permanent as the source.
+            if (bonus.gate.conditional) {
+                const rules::Match gate =
+                    serverrules::gateConditionHolds(game, library, bonus.gate, *face, player, source);
+                if (gate == rules::Match::No) {
                     continue;
                 }
-                const rules::Match match = bonus.valid.matches(serverrules::factsOf(
-                    library, tapped, holder == player, source == tapped, source->getParentCard() == tapped, source));
-                if (match == rules::Match::No) {
-                    continue;
-                }
-                if (match == rules::Match::Unknown || !bonus.unsupported.isEmpty()) {
+                if (gate == rules::Match::Unknown) {
                     unreadable = source->getName();
                     continue;
                 }
-                // The trigger's intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$ ...) is judged now,
-                // with the tapping player as "you" and the bonus's permanent as the source.
-                if (bonus.gate.conditional) {
-                    const rules::Match gate =
-                        serverrules::gateConditionHolds(game, library, bonus.gate, *face, player, source);
-                    if (gate == rules::Match::No) {
-                        continue;
-                    }
-                    if (gate == rules::Match::Unknown) {
-                        unreadable = source->getName();
-                        continue;
-                    }
-                }
-                if (!bonus.checkDefinedPlayer.isEmpty()) {
-                    // CheckDefinedPlayer$ You.isMonarch and friends: who holds the designation the trigger names.
-                    rules::TriggerSpec::DesignationCondition designation =
-                        rules::TriggerSpec::DesignationCondition::None;
-                    if (!rules::eventparams::designationCondition(bonus.checkDefinedPlayer, designation)) {
-                        unreadable = source->getName();
-                        continue;
-                    }
-                    const bool initiative = designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
-                    const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE
-                                                                             : Command_SetDesignation::MONARCH);
-                    const bool opponents = designation == rules::TriggerSpec::DesignationCondition::OpponentIsMonarch;
-                    if (holder < 0 || (holder == player->getPlayerId()) == opponents) {
-                        continue;
-                    }
-                }
-                if (bonus.producedChosen || !bonus.producedMatch.isEmpty()) {
-                    if (!baseExact) {
-                        unreadable = source->getName(); // which colour the tap makes is still a choice to be made
-                        continue;
-                    }
-                    const QChar chosen = colorLetter(source->getChosenColor());
-                    bool adds = true;
-                    if (bonus.producedChosen) {
-                        adds = !chosen.isNull() && baseProduced.contains(chosen);
-                    }
-                    for (const QChar c : bonus.producedMatch) {
-                        adds = adds && baseProduced.contains(c);
-                    }
-                    if (!adds) {
-                        continue;
-                    }
-                }
-                if (bonus.reflectProduced) {
-                    reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
-                    continue;
-                }
-                if (bonus.anyColor) {
-                    // The player picks a colour for each mana (BONUS-PICK), in any combination.
-                    for (int i = 0; i < qMax(1, bonus.anyColorAmount); ++i) {
-                        reflectedKinds.append(kAnyColor);
-                    }
-                    continue;
-                }
-                if (bonus.chosenColor) {
-                    const QChar chosen = colorLetter(source->getChosenColor());
-                    if (!chosen.isNull()) {
-                        letters += chosen; // the source chose a colour; nothing chosen adds nothing
-                    }
-                    continue;
-                }
-                if (bonus.counted) {
-                    // `Produced$ G | Amount$ X`: repeat the fixed letters by the count on this board.
-                    const rules::BoardView board = serverrules::buildBoard(
-                        players, library, player, source, serverrules::anyTypeChangingStatic(players, library));
-                    const std::optional<int> count = bonus.count.evaluate(board);
-                    if (!count) {
-                        unreadable = source->getName();
-                        continue;
-                    }
-                    for (int i = 0; i < *count; ++i) {
-                        letters += bonus.fixed;
-                    }
-                    continue;
-                }
-                letters += bonus.fixed;
             }
+            if (!bonus.checkDefinedPlayer.isEmpty()) {
+                // CheckDefinedPlayer$ You.isMonarch and friends: who holds the designation the trigger names.
+                rules::TriggerSpec::DesignationCondition designation = rules::TriggerSpec::DesignationCondition::None;
+                if (!rules::eventparams::designationCondition(bonus.checkDefinedPlayer, designation)) {
+                    unreadable = source->getName();
+                    continue;
+                }
+                const bool initiative = designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
+                const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE
+                                                                         : Command_SetDesignation::MONARCH);
+                const bool opponents = designation == rules::TriggerSpec::DesignationCondition::OpponentIsMonarch;
+                if (holder < 0 || (holder == player->getPlayerId()) == opponents) {
+                    continue;
+                }
+            }
+            if (bonus.producedChosen || !bonus.producedMatch.isEmpty()) {
+                if (!baseExact) {
+                    unreadable = source->getName(); // which colour the tap makes is still a choice to be made
+                    continue;
+                }
+                const QChar chosen = colorLetter(source->getChosenColor());
+                bool adds = true;
+                if (bonus.producedChosen) {
+                    adds = !chosen.isNull() && baseProduced.contains(chosen);
+                }
+                for (const QChar c : bonus.producedMatch) {
+                    adds = adds && baseProduced.contains(c);
+                }
+                if (!adds) {
+                    continue;
+                }
+            }
+            if (bonus.reflectProduced) {
+                reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
+                continue;
+            }
+            if (bonus.anyColor) {
+                // The player picks a colour for each mana (BONUS-PICK), in any combination.
+                for (int i = 0; i < qMax(1, bonus.anyColorAmount); ++i) {
+                    reflectedKinds.append(kAnyColor);
+                }
+                continue;
+            }
+            if (bonus.chosenColor) {
+                const QChar chosen = colorLetter(source->getChosenColor());
+                if (!chosen.isNull()) {
+                    letters += chosen; // the source chose a colour; nothing chosen adds nothing
+                }
+                continue;
+            }
+            if (bonus.counted) {
+                // `Produced$ G | Amount$ X`: repeat the fixed letters by the count on this board.
+                const rules::BoardView board = serverrules::buildBoard(
+                    players, library, player, source, serverrules::anyTypeChangingStatic(players, library));
+                const std::optional<int> count = bonus.count.evaluate(board);
+                if (!count) {
+                    unreadable = source->getName();
+                    continue;
+                }
+                for (int i = 0; i < *count; ++i) {
+                    letters += bonus.fixed;
+                }
+                continue;
+            }
+            letters += bonus.fixed;
         }
     }
     return letters;

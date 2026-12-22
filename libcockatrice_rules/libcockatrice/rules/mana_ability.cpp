@@ -1224,10 +1224,13 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             bonus.unsupported << QStringLiteral("activator:") + activator;
         }
         bonus.activatorYou = activator == QLatin1String("You");
-        if (trigger.has(QStringLiteral("TriggerZones")) &&
-            trigger.param(QStringLiteral("TriggerZones")).trimmed() != QLatin1String("Battlefield")) {
-            bonus.unsupported << attributedParamReason(
-                trigger.api, QStringLiteral("param:TriggerZones")); // an Effect object in the command zone
+        if (trigger.has(QStringLiteral("TriggerZones"))) {
+            const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
+            if (zones == QLatin1String("Command")) {
+                bonus.commandZone = true; // a vanguard or plane's trigger, applied only while it sits there
+            } else if (zones != QLatin1String("Battlefield")) {
+                bonus.unsupported << attributedParamReason(trigger.api, QStringLiteral("param:TriggerZones"));
+            }
         }
         // The intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$, ...) is re-read here: the bonus applies
         // only while it holds, and the server judges it on the board at tap time.
