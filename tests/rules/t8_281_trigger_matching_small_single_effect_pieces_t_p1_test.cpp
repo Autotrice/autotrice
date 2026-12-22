@@ -21,8 +21,8 @@ TriggerSpec specOf(const QString &params)
 /// The face support of a made-up card whose only line is @p trigger, with @p svars after it.
 FaceSupport supportOf(const QString &trigger, const QString &svars = "")
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nT:") + trigger + QLatin1Char('\n') +
-                         svars;
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nT:") + trigger + QLatin1Char('\n') + svars;
     return checkSupport(CardScript::parse(text).faces[0]);
 }
 
@@ -63,9 +63,9 @@ TEST(T8_281TriggerMatchingSmallSingleEffectPiecesP1, ForetellJudgesThePlayerWhoF
 
 TEST(T8_281TriggerMatchingSmallSingleEffectPiecesP1, ForetellCorpusLinePassesCheckSupport)
 {
-    const FaceSupport support = supportOf(
-        "Mode$ Foretell | ValidPlayer$ You | Execute$ TrigPump | TriggerZones$ Battlefield",
-        "SVar:TrigPump:DB$ Pump | Defined$ Self | NumAtt$ +2\n");
+    const FaceSupport support =
+        supportOf("Mode$ Foretell | ValidPlayer$ You | Execute$ TrigPump | TriggerZones$ Battlefield",
+                  "SVar:TrigPump:DB$ Pump | Defined$ Self | NumAtt$ +2\n");
     ASSERT_FALSE(support.abilities.isEmpty());
     EXPECT_TRUE(support.abilities[0].supported) << support.abilities[0].reasons.join(", ").toStdString();
 }

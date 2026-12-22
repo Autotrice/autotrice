@@ -951,7 +951,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     clearResolveHistory();
     combat::discard(this);
     nextTurn();
-    offerNewGameTriggers(); // Mode$ NewGame: the start-of-game triggers, statics included
+    offerNewGameTriggers();             // Mode$ NewGame: the start-of-game triggers, statics included
     undoentries::captureKeyframe(this); // the first keyframe: the table as the game starts
     rules->turnStartPending = false;    // the game's first turn is not passed to: mulligans come before it runs
     room->getServer()->observeGameStartDurationMs(startupTimer.nsecsElapsed() / 1000000);
