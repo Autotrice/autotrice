@@ -2147,6 +2147,21 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("Discover")) {
+            // Discover's Defined$ names the one player who discovers. The server reads it through definedresolver
+            // (discover_handler.cpp), and effects/discover.cpp accepts the single-player forms and keeps
+            // `discover:player` for the rest. A player word the chain's context supplies is judged here, like the
+            // other actors; the card reader below refuses every player part but Pump's.
+            const QString who = value.trimmed();
+            const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+            const bool chosen = kind == PlayerSpec::Kind::ChosenPlayer || kind == PlayerSpec::Kind::ChosenAndYou;
+            if ((chosen && playerChosen) || definedPlayerSupported(who, triggerScope) ||
+                chainTargetPlayerSupported(ability, who, hasTarget) ||
+                parentTargetPlayerSupported(who, hasTarget, ability.has(QStringLiteral("ValidTgts")),
+                                            loneParentTarget)) {
+                continue;
+            }
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api) &&
             !triggeredCounterForm && !triggeredSourceForm) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).

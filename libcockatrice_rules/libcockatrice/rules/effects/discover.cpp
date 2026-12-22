@@ -5,8 +5,10 @@
 // less, then casts it without paying its mana cost or puts it into their hand; the other exiled cards go to the bottom
 // of the library in a random order. RememberDiscovered$ True remembers that card for the links after it. N is an
 // integer or a computed amount (`X`, `TriggeredCard$CardToughness`; trigger values are checked in script_support.cpp
-// against the trigger's event); any other player's library stays manual.
+// against the trigger's event). Defined$ names the player who discovers (the caster by default): a form naming
+// exactly one player the server resolves is read, any other stays manual.
 
+#include "../control_spec.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 
@@ -35,7 +37,11 @@ QStringList checkDiscover(const ScriptAbility &ability, bool playerChosen, const
         ability.param(QStringLiteral("RememberDiscovered")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Discover.RememberDiscovered"));
     }
-    if (ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+    // Defined$ names the player who discovers (You by default). Another form is read when it names exactly one
+    // player the server resolves (isSinglePlayerRef, the table control effects share); a form naming several
+    // players (Opponent, Player) stays manual, because a discover is one player's.
+    const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    if (defined != QLatin1String("You") && !isSinglePlayerRef(defined)) {
         reasons.append(QStringLiteral("discover:player"));
     }
     return reasons;
