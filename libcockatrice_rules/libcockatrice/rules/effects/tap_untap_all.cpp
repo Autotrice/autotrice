@@ -21,8 +21,8 @@ bool isTapOrUntapAll(const QString &api)
 /// this link changed (not those already tapped or untapped). TapOrUntapAll asks the caster whether to tap or untap
 /// when it resolves, so it remembers nothing. ValidMessage$ is only the client's stack text and is ignored; anything
 /// else the script says (Defined$...) keeps the link manual.
-QStringList checkTapUntapAll(const ScriptAbility &ability, bool playerChosen,
-                             const QMap<QString, QString> *svars = nullptr)
+QStringList
+checkTapUntapAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
     const bool tapOrUntapAll = isTapOrUntapAll(ability.api);
     static const QSet<QString> tapAllowed = {"ValidCards", "ValidTgts", "RememberTapped", "RememberUntapped",

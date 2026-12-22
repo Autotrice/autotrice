@@ -67,7 +67,11 @@ namespace
 
 /// The shared body of TargetSpec::parse / parseWithSVars: @p svars, when given, is the face's SVar map the selector's
 /// X, Y or named-value stat test is read against (ValidSelector::parseWithSVars).
-TargetSpec parseTargets(const QString &text, bool allowX, bool allowCombatRefs, bool allowY, bool allowNamedVar,
+TargetSpec parseTargets(const QString &text,
+                        bool allowX,
+                        bool allowCombatRefs,
+                        bool allowY,
+                        bool allowNamedVar,
                         const QMap<QString, QString> *svars)
 {
     TargetSpec spec;

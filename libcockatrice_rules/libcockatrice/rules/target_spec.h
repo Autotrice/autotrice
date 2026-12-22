@@ -43,8 +43,11 @@ struct TargetSpec
     /// @p allowCombatRefs: see ValidSelector::parse; a caller may pass it only when it fills the combat relations.
     /// @p allowY / @p allowNamedVar: see ValidSelector::parse; a caller may pass them only when it binds the SVar the
     /// selector names (`cmcLEY`, `cmcLEFoo`) at resolve.
-    static TargetSpec parse(const QString &text, bool allowX = false, bool allowCombatRefs = false,
-                            bool allowY = false, bool allowNamedVar = false);
+    static TargetSpec parse(const QString &text,
+                            bool allowX = false,
+                            bool allowCombatRefs = false,
+                            bool allowY = false,
+                            bool allowNamedVar = false);
 
     /// parse() with X, Y and named SVar tests enabled, for a caller that binds the selector's variable from
     /// @p svars at resolve. A stat test against an SVar that is missing or unreadable is reported as unsupported,
