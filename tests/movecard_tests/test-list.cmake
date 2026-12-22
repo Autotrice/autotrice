@@ -843,6 +843,7 @@ set(MOVECARD_STANDARD_TESTS
   valid_selector_shares_server_test
   valid_shares_paired_test
   valid_stat_x_test
+  valid_targets_meta_test
   values_in_comparisons_test
   venture_rooms_test
   venture_test

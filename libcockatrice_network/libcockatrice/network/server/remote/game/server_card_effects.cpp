@@ -11510,6 +11510,292 @@ static bool targetedLink(const rules::CardFace &face,
     return targetedLinkInChain(face, face.abilities[spell], link, status, reason);
 }
 
+static QString formatManaShards(const rules::ManaCost &mana)
+{
+    QString out;
+    for (const rules::ManaShard &shard : mana.shards) {
+        const QString text = shard.text.trimmed();
+        if (text.isEmpty()) {
+            continue;
+        }
+        if (text.startsWith(QLatin1Char('{')) && text.endsWith(QLatin1Char('}'))) {
+            out.append(text);
+        } else {
+            out.append(QStringLiteral("{%1}").arg(text));
+        }
+    }
+    return out;
+}
+
+static QString formatWardCost(const QString &rawCost)
+{
+    const QString trimmed = rawCost.trimmed();
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+    const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
+        rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(trimmed)));
+    if (!wardSpec.isSupported()) {
+        return trimmed;
+    }
+    if (wardSpec.manaOnly()) {
+        const QString mana = formatManaShards(wardSpec.cost.mana);
+        return mana.isEmpty() ? trimmed : mana;
+    }
+    QString text = wardSpec.partText();
+    if (wardSpec.allParts().size() == 1 && wardSpec.part.kind == QLatin1String("PayLife")) {
+        text = QStringLiteral("pay %1").arg(text);
+    }
+    if (wardSpec.hasMana && !wardSpec.cost.mana.isEmpty()) {
+        const QString mana = formatManaShards(wardSpec.cost.mana);
+        if (!mana.isEmpty()) {
+            return text.isEmpty() ? mana : QStringLiteral("%1, %2").arg(mana, text);
+        }
+    }
+    if (!text.isEmpty()) {
+        text[0] = text[0].toUpper();
+    }
+    return text.isEmpty() ? trimmed : text;
+}
+
+static QString joinOrList(const QStringList &items)
+{
+    if (items.isEmpty()) {
+        return {};
+    }
+    if (items.size() == 1) {
+        return items[0];
+    }
+    if (items.size() == 2) {
+        return QStringLiteral("%1 or %2").arg(items[0], items[1]);
+    }
+    QStringList head = items;
+    const QString last = head.takeLast();
+    return QStringLiteral("%1, or %2").arg(head.join(QStringLiteral(", ")), last);
+}
+
+static QString pluralizeWord(const QString &word)
+{
+    if (word == QLatin1String("ability")) {
+        return QStringLiteral("abilities");
+    }
+    if (word.endsWith(QLatin1Char('s')) || word.endsWith(QLatin1Char('x'))) {
+        return word;
+    }
+    return word + QLatin1Char('s');
+}
+
+static QString formatCardTerm(const QString &rawTerm, bool plural)
+{
+    const QStringList parts = rawTerm.trimmed().split(QLatin1Char('.'), Qt::SkipEmptyParts);
+    if (parts.isEmpty()) {
+        return {};
+    }
+    QString base = parts[0].toLower();
+    if (base == QLatin1String("spell")) {
+        base = QStringLiteral("spell");
+    }
+    if (plural) {
+        base = pluralizeWord(base);
+    }
+    QStringList prefixes;
+    QStringList suffixes;
+    for (int i = 1; i < parts.size(); ++i) {
+        const QString mod = parts[i];
+        if (mod == QLatin1String("Other")) {
+            prefixes.prepend(plural ? QStringLiteral("other") : QStringLiteral("another"));
+        } else if (mod == QLatin1String("YouCtrl") || mod == QLatin1String("Ctrl")) {
+            suffixes.append(QStringLiteral("you control"));
+        } else if (mod == QLatin1String("OppCtrl") || mod == QLatin1String("YouDontCtrl")) {
+            suffixes.append(QStringLiteral("an opponent controls"));
+        } else if (mod == QLatin1String("Tapped")) {
+            prefixes.append(QStringLiteral("tapped"));
+        } else if (mod == QLatin1String("Untapped")) {
+            prefixes.append(QStringLiteral("untapped"));
+        } else if (mod == QLatin1String("Attacking")) {
+            prefixes.append(QStringLiteral("attacking"));
+        } else if (mod == QLatin1String("Blocking")) {
+            prefixes.append(QStringLiteral("blocking"));
+        } else if (mod == QLatin1String("Token")) {
+            prefixes.append(QStringLiteral("token"));
+        } else if (mod == QLatin1String("Legendary")) {
+            prefixes.append(QStringLiteral("legendary"));
+        } else if (mod.startsWith(QLatin1String("non")) && mod.size() > 3 && mod[3].isUpper()) {
+            prefixes.append(QStringLiteral("non%1").arg(mod.mid(3).toLower()));
+        }
+    }
+    QString phrase = base;
+    if (!prefixes.isEmpty()) {
+        phrase = QStringLiteral("%1 %2").arg(prefixes.join(QLatin1Char(' ')), phrase);
+    }
+    if (!suffixes.isEmpty()) {
+        phrase = QStringLiteral("%1 %2").arg(phrase, suffixes.join(QLatin1Char(' ')));
+    }
+    return phrase;
+}
+
+static QString synthesizeTargetPrompt(const rules::ScriptAbility &link,
+                                      const rules::TargetSpec *spec,
+                                      const rules::CounterKinds *counterKinds,
+                                      int minTargets,
+                                      int maxTargets,
+                                      const QStringList &targetZones)
+{
+    const QString explicitPrompt = link.param(QStringLiteral("TgtPrompt")).trimmed();
+    if (!explicitPrompt.isEmpty()) {
+        return explicitPrompt;
+    }
+    const bool plural = maxTargets > 1;
+    QString prefix;
+    if (minTargets == 0 && maxTargets == 1) {
+        prefix = QStringLiteral("Select up to 1 target ");
+    } else if (minTargets == 0 && maxTargets > 1) {
+        prefix = QStringLiteral("Select up to %1 target ").arg(maxTargets);
+    } else if (minTargets == maxTargets && maxTargets > 1) {
+        prefix = QStringLiteral("Select %1 target ").arg(maxTargets);
+    } else if (minTargets > 0 && maxTargets > minTargets) {
+        prefix = QStringLiteral("Select %1 to %2 target ").arg(minTargets).arg(maxTargets);
+    } else {
+        prefix = QStringLiteral("Select target ");
+    }
+    if (counterKinds) {
+        QStringList kinds;
+        if (counterKinds->spell) {
+            kinds.append(plural ? QStringLiteral("spells") : QStringLiteral("spell"));
+        }
+        if (counterKinds->activated) {
+            kinds.append(plural ? QStringLiteral("activated abilities") : QStringLiteral("activated ability"));
+        }
+        if (counterKinds->triggered) {
+            kinds.append(plural ? QStringLiteral("triggered abilities") : QStringLiteral("triggered ability"));
+        }
+        if (kinds.isEmpty()) {
+            kinds.append(plural ? QStringLiteral("spells") : QStringLiteral("spell"));
+        }
+        return prefix + joinOrList(kinds);
+    }
+    if (!spec) {
+        return QStringLiteral("Select target");
+    }
+    if (spec->cardTerms.contains(QStringLiteral("Any")) && spec->players == rules::TargetSpec::Any) {
+        if (minTargets == 1 && maxTargets == 1) {
+            return QStringLiteral("Select any target");
+        }
+        if (minTargets == 0 && maxTargets == 1) {
+            return QStringLiteral("Select up to 1 target");
+        }
+        if (minTargets == 0 && maxTargets > 1) {
+            return QStringLiteral("Select up to %1 targets").arg(maxTargets);
+        }
+        if (minTargets == maxTargets && maxTargets > 1) {
+            return QStringLiteral("Select %1 targets").arg(maxTargets);
+        }
+        return QStringLiteral("Select %1 to %2 targets").arg(minTargets).arg(maxTargets);
+    }
+    QStringList subjects;
+    if (spec->hasCards) {
+        for (const QString &term : spec->cardTerms) {
+            if (term == QLatin1String("Any")) {
+                for (const QString &anyTerm :
+                     {QStringLiteral("creature"), QStringLiteral("planeswalker"), QStringLiteral("battle")}) {
+                    const QString formatted = plural ? pluralizeWord(anyTerm) : anyTerm;
+                    if (!subjects.contains(formatted)) {
+                        subjects.append(formatted);
+                    }
+                }
+                continue;
+            }
+            const QString formatted = formatCardTerm(term, plural);
+            if (!formatted.isEmpty() && !subjects.contains(formatted)) {
+                subjects.append(formatted);
+            }
+        }
+        if (subjects.isEmpty()) {
+            const bool offTable = !targetZones.isEmpty() && !targetZones.contains(QLatin1String(ZoneNames::TABLE));
+            subjects.append(offTable ? (plural ? QStringLiteral("cards") : QStringLiteral("card"))
+                                     : (plural ? QStringLiteral("permanents") : QStringLiteral("permanent")));
+        }
+    }
+    if (spec->players != rules::TargetSpec::None) {
+        if (spec->players == rules::TargetSpec::OpponentsOnly) {
+            subjects.append(plural ? QStringLiteral("opponents") : QStringLiteral("opponent"));
+        } else {
+            subjects.append(plural ? QStringLiteral("players") : QStringLiteral("player"));
+        }
+    }
+    const QString subject = subjects.isEmpty() ? (plural ? QStringLiteral("targets") : QStringLiteral("target"))
+                                               : joinOrList(subjects);
+    QString zoneSuffix;
+    if (!targetZones.isEmpty() && !targetZones.contains(QLatin1String(ZoneNames::TABLE))) {
+        QStringList zonePhrases;
+        for (const QString &zoneName : targetZones) {
+            if (zoneName == QLatin1String(ZoneNames::GRAVE)) {
+                zonePhrases.append(QStringLiteral("in a graveyard"));
+            } else if (zoneName == QLatin1String(ZoneNames::EXILE)) {
+                zonePhrases.append(QStringLiteral("in exile"));
+            } else if (zoneName == QLatin1String(ZoneNames::STACK)) {
+                zonePhrases.append(QStringLiteral("on the stack"));
+            }
+        }
+        if (!zonePhrases.isEmpty()) {
+            zoneSuffix = QLatin1Char(' ') + joinOrList(zonePhrases);
+        }
+    }
+    return prefix + subject + zoneSuffix;
+}
+
+static void populateValidTargetsMetadata(Server_Game *game,
+                                         const rules::CardScriptLibrary &library,
+                                         const Server_Player *caster,
+                                         const rules::ScriptAbility &link,
+                                         const rules::TargetSpec *spec,
+                                         const rules::CounterKinds *counterKinds,
+                                         int minTargets,
+                                         int maxTargets,
+                                         const QStringList &fallbackZones,
+                                         Response_ValidTargets &out)
+{
+    if (out.status() != Response_ValidTargets::OK) {
+        return;
+    }
+    if (out.target_zones_size() == 0) {
+        QStringList seen;
+        for (const QString &zoneName : fallbackZones) {
+            if (!zoneName.isEmpty() && !seen.contains(zoneName)) {
+                seen.append(zoneName);
+                out.add_target_zones(zoneName.toStdString());
+            }
+        }
+    }
+    QStringList finalZones;
+    for (const std::string &zone : out.target_zones()) {
+        finalZones.append(QString::fromStdString(zone));
+    }
+    out.set_prompt_text(
+        synthesizeTargetPrompt(link, spec, counterKinds, minTargets, maxTargets, finalZones).toStdString());
+    out.set_allow_duplicate_targets(false);
+    for (Response_ValidTargets::CardRef &ref : *out.mutable_legal_cards()) {
+        if (!ref.zone().empty() && ref.zone() != ZoneNames::TABLE) {
+            continue;
+        }
+        Server_Player *owner = findLivePlayer(game, ref.player_id());
+        if (!owner || owner == caster) {
+            continue; // Ward triggers only for opponents (CR 702.21a)
+        }
+        Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
+        const Server_Card *card = table ? table->getCard(ref.card_id()) : nullptr;
+        if (!card) {
+            continue;
+        }
+        for (const QString &keyword : combatKeywordsOf(library, card)) {
+            QString rawCost;
+            if (rules::wardCostOf(keyword, rawCost)) {
+                ref.add_ward_costs(formatWardCost(rawCost).toStdString());
+            }
+        }
+    }
+}
+
 void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTargets &out) const
 {
     serverrules::BoardEvalScope evalScope(game, library);
@@ -11674,17 +11960,24 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
             maxTargets = divided; // a divided link needs one target per point it splits
         }
     }
-    out.set_min_targets(qMin(minTargets, maxTargets));
+    const int clampedMin = qMin(minTargets, maxTargets);
+    out.set_min_targets(clampedMin);
     out.set_max_targets(maxTargets);
     // A registered family can answer the query itself; the shared TgtZone$ routing widens the rest.
-    if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
-        if (handler->legalTargets(link, queryContext, spell, out)) {
-            return;
-        }
-    }
     const QStringList otherZones = targetZonesOf(link);
     const bool allowX = hasComputableX(svarsFace->svars);
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+    if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
+        if (handler->legalTargets(link, queryContext, spell, out)) {
+            const rules::TargetSpec handlerSpec = rules::TargetSpec::parse(valid, allowX, true);
+            const QStringList fallbackZones =
+                handlerSpec.hasCards ? (otherZones.isEmpty() ? QStringList{QLatin1String(ZoneNames::TABLE)} : otherZones)
+                                     : QStringList{};
+            populateValidTargetsMetadata(game, library, caster, link, &handlerSpec, nullptr, clampedMin, maxTargets,
+                                         fallbackZones, out);
+            return;
+        }
+    }
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true);
     if (!spec.isSupported()) {
         refuse(Response_ValidTargets::UNSUPPORTED,
@@ -11739,6 +12032,8 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 ref->set_zone(ZoneNames::STACK);
             }
         }
+        populateValidTargetsMetadata(game, library, caster, link, &spec, &counterKinds, clampedMin, maxTargets,
+                                     QStringList{QLatin1String(ZoneNames::STACK)}, out);
         return;
     }
 
@@ -11784,6 +12079,11 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
             }
         }
     }
+    const QStringList fallbackZones =
+        spec.hasCards ? (otherZones.isEmpty() ? QStringList{QLatin1String(ZoneNames::TABLE)} : otherZones)
+                      : QStringList{};
+    populateValidTargetsMetadata(game, library, caster, link, &spec, nullptr, clampedMin, maxTargets, fallbackZones,
+                                 out);
 }
 
 QString CardEffectResolver::checkCounterStep(Server_Game *game, const ResolveUndoStep &step)
