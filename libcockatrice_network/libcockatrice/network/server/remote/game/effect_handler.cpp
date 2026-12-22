@@ -58,6 +58,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makePhasesHandler());
     add(effecthandlers::makeExtraTurnHandler());
     add(effecthandlers::makeManaHandler());
+    add(effecthandlers::makeChangeXHandler());
     add(effecthandlers::makeProliferateHandler());
     add(effecthandlers::makeTimeTravelHandler());
     add(effecthandlers::makeDiceHandler());

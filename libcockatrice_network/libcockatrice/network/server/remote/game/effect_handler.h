@@ -576,6 +576,8 @@ std::shared_ptr<const EffectHandler> makeChangeTargetsHandler();
 /// annotation.
 std::shared_ptr<const EffectHandler> makeChangeTextHandler();
 std::shared_ptr<const EffectHandler> makeManaHandler();
+/// ChangeX (effects/change_x_handler.cpp): rewrites the X of the spell a trigger is about.
+std::shared_ptr<const EffectHandler> makeChangeXHandler();
 std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler();
 /// OPT-ATTACK-COST (effects/attack_exert_handler.cpp): the synthetic AttackExert link of an OptionalAttackCost offer.
 std::shared_ptr<const EffectHandler> makeAttackExertHandler();
