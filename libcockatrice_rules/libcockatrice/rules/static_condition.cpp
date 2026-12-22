@@ -314,15 +314,19 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result)
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:PresentDefined")));
         }
     }
-    if (zoneListContains(result.presentZone, QStringLiteral("Hand"))) {
+    for (const QString &zone : {QStringLiteral("Hand"), QStringLiteral("Library")}) {
+        // Both zones are only known by size, so the selector must be one every card in the counted zone meets.
+        if (!zoneListContains(result.presentZone, zone)) {
+            continue;
+        }
         const QString selector = ability.param(QStringLiteral("IsPresent")).trimmed();
         if (selector == QLatin1String("Card.YouOwn") || selector == QLatin1String("Card.YouCtrl")) {
             if (result.presentPlayer == QLatin1String("Opponent")) {
-                result.reasons.append(QStringLiteral("zone:Hand"));
+                result.reasons.append(QStringLiteral("zone:") + zone);
             }
             result.presentPlayer = QStringLiteral("You");
         } else if (selector != QLatin1String("Card")) {
-            result.reasons.append(QStringLiteral("zone:Hand"));
+            result.reasons.append(QStringLiteral("zone:") + zone);
         }
     }
 }
@@ -605,7 +609,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
             // A zone list: "as long as you control a Desert or there is one in your graveyard" is
             // `PresentZone$ Battlefield,Graveyard`. Every listed zone must be one the board can see.
             static const QSet<QString> known = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"),
-                                                QStringLiteral("Hand"), QStringLiteral("Exile")};
+                                                QStringLiteral("Hand"), QStringLiteral("Library"),
+                                                QStringLiteral("Exile")};
             QStringList zones;
             for (const QString &raw : ability.param(QStringLiteral("PresentZone")).split(QLatin1Char(','))) {
                 const QString zone = raw.trimmed();
@@ -777,6 +782,20 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
                     total += yours ? board.yourHandSize : 0;
                     for (const int size : board.oppHandSizes) {
                         total += theirs ? size : 0;
+                    }
+                } else if (zone == QLatin1String("Library")) {
+                    // A library is hidden: only its size is known, which is all a count of cards needs.
+                    bool seenYours = !yours;
+                    for (const PlayerStats &stats : board.playerStats) {
+                        if (stats.you) {
+                            total += yours ? stats.library : 0;
+                            seenYours = true;
+                        } else {
+                            total += theirs ? stats.library : 0;
+                        }
+                    }
+                    if (!seenYours) {
+                        known = false; // the server did not list the controller
                     }
                 } else if (zone == QLatin1String("Graveyard")) {
                     if (yours) {
