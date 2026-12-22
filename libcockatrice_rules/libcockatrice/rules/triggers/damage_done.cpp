@@ -212,9 +212,9 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     spec.all = trigger.api == QLatin1String("DamageAll");
     const QString prefix = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.');
 
-    static const QSet<QString> known = {"Execute",      "OptionalDecider",   "TriggerZones", "ValidSource",
-                                        "ValidTarget",  "CombatDamage",      "PlayerTurn",   "OpponentTurn",
-                                        "DamageAmount", "TriggerController", "ActiveZones"};
+    static const QSet<QString> known = {"Execute",           "TriggerZones", "ValidSource",  "ValidTarget",
+                                        "CombatDamage",      "PlayerTurn",   "OpponentTurn", "DamageAmount",
+                                        "TriggerController", "ActiveZones"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
@@ -275,13 +275,6 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
             spec.unsupported.append(prefix + QStringLiteral("CombatDamage"));
         }
     }
-    if (trigger.has(QStringLiteral("OptionalDecider"))) {
-        if (trigger.param(QStringLiteral("OptionalDecider")).trimmed() == QLatin1String("You")) {
-            spec.optional = true;
-        } else {
-            spec.unsupported.append(prefix + QStringLiteral("OptionalDecider"));
-        }
-    }
     const QString zones = trigger.param(QStringLiteral("TriggerZones")).trimmed();
     if (!eventparams::watchZonesSupported(zones)) {
         spec.unsupported.append(QStringLiteral("trigger-zone:TriggerZones.") + zones);
@@ -301,6 +294,7 @@ void parseDamageDone(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.optional = spec.damageDone.optional;
     spec.execute = spec.damageDone.execute;
     spec.unsupported.append(spec.damageDone.unsupported);
+    eventparams::readOptionalDecider(trigger, spec);
     eventparams::readDesignation(trigger, spec);
 }
 
