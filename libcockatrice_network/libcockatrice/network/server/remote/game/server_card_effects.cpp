@@ -7911,7 +7911,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
             // CHOSEN-STATE: a `DefinedCards$ ChosenCard` loop is on the cards an earlier ChooseCard of this resolve
             // planned; the remembered set is not involved.
-            const QList<Server_Card *> subjects = plan.fromChosen ? remembered.chosen : remembered.cards;
+            QList<Server_Card *> subjects = plan.fromChosen ? remembered.chosen : remembered.cards;
             QString blocker;
             if (plan.fromChosen) {
                 blocker =
@@ -7924,6 +7924,34 @@ QString runResolveSegment(SegmentContext &seg,
             if (!blocker.isEmpty()) {
                 return refuseRepeat(blocker, QStringLiteral("the cards this effect repeats for can't be worked out "
                                                             "before the earlier effects run; resolve it by hand"));
+            }
+            if (plan.over == rules::RepeatEachPlan::Over::Cards) {
+                // #2586: `RepeatCards$ Card.greatestRememberedCMC`: the remembered cards the selector matches. Forge
+                // looks for them after the earlier links ran, so a card's controller is then its owner. Only a card
+                // still in a hand (a planned discard) is sure to give that player here.
+                const rules::ValidSelector selector = rules::ValidSelector::parse(plan.cardsValid);
+                const serverrules::RefCardsScope memoryRefs(nullptr, false, nullptr, false, &remembered.cards);
+                QList<Server_Card *> matching;
+                for (Server_Card *each : std::as_const(subjects)) {
+                    if (each->getZone()->getName() != QLatin1String(ZoneNames::HAND)) {
+                        return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-controller-unknown"),
+                                            QStringLiteral("the cards this effect repeats for can't be worked out "
+                                                           "before the earlier effects run; resolve it by hand"));
+                    }
+                    rules::CardFacts facts = factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+                    facts.rememberedKnown = true;
+                    facts.isRemembered = true;
+                    const rules::Match m = selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return refuseRepeat(QStringLiteral("repeat:RepeatEach.cards-unknown"),
+                                            QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                                .arg(nameOf(each), plan.cardsValid));
+                    }
+                    if (m == rules::Match::Yes) {
+                        matching.append(each);
+                    }
+                }
+                subjects = matching;
             }
             int group = 0;
             for (auto it = seg.repeatPass.cbegin(); it != seg.repeatPass.cend(); ++it) {

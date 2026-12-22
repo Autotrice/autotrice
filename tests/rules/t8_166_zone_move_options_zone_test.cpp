@@ -83,6 +83,36 @@ TEST(T8ZoneMoveOptionsZone, RepeatCardsReadsSeveralZones)
     EXPECT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     EXPECT_EQ(plan.zones, (QStringList{QStringLiteral("table"), QStringLiteral("grave"), QStringLiteral("rfg"),
                                        QStringLiteral("deck"), QStringLiteral("hand")}));
+    // #2586: the pool is the set an earlier link of the resolve remembers, so the resolver reads it there.
+    EXPECT_TRUE(plan.deferred);
+    EXPECT_TRUE(plan.fromRemembered);
+    // A pool the board answers is still read when the chain is expanded.
+    const RepeatEachPlan board = planFor(QStringLiteral("RepeatCards$ Creature | Zone$ Battlefield,Graveyard"));
+    EXPECT_TRUE(board.isSupported()) << board.reasons.join(",").toStdString();
+    EXPECT_FALSE(board.deferred);
+}
+
+TEST(T8ZoneMoveOptionsZone, RepeatCardsOnTheMemoryNeedsEveryZone)
+{
+    // #2586: the loop is planned before the remembered cards move, so whether one ends up in the zones named can't be
+    // answered unless every zone is.
+    const QString memory = QStringLiteral("param:RepeatEach.RepeatCards:memory");
+    const QString everywhere = QStringLiteral("Zone$ Battlefield,Graveyard,Exile,Library,Hand");
+    for (const char *header :
+         {"RepeatCards$ Card.greatestRememberedCMC", "RepeatCards$ Card.greatestRememberedCMC | Zone$ Graveyard",
+          "RepeatCards$ Card.IsRemembered | Zone$ Hand", "RepeatCards$ Card.IsRemembered+nonLand | Zone$ Exile"}) {
+        EXPECT_EQ(planFor(QString::fromLatin1(header)).reasons, QStringList{memory}) << header;
+    }
+    // Nothing answers these for a loop's pool, whatever the zones.
+    for (const char *valid :
+         {"Card.!IsRemembered", "Card.IsImprinted", "Card.ChosenCard", "Card.IsRemembered,Creature"}) {
+        EXPECT_EQ(planFor(QStringLiteral("RepeatCards$ %1 | %2").arg(QLatin1String(valid), everywhere)).reasons,
+                  QStringList{memory})
+            << valid;
+    }
+    const RepeatEachPlan all = planFor(QStringLiteral("RepeatCards$ Card.IsRemembered+nonLand | ") + everywhere);
+    EXPECT_TRUE(all.isSupported()) << all.reasons.join(",").toStdString();
+    EXPECT_TRUE(all.fromRemembered);
 }
 
 TEST(T8ZoneMoveOptionsZone, RepeatCardsUnknownZoneWordStaysManual)

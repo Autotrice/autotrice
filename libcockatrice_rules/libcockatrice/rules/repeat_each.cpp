@@ -586,6 +586,48 @@ QList<ScriptAbility> linksBefore(const ScriptAbility &link, const QMap<QString, 
     return before;
 }
 
+/// How a `RepeatCards$` selector uses the resolve's memory.
+enum class PoolMemory
+{
+    None,       ///< judged from the board when the chain is expanded
+    Remembered, ///< every alternative asks for a remembered card (`IsRemembered`, `greatestRememberedCMC`)
+    Unreadable, ///< asks about the memory in another way: nothing answers it for this loop
+};
+
+PoolMemory poolMemoryOf(const QString &valid)
+{
+    static const QSet<QString> member = {"Remembered", "IsRemembered", "greatestRememberedCMC"};
+    static const QSet<QString> other = {"!Remembered",       "!IsRemembered", "!greatestRememberedCMC", "IsImprinted",
+                                        "!IsImprinted",      "ChosenCard",    "ChosenCardStrict",       "!ChosenCard",
+                                        "!ChosenCardStrict", "nonChosenCard"};
+    bool everyMember = true;
+    bool anyMember = false;
+    for (const QString &alternative : valid.split(QLatin1Char(','))) {
+        bool isMember = false;
+        for (const QString &prop : alternative.section(QLatin1Char('.'), 1).split(QLatin1Char('+'))) {
+            if (other.contains(prop.trimmed())) {
+                return PoolMemory::Unreadable;
+            }
+            isMember = isMember || member.contains(prop.trimmed());
+        }
+        everyMember = everyMember && isMember;
+        anyMember = anyMember || isMember;
+    }
+    return !anyMember ? PoolMemory::None : everyMember ? PoolMemory::Remembered : PoolMemory::Unreadable;
+}
+
+/// True when @p zones (server names) holds every zone a card an earlier link discarded may be in by the time the loop
+/// runs: its graveyard, or wherever a replacement put it.
+bool namesEveryLandingZone(const QStringList &zones)
+{
+    for (const char *zone : {"Battlefield", "Graveyard", "Exile", "Library", "Hand"}) {
+        if (!zones.contains(ZoneMoveSpec::serverZoneName(QLatin1String(zone)))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// `Remembered$CardPower | CardToughness | CardManaCost` (optionally `Count$` first): the card a RepeatEach over cards
 /// is on, read when its iteration is planned.
 bool parseCardAmount(const QString &text, RepeatEachPlan::Amount &out)
@@ -727,6 +769,16 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         const QString zone = link.param(QStringLiteral("Zone"), QStringLiteral("Battlefield")).trimmed();
         if (!ZoneMoveSpec::serverZoneNames(zone, plan.zones)) {
             r << QStringLiteral("param:RepeatEach.Zone:%1").arg(zone);
+        } else if (const PoolMemory memory = poolMemoryOf(cards); memory != PoolMemory::None) {
+            // #2586: the memory is filled by the links before the loop, after this expansion, so the cards are picked
+            // out of the remembered set where the resolver reaches the link (as `DefinedCards$ Remembered`). They
+            // haven't moved yet there, so a loop that looks in some zones only can't be answered.
+            if (memory == PoolMemory::Remembered && namesEveryLandingZone(plan.zones)) {
+                plan.deferred = true;
+                plan.fromRemembered = true;
+            } else {
+                r << QStringLiteral("param:RepeatEach.RepeatCards:memory");
+            }
         }
     } else if (!defined.isEmpty()) {
         plan.over = Over::DefinedCards;
