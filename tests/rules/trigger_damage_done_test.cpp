@@ -146,8 +146,8 @@ TEST(TriggerDamageDone, ShapesTheServerCannotJudgeNameTheirReason)
     EXPECT_FALSE(defending.damageDone.target.acceptsPlayer(false, false));
     // Another player property stays manual, and the reason names the parameter that sent it.
     EXPECT_EQ(
-        specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player.EnchantedBy | Execute$ X").unsupported,
-        (QStringList{"trigger-valid:ValidTarget.Player.EnchantedBy"}));
+        specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player.SomeUnreadProp | Execute$ X").unsupported,
+        (QStringList{"trigger-valid:ValidTarget.Player.SomeUnreadProp"}));
     const auto atLeast = specOf("Mode$ DamageDone | ValidSource$ Card.Self | DamageAmount$ GE3 | Execute$ X");
     EXPECT_TRUE(atLeast.unsupported.isEmpty());
     EXPECT_FALSE(atLeast.damageDone.amountMatches(2));

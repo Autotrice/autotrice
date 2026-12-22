@@ -1369,6 +1369,8 @@ void offerTriggers(Server_Game *game,
             } else if (rule->subjectIsPlayer) {
                 // A player drew or gained life: no card is named, only whose it happened to.
                 context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();
+                context.subjectIsEnchantedPlayer =
+                    watcher.card && event.controllerId >= 0 && watcher.card->getEnchantedPlayerId() == event.controllerId;
                 // `Player.Active` / `+Active` / `+!Active`: the player it happened to is (not) the turn player.
                 context.subjectIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
@@ -1538,6 +1540,48 @@ void offerTriggers(Server_Game *game,
                     context.damageTargetAttackedYouLastTurn =
                         event.damagedPlayerId >= 0 && game->getTurnHistory() &&
                         game->getTurnHistory()->attackedYouLastTurn(event.damagedPlayerId, watcherId);
+                    Server_Player *damagedPlayer =
+                        event.damageToPlayer
+                            ? qobject_cast<Server_Player *>(game->getPlayers().value(event.damagedPlayerId, nullptr))
+                            : nullptr;
+                    // `Player.EnchantedBy`: the watcher (an Aura) enchants the damaged player.
+                    context.damageTargetEnchantedBy =
+                        watcher.card && damagedPlayer && watcher.card->getEnchantedPlayerId() == event.damagedPlayerId;
+                    // `Player.IsRemembered`: an Effect's own trigger knows its remembered players; a card trigger
+                    // reads the players the card itself remembered.
+                    context.damageTargetIsRemembered = false;
+                    if (damagedPlayer && watcher.effectId >= 0) {
+                        for (const EffectStatic &entry : game->getEffectStatics()) {
+                            if (entry.id == watcher.effectId) {
+                                context.damageTargetIsRemembered =
+                                    entry.remembersPlayer &&
+                                    entry.rememberedPlayers.contains(event.damagedPlayerId);
+                                break;
+                            }
+                        }
+                    } else if (damagedPlayer && watcher.card && watcher.card->isRememberedKnown()) {
+                        context.damageTargetIsRemembered =
+                            watcher.card->getRememberedPlayers().contains(event.damagedPlayerId);
+                    }
+                    // `Player.withMoreLandsThanYou`: only a readable board says yes; an unreadable one never offers.
+                    context.damageTargetMoreLandsThanYou = false;
+                    if (damagedPlayer) {
+                        const std::optional<bool> more =
+                            serverrules::controlsMoreLandsThanYou(*library, damagedPlayer, watcher.controller);
+                        context.damageTargetMoreLandsThanYou = more && *more;
+                    }
+                    // `Player.counters_<compare>_<type>`: the player's game counters by name.
+                    context.damageTargetCountersKnown = damagedPlayer != nullptr;
+                    context.damageTargetCounters.clear();
+                    if (damagedPlayer) {
+                        for (auto it = damagedPlayer->getCounters().cbegin();
+                             it != damagedPlayer->getCounters().cend(); ++it) {
+                            const Server_Counter *counter = it.value();
+                            if (counter && damagedPlayer->isGameCounter(it.key())) {
+                                context.damageTargetCounters.insert(counter->getName(), counter->getCount());
+                            }
+                        }
+                    }
                     context.damageTarget = event.damagedFacts;
                     context.damageTarget.youControl = context.damageTargetYours;
                     context.damageTarget.sourceAttachedTo = attachedToWatcher(event.damagedFacts);
