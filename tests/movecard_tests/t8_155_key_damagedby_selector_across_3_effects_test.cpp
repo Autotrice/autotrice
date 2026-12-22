@@ -99,6 +99,8 @@ const char *kScripts[][2] = {
     {"drinker", "Name:Test Drinker\nManaCost:2 B\nTypes:Creature Vampire\nPT:2/2\n"
                 "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.DamagedBy | "
                 "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // Falling Star shape: the selector is on a TapAll link, not a trigger subject.
+    {"quake", "Name:Test Quake\nManaCost:1 R\nTypes:Sorcery\nA:SP$ TapAll | ValidCards$ Creature.DamagedBy\n"},
 };
 
 std::string makeDeck()
@@ -110,6 +112,7 @@ std::string makeDeck()
     for (int i = 0; i < 5; ++i) {
         deck.addCard("Test Scythe", "main");
         deck.addCard("Test Drinker", "main");
+        deck.addCard("Test Quake", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -324,6 +327,22 @@ TEST_F(T8155KeyDamagedbySelectorAcross3EffectsTest, BareDamagedByIsTheTriggerSou
                         {quintptr(drinker), drinker->getZoneChanges()});
     ASSERT_EQ(moveCmd(players[1], victim, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(T8155KeyDamagedbySelectorAcross3EffectsTest, TapAllReadsTheDamageHistory)
+{
+    startGame();
+    Server_Card *quake = put(players[0], "Test Quake", ZoneNames::STACK);
+    Server_Card *victim = put(players[1], "Test Bear");
+    Server_Card *bystander = put(players[1], "Test Bear");
+    ASSERT_NE(quake, nullptr);
+    ASSERT_NE(victim, nullptr);
+    ASSERT_NE(bystander, nullptr);
+    game->noteDamagedBy({quintptr(victim), victim->getZoneChanges()}, {quintptr(quake), quake->getZoneChanges()});
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], quake, ges), Response::RespOk);
+    EXPECT_TRUE(victim->getTapped());
+    EXPECT_FALSE(bystander->getTapped());
 }
 
 TEST(ValidSelectorDamagedBy, NestedFormsReadTheDamageSources)
