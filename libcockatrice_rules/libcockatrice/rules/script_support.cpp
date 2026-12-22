@@ -1206,8 +1206,9 @@ static bool builtInGuardable(const ScriptAbility &ability,
                              bool imprintedGate = false,
                              bool memoryReadable = false)
 {
-    static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
-                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone", "Sacrifice"};
+    static const QSet<QString> apis = {"Draw",          "GainLife",  "LoseLife", "Mill",       "PutCounter",
+                                       "RemoveCounter", "Token",     "Pump",     "PumpAll",    "Destroy",
+                                       "ChangeZone",    "Sacrifice", "Counter",  "DealDamage", "DamageAll"};
     static const QSet<QString> asking = {"Optional",      "OptionalDecider", "UnlessCost",      "Choices", "Remember",
                                          "RememberDrawn", "RememberTokens",  "RememberChanged", "Upto"};
     if (!apis.contains(ability.api)) {
