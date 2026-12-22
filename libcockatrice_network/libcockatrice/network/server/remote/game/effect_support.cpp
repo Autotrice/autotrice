@@ -2326,7 +2326,7 @@ bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller)
 
 QString planMoveFollowUp(MoveVerdict &verdict, const MoveFollowUpPlanner &planFollowUp)
 {
-    if (verdict.followUp.svar.isEmpty()) {
+    if (verdict.followUp.svar.isEmpty() && verdict.followUp.counterType.isEmpty()) {
         return {};
     }
     if (!planFollowUp) {
@@ -2387,7 +2387,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         for (MoveChoice &have : results) {
             if (have.zone == zone && have.libraryPosition == position && have.madness == madness &&
                 have.shuffle == shuffle) {
-                if (have.followUp.svar != followUp.svar) {
+                if (have.followUp.svar != followUp.svar || have.followUp.counterType != followUp.counterType) {
                     verdict.blocker = redirector; // two lines with different follow-ups: not decided here
                 }
                 if (replaceSame) {
@@ -2519,6 +2519,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             followUp.svar = spec.moveBody.followUpSvar;
             followUp.source = holder;
             followUp.moved = affected;
+            followUp.counterType = spec.moveBody.counterType;
+            followUp.counterAmount = spec.moveBody.counterAmount;
         }
         addResult(holder, zone, dest == QLatin1String("Library") ? position : 0, false, false, shuffle, followUp);
         if (verdict.blocker) {

@@ -319,10 +319,15 @@ struct ReplacementSpec
         /// The body's first `SubAbility$` SVar: the links after the move. The planner rewrites `ReplacedCard` to the
         /// `Remembered` card (and `ReplacedCardController` to `ReplacedPlayer`).
         QString followUpSvar;
+        /// T8-003: `WithCountersType$` / `WithCountersAmount$` on the body: counters put on the card where it lands
+        /// (Darigaaz Reincarnated's egg counters, a void counter on a card exiled by Dauthi Voidwalker). One literal
+        /// counter type; the amount is 1 when left out.
+        QString counterType;
+        int counterAmount = 1;
         QStringList reasons; ///< why the server could not apply it; empty when supported
         [[nodiscard]] bool hasFollowUp() const
         {
-            return !followUpSvar.isEmpty();
+            return !followUpSvar.isEmpty() || !counterType.isEmpty();
         }
         [[nodiscard]] bool supported() const
         {
