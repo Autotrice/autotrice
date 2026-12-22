@@ -373,8 +373,13 @@ QString planPumpArm(PlanArmContext &arm,
         }
     } else if (api == QLatin1String("Pump") && !targeted) {
         // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped, Remembered, Valid ...).
+        // FILTER-TO-EFFECT: `ValidCard$ <sel>` on an untargeted Pump is the same pool as `Defined$ Valid <sel>`.
         QList<EffectTarget> subjects;
-        const rules::DefinedSpec definedSpec = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
+        QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (defined.isEmpty() && link.has(QStringLiteral("ValidCard"))) {
+            defined = QStringLiteral("Valid ") + link.param(QStringLiteral("ValidCard")).trimmed();
+        }
+        const rules::DefinedSpec definedSpec = rules::DefinedSpec::parse(defined);
         // PLAYER-HEXPROOF-2: a player part of `You & Valid ...` gets the Hexproof or Shroud among the keywords.
         QList<Server_Player *> playerHolders;
         if (definedSpec.hasPlayerPart() && !playerKeywords().isEmpty()) {
