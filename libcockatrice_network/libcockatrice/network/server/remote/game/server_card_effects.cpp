@@ -3489,7 +3489,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const bool auraLostTarget =
             spell == -1 && face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura")) &&
-            card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();
+            !card->isOfferedTrigger() && card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();
         // W10-AURA-ATTACH: an Aura with only `K:Enchant:` and a target resolves as `SP$ Attach` (303.4a): it attaches,
         // or fizzles to the graveyard when its target is gone or can't be enchanted (608.3b). With no arrow the caster
         // picks the target; a restriction the server can't read stays by hand.
@@ -8174,11 +8174,13 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             // "This and up to one target": with no target chosen, the link still acts on its own permanent. Not when
-            // every target the resolve had became illegal (CR 608.2b), nor when a paid unless cost emptied the link.
+            // every target the resolve had became illegal or left (CR 608.2b), nor when a paid unless cost emptied the
+            // link.
             const bool resolveHasTargets = std::any_of(linkTargets.cbegin(), linkTargets.cend(),
                                                        [](const QList<Target> &each) { return !each.isEmpty(); });
-            const bool actsWithoutTargets = namesItselfBesideTargets(link) && !link.has(QStringLiteral("UnlessCost")) &&
-                                            (droppedTargets.isEmpty() || resolveHasTargets);
+            const bool actsWithoutTargets =
+                namesItselfBesideTargets(link) && !link.has(QStringLiteral("UnlessCost")) &&
+                (resolveHasTargets || (droppedTargets.isEmpty() && card->getVanishedTargets() == 0));
             if (allTargets.isEmpty() && !actsWithoutTargets) {
                 choiceResolvedToNoOp = true; // an amount that worked out to no targets: a resolution that does nothing
                 continue;

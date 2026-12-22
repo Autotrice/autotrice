@@ -108,7 +108,9 @@ const char *kScripts[][2] = {
              "Creature | CounterType$ P1P1 | CounterNum$ 1\n"
              "A:AB$ Phases | Cost$ 0 | Defined$ Self & Targeted | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ Creature\n"
              "A:AB$ Pump | Cost$ 0 | ThisDefinedAndTgts$ Self | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ Creature | "
-             "NumAtt$ +1\n"},
+             "NumAtt$ +1\n"
+             "A:AB$ PutCounter | Cost$ 0 | Defined$ Self & Targeted | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ "
+             "Creature.OppCtrl | CounterType$ P1P1 | CounterNum$ 1\n"},
     // Baki's Curse, its own script text.
     {"curse", "Name:Test Curse\nManaCost:2 U U\nTypes:Sorcery\n"
               "A:SP$ RepeatEach | RepeatCards$ Creature | Zone$ Battlefield | RepeatSubAbility$ DBDmg | DamageMap$ "
@@ -458,8 +460,34 @@ TEST_F(DealDamageDefinedTest, WithNoTargetChosenTheSourceIsStillActedOn)
     EXPECT_FALSE(bear->getPhasedOut());
 }
 
-/// CR 608.2b: the only target is gone, so the ability does nothing, not even to its source.
+/// CR 608.2b: the only target is gone, so the ability does nothing, not even to its source. Ability 3 can only target
+/// an opponent's creature, so once the bear is gone there is nothing to ask about.
 TEST_F(DealDamageDefinedTest, WithItsOnlyTargetGoneTheSourceIsLeftAlone)
+{
+    startGame();
+    Server_Card *mole = put(players[0], "Test Mole", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(mole, nullptr);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *token = activate(players[0], mole, 3);
+    ASSERT_EQ(aim(players[0], token, bear), Response::RespOk);
+    ASSERT_NE(move(players[1], bear, ZoneNames::GRAVE), nullptr);
+    {
+        GameEventStorage ges;
+        EXPECT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(totalCounters(mole), 0);
+    }
+    // The control: the same ability with no target ever chosen does act on its source.
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], activate(players[0], mole, 3), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(totalCounters(mole), 1);
+}
+
+/// The same when another creature could still be picked: choosing none after the target left is not "no target".
+TEST_F(DealDamageDefinedTest, WithItsTargetGoneChoosingNoneLeavesTheSourceAlone)
 {
     startGame();
     Server_Card *mole = put(players[0], "Test Mole", ZoneNames::TABLE);
@@ -470,7 +498,7 @@ TEST_F(DealDamageDefinedTest, WithItsOnlyTargetGoneTheSourceIsLeftAlone)
     ASSERT_EQ(aim(players[0], token, bear), Response::RespOk);
     ASSERT_NE(move(players[1], bear, ZoneNames::GRAVE), nullptr);
     GameEventStorage ges;
-    resolve(players[0], token, ges);
+    ASSERT_EQ(resolveChoosingNone(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(totalCounters(mole), 0);
 }
 

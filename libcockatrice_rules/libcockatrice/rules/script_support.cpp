@@ -338,7 +338,9 @@ bool namesOwnTargetsExactly(const DefinedSpec &defined, const ScriptAbility &abi
         const bool plainCounters =
             ability.api == QLatin1String("PutCounter") && !counter.isEmpty() && counter != QLatin1String("Any") &&
             !counter.contains(QLatin1Char(',')) && !ability.has(QStringLiteral("CounterTypes")) &&
-            !ability.has(QStringLiteral("RememberAmount")) && !ability.has(QStringLiteral("DividedAsYouChoose"));
+            !ability.has(QStringLiteral("RememberAmount")) && !ability.has(QStringLiteral("DividedAsYouChoose")) &&
+            !ability.has(QStringLiteral("UpTo")) && !ability.has(QStringLiteral("MaxFromEffect")) &&
+            !ability.has(QStringLiteral("RememberPut"));
         if (!plainCounters && ability.api != QLatin1String("Phases")) {
             return false;
         }
