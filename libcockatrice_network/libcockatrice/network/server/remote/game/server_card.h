@@ -467,6 +467,11 @@ struct CardRulesState
     /// activationEpoch. Z: when the permanent enters the battlefield (automated games only); R: no; U: yes.
     int activationEpoch = -1;
     QMap<int, int> activationCounts;
+    /// The epoch a count that no turn change clears is kept under (a trigger's `GameActivationLimit$`).
+    static constexpr int kGameEpoch = -2;
+    /// ACTIVATION-LIMIT, server-only: the game-long counts (GameActivationLimit$), keyed like activationCounts but
+    /// kept for the whole game. Z: when the permanent enters the battlefield; R: no; U: yes.
+    QMap<int, int> gameActivationCounts;
     /// On an ability token: its activation was counted against its source and not taken back yet; `resolving` is set
     /// while the resolver runs, so the token leaving the stack then is not a decline. Z: activationCounted on leaving
     /// the stack (not while resolving); R: no; U: yes.
@@ -1073,13 +1078,26 @@ public:
             rules.loyaltyPaidCount = 0;
         }
     }
-    /// Activations of ability @p abilityIndex during turn @p epoch (0 in any other turn).
+    /// Activations of ability @p abilityIndex during turn @p epoch (0 in any other turn), or ever when @p epoch is
+    /// kGameEpoch (GameActivationLimit$).
     int getActivationCount(int abilityIndex, int epoch) const
     {
+        if (epoch == CardRulesState::kGameEpoch) {
+            return rules.gameActivationCounts.value(abilityIndex, 0);
+        }
         return rules.activationEpoch == epoch ? rules.activationCounts.value(abilityIndex, 0) : 0;
     }
     void addActivation(int abilityIndex, int epoch, int delta = 1)
     {
+        if (epoch == CardRulesState::kGameEpoch) {
+            const int now = qMax(0, rules.gameActivationCounts.value(abilityIndex, 0) + delta);
+            if (now == 0) {
+                rules.gameActivationCounts.remove(abilityIndex);
+            } else {
+                rules.gameActivationCounts.insert(abilityIndex, now);
+            }
+            return;
+        }
         if (rules.activationEpoch != epoch) {
             rules.activationEpoch = epoch;
             rules.activationCounts.clear();
