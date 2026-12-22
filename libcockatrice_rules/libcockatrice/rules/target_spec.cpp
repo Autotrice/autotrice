@@ -481,6 +481,9 @@ QStringList targetZoneRoute(const QString &api)
         {QStringLiteral("RepeatEach"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
         // A vote names the spell it votes on, which is on the stack (Split Decision).
         {QStringLiteral("Vote"), {QStringLiteral("Stack")}},
+        // A graveyard choice names the cards it picks there (Command the Dreadhorde); the battlefield stays for
+        // the ordinary "choose a permanent" form.
+        {QStringLiteral("ChooseCard"), {QStringLiteral("Battlefield"), QStringLiteral("Graveyard")}},
     };
     return routes.value(api);
 }

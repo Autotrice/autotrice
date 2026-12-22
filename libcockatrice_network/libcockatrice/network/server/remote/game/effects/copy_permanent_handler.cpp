@@ -1622,7 +1622,9 @@ public:
             // RememberedLKI names the same remembered set: the LKI spelling keeps a card readable after it left.
             return planRememberedCopy(spec, ctx, out);
         }
-        if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Imprinted")) {
+        if (spec.api == rules::CopySpec::Api::CopyPermanent &&
+            (spec.defined == QLatin1String("Imprinted") ||
+             spec.defined == QLatin1String("Imprinted.ExiledWithSource"))) {
             return planImprintedCopy(spec, ctx, out);
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent) {

@@ -103,9 +103,14 @@ TEST(T6SelSpellBase, TargetSpecBlamesTheValidTgtsParameter)
     EXPECT_FALSE(ability.isSupported());
     EXPECT_EQ(ability.unsupported, QStringList{QStringLiteral("ValidTgts.!hasManaAbility")});
     // The player forms keep their own single reason (the whole form, not just its property).
-    // (#2511 reads Player.!CardOwner, so an unknown term stands in.)
-    EXPECT_EQ(TargetSpec::parse(QStringLiteral("Player.!Bogus")).unsupported,
-              QStringList{QStringLiteral("ValidTgts.Player.!Bogus")});
+    // `Player.!CardOwner` is enforced now (Crown of Doom); a property the target reader can't judge is still named.
+    const TargetSpec notOwner = TargetSpec::parse(QStringLiteral("Player.!CardOwner"));
+    EXPECT_TRUE(notOwner.isSupported());
+    EXPECT_TRUE(notOwner.notCardOwner);
+    EXPECT_EQ(TargetSpec::parse(QStringLiteral("Player.LostLifeThisTurn")).unsupported,
+              QStringList{QStringLiteral("ValidTgts.Player.LostLifeThisTurn")});
+    EXPECT_EQ(TargetSpec::parse(QStringLiteral("Player.Bogus")).unsupported,
+              QStringList{QStringLiteral("ValidTgts.Player.Bogus")});
 }
 
 TEST(T6SelSpellBase, SpellTargetIsACardTarget)
@@ -144,8 +149,7 @@ TEST(T6SelSpellBase, CardShapesReadSpell)
                         "Land,Spell.!Aura")
                     .isEmpty());
     // Surrak, Elusive Hunter: "this spell can't be countered".
-    EXPECT_TRUE(
-        faceReasons("R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen\n").isEmpty());
+    EXPECT_TRUE(faceReasons("R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen\n").isEmpty());
     // Goblin Artisans: `ValidTarget$ Spell` is read; the named/typed source form is a different seam and stays.
     const QStringList artisans =
         faceReasons("T:Mode$ BecomesTarget | ValidSource$ Activated.Creature+Other+namedGoblin Artisans | ValidTarget$ "

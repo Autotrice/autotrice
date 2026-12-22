@@ -31,6 +31,8 @@ TEST(PlayerSpecTest, ReadsEveryFormTheResolverKnows)
     EXPECT_EQ(PlayerSpec::parse("TargetedPlayer").kind, Kind::TargetedPlayer);
     EXPECT_EQ(PlayerSpec::parse("TargetedOwner").kind, Kind::TargetedOwner);
     EXPECT_EQ(PlayerSpec::parse("TargetedOrController").kind, Kind::TargetedOrController);
+    EXPECT_EQ(PlayerSpec::parse("Player.ActivePlayer").kind, Kind::ActivePlayer);
+    EXPECT_EQ(PlayerSpec::parse("Player.Active").kind, Kind::ActivePlayer);
 }
 
 TEST(PlayerSpecTest, RememberedPlayerCarriesTheIterationId)
@@ -42,9 +44,7 @@ TEST(PlayerSpecTest, RememberedPlayerCarriesTheIterationId)
 
 TEST(PlayerSpecTest, UnknownFormsAreUnsupportedAndKeepTheirName)
 {
-    // #2511 made Player.Active a form of its own.
-    EXPECT_NE(PlayerSpec::parse(QStringLiteral("Player.Active")).kind, Kind::Unsupported);
-    for (const char *form : {"Player.Bogus", "Targeted & You", "", "Opponents", "you"}) {
+    for (const char *form : {"Targeted & You", "", "Opponents", "you", "Player.Bogus"}) {
         const PlayerSpec spec = PlayerSpec::parse(form);
         EXPECT_EQ(spec.kind, Kind::Unsupported) << form;
         EXPECT_EQ(spec.form, QString(form)) << form;

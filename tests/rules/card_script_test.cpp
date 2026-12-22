@@ -83,8 +83,8 @@ TEST(CardScriptParse, LivingWeaponBecomesItsEntersTrigger)
 {
     // KW-LIVING-WEAPON: the keyword is written as the enters trigger that makes the Germ and attaches the Equipment
     // to it, in one chain (the Germ is 0/0, so the attach must be part of the same resolve).
-    const CardScript script = CardScript::parse(
-        QStringLiteral("Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"));
+    const CardScript script = CardScript::parse(QStringLiteral(
+        "Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"));
     ASSERT_EQ(script.faces.size(), 1);
     const CardFace &face = script.faces[0];
     ASSERT_EQ(face.triggers.size(), 1);
@@ -648,11 +648,14 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
         reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
                 "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController")
             .isEmpty());
-    // For any creature the decider may be another player, but the offer goes to the watcher's controller: it stays
-    // manual (#2503).
+    // For any creature the decider is another player: the reason stays until the offer can go to that player.
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
                       "Execute$ TrigDraw | OptionalDecider$ TriggeredCardController"),
               QStringList{"trigger-param:ChangesZone.OptionalDecider"});
+    // Other decider words are unchanged: `You` is the watcher whatever the card filter.
+    EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+                        "Execute$ TrigDraw | OptionalDecider$ You")
+                    .isEmpty());
     // ActivationLimit$ reaches the spec of every mode, and TriggerZones$ Graveyard is judged for SpellCast and Attacks.
     EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ChangesZoneAll | ValidCards$ Card.token+YouCtrl | "
                                                       "Destination$ Battlefield | ActivationLimit$ 2 | Execute$ X"))

@@ -1528,6 +1528,83 @@ QString sharedCreatureTypeReason(const rules::CardScriptLibrary &library,
     return {};
 }
 
+/// T5-TARGET-CONSTRAINTS: `TargetsWithSameCreatureType$ True`: every arrow must name a creature sharing a creature
+/// type with the others (Secret Tunnel). ChangeZone checks its own copy in the zone handler. A target whose creature
+/// types can't be read refuses, never passes.
+QString sameCreatureTypeReason(const rules::CardScriptLibrary &library,
+                               Server_Player *caster,
+                               const rules::ScriptAbility &link,
+                               const QList<Target> &targets)
+{
+    if (link.param(QStringLiteral("TargetsWithSameCreatureType")).trimmed() != QLatin1String("True") ||
+        targets.size() < 2) {
+        return {};
+    }
+    QSet<QString> shared;
+    bool first = true;
+    for (const Target &each : targets) {
+        if (!each.card || !each.controller) {
+            return QStringLiteral("can't tell the creature types of one of the targets; resolve it by hand");
+        }
+        const rules::CardFacts facts = factsOf(library, each.card, each.controller == caster);
+        if (!facts.typesKnown) {
+            return QStringLiteral("can't tell the creature types of %1; resolve it by hand").arg(nameOf(each.card));
+        }
+        if (facts.changeling) {
+            // Every creature type: it shares with any creature, but intersecting with it would never narrow
+            // the others, so it must not make two disjointly typed creatures share a type.
+            continue;
+        }
+        QSet<QString> subtypes;
+        for (const QString &word : facts.types) {
+            if (!rules::isCardTypeWord(word) && rules::subtypeOwner(word) == QLatin1String("Creature")) {
+                subtypes.insert(word);
+            }
+        }
+        if (first) {
+            shared = subtypes;
+            first = false;
+        } else {
+            shared.intersect(subtypes);
+        }
+    }
+    // `first` is still true only when every target is a changeling: they all share every type.
+    if (!first && shared.isEmpty()) {
+        return QStringLiteral("this spell's targets must share a creature type; change an arrow");
+    }
+    return {};
+}
+
+/// T5-TARGET-CONSTRAINTS: `TargetsWithEqualToughness$ True`: every arrow must name a creature of one toughness
+/// (V.A.T.S.). A target whose toughness can't be read refuses, never passes.
+QString equalToughnessReason(const rules::CardScriptLibrary &library,
+                             Server_Player *caster,
+                             const rules::ScriptAbility &link,
+                             const QList<Target> &targets)
+{
+    if (link.param(QStringLiteral("TargetsWithEqualToughness")).trimmed() != QLatin1String("True") ||
+        targets.size() < 2) {
+        return {};
+    }
+    int toughness = 0;
+    bool have = false;
+    for (const Target &each : targets) {
+        if (!each.card || !each.controller) {
+            return QStringLiteral("can't tell the toughness of one of the targets; resolve it by hand");
+        }
+        const rules::CardFacts facts = factsOf(library, each.card, each.controller == caster);
+        if (!facts.powerKnown) {
+            return QStringLiteral("can't tell the toughness of %1; resolve it by hand").arg(nameOf(each.card));
+        }
+        if (have && toughness != facts.toughness) {
+            return QStringLiteral("this spell's targets must have equal toughness; change an arrow");
+        }
+        toughness = facts.toughness;
+        have = true;
+    }
+    return {};
+}
+
 /// The refusal for @p count arrows on a link that takes @p min..@p max, or an empty string.
 QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int count)
 {
@@ -1682,6 +1759,17 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
     }
     // TargetsWithoutSameCreatureType$ True: the arrows name creatures of pairwise different creature types.
     if (const QString reason = sharedCreatureTypeReason(library, caster, link, targets); !reason.isEmpty()) {
+        return reason;
+    }
+    // TargetsWithSameCreatureType$ True: the arrows name creatures sharing a creature type. ChangeZone checks its
+    // own copy in the zone handler.
+    if (link.api != QLatin1String("ChangeZone")) {
+        if (const QString reason = sameCreatureTypeReason(library, caster, link, targets); !reason.isEmpty()) {
+            return reason;
+        }
+    }
+    // TargetsWithEqualToughness$ True: the arrows name creatures of one toughness.
+    if (const QString reason = equalToughnessReason(library, caster, link, targets); !reason.isEmpty()) {
         return reason;
     }
     return {};

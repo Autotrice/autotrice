@@ -2585,8 +2585,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         (spec.mayPlay.size() != spec.statics.size() || !spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {
         spec.reasons.append(QStringLiteral("duration:AsLongAsControl")); // a permission can't share its link
     }
-    if ((spec.untilUntaps || spec.asLongAsInPlay) && !spec.mayPlay.isEmpty()) {
-        spec.reasons.append(QStringLiteral("duration:") + duration); // a stored permission has no such lapse
+    // A stored permission tied to its host is supported: the grant carries the host and ends when it leaves. An
+    // untap-tied one has no lapse, and a host-tied link that also holds a non-permission static keeps the reason.
+    const bool permissionsOnly = spec.mayPlay.size() == spec.statics.size() && spec.triggers.isEmpty() &&
+                                 spec.replacements.isEmpty() && spec.effectAbilities.isEmpty();
+    if ((spec.untilUntaps || (spec.asLongAsInPlay && !permissionsOnly)) && !spec.mayPlay.isEmpty()) {
+        spec.reasons.append(QStringLiteral("duration:") + duration);
     }
     if (spec.untilEndOfCombat && !spec.mayPlay.isEmpty()) {
         spec.reasons.append(QStringLiteral("duration:UntilEndOfCombat")); // a stored permission can't end that early

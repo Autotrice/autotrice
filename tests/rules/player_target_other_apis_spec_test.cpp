@@ -60,11 +60,13 @@ TEST(PlayerTargetOtherApisSpecTest, GainControlDefinedSelfToTargetedPlayerAlread
     EXPECT_TRUE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player"));
 }
 
-TEST(PlayerTargetOtherApisSpecTest, GainControlPlayerOtherThanOwner)
+TEST(PlayerTargetOtherApisSpecTest, GainControlPlayerOtherThanOwnerIsSupported)
 {
-    // #2511: the target picker drops the source's owner, so "a player other than its owner" is read (Crown of Doom).
+    // #2511: the target reader models "another player than the source card's owner" (Crown of Doom).
     EXPECT_TRUE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.!CardOwner"));
-    EXPECT_FALSE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.!Bogus"));
+    // A player property no target check models still keeps the line manual.
+    EXPECT_FALSE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.LostLifeThisTurn"));
+    EXPECT_FALSE(supported("AB$ GainControl | Cost$ 2 | Defined$ Self | ValidTgts$ Player.Bogus"));
 }
 
 TEST(PlayerTargetOtherApisSpecTest, OtherPlayerTargetFormsStayManual)
