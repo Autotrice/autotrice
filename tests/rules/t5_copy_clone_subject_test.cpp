@@ -50,9 +50,8 @@ TEST(CopyCloneSubject, EnchantedIsASubject)
     const CopySpec copy = parseLine("DB$ CopyPermanent | Defined$ Enchanted");
     EXPECT_EQ(copy.defined, QStringLiteral("Enchanted"));
     EXPECT_TRUE(copy.isSupported()) << copy.unsupported.join(",").toStdString();
-    // #2348 (#2305): the CopyPermanent handler never plans an Enchanted subject, so the support check stops claiming
-    // it; Clone still reads it.
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ Enchanted"));
+    // t8-183: the CopyPermanent handler plans Enchanted (the host of the source's attachment); Clone still reads it.
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Enchanted"));
     EXPECT_TRUE(supported("Clone | Defined$ Enchanted"));
     EXPECT_TRUE(supported("Clone | Defined$ ChosenCard | CloneTarget$ Enchanted"));
 }
@@ -60,10 +59,10 @@ TEST(CopyCloneSubject, EnchantedIsASubject)
 // Exiled (Forge's spelling) and ExiledWith name the cards the source exiled, e.g. a cost's card.
 TEST(CopyCloneSubject, ExiledIsASubject)
 {
-    // #2348 (#2305): only Clone plans these; CopyPermanent stays manual with a defined: reason.
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ Exiled"));
+    // t8-183: CopyPermanent plans these too (the card a cost exiled, or the source's exiled-with record).
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Exiled"));
     EXPECT_TRUE(supported("Clone | Defined$ Exiled"));
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ ExiledWith"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ ExiledWith"));
     EXPECT_TRUE(supported("Clone | Defined$ ExiledWith"));
 }
 
