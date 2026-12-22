@@ -177,13 +177,40 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
             if (card->counterIdForType(part.selector) < 0) {
                 continue;
             }
-            const rules::Match m = selector.matches(
-                serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
+            const rules::Match m =
+                selector.matches(serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
             if (m != rules::Match::No) {
                 return true;
             }
         }
         return false;
+    }
+    if (part.kind == QLatin1String("AddMana")) {
+        return true; // t8-318: adding the mana is always possible; the payment link does it
+    }
+    if (part.kind == QLatin1String("Behold")) {
+        // t8-318: one matching card in the payer's hand or one matching permanent they control.
+        const Server_CardZone *hand = payer->getZones().value(ZoneNames::HAND, nullptr);
+        const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!hand || !table) {
+            return false;
+        }
+        QString type = part.selector;
+        type.replace(QLatin1Char(';'), QLatin1Char(','));
+        const rules::ValidSelector selector = rules::ValidSelector::parse(type);
+        int matching = 0;
+        for (const Server_Card *card : hand->getCards()) {
+            matching += selector.matches(serverrules::factsOf(library, card, true)) != rules::Match::No ? 1 : 0;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            const rules::Match m =
+                selector.matches(serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
+            matching += m != rules::Match::No ? 1 : 0;
+        }
+        return matching >= part.amount;
+    }
+    if (part.kind == QLatin1String("DefinedCost_Self")) {
+        return true; // t8-318: the source's own mana is planned by the caller
     }
     if (part.kind == QLatin1String("Reveal")) {
         // N cards of the type in the payer's hand, shown through the Reveal link.
@@ -214,8 +241,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
             if (card->getTapped()) {
                 continue;
             }
-            const rules::Match m = selector.matches(
-                serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
+            const rules::Match m =
+                selector.matches(serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
             matching += m != rules::Match::No ? 1 : 0;
         }
         return matching >= part.amount;
@@ -349,8 +376,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     const rules::ValidSelector selector = rules::ValidSelector::parse(type);
     int matching = 0;
     for (const Server_Card *card : zone->getCards()) {
-        const rules::Match m = selector.matches(
-            serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
+        const rules::Match m =
+            selector.matches(serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
         matching += m != rules::Match::No ? 1 : 0;
     }
     return matching >= part.amount;

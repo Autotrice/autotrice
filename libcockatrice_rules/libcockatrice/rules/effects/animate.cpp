@@ -4,6 +4,7 @@
 
 #include "../animate_spec.h"
 #include "../effect_registry.h"
+#include "../target_spec.h"
 
 namespace rules
 {
@@ -21,6 +22,18 @@ QStringList checkAnimate(const ScriptAbility &ability, bool, const QMap<QString,
     const QMap<QString, QString> none;
     const AnimateSpec spec = AnimateSpec::parse(ability, svars ? *svars : none);
     QStringList reasons = spec.unsupported;
+    // ANIMATE-ALL-PLAYER: an AnimateAll may animate the matching permanents of one targeted player (Mass Diminish,
+    // Polymorphist's Jest). AnimateSpec refuses every ValidTgts$ on an AnimateAll, so the player-only form is read
+    // here: the handler scopes ValidCards$ to that player's battlefield and the shared target prompt draws its one
+    // arrow. A card target, a mixed one, or a target count beyond one stays manual.
+    if (spec.all && spec.hasTargets && spec.targets.isSupported() && spec.targets.players != TargetSpec::None &&
+        !spec.targets.hasCards) {
+        const TargetCountBounds bounds = targetCountBounds(ability);
+        if (bounds.amounts.isEmpty() && bounds.min <= 1 && bounds.max == 1) {
+            reasons.removeAll(QStringLiteral("target:player"));
+            reasons.removeAll(QStringLiteral("target:unexpected"));
+        }
+    }
     if (spec.targetPtUnavailable()) {
         // The count may read a target an earlier link of the chain chose: name the side so the chain check
         // re-judges it with the chain's target (settleRegisteredReasons).

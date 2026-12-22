@@ -1376,6 +1376,55 @@ void offerTriggers(Server_Game *game,
                 context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();
                 context.subjectIsEnchantedPlayer = watcher.card && event.controllerId >= 0 &&
                                                    watcher.card->getEnchantedPlayerId() == event.controllerId;
+                // `Player.isMonarch`: the player it happened to holds the monarch designation.
+                context.subjectIsMonarch =
+                    event.controllerId >= 0 &&
+                    game->getDesignationHolder(Command_SetDesignation::MONARCH) == event.controllerId;
+                // `Player.IsRemembered` / `Player.controlsCard.IsRemembered`: the player an effect remembered, read
+                // only for an effect's own watcher (F3-10), the same set a Phase trigger judges.
+                context.subjectIsRemembered = false;
+                context.subjectControlsRemembered = false;
+                if (watcher.effectId >= 0 && event.controllerId >= 0) {
+                    for (const EffectStatic &entry : game->getEffectStatics()) {
+                        if (entry.id != watcher.effectId) {
+                            continue;
+                        }
+                        context.subjectIsRemembered =
+                            entry.remembersPlayer && entry.rememberedPlayers.contains(event.controllerId);
+                        for (const RememberedObject &held : entry.remembered) {
+                            const Server_Card *card = sameObject(held);
+                            const Server_CardZone *zone = card ? card->getZone() : nullptr;
+                            if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && zone->getPlayer() &&
+                                zone->getPlayer()->getPlayerId() == event.controllerId) {
+                                context.subjectControlsRemembered = true;
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                }
+                // `controls<Type>...` qualifier: the event player's permanents as facts, listed only when a spec of
+                // this watcher asks for them (the scan is a board walk).
+                context.subjectControlled.clear();
+                bool wantsControlled = false;
+                for (const rules::TriggerSpec &candidate : prep.specs) {
+                    if (!candidate.playerControls.source.isEmpty()) {
+                        wantsControlled = true;
+                        break;
+                    }
+                }
+                if (wantsControlled && event.controllerId >= 0) {
+                    if (Server_Player *subjectPlayer =
+                            qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId))) {
+                        if (Server_CardZone *table = subjectPlayer->getZones().value(ZoneNames::TABLE)) {
+                            for (Server_Card *card : table->getCards()) {
+                                if (card) {
+                                    context.subjectControlled.append(serverrules::factsOf(*library, card, true));
+                                }
+                            }
+                        }
+                    }
+                }
                 // `Player.Active` / `+Active` / `+!Active`: the player it happened to is (not) the turn player.
                 context.subjectIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
