@@ -170,6 +170,9 @@ struct TriggerSpec
     /// Event triggers: a `+Active` / `+!Active` qualifier on `ValidPlayer$` (1: only the turn player, -1: only
     /// someone else, 0: either), which the event's context answers beside the base filter.
     int playerActive = 0;
+    /// Every mode: a `controls<Type>...` qualifier on `ValidPlayer$` (controlsArtifact.namedWedding Ring): a
+    /// permanent the event player must control, judged against the board facts the event lists.
+    ValidSelector playerControls;
     int phaseCount = 0; ///< Phase triggers: `PhaseCount$ N`, only the Nth such phase of the turn; 0 for every one
     /// Phase triggers: `FirstUpkeepThisGame$ True`, only the game's first upkeep (the server keeps the count).
     bool firstUpkeepThisGame = false;

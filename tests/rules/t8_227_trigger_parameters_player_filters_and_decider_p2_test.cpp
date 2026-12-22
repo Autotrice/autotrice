@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spec.h>
 
 using namespace rules;
@@ -88,32 +89,86 @@ TEST(T8_227TriggerPlayers, CheckDefinedPlayerOtherConditionsStayManual)
 
 // ---------------------------------------------------------------- ValidPlayer (Curse of Vengeance, Ramses,
 // Assassin Lord, Wedding Ring)
-// The base words and the Active qualifier are shared already. These pin the forms that still need a fact the event
-// does not carry, so the leftover list cannot drift.
+// The Phase-only player words (monarch, enchanted, remembered) are shared now (eventparams::playerFilter), judged
+// from the event player's facts. A form the event does not describe accepts nothing, never a guess.
 
-TEST(T8_227TriggerPlayers, LosesGameValidPlayerBaseWordsAreShared)
+TEST(T8_227TriggerPlayers, LosesGameValidPlayerReadsRememberedPlayer)
 {
-    for (const char *who : {"You", "Opponent", "Player"}) {
-        const QString line =
-            QStringLiteral("Mode$ LosesGame | ValidPlayer$ %1 | Execute$ TrigDraw").arg(QLatin1String(who));
-        EXPECT_TRUE(supported(line)) << who << " " << joined(reasonsOf(line));
-    }
+    const QString line = QStringLiteral("Mode$ LosesGame | ValidPlayer$ Player.IsRemembered | Execute$ TrigDraw");
+    EXPECT_TRUE(supported(line)) << joined(reasonsOf(line));
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+    EXPECT_EQ(spec.player, TriggerSpec::PlayerFilter::Remembered);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::LosesGame);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.subjectIsRemembered = true;
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.subjectIsRemembered = false;
+    EXPECT_FALSE(rule->matches(spec, context));
 }
 
-TEST(T8_227TriggerPlayers, WeddingRingPlayerQualifierStaysManual)
+TEST(T8_227TriggerPlayers, LosesGameValidPlayerReadsEnchantedPlayer)
 {
-    // "an opponent who is the active player and controls an artifact named Wedding Ring": the controls<Type>.named
-    // qualifier is a per-player gate hook the shared reader does not have yet.
-    const QString weddingRing =
-        QStringLiteral("Mode$ Drawn | ValidPlayer$ Player.Opponent+Active+controlsArtifact.namedWedding Ring | "
-                       "Execute$ TrigDraw");
-    EXPECT_EQ(reasonsOf(weddingRing), QStringList{"trigger-param:Drawn.ValidPlayer"});
+    const QString line = QStringLiteral("Mode$ LosesGame | ValidPlayer$ Player.EnchantedBy | Execute$ TrigDraw");
+    EXPECT_TRUE(supported(line)) << joined(reasonsOf(line));
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+    EXPECT_EQ(spec.player, TriggerSpec::PlayerFilter::EnchantedPlayer);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::LosesGame);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.subjectIsEnchantedPlayer = true;
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.subjectIsEnchantedPlayer = false;
+    EXPECT_FALSE(rule->matches(spec, context));
 }
 
-TEST(T8_227TriggerPlayers, LosesGameRememberedPlayerStaysManual)
+TEST(T8_227TriggerPlayers, LosesGameValidPlayerUnreadableTailStaysManual)
 {
-    // `Player.IsRemembered`: the losing player is one an effect remembered. LosesGame has no remembered-player fact.
-    const QString line =
-        QStringLiteral("Mode$ LosesGame | ValidPlayer$ Player.IsRemembered | Execute$ TrigDraw");
+    // "another player who was attacked this turn by an Assassin you control": a per-player history tail no fact
+    // answers yet.
+    const QString line = QStringLiteral("Mode$ LosesGame | ValidPlayer$ Player.Other+wasAttackedThisTurnBy "
+                                        "Assassin.YouCtrl | Execute$ TrigDraw");
     EXPECT_EQ(reasonsOf(line), QStringList{"trigger-param:LosesGame.ValidPlayer"});
+}
+
+TEST(T8_227TriggerPlayers, PhaseMonarchPlayerStillMatchesFromTheSharedReader)
+{
+    const QString line =
+        QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.isMonarch | Execute$ TrigDraw");
+    EXPECT_TRUE(supported(line)) << joined(reasonsOf(line));
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+    EXPECT_EQ(spec.player, TriggerSpec::PlayerFilter::Monarch);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Phase);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.phase = 1;
+    context.turnPlayerIsMonarch = true;
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.turnPlayerIsMonarch = false;
+    EXPECT_FALSE(rule->matches(spec, context));
+}
+
+TEST(T8_227TriggerPlayers, WeddingRingControlsQualifierIsShared)
+{
+    // "an opponent who is the active player and controls an artifact named Wedding Ring": the controls<Type>...
+    // qualifier is judged against the event player's board facts.
+    const QString line = QStringLiteral("Mode$ Drawn | ValidPlayer$ Player.Opponent+Active+controlsArtifact.named"
+                                        "Wedding Ring | Execute$ TrigDraw");
+    EXPECT_TRUE(supported(line)) << joined(reasonsOf(line));
+    const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
+    EXPECT_FALSE(spec.playerControls.source.isEmpty());
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Drawn);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.subjectIsTurnPlayer = true;
+    CardFacts ring;
+    ring.nameKnown = true;
+    ring.name = QStringLiteral("Wedding Ring");
+    ring.typesKnown = true;
+    ring.types = {QStringLiteral("Artifact")};
+    context.subjectControlled = {ring};
+    EXPECT_TRUE(rule->matches(spec, context));
+    // A board without it, or no board facts at all, never matches.
+    context.subjectControlled.clear();
+    EXPECT_FALSE(rule->matches(spec, context));
 }
