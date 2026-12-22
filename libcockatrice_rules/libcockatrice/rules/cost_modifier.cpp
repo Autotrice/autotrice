@@ -205,13 +205,21 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     // the reason: a filter the server can't test would price every spell or ability.
     if (!mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
         mod.validSpellSelector = SpellAbilitySelector::parse(mod.validSpell);
-        const bool spellOnly = mod.validSpellSelector.namesSpell() && !mod.validSpellSelector.namesActivated();
-        const bool activatedOnly = mod.validSpellSelector.namesActivated() && !mod.validSpellSelector.namesSpell();
+        const bool spellOnly = mod.validSpellSelector.namesSpell() && !mod.validSpellSelector.namesActivated() &&
+                               !mod.validSpellSelector.namesSpecialAction();
+        const bool activatedOnly = mod.validSpellSelector.namesActivated() && !mod.validSpellSelector.namesSpell() &&
+                                   !mod.validSpellSelector.namesSpecialAction();
+        const bool specialOnly = mod.validSpellSelector.namesSpecialAction() && !mod.validSpellSelector.namesSpell() &&
+                                 !mod.validSpellSelector.namesActivated();
         if (activatedOnly && mod.applies == Applies::Ability) {
             // An activated-ability filter: the pricing seam reads it, and vetoes when it can't.
         } else if (spellOnly && mod.validSpellSelector.isSupported()) {
             // A `Spell.<prop>` filter prices spells; the pricing seam matches it against the spell being priced.
             mod.applies = Applies::Spell;
+        } else if (specialOnly && mod.validSpellSelector.isSupported()) {
+            // `Static.MorphUp`: a special action's cost, not a spell's or an ability's. The turn-face-up payment
+            // matches it; ordinary spell pricing skips it.
+            mod.applies = Applies::SpecialAction;
         } else {
             // A filter the server can't test, or a union of a spell and an ability filter, would price every
             // spell or ability: the static stays manual.

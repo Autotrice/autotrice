@@ -127,8 +127,10 @@ TEST(ReducecostFormsSpecTest, EffectHostedCostStaticsKeepTheSameReasons)
                   "Mode$ ReduceCost | ValidCard$ Artifact | Type$ Ability | Activator$ You | OnlyFirstSpell$ True | "
                   "Amount$ 1"),
               QStringList{"static:ReduceCost:cond:OnlyFirstSpell"});
-    EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Dash | Activator$ You | Amount$ 2"),
-              QStringList{"static:ReduceCost:validSpell:Spell.Dash"});
+    // Dash is a cast mode the shared selector reads now: the price is judged against the cast, not refused.
+    EXPECT_TRUE(
+        effectReasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Dash | Activator$ You | Amount$ 2")
+            .isEmpty());
     EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
                             {{"X", "Count$ValidLibrary Dragon.YouOwn"}}),
               QStringList{"static:ReduceCost:amount:X"});

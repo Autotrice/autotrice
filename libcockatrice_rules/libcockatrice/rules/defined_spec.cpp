@@ -393,9 +393,10 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         // A card in exile, hand or library is read by the effect that moves it: ChangeZone out of that zone.
         // CopyPermanent copies the cards of exile (and any other zone its handler reads) as tokens. Bookkeeping
         // reads a named zone through the shared reader (ForgetObjects$ / ImprintCards$). Play pools cards with its
-        // own `Valid$` / `ValidZone$`, not with `Defined$`.
+        // own `Valid$` / `ValidZone$`, not with `Defined$`. Pump reaches a card in the zones its `PumpZone$` names
+        // (a perpetual pump follows it); script_support keeps the selector's zone inside that list.
         if (api != QLatin1String("ChangeZone") && api != QLatin1String("CopyPermanent") &&
-            api != QLatin1String("Bookkeeping")) {
+            api != QLatin1String("Bookkeeping") && api != QLatin1String("Pump")) {
             return {QStringLiteral("defined:%1.%2").arg(api, form)};
         }
         QStringList out;
