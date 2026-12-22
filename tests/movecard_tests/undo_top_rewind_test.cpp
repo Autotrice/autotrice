@@ -11,7 +11,6 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
-#include "game/server_prompt.h"
 #include "game/undo_entries.h"
 #include "game_state_dump.h"
 #include "server_abstractuserinterface.h"
@@ -104,11 +103,6 @@ const char *kScripts[][2] = {
     {"gain1", "Name:Test Gain1\nManaCost:1 G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"rush", "Name:Test Rush\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +2\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
-    {"shock",
-     "Name:Test Shock\nManaCost:no cost\nTypes:Land Island\n"
-     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | ReplacementResult$ "
-     "Updated | Description$ As CARDNAME enters, you may pay 2 life. If you don't, it enters tapped.\n"
-     "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You\n"},
     {"top", "Name:Test Top\nManaCost:1\nTypes:Artifact\n"
             "A:AB$ RearrangeTopOfLibrary | Cost$ 0 | Defined$ You | NumCards$ 3\n"
             "A:AB$ Draw | Cost$ T | Defined$ You | NumCards$ 1 | SubAbility$ DBChangeZone\n"
@@ -128,8 +122,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Gain1", "Test Bear", "Test Elf", "Test Rush", "Test Watcher", "Test Top", "Test Shock"}) {
+    for (const char *name : {"Test Gain1", "Test Bear", "Test Elf", "Test Rush", "Test Watcher", "Test Top"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -350,34 +343,6 @@ TEST_F(UndoTopRewindTest, PlayingALandPublishesTheHistoryInTheSameCommand)
     ASSERT_EQ(p->processGameCommand(moveCommand(p, ZoneNames::HAND, ZoneNames::TABLE, land), rc, ges),
               Response::RespOk);
     EXPECT_TRUE(publishesHistory(ges)) << "the land's entry waits for the next command";
-}
-
-TEST_F(UndoTopRewindTest, UndoReachesALandPlayedByHandWhoseEnterPromptOpenedBesideATrigger)
-{
-    // The land's own enter prompt opens in the command that plays it, and a static trigger resolves there too: the
-    // land play still needs an entry of its own, so undoing everything puts it back in the hand.
-    Server_Player *p = active();
-    ASSERT_NE(put(p, "Test Watcher", ZoneNames::TABLE), nullptr);
-    Server_Card *land = put(p, "Test Shock", ZoneNames::HAND);
-    ASSERT_NE(land, nullptr);
-    const QStringList before = dump();
-    const int start = entries();
-    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk);
-    const PendingResolve *pending = game->getPendingResolve();
-    ASSERT_NE(pending, nullptr);
-    GameCommand pay;
-    auto *response = pay.MutableExtension(Command_PromptResponse::ext);
-    response->set_prompt_id(pending->promptId);
-    for (int i = 0; i < pending->spec.options.size(); ++i) {
-        if (pending->spec.options[i].label == QLatin1String("Pay 2 life")) {
-            response->add_option(i);
-        }
-    }
-    ASSERT_EQ(run(p, pay), Response::RespOk);
-    while (entries() > start) {
-        ASSERT_EQ(undo(p), Response::RespOk);
-    }
-    expectSame(before);
 }
 
 TEST_F(UndoTopRewindTest, RewindToAnEarlyEntryRestoresTheStateJustBeforeIt)

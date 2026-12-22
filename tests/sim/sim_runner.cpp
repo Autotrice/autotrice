@@ -1148,8 +1148,10 @@ private:
         }
         newPhase(0);
         // Untap by hand (the server does not untap for a client), then draw; the very first turn skips the draw.
-        for (Server_Card *card : zone(me, ZoneNames::TABLE)->getCards()) {
-            if (card->getTapped()) {
+        const QList<Server_Card *> toUntap = zone(me, ZoneNames::TABLE)->getCards();
+        for (Server_Card *card : toUntap) {
+            if (zone(me, ZoneNames::TABLE) && zone(me, ZoneNames::TABLE)->getCards().contains(card) &&
+                card->getTapped()) {
                 GameCommand c;
                 auto *cmd = c.MutableExtension(Command_SetCardAttr::ext);
                 cmd->set_zone(ZoneNames::TABLE);
@@ -1762,7 +1764,12 @@ private:
         int next = 0;
         QSet<int> attacked;
         QList<QPair<int, int>> attackers; // (defender seat, attacker card id)
-        for (Server_Card *card : zone(me, ZoneNames::TABLE)->getCards()) {
+        // A copy: getCards() is the zone's live list, which every command below may change or reallocate.
+        const QList<Server_Card *> myPermanents = zone(me, ZoneNames::TABLE)->getCards();
+        for (Server_Card *card : myPermanents) {
+            if (!zone(me, ZoneNames::TABLE) || !zone(me, ZoneNames::TABLE)->getCards().contains(card)) {
+                continue; // it left the battlefield (and may be gone) since the copy
+            }
             const CardFacts f = facts.value(card->getName());
             if (!f.isCreature || card->getTapped() || card->getSummoningSick()) {
                 continue;
@@ -1800,7 +1807,12 @@ private:
                         mine << a.second;
                     }
                 }
-                for (Server_Card *blocker : zone(defender, ZoneNames::TABLE)->getCards()) {
+                const QList<Server_Card *> theirPermanents = zone(defender, ZoneNames::TABLE)->getCards();
+                for (Server_Card *blocker : theirPermanents) {
+                    if (!zone(defender, ZoneNames::TABLE) ||
+                        !zone(defender, ZoneNames::TABLE)->getCards().contains(blocker)) {
+                        continue;
+                    }
                     if (!facts.value(blocker->getName()).isCreature || blocker->getTapped() || mine.isEmpty() || coin(50)) {
                         continue;
                     }

@@ -8,6 +8,7 @@
 
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -352,7 +353,14 @@ TEST_F(T6RepeateachRememberedValuesATest, MassBodiesActOnlyOnTheIterationPlayers
         return !zone(owner, ZoneNames::TABLE)->getCards().contains(card);
     };
     const Case cases[] = {
-        {"Test Repeat Pump", [](Server_Player *, Server_Card *card) { return card->getPT() == QLatin1String("3/3"); }},
+        {"Test Repeat Pump",
+         [this](Server_Player *owner, Server_Card *card) {
+             const auto buffs = game->getEotBuffs(); // the P/T text itself is only sent by a whole game command
+             return std::any_of(buffs.cbegin(), buffs.cend(), [&](const EndOfTurnBuff &buff) {
+                 return buff.targetPlayerId == owner->getPlayerId() && buff.targetCardId == card->getId() &&
+                        buff.addPower == 1 && buff.addToughness == 1;
+             });
+         }},
         {"Test Repeat Counter", [](Server_Player *, Server_Card *card) { return !card->getCounters().isEmpty(); }},
         {"Test Repeat Tap", [](Server_Player *, Server_Card *card) { return card->getTapped(); }},
         {"Test Repeat Damage", left},
