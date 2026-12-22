@@ -80,14 +80,14 @@ TEST(T8CardAndPlayerFilters, ThisTurnCastCardTypesReadsTheTriggeredCaster)
 
 TEST(T8CardAndPlayerFilters, ThisTurnCastCardTypesStaysUnknownWhenATypeLineIsHidden)
 {
-    const BoardView board = boardWith({cast({QStringLiteral("Creature")}),
-                                       cast({QStringLiteral("Instant")}, 0, /*typesKnown=*/false)});
+    const BoardView board =
+        boardWith({cast({QStringLiteral("Creature")}), cast({QStringLiteral("Instant")}, 0, /*typesKnown=*/false)});
     EXPECT_EQ(eval("Count$ThisTurnCast_Card.YouCtrl$CardTypes", board), std::nullopt);
 }
 
 TEST(T8CardAndPlayerFilters, ThisTurnCastCardTypesIsRefusedForABadFilter)
 {
     // A selector the card filter cannot read stays manual instead of being counted as zero.
-    EXPECT_FALSE(CountExpr::parseAmount(QStringLiteral("Count$ThisTurnCast_Card.NotAProperty$CardTypes"), {})
-                     .isSupported());
+    EXPECT_FALSE(
+        CountExpr::parseAmount(QStringLiteral("Count$ThisTurnCast_Card.NotAProperty$CardTypes"), {}).isSupported());
 }

@@ -170,9 +170,10 @@ TurnHistory::anyMove(const QString &to, const QString &from, const ValidSelector
     return false;
 }
 
-std::optional<int>
-TurnHistory::countCasts(const SpellFilter &filter, int viewerId, std::optional<quintptr> sourceCard,
-                        const QStringList &distinctTypes) const
+std::optional<int> TurnHistory::countCasts(const SpellFilter &filter,
+                                           int viewerId,
+                                           std::optional<quintptr> sourceCard,
+                                           const QStringList &distinctTypes) const
 {
     // Q1b: `CastSaSource` compares a cast entry with the resolving source. The source's mana cost is read from its
     // own cast entry (a resolving spell was cast this turn), so the `$CardManaCost` form needs no board.

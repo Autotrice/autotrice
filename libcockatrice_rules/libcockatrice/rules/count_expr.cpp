@@ -2550,8 +2550,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                         casterId = board.triggeredActivator->id;
                     }
                 } else {
-                    value = board.turnHistory->countCasts(node.spellFilter, board.viewerId, board.sourceIdentity,
-                                                          types);
+                    value =
+                        board.turnHistory->countCasts(node.spellFilter, board.viewerId, board.sourceIdentity, types);
                     break;
                 }
                 if (casterId) {
