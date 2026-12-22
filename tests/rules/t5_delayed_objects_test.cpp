@@ -127,14 +127,15 @@ TEST(DelayedObjects, EventCardFormsNeedAPhaseTrigger)
         << spec.reasons.join(",").toStdString();
 }
 
-TEST(DelayedObjects, SpawnerFormsStayManual)
+TEST(DelayedObjects, SpawnerFormsReadTheSpawnersEvent)
 {
+    // SPAWNER-REF: the card form after `Spawner>` names the event of the trigger that spawned this delayed one.
     const DelayedTriggerSpec spec = parse(QStringLiteral("DB$ DelayedTrigger | %1 | Execute$ Act | "
                                                          "RememberObjects$ Spawner>TriggeredAttacker")
                                               .arg(kEndStep));
-    EXPECT_FALSE(spec.supported());
-    EXPECT_TRUE(spec.reasons.contains(QStringLiteral("delayed:RememberObjects.Spawner>TriggeredAttacker")))
-        << spec.reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.supported()) << spec.reasons.join(",").toStdString();
+    EXPECT_EQ(spec.triggeredObject, DelayedTriggerSpec::TriggeredObject::Attacker);
+    EXPECT_EQ(spec.rememberObjects, QStringLiteral("Spawner>TriggeredAttacker"));
 }
 
 TEST(DelayedObjects, ChangesControllerModeIsJudgedAsItsTrigger)

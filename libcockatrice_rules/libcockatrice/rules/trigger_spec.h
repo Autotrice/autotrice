@@ -384,8 +384,8 @@ struct TriggerSpec
     bool activatorNotActive = false;
     /// SpellCast triggers: `ValidActivatingPlayer$ Player.Active`, the caster is the player whose turn it is.
     bool activatorActive = false;
-    /// SpellCast triggers: `ValidActivatingPlayer$ Player.EnchantedBy`, the caster is the player the watcher
-    /// (an Aura) enchants.
+    /// SpellCast / Drawn triggers: `ValidActivatingPlayer$ Player.EnchantedBy` (or a Drawn `ValidCard$`
+    /// `Card.OwnedBy Player.EnchantedBy`), the player is the one the watcher (an Aura) enchants.
     bool activatorEnchantedBy = false;
     /// BecomesTarget triggers: `ValidSource$ Spell[.YouCtrl|.OppCtrl]`, the source must be a spell, not an ability
     /// (TriggerContext::sourceIsSpell).
