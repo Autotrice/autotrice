@@ -20,8 +20,8 @@
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_journal.h"
-#include "server_player.h"
 #include "server_keyword_statics.h"
+#include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_capabilities.h"
 #include "server_rules_support.h"
@@ -1040,8 +1040,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     }
     // The drawer's undo-draw list before the command, to find the card a single-card draw added to it.
     const auto *drawer = qobject_cast<const Server_Player *>(this);
-    const QList<int> drawsBefore =
-        drawer && type == GameCommand::DRAW_CARDS ? drawer->getLastDrawList() : QList<int>();
+    const QList<int> drawsBefore = drawer && type == GameCommand::DRAW_CARDS ? drawer->getLastDrawList() : QList<int>();
     g->markCommandStart();
     g->clearSagaReadAhead();
     SagaLoreWatch sagaLore(g); // lore counters before the command, whoever changes them
