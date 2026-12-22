@@ -107,11 +107,13 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
     EXPECT_TRUE(reasonsOf("Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ DB",
                           "SVar:DB:DB$ Sacrifice | SacValid$ Creature | Optional$ True\n")
                     .contains(QStringLiteral("prompt:after-token")));
-    // #2199: a mode's own chain is as pausable as the chain before the choice, so a pick inside the mode is asked;
-    // a pick on a link after the choice still remains manual.
-    EXPECT_TRUE(supported("Charm | CharmNum$ 1 | Choices$ T",
+    // Non-plain branch/choice before a pick remains manual: the server's pausableChain can't pause inside a mode.
+    // #2199 made the support check accept this; that is the bug in #2443, so this expectation fails until it is fixed.
+    EXPECT_TRUE(reasonsOf("Charm | CharmNum$ 1 | Choices$ T",
                           "SVar:T:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1 | SubAbility$ S\n"
-                          "SVar:S:DB$ Sacrifice | SacValid$ Creature\n"));
+                          "SVar:S:DB$ Sacrifice | SacValid$ Creature\n")
+                    .contains(QStringLiteral("prompt:after-token")));
+    // A pick on a link after the choice stays manual too.
     EXPECT_TRUE(reasonsOf("Charm | CharmNum$ 1 | Choices$ T | SubAbility$ S",
                           "SVar:T:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1\n"
                           "SVar:S:DB$ Sacrifice | SacValid$ Creature\n")
