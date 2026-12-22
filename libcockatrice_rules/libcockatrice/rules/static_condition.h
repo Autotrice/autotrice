@@ -50,6 +50,7 @@ struct StaticConditionCounts
     std::optional<int> presentOperand;    ///< the SVar named by PresentCompare$, when it names one
     std::optional<Match> secondPresence;  ///< whether the IsPresent2$ condition holds
     std::optional<bool> named;            ///< whether the `Condition$ <name>` holds, when it can be told
+    std::optional<bool> phase;            ///< whether the game is in one of the `Phases$` phases, when it can be told
 };
 
 /**
@@ -92,6 +93,9 @@ struct StaticCondition
     /// they are the monarch, 5 or less life, they have the city's blessing), plus `Revolt`, `Bargain` and `Foretold`
     /// (cast flags) and `Evolve` (the entering creature against the source); empty for none.
     QString named;
+    /// `Phases$ <name>[,<name>...]` on a Continuous static: the phases the static applies in (`End of Turn`,
+    /// `Main1`, ...). Empty for none.
+    QStringList phases;
 
     [[nodiscard]] bool isSupported() const
     {

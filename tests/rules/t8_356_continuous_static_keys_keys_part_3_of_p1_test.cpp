@@ -1,0 +1,118 @@
+// t8-356 (part 1 of 4): Continuous static keys. `Phases$` is a static gate: the static applies only while the
+// game is in one of the named phases (Zurgo, Thunder's Decree). Scripts are made-up cards.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/ability_grant.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/static_condition.h>
+
+using namespace rules;
+
+namespace
+{
+StaticCondition conditionOf(const char *line)
+{
+    return StaticCondition::parse(ScriptAbility::parse(QString::fromUtf8(line)));
+}
+
+QStringList reasonsOf(const QString &body)
+{
+    const CardScript script =
+        CardScript::parse(QStringLiteral("Name:Test\nManaCost:2\nTypes:Creature Warrior\nPT:1/1\n") + body);
+    return checkSupport(script.faces.value(0)).vetoReasons;
+}
+} // namespace
+
+TEST(T8_356_ContinuousStaticKeys, PhasesGateHoldsOnlyInItsPhases)
+{
+    const StaticCondition c =
+        conditionOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | Phases$ End of Turn");
+    ASSERT_TRUE(c.isSupported());
+    EXPECT_TRUE(c.conditional);
+    EXPECT_EQ(c.phases, QStringList{"End of Turn"});
+
+    BoardView board;
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Unknown) << "no phase known";
+
+    board.currentPhase = 10; // End/Cleanup
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Yes);
+
+    board.currentPhase = 3; // First Main
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::No);
+}
+
+TEST(T8_356_ContinuousStaticKeys, PhasesGateReadsACommaList)
+{
+    const StaticCondition c =
+        conditionOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | Phases$ Upkeep,Main1");
+    ASSERT_TRUE(c.isSupported());
+    EXPECT_EQ(c.phases, (QStringList{"Upkeep", "Main1"}));
+
+    BoardView board;
+    board.currentPhase = 1;
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Yes);
+    board.currentPhase = 3;
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Yes);
+    board.currentPhase = 5;
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::No);
+}
+
+TEST(T8_356_ContinuousStaticKeys, UnknownPhaseWordKeepsTheLineManual)
+{
+    const StaticCondition c =
+        conditionOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | Phases$ Bogus");
+    EXPECT_FALSE(c.isSupported());
+    EXPECT_TRUE(c.reasons.contains(QStringLiteral("phase:Bogus"))) << c.reasons.join(';').toStdString();
+}
+
+TEST(T8_356_ContinuousStaticKeys, PhasesCombinesWithTheOtherConditions)
+{
+    const StaticCondition c = conditionOf(
+        "Mode$ Continuous | Affected$ Warrior.YouCtrl | AddPower$ 1 | Condition$ PlayerTurn | Phases$ End of Turn");
+    ASSERT_TRUE(c.isSupported());
+    BoardView board;
+    board.currentPhase = 10;
+    board.yourTurn = true;
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Yes);
+    board.yourTurn = false;
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::No) << "the named condition still ANDs";
+    board.yourTurn.reset();
+    EXPECT_EQ(c.evaluate(c.measure(board, {})), Match::Unknown);
+}
+
+TEST(T8_356_ContinuousStaticKeys, GainsAbilitiesLimitPerTurnIsRead)
+{
+    // Mairsil, the Pretender: each gained ability may be activated once each turn.
+    const QString line =
+        QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | EffectZone$ Battlefield | "
+                       "GainsAbilitiesOf$ Card.YouOwn+counters_GE1_CAGE | GainsAbilitiesOfZones$ Exile | "
+                       "GainsAbilitiesLimitPerTurn$ 1\n");
+    const CardScript script =
+        CardScript::parse(QStringLiteral("Name:Test\nManaCost:2\nTypes:Creature Wizard\nPT:1/1\n") + line);
+    const CardFace &face = script.faces.value(0);
+    const GainedAbilities gains = GainedAbilities::parse(face.statics.value(0), face);
+    EXPECT_EQ(gains.limitPerTurn, 1);
+    EXPECT_TRUE(gains.unsupported.isEmpty()) << gains.unsupported.join(',').toStdString();
+    EXPECT_TRUE(checkSupport(face).vetoReasons.isEmpty()) << checkSupport(face).vetoReasons.join(';').toStdString();
+}
+
+TEST(T8_356_ContinuousStaticKeys, UnreadableGainsAbilitiesLimitStaysManual)
+{
+    const QStringList reasons =
+        reasonsOf(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | EffectZone$ Battlefield | "
+                                 "GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ X\n"));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Continuous.GainsAbilitiesLimitPerTurn")))
+        << reasons.join(';').toStdString();
+}
+
+TEST(T8_356_ContinuousStaticKeys, ContinuousLineWithPhasesIsAutomated)
+{
+    const QStringList reasons =
+        reasonsOf(QStringLiteral("S:Mode$ Continuous | Affected$ Warrior.YouCtrl+token | AddStaticAbility$ NoSacEOT | "
+                                 "Condition$ PlayerTurn | Phases$ End of Turn\n"
+                                 "SVar:NoSacEOT:Mode$ CantSacrifice | ValidCard$ Card.Self | "
+                                 "Description$ This token can't be sacrificed at end of turn.\n"));
+    EXPECT_FALSE(reasons.contains(QStringLiteral("static-param:Continuous.Phases"))) << reasons.join(';').toStdString();
+}

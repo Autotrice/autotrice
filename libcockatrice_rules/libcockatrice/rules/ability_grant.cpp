@@ -363,9 +363,15 @@ bool GainedAbilities::AbilityFilter::accepts(const ScriptAbility &line) const
 
 bool GainedAbilities::ownsKey(const QString &key)
 {
-    static const QSet<QString> owned = {"Affected",          "AffectedDefined",         "EffectZone",
-                                        "GainsAbilitiesOf",  "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
-                                        "GainsTriggerAbsOf", "GainsValidAbilities"};
+    static const QSet<QString> owned = {"Affected",
+                                        "AffectedDefined",
+                                        "EffectZone",
+                                        "GainsAbilitiesOf",
+                                        "GainsAbilitiesOfDefined",
+                                        "GainsAbilitiesOfZones",
+                                        "GainsAbilitiesLimitPerTurn",
+                                        "GainsTriggerAbsOf",
+                                        "GainsValidAbilities"};
     return owned.contains(key) || StaticCondition::isGateKey(key);
 }
 
@@ -388,9 +394,15 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         }
     };
     // Everything else on such a line (a per-turn limit, loyalty-only, spend-any-colour, triggers, P/T) is not read.
-    static const QSet<QString> allowed = {"Affected",          "AffectedDefined",         "EffectZone",
-                                          "GainsAbilitiesOf",  "GainsAbilitiesOfDefined", "GainsAbilitiesOfZones",
-                                          "GainsTriggerAbsOf", "GainsValidAbilities"};
+    static const QSet<QString> allowed = {"Affected",
+                                          "AffectedDefined",
+                                          "EffectZone",
+                                          "GainsAbilitiesOf",
+                                          "GainsAbilitiesOfDefined",
+                                          "GainsAbilitiesOfZones",
+                                          "GainsAbilitiesLimitPerTurn",
+                                          "GainsTriggerAbsOf",
+                                          "GainsValidAbilities"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first)) {
@@ -447,6 +459,18 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         if (!read) {
             refuse(QStringLiteral("GainsValidAbilities"),
                    {attributedParamReason(ability.api, QStringLiteral("param:GainsValidAbilities"))});
+        }
+    }
+    // GainsAbilitiesLimitPerTurn$ N: each gained ability may be activated N times each turn. The activate path
+    // counts it on the receiving permanent (server_abilities.cpp), like ActivationLimit$ on the gained line.
+    if (ability.has(QStringLiteral("GainsAbilitiesLimitPerTurn"))) {
+        bool ok = false;
+        const int limit = ability.param(QStringLiteral("GainsAbilitiesLimitPerTurn")).trimmed().toInt(&ok);
+        if (ok && limit > 0) {
+            result.limitPerTurn = limit;
+        } else {
+            refuse(QStringLiteral("GainsAbilitiesLimitPerTurn"),
+                   {attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesLimitPerTurn"))});
         }
     }
     const bool hasFrom = ability.has(QStringLiteral("GainsAbilitiesOf"));

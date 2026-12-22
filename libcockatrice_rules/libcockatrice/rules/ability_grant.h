@@ -171,6 +171,9 @@ struct GainedAbilities
     bool hasTriggersFrom = false;
     FromDefined fromDefined = FromDefined::None;
     AbilityFilter filter;
+    /// `GainsAbilitiesLimitPerTurn$ N`: each gained ability may be activated N times per turn (0: no limit given).
+    /// The activate path counts it per receiving permanent and grant, like `ActivationLimit$` on the gained line.
+    int limitPerTurn = 0;
     QStringList zones; ///< Battlefield, Graveyard, Exile
     StaticCondition condition;
     QStringList unsupported;

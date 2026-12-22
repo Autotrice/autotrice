@@ -760,13 +760,14 @@ QString grantedAbilityRefusal(Server_Game *game,
         return QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName());
     }
     const int epoch = game->getTurnEpoch();
-    if (restriction.limit > 0 &&
-        source->getActivationCount(grantedAbilityLimitKey(grantedAbilityToken(*granted.face, granted.svar)), epoch) >=
-            restriction.limit) {
-        // D2: ActivationLimit$ on a granted ability, counted per receiving permanent; play by hand still works.
+    // D2: ActivationLimit$ on the granted ability, or the granting static's GainsAbilitiesLimitPerTurn$, counted per
+    // receiving permanent and grant; play by hand still works.
+    const int limit = qMax(restriction.limit, granted.limitPerTurn);
+    if (limit > 0 && source->getActivationCount(
+                         grantedAbilityLimitKey(grantedAbilityToken(*granted.face, granted.svar)), epoch) >= limit) {
         return QStringLiteral("%1 can only activate this ability %2 time(s) each turn")
             .arg(source->getName())
-            .arg(restriction.limit);
+            .arg(limit);
     }
     // R2c1: a planeswalker given a loyalty ability counts it against its one-per-turn limit like a printed one, and
     // may not pay more loyalty than it has (CR 606.6).
@@ -840,6 +841,8 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     const QString grantToken = grantedAbilityToken(*granted.face, granted.svar);
     const int limitKey = grantedAbilityLimitKey(grantToken);
     const int epoch = game->getTurnEpoch();
+    // The tighter of the granted line's ActivationLimit$ and the granting static's GainsAbilitiesLimitPerTurn$.
+    const int limit = qMax(restriction.limit, granted.limitPerTurn);
     // R2c1: a planeswalker's loyalty cost has nothing to choose, so the server pays it (CR 606.4).
     const bool loyaltyAbility = granted.line.param(QStringLiteral("Planeswalker"))
                                     .trimmed()
@@ -861,7 +864,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     token->setOfferedTriggerSvar(grantToken);
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
-    if (restriction.limit > 0) {
+    if (limit > 0) {
         source->addActivation(limitKey, epoch);
         token->setActivationCounted(true,
                                     epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)

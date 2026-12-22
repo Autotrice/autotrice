@@ -198,6 +198,28 @@ std::optional<bool> uniqueHighest(const QList<PlayerStats> &players, bool life)
     return count == 1;
 }
 
+/// The game phases a `Phases$` word covers, as indices into libcockatrice_game's `Phases::phases` list
+/// (0 Untap, 1 Upkeep, 2 Draw, 3 First Main, 4 Beginning of Combat, 5 Declare Attackers, 6 Declare Blockers,
+/// 7 Combat Damage, 8 End of Combat, 9 Second Main, 10 End/Cleanup). Empty for a word the gate can't read.
+QList<int> phaseIndices(const QString &word)
+{
+    static const QMap<QString, QList<int>> words = {
+        {QStringLiteral("Untap"), {0}},
+        {QStringLiteral("Upkeep"), {1}},
+        {QStringLiteral("Draw"), {2}},
+        {QStringLiteral("Main1"), {3}},
+        {QStringLiteral("Begin Combat"), {4}},
+        {QStringLiteral("Declare Attackers"), {5}},
+        {QStringLiteral("Declare Blockers"), {6}},
+        {QStringLiteral("Combat Damage"), {7}},
+        {QStringLiteral("End of Combat"), {8}},
+        {QStringLiteral("Main2"), {9}},
+        {QStringLiteral("End of Turn"), {10}},
+        {QStringLiteral("Cleanup"), {10}},
+    };
+    return words.value(word);
+}
+
 /// The named Forge conditions, from the controller's side of the board. Unset when a needed fact is unknown.
 std::optional<bool> measureNamed(const QString &name, const BoardView &board)
 {
@@ -430,10 +452,23 @@ bool StaticCondition::isCastFlag(const QString &name)
 
 bool StaticCondition::isGateKey(const QString &key)
 {
-    static const QSet<QString> keys = {"Condition",         "CheckSVar",       "SVarCompare",      "CheckSecondSVar",
-                                       "SecondSVarCompare", "CheckThirdSVar",  "ThirdSVarCompare", "IsPresent",
-                                       "PresentCompare",    "PresentZone",     "PresentPlayer",    "PresentDefined",
-                                       "IsPresent2",        "PresentCompare2", "PresentZone2",     "PresentPlayer2"};
+    static const QSet<QString> keys = {"Condition",
+                                       "CheckSVar",
+                                       "SVarCompare",
+                                       "CheckSecondSVar",
+                                       "SecondSVarCompare",
+                                       "CheckThirdSVar",
+                                       "ThirdSVarCompare",
+                                       "IsPresent",
+                                       "PresentCompare",
+                                       "PresentZone",
+                                       "PresentPlayer",
+                                       "PresentDefined",
+                                       "IsPresent2",
+                                       "PresentCompare2",
+                                       "PresentZone2",
+                                       "PresentPlayer2",
+                                       "Phases"};
     return keys.contains(key);
 }
 
@@ -487,6 +522,28 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
         } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Condition")));
             result.reasons.append(QStringLiteral("condition:") + name);
+        }
+    }
+    // PHASES-GATE: `Phases$ <name>[,<name>...]` holds only while the game is in one of those phases ("End of Turn"
+    // for Zurgo's token-sacrifice static). It is a gate key: a word the gate can't place in the game's phase list
+    // keeps the line manual.
+    if (ability.has(QStringLiteral("Phases"))) {
+        result.conditional = true;
+        for (const QString &raw : ability.param(QStringLiteral("Phases")).split(QLatin1Char(','))) {
+            const QString word = raw.trimmed();
+            if (word.isEmpty()) {
+                continue;
+            }
+            if (phaseIndices(word).isEmpty()) {
+                if (!result.reasons.contains(QStringLiteral("phase:") + word)) {
+                    result.reasons.append(QStringLiteral("phase:") + word);
+                }
+            } else if (!result.phases.contains(word)) {
+                result.phases.append(word);
+            }
+        }
+        if (result.phases.isEmpty()) {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Phases")));
         }
     }
     if (ability.kind == QLatin1String("AB")) {
@@ -767,6 +824,13 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
     if (!named.isEmpty()) {
         counts.named = measureNamed(named, board);
     }
+    if (!phases.isEmpty() && board.currentPhase) {
+        bool holds = false;
+        for (const QString &word : phases) {
+            holds = holds || phaseIndices(word).contains(*board.currentPhase);
+        }
+        counts.phase = holds;
+    }
     if (hasSVarCheck) {
         counts.svar = evalSVar(svarName, board, svars);
         if (!svarCompare.operandSVar.isEmpty()) {
@@ -902,6 +966,17 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
             } // GAP-LOG-2
         }
         if (!*counts.named) {
+            return Match::No;
+        }
+    }
+    if (!phases.isEmpty()) {
+        if (!counts.phase) {
+            {
+                reportGap(QStringLiteral("static:unknown"), QString());
+                return Match::Unknown;
+            } // GAP-LOG-2
+        }
+        if (!*counts.phase) {
             return Match::No;
         }
     }

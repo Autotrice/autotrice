@@ -53,8 +53,6 @@ TEST(GainedAbilitiesParse, EveryOtherFormStaysManual)
         {"GainsAbilitiesOf$ Card.IsImprinted+ExiledWithSource | GainsAbilitiesOfZones$ Exile", "valid:"},
         {"GainsAbilitiesOf$ Creature.TopLibrary+YouCtrl | GainsAbilitiesOfZones$ Library", "zone:Library"},
         {"GainsAbilitiesOf$ Creature | GainsAbilitiesOfZones$ Graveyard,Hand", "zone:Hand"},
-        {"GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1",
-         "static-param:Continuous.GainsAbilitiesLimitPerTurn"},
         {"GainsAbilitiesOf$ Creature | ManaConversion$ AnyType->AnyColor", "static-param:Continuous.ManaConversion"},
         {"GainsAbilitiesOfDefined$ RememberedLKI", "param:Continuous.GainsAbilitiesOfDefined"},
     };

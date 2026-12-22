@@ -4013,6 +4013,11 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     }
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
+        // PHASES-GATE: the phase a `Phases$` static applies in. The board cache lives for one command and the
+        // phase only changes between commands, so it need not be part of the cache key.
+        if (controller->getGame()->getActivePhase() >= 0) {
+            board.currentPhase = controller->getGame()->getActivePhase();
+        }
         board.commanderCasts = commanderCastCount(controller);
         // Only an automated game keeps this-turn history; otherwise those counts stay unknown (manual).
         if (controller->getGame()->getAutomateCardEffects()) {
