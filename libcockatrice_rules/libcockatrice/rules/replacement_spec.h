@@ -1031,8 +1031,12 @@ struct ReplacementSpec
     static const QSet<QString> &inertEvents();
 
     /// C1-2: true only if `runChain` is set and every link of its body (followed through `SubAbility$`) has an API on
-    /// the allow-list. The list starts empty; each enabling slice adds to it.
+    /// the allow-list. The list starts empty; each enabling slice adds to it. The allow-list is keyed by event (one
+    /// row per event, not one reader per SVar name).
     [[nodiscard]] bool bodySupported(const CardFace &face) const;
+    /// The first body link API the event-keyed allow-list does not take (empty when every link is allowed, or when
+    /// there is no run chain): a refusal is labelled by that smaller key.
+    [[nodiscard]] QString firstUnsupportedBodyApi(const CardFace &face) const;
 
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
     /// F2-6: true for any `Event$ Moved` line into the battlefield whose body is `DB$ Untap`, whether or not `parse`

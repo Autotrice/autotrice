@@ -573,9 +573,9 @@ TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
         EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << line;
     }
     // automated by #2025 (Command-zone holders; kept by #2096).
-    EXPECT_EQ(parse(face("Event$ DamageDone | ActiveZones$ Command | Prevent$ True | ValidTarget$ Creature.YouCtrl"))
-                  .kind,
-              ReplacementSpec::DamagePrevention);
+    EXPECT_EQ(
+        parse(face("Event$ DamageDone | ActiveZones$ Command | Prevent$ True | ValidTarget$ Creature.YouCtrl")).kind,
+        ReplacementSpec::DamagePrevention);
     // An IsPresent$ gate on the shield's own permanent is read by the selector code now (it is no longer manual).
     const ReplacementSpec present = parse(face("Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.Self | "
                                                "IsPresent$ Artifact.Creature+YouCtrl+attacking"));
@@ -703,7 +703,7 @@ TEST(ReplacementRunChain, PlainDrawLineFillsField)
     EXPECT_EQ(s.runChain->body.api, "MadeUpApi");
     EXPECT_FALSE(s.runChain->optional);
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
-    EXPECT_EQ(s.label, "Draw.Body");
+    EXPECT_EQ(s.label, "Draw.MadeUpApi");
     EXPECT_FALSE(s.isApplied());
     EXPECT_FALSE(s.bodySupported(f)); // the allow-list starts empty
 }
@@ -739,9 +739,14 @@ TEST(ReplacementRunChain, PartialOrWrongEmptyLibraryTripleLeavesFieldEmpty)
                      .runChain.has_value());
 }
 
-TEST(ReplacementRunChain, OtherEventsOrBodiesLeaveFieldEmpty)
+TEST(ReplacementRunChain, OtherEventsReadTheSharedBodyButStayUnsupported)
 {
-    EXPECT_FALSE(parse(drawFace("Event$ GainLife | ValidPlayer$ You | ReplaceWith$ Body")).runChain.has_value());
+    // The shared reader reads any event's `ReplaceWith$` body; the event-keyed allow-list keeps it unsupported.
+    const CardFace gainLife = drawFace("Event$ GainLife | ValidPlayer$ You | ReplaceWith$ Body");
+    const ReplacementSpec other = parse(gainLife);
+    ASSERT_TRUE(other.runChain.has_value());
+    EXPECT_FALSE(other.bodySupported(gainLife));
+    EXPECT_EQ(other.label, "GainLife.MadeUpApi");
     EXPECT_FALSE(parse(drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Missing")).runChain.has_value());
     EXPECT_FALSE(
         parse(drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", "Not a DB ability")).runChain.has_value());
