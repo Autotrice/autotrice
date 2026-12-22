@@ -1542,8 +1542,6 @@ QString sameCreatureTypeReason(const rules::CardScriptLibrary &library,
     }
     QSet<QString> shared;
     bool first = true;
-    bool changeling = false;
-    int typed = 0; // targets with a creature subtype, changelings left out
     for (const Target &each : targets) {
         if (!each.card || !each.controller) {
             return QStringLiteral("can't tell the creature types of one of the targets; resolve it by hand");
@@ -1553,7 +1551,8 @@ QString sameCreatureTypeReason(const rules::CardScriptLibrary &library,
             return QStringLiteral("can't tell the creature types of %1; resolve it by hand").arg(nameOf(each.card));
         }
         if (facts.changeling) {
-            changeling = true; // every creature type: shares with any creature
+            // Every creature type: it shares with any creature, but intersecting with it would never narrow
+            // the others, so it must not make two disjointly typed creatures share a type.
             continue;
         }
         QSet<QString> subtypes;
@@ -1562,9 +1561,6 @@ QString sameCreatureTypeReason(const rules::CardScriptLibrary &library,
                 subtypes.insert(word);
             }
         }
-        if (!subtypes.isEmpty()) {
-            ++typed;
-        }
         if (first) {
             shared = subtypes;
             first = false;
@@ -1572,8 +1568,8 @@ QString sameCreatureTypeReason(const rules::CardScriptLibrary &library,
             shared.intersect(subtypes);
         }
     }
-    const bool shares = changeling ? (typed > 0 || first) : !shared.isEmpty();
-    if (!shares) {
+    // `first` is still true only when every target is a changeling: they all share every type.
+    if (!first && shared.isEmpty()) {
         return QStringLiteral("this spell's targets must share a creature type; change an arrow");
     }
     return {};
