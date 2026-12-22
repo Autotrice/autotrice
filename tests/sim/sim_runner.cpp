@@ -1284,6 +1284,11 @@ private:
         QMap<QString, int> a, b, c;
         a[card] += 2;
         a["Grizzly Bears"] += 1; // something of mine for "target creature you control" spells
+        const QString probeScript = readFile(opt.cards + "/" + scriptFile(card));
+        const bool needsSpell = probeScript.contains("TargetType$ Spell") || probeScript.contains("ValidTgts$ Card.inZoneStack");
+        if (needsSpell) {
+            a["Lightning Bolt"] += 1; // a counterspell needs a spell to aim at: cast one first and leave it on the stack
+        }
         b["Grizzly Bears"] += 2;
         for (const QString &n : basics) {
             a[n] += 8;
@@ -1355,6 +1360,15 @@ private:
         resolveStack(); // enters-the-battlefield offers of the second copy
         answerPrompts();
         newPhase(MAIN1);
+        resolveStack(); // what the step change offered (an upkeep trigger of the second copy): the probe's own cast needs an empty stack
+        answerPrompts();
+        if (needsSpell && !failed) {
+            if (Server_Card *bolt = bring(0, "Lightning Bolt", ZoneNames::HAND)) {
+                holdOnStack = true;
+                cast(0, bolt);
+                holdOnStack = false;
+            }
+        }
         const int setupEnd = int(commandLog.size());
         probeCommandsFrom = setupEnd;
         result.probeStart = snapshotStart(card);
@@ -1422,6 +1436,9 @@ private:
                     abilities << ab;
                 }
             }
+            int hostId = host->getId();
+            bool activatedAny = false;
+            bool loyaltyUsed = false;
             for (const auto &ab : abilities) {
                 if (failed) {
                     break;
@@ -1432,10 +1449,62 @@ private:
                 }
                 const QString label = QString("ability %1 \"%2\"%3").arg(ab.ability_index()).arg(QString::fromStdString(ab.cost()),
                                                                            ab.ability_key().empty() ? "" : " (granted)");
-                host = zone(0, ZoneNames::TABLE)->getCard(host->getId());
+                const QString scriptLine = ab.ability_key().empty() ? abilityLine(card, QString::fromStdString(ab.cost())) : QString();
+                // An ability that says ActivationZone$ without the battlefield (Channel, Cycling-like) is not an on-battlefield ability.
+                const QString actZone = lineParam(scriptLine, "ActivationZone");
+                if (!actZone.isEmpty() && !actZone.contains("Battlefield", Qt::CaseInsensitive)) {
+                    continue;
+                }
+                host = zone(0, ZoneNames::TABLE)->getCard(hostId);
+                if (!host && activatedAny) {
+                    // An earlier ability sacrificed this copy: the next one runs on the other copy, if any is left.
+                    host = findNamed(0, card, {ZoneNames::TABLE});
+                    if (host) {
+                        hostId = host->getId();
+                        host->setSummoningSick(false);
+                    } else {
+                        break; // every copy was spent by earlier abilities; not a finding
+                    }
+                }
                 if (!host) {
                     probeFinding("stall", "the permanent left the battlefield before " + label);
                     break;
+                }
+                // CR 606.3: one loyalty ability per planeswalker per turn. A fresh copy (out and back in) has not activated yet.
+                if (QString::fromStdString(ab.cost()).contains("/LOYALTY>")) {
+                    if (loyaltyUsed) {
+                        send(0, moveCmd(0, ZoneNames::TABLE, ZoneNames::HAND, hostId), "bounce for a fresh loyalty activation");
+                        Server_Card *fresh = bring(0, card, ZoneNames::TABLE);
+                        if (!fresh) {
+                            break;
+                        }
+                        fresh->setSummoningSick(false);
+                        hostId = fresh->getId();
+                        resolveStack();
+                        answerPrompts();
+                        host = zone(0, ZoneNames::TABLE)->getCard(hostId);
+                        if (!host) {
+                            break;
+                        }
+                    }
+                    loyaltyUsed = true;
+                }
+                // ActivationPhases$: the ability can only be activated in that step (Magus of the Mirror: your upkeep).
+                int actPhase = MAIN1;
+                {
+                    const QString ph = lineParam(scriptLine, "ActivationPhases").section(QRegularExpression("[,>-]"), 0, 0).trimmed();
+                    static const QMap<QString, int> phases = {{"Upkeep", 1}, {"Draw", 2}, {"Main1", 3}, {"BeginCombat", 4},
+                                                              {"Main2", 9}, {"End of Turn", 10}};
+                    actPhase = phases.value(ph, MAIN1);
+                }
+                if (actPhase != MAIN1) {
+                    newPhase(actPhase);
+                    resolveStack();
+                    answerPrompts();
+                    host = zone(0, ZoneNames::TABLE)->getCard(hostId);
+                    if (!host) {
+                        break;
+                    }
                 }
                 if (host->getTapped()) {
                     GameCommand untap;
@@ -1476,6 +1545,9 @@ private:
                         undo.MutableExtension(Command_UndoMana::ext);
                         send(0, undo, "undo mana");
                     }
+                    if (actPhase != MAIN1) {
+                        newPhase(MAIN1);
+                    }
                     continue;
                 }
                 Server_Card *after = zone(0, ZoneNames::TABLE)->getCard(host->getId());
@@ -1486,8 +1558,12 @@ private:
                 if (int(zone(0, ZoneNames::STACK)->getCards().size()) <= stackBefore) {
                     probeFinding("stall", label + ": accepted but nothing was put on the stack");
                 }
+                activatedAny = true;
                 resolveStack();
                 answerPrompts();
+                if (actPhase != MAIN1) {
+                    newPhase(MAIN1);
+                }
             }
         }
         if (failed) {
@@ -2225,6 +2301,36 @@ private:
 
     int resolveProbeBudget = 0; ///< --probe-card: resolves left to undo-probe in this step (a resolve with a prompt re-opens after each undo)
     QString castWhy; ///< why the last cast() returned false (probe outcome classes)
+    bool holdOnStack = false; ///< card probe: cast() leaves the spell on the stack (a target for a counterspell)
+
+    /// The card's script has an X that is only named in Pay Cost: "Count$xPaid" with no X in the mana cost.
+    bool scriptPaysX(const QString &name) const
+    {
+        return readFile(opt.cards + "/" + scriptFile(name)).contains("Count$xPaid");
+    }
+
+    /// The first activated-ability line of @p name's script whose cost is exactly @p cost ("" if none).
+    QString abilityLine(const QString &name, const QString &cost) const
+    {
+        for (const QString &line : readFile(opt.cards + "/" + scriptFile(name)).split('\n')) {
+            if (line.startsWith("A:AB$") && (line.contains("Cost$ " + cost + " |") || line.endsWith("Cost$ " + cost))) {
+                return line;
+            }
+        }
+        return {};
+    }
+
+    /// The value of "Key$ value" on a script line ("" if absent).
+    static QString lineParam(const QString &line, const QString &key)
+    {
+        for (const QString &part : line.split('|')) {
+            const QString t = part.trimmed();
+            if (t.startsWith(key + "$ ")) {
+                return t.mid(key.size() + 2).trimmed();
+            }
+        }
+        return {};
+    }
 
     bool cast(int me, Server_Card *card, int depth = 0)
     {
@@ -2236,6 +2342,9 @@ private:
         if (f.xCount > 0) {
             const int spare = qMax(0, int(sourcesOf(me).size()) - f.cmc());
             xValue = coin() ? 0 : spare / f.xCount;
+            if (!opt.probeCard.isEmpty()) {
+                xValue = qMin(xValue, 2); // a card probe: a big X taps every land (3 commands each) and blows the phase budget
+            }
             f.generic += xValue * f.xCount;
         }
 
@@ -2396,6 +2505,8 @@ private:
             *p->mutable_payment() = payment;
             if (f.xCount > 0) {
                 p->set_x(xValue);
+            } else if (!opt.probeCard.isEmpty() && scriptPaysX(name)) {
+                p->set_x(1); // X only in a Cost$ part (PayLife<X>) or an SVar: the client still names X in Pay Cost
             }
             const int poolBeforePay = poolTotal(me);
             paid = send(me, pay, "pay " + name) == Response::RespOk;
@@ -2438,7 +2549,9 @@ private:
         if (adversarial()) {
             respondWithInstants(me, depth); // priority passes to every opponent before the spell resolves
         }
-        resolveStack();
+        if (!holdOnStack) {
+            resolveStack();
+        }
         return true;
     }
 
