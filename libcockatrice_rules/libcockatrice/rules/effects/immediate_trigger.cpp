@@ -149,7 +149,22 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
                                           // XAnnounceTitle$ is the prompt title for the X the cost announces (the
                                           // server has its own X prompt).
                                           "Secondary", "XAnnounceTitle"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    QSet<QString> keys = allowed;
+    // T5A-VALIDTGTS-CARRIED: RememberObjects$ names the link's own target, so ValidTgts$ and its count are
+    // the ability's, gathered into the reflexive offer like any other remembered subject (the handler reads
+    // ctx.targetCard / parentTargets). Only then are they not the trigger's own unread keys.
+    bool carriesTarget = false;
+    for (const QString &raw :
+         ability.param(QStringLiteral("RememberObjects")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        const QString base = raw.trimmed().section(QLatin1Char('.'), 0, 0);
+        carriesTarget = carriesTarget || base == QLatin1String("Targeted") || base == QLatin1String("ParentTarget");
+    }
+    if (carriesTarget) {
+        for (const char *key : {"ValidTgts", "TgtPrompt", "TargetMin", "TargetMax"}) {
+            keys.insert(QString::fromLatin1(key));
+        }
+    }
+    QStringList reasons = checkLinkParams(ability, keys, playerChosen);
 
     if (ability.has(QStringLiteral("RememberSVarAmount"))) {
         // REMEMBER-SVAR: the number an SVar holds is carried into the reflexive trigger as its RememberedNumber
