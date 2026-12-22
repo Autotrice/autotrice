@@ -108,6 +108,13 @@ void applyRememberedFacts(rules::CardFacts &facts,
     if (remembered->produced) {
         facts.rememberedKnown = true;
         facts.isRemembered = remembered->cards.contains(const_cast<Server_Card *>(card));
+        // #2548: `Aura.AttachedTo Creature.IsRemembered` (Baki's Curse) asks it of the card's host.
+        if (facts.attachedToFacts && card && card->getParentCard()) {
+            auto host = std::make_shared<rules::CardFacts>(*facts.attachedToFacts);
+            host->rememberedKnown = true;
+            host->isRemembered = remembered->cards.contains(card->getParentCard());
+            facts.attachedToFacts = host;
+        }
     }
     applyRememberedPlayers(facts, remembered, controller);
 }

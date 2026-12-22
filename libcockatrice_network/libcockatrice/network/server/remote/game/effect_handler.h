@@ -110,6 +110,9 @@ struct RememberedCards
     /// Planning-time only: cards an earlier link of this resolve plans to put onto a player's battlefield (e.g., Dig
     /// DestinationZone$ Battlefield) so later links (Pump Defined$ Remembered) find them on the battlefield.
     QHash<const Server_Card *, Server_Player *> enteringBattlefield;
+    /// #2555: every card an earlier ChangeZone link of this resolve returns from a graveyard to a player's battlefield,
+    /// remembered or not, so an AlterAttribute that names the same card (Presumed Dead's "and suspect it") finds it.
+    QHash<const Server_Card *, Server_Player *> returningToBattlefield;
     /// M5c: what an earlier Animate link of this resolve makes a card become: its types after the type change and the
     /// Enchant restrictions it gains. A later Attach link judges the animated Aura by them, since the buff that will
     /// carry them only exists once the plan runs.

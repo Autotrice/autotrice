@@ -33,7 +33,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -100,6 +99,14 @@ const char *kScripts[][2] = {
                 "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                 "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredPlayer | NumDmg$ X\n"
                 "SVar:X:TriggeredPlayer$CardsInHand\n"},
+    // Baki's Curse, its own script text.
+    {"curse", "Name:Test Curse\nManaCost:2 U U\nTypes:Sorcery\n"
+              "A:SP$ RepeatEach | RepeatCards$ Creature | Zone$ Battlefield | RepeatSubAbility$ DBDmg | DamageMap$ "
+              "True\n"
+              "SVar:DBDmg:DB$ DealDamage | Defined$ Remembered | NumDmg$ X\n"
+              "SVar:X:Count$Valid Aura.AttachedTo Creature.IsRemembered/Times.2\n"},
+    {"plainaura", "Name:Test Plain Aura\nManaCost:U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"},
+    {"wall", "Name:Test Wall\nManaCost:3\nTypes:Creature Wall\nPT:0/9\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/3\n"},
 };
 
@@ -107,7 +114,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Self Shock", "Test Damage Aura", "Test Damage Equipment", "Test Damage Watcher", "Test Damage Vise"}) {
+         {"Test Self Shock", "Test Damage Aura", "Test Damage Equipment", "Test Damage Watcher", "Test Damage Vise",
+          "Test Curse", "Test Plain Aura", "Test Plain Aura", "Test Plain Aura", "Test Wall", "Test Wall"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -334,6 +342,33 @@ TEST_F(DealDamageDefinedTest, EnchantedDamagesTheHostAndRefusesWhenUnattached)
     EXPECT_EQ(bear->getDamage(), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(bear->getDamage(), 0);
+}
+
+/// #2548: each pass of Baki's Curse counts the Auras on that pass's creature, not on every creature.
+TEST_F(DealDamageDefinedTest, EachPassCountsTheAurasOnItsOwnCreatureAndUndoes)
+{
+    startGame();
+    Server_Card *two = put(players[0], "Test Wall", ZoneNames::TABLE);
+    Server_Card *one = put(players[1], "Test Wall", ZoneNames::TABLE);
+    Server_Card *none = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(two, nullptr);
+    ASSERT_NE(one, nullptr);
+    ASSERT_NE(none, nullptr);
+    for (Server_Card *host : {two, two, one}) {
+        Server_Card *aura = put(players[0], "Test Plain Aura", ZoneNames::TABLE);
+        ASSERT_NE(aura, nullptr);
+        aura->setParentCard(host);
+    }
+    Server_Card *curse = put(players[0], "Test Curse", ZoneNames::STACK);
+    ASSERT_NE(curse, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], curse, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(two->getDamage(), 4);
+    EXPECT_EQ(one->getDamage(), 2);
+    EXPECT_EQ(none->getDamage(), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(two->getDamage(), 0);
+    EXPECT_EQ(one->getDamage(), 0);
 }
 
 TEST_F(DealDamageDefinedTest, EquippedDamagesTheWearerAndRefusesWhenUnattached)

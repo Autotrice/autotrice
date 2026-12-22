@@ -3063,6 +3063,9 @@ public:
                     if (spec.rememberChanged && ctx.remembered) {
                         ctx.remembered->enteringBattlefield.insert(each.card, taker ? taker : each.controller);
                     }
+                    if (ctx.remembered) {
+                        ctx.remembered->returningToBattlefield.insert(each.card, taker ? taker : each.controller);
+                    }
                 }
             } else if (origin == QLatin1String(ZoneNames::EXILE)) {
                 // ZONE-EXILE-TARGET: a targeted exiled card leaves exile like a remembered one.
