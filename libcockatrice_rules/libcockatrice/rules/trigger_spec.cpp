@@ -449,7 +449,6 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
                     spec.staticRuns = spec.phase >= 0; // Untap 0 and Cleanup 11 included (M1-3)
                     break;
                 case TriggerSpec::Event::TurnBegin:
-                case TriggerSpec::Event::NewGame:
                 case TriggerSpec::Event::SpellCast:
                 case TriggerSpec::Event::LandPlayed:
                 case TriggerSpec::Event::Entered:

@@ -47,7 +47,6 @@ struct TriggerSpec
         LifeLost,                   ///< a player's life total went down (triggers/life_lost.cpp)
         PayLife,                    ///< a player paid life as a cost (trigger_mode.cpp; the amount is LifeAmount)
         Foretell,                   ///< a player foretold a card: exiled it face down from hand (trigger_mode.cpp)
-        NewGame,                    ///< a new game began (the start-of-game triggers; trigger_mode.cpp)
         BecomesTarget, ///< a permanent became the target of a spell or ability on a stack (triggers/becomes_target.cpp)
         ChapterResolved,  ///< a Saga's final chapter ability resolved (Mode$ AbilityResolves;
                           ///< triggers/final_chapter.cpp)

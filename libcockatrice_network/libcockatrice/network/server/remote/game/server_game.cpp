@@ -951,7 +951,6 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     clearResolveHistory();
     combat::discard(this);
     nextTurn();
-    offerNewGameTriggers();             // Mode$ NewGame: the start-of-game triggers, statics included
     undoentries::captureKeyframe(this); // the first keyframe: the table as the game starts
     rules->turnStartPending = false;    // the game's first turn is not passed to: mulligans come before it runs
     room->getServer()->observeGameStartDurationMs(startupTimer.nsecsElapsed() / 1000000);
@@ -4839,23 +4838,6 @@ void Server_Game::offerTurnBeginTriggers()
     GameEventStorage ges;
     ::offerTriggers(this, {event}, ges);
     runStaticOffers(ges, false); // a `Static$ True` TurnBegin line runs without the stack
-    flushRulesState(ges);
-    ges.sendToGame(this);
-}
-
-void Server_Game::offerNewGameTriggers()
-{
-    if (!automateCardEffects || !gameStarted || activePlayer == -1) {
-        return;
-    }
-    // The start of the game: vanguard avatars and conspiracies watch from the command zone (TriggerZones$ Command).
-    TriggerEvent event;
-    event.kind = rules::TriggerSpec::Event::NewGame;
-    event.turnPlayerId = activePlayer;
-    event.controllerId = activePlayer;
-    GameEventStorage ges;
-    ::offerTriggers(this, {event}, ges);
-    runStaticOffers(ges, false); // a `Static$ True` NewGame line runs without the stack
     flushRulesState(ges);
     ges.sendToGame(this);
 }

@@ -826,21 +826,6 @@ void parseForetell(const ScriptAbility &trigger, TriggerSpec &spec)
     parsePlayerSubject(trigger, spec, QStringLiteral("Foretell"));
 }
 
-/// Mode$ NewGame: a new game began, the start-of-game moment (vanguard avatars and conspiracies in the command
-/// zone). ValidPlayer$ names whose game it is (the turn player); no card moved.
-void parseNewGame(const ScriptAbility &trigger, TriggerSpec &spec)
-{
-    spec.event = TriggerSpec::Event::NewGame;
-    parsePlayerSubject(trigger, spec, QStringLiteral("NewGame"));
-}
-
-/// The start of the game happens to every player at once: the watcher's controller is always the player, so only
-/// You (or any player) matches; Opponent names nobody.
-bool newGameMatches(const TriggerSpec &spec, const TriggerContext &)
-{
-    return spec.player == TriggerSpec::PlayerFilter::Any || spec.player == TriggerSpec::PlayerFilter::You;
-}
-
 /// Mode$ Shuffled: a player shuffled their library. ValidPlayer$ names who.
 void parseShuffled(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -994,22 +979,6 @@ void registerForetellTrigger(TriggerModeRegistry &registry)
     rule.matches = playerSubjectMatches;
     rule.subjectIsPlayer = true; // the player who foretold is the subject
     rule.defaultText = QStringLiteral("Whenever a player foretells a card.");
-    mode.events.append(rule);
-    registry.add(mode);
-}
-
-void registerNewGameTrigger(TriggerModeRegistry &registry)
-{
-    TriggerMode mode;
-    mode.name = QStringLiteral("NewGame");
-    mode.apis = {QStringLiteral("NewGame")};
-    mode.parse = parseNewGame;
-    mode.checksChain = true;
-    TriggerEventRule rule;
-    rule.event = TriggerSpec::Event::NewGame;
-    rule.matches = newGameMatches;
-    rule.subjectless = true; // no card moved: the start of the game itself
-    rule.defaultText = QStringLiteral("At the beginning of the game.");
     mode.events.append(rule);
     registry.add(mode);
 }
@@ -1502,7 +1471,6 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerTurnBeginTrigger(*this);
     registerPayLifeTrigger(*this);
     registerForetellTrigger(*this);
-    registerNewGameTrigger(*this);
     registerShuffledTrigger(*this);
     registerChangesControllerTrigger(*this);
     registerDayTimeChangesTrigger(*this);

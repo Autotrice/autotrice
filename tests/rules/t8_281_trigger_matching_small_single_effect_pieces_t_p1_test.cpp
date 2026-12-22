@@ -95,33 +95,6 @@ TEST(T8_281TriggerMatchingSmallSingleEffectPiecesP1, PayLifeCarriesTheLifeAmount
     EXPECT_TRUE(support.abilities[0].supported) << support.abilities[0].reasons.join(", ").toStdString();
 }
 
-// Elvish Champion Avatar / Worldknit: Mode$ NewGame | TriggerZones$ Command | Execute$ ... | Static$ True
-TEST(T8_281TriggerMatchingSmallSingleEffectPiecesP1, NewGameIsTheStartOfTheGame)
-{
-    const TriggerSpec spec = specOf("Mode$ NewGame | TriggerZones$ Command | Execute$ TrigToken | Static$ True");
-    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(", ").toStdString();
-    EXPECT_EQ(spec.event, TriggerSpec::Event::NewGame);
-    EXPECT_TRUE(spec.watchZones.contains(QStringLiteral("command")));
-    EXPECT_TRUE(spec.staticCleanup);
-    // The server runs `Static$ True` NewGame lines at game start, without the stack.
-    EXPECT_TRUE(spec.staticRuns);
-
-    const TriggerEventRule &rule = ruleFor(TriggerSpec::Event::NewGame);
-    TriggerContext context;
-    EXPECT_TRUE(rule.matches(spec, context));
-
-    // A line that uses the stack is offered like any other event.
-    const TriggerSpec onStack = specOf("Mode$ NewGame | TriggerZones$ Command | Execute$ X");
-    EXPECT_TRUE(onStack.unsupported.isEmpty()) << onStack.unsupported.join(", ").toStdString();
-    EXPECT_TRUE(onStack.matches(TriggerSpec::Event::NewGame));
-    EXPECT_FALSE(onStack.matches(TriggerSpec::Event::Foretell));
-    EXPECT_TRUE(rule.matches(onStack, context));
-
-    // The start of the game belongs to every player: You and any match, Opponent names nobody.
-    EXPECT_TRUE(rule.matches(specOf("Mode$ NewGame | ValidPlayer$ You | Execute$ X"), context));
-    EXPECT_FALSE(rule.matches(specOf("Mode$ NewGame | ValidPlayer$ Opponent | Execute$ X"), context));
-}
-
 // The reasons this part does not read stay refused with their own mode reason, never accepted as a trigger that
 // could not fire. Each line is the shape of a real card (the cards are named per reason).
 TEST(T8_281TriggerMatchingSmallSingleEffectPiecesP1, UnreadModesStayRefused)
@@ -139,6 +112,8 @@ TEST(T8_281TriggerMatchingSmallSingleEffectPiecesP1, UnreadModesStayRefused)
          "Balduvian Fallen, Heart of Bogardan, Hibernation's End"},
         {"Mode$ Vote | TriggerZones$ Battlefield | Execute$ X | List$ OppVotedSame,OppVotedDiff", "Vote",
          "Erestor of the Council, Grudge Keeper, Model of Unity"},
+        {"Mode$ NewGame | TriggerZones$ Command | Execute$ X", "NewGame",
+         "Elvish Champion Avatar, Ink-Eyes Servant of Oni Avatar, Worldknit"},
     };
     for (const Case &each : cases) {
         const TriggerSpec spec = specOf(QString::fromLatin1(each.line));
