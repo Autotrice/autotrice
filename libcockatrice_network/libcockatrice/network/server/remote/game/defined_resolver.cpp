@@ -1,6 +1,7 @@
 #include "defined_resolver.h"
 
 #include "effect_support.h"
+#include "effects/exiled_with.h"
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -789,6 +790,17 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 !(ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty())) {
                 remembered = rememberedCardsOf(ctx);
             }
+            // `Card.ExiledWithSource` in a zone scan: the cards the source exiled that are still in exile, the
+            // record the ExiledWith subject reads (effecthandlers::exiledWithSourceCards).
+            QSet<const Server_Card *> exiledWithSource;
+            const bool readsExiledWithSource =
+                kind == Kind::ValidZone && spec.form.contains(QLatin1String("ExiledWithSource"));
+            if (readsExiledWithSource) {
+                if (const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiledWithSource);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            }
             std::optional<QList<Server_Card *>> chosen;
             if (ctx.remembered && ctx.remembered->chosenProduced) {
                 chosen = ctx.remembered->chosen;
@@ -840,6 +852,10 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                     if (remembered) {
                         facts.rememberedKnown = true;
                         facts.isRemembered = remembered->contains(card);
+                    }
+                    if (readsExiledWithSource) {
+                        facts.exiledWithSourceKnown = true;
+                        facts.exiledWithSource = exiledWithSource.contains(card);
                     }
                     if (chosen) {
                         facts.chosenCardKnown = true;

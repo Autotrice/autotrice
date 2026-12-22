@@ -318,7 +318,8 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     }
     if (kind == ValidGraveyard) {
         QStringList out;
-        if (api != QLatin1String("ChangeZone")) {
+        // ChangeZone moves them; CopyPermanent copies them (copy_permanent.cpp plans the token copies).
+        if (api != QLatin1String("ChangeZone") && api != QLatin1String("CopyPermanent")) {
             return {QStringLiteral("defined:%1.%2").arg(api, form)};
         }
         for (const QString &part : selectorErrors) {
@@ -327,9 +328,10 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
         return out;
     }
     if (kind == ValidZone) {
-        // A card in exile, hand or library is read by the effect that moves it: ChangeZone out of that zone. Play
-        // pools cards with its own `Valid$` / `ValidZone$`, not with `Defined$`.
-        if (api != QLatin1String("ChangeZone")) {
+        // A card in exile, hand or library is read by the effect that moves it: ChangeZone out of that zone.
+        // CopyPermanent copies the cards of exile (and any other zone its handler reads) as tokens. Play pools cards
+        // with its own `Valid$` / `ValidZone$`, not with `Defined$`.
+        if (api != QLatin1String("ChangeZone") && api != QLatin1String("CopyPermanent")) {
             return {QStringLiteral("defined:%1.%2").arg(api, form)};
         }
         QStringList out;
