@@ -1915,9 +1915,10 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                     }
                 }
                 // FX-PREVENT: only DamagePrevention (when supported and appliesPrevention), GraveyardRedirect (for
-                // moveVerdict), RememberedEntersWithCounters, and Inert lines can avoid blocking from an Effect; every
-                // other kind (amounts, tokens, draws, counters, ETB tap/untap, unsupported) is never applied from an
-                // Effect and must refuse rather than being silently ignored.
+                // moveVerdict), RememberedEntersWithCounters, CounterAmountLine (applied by forEachCounterLine) and
+                // Inert lines can avoid blocking from an Effect; every other kind (amounts, tokens, draws, counters,
+                // ETB tap/untap, unsupported) is never applied from an Effect and must refuse rather than being
+                // silently ignored.
                 // RX3: a once-only line that sends the damage to a player is applied by damageRedirect, which the
                 // callers that apply amount lines also run.
                 // #2292: a DamageDone amount line an Effect holds (ActiveZones$ Command) is applied by
@@ -1932,6 +1933,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                      spec.prevention.supported()) ||
                     (!redirectsBlock && (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
                                          spec.kind == rules::ReplacementSpec::MoveBodyLine)) ||
+                    spec.kind == rules::ReplacementSpec::CounterAmountLine ||
                     spec.kind == rules::ReplacementSpec::RememberedEntersWithCounters || spec.isInert();
                 const bool blocks = !effectApplied;
                 if (blocks && (spec.events & events) && !spec.selfOnly && spec.matchesMove(origin, destination)) {
@@ -2145,7 +2147,8 @@ int applyCounterLines(const QList<rules::ReplacementSpec::CounterAmount> &lines,
     return count;
 }
 
-/// Every face-up battlefield CounterAmount line, with the player who controls it.
+/// Every face-up battlefield CounterAmount line, with the player who controls it, and every one an Effect holds
+/// (the Effect's controller controls it; its source card stands in for the holder).
 template <typename Fn>
 void forEachCounterLine(const rules::CardScriptLibrary &library, const QList<Server_Player *> &players, Fn &&fn)
 {
@@ -2165,6 +2168,21 @@ void forEachCounterLine(const rules::CardScriptLibrary &library, const QList<Ser
                 if (spec.kind == rules::ReplacementSpec::CounterAmountLine) {
                     fn(p, holder, spec.counterAmount);
                 }
+            }
+        }
+    }
+    Server_Game *game = players.isEmpty() ? nullptr : players.first()->getGame();
+    if (!game) {
+        return;
+    }
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        if (!source.controller || !source.face) {
+            continue;
+        }
+        for (const rules::ScriptAbility &r : source.lines) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+            if (spec.kind == rules::ReplacementSpec::CounterAmountLine) {
+                fn(source.controller, source.card, spec.counterAmount);
             }
         }
     }

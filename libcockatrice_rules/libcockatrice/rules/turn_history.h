@@ -182,6 +182,20 @@ struct TurnHistory
     /// Combat phases begun this turn (a beginning of combat step, or a jump into the combat steps), so a second combat
     /// can be told from the first (ActivationFirstCombat$).
     int combatsBegun = 0;
+    /// BLOCKED-THIS-TURN: the blockers of each combat this turn, keyed by `combatsBegun` and holding the blocker's
+    /// identity and zone-change count. A set only grows while its combat is locked (a blocker that leaves combat
+    /// still blocked this turn); it is dropped when the blocks are unconfirmed.
+    QHash<int, QSet<QPair<quintptr, int>>> blockersByCombat;
+    /// Whether @p key blocked in any combat this turn.
+    [[nodiscard]] bool blocked(QPair<quintptr, int> key) const
+    {
+        for (const QSet<QPair<quintptr, int>> &blockers : blockersByCombat) {
+            if (blockers.contains(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
     bool movesTruncated = false;
     bool movesTruncatedLastTurn = false;
     bool castsTruncated = false;
