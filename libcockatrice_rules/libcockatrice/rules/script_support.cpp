@@ -142,9 +142,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
         // The memory links a static chain runs: remember the trigger's own objects, a selector over a zone
-        // (RememberAll$ with RememberZone$) or the cards an earlier link made (ImprintCards$). NoteNumber$, the
-        // noted-card family, and the forget forms (a moved card is already dropped from memory) stay manual.
-        {"Bookkeeping", {"Defined", "RememberObjects", "RememberAll", "RememberZone", "ImprintCards", "SubAbility"}},
+        // (RememberAll$ with RememberZone$), the cards an earlier link made (ImprintCards$) or drop named objects
+        // (ForgetObjects$). NoteNumber$ and the noted-card family stay manual.
+        {"Bookkeeping",
+         {"Defined", "RememberObjects", "RememberAll", "RememberZone", "ImprintCards", "ForgetObjects", "SubAbility"}},
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
         {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -3524,6 +3525,11 @@ ChainFlow flowAfterLink(ChainFlow base, const ScriptAbility &ability)
     if (ability.has(QStringLiteral("ValidTgts"))) {
         base.parentTargets = true;
         base.parentLoneTarget = !mayTakeSeveralTargets(ability);
+    }
+    // MEMORY-PRODUCERS: a link whose spliced branch runs on the objects it produced. TwoPiles hands each pile to
+    // its ChosenPile$ / UnchosenPile$ branch as the branch's Remembered set (the server writes it the same way).
+    if (ability.api == QLatin1String("TwoPiles")) {
+        base.remembers = true;
     }
     return base;
 }
