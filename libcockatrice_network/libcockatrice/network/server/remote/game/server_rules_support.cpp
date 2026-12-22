@@ -2215,7 +2215,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             // spell. A copy ceases to exist when it leaves the stack (CR 111.7), so any other zone is a firm No.
             facts.copiedSpellKnown = true;
             facts.copiedSpell = spellZone->getName() == ZoneNames::STACK && facts.isToken &&
-                               !card->isOfferedAbility() && !card->isOfferedTrigger();
+                                !card->isOfferedAbility() && !card->isOfferedTrigger();
         }
         if (card->getFaceDown()) {
             facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
@@ -3700,7 +3700,8 @@ void fillBoardPowerExtremes(rules::BoardView &board)
     apply(board.oppExiles);
 }
 
-namespace {
+namespace
+{
 /// GRAVE-HIDDEN-KW: the hidden keywords a card's own Continuous static adds to it in the zone it is in (`Pardic
 /// Firecat`: "CARDNAME count as Flame Burst." while in a graveyard). Only self-affecting, ungated graveyard grants
 /// are read; a grant from another card stays manual.
@@ -3721,8 +3722,7 @@ QStringList selfHiddenKeywordsInZone(const rules::CardScriptLibrary &library,
             continue;
         }
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(ability);
-        if (!grant.supported() || grant.hiddenKeywords.isEmpty() ||
-            grant.affected.matches(self) != rules::Match::Yes) {
+        if (!grant.supported() || grant.hiddenKeywords.isEmpty() || grant.affected.matches(self) != rules::Match::Yes) {
             continue;
         }
         for (const QString &keyword : grant.hiddenKeywords) {
