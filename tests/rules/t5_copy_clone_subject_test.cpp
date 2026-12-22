@@ -98,13 +98,14 @@ TEST(CopyCloneSubject, OtherSubjectFormsStayManual)
 {
     // T6-COPY-SUBJECT widened the subject list: RememberedLKI, the triggering spell's targets, zone forms and a
     // ChosenCard CloneTarget are read now.
-    // #2348 (#2305) narrowed CopyPermanent to the subjects its handler plans; Clone keeps the widened list.
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ RememberedLKI"));
+    // #2348 (#2305) narrowed CopyPermanent to the subjects its handler plans; Clone keeps the widened list. #2508
+    // taught the CopyPermanent handler RememberedLKI and the zone-scoped Valid forms.
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ RememberedLKI"));
     EXPECT_TRUE(supported("Clone | Defined$ RememberedLKI"));
     EXPECT_FALSE(supported("Clone | Defined$ TopOfLibrary"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ TriggeredSpellAbilityTargets"));
     EXPECT_TRUE(supported("Clone | Defined$ TriggeredSpellAbilityTargets"));
-    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidExile Card"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card"));
     EXPECT_TRUE(supported("Clone | Defined$ ValidExile Card"));
     EXPECT_TRUE(supported("Clone | ValidTgts$ Creature | CloneTarget$ ChosenCard"));
     // Triggered* without LKICopy is another slice's form.

@@ -737,6 +737,35 @@ bool parseNumeric(const QString &prop,
     return true;
 }
 
+/// `ControllerControls<selector>[_<op><n>]`: the card's controller controls that many permanents matching the
+/// selector (Sheltering Prayers' `ControllerControlsLand_LE3`). Without a count suffix the property means at least
+/// one (`ControllerControlsIsland`). @p selectorText is the selector as written, the key the facts count under.
+bool parseControllerControlsProp(const QString &prop, QString &selectorText, QString &op, int &amount)
+{
+    static const QString prefix = QStringLiteral("ControllerControls");
+    if (!prop.startsWith(prefix) || prop.size() == prefix.size()) {
+        return false;
+    }
+    QString rest = prop.mid(prefix.size());
+    op.clear();
+    amount = 1;
+    const int underscore = rest.lastIndexOf(QLatin1Char('_'));
+    if (underscore > 0) {
+        static const QRegularExpression cmp(QStringLiteral("^(GE|LE|EQ|LT|GT|NE)([0-9]+)$"));
+        const QRegularExpressionMatch m = cmp.match(rest.mid(underscore + 1));
+        if (m.hasMatch()) {
+            op = m.captured(1);
+            amount = m.captured(2).toInt();
+            rest = rest.left(underscore);
+        }
+    }
+    if (rest.isEmpty()) {
+        return false;
+    }
+    selectorText = rest;
+    return true;
+}
+
 /// `ManaSpent EQ0`: the mana spent to cast the card (the per-colour counts summed) compared with a number.
 bool parseManaSpentProp(const QString &prop, QString &op, int &value)
 {
@@ -1847,6 +1876,9 @@ bool hasDroppedQualifier(const PlayerSpec &spec, bool spawnerOk)
 /// CONTROLLER-REFS: whether @p spec names players a `ControlledBy` property can resolve from the card facts.
 bool namesController(const PlayerSpec &spec)
 {
+    if (spec.kind == PlayerSpec::Kind::IsCorrupted) {
+        return true; // controllerMatch keeps the form's base, so `Opponent.IsCorrupted` is not dropped
+    }
     if (hasDroppedQualifier(spec, true)) {
         return false;
     }
@@ -1869,6 +1901,7 @@ bool namesController(const PlayerSpec &spec)
         case PlayerSpec::Kind::ActivePlayer:
         case PlayerSpec::Kind::EnchantedPlayer:
         case PlayerSpec::Kind::EnchantedController:
+        case PlayerSpec::Kind::IsCorrupted:
             return true;
         default:
             return spec.form == QLatin1String("ParentTarget");
@@ -2053,6 +2086,18 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
                 return Match::Unknown;
             }
             return facts.sourceHostControllerId < 0 ? Match::No : byId(facts.sourceHostControllerId);
+        case PlayerSpec::Kind::IsCorrupted:
+            // The base is kept: `Opponent.IsCorrupted` excludes the resolving player's own permanents.
+            if (spec.base == PlayerSpec::Kind::Opponents && facts.youControl) {
+                return Match::No;
+            }
+            if (spec.base == PlayerSpec::Kind::You && !facts.youControl) {
+                return Match::No;
+            }
+            if (!facts.controllerIsCorruptedKnown) {
+                return Match::Unknown;
+            }
+            return facts.controllerIsCorrupted ? Match::Yes : Match::No;
         default:
             return spec.form == QLatin1String("ParentTarget")
                        ? known(facts.parentTargetKnown, facts.controlledByParentTarget)
@@ -2445,14 +2490,20 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString attachNested;
             QString bottomZone;
             QString bottomType;
+            QString controllerControlsSel;
+            QString controllerControlsOp;
+            int controllerControlsAmount = 0;
             int manaFromFact = 0;
             int manaFromAtLeast = 0;
             int kickCount = 0;
             return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
                    parseMostProminentCreatureTypeProp(p, mode) || stateProps.contains(p) ||
-                   parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
-                   !attachedToWord(p).isEmpty() || negType || !altCostKindWord(p).isEmpty() ||
-                   parseKickedCountProp(p, kickCount) || parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
+                   parseBottomTypeProp(p, bottomZone, bottomType) ||
+                   parseControllerControlsProp(p, controllerControlsSel, controllerControlsOp,
+                                               controllerControlsAmount) ||
+                   triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
+                   !altCostKindWord(p).isEmpty() || parseKickedCountProp(p, kickCount) ||
+                   parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                 allowSpellBase)) ||
@@ -3091,6 +3142,9 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         int attackedCombatCount = 0;
         QString controlledWho;
         bool controlledNegated = false;
+        QString controllerControlsSel;
+        QString controllerControlsOp;
+        int controllerControlsAmount = 0;
         QString enteredUnderWho;
         bool enteredUnderNegated = false;
         // Games here have no teams: your team is you (Forge's `YourTeamCtrl`).
@@ -3168,6 +3222,24 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             // CONTROLLER-REFS: the controller is one of the players the spec names.
             const Match controlled = controllerMatch(controllerSpec(controlledWho), card);
             m = controlledNegated ? notType(controlled) : controlled;
+        } else if (parseControllerControlsProp(prop, controllerControlsSel, controllerControlsOp,
+                                               controllerControlsAmount)) {
+            // ControllerControls<sel>: how many permanents of that type the card's controller controls, counted by
+            // the board pass that built the facts. Without a count for the selector the answer is Unknown.
+            if (card.controllerId < 0 || !card.controllerPermanentCountsKnown) {
+                m = Match::Unknown;
+            } else {
+                // A type the controller has none of is simply absent from the counts.
+                const int n = card.controllerPermanentCounts.value(controllerControlsSel, 0);
+                const bool holds = controllerControlsOp == QLatin1String("GE")   ? n >= controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("LE") ? n <= controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("EQ") ? n == controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("LT") ? n < controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("GT") ? n > controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("NE") ? n != controllerControlsAmount
+                                                                                 : n >= 1;
+                m = holds ? Match::Yes : Match::No;
+            }
         } else if (parseEnteredUnderProp(prop, enteredUnderWho, enteredUnderNegated)) {
             // ENTERED-UNDER: the player it entered under is one of the players the spec names.
             const Match enteredUnder = enteredUnderMatch(PlayerSpec::parse(enteredUnderWho), card);

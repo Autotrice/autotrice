@@ -1198,8 +1198,30 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         // parentCard); EnchantedController/EnchantedOwner and EquippedController/EquippedOwner read the host
         // permanent's current controller/owner (K:Enchant:<permanent type> / Equipment, the common case).
         case Kind::EnchantedPlayer:
-            if (ctx.sourcePermanent) {
+            if (ctx.sourcePermanent && !spec.negated) {
                 byId(ctx.sourcePermanent->getEnchantedPlayerId());
+                return {};
+            }
+            if (spec.negated) {
+                // `Player.Opponent+!EnchantedBy` (Maddening Hex): every player of the base except the one the source
+                // Aura is attached to. Without the source the exclusion is unanswerable, never every player.
+                if (!ctx.sourcePermanent) {
+                    return QStringLiteral("Defined$ %1 needs the source Aura; resolve it by hand").arg(spec.form);
+                }
+                const int enchantedId = ctx.sourcePermanent->getEnchantedPlayerId();
+                for (Server_Player *p : ctx.players) {
+                    if (!p || p->getConceded()) {
+                        continue;
+                    }
+                    const bool you = p == ctx.caster;
+                    if ((spec.base == Kind::You && !you) || (spec.base == Kind::Opponents && you)) {
+                        continue;
+                    }
+                    if (p->getPlayerId() != enchantedId) {
+                        out.append(p);
+                    }
+                }
+                return {};
             }
             return {};
         case Kind::EnchantedController:
@@ -1555,6 +1577,13 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                     QStringLiteral("resolve"));
                 return QStringLiteral(
                     "Defined$ ParentTarget names a player, but the earlier target is a card; resolve it by hand");
+            }
+            // T5-TARGET-KEYS: the controller of the latest targeted link's target, named explicitly
+            // (`TargetsWithDefinedController$ ParentTargetedController`). The planner sets it from that link's one
+            // target, and the rules check accepts the form only when it took exactly one.
+            if (spec.form == QLatin1String("ParentTargetedController") && ctx.parentTargetController) {
+                one(ctx.parentTargetController);
+                return {};
             }
             break;
     }

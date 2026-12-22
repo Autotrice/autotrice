@@ -539,6 +539,8 @@ bool isDelayedCardForm(const QString &form)
                                         "TriggeredBlockerLKICopy",
                                         "TriggeredTarget",
                                         "TriggeredTargetLKICopy",
+                                        "TriggeredFighter",
+                                        "TriggeredFighterLKICopy",
                                         "SacrificedCards",
                                         "ChosenCard"};
     return forms.contains(form) || form.startsWith(QLatin1String("Targeted.")) ||
@@ -558,7 +560,11 @@ Delayed::TriggeredObject delayedEventForm(const QString &form)
         {"TriggeredBlocker", Delayed::TriggeredObject::Blocker},
         {"TriggeredBlockerLKICopy", Delayed::TriggeredObject::Blocker},
         {"TriggeredTarget", Delayed::TriggeredObject::Target},
-        {"TriggeredTargetLKICopy", Delayed::TriggeredObject::Target}};
+        {"TriggeredTargetLKICopy", Delayed::TriggeredObject::Target},
+        // A Fight event is noted once per fighting creature, with that creature as its subject, so the fighter is
+        // the event card the offer record holds.
+        {"TriggeredFighter", Delayed::TriggeredObject::Card},
+        {"TriggeredFighterLKICopy", Delayed::TriggeredObject::Card}};
     return triggered.value(form, Delayed::TriggeredObject::None);
 }
 
@@ -568,12 +574,18 @@ Delayed::RememberPart delayedPart(const QString &raw)
 {
     Delayed::RememberPart part;
     part.form = raw.trimmed();
-    if (part.form == QLatin1String("ThisTargetedCard")) {
-        part.form = QStringLiteral("Targeted");
+    // SPAWNER-REF: `Spawner>TriggeredBlocker` names the card of the trigger that spawned this one. That trigger's
+    // offer token is the one this link resolves from, so its event record is read like any other event form.
+    QString base = part.form;
+    if (base.startsWith(QLatin1String("Spawner>"))) {
+        base = base.mid(8).trimmed();
     }
-    if (isDelayedCardForm(part.form)) {
+    if (base == QLatin1String("ThisTargetedCard")) {
+        base = QStringLiteral("Targeted");
+    }
+    if (isDelayedCardForm(base)) {
         part.card = true;
-        part.event = delayedEventForm(part.form);
+        part.event = delayedEventForm(base);
         return part;
     }
     if (PlayerSpec::parse(part.form).kind != PlayerSpec::Kind::Unsupported) {
