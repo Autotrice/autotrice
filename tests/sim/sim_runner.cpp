@@ -613,6 +613,7 @@ private:
     {
         Dump d;
         QSet<int> tokIds;
+        int tokenSeq = 0;
         for (int p = 0; p < SEATS; ++p) {
             if (players[p]->getConceded()) {
                 d.lines << QString("%1: conceded").arg(seatName(p));
@@ -629,6 +630,11 @@ private:
                         info.clear_y();
                     }
                     QString label = QString::number(card->getId());
+                    if (!info.ability_token() && !info.token_script().empty()) {
+                        // A token a resolve created gets a fresh, never reused id when the resolve is redone: compare by position
+                        label = QString("token%1").arg(tokenSeq++);
+                        info.clear_id();
+                    }
                     d.lines << QString("%1.%2#%3 %4").arg(seatName(p), zname, label, QString::fromStdString(info.ShortDebugString()));
                     if (info.ability_token()) {
                         tokIds.insert(card->getId());
@@ -1064,6 +1070,8 @@ private:
             server.library.addScript(file, text);
             facts[name] = parseFacts(name, text);
         }
+        // The real server indexes <cardsfolder>/../tokenscripts; without it token-making cards probe as "no token script".
+        server.library.indexTokens(opt.cards + "/../tokenscripts");
         return {};
     }
 
@@ -3216,6 +3224,22 @@ QString emitScenario(const Options &opt, const Result &r, const QString &policy,
     o["cards"] = r.probeStart["cards"];
     o["setup"] = r.probeStart["setup"];
     o["steps"] = stepArray;
+    {
+        // scenario_runner loads only the token scripts a scenario lists; take them from the probed card's script
+        QStringList tokens;
+        const QString text = readFile(opt.cards + "/" + scriptFile(opt.probeCard));
+        QRegularExpressionMatchIterator it = QRegularExpression("TokenScript\\$\\s*([A-Za-z0-9_,]+)").globalMatch(text);
+        while (it.hasNext()) {
+            for (const QString &t : it.next().captured(1).split(',', Qt::SkipEmptyParts)) {
+                if (!tokens.contains(t)) {
+                    tokens << t;
+                }
+            }
+        }
+        if (!tokens.isEmpty()) {
+            o["tokens"] = QJsonArray::fromStringList(tokens);
+        }
+    }
     if (!r.probeSkipped.isEmpty()) {
         o["skipped_commands"] = QJsonArray::fromStringList(r.probeSkipped);
     }
