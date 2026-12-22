@@ -491,8 +491,10 @@ TEST_F(TriggerWordGateTest, SpecsMapOnlyTheTrueFormAndOneCondition)
     EXPECT_TRUE(revolt.supported());
     EXPECT_TRUE(revolt.revolt);
 
-    EXPECT_FALSE(specOf(zone + " | Revolt$ None").supported());
+    // #2164 read Revolt$ None as the inverse count gate (not the revolt flag); beside another gate it stays manual.
+    EXPECT_TRUE(specOf(zone + " | Revolt$ None").supported());
     EXPECT_FALSE(specOf(zone + " | Revolt$ None").revolt);
+    EXPECT_FALSE(specOf(zone + " | Revolt$ None | IsPresent$ Creature.YouCtrl").supported());
     EXPECT_FALSE(specOf(zone + " | PlayerTurn$ False").supported());
     EXPECT_FALSE(specOf(zone + " | Threshold$ False").supported());
 

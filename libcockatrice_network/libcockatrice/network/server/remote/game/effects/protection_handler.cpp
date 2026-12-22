@@ -28,6 +28,25 @@ QString keywordFor(const QString &color)
     return QStringLiteral("Protection:Card.%1").arg(color.at(0).toUpper() + color.mid(1));
 }
 
+/// The colour a card's colour letter names (`w` -> `red`-style lower case), empty for colourless or unknown.
+QString protectionColor(QChar letter)
+{
+    switch (letter.toUpper().toLatin1()) {
+        case 'W':
+            return QStringLiteral("white");
+        case 'U':
+            return QStringLiteral("blue");
+        case 'B':
+            return QStringLiteral("black");
+        case 'R':
+            return QStringLiteral("red");
+        case 'G':
+            return QStringLiteral("green");
+        default:
+            return {};
+    }
+}
+
 class GrantProtectionEffect : public PlannedEffect
 {
 public:
@@ -147,6 +166,22 @@ public:
                     keywords.append(choice.keyword);
                 }
             }
+        } else if (gains.startsWith(QLatin1String("Defined "))) {
+            // The triggered card of the event (Opal Titan): protection from each of its colours.
+            Server_Card *from = ctx.triggeredCard;
+            if (!from) {
+                return QStringLiteral("the card this trigger is about is gone; give protection by hand");
+            }
+            for (const QChar letter : from->getColor()) {
+                const QString color = protectionColor(letter);
+                if (!color.isEmpty()) {
+                    keywords.append(keywordFor(color));
+                }
+            }
+            // A colourless card has no colours: protection from each of them is nothing.
+            if (keywords.isEmpty()) {
+                return {};
+            }
         } else {
             for (const QString &part : gains.split(QLatin1Char(','))) {
                 if (!part.trimmed().isEmpty()) {
@@ -158,6 +193,11 @@ public:
             return QStringLiteral("no color was chosen; give protection by hand");
         }
         EndOfTurnBuff buff;
+        // Duration$ Permanent keeps the protection until the permanent leaves the battlefield; the default is the
+        // turn's end.
+        if (link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Permanent")) {
+            buff.duration = serverrules::Duration::permanent();
+        }
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = keywords;
         QList<EndOfTurnBuff> buffs;

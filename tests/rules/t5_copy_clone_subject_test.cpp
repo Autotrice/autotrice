@@ -50,7 +50,9 @@ TEST(CopyCloneSubject, EnchantedIsASubject)
     const CopySpec copy = parseLine("DB$ CopyPermanent | Defined$ Enchanted");
     EXPECT_EQ(copy.defined, QStringLiteral("Enchanted"));
     EXPECT_TRUE(copy.isSupported()) << copy.unsupported.join(",").toStdString();
-    EXPECT_TRUE(supported("CopyPermanent | Defined$ Enchanted"));
+    // #2348 (#2305): the CopyPermanent handler never plans an Enchanted subject, so the support check stops claiming
+    // it; Clone still reads it.
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Enchanted"));
     EXPECT_TRUE(supported("Clone | Defined$ Enchanted"));
     EXPECT_TRUE(supported("Clone | Defined$ ChosenCard | CloneTarget$ Enchanted"));
 }
@@ -58,9 +60,11 @@ TEST(CopyCloneSubject, EnchantedIsASubject)
 // Exiled (Forge's spelling) and ExiledWith name the cards the source exiled, e.g. a cost's card.
 TEST(CopyCloneSubject, ExiledIsASubject)
 {
-    EXPECT_TRUE(supported("CopyPermanent | Defined$ Exiled"));
+    // #2348 (#2305): only Clone plans these; CopyPermanent stays manual with a defined: reason.
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Exiled"));
     EXPECT_TRUE(supported("Clone | Defined$ Exiled"));
-    EXPECT_TRUE(supported("CopyPermanent | Defined$ ExiledWith"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ ExiledWith"));
+    EXPECT_TRUE(supported("Clone | Defined$ ExiledWith"));
 }
 
 // Valid <selector> names every matching permanent.
@@ -95,10 +99,14 @@ TEST(CopyCloneSubject, OtherSubjectFormsStayManual)
 {
     // T6-COPY-SUBJECT widened the subject list: RememberedLKI, the triggering spell's targets, zone forms and a
     // ChosenCard CloneTarget are read now.
-    EXPECT_TRUE(supported("CopyPermanent | Defined$ RememberedLKI"));
+    // #2348 (#2305) narrowed CopyPermanent to the subjects its handler plans; Clone keeps the widened list.
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ RememberedLKI"));
+    EXPECT_TRUE(supported("Clone | Defined$ RememberedLKI"));
     EXPECT_FALSE(supported("Clone | Defined$ TopOfLibrary"));
-    EXPECT_TRUE(supported("CopyPermanent | Defined$ TriggeredSpellAbilityTargets"));
-    EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ TriggeredSpellAbilityTargets"));
+    EXPECT_TRUE(supported("Clone | Defined$ TriggeredSpellAbilityTargets"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidExile Card"));
+    EXPECT_TRUE(supported("Clone | Defined$ ValidExile Card"));
     EXPECT_TRUE(supported("Clone | ValidTgts$ Creature | CloneTarget$ ChosenCard"));
     // Triggered* without LKICopy is another slice's form.
     EXPECT_FALSE(supported("CopyPermanent | Defined$ TriggeredTarget"));

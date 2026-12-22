@@ -201,11 +201,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Sacrifice",
          {"SacValid", "ValidCard", "Amount", "ChangeNum", "Mode", "Defined", "ValidTgts", "TargetMin", "TargetMax",
           "RememberSacrificed", "Exploit", "Random", "PayerIsYou", "ShowSacrificedCards"}},
-        // LIFE-MANA-SMALL (#2059) APIs BidLife, ChangeX, ChooseEvenOdd and DrainMana are not listed: no server
+        // LIFE-MANA-SMALL (#2059) APIs BidLife, ChangeX and DrainMana are not listed: no server
         // handler resolves them yet, so their cards stay manual (#2286). checkLifeManaSmallParam keeps their
         // parameter readers for when the handlers land. Balance is judged by its own family
-        // (effects/balance.cpp); ExchangeLifeVariant and ExchangePower are registered EffectCheck families now
-        // that their handlers exist (effect_registry.cpp).
+        // (effects/balance.cpp); ExchangeLifeVariant, ExchangePower and ChooseEvenOdd are registered EffectCheck
+        // families now that their handlers exist (effect_registry.cpp).
         // Parameters are judged by TokenEffect::parse; the generic reader judges the shared target keys.
         {"Token", {"ValidTgts", "TargetMin", "TargetMax"}},
     };
@@ -1544,7 +1544,7 @@ QStringList discardDefinedReasons(const ScriptAbility &ability)
     return reasons;
 }
 
-/// LIFE-MANA-SMALL: the parameters of the long-tail APIs BidLife, ChangeX, ChooseEvenOdd, DrainMana,
+/// LIFE-MANA-SMALL: the parameters of the long-tail APIs BidLife, ChangeX, DrainMana,
 /// ExchangeLifeVariant and ExchangePower. Unused until those APIs have handlers and rejoin the allowed set (#2286).
 /// Returns true when it judged @p key, adding a reason when the value is not one the effect reads.
 bool checkLifeManaSmallParam(const ScriptAbility &ability,
@@ -1587,15 +1587,6 @@ bool checkLifeManaSmallParam(const ScriptAbility &ability,
             }
         } else {
             return false;
-        }
-        return true;
-    }
-    if (api == QLatin1String("ChooseEvenOdd")) {
-        if (key != QLatin1String("Defined")) {
-            return false;
-        }
-        if (value.trimmed() != QLatin1String("You")) {
-            reasons.append(QStringLiteral("param:ChooseEvenOdd.Defined"));
         }
         return true;
     }
@@ -3483,8 +3474,15 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
             return false;
         }
         // S4c2: the drawer discards (of the drawn cards, or as many as were drawn). The server asks the pick against
-        // the hand as the draw leaves it; every other Discard mode or discarder stays manual.
-        if (link.api == QLatin1String("Discard") &&
+        // the hand as the draw leaves it; a `Mode$ Defined` discard of exactly the drawn cards (`DefinedCards$
+        // Remembered`) discards them with nobody asked. Every other Discard mode or discarder stays manual.
+        const bool discardsDrawn =
+            link.api == QLatin1String("Discard") &&
+            link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined") &&
+            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You") &&
+            link.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("Remembered") &&
+            !link.has(QStringLiteral("NumCards"));
+        if (link.api == QLatin1String("Discard") && !discardsDrawn &&
             (link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
              link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You"))) {
             return false;
@@ -3499,12 +3497,18 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
                 text == QLatin1String("Card.IsRemembered")) {
                 continue;
             }
+            if (link.api == QLatin1String("Discard") && key == QLatin1String("DefinedCards") &&
+                text == QLatin1String("Remembered")) {
+                continue; // the drawn cards themselves (discardsDrawn)
+            }
             if (link.api == QLatin1String("RepeatEach") && key == QLatin1String("RepeatCards") &&
                 text == QLatin1String("Card.IsRemembered")) {
                 continue;
             }
+            // A gate on the drawn cards: the guard is read when the step runs, while the cards are in the hand, so
+            // any card filter it names is known then.
             if (key == QLatin1String("ConditionDefined") && text == QLatin1String("Remembered") &&
-                link.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card")) {
+                link.param(QStringLiteral("ConditionPresent")).trimmed().startsWith(QLatin1String("Card"))) {
                 continue;
             }
             if (link.api == QLatin1String("GainLife") && key == QLatin1String("Defined") &&

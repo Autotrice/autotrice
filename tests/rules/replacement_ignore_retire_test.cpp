@@ -59,8 +59,9 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
         // A skip gated on an unread CheckSVar$ stays manual (the plain skip is automated by #1810; see below).
         {"Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Untap | Skip$ True | CheckSVar$ X",
          ReplacementSpec::BeginPhaseEvent, "replacement:BeginPhase", false},
-        {"Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True", ReplacementSpec::BeginTurnEvent,
-         "replacement:BeginTurn", false},
+        // A turn skip with a body stays manual (the plain extra-turn skip is automated by #2424; see below).
+        {"Event$ BeginTurn | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | ReplaceWith$ DBUntap",
+         ReplacementSpec::BeginTurnEvent, "replacement:BeginTurn.DBUntap", false},
     };
 
     for (const Case &c : cases) {
@@ -97,6 +98,13 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
         const FaceSupport s = supportForReplacement(line);
         EXPECT_FALSE(s.vetoed) << line;
         EXPECT_FALSE(s.vetoedByReplacement) << line;
+    }
+    // automated by #2424: an extra-turn skip is an ExtraTurnSkipLine, applied by Server_Game::nextTurn.
+    {
+        const char *line = "Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True";
+        const ReplacementSpec spec = parseReplacement(line);
+        EXPECT_EQ(spec.kind, ReplacementSpec::ExtraTurnSkipLine) << line;
+        EXPECT_FALSE(supportForReplacement(line).vetoed) << line;
     }
 }
 

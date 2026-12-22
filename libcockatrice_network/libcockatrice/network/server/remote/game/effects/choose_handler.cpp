@@ -626,6 +626,61 @@ public:
     }
 };
 
+const QString kEvenOddFamily = QStringLiteral("ChooseEvenOdd");
+
+/// CHOOSE-EVEN-ODD: asks the caster for odd or even and notes it for the later links of this resolve (a mass move or
+/// destroy reading `cmcChosenEvenOdd`). Nothing on the board changes, so there is nothing to undo.
+class ChooseEvenOddHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kEvenOddFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("ChooseEvenOdd")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const rules::EffectCheck *check = rules::EffectRegistry::instance().find(kEvenOddFamily);
+        if (!check || !check->checkWithSvars || !check->checkWithSvars(link, false, ctx.svars).isEmpty() ||
+            !ctx.caster || !ctx.remembered) {
+            return QStringLiteral("choose odd or even by hand");
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickMode;
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Choose odd or even");
+        PromptOption odd;
+        odd.key = QStringLiteral("odd");
+        odd.label = QStringLiteral("Odd");
+        PromptOption even;
+        even.key = QStringLiteral("even");
+        even.label = QStringLiteral("Even");
+        prompt.options = {odd, even};
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {};
+        }
+        ctx.remembered->chosenEvenOdd = keys.value(0) == even.key;
+        out.counts = false; // a choice alone changes nothing on the board
+        return {};
+    }
+
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+};
+
 const QString kStateFamily = QStringLiteral("ChosenState");
 const QString kKind = QStringLiteral("kind"); // F3-3: a CardStateEffect::Kind
 const QString kBefore = QStringLiteral("before");
@@ -913,6 +968,21 @@ public:
                 if (choosers.at(i)->getPlayerId() == ctx.game->getActivePlayer()) {
                     std::rotate(choosers.begin(), choosers.begin() + i, choosers.end());
                     break;
+                }
+            }
+            // StartingWith$: the script names who answers first ("starting with you", "starting with the opponent");
+            // the others follow in turn order. It overrides the active-player order above.
+            if (!spec.startingWith.isEmpty() && choosers.size() > 1) {
+                const bool you = spec.startingWith == QLatin1String("You");
+                int start = -1;
+                for (int i = 0; i < choosers.size(); ++i) {
+                    if ((choosers.at(i) == ctx.caster) == you) {
+                        start = i;
+                        break;
+                    }
+                }
+                if (start > 0) {
+                    std::rotate(choosers.begin(), choosers.begin() + start, choosers.end());
                 }
             }
         } else if (spec.targetedChooser) {
@@ -1499,6 +1569,11 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeChooseSourceHandler()
 std::shared_ptr<const EffectHandler> effecthandlers::makeChooseDirectionHandler()
 {
     return std::make_shared<ChooseDirectionHandler>();
+}
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeChooseEvenOddHandler()
+{
+    return std::make_shared<ChooseEvenOddHandler>();
 }
 
 std::shared_ptr<PlannedEffect> effecthandlers::makeImprintEffect(Server_Card *source,

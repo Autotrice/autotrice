@@ -35,7 +35,8 @@ TEST(PicksAttachingSpecTest, OtherPlayerHostsAndShapesStayManual)
 {
     EXPECT_TRUE(witch("ShuffleNonMandatory$ True")); // positive control: only AttachedToPlayer can refuse below
     EXPECT_FALSE(witch("AttachedToPlayer$ You"));
-    EXPECT_FALSE(witch("AttachedToPlayer$ EnchantedPlayer"));
+    // #2387 reads EnchantedPlayer: the player the source Aura enchants (Curse of Misfortunes).
+    EXPECT_TRUE(witch("AttachedToPlayer$ EnchantedPlayer"));
     EXPECT_FALSE(witch("AttachedToPlayer$ Targeted | AttachedTo$ Self"));
     EXPECT_FALSE(witch("AttachedToPlayer$ Targeted | Tapped$ True"));
     EXPECT_FALSE(witch("AttachedToPlayer$ Targeted", "2"));

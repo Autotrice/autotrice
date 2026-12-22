@@ -5,6 +5,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/rewind_vote.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
@@ -50,7 +51,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -472,13 +472,18 @@ TEST_F(CombatDamageUndo, DealAgainAfterUndoAdvancesAgain)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
-TEST_F(CombatDamageUndo, DoubleUndoRefuses)
+TEST_F(CombatDamageUndo, SecondUndoOpensARewindVoteAndAThirdIsRefused)
 {
     startGame();
     damageDealt();
     ASSERT_EQ(undo(players[0]), Response::RespOk);
+    // #2131: the defender's blocker confirmation is an undo entry of its own now, so a second undo does not take back
+    // anything: it only asks player 1 to approve rewinding their action. A third undo while that asks is refused.
+    EXPECT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_TRUE(rewindvote::isPending(game));
     EXPECT_NE(undo(players[0]), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(phase(), kCombatDamage);
 }
 
 TEST_F(CombatDamageUndo, FirstStrikeTwoStepsUndoesBothAfterAdvance)

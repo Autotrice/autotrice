@@ -5,6 +5,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/rewind_vote.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
@@ -27,11 +28,11 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
@@ -1375,7 +1376,10 @@ TEST_F(CombatDamageTest, UndoIsRefusedOncePlayersChangeTheBoardOrAnotherUnitIsOn
     Command_UndoResolve undo;
     ResponseContainer urc(0);
     GameEventStorage byOther;
-    EXPECT_EQ(players[2]->cmdUndoResolve(undo, urc, byOther), Response::RespFunctionNotAllowed);
+    // #2131 (UNDO-S4): another player's undo asks the unit's owner instead of being refused; it opens a rewind
+    // request and changes nothing until the owner approves.
+    EXPECT_EQ(players[2]->cmdUndoResolve(undo, urc, byOther), Response::RespOk);
+    EXPECT_TRUE(rewindvote::isPending(game));
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
 
     game->setActivePhase(kMain2); // combat ends; the unit is still on the history but can't be undone

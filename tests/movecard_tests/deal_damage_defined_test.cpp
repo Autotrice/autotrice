@@ -318,7 +318,14 @@ TEST_F(DealDamageDefinedTest, EnchantedDamagesTheHostAndRefusesWhenUnattached)
         GameEventStorage ges;
         EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError); // attached to nothing
         EXPECT_EQ(bear->getDamage(), 0);
-        ASSERT_EQ(undoResolve(players[0]), Response::RespContextError); // nothing resolved, nothing to undo
+        // The harness activates outside a command, so that change lands in the first command's undo entry. Ask
+        // again: a refused resolve with nothing else pending must record no undo entry.
+        const int entryBefore = game->nextUndoEntryId();
+        GameEventStorage againGes;
+        EXPECT_EQ(resolve(players[0], token, againGes), Response::RespContextError);
+        // #2131 made every command an undo entry, so an undo here would take back an earlier command (or open a
+        // rewind vote) rather than be refused. Pin instead that the refused resolve recorded nothing to undo.
+        EXPECT_EQ(game->nextUndoEntryId(), entryBefore);
     }
     aura->setParentCard(bear);
     Server_Card *token = activate(players[0], aura, 0);

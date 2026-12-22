@@ -1519,6 +1519,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         return checkChangeZoneExiledWith(ability, playerChosen);
     }
     static const QSet<QString> allowed = {"ForgetOtherRemembered",
+                                          "ForgetChanged",
                                           "Origin",
                                           "Destination",
                                           "LibraryPosition",
@@ -1545,6 +1546,12 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                                           "AttachedToPlayer",
                                           "Hidden"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set (planChosen does it after the move);
+    // any other value changes nothing and is refused. The library branch below reads it again per origin.
+    if (ability.has(QStringLiteral("ForgetChanged")) &&
+        ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.ForgetChanged"));
+    }
     // A card named by `Defined$` is moved by the effect's controller: `DefinedPlayer$ You` restates that and is
     // read by nothing on the resolve path. Any other player would mean someone else's zone or pick, which the
     // server does not read here.
