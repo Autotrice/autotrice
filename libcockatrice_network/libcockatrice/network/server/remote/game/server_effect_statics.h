@@ -109,6 +109,9 @@ struct EffectStatic
     /// the host's id then, which tells a host that left and came back (a new object) from the one that exiled the card.
     /// Kept while the card stays in exile.
     bool exiledWith = false;
+    /// MELD (#2067): with exiledWith, sourceCard is a melded permanent and remembered[0] the other half it is
+    /// represented by. exilelinks::followMelded moves that half to wherever the melded permanent goes.
+    bool melded = false;
     /// EXILED-WITH: sourceCard's zone-change count when the record was made (-1: unstamped, compare sourceCardId).
     /// A host that left and came back is a new object: its count differs. A change of controller leaves it
     /// alone, though it gives the card a new id.
@@ -215,14 +218,17 @@ bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object);
 /// unanswerable when the effect remembers nothing.
 void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, const Server_Card *card);
 /// DELAYED-TRIGGER: marks @p facts for the effect trigger @p effectId judging a card that just left @p originZone
-/// (empty for an event that moves nothing):
-/// remembered when it is one of the cards the trigger carries and it left the zone it was remembered in, as the same
-/// object (a card that left and came back is new). Leaves @p facts alone for an entry that remembers nothing.
+/// (empty for an event that moves nothing) for @p destinationZone (empty when the event names no destination):
+/// remembered when it is one of the cards the trigger carries and it is at either end of that move, as the same
+/// object (a card that left and came back is new). The destination is read because a delayed trigger set up after its
+/// card already moved remembers it where it arrived, and then watches that card enter again. Leaves @p facts alone for
+/// an entry that remembers nothing.
 void markTriggerRemembered(rules::CardFacts &facts,
                            Server_Game *game,
                            int effectId,
                            const Server_Card *subject,
-                           const QString &originZone);
+                           const QString &originZone,
+                           const QString &destinationZone = {});
 
 /// An active effect with triggers (FX-S3), its card and script resolved.
 struct EffectTriggerSource

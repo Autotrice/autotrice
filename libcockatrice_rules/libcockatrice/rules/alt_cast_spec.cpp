@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "alt_cast_spec.h"
 
 #include "gap_report.h"
@@ -308,11 +310,16 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
     pick.count = amount;
     const QString selector = part.selector.trimmed();
     if (pick.kind == AltCostPick::OpponentGainsLife) {
-        if (selector != QLatin1String("Player.Opponent") && selector != QLatin1String("Opponent")) {
-            reasons.append(tag + QStringLiteral(":") + selector);
-            return false;
+        if (selector == QLatin1String("Player.Opponent") || selector == QLatin1String("Opponent")) {
+            return true;
         }
-        return true;
+        // `Player.Other`: each other player gains the life (Reverent Silence, Skyshroud Cutter), not one chosen one.
+        if (selector == QLatin1String("Player.Other")) {
+            pick.eachOther = true;
+            return true;
+        }
+        reasons.append(tag + QStringLiteral(":") + selector);
+        return false;
     }
     // `Sac<1/CARDNAME>` and, for an ability activated from the hand, `Discard<1/CARDNAME>` ("Discard this card": the
     // channel cards, Gideon's Memorial): the source pays for itself.
@@ -465,10 +472,13 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
         if (!out.cost.mana.valid) {
             out.reasons.append(QStringLiteral("cost:mana"));
         }
-        if (out.cost.mana.xCount() > 0) {
-            out.reasons.append(QStringLiteral("cost:X"));
+        // X-PAID: an X in the cost is chosen by the payer and charged as that much generic mana (server_mana fills
+        // every X shard from the announced X), so it is not a reason by itself.
+        for (const QString &reason : out.cost.unsupportedReasons()) {
+            if (reason != QLatin1String("cost:X")) {
+                out.reasons.append(reason);
+            }
         }
-        out.reasons.append(out.cost.unsupportedReasons());
     }
     const QString announce = line.param(QStringLiteral("Announce")).trimmed();
     if (!announce.isEmpty()) {

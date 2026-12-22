@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Taps: a permanent became tapped. ValidCard$ is judged against the tapped permanent; ValidPlayer$ (who
 // tapped it) is compared with the event's source controller.
 // Mode$ TapAll: one or more permanents became tapped in one command; ValidCards$ is judged against each and the

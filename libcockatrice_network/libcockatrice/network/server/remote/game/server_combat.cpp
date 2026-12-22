@@ -267,6 +267,7 @@ bool CombatState::removeBlock(int attackerPlayerId, int attackerCardId, int bloc
         if (attack.attackerPlayerId == attackerPlayerId && attack.attackerCardId == attackerCardId &&
             attack.blockers.removeAll({blockerPlayerId, blockerCardId}) > 0) {
             attack.blocked = !attack.blockers.isEmpty();
+            forgetEffectOffers({attackerPlayerId, attackerCardId}, {blockerPlayerId, blockerCardId}, !attack.blocked);
             return true;
         }
     }
@@ -303,6 +304,8 @@ bool CombatState::removeBlocker(int blockerPlayerId, int blockerCardId)
             changed = true;
             // A block taken back by its declaration leaves the attacker unblocked; one that left combat doesn't.
             attack.blocked = !attack.blockers.isEmpty();
+            forgetEffectOffers({attack.attackerPlayerId, attack.attackerCardId}, {blockerPlayerId, blockerCardId},
+                               !attack.blocked);
         }
     }
     return changed;
@@ -314,6 +317,7 @@ bool CombatState::removeAttack(int attackerPlayerId, int attackerCardId)
         if (attacks[i].attackerPlayerId == attackerPlayerId && attacks[i].attackerCardId == attackerCardId) {
             attacks.removeAt(i);
             tappedByDeclare_.remove({attackerPlayerId, attackerCardId});
+            effectBlockedOffered_.remove({attackerPlayerId, attackerCardId});
             return true;
         }
     }
@@ -323,13 +327,11 @@ bool CombatState::removeAttack(int attackerPlayerId, int attackerCardId)
 bool CombatState::removeCard(int playerId, int cardId)
 {
     bool changed = removeAttack(playerId, cardId);
-    // An attack on a permanent that is gone is dropped: the creature is left attacking by hand.
+    // An attack on a permanent that has left stays: the creature is still an attacking creature (CR 506.4c) and
+    // assigns no combat damage (CR 510.1b). Its blockers stay recorded too.
     for (int i = attacks.size() - 1; i >= 0; --i) {
         CombatAttack &attack = attacks[i];
-        if (attack.defenderPlayerId == playerId && attack.defenderCardId == cardId) {
-            attacks.removeAt(i);
-            changed = true;
-        } else if (attack.blockers.removeAll({playerId, cardId}) > 0) {
+        if (attack.blockers.removeAll({playerId, cardId}) > 0) {
             changed = true;
         }
     }
@@ -396,6 +398,8 @@ bool CombatState::clear()
     issues_.clear();
     attackOffers_.clear();
     blockOffers_.clear();
+    effectBlockedOffered_.clear();
+    effectBlockPairsOffered_.clear();
     ninjutsuDefenders_.clear();
     return changed;
 }
@@ -571,6 +575,8 @@ static void lockBlocksIfAllConfirmed(Server_Game *game, GameEventStorage &ges)
         return;
     }
     state.setBlockersConfirmed(true);
+    // BLOCKED-THIS-TURN: the blocks are settled, so record them in the turn history (they outlive the combat).
+    game->noteBlocksLocked(true);
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     if (library) {
         offerBlockTriggers(game, *library, ges);
@@ -655,6 +661,7 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
             if (sole && unblockSoleBlocked) {
                 attack.blocked = false;
             }
+            state.forgetEffectOffers({attack.attackerPlayerId, attack.attackerCardId}, key, !attack.blocked);
         }
         after.append(attack);
     }
@@ -958,8 +965,10 @@ static QString confirmBlockers(Server_Game *game,
             return QStringLiteral("damage was already dealt; the blockers can't be unconfirmed");
         }
         if (state.getBlockersConfirmed()) {
-            // Blocks are open again, so the block triggers offered when they locked are taken back.
+            // Blocks are open again, so the block triggers offered when they locked are taken back, and so is the
+            // turn history's record of them (a re-lock records them again).
             withdrawBlockOffers(game, ges);
+            game->noteBlocksLocked(false);
             state.setBlockersConfirmed(false);
         }
         for (const int id : forPlayers) {
@@ -998,6 +1007,8 @@ static QString confirmBlockers(Server_Game *game,
     if (state.getBlockConfirmedBy().contains(state.defendingPlayers())) {
         // The last defending player confirmed: blocks are locked for everyone.
         state.setBlockersConfirmed(true);
+        // BLOCKED-THIS-TURN: the blocks are settled, so record them in the turn history.
+        game->noteBlocksLocked(true);
         offerBlockTriggers(game, library, ges);
     }
     refreshIssues(game, library);
@@ -1187,7 +1198,7 @@ static void offerAttackTriggers(Server_Game *game,
         Server_Player *attacker = attack.enteredAttacking ? nullptr : findLivePlayer(game, attack.attackerPlayerId);
         Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
-        if (!card || card->getFaceDown()) {
+        if (!card || attack.enteredAttacking) {
             continue;
         }
         TriggerEvent::DeclaredAttacker entry{card, attack.attackerPlayerId, attack.defenderPlayerId,
@@ -1205,14 +1216,17 @@ static void offerAttackTriggers(Server_Game *game,
         Server_Player *attacker = findLivePlayer(game, attack.attackerPlayerId);
         Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
-        if (!card || card->getFaceDown()) {
+        if (!card) {
             continue;
         }
+        // CR 508.3a: the trigger is judged on the declaration, not the face; a face-down card keeps its identity
+        // hidden (its facts say 2/2 creature).
+        const bool hidden = card->getFaceDown();
         TriggerEvent event;
         event.kind = rules::TriggerSpec::Event::Attacks;
         event.subject = card;
-        event.name = card->getName();
-        event.activeFace = card->getActiveFace();
+        event.name = hidden ? QString() : card->getName();
+        event.activeFace = hidden ? QString() : card->getActiveFace();
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
         noteDefender(game, library, event, attack);
@@ -1268,6 +1282,9 @@ void offerBlockTriggers(Server_Game *game,
     CombatState &state = game->getCombat();
     QList<TriggerEvent> events;
     QSet<QPair<int, int>> blockedOffered; // AttackerBlocked once per attacker, however many blockers it gained
+    // #2069: an effect's block events raised before the blockers are confirmed are noted, so the confirmation (which
+    // offers the whole combat) does not offer them a second time.
+    const bool early = !changes.isEmpty() && !state.getBlockersConfirmed();
     for (const CombatAttack &attack : state.getAttacks()) {
         QList<BlockChange> mine;
         for (const BlockChange &change : changes) {
@@ -1281,13 +1298,15 @@ void offerBlockTriggers(Server_Game *game,
         Server_Player *attacker = findLivePlayer(game, attack.attackerPlayerId);
         Server_CardZone *table = attacker ? attacker->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *card = table ? table->getCard(attack.attackerCardId) : nullptr;
-        if (!card || card->getFaceDown()) {
+        if (!card) {
             continue;
         }
+        // CR 509.3a: judged on the declaration, not the face; a face-down card keeps its identity hidden.
+        const bool hidden = card->getFaceDown();
         TriggerEvent event;
         event.subject = card;
-        event.name = card->getName();
-        event.activeFace = card->getActiveFace();
+        event.name = hidden ? QString() : card->getName();
+        event.activeFace = hidden ? QString() : card->getActiveFace();
         event.providerId = card->getProviderId();
         event.controllerId = attack.attackerPlayerId;
         noteDefender(game, library, event, attack);
@@ -1311,11 +1330,19 @@ void offerBlockTriggers(Server_Game *game,
             blockers.append(record);
         }
         event.blockers = blockers;
+        const QPair<int, int> attackerKey{attack.attackerPlayerId, attack.attackerCardId};
         // AttackerBlockedByCreature and Blocks for one blocker of the attacker.
         auto offerBlocker = [&](const TriggerEvent::BlockerRecord &record) {
             Server_Card *blocker = qobject_cast<Server_Card *>(record.card.data());
             if (!blocker) {
                 return;
+            }
+            const QPair<int, int> blockerKey{record.controllerId, blocker->getId()};
+            if (changes.isEmpty() && state.effectOfferedBlockPair(attackerKey, blockerKey)) {
+                return; // an effect already offered this pair's events before the blockers were confirmed
+            }
+            if (early) {
+                state.noteEffectOfferedBlockPair(attackerKey, blockerKey);
             }
             event.blockerCard = blocker;
             event.blockerControllerId = record.controllerId;
@@ -1323,21 +1350,20 @@ void offerBlockTriggers(Server_Game *game,
             event.kind = rules::TriggerSpec::Event::AttackerBlockedByCreature;
             events.append(event);
             // Mode$ Blocks: the blocker is the subject and the attacker it blocks is the other party.
-            if (!blocker->getFaceDown()) {
-                TriggerEvent blocks;
-                blocks.kind = rules::TriggerSpec::Event::Blocks;
-                blocks.subject = blocker;
-                blocks.name = blocker->getName();
-                blocks.activeFace = blocker->getActiveFace();
-                blocks.providerId = blocker->getProviderId();
-                blocks.controllerId = record.controllerId;
-                blocks.blockerCard = card;
-                blocks.blockerControllerId = attack.attackerPlayerId;
-                blocks.facts = serverrules::factsOf(library, blocker, true); // EVENT-CARD-AMOUNTS: the blocker
-                blocks.blockerFacts = serverrules::factsOf(library, card, true);
-                blocks.blockerFacts.attacking = true;
-                events.append(blocks);
-            }
+            TriggerEvent blocks;
+            blocks.kind = rules::TriggerSpec::Event::Blocks;
+            const bool blockerHidden = blocker->getFaceDown();
+            blocks.subject = blocker;
+            blocks.name = blockerHidden ? QString() : blocker->getName();
+            blocks.activeFace = blockerHidden ? QString() : blocker->getActiveFace();
+            blocks.providerId = blocker->getProviderId();
+            blocks.controllerId = record.controllerId;
+            blocks.blockerCard = card;
+            blocks.blockerControllerId = attack.attackerPlayerId;
+            blocks.facts = serverrules::factsOf(library, blocker, true); // EVENT-CARD-AMOUNTS: the blocker
+            blocks.blockerFacts = serverrules::factsOf(library, card, true);
+            blocks.blockerFacts.attacking = true;
+            events.append(blocks);
         };
         if (changes.isEmpty()) {
             if (!attack.blocked && attack.blockers.isEmpty()) {
@@ -1345,17 +1371,22 @@ void offerBlockTriggers(Server_Game *game,
                 events.append(event);
                 continue;
             }
-            if (attack.blocked && blockers.isEmpty()) {
+            // An effect that made it blocked before the confirmation already offered "becomes blocked" (CR 509.3c:
+            // it triggers only if the attacker was unblocked at that time).
+            const bool blockedOfferedEarly = state.effectOfferedBlocked(attackerKey);
+            if (attack.blocked && blockers.isEmpty() && !blockedOfferedEarly) {
                 // Blocked with no blocker (an effect made it blocked): still a "becomes blocked" event.
                 event.kind = rules::TriggerSpec::Event::AttackerBlocked;
                 events.append(event);
             }
             for (const TriggerEvent::BlockerRecord &record : blockers) {
-                event.blockerCard = record.card;
-                event.blockerControllerId = record.controllerId;
-                event.blockerFacts = record.facts;
-                event.kind = rules::TriggerSpec::Event::AttackerBlocked;
-                events.append(event);
+                if (!blockedOfferedEarly) {
+                    event.blockerCard = record.card;
+                    event.blockerControllerId = record.controllerId;
+                    event.blockerFacts = record.facts;
+                    event.kind = rules::TriggerSpec::Event::AttackerBlocked;
+                    events.append(event);
+                }
                 offerBlocker(record);
             }
             continue;
@@ -1384,6 +1415,9 @@ void offerBlockTriggers(Server_Game *game,
                 event.kind = rules::TriggerSpec::Event::AttackerBlocked;
                 events.append(event);
                 blockedOffered.insert({attack.attackerPlayerId, attack.attackerCardId});
+                if (early) {
+                    state.noteEffectOfferedBlocked(attackerKey);
+                }
             }
             if (record) {
                 offerBlocker(*record);
@@ -1394,8 +1428,9 @@ void offerBlockTriggers(Server_Game *game,
     offerTriggers(game, events, ges, &created);
     if (changes.isEmpty()) {
         state.setBlockOffers(created);
-    } else {
-        // The offers made earlier stay withdrawable: keep their tokens with the new ones.
+    } else if (!early) {
+        // Offers made after the confirmation stay withdrawable: keep their tokens with the new ones. An early
+        // effect's offers are left out, since confirming again skips their events and withdrawing would lose them.
         QList<QPair<int, int>> offers = state.getBlockOffers();
         offers.append(created);
         state.setBlockOffers(offers);
@@ -2020,7 +2055,24 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                     continue;
                 }
                 QList<int> amounts;
-                if (blockers.size() == 1 && !trample) {
+                const QList<int> chosen = divisionChosen.value({pid, cid});
+                if (!chosen.isEmpty()) {
+                    amounts = chosen;
+                    int total = 0;
+                    for (int n : amounts) {
+                        total += n;
+                    }
+                    if (amounts.size() != blockers.size() || total > power) {
+                        refuse(QStringLiteral("the chosen division for %1 no longer fits; send the damage by hand")
+                                   .arg(nameOf(card)),
+                               pid, cid);
+                        continue;
+                    }
+                    if (!trample && total < power) {
+                        amounts.last() += power - total; // the rest goes to the last blocker
+                    }
+                    toDefender = trample ? qMax(0, power - total) : 0;
+                } else if (blockers.size() == 1 && !trample) {
                     amounts.append(power);
                 } else {
                     QList<int> lethal;
@@ -2375,10 +2427,83 @@ QString planRemovals(Server_Game *game,
     }
     return cursor.wouldAsk() ? QString() : QStringLiteral("an earlier answer no longer fits the board");
 }
+
+/// Whether @p amounts assign @p power in order: no damage to a later blocker before an earlier one has lethal
+/// (rule 510.1c), and with trample the remainder may go to the defender only when every blocker has lethal damage
+/// (rule 702.19b).
+bool divisionLegal(const QList<int> &amounts, const QList<int> &lethal, int power, bool trample)
+{
+    if (amounts.size() != lethal.size()) {
+        return false;
+    }
+    int total = 0;
+    bool allLethal = true;
+    for (int i = 0; i < amounts.size(); ++i) {
+        if (amounts[i] < 0) {
+            return false;
+        }
+        total += amounts[i];
+        if (amounts[i] < lethal[i]) {
+            allLethal = false;
+            for (int j = i + 1; j < amounts.size(); ++j) {
+                if (amounts[j] > 0) {
+                    return false;
+                }
+            }
+        }
+    }
+    if (total > power) {
+        return false;
+    }
+    return total == power || (trample && allLethal);
+}
+
+/// The legal divisions of @p power among blockers with @p lethal (rule 510.1c), at most 25; with @p trample the
+/// rest goes to the defender. Empty when there are more.
+QList<QList<int>> legalDivisions(int power, const QList<int> &lethal, bool trample)
+{
+    QList<QList<int>> out;
+    QList<int> current;
+    const int blockers = lethal.size();
+    // Only assign in order and stop as soon as a blocker gets less than lethal: nothing may go to a later one,
+    // and the trample remainder needs every blocker at lethal, so no power may be left over either. Pruning
+    // here keeps the walk proportional to what it emits instead of trying every composition of power.
+    std::function<void(int, int)> go = [&](int index, int left) {
+        if (out.size() > 24) {
+            return;
+        }
+        if (index == blockers) {
+            // Every blocker got lethal damage on the way here, so the rest may go to the defender.
+            if (left == 0 || trample) {
+                out.append(current);
+            }
+            return;
+        }
+        for (int amount = 0; amount <= left; ++amount) {
+            current.append(amount);
+            if (amount < lethal[index]) {
+                if (amount == left) {
+                    QList<int> completed = current;
+                    for (int j = index + 1; j < blockers; ++j) {
+                        completed.append(0);
+                    }
+                    out.append(completed);
+                }
+            } else {
+                go(index + 1, left - amount);
+            }
+            current.removeLast();
+            if (out.size() > 24) {
+                return;
+            }
+        }
+    };
+    go(0, power);
+    return out;
+}
 } // namespace
 
-QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor)
-{
+QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor){
     unblockedChosen.clear();
     if (cmd.assignments_size() > 0) {
         return {}; // the dealer sent the numbers
@@ -2426,6 +2551,107 @@ QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, Prompt
     return {};
 }
 
+QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptCursor &cursor)
+{
+    divisionChosen.clear();
+    if (cmd.assignments_size() > 0) {
+        return {}; // the dealer sent the numbers
+    }
+    const CombatState &state = game->getCombat();
+    const StepInfo info = stepOf(game, library);
+    for (const CombatAttack &attack : state.getAttacks()) {
+        const int pid = attack.attackerPlayerId;
+        Server_Card *card = tableCard(game, pid, attack.attackerCardId);
+        if (!card || !attack.blocked || attack.blockers.size() < 2 ||
+            !dealsInStep(combatKeywordsOf(library, card), info.step, state.getDamageStep(),
+                         state.getDealtFirstStrike(), {pid, attack.attackerCardId})) {
+            continue;
+        }
+        int power = 0;
+        if (!combatDamageOf(game, library, card, pid, power) || power <= 0) {
+            continue;
+        }
+        const QStringList keywords = combatKeywordsOf(library, card);
+        const bool trample = keywords.contains(QStringLiteral("Trample"));
+        const bool deathtouch = keywords.contains(QStringLiteral("Deathtouch"));
+        QList<Server_Card *> blockerCards;
+        bool known = true;
+        for (const auto &entry : attack.blockers) {
+            Server_Player *owner = findLivePlayer(game, entry.first);
+            Server_CardZone *ownerTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *blocker = ownerTable ? ownerTable->getCard(entry.second) : nullptr;
+            if (!blocker) {
+                known = false;
+                break;
+            }
+            blockerCards.append(blocker);
+        }
+        QList<int> lethal;
+        for (Server_Card *blocker : blockerCards) {
+            int toughness = 0;
+            if (!creaturedamage::toughnessOf(library, blocker, toughness)) {
+                known = false;
+                break;
+            }
+            int need = qMax(0, toughness - blocker->getDamage());
+            if (deathtouch) {
+                need = qMin(need, 1);
+            }
+            lethal.append(need);
+        }
+        if (!known) {
+            continue; // the plan keeps its default and says so
+        }
+        const QList<QList<int>> divisions = legalDivisions(power, lethal, trample);
+        if (divisions.size() < 2 || divisions.size() > 24) {
+            continue; // nothing to choose, or too many to list: the default stands
+        }
+        const QString prefix = QStringLiteral("d:%1:%2:").arg(pid).arg(card->getId());
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickMode;
+        spec.responderId = pid;
+        spec.min = 1;
+        spec.max = 1;
+        spec.text = QStringLiteral("Divide %1's %2 combat damage among its blockers").arg(nameOf(card)).arg(power);
+        for (const QList<int> &amounts : divisions) {
+            QStringList parts;
+            QStringList numbers;
+            int total = 0;
+            for (int i = 0; i < amounts.size(); ++i) {
+                parts.append(QStringLiteral("%1 to %2").arg(amounts[i]).arg(nameOf(blockerCards[i])));
+                numbers.append(QString::number(amounts[i]));
+                total += amounts[i];
+            }
+            if (trample && power - total > 0) {
+                parts.append(QStringLiteral("%1 to the defender").arg(power - total));
+            }
+            PromptOption option;
+            option.key = prefix + numbers.join(QLatin1Char(','));
+            option.label = parts.join(QStringLiteral(", "));
+            option.playerId = pid;
+            option.zoneName = ZoneNames::TABLE;
+            option.cardId = card->getId();
+            spec.options.append(option);
+        }
+        QStringList keys;
+        if (!cursor.ask(spec, keys)) {
+            return cursor.needed.valid ? QString() : cursor.refusal;
+        }
+        const QString key = keys.value(0);
+        QList<int> amounts;
+        if (key.startsWith(prefix)) {
+            for (const QString &text : key.mid(prefix.size()).split(QLatin1Char(','))) {
+                amounts.append(text.toInt());
+            }
+        }
+        if (!divisionLegal(amounts, lethal, power, trample)) {
+            return QStringLiteral("that division is not one of the choices");
+        }
+        divisionChosen.insert({pid, card->getId()}, amounts);
+    }
+    return {};
+}
+
 QString CombatResolver::deal(Server_Player *dealer,
                              const Command_DealCombatDamage &cmd,
                              GameEventStorage &ges,
@@ -2446,8 +2672,11 @@ QString CombatResolver::deal(Server_Player *dealer,
     PromptCursor cursor(answers);
     Removals removals;
     QString problem = askUnblocked(cmd, cursor);
+    if (problem.isEmpty()) {
+        problem = askDivision(cmd, cursor); // the attacking player divides a multi-blocker attacker's damage
+    }
     if (problem.isEmpty() && !cursor.needed.valid) {
-        if (!unblockedChosen.isEmpty()) {
+        if (!unblockedChosen.isEmpty() || !divisionChosen.isEmpty()) {
             plan.Clear();
             this->plan(cmd, plan);
             problem = refusalOf(plan);
@@ -3234,8 +3463,11 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
             PromptCursor cursor(answers);
             Removals removals;
             reason = resolver.askUnblocked(*cmd, cursor);
+            if (reason.isEmpty()) {
+                reason = resolver.askDivision(*cmd, cursor);
+            }
             if (reason.isEmpty() && !cursor.needed.valid) {
-                if (!resolver.unblockedChosen.isEmpty()) {
+                if (!resolver.unblockedChosen.isEmpty() || !resolver.divisionChosen.isEmpty()) {
                     plan.Clear();
                     resolver.plan(*cmd, plan);
                     reason = refusalOf(plan);

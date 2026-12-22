@@ -126,15 +126,17 @@ TEST(T5ReplMovedRedirect, CantHappenWithoutPreventStaysManual)
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
 }
 
-TEST(T5ReplMovedRedirect, ExiledWithCountersStaysManual)
+TEST(T5ReplMovedRedirect, ExiledWithCountersIsRead)
 {
-    // The counters a card is exiled with are not carried through a Moved redirect yet.
+    // The counters a card is exiled with are carried through a Moved redirect (T8-003).
     const ReplacementSpec s = parseLine(
         "Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | ValidLKI$ "
         "Creature.!token+OppCtrl | ReplaceWith$ DBExile",
         "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard | WithCountersType$ EGG | "
         "WithCountersAmount$ 3");
-    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
+    EXPECT_EQ(s.moveBody.counterType, "EGG");
+    EXPECT_EQ(s.moveBody.counterAmount, 3);
 }
 
 TEST(T5ReplMovedRedirect, DiscardedToBattlefieldStaysManual)

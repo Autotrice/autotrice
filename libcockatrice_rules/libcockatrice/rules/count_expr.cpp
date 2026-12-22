@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "count_expr.h"
 
 #include "animate_spec.h"
@@ -2541,6 +2543,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::HistoryCast:
             if (board.turnHistory) {
+                const QStringList types = node.cardTypes ? cardTypeWords() : QStringList{};
                 std::optional<int> casterId;
                 if (node.castByTriggeredPlayer) {
                     casterId = board.triggeredPlayerId;
@@ -2549,7 +2552,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                         casterId = board.triggeredActivator->id;
                     }
                 } else {
-                    value = board.turnHistory->countCasts(node.spellFilter, board.viewerId, board.sourceIdentity);
+                    value =
+                        board.turnHistory->countCasts(node.spellFilter, board.viewerId, board.sourceIdentity, types);
                     break;
                 }
                 if (casterId) {
@@ -2560,7 +2564,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                             theirs.casts.append(cast);
                         }
                     }
-                    value = theirs.countCasts(node.spellFilter, board.viewerId, board.sourceIdentity);
+                    value = theirs.countCasts(node.spellFilter, board.viewerId, board.sourceIdentity, types);
                 }
             }
             break;
@@ -3919,10 +3923,17 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::Ref;
         return node;
     }
-    // `CastSA>Count$...`: the count read off the spell that was cast (`CastSA>Count$xPaid`, `...$Adamant_...`,
+    // `CastSA>Count$...`: the count read off the spell that was cast (`...$Adamant_...`,
     // `...$OptionalGenericCostPaid.0.1`). The operand is the same count, evaluated with the cast spell's facts.
     if (head.startsWith(QLatin1String("CastSA>"))) {
         const QString inner = head.mid(7).trimmed();
+        if (inner == QLatin1String("Count$xPaid")) {
+            // #2307: the only card that reads it (Plumb the Forbidden) pays its X as `Sac<X/Creature>`, which the
+            // server never records, and no trigger-gate board fills the cast spell's X. Read as unknown, the gate
+            // failed open and offered the copy trigger when X was 0, so it stays manual.
+            reasons.append(QStringLiteral("count:CastSA>xPaid"));
+            return nullptr;
+        }
         if (inner.startsWith(QLatin1String("Count$"))) {
             return parseHead(inner, svars, depth, reasons);
         }
@@ -4589,16 +4600,24 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     // `.ControlledBy TriggeredPlayer|TriggeredActivator` form: the caster is judged here, the rest by the spell filter.
     if (keyword.startsWith(QLatin1String("ThisTurnCast_"))) {
         QString filterText = keyword.mid(13);
+        QString argText = arg;
+        // `$CardTypes`: the distinct card types of the matching casts instead of their number (April O'Neil).
+        for (QString *text : {&filterText, &argText}) {
+            if (text->endsWith(QLatin1String("$CardTypes"))) {
+                text->chop(10);
+                node->cardTypes = true;
+            }
+        }
         bool theirCasts = false;
         bool activatorCasts = false;
         if ((filterText.endsWith(QLatin1String(".ControlledBy")) ||
              filterText.endsWith(QLatin1String("+ControlledBy"))) &&
-            (arg == QLatin1String("TriggeredPlayer") || arg == QLatin1String("TriggeredActivator"))) {
+            (argText == QLatin1String("TriggeredPlayer") || argText == QLatin1String("TriggeredActivator"))) {
             filterText.chop(13);
-            theirCasts = arg == QLatin1String("TriggeredPlayer");
-            activatorCasts = arg == QLatin1String("TriggeredActivator");
-        } else if (!arg.isEmpty()) {
-            filterText += QLatin1Char(' ') + arg;
+            theirCasts = argText == QLatin1String("TriggeredPlayer");
+            activatorCasts = argText == QLatin1String("TriggeredActivator");
+        } else if (!argText.isEmpty()) {
+            filterText += QLatin1Char(' ') + argText;
         }
         node->kind = Node::HistoryCast;
         node->castByTriggeredPlayer = theirCasts;

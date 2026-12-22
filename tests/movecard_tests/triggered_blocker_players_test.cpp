@@ -440,9 +440,12 @@ TEST(TriggeredBlockerPlayersSupport, OnlyATriggerThatRecordsABlockerIsSupported)
             QByteArray(head) +
             "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" + effect + "\n";
         EXPECT_TRUE(supported(blocked.constData())) << effect;
-        // A trigger without the record is refused, whether the blocker is the subject or not.
+        // automated by #1958: a Blocks trigger records its subject as the blocker (and that blocker's controller).
+        const QByteArray blocks = QByteArray(head) + "T:Mode$ Blocks | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" +
+                                  effect + "\n";
+        EXPECT_TRUE(supported(blocks.constData())) << effect;
+        // A trigger without the record is refused.
         for (const char *mode : {"Attacks | ValidCard$ Card.Self", "AttackerBlocked | ValidCard$ Card.Self",
-                                 "Blocks | ValidCard$ Card.Self",
                                  "ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self"}) {
             const QByteArray other =
                 QByteArray(head) + "T:Mode$ " + mode + " | Execute$ Eff\nSVar:Eff:" + effect + "\n";

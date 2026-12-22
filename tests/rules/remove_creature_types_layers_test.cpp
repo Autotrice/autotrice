@@ -45,11 +45,11 @@ TEST(RemoveCreatureTypesLayers, CreatureSelectorIsStableWhileTheTypeStays)
 
 TEST(RemoveCreatureTypesLayers, WhatStaysManual)
 {
-    // A keyword grant would be removed again by the same line's RemoveAllAbilities$ (same timestamp).
-    EXPECT_TRUE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 1 | SetToughness$ 1 | "
-                          "AddType$ Citizen | RemoveCreatureTypes$ True | RemoveAllAbilities$ True | "
-                          "AddKeyword$ Defender")
-                    .vetoed);
+    // A keyword on the same line is granted after the line's own RemoveAllAbilities$: automated by #1669.
+    EXPECT_FALSE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 1 | SetToughness$ 1 | "
+                           "AddType$ Citizen | RemoveCreatureTypes$ True | RemoveAllAbilities$ True | "
+                           "AddKeyword$ Defender")
+                     .vetoed);
     EXPECT_TRUE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
                           "RemoveCreatureTypes$ True | SetName$ Merchant")
                     .vetoed);

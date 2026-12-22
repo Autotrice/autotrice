@@ -364,15 +364,15 @@ TEST(DamageRunchainSpecTest, DoublingBodyStaysRefusedWhereTheServerCantReadTheFi
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card,Emblem | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen")).kind,
               ReplacementSpec::Unsupported);
     EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.IsRemembered")).kind, ReplacementSpec::Unsupported);
-    // Obosh, the Preypiercer: a CMC filter the card selector does not read yet.
+    // Obosh, the Preypiercer: the CMC filter is read now.
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card.YouCtrl+cmcM21 | ValidTarget$ Permanent,Player")).kind,
-              ReplacementSpec::Unsupported);
+              ReplacementSpec::DamageAmountLine);
 }
 
-TEST(DamageRunchainSpecTest, DoublingBodyHeldByAnEffectStaysRefused)
+TEST(DamageRunchainSpecTest, DoublingBodyHeldInTheCommandZoneIsRead)
 {
-    // Approach My Molten Realm, Goblin Goliath, Mishra, Stronghold Furnace: the doubling is in the Command zone,
-    // where the damage check reads no amount line.
+    // Approach My Molten Realm, Goblin Goliath, Mishra, Stronghold Furnace: the doubling sits on a Command-zone
+    // holder (an Effect, or a Vanguard / Plane card), which the server's damage scan reads now.
     for (const char *filters :
          {"ValidSource$ Card,Emblem | ValidTarget$ Permanent,Player",
           "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Opponent", "ValidSource$ Creature.YouCtrl"}) {
@@ -381,8 +381,16 @@ TEST(DamageRunchainSpecTest, DoublingBodyHeldByAnEffectStaysRefused)
                           QStringLiteral(" | ReplaceWith$ DmgTwice"),
                       QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
                                      "SVar:X:ReplaceCount$DamageAmount/Twice"));
-        EXPECT_EQ(spec.kind, ReplacementSpec::Unsupported) << filters;
+        EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << filters;
+        EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Double) << filters;
     }
+    // Lines whose ActiveZones name another zone stay out of scope (manual).
+    const ReplacementSpec elsewhere =
+        parseLine(QStringLiteral("Event$ DamageDone | ActiveZones$ Graveyard | ValidSource$ Card | ValidTarget$ Player "
+                                 "| ReplaceWith$ DmgTwice"),
+                  QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                                 "SVar:X:ReplaceCount$DamageAmount/Twice"));
+    EXPECT_EQ(elsewhere.kind, ReplacementSpec::Unsupported);
 }
 
 TEST(DamageRunchainSpecTest, DoublingBodyWithAFollowUpLinkStaysUnsupported)

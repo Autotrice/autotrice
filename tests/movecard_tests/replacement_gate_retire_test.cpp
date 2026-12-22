@@ -40,6 +40,7 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/begin_phase_skip.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -106,10 +107,17 @@ const char *kScripts[][2] = {
                      "R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen\n"},
     {"lose_mana", "Name:Test Lose Mana\nManaCost:3\nTypes:Artifact\n"
                   "R:Event$ LoseMana | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ ConvertMana\n"},
+    // A standing "skip your upkeep step" line is automated by rules::BeginPhaseSkip (#1810), so this blocker skips a
+    // step the server can't name: that BeginPhase line still stays manual and blocks.
     {"begin_phase", "Name:Test Begin Phase\nManaCost:2 B\nTypes:Enchantment\n"
-                    "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Upkeep | Skip$ True\n"},
+                    "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ NoSuchPhaseAtAll | "
+                    "Skip$ True\n"},
     {"begin_turn", "Name:Test Begin Turn\nManaCost:2 W\nTypes:Artifact\n"
-                   "R:Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True\n"},
+                   "R:Event$ BeginTurn | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.Self+tapped | "
+                   "Optional$ True | ReplaceWith$ DBUntap\n"
+                   "SVar:DBUntap:DB$ Untap | Defined$ Self\n"},
+    {"extra_turn_skip", "Name:Test Extra Turn Skip\nManaCost:2 W\nTypes:Artifact\n"
+                        "R:Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True\n"},
     {"game_loss", "Name:Test Game Loss\nManaCost:2 W\nTypes:Creature Angel\nPT:4/4\n"
                   "R:Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen\n"},
     {"game_win", "Name:Test Game Win\nManaCost:2 B\nTypes:Creature Demon\nPT:6/6\n"
@@ -124,6 +132,12 @@ const char *kScripts[][2] = {
                            "ReplaceWith$ RepCtr\n"
                            "SVar:RepCtr:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
                            "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"fx_counter_field", "Name:Test Fx Counter Field\nManaCost:2 G\nTypes:Sorcery\n"
+                         "A:SP$ Draw | NumCards$ 1\n"
+                         "SVar:PlusCtr:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl | "
+                         "ReplaceWith$ RepCtr\n"
+                         "SVar:RepCtr:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
+                         "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
     {"fx_draw_doubler", "Name:Test Fx Draw\nManaCost:2 U\nTypes:Sorcery\n"
                         "A:SP$ Draw | NumCards$ 1\n"
                         "SVar:TwiceDraw:Event$ Draw | ActiveZones$ Command | ValidPlayer$ You | ReplaceWith$ RepDraw\n"
@@ -423,8 +437,9 @@ TEST_F(ReplacementGateRetireTest, UnappliedEffectReplacementsBlockAndUndoRestore
     ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 
-    // An Effect carrying CounterAmountLine or DrawAmountLine is never applied from an Effect, so
-    // real automated PutCounter / Draw resolves must refuse and record a gap instead of silently ignoring it.
+    // An Effect carrying a counter-amount line outside the battlefield (ActiveZones$ Command), or a DrawAmountLine,
+    // is not applied from an Effect, so real automated PutCounter / Draw resolves must refuse and record a gap
+    // instead of silently ignoring it.
     Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
 
@@ -556,6 +571,15 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
 {
     startGame();
 
+    // automated by #1810: a standing upkeep skip is applied by Server_Game::takePhaseSkip and does not block.
+    const auto skipLine = [](const char *phase) {
+        return rules::BeginPhaseSkip::parse(rules::ScriptAbility::parse(
+            QStringLiteral("Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ %1 | Skip$ True")
+                .arg(QLatin1String(phase))));
+    };
+    EXPECT_TRUE(skipLine("Upkeep").supported);
+    EXPECT_FALSE(skipLine("NoSuchPhaseAtAll").supported);
+
     // BeginPhase replacer blocks AddPhase, SkipPhase, autoPassSteps, and queued phase skips.
     Server_Card *beginPhase = put(players[0], QStringLiteral("Test Begin Phase"), ZoneNames::TABLE);
     ASSERT_NE(beginPhase, nullptr);
@@ -630,6 +654,49 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
     EXPECT_NE(game->getActivePlayer(), first) << "queued extra turn must not automate past BeginTurn replacer";
     EXPECT_EQ(game->getExtraTurnQueue().size(), 1);
     EXPECT_TRUE(hasReplacementGap(QStringLiteral("BeginTurn")));
+}
+
+TEST_F(ReplacementGateRetireTest, ExtraTurnSkipLineDropsTheExtraTurn)
+{
+    // BEGIN-TURN-SKIP: "if a player would begin an extra turn, that player skips that turn instead" is applied by
+    // nextTurn() instead of blocking the turn.
+    startGame();
+    put(players[0], QStringLiteral("Test Extra Turn Skip"), ZoneNames::TABLE);
+    const int first = game->getActivePlayer();
+    game->addExtraTurns(first, 1);
+    ASSERT_EQ(game->getExtraTurnQueue(), QList<int>{first});
+    game->nextTurn();
+    EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
+    EXPECT_NE(game->getActivePlayer(), first) << "the extra turn is skipped, not taken again";
+}
+
+TEST_F(ReplacementGateRetireTest, BattlefieldCounterAmountEffectAppliesAndUndoes)
+{
+    // A counter-amount line an Effect holds with ActiveZones$ Battlefield is applied by forEachCounterLine, and its
+    // use undoes as one unit.
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *source = put(players[0], QStringLiteral("Test Fx Counter Field"), ZoneNames::GRAVE);
+    EffectStatic effect;
+    effect.controllerId = players[0]->getPlayerId();
+    effect.sourcePlayerId = players[0]->getPlayerId();
+    effect.sourceCardId = source->getId();
+    effect.sourceCard = source;
+    effect.replacements = {QStringLiteral("PlusCtr")};
+    const int effectId = game->addEffectStatic(effect);
+
+    const int before = game->gapRecorder().total();
+    Server_Card *spell = put(players[0], QStringLiteral("Test Put Counter"), ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 2);
+    EXPECT_EQ(game->gapRecorder().total(), before);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 0);
+    game->removeEffectStaticById(effectId);
 }
 
 TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)

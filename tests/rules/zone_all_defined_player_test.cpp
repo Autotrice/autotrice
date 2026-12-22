@@ -48,10 +48,20 @@ TEST(ZoneAllDefined, SacrificeAllTargetedCardIsSupportedAfterATarget)
                               "SVar:DBSac:DB$ SacrificeAll | Defined$ Targeted | RememberSacrificed$ True\n"));
 }
 
-TEST(ZoneAllDefined, SacrificeAllWithItsOwnTargetStaysManual)
+TEST(ZoneAllDefined, SacrificeAllWithItsOwnCardTargetIsSupported)
 {
+    // automated by #1983: the targeted permanent is the one its controller sacrifices.
+    EXPECT_TRUE(faceSupported("Name:Test Sac\nManaCost:1 B\nTypes:Sorcery\n"
+                              "A:SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature\n"));
+}
+
+TEST(ZoneAllDefined, SacrificeAllWithItsOwnPlayerTargetStaysManual)
+{
+    // A player target names no card to sacrifice; a ValidCards$ sweep beside a target is not read either.
     EXPECT_FALSE(faceSupported("Name:Test Sac\nManaCost:1 B\nTypes:Sorcery\n"
-                               "A:SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature\n"));
+                               "A:SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Player\n"));
+    EXPECT_FALSE(faceSupported("Name:Test Sac\nManaCost:1 B\nTypes:Sorcery\n"
+                               "A:SP$ SacrificeAll | ValidCards$ Creature | ValidTgts$ Creature\n"));
 }
 
 TEST(ZoneAllDefined, SacrificeAllTargetedWithoutTargetStaysManual)

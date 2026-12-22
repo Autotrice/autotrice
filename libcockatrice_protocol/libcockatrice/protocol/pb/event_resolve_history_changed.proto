@@ -21,6 +21,11 @@ message ServerInfo_ResolveHistoryEntry {
     optional sint32 group_id = 8 [default = 0];              // triggers one event fired together share it (0: none)
     optional sint32 group_size = 9 [default = 1];            // how many entries are in that group
     optional bool is_step = 10 [default = false];            // a server step entry (controller_player_id is -1)
+    // The one card this entry is about (a cast, play, tap, move or resolve), so a client can show its art without
+    // parsing the label. Both are empty when the entry covers several cards or the card is hidden from the viewer
+    // (face down, or read from a hand or library the viewer cannot see): the same rule as the label.
+    optional string card_name = 11;
+    optional string card_provider_id = 12;
 }
 
 // The resolve history changed. Carries the complete list, oldest first, so applying it is idempotent;

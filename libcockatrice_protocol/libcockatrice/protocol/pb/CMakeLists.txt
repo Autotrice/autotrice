@@ -85,7 +85,9 @@ set(PROTO_FILES
     command_query_valid_targets.proto
     command_activate_ability.proto
     command_tap_for_mana.proto
+    command_keep_hand_size.proto
     command_rewind_vote.proto
+    command_test_player.proto
     command_undo_mana.proto
     command_set_phase_stops.proto
     command_stop_shortcut.proto
@@ -214,6 +216,7 @@ set(PROTO_FILES
     response_deck_upload.proto
     response_dump_zone.proto
     response_valid_targets.proto
+    response_add_test_player.proto
     response_tap_for_mana.proto
     response_pay_cost.proto
     response_card_support.proto

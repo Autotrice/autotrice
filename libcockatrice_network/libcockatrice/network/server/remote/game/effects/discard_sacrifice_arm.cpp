@@ -110,6 +110,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     if (!discard && valid == QLatin1String("Self")) {
         valid = QStringLiteral("Card.Self");
     }
+    // CR 118.3: an unless-cost payment link (PayerIsYou$, UnlessSpec::paymentLinks) judges "you" in its filter against
+    // the affected player paying it, so `Sac<1/Creature.YouCtrl>` paid by an opponent names that opponent's creature.
+    const bool payerIsYou = link.param(QStringLiteral("PayerIsYou")).trimmed() == QLatin1String("True");
     const QString discardMode = discard ? link.param(QStringLiteral("Mode")).trimmed() : QString();
     // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names; nobody is asked.
     const bool definedMode = discard && discardMode == QLatin1String("Defined");
@@ -117,15 +120,17 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     const bool definedHand = definedMode && definedCards.startsWith(QLatin1String("ValidHand "));
     // Random: the server picks (never the client). RevealYouChoose/LookYouChoose/YouChoose: the effect's
     // controller picks from the affected player's hand instead of that player.
+    // RevealTgtChoose: the link's target picks from the affected player's revealed hand (Rakdos Augermage).
     // Discard's Mode$ Random, or a Sacrifice's `Random$ True`: the cards are drawn from the candidates on the server.
     const bool randomPick = discardMode == QLatin1String("Random") ||
                             (!discard && link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True"));
     const bool casterChooses = discardMode == QLatin1String("RevealYouChoose") ||
                                discardMode == QLatin1String("LookYouChoose") ||
                                discardMode == QLatin1String("YouChoose");
+    const bool targetChooses = discardMode == QLatin1String("RevealTgtChoose");
     // CR 701.20a / 701.20e: a reveal is shown to everyone, a look only to the player looking.
     const bool revealDiscardAll = discardMode == QLatin1String("RevealDiscardAll");
-    const bool revealsHand = discardMode == QLatin1String("RevealYouChoose") || revealDiscardAll;
+    const bool revealsHand = discardMode == QLatin1String("RevealYouChoose") || targetChooses || revealDiscardAll;
     const bool showsHand = revealsHand || discardMode == QLatin1String("LookYouChoose");
     // RevealNumber$: the affected player picks which cards to reveal; the controller chooses among those.
     int revealNumber = -1;
@@ -227,6 +232,14 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                                       : targeted                  ? targetedAffected
                                       : readsOwnTarget            ? definedTargeted
                                                                   : definedPlayers(defined);
+    if (targetChooses) {
+        // RevealTgtChoose: the Defined player discards (Forge: getDefinedPlayersOrTargeted) and the link's target
+        // chooses from that player's revealed hand, so the target is not the discarder.
+        const QList<Server_Player *> definedOnes = definedPlayers(defined);
+        if (!definedOnes.isEmpty()) {
+            affected = definedOnes;
+        }
+    }
     // DISCARD-DEFINED: a plain card set is resolved anywhere; only the cards in a hand are discarded, grouped by
     // that hand. `ValidHand <filter>` filters the hand of each affected player inside the loop instead.
     QHash<Server_Player *, QList<Server_Card *>> definedPool;
@@ -268,6 +281,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         affected = definedOrder;
     }
     for (Server_Player *p : affected) {
+        const bool yours = payerIsYou || p == caster; // whom "you" in the filter names
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
         QList<Server_Card *> candidates;
         QList<Server_Card *> pool = zone ? zone->getCards() : QList<Server_Card *>();
@@ -284,11 +298,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 const rules::ValidSelector filter =
                     rules::ValidSelector::parse(definedCards.mid(QStringLiteral("ValidHand ").size()).trimmed());
                 for (Server_Card *c : pool) {
-                    rules::CardFacts facts = factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent);
+                    rules::CardFacts facts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
                     facts.offBattlefield = true;
                     facts.ownerKnown = true;
                     facts.ownerId = p->getPlayerId();
-                    facts.youOwn = p == caster;
+                    facts.youOwn = yours;
                     // OWNED-BY: the ids an `OwnedBy <spec>` word can name in this resolve; an id it does not have
                     // stays -1, which answers Unknown rather than No.
                     facts.ownedBy.chosen =
@@ -375,7 +389,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 pool = revealed;
             }
             for (Server_Card *c : pool) {
-                rules::CardFacts pickFacts = factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent);
+                rules::CardFacts pickFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
                 // `SacValid$ ...ControlledByTargeted`: the affected player is the link's player target.
                 pickFacts.targetPlayerKnown = targeted && target.player != nullptr;
                 pickFacts.controlledByTarget = target.player != nullptr && p == target.player;
@@ -414,8 +428,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                             .arg(amount);
             bool revealsDrawn = false;
             for (Server_Card *c : candidates) {
-                rules::CardFacts unlessFacts =
-                    factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent);
+                rules::CardFacts unlessFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
                 effectsupport::applySpellChosenType(unlessFacts, &remembered);
                 const rules::Match m = unlessSelector.matches(unlessFacts);
                 if (m == rules::Match::Unknown) {
@@ -463,7 +476,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         } else if (anyNumber || candidates.size() > amount || (optionalPick && !candidates.isEmpty())) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
-            spec.responderId = casterChooses ? caster->getPlayerId() : p->getPlayerId();
+            spec.responderId = targetChooses   ? (target.player ? target.player->getPlayerId() : p->getPlayerId())
+                               : casterChooses ? caster->getPlayerId()
+                                               : p->getPlayerId();
             // Forge: an Optional$ Sacrifice is "up to Amount" (min 0), not a yes/no before an exact pick.
             spec.min = (optionalPick || anyNumber) ? 0 : amount;
             spec.max = anyNumber ? int(candidates.size()) : qMin(amount, int(candidates.size()));
@@ -662,11 +677,8 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
         ids.append(c->getId());
     }
     // KW-MADNESS / MADNESS-MORE: every discarded card with madness is exiled instead and marked pending; its owner
-    // is asked one at a time, in discard order. With another (non-madness) question already open nothing is exiled
-    // (the cards go to the graveyard, to be cast by hand if wanted): no hook there reopens the asking.
-    const PendingResolve *open = game->getPendingResolve();
-    // An open prompt here is the one just answered (a replacement choice of this very discard), not a rival question.
-    const bool canQueue = !open || open->madness || !step.discardRedirects.isEmpty();
+    // is asked one at a time, in discard order. The question waits for the current resolve to finish (the deferred
+    // hook in Server_Game::openDeferredEnterPrompt), so a discard answered through a pick prompt still exiles.
     QList<Server_Card *> madnessCards;
     QList<Server_Card *> toGrave;
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
@@ -689,16 +701,15 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
             continue;
         }
         if (picked != step.discardRedirects.constEnd()) {
-            // The owner's pick (exile only; other results stay manual at planning). A madness exile that can't
-            // be queued goes to the graveyard, as it does without a choice.
-            if (exileZone && (!picked->madness || canQueue)) {
+            // The owner's pick (exile only; other results stay manual at planning).
+            if (exileZone) {
                 (picked->madness ? madnessCards : exiledInstead).append(c);
             } else {
                 toGrave.append(c);
             }
             continue;
         }
-        if (library && exileZone && canQueue) {
+        if (library && exileZone) {
             const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
                 *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
             if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {

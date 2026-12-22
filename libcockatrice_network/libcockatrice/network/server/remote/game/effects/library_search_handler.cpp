@@ -540,19 +540,34 @@ QString planSearchBy(const rules::ScriptAbility &link,
             return QStringLiteral("the permanent to attach to is gone or can't be told; resolve it by hand");
         }
     }
-    // B5 `AttachedToPlayer$ Targeted`: the player the parent link targeted. Every card the search can find must be a
-    // Curse that can enchant them (checked against the candidates below).
+    // B5 `AttachedToPlayer$ Targeted`: the player the parent link targeted; `EnchantedPlayer`: the player the source
+    // Aura (a Curse) is attached to. Every card the search can find must be a Curse that can enchant them (checked
+    // against the candidates below).
     Server_Player *attachPlayer = nullptr;
     if (!spec.attachedToPlayer.isEmpty()) {
         if (spec.destination != Zone::Battlefield || otherChooser || !spec.originAlternatives.isEmpty() ||
-            wanted != 1 || !spec.attachedTo.isEmpty() || spec.attachedToPlayer != QLatin1String("Targeted")) {
+            wanted != 1 || !spec.attachedTo.isEmpty() ||
+            (spec.attachedToPlayer != QLatin1String("Targeted") &&
+             spec.attachedToPlayer != QLatin1String("EnchantedPlayer"))) {
             return manual;
         }
-        if (ctx.parentTargets.size() == 1) {
-            attachPlayer = ctx.parentTargets.first().player;
-        }
-        if (!attachPlayer || ctx.parentTargets.first().card) {
-            return QStringLiteral("the player to attach to is gone or can't be told; resolve it by hand");
+        if (spec.attachedToPlayer == QLatin1String("Targeted")) {
+            if (ctx.parentTargets.size() == 1) {
+                attachPlayer = ctx.parentTargets.first().player;
+            }
+            if (!attachPlayer || ctx.parentTargets.first().card) {
+                return QStringLiteral("the player to attach to is gone or can't be told; resolve it by hand");
+            }
+        } else {
+            const int enchantedId = ctx.sourcePermanent ? ctx.sourcePermanent->getEnchantedPlayerId() : -1;
+            for (Server_Player *p : ctx.players) {
+                if (p->getPlayerId() == enchantedId) {
+                    attachPlayer = p;
+                }
+            }
+            if (!attachPlayer || attachPlayer->getConceded()) {
+                return QStringLiteral("the player to attach to is gone or can't be told; resolve it by hand");
+            }
         }
     }
     const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
@@ -1094,11 +1109,17 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const QString who = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-        if (ctx.targeted || !ctx.caster) {
+        if (!ctx.caster) {
             return QStringLiteral("this Shuffle is not resolved by the server yet");
         }
         Server_Player *shuffler = ctx.caster;
-        if (who != QLatin1String("You")) {
+        if (ctx.targeted) {
+            // T6-VALIDTGTS: `ValidTgts$ Player` names the player who shuffles their library.
+            if (!ctx.targetPlayer) {
+                return QStringLiteral("this Shuffle needs a player target; resolve it by hand");
+            }
+            shuffler = ctx.targetPlayer;
+        } else if (who != QLatin1String("You")) {
             // DR2c: Defined$ Targeted / ParentTarget / TargetedController shuffles the earlier target's player.
             if (!ctx.definedPlayers || (who != QLatin1String("Targeted") && who != QLatin1String("ParentTarget") &&
                                         who != QLatin1String("TargetedController"))) {

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_REPLACEMENT_SPEC_H
 #define COCKATRICE_RULES_REPLACEMENT_SPEC_H
 
@@ -164,6 +166,10 @@ struct ReplacementSpec
         /// (EtbDevour::parseFace, EtbCopySpec::parse, EtbChooseSpec::parse) read @ref enterPrompt and the server
         /// asks and applies it in EnterPromptQueue / EnterBatch.
         EnterPromptLine,
+        /// `Event$ BeginTurn | ActiveZones$ Battlefield | [ValidPlayer$ <You|Opponent>] | ExtraTurn$ True |
+        /// Skip$ True` ("if a player would begin an extra turn, that player skips that turn instead"). The server
+        /// drops that extra turn from the queue when it would begin (see @ref extraTurnSkip).
+        ExtraTurnSkipLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -319,10 +325,15 @@ struct ReplacementSpec
         /// The body's first `SubAbility$` SVar: the links after the move. The planner rewrites `ReplacedCard` to the
         /// `Remembered` card (and `ReplacedCardController` to `ReplacedPlayer`).
         QString followUpSvar;
+        /// T8-003: `WithCountersType$` / `WithCountersAmount$` on the body: counters put on the card where it lands
+        /// (Darigaaz Reincarnated's egg counters, a void counter on a card exiled by Dauthi Voidwalker). One literal
+        /// counter type; the amount is 1 when left out.
+        QString counterType;
+        int counterAmount = 1;
         QStringList reasons; ///< why the server could not apply it; empty when supported
         [[nodiscard]] bool hasFollowUp() const
         {
-            return !followUpSvar.isEmpty();
+            return !followUpSvar.isEmpty() || !counterType.isEmpty();
         }
         [[nodiscard]] bool supported() const
         {
@@ -436,6 +447,45 @@ struct ReplacementSpec
             return count;
         }
     } tokenAmount;
+
+    /**
+     * BEGIN-TURN-SKIP: a `Event$ BeginTurn | ActiveZones$ Battlefield | [ValidPlayer$ <You|Opponent>] | ExtraTurn$
+     * True | Skip$ True` line ("if a player would begin an extra turn, that player skips that turn instead").
+     * The server drops that extra turn from the queue when it would begin. Any other key (IsPresent$, Optional$,
+     * ReplaceWith$, a body) is not read.
+     */
+    struct ExtraTurnSkip
+    {
+        /// Whose extra turn the line skips, judged against the permanent's controller. Every player when none is named.
+        enum class Who
+        {
+            EveryPlayer,
+            Holder,   ///< `ValidPlayer$ You`: only the controller's extra turn
+            Opponent, ///< `ValidPlayer$ Opponent`: only an opponent's extra turn
+        };
+        bool present = false;
+        Who who = Who::EveryPlayer;
+
+        /// Whether the permanent carrying this line, controlled by @p holderPlayerId, skips @p turnPlayerId's extra
+        /// turn.
+        [[nodiscard]] bool appliesTo(int turnPlayerId, int holderPlayerId) const
+        {
+            if (!present) {
+                return false;
+            }
+            switch (who) {
+                case Who::EveryPlayer:
+                    return true;
+                case Who::Holder:
+                    return holderPlayerId == turnPlayerId;
+                case Who::Opponent:
+                    return holderPlayerId != turnPlayerId;
+            }
+            return false;
+        }
+
+        static ExtraTurnSkip parse(const ScriptAbility &line);
+    } extraTurnSkip;
 
     /**
      * FX-PREVENT: a "prevent all damage" line (`Event$ DamageDone | Prevent$ True`), applied only when an Effect holds
@@ -1026,8 +1076,12 @@ struct ReplacementSpec
     static const QSet<QString> &inertEvents();
 
     /// C1-2: true only if `runChain` is set and every link of its body (followed through `SubAbility$`) has an API on
-    /// the allow-list. The list starts empty; each enabling slice adds to it.
+    /// the allow-list. The list starts empty; each enabling slice adds to it. The allow-list is keyed by event (one
+    /// row per event, not one reader per SVar name).
     [[nodiscard]] bool bodySupported(const CardFace &face) const;
+    /// The first body link API the event-keyed allow-list does not take (empty when every link is allowed, or when
+    /// there is no run chain): a refusal is labelled by that smaller key.
+    [[nodiscard]] QString firstUnsupportedBodyApi(const CardFace &face) const;
 
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
     /// F2-6: true for any `Event$ Moved` line into the battlefield whose body is `DB$ Untap`, whether or not `parse`

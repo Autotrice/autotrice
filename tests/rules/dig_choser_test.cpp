@@ -43,8 +43,9 @@ TEST(DigChoserTest, CasterChoiceStillRefusesTheTargetsHand)
 
 TEST(DigChoserTest, OtherChoosersAndUntargetedStayRefused)
 {
-    EXPECT_TRUE(refused("SP$ Dig | ValidTgts$ Player | DigNum$ 3 | Choser$ You | DestinationZone$ Graveyard",
-                        QStringLiteral("param:Dig.Choser")));
+    // A chooser of the caster's own is read now.
+    EXPECT_FALSE(refused("SP$ Dig | ValidTgts$ Player | DigNum$ 3 | Choser$ You | DestinationZone$ Graveyard",
+                         QStringLiteral("param:Dig.Choser")));
     EXPECT_TRUE(refused("SP$ Dig | DigNum$ 3 | Choser$ Targeted | DestinationZone$ Graveyard",
                         QStringLiteral("param:Dig.Choser")));
 }

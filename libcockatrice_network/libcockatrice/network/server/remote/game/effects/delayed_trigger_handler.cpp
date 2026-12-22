@@ -325,15 +325,29 @@ public:
             }
             judged = ctx.remembered->cards;
         }
+        // A bare `ConditionPresent$`: the condition reads every card in its zone (Battlefield by default), not the
+        // carried ones ("if you control a Wizard").
+        const QString conditionZone =
+            spec.conditionOnZone
+                ? serverZoneName(spec.conditionZone.isEmpty() ? QStringLiteral("Battlefield") : spec.conditionZone)
+                : (spec.conditionZone.isEmpty() ? QString() : serverZoneName(spec.conditionZone));
+        if (spec.conditionOnZone) {
+            judged.clear();
+            for (auto *each : ctx.game->getPlayers()) {
+                if (const Server_CardZone *zone = each->getZones().value(conditionZone)) {
+                    judged.append(zone->getCards());
+                }
+            }
+        }
         // `ConditionZone$`: a carried card is judged only where the condition looks for it ("if it's still on the
         // battlefield"). A card in another zone fails the condition.
-        const QString conditionZone = spec.conditionZone.isEmpty() ? QString() : serverZoneName(spec.conditionZone);
         const auto inConditionZone = [&](const Server_Card *card) {
             return conditionZone.isEmpty() || (card->getZone() && card->getZone()->getName() == conditionZone);
         };
         if (!spec.conditionSelector.isEmpty() || !conditionZone.isEmpty()) {
             const rules::ValidSelector condition = rules::ValidSelector::parse(spec.conditionSelector);
             bool anyMatch = false;
+            bool anyUnknown = false;
             for (Server_Card *card : judged) {
                 if (!inConditionZone(card)) {
                     continue;
@@ -344,19 +358,28 @@ public:
                 }
                 const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
                 const rules::Match match = condition.matches(serverrules::factsOf(*ctx.library, card, mine));
-                if (match == rules::Match::Unknown) {
-                    const QString reason =
-                        QStringLiteral("can't tell whether this delayed trigger's condition holds; do it by hand");
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      reason, QStringLiteral("resolve"));
-                    return reason;
-                }
+                anyUnknown = anyUnknown || match == rules::Match::Unknown;
                 anyMatch = anyMatch || match == rules::Match::Yes;
+            }
+            // One match is enough (GE1); an unreadable card matters only when nothing else matched.
+            if (!anyMatch && anyUnknown) {
+                const QString reason =
+                    QStringLiteral("can't tell whether this delayed trigger's condition holds; do it by hand");
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
             }
             if (!anyMatch) {
                 judged.clear();
                 cards.clear(); // the condition fails: nothing is registered
             }
+        }
+        if (spec.conditionOnZone && judged.isEmpty()) {
+            return {}; // the zone condition fails (`judged` was cleared above): nothing is registered
+        }
+        if (spec.conditionOnZone && spec.rememberNumber && !spec.rememberObjects.isEmpty() && cards.isEmpty() &&
+            (!ctx.remembered || !ctx.remembered->amount)) {
+            return {}; // nothing was countered, so there is no number to carry: the trigger would add nothing
         }
         if (spec.onlyIfRemembered && (spec.conditionOnChain ? judged.isEmpty() : cards.isEmpty())) {
             return {}; // "if the card is still there": nothing to carry, nothing is registered

@@ -177,9 +177,8 @@ void Server_Player::setupZones()
     speedCounterId = -1;
     speedRaisedTurn = -1;
     speedRaisedTo = 0;
-    if (game->getCommanderRules()) {
-        poisonCounterId = createCounter("poison", makeColor(150, 220, 90), 0, nullptr)->getId();
-    }
+    // Every player has a poison counter in every format (CR 122.1f, 704.5c), not only under Commander rules.
+    poisonCounterId = createCounter("poison", makeColor(150, 220, 90), 0, nullptr)->getId();
 
     // ------------------------------------------------------------------
 
@@ -676,6 +675,10 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
         }
     }
     if (!game->getCommanderRules()) {
+        // The poison loss (CR 704.5c) holds in every format; the life and commander-damage notices stay Commander's.
+        if (counterId == poisonCounterId) {
+            checkLossThresholds(counterId, oldValue, newValue, ges);
+        }
         return;
     }
     if (!isCommanderDamageCounter(counterId)) {
@@ -1212,7 +1215,7 @@ Server_Player::cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &r
     if (cmd.has_deck_id()) {
         try {
             newDeck = game->getRoom()->getServer()->getDatabaseInterface()->getDeckFromDatabase(cmd.deck_id(),
-                                                                                                userInfo->id());
+                                                                                                deckOwnerUserId());
         } catch (Response::ResponseCode &r) {
             return r;
         }
@@ -1223,12 +1226,32 @@ Server_Player::cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &r
     if (!newDeck) {
         return Response::RespInternalError;
     }
-    const Response::ResponseCode verdict = game->getDeckValidationStrategy()->validate(game, this, newDeck, rc);
+    const Response::ResponseCode verdict = validateDeck(newDeck, rc);
     if (verdict != Response::RespOk) {
         delete newDeck;
         return verdict;
     }
+    installDeck(newDeck, ges);
 
+    auto *re = new Response_DeckDownload;
+    re->set_deck(deck->writeToString_Native().toStdString());
+
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+int Server_Player::deckOwnerUserId() const
+{
+    return isTestPlayer() ? getTestPlayerDeckOwnerId() : userInfo->id();
+}
+
+Response::ResponseCode Server_Player::validateDeck(DeckList *newDeck, ResponseContainer &rc)
+{
+    return game->getDeckValidationStrategy()->validate(game, this, newDeck, rc);
+}
+
+void Server_Player::installDeck(DeckList *newDeck, GameEventStorage &ges)
+{
     // Card art rules apply to playmats as well: never broadcast a DENY-listed
     // printing as a playmat. Stripping keeps the deck selectable while hiding
     // the banned art from all clients.
@@ -1266,12 +1289,6 @@ Server_Player::cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &r
         context.set_deck_list(deck->writeToString_Native().toStdString());
     }
     ges.setGameEventContext(context);
-
-    auto *re = new Response_DeckDownload;
-    re->set_deck(deck->writeToString_Native().toStdString());
-
-    rc.setResponseExtension(re);
-    return Response::RespOk;
 }
 
 Response::ResponseCode Server_Player::cmdSetSideboardPlan(const Command_SetSideboardPlan &cmd,
@@ -1809,7 +1826,7 @@ Server_Player::cmdNextTurn(const Command_NextTurn & /*cmd*/, ResponseContainer &
         return Response::RespContextError;
     }
 
-    game->passTurn();
+    game->passTurn(isJudge()); // a judge's pass is not held by an oversized hand
     return Response::RespOk;
 }
 

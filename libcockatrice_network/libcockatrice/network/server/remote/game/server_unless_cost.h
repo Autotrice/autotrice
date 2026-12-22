@@ -78,6 +78,20 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     if (part.kind == QLatin1String("PayLife")) {
         return payer->hasLifeCounter() && payer->getLifeTotal() >= part.amount;
     }
+    if (part.kind == QLatin1String("LifeTotalHalfUp")) {
+        // t8-317: half your life rounded up is always payable while you have a life total.
+        return payer->hasLifeCounter();
+    }
+    if (part.kind == QLatin1String("GainLife")) {
+        // t8-317: the payer picks an opponent to gain the life; without one there is no pick.
+        const Server_Game *game = payer->getGame();
+        for (const Server_AbstractPlayer *other : game ? game->getPlayers() : QMap<int, Server_AbstractPlayer *>()) {
+            if (other != payer) {
+                return true;
+            }
+        }
+        return false;
+    }
     if (part.kind == QLatin1String("DamageYou")) {
         return true;
     }
@@ -103,7 +117,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
             return false;
         }
         for (const Server_Card *card : table->getCards()) {
-            const rules::CardFacts facts = serverrules::factsOf(library, card, payer == caster);
+            const rules::CardFacts facts = serverrules::factsOf(library, card, true);
             if (!facts.typesKnown || card->getFaceDown() || facts.types.contains(QStringLiteral("Creature"))) {
                 return true;
             }
@@ -164,7 +178,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                 continue;
             }
             const rules::Match m = selector.matches(
-                serverrules::factsOf(library, card, payer == caster, sourcePermanent && card == sourcePermanent));
+                serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
             if (m != rules::Match::No) {
                 return true;
             }
@@ -201,7 +215,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                 continue;
             }
             const rules::Match m = selector.matches(
-                serverrules::factsOf(library, card, payer == caster, sourcePermanent && card == sourcePermanent));
+                serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
             matching += m != rules::Match::No ? 1 : 0;
         }
         return matching >= part.amount;
@@ -222,29 +236,66 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         }
         return matching >= part.amount;
     }
-    if (part.kind == QLatin1String("PutCardToLibFromGrave") || part.kind == QLatin1String("PutCardToLibFromHand")) {
+    if (part.kind == QLatin1String("PutCardToLibFromGrave") || part.kind == QLatin1String("PutCardToLibFromHand") ||
+        part.kind == QLatin1String("PutCardToLibFromSameGrave")) {
         // t5b-cost-trigger: N graveyard cards of the type, put into the payer's library by the ChangeZone link.
-        // t5b-cost-unless: the same from the payer's hand.
+        // t5b-cost-unless: the same from the payer's hand. t8-317: PutCardToLibFromSameGrave picks one graveyard,
+        // any player's, so it is payable when some graveyard holds that many matching cards.
         const bool fromHand = part.kind == QLatin1String("PutCardToLibFromHand");
-        const Server_CardZone *zone = payer->getZones().value(fromHand ? ZoneNames::HAND : ZoneNames::GRAVE, nullptr);
-        if (!zone) {
-            return false;
-        }
+        const bool sameGrave = part.kind == QLatin1String("PutCardToLibFromSameGrave");
         QString type = part.description;
         type.replace(QLatin1Char(';'), QLatin1Char(','));
         const rules::ValidSelector selector = rules::ValidSelector::parse(type);
-        int matching = 0;
-        for (const Server_Card *card : zone->getCards()) {
-            rules::CardFacts facts = serverrules::factsOf(library, card, true);
-            if (!fromHand) {
-                facts.ownerKnown = true;
-                facts.youOwn = true;
+        const auto enough = [&](const Server_CardZone *zone) {
+            if (!zone) {
+                return false;
             }
-            matching += selector.matches(facts) != rules::Match::No ? 1 : 0;
+            int matching = 0;
+            for (const Server_Card *card : zone->getCards()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, true);
+                if (!fromHand) {
+                    facts.ownerKnown = true;
+                    facts.youOwn = true;
+                }
+                matching += selector.matches(facts) != rules::Match::No ? 1 : 0;
+            }
+            return matching >= part.amount;
+        };
+        if (sameGrave) {
+            const Server_Game *game = payer->getGame();
+            for (const Server_AbstractPlayer *other :
+                 game ? game->getPlayers() : QMap<int, Server_AbstractPlayer *>()) {
+                if (enough(other->getZones().value(ZoneNames::GRAVE, nullptr))) {
+                    return true;
+                }
+            }
+            return false;
         }
-        return matching >= part.amount;
+        return enough(payer->getZones().value(fromHand ? ZoneNames::HAND : ZoneNames::GRAVE, nullptr));
     }
     if (part.kind == QLatin1String("RemoveAnyCounter")) {
+        const QString where = part.description.section(QLatin1Char('/'), 0, 0);
+        const bool namesSource = where == QLatin1String("CARDNAME") || where == QLatin1String("NICKNAME");
+        if (!where.isEmpty() && !namesSource) {
+            // t8-317: a permanent the payer controls that has a counter, picked by the ChooseCard link.
+            const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
+            if (!table) {
+                return false;
+            }
+            const rules::ValidSelector selector = rules::ValidSelector::parse(where);
+            for (const Server_Card *card : table->getCards()) {
+                if (selector.matches(serverrules::factsOf(
+                        library, card, true, sourcePermanent && card == sourcePermanent)) == rules::Match::No) {
+                    continue;
+                }
+                for (const int count : card->getCounters()) {
+                    if (count > 0) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
         // t5b-cost-trigger: the source's own counter, of the named type or any.
         if (!sourcePermanent) {
             return true; // the RemoveCounter link refuses with its own reason
@@ -299,7 +350,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     int matching = 0;
     for (const Server_Card *card : zone->getCards()) {
         const rules::Match m = selector.matches(
-            serverrules::factsOf(library, card, payer == caster, sourcePermanent && card == sourcePermanent));
+            serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent));
         matching += m != rules::Match::No ? 1 : 0;
     }
     return matching >= part.amount;

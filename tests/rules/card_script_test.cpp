@@ -254,7 +254,8 @@ TEST(ScriptSupport, DiscardAndSacrificeNeedAPlayerPickedChoice)
     EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | DiscardValid$ Card.nonLand").isEmpty());
     EXPECT_TRUE(spellReasons("SP$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature | Amount$ 1").isEmpty());
     EXPECT_TRUE(spellReasons("SP$ Sacrifice | ValidTgts$ Player | SacValid$ Artifact").isEmpty());
-    EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | Mode$ RevealTgtChoose"), QStringList{"param:Discard.Mode"});
+    // RevealTgtChoose: the target picks from the discarder's revealed hand (Rakdos Augermage); the arm asks it.
+    EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ RevealTgtChoose").isEmpty());
     EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | NumCards$ X | Mode$ TgtChoose"),
               QStringList{"expr:Discard.NumCards"});
     EXPECT_EQ(spellReasons("SP$ Discard | Defined$ Targeted | Mode$ TgtChoose"),
@@ -1244,8 +1245,18 @@ TEST(ValidSelector, MemoryRefsReadTheLinkMemory)
     card.isRemembered = false;
     EXPECT_EQ(remembered.matches(card), Match::No);
 
-    // A reference base with a property that would need to consume it stays unsupported rather than matching wrongly.
-    EXPECT_FALSE(ValidSelector::parse("Remembered.Equipment+Attached").isSupported());
+    // A Remembered base with properties is the remembered set narrowed by them, as ChangeType$ and ValidCards$ write
+    // it (`Remembered.Aura`, `Remembered.Equipment+Attached`).
+    EXPECT_TRUE(ValidSelector::parse("Remembered.Equipment+Attached").isSupported());
+    const ValidSelector rememberedCreature = ValidSelector::parse("Remembered.Creature");
+    EXPECT_TRUE(rememberedCreature.isSupported());
+    card.rememberedKnown = true;
+    card.isRemembered = true;
+    card.typesKnown = true;
+    card.types = {"Creature"};
+    EXPECT_EQ(rememberedCreature.matches(card), Match::Yes);
+    card.types = {"Artifact"};
+    EXPECT_EQ(rememberedCreature.matches(card), Match::No);
 }
 
 TEST(ValidSelector, TriggeredRefsReadTheTriggerScope)
@@ -3679,6 +3690,8 @@ TEST(ScriptSupport, DestroyedModeRidesTheDiesEvent)
     context.facts.types = {"Artifact"};
     context.facts.youControl = true;
     context.destinationZone = "grave";
+    EXPECT_FALSE(rule->matches(spec, context)) << "#2269: sacrificed, zero toughness or the legend rule";
+    context.destroyed = true; // a Destroy effect, lethal damage or deathtouch
     EXPECT_TRUE(rule->matches(spec, context));
     context.destinationZone = "hand"; // bounced, exiled or put into the command zone: not destroyed
     EXPECT_FALSE(rule->matches(spec, context));

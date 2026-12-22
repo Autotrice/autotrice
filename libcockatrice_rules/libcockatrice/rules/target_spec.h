@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_TARGET_SPEC_H
 #define COCKATRICE_RULES_TARGET_SPEC_H
 
@@ -33,6 +35,10 @@ struct TargetSpec
     /// than the source's controller (serverrules::controlsMoreLandsThanYou). A plain player term in the same list
     /// lifts it, as it does for activeOnly.
     bool moreLandsThanYou = false;
+    /// `Player.attackedWithCreaturesThisTurn` / `Opponent.attackedWithCreaturesThisTurn`: the targeted player must
+    /// have declared an attack with a creature this turn (server_cast_restrictions reads the same record). A plain
+    /// player term in the same list lifts it.
+    bool attackedWithCreaturesThisTurn = false;
     bool hasCards = false;
     ValidSelector cards;
     /// The terms that allow cards, as written (`Any` included).
@@ -41,7 +47,19 @@ struct TargetSpec
     QStringList unsupported;
 
     /// @p allowCombatRefs: see ValidSelector::parse; a caller may pass it only when it fills the combat relations.
-    static TargetSpec parse(const QString &text, bool allowX = false, bool allowCombatRefs = false);
+    /// @p allowY / @p allowNamedVar: see ValidSelector::parse; a caller may pass them only when it binds the SVar the
+    /// selector names (`cmcLEY`, `cmcLEFoo`) at resolve.
+    static TargetSpec parse(const QString &text,
+                            bool allowX = false,
+                            bool allowCombatRefs = false,
+                            bool allowY = false,
+                            bool allowNamedVar = false);
+
+    /// parse() with X, Y and named SVar tests enabled, for a caller that binds the selector's variable from
+    /// @p svars at resolve. A stat test against an SVar that is missing or unreadable is reported as unsupported,
+    /// so the link stays manual instead of being accepted with an unbound value.
+    static TargetSpec
+    parseWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs = false);
 
     [[nodiscard]] bool isSupported() const
     {
@@ -120,6 +138,13 @@ TargetCountBounds targetCountBounds(const ScriptAbility &ability);
 
 /// True when the link may take more than one target.
 bool mayTakeSeveralTargets(const ScriptAbility &ability);
+
+/**
+ * Why a link whose effect acts on one target player can't read its `ValidTgts$`; empty when it can. The selector must
+ * name players only (no cards), and the link takes exactly one target (`TargetMin$` 1, `TargetMax$` 1). A refused
+ * selector is `valid:<value>`; an unreadable count is `targets:many`.
+ */
+QStringList playerOnlyTargetReasons(const ScriptAbility &ability);
 
 /**
  * `TgtZone$` of a targeted link, read once for every API that takes it (L6c): the zones the target is chosen in, as

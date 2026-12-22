@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "valid_selector.h"
 
 #include "animate_spec.h"
@@ -180,14 +182,14 @@ QString attachedToWord(const QString &prop)
 }
 
 /// A player host of `AttachedTo <word>`: a Curse is attached to a player, not a permanent (`AttachedTo You`,
-/// `AttachedTo Player.EnchantedBy`).
+/// `AttachedTo Player.EnchantedBy`). Only words matchAttachedTo can answer are accepted: `Player.EquippedBy` and
+/// `Player.AttachedBy` are not read from the host facts, so they stay unsupported and the line stays manual.
 bool isPlayerHostText(const QString &text)
 {
     if (text == QLatin1String("You") || text == QLatin1String("Player") || text == QLatin1String("Opponent")) {
         return true;
     }
-    static const QSet<QString> props = {"Player.You",         "Player.Opponent",   "Player.Other",
-                                        "Player.EnchantedBy", "Player.EquippedBy", "Player.AttachedBy"};
+    static const QSet<QString> props = {"Player.You", "Player.Opponent", "Player.Other", "Player.EnchantedBy"};
     return props.contains(text);
 }
 
@@ -307,16 +309,26 @@ Match permanentPropMatch(const CardFacts &card)
 Match matchAttachedTo(const QString &nested, const CardFacts &card)
 {
     if (isPlayerHostText(nested)) {
+        const bool hostPlayerKnown = card.attachedToPlayerKnown && card.attachedToPlayerId >= 0;
         if (nested == QLatin1String("Player")) {
-            return !card.attachedToPlayerKnown ? Match::Unknown : Match::Yes;
+            return !card.attachedToPlayerKnown ? Match::Unknown : hostPlayerKnown ? Match::Yes : Match::No;
         }
         if (nested == QLatin1String("You") || nested == QLatin1String("Player.You")) {
-            return !card.attachedToPlayerKnown ? Match::Unknown : card.attachedToPlayerIsYou ? Match::Yes : Match::No;
+            // An unresolved "you" id cannot say the host is you or not: never a firm No.
+            return (!card.attachedToPlayerKnown || !card.attachedToPlayerIsYouKnown) ? Match::Unknown
+                   : card.attachedToPlayerIsYou                                      ? Match::Yes
+                                                                                     : Match::No;
+        }
+        if (nested == QLatin1String("Opponent") || nested == QLatin1String("Player.Opponent") ||
+            nested == QLatin1String("Player.Other")) {
+            return (!card.attachedToPlayerKnown || !card.attachedToPlayerIsYouKnown) ? Match::Unknown
+                   : hostPlayerKnown && !card.attachedToPlayerIsYou                  ? Match::Yes
+                                                                                     : Match::No;
         }
         if (nested == QLatin1String("Player.EnchantedBy")) {
-            return !card.attachedToPlayerKnown              ? Match::Unknown
-                   : card.attachedToPlayerEnchantedBySource ? Match::Yes
-                                                            : Match::No;
+            return !card.attachedToPlayerKnown                                 ? Match::Unknown
+                   : hostPlayerKnown && card.attachedToPlayerEnchantedBySource ? Match::Yes
+                                                                               : Match::No;
         }
         return Match::Unknown; // another player property: the host player's identity is not read
     }
@@ -358,11 +370,14 @@ Match matchAttachedCards(const QString &keyword, const QString &nested, const Ca
             continue;
         }
         if (!wanted.isEmpty()) {
-            if (!attached->typesKnown) {
-                result = Match::Unknown; // might be the kind the keyword reads
+            // hasType honours a mutable type line: a static may have added or removed the kind, so an attached
+            // card whose types are not certain is Unknown, never skipped as a firm No.
+            const Match kind = hasType(*attached, wanted);
+            if (kind == Match::No) {
                 continue;
             }
-            if (!attached->types.contains(wanted) && !attached->changeling) {
+            if (kind == Match::Unknown) {
+                result = Match::Unknown; // might be the kind the keyword reads
                 continue;
             }
         }
@@ -377,10 +392,13 @@ Match matchAttachedCards(const QString &keyword, const QString &nested, const Ca
     return result;
 }
 
-/// The plain `FortifiedBy`: a Fortification is attached to this card (the plain `EnchantedBy` / `EquippedBy` forms keep
-/// their source-relative reader).
+/// The plain `FortifiedBy`: the source is a Fortification attached to this card, like the plain `EnchantedBy` /
+/// `EquippedBy` forms read `sourceAttachedTo`. A Fortification that is not the source is a firm No.
 Match matchFortifiedBy(const CardFacts &card)
 {
+    if (card.sourceAttachedTo) {
+        return Match::Yes;
+    }
     if (!card.attachedCardsKnown && card.attachedCardFacts.isEmpty()) {
         return Match::Unknown;
     }
@@ -390,12 +408,8 @@ Match matchFortifiedBy(const CardFacts &card)
             result = Match::Unknown;
             continue;
         }
-        if (!attached->typesKnown) {
-            result = Match::Unknown;
-            continue;
-        }
-        if (attached->types.contains(QStringLiteral("Fortification")) || attached->changeling) {
-            return Match::Yes;
+        if (hasType(*attached, QStringLiteral("Fortification")) == Match::Unknown) {
+            result = Match::Unknown; // it might be the source Fortification
         }
     }
     return result;
@@ -414,11 +428,12 @@ Match matchEquippedByEnchanted(const CardFacts &card)
             result = Match::Unknown;
             continue;
         }
-        if (!attached->typesKnown) {
-            result = Match::Unknown;
+        const Match equipment = hasType(*attached, QStringLiteral("Equipment"));
+        if (equipment == Match::No) {
             continue;
         }
-        if (!attached->types.contains(QStringLiteral("Equipment")) && !attached->changeling) {
+        if (equipment == Match::Unknown) {
+            result = Match::Unknown; // it might be the Equipment the source enchants
             continue;
         }
         if (attached->sourceAttachedTo) {
@@ -428,10 +443,19 @@ Match matchEquippedByEnchanted(const CardFacts &card)
     return result;
 }
 
-/// The attach restriction of @p attacher (an Aura's Enchant or an Equipment's Equip keyword) against @p host.
+/// The attach restriction of @p attacher (an Aura's Enchant or an Equipment's Equip keyword) against @p host. Every
+/// restriction line is ORed: Yes when any matches, Unknown when none matches but one is unreadable, else No.
 Match canAttach(const CardFacts &attacher, const CardFacts &host)
 {
-    bool unreadableEnchant = false;
+    Match result = Match::No;
+    bool sawRestriction = false;
+    auto judge = [&result, &sawRestriction](Match m) {
+        sawRestriction = true;
+        if (m == Match::Unknown) {
+            result = Match::Unknown;
+        }
+        return m == Match::Yes;
+    };
     for (const QString &keyword : attacher.keywords) {
         if (!keyword.startsWith(QLatin1String("Enchant:"))) {
             continue;
@@ -443,13 +467,13 @@ Match canAttach(const CardFacts &attacher, const CardFacts &host)
         if (!enchant.isSupported()) {
             // An Enchant restriction that parses but is not read keeps the question open: the host may still be
             // one the Aura can legally enchant, so it must never fall through to a firm No.
-            unreadableEnchant = true;
+            sawRestriction = true;
+            result = Match::Unknown;
             continue;
         }
-        return enchant.matchesCard(host);
-    }
-    if (unreadableEnchant) {
-        return Match::Unknown;
+        if (judge(enchant.matchesCard(host))) {
+            return Match::Yes;
+        }
     }
     for (const QString &keyword : attacher.keywords) {
         if (!keyword.startsWith(QLatin1String("Equip:"))) {
@@ -460,12 +484,22 @@ Match canAttach(const CardFacts &attacher, const CardFacts &host)
             continue;
         }
         if (!equip.valid.isEmpty()) {
-            return equip.isSupported() ? equip.selector.matches(host) : Match::Unknown;
+            const Match m = equip.isSupported() ? equip.selector.matches(host) : Match::Unknown;
+            if (judge(m)) {
+                return Match::Yes;
+            }
+            continue;
         }
         // No restriction: any creature you control (CR 301.5).
-        return both(hasType(host, QStringLiteral("Creature")), !host.youControlKnown ? Match::Unknown
-                                                               : host.youControl     ? Match::Yes
-                                                                                     : Match::No);
+        const Match m = both(hasType(host, QStringLiteral("Creature")), !host.youControlKnown ? Match::Unknown
+                                                                        : host.youControl     ? Match::Yes
+                                                                                              : Match::No);
+        if (judge(m)) {
+            return Match::Yes;
+        }
+    }
+    if (sawRestriction) {
+        return result;
     }
     return attacher.keywordsKnown && !attacher.keywordsIncomplete ? Match::No : Match::Unknown;
 }
@@ -890,46 +924,53 @@ enum class SharesKind
     SharesCMC,
 };
 
-bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
+/// The reference words every shares-with test reads: the card sets the facts carry for a name and a type test
+/// alike. A kind adds only the words it alone can answer.
+const QSet<QString> &sharedShareRefs()
 {
+    static const QSet<QString> refs = {QStringLiteral("Self"),
+                                       QStringLiteral("Enchanted"),
+                                       QStringLiteral("Equipped"),
+                                       QStringLiteral("ChosenCard"),
+                                       QStringLiteral("Imprinted"),
+                                       QStringLiteral("Targeted"),
+                                       QStringLiteral("TriggeredCard"),
+                                       QStringLiteral("TriggeredCardLKICopy"),
+                                       QStringLiteral("TriggeredAttacker"),
+                                       QStringLiteral("TriggeredAttackerLKICopy"),
+                                       QStringLiteral("TriggeredCards"),
+                                       QStringLiteral("Remembered"),
+                                       QStringLiteral("Sacrificed"),
+                                       QStringLiteral("Exiled"),
+                                       QStringLiteral("Discarded")};
+    return refs;
+}
+
+/// The references only a name test answers: whole zones and sets of permanents, whose names the facts keep but
+/// whose types they do not.
+const QSet<QString> &nameOnlyShareRefs()
+{
+    static const QSet<QString> refs = {QStringLiteral("YourGraveyard"),        QStringLiteral("Graveyard"),
+                                       QStringLiteral("Battlefield"),          QStringLiteral("NonToken"),
+                                       QStringLiteral("OtherYourBattlefield"), QStringLiteral("Room.YouCtrl")};
+    return refs;
+}
+
+bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
+{
+    // MEMORY-REFS: `Imprinted.ExiledWithSource` names the imprinted cards still in exile, the record `Imprinted`
+    // keeps (an imprint forget trigger drops a card that leaves exile). Read the suffix as the plain reference.
+    const QString prop =
+        QString(rawProp).replace(QLatin1String(" Imprinted.ExiledWithSource"), QLatin1String(" Imprinted"));
     kind = SharesKind::None;
     ref.clear();
-    static const QSet<QString> nameRefs = {"Self",
-                                           "Enchanted",
-                                           "Equipped",
-                                           "YourGraveyard",
-                                           "Graveyard",
-                                           "Battlefield",
-                                           "NonToken",
-                                           "OtherYourBattlefield",
-                                           "Room.YouCtrl",
-                                           "ChosenCard",
-                                           "Imprinted",
-                                           "Targeted",
-                                           "TriggeredCard",
-                                           "TriggeredCardLKICopy",
-                                           "TriggeredAttacker",
-                                           "TriggeredAttackerLKICopy",
-                                           "TriggeredCards",
-                                           "Remembered",
-                                           "Sacrificed",
-                                           "Exiled",
-                                           "Discarded"};
-    static const QSet<QString> typeRefs = {"Self",
-                                           "Enchanted",
-                                           "Equipped",
-                                           "ChosenCard",
-                                           "Imprinted",
-                                           "Targeted",
-                                           "TriggeredCard",
-                                           "TriggeredCardLKICopy",
-                                           "TriggeredAttacker",
-                                           "TriggeredAttackerLKICopy",
-                                           "TriggeredCards",
-                                           "Remembered",
-                                           "Sacrificed",
-                                           "Exiled",
-                                           "Discarded"};
+    // SHARES-REFS: one shared reference set for every shares-with test; the name test also reads the zone sets.
+    static const QSet<QString> nameRefs = [] {
+        QSet<QString> refs = sharedShareRefs();
+        refs.unite(nameOnlyShareRefs());
+        return refs;
+    }();
+    const QSet<QString> &typeRefs = sharedShareRefs();
     // `sameName` is the card having the same name as the source: the bare `sharesNameWith` (Self) test.
     if (prop == QLatin1String("sharesNameWith") || prop == QLatin1String("sameName")) {
         kind = SharesKind::SharesName;
@@ -1011,22 +1052,7 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
     if (prop.startsWith(QLatin1String("SharesCMCWith")) || prop.startsWith(QLatin1String("sharesCMCWith"))) {
         const QString refText = prop.mid(13).trimmed();
         ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
-        static const QSet<QString> cmcRefs = {"Self",
-                                              "Enchanted",
-                                              "Equipped",
-                                              "ChosenCard",
-                                              "Imprinted",
-                                              "Targeted",
-                                              "TriggeredCard",
-                                              "TriggeredCardLKICopy",
-                                              "TriggeredAttacker",
-                                              "TriggeredAttackerLKICopy",
-                                              "TriggeredCards",
-                                              "Remembered",
-                                              "Sacrificed",
-                                              "Exiled",
-                                              "Discarded"};
-        if (!cmcRefs.contains(ref)) {
+        if (!typeRefs.contains(ref)) {
             return false;
         }
         kind = SharesKind::SharesCMC;
@@ -1483,8 +1509,7 @@ bool isColorProp(const QString &prop)
     static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green"};
     static const QSet<QString> words = {"MultiColor", "Colorless", "MonoColor"};
     return words.contains(prop) || names.contains(prop) || prop == QLatin1String("nonColorless") ||
-           !colorSourceWord(prop).isEmpty() ||
-           (prop.startsWith(QLatin1String("non")) && names.contains(prop.mid(3)));
+           !colorSourceWord(prop).isEmpty() || (prop.startsWith(QLatin1String("non")) && names.contains(prop.mid(3)));
 }
 
 Match colorPropMatch(const QString &prop, const CardFacts &card)
@@ -2121,11 +2146,12 @@ bool answersAttacking(const PlayerSpec &spec)
     }
 }
 
-/// COMBAT-REFS: `blockingValid <selector>` / `blockedByValidThisTurn <selector>`: the creature blocks, or is blocked
-/// by, a card matching the nested selector. @p nested is the selector text; empty when @p prop is not this shape.
+/// COMBAT-REFS: `blockingValid <selector>` / `blockedValidThisTurn <selector>` / `blockedByValidThisTurn
+/// <selector>`: the creature blocks, or is blocked by, a card matching the nested selector. @p nested is the
+/// selector text; empty when @p prop is not this shape.
 bool parseCombatValidProp(const QString &prop, QString &nested)
 {
-    for (const char *head : {"blockingValid", "blockedByValidThisTurn"}) {
+    for (const char *head : {"blockingValid", "blockedValidThisTurn", "blockedByValidThisTurn"}) {
         const QString name = QLatin1String(head);
         if (prop.startsWith(name) && prop.size() > name.size() && prop[name.size()] == QLatin1Char(' ')) {
             nested = prop.mid(name.size()).trimmed();
@@ -2248,11 +2274,11 @@ ValidSelector ValidSelector::parse(const QString &text,
         "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn",
         "firstTurnControlled", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged", "IsRingbearer",
         "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn", "!attackedLastTurn",
-        "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached",
-        "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn",
-        "IsSuspected", "harnessed", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard",
-        "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield",
-        "inRealZoneGraveyard",
+        "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp",
+        "!faceUp", "equipped", "Attached", "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters",
+        "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "FullyUnlocked", "foretold", "prepared",
+        "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard",
+        "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved"};
     ValidSelector selector;
@@ -2351,9 +2377,10 @@ ValidSelector ValidSelector::parse(const QString &text,
                 term.props = props;
             }
         }
-        // A bare `Remembered` base is the remembered cards of this resolve; with any other property the base is a
-        // reference the property would have to consume, which only the rewrites above read.
-        const bool memoryBase = term.base == QLatin1String("Remembered") && term.props.isEmpty();
+        // A `Remembered` base is the remembered cards of this resolve, narrowed by its properties
+        // (`ChangeType$ Remembered.Aura+White`, `ValidCards$ Remembered.Equipment+Attached`): matchTerm reads the
+        // base from the resolve memory and applies the properties to each remembered card.
+        const bool memoryBase = term.base == QLatin1String("Remembered");
         // PLAYER-BASE: a player word handed to the card selector (`Player.EnchantedBy`, `You`, `Opponent.IsCorrupted`)
         // is one form, read by PlayerSpec at the call sites that name a player. The selector names the whole form
         // once, so the reason says which property was meant and not only the base.
@@ -2489,10 +2516,14 @@ ValidSelector ValidSelector::parse(const QString &text,
                                                          "blockedBySource",
                                                          "blockedBySourceLKI",
                                                          "blockingTriggeredAttacker",
-                                                         "blockedThisTurn",
                                                          "blockingRemembered",
                                                          "blockedRemembered",
                                                          "blockedByRemembered",
+                                                         "isBlockedByRemembered",
+                                                         "blockingSelf",
+                                                         "blockingCreatureYouCtrl",
+                                                         "blockingEnchanted",
+                                                         "blockingEquipped",
                                                          "IsGoaded",
                                                          "enlisted",
                                                          "enlistedThisCombat",
@@ -2975,9 +3006,9 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         } else {
             const Match instant = hasType(card, QStringLiteral("Instant"));
             const Match sorcery = hasType(card, QStringLiteral("Sorcery"));
-            result = instant == Match::Yes || sorcery == Match::Yes ? Match::Yes
+            result = instant == Match::Yes || sorcery == Match::Yes           ? Match::Yes
                      : instant == Match::Unknown || sorcery == Match::Unknown ? Match::Unknown
-                                                                             : Match::No;
+                                                                              : Match::No;
         }
     } else if (isAnyBase(term.base)) {
         result = card.isEmblem ? Match::No : Match::Yes;
@@ -3303,7 +3334,8 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.unblockedKnown ? Match::Unknown : card.unblocked ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blocked")) {
             m = !card.blockedKnown ? Match::Unknown : card.blocked ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockingSource")) {
+        } else if (prop == QLatin1String("blockingSource") || prop == QLatin1String("blockingSelf")) {
+            // blockingSelf is the same reference with the source as the blocked card.
             m = !card.blockingSourceKnown ? Match::Unknown : card.blockingSource ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockedBySource") || prop == QLatin1String("blockedBySourceLKI")) {
             // The LKI form reads the same combat entry; a source that left the battlefield leaves it unknown.
@@ -3314,7 +3346,7 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.blockingRememberedKnown ? Match::Unknown : card.blockingRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockedRemembered")) {
             m = !card.blockedRememberedKnown ? Match::Unknown : card.blockedRemembered ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("blockedByRemembered")) {
+        } else if (prop == QLatin1String("blockedByRemembered") || prop == QLatin1String("isBlockedByRemembered")) {
             m = !card.blockedByRememberedKnown ? Match::Unknown : card.blockedByRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockingTriggeredAttacker")) {
             m = !card.blockingTriggeredAttackerKnown ? Match::Unknown
@@ -3339,6 +3371,14 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.combat.attackingAloneKnown ? Match::Unknown : card.combat.attackingAlone ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockingAlone")) {
             m = !card.combat.blockingAloneKnown ? Match::Unknown : card.combat.blockingAlone ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockingCreatureYouCtrl")) {
+            m = !card.combat.blockingYouCtrlKnown ? Match::Unknown
+                : card.combat.blockingYouCtrl     ? Match::Yes
+                                                  : Match::No;
+        } else if (prop == QLatin1String("blockingEnchanted") || prop == QLatin1String("blockingEquipped")) {
+            m = !card.combat.blockingAttachedSourceKnown ? Match::Unknown
+                : card.combat.blockingAttachedSource     ? Match::Yes
+                                                         : Match::No;
         } else if (prop == QLatin1String("IsGoaded")) {
             m = !card.combat.goadedKnown ? Match::Unknown : card.combat.goaded ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("enlisted") || prop == QLatin1String("enlistedThisCombat")) {
@@ -3373,7 +3413,8 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.blockedKnown ? Match::Unknown : card.blocked ? Match::Yes : Match::No;
         } else if (QString nested; parseCombatValidProp(prop, nested)) {
             // The blocker's own facts are not carried beside the card's: only "not in that role at all" is certain.
-            const bool blockingForm = prop.startsWith(QLatin1String("blockingValid"));
+            const bool blockingForm = prop.startsWith(QLatin1String("blockingValid")) ||
+                                      prop.startsWith(QLatin1String("blockedValidThisTurn"));
             m = blockingForm ? (!card.blockingKnown ? Match::Unknown
                                 : !card.blocking    ? Match::No
                                                     : Match::Unknown)
@@ -3452,9 +3493,9 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = altCostKindMatch(kind, card);
     } else if (prop == QLatin1String("prowled") || prop == QLatin1String("sneaked") ||
                prop == QLatin1String("spectacle")) {
-        m = altCostKindMatch(prop == QLatin1String("prowled")    ? QStringLiteral("Prowl")
+        m = altCostKindMatch(prop == QLatin1String("prowled")   ? QStringLiteral("Prowl")
                              : prop == QLatin1String("sneaked") ? QStringLiteral("Sneak")
-                                                               : QStringLiteral("Spectacle"),
+                                                                : QStringLiteral("Spectacle"),
                              card);
     } else if (prop == QLatin1String("Teamwork")) {
         // T6U-CAST-FLAGS: whether the teamwork additional cost was paid. The server never offers it, so a cast it
@@ -3470,9 +3511,7 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
     } else if (prop == QLatin1String("IsSolved")) {
         m = flagMatch(card.solvedKnown, card.solved);
     } else if (prop == QLatin1String("SecondSpellCastThisTurn")) {
-        m = !card.castNumberThisTurnKnown ? Match::Unknown
-            : card.castNumberThisTurn == 2 ? Match::Yes
-                                          : Match::No;
+        m = !card.castNumberThisTurnKnown ? Match::Unknown : card.castNumberThisTurn == 2 ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("CrewedThisTurn")) {
         m = !card.crewedThisTurnKnown ? Match::Unknown : card.crewedThisTurn ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("SaddledThisTurn")) {

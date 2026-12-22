@@ -15,7 +15,7 @@ message Event_GameLogNotice {
         COMMANDER_DAMAGE_LETHAL = 2;
         // Commander rules: a player's life total dropped to 0 or less
         LIFE_LETHAL = 3;
-        // Commander rules: a player has 10 or more poison counters
+        // Any format: a player has 10 or more poison counters (rule 704.5c)
         POISON_LETHAL = 4;
         // Commander rules: the active player ends the turn with more than 7 cards in hand; value holds the hand size
         HAND_SIZE_EXCEEDED = 5;
@@ -188,6 +188,9 @@ message Event_GameLogNotice {
         // one group. card_id/card_name is the surviving token; value is how many tokens were taken in, remaining how many
         // members the group holds now.
         OFFERS_MERGED = 76;
+        // Commander rules (HAND-SIZE-HOLD): the held player chose to keep a hand over their limit instead of discarding
+        // (Command_KeepHandSize); value is the hand size, limit the maximum. The turn then goes on.
+        HAND_SIZE_KEPT = 77;
     }
 
     extend GameEvent {
@@ -208,4 +211,7 @@ message Event_GameLogNotice {
     // OFFER_GROUP_STOPPED: members still grouped on the offer when the resolve loop stopped; value is how many
     // resolved.
     optional sint32 remaining = 9;
+    // HAND_SIZE_EXCEEDED / HAND_SIZE_KEPT (HAND-SIZE-HOLD): the player's maximum hand size. HAND_SIZE_EXCEEDED also
+    // means the server holds the turn at cleanup until the hand is within it (discard) or Command_KeepHandSize.
+    optional sint32 limit = 10;
 }

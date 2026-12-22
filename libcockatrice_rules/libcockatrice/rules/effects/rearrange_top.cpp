@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // RearrangeTopOfLibrary and RevealHand: the support side. The resolve side is game/effects/reveal_look_handler.cpp in
 // the network library.
 // RearrangeTopOfLibrary: the caster looks at the top N cards (a number up to kMaxLook) of their own library or a
@@ -89,11 +91,13 @@ QStringList checkRevealHand(const ScriptAbility &ability, bool playerChosen)
 
 QStringList checkReveal(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Defined",          "ValidTgts", "RevealValid", "RevealDefined",
-                                          "RevealAllValid",   "NumCards",  "AnyNumber",   "RevealAll",
-                                          "RememberRevealed", "Optional",  "IsCurse",     "Random"};
+    // PayerIsYou$: an unless payment link, where "you" in RevealValid$ is the payer (CR 118.3).
+    static const QSet<QString> allowed = {"Defined",  "ValidTgts", "RevealValid", "RevealDefined",    "RevealAllValid",
+                                          "NumCards", "AnyNumber", "RevealAll",   "RememberRevealed", "Optional",
+                                          "IsCurse",  "Random",    "PayerIsYou"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    for (const char *key : {"AnyNumber", "RevealAll", "RememberRevealed", "Optional", "IsCurse", "Random"}) {
+    for (const char *key :
+         {"AnyNumber", "RevealAll", "RememberRevealed", "Optional", "IsCurse", "Random", "PayerIsYou"}) {
         const QString v = ability.param(QLatin1String(key)).trimmed();
         if (ability.has(QLatin1String(key)) && v != QLatin1String("True") && v != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:Reveal.%1").arg(QLatin1String(key)));

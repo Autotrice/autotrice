@@ -110,6 +110,14 @@ const char *const kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigPlay\n"
      "SVar:TrigPlay:DB$ Play | Valid$ Permanent.ExiledWithSource | ValidZone$ Exile | ValidSA$ Spell | "
      "WithoutManaCost$ True\n"},
+    {"keeper_two",
+     "Name:Test Two Keeper\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
+     "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | "
+     "ChangeType$ Sorcery.YouOwn | ChangeNum$ 3 | Mandatory$ True\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigPlay\n"
+     "SVar:TrigPlay:DB$ Play | Valid$ Card.ExiledWithSource | ValidZone$ Exile | ValidSA$ Spell | Amount$ 2 | "
+     "Optional$ True | WithoutManaCost$ True\n"},
     {"two_drop", "Name:Test Two Drop\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"three_drop", "Name:Test Three Drop\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"five_drop", "Name:Test Five Drop\nManaCost:4 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
@@ -129,7 +137,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Three Drop", "Test Five Drop", "Test Keeper", "Test Perm Keeper", "Test Two Drop"}) {
+         {"Test Three Drop", "Test Five Drop", "Test Keeper", "Test Perm Keeper", "Test Two Drop", "Test Two Keeper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -355,7 +363,10 @@ TEST(PlayValidExiledSupport, ExiledWithSourcePoolIsAutomatedOnlyFromExile)
     EXPECT_FALSE(supported("Valid$ Card.ExiledWithSource | ValidZone$ Hand"));
     EXPECT_FALSE(supported("Valid$ Card.ExiledWithSource | ValidZone$ Exile,Hand"));
     EXPECT_FALSE(supported("Valid$ Card.Bogus+ExiledWithSource | ValidZone$ Exile"));
-    EXPECT_FALSE(supported("Valid$ Card.Colorless | ValidZone$ Exile"));
+    // Exile is public, so an exile-only pool needs no ownership term (automated by #1687); a graveyard pool still
+    // has to say whose card it is.
+    EXPECT_TRUE(supported("Valid$ Card.Colorless | ValidZone$ Exile"));
+    EXPECT_FALSE(supported("Valid$ Card.Colorless | ValidZone$ Graveyard"));
     EXPECT_TRUE(supported("Valid$ Permanent.ExiledWithSource | ValidZone$ Exile"));
     EXPECT_FALSE(supported("Valid$ Card.!ExiledWithSource | ValidZone$ Exile"));
     EXPECT_FALSE(supported("Valid$ Card.YouOwn+!ExiledWithSource | ValidZone$ Exile"));
@@ -454,6 +465,44 @@ TEST_F(PlayValidExiledTest, CastsACardExiledWithTheSourceAndNoOther)
     ASSERT_EQ(undoResolve(me), Response::RespOk);
     EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
     EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));
+}
+
+// Optional$ Play with Amount$ 2 is "up to two": taking one card is allowed.
+TEST_F(PlayValidExiledTest, OptionalPlayTakesUpToTheAmount)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    moveFromDeck(me, "Test Two Drop", ZoneNames::GRAVE);
+    moveFromDeck(me, "Test Three Drop", ZoneNames::GRAVE);
+    moveFromDeck(me, "Test Five Drop", ZoneNames::GRAVE);
+    Server_Card *keeper = enter("Test Two Keeper");
+    Server_Card *exileOffer = offeredTrigger();
+    ASSERT_NE(exileOffer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, exileOffer, ges), Response::RespOk);
+    ASSERT_TRUE(inZone(me, ZoneNames::EXILE, "Test Two Drop"));
+    leaveBattlefield(keeper);
+    Server_Card *playOffer = offeredTrigger();
+    ASSERT_NE(playOffer, nullptr);
+    GameEventStorage playGes;
+    ASSERT_EQ(resolveCard(me, playOffer, playGes), Response::RespOk);
+    Event_PromptRequest req = promptRequestOf(playGes);
+    ASSERT_TRUE(req.has_prompt());
+    if (req.prompt().kind() == ServerInfo_Prompt::CONFIRM) {
+        GameEventStorage yesGes;
+        ASSERT_EQ(answerPrompt(me, req.prompt().prompt_id(), 0, yesGes), Response::RespOk);
+        req = promptRequestOf(yesGes);
+        ASSERT_TRUE(req.has_prompt());
+    }
+    EXPECT_EQ(req.prompt().min(), 0u) << "up to two: taking one is allowed";
+    EXPECT_EQ(req.prompt().max(), 2u);
+    GameEventStorage pickGes;
+    ASSERT_EQ(answerPrompt(me, req.prompt().prompt_id(), 0, pickGes), Response::RespOk);
+    int exiled = 0;
+    for (const char *name : {"Test Two Drop", "Test Three Drop", "Test Five Drop"}) {
+        exiled += inZone(me, ZoneNames::EXILE, name) ? 1 : 0;
+    }
+    EXPECT_EQ(exiled, 2) << "one of the three was cast";
 }
 
 } // namespace

@@ -43,6 +43,16 @@ bool namesTerm(const QString &text, const QString &term)
     return re.match(text).hasMatch();
 }
 
+/// PLAY-POOL-OWNER: whether @p text names whose cards the pool holds (`ControlledBy` / `OwnedBy` / a
+/// `Targeted...` term, the source itself). Mirrors the rule in effects/play.cpp: an unqualified pool is the
+/// caster's own zones.
+bool namesPoolPlayer(const QString &text)
+{
+    return namesTerm(text, QStringLiteral("Self")) || namesTerm(text, QStringLiteral("TargetedPlayerCtrl")) ||
+           namesTerm(text, QStringLiteral("TargetedPlayerOwn")) || text.contains(QLatin1String("ControlledBy ")) ||
+           text.contains(QLatin1String("OwnedBy ")) || text.contains(QLatin1String("Targeted."));
+}
+
 QStringList parseValidZones(const QString &raw)
 {
     QStringList zones;
@@ -361,6 +371,13 @@ public:
         return targetZones();
     }
 
+    /// TGT-COUNT-BOUNDS: plan() casts every entry of EffectPlanContext::targets it could source, so a link may
+    /// arrow one card per player or per graveyard (`TargetMax$ OneEach`).
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         // PLAY-REMEMBER: the link remembers what it casts, even when that is nothing (a later "if you didn't" link).
@@ -612,8 +629,16 @@ public:
             // Every player's named zones: the selector says whose cards it wants (`Card.YouOwn`,
             // `Card.ControlledBy TriggeredTarget`, `Card.TargetedPlayerCtrl`) and the facts below answer it from the
             // plan context. A face-down card in another player's zone is not shown.
+            // PLAY-POOL-OWNER: a selector that names nobody is the caster's own pool ("cast a spell with suspend
+            // from your hand"), so only the caster's zones are searched. Exile is public and its cards may be cast
+            // by anyone, so it stays shared.
+            const bool poolNamesPlayer = namesPoolPlayer(link.param(QStringLiteral("Valid"))) ||
+                                         namesPoolPlayer(link.param(QStringLiteral("ValidSA")));
             for (Server_Player *holder : ctx.players) {
                 for (const QString &zoneName : allowedZones) {
+                    if (!poolNamesPlayer && holder != player && zoneName != QString::fromLatin1(ZoneNames::EXILE)) {
+                        continue;
+                    }
                     Server_CardZone *zone = holder ? holder->getZones().value(zoneName) : nullptr;
                     if (!zone) {
                         continue;
@@ -642,6 +667,7 @@ public:
                 facts.controlledByTarget = holder == ctx.targetPlayer;
                 facts.ownedByTargetKnown = true;
                 facts.ownedByTarget = holder == ctx.targetPlayer;
+                facts.ownedBy.targeted = ctx.targetPlayer->getPlayerId();
             }
             if (ctx.targetedController) {
                 facts.targetedControllerKnown = true;
@@ -650,20 +676,27 @@ public:
             if (ctx.chosenPlayer) {
                 facts.chosenPlayerKnown = true;
                 facts.controlledByChosenPlayer = holder == ctx.chosenPlayer;
+                facts.ownedBy.chosen = ctx.chosenPlayer->getPlayerId();
+            }
+            if (ctx.parentTargetController) {
+                facts.ownedBy.parentTarget = ctx.parentTargetController->getPlayerId();
             }
             if (ctx.spell && ctx.spell->isOfferedTrigger()) {
                 const auto &event = ctx.spell->getOfferedEvent();
                 if (event.player >= 0) {
                     facts.triggeredPlayerKnown = true;
                     facts.controlledByTriggeredPlayer = holderId == event.player;
+                    facts.ownedBy.triggered = event.player;
                 }
                 if (event.damagedPlayer >= 0) {
                     facts.triggeredTargetKnown = true;
                     facts.controlledByTriggeredTarget = holderId == event.damagedPlayer;
+                    facts.ownedBy.triggeredTarget = event.damagedPlayer;
                 }
                 if (event.defendingPlayer >= 0) {
                     facts.triggeredDefenderKnown = true;
                     facts.controlledByTriggeredDefender = holderId == event.defendingPlayer;
+                    facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
             }
         };
@@ -688,7 +721,8 @@ public:
             const bool mine = owner == player;
             rules::CardFacts facts =
                 serverrules::factsOf(*ctx.library, card, mine, card == ctx.sourcePermanent, false, ctx.sourcePermanent);
-            facts.ownerKnown = true;
+            facts.ownerKnown = owner != nullptr;
+            facts.ownerId = owner ? owner->getPlayerId() : -1;
             facts.youOwn = mine;
             facts.rememberedKnown = true;
             facts.isRemembered = targetedPlay ? true : (ctx.remembered && ctx.remembered->cards.contains(card));
@@ -773,8 +807,8 @@ public:
         }
 
         // PLAY-ANY: "you may cast any number of them" picks which ones (a lone card is the Optional$ confirm's yes/no).
-        const bool anyNumber = castAll && candidates.size() > 1 &&
-                               link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+        const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+        const bool anyNumber = castAll && candidates.size() > 1 && optional;
         QList<Candidate> chosen;
         if (!anyNumber && (castAll || candidates.size() <= amount)) {
             chosen = candidates;
@@ -785,8 +819,10 @@ public:
             const QString free = payCost ? QString() : QStringLiteral(" without paying");
             spec.text = anyNumber     ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
                         : amount == 1 ? QStringLiteral("Choose a card to cast%1").arg(free)
-                                      : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
-            spec.min = anyNumber ? 0 : amount;
+                        : optional   ? QStringLiteral("Choose up to %1 cards to cast%2").arg(amount).arg(free)
+                                     : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
+            // CR 608.2d style "up to": an optional Play takes any number of the cards, not exactly the amount.
+            spec.min = anyNumber || optional ? 0 : amount;
             spec.max = amount;
             for (int i = 0; i < candidates.size(); ++i) {
                 Server_Card *c = candidates[i].card;
@@ -860,7 +896,8 @@ public:
         const bool poolNamesAnother =
             zonePool && (namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("TargetedPlayerCtrl")) ||
                          namesTerm(link.param(QStringLiteral("Valid")), QStringLiteral("TargetedPlayerOwn")) ||
-                         link.param(QStringLiteral("Valid")).contains(QLatin1String("ControlledBy ")));
+                         link.param(QStringLiteral("Valid")).contains(QLatin1String("ControlledBy ")) ||
+                         link.param(QStringLiteral("Valid")).contains(QLatin1String("OwnedBy ")));
         const bool imprintPlayed = link.param(QStringLiteral("ImprintPlayed")).trimmed() == QLatin1String("True");
         const bool forgetRemembered = link.param(QStringLiteral("ForgetRemembered")).trimmed() == QLatin1String("True");
         // FORGET-REMEMBERED: the whole remembered list leaves before the later links are planned, as Forge clears it

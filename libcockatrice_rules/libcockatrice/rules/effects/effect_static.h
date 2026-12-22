@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_EFFECTS_EFFECT_STATIC_H
 #define COCKATRICE_RULES_EFFECTS_EFFECT_STATIC_H
 
@@ -81,10 +83,10 @@ inline constexpr const char *kEndsEffectNoopSvar = "EndsEffectNoop";
 /// as `Remembered`, so the chain check must treat them as produced.
 [[nodiscard]] bool effectTriggerRemembers(const QString &svarValue);
 
-/// DELAYED-ABILITY-LINE: the trigger line (`DB$ DelayedTrigger | ...`) an `AB$` / `SP$ DelayedTrigger` line stands for:
-/// the line without what belongs to the activated ability itself (its cost, targets, timing limits and SubAbility
-/// chain). CardScript::parse stores it as a synthetic SVar so the trigger offer path can read the line back from the
-/// face; DelayedTriggerSpec::parse looks it up by the same text. Empty when @p link is not an A: line of that API.
+/// DELAYED-ABILITY-LINE: the trigger line (`DB$ DelayedTrigger | ...`) an `AB$` / `SP$` / `DB$ DelayedTrigger` line
+/// stands for: the line without what belongs to the activated ability itself (its cost, targets, timing limits and
+/// SubAbility chain). CardScript::parse stores it as a synthetic SVar so the trigger offer path can read the line back
+/// from the face; DelayedTriggerSpec::parse looks it up by the same text. Empty when @p link is not a line of that API.
 [[nodiscard]] QString delayedAbilityLineText(const ScriptAbility &link);
 
 /// What a `DelayedTrigger` link registers, as far as the server can run it (DELAY-S1): a one-shot trigger of the
@@ -142,6 +144,10 @@ struct DelayedTriggerSpec
     /// `ConditionDefined$ Remembered` with no `RememberObjects$` of its own: the condition reads the cards the chain
     /// remembered so far ("if a land was put onto the battlefield this way"); the trigger itself carries none.
     bool conditionOnChain = false;
+    /// A bare `ConditionPresent$` (no `ConditionDefined$`): the condition reads every card in `ConditionZone$`
+    /// (Battlefield when it names none) when the link resolves, not the carried cards, as Forge does. `YouCtrl`
+    /// means the caster.
+    bool conditionOnZone = false;
     QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const

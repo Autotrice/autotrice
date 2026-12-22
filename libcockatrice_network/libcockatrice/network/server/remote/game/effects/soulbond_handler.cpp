@@ -143,7 +143,7 @@ public:
             }
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
-            prompt.min = 1;
+            prompt.min = 0; // CR 702.95a: "you may pair", so declining is an answer
             prompt.max = 1;
             prompt.text = QStringLiteral("Pair %1 with an unpaired creature you control.").arg(nameOf(source));
             for (const Server_Card *card : candidates) {
@@ -158,6 +158,9 @@ public:
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {}; // the question is out; the resolver re-plans with the answer
+            }
+            if (keys.isEmpty()) {
+                return {}; // declined: the creature stays unpaired
             }
             for (Server_Card *card : candidates) {
                 if (keys.value(0) == QString::number(card->getId())) {

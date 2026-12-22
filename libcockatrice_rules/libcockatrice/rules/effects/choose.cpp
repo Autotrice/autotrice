@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // ChooseType and ChooseColor: the support side. The resolve side is game/effects/choose_handler.cpp in the network
 // library. The player picks one value from a closed list through the prompt protocol and the value is stored on the
 // source permanent (ServerInfo_Card.chosen), where statics read it as `ChosenType`. Random choices, secret choices, a
@@ -67,7 +69,7 @@ bool animateOrCleanupOnly(const ScriptAbility &step, bool &reads)
     if (!names) {
         return true; // e.g. the Draw after the Animate: it can't read the stored colour
     }
-    if (step.api == QLatin1String("Animate")) {
+    if (step.api == QLatin1String("Animate") || step.api == QLatin1String("AnimateAll")) {
         for (const auto &[key, value] : step.params) {
             if (key == QLatin1String("Colors") && splitList(value).contains(chosen)) {
                 reads = true;
@@ -293,12 +295,12 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
     // spell's choice to each permanent's facts, like the mass move).
     // Q3a: the library dig, the dig-until, the discard pick and the animation build their facts through
     // applySpellChosenType too (an animation takes the planned type or colour into its buff).
-    static const QSet<QString> typeReaders = {"ChangeZone", "ChangeZoneAll", "PumpAll", "GainLife", "LoseLife",
-                                              "Draw",       "DestroyAll",    "Dig",     "DigUntil", "Discard",
-                                              "Animate",    "CopyPermanent", "Clone"};
-    static const QSet<QString> colorReaders = {"ChangeZoneAll", "PumpAll",       "GainLife", "LoseLife", "Draw",
-                                               "ProtectionAll", "DestroyAll",    "Dig",      "DigUntil", "Discard",
-                                               "Animate",       "CopyPermanent", "Clone"};
+    static const QSet<QString> typeReaders = {"ChangeZone", "ChangeZoneAll", "PumpAll",       "GainLife", "LoseLife",
+                                              "Draw",       "DestroyAll",    "Dig",           "DigUntil", "Discard",
+                                              "Animate",    "AnimateAll",    "CopyPermanent", "Clone"};
+    static const QSet<QString> colorReaders = {"ChangeZoneAll", "PumpAll",    "GainLife",      "LoseLife", "Draw",
+                                               "ProtectionAll", "DestroyAll", "Dig",           "DigUntil", "Discard",
+                                               "Animate",       "AnimateAll", "CopyPermanent", "Clone"};
     QStringList reasons;
     const bool color = choose.api == QLatin1String("ChooseColor");
     if ((!color && choose.api != QLatin1String("ChooseType")) || !svars) {

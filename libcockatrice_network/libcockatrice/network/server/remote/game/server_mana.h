@@ -113,8 +113,8 @@ struct ManaRecord
     /// permanent, not life paid, so it is applied separately from `lifePaid` (damage replacements see it).
     int selfDamage = 0;
     /// PayCost (ALT-COST-PICK): the alternative cost exiled these cards from the hand of `player` (the payer), moved
-    /// these permanents (a sacrifice or return, undone with the resolver's own LeaveBattlefield step) and made
-    /// player `altLifePlayer` gain `altLifeAmount`.
+    /// these permanents (a sacrifice or return, undone with the resolver's own LeaveBattlefield step) and made the
+    /// players in `altLifeGains` gain their life.
     struct AltExiled
     {
         int cardId = -1;
@@ -126,8 +126,12 @@ struct ManaRecord
     };
     QList<AltExiled> altExiled;
     QList<ResolveUndoStep> altLeft;
-    int altLifePlayer = -1;
-    int altLifeAmount = 0;
+    struct AltLifeGain
+    {
+        int playerId = -1;
+        int amount = 0; ///< what they really gained (a replacement may change it)
+    };
+    QList<AltLifeGain> altLifeGains;
     bool giftRecorded =
         false; ///< PayCost (GIFT): the payment recorded who the gift was promised to; undoing it forgets that
     bool overloadRecorded = false; ///< PayCost: the payment marked the spell overloaded; undoing it clears the mark

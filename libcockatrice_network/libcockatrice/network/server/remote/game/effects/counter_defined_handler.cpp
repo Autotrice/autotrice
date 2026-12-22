@@ -299,7 +299,17 @@ bool putsOnPlayers(const rules::ScriptAbility &link)
     if (link.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True")) {
         return !defined.isEmpty();
     }
-    return !defined.isEmpty() && !rules::DefinedSpec::parse(defined).isSupported();
+    if (defined.isEmpty()) {
+        return false;
+    }
+    if (!rules::DefinedSpec::parse(defined).isSupported()) {
+        return true; // a player form the card reader doesn't know (You, TriggeredPlayer, ...)
+    }
+    // A Triggered* form can name a player as well as a card: `TriggeredTarget` is the damaged player of a damage
+    // trigger (the card reading is the damaged permanent). A player's counter goes on the player.
+    const rules::PlayerSpec who = rules::PlayerSpec::parse(defined);
+    return who.kind == rules::PlayerSpec::Kind::TriggeredTarget ||
+           who.kind == rules::PlayerSpec::Kind::TriggeredTargets;
 }
 
 class CounterDefinedHandler : public EffectHandler
@@ -323,7 +333,7 @@ public:
                link.has(QStringLiteral("CounterTypes")) || link.has(QStringLiteral("EachFromSource")) ||
                link.has(QStringLiteral("RememberCards")) || link.has(QStringLiteral("RememberPut")) ||
                link.has(QStringLiteral("RememberAmount")) || link.has(QStringLiteral("UpTo")) ||
-               link.has(QStringLiteral("MaxFromEffect")) ||
+               link.has(QStringLiteral("MaxFromEffect")) || link.has(QStringLiteral("EachExistingCounter")) ||
                link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
 
@@ -348,7 +358,10 @@ public:
         QList<Server_Player *> who;
         if (link.has(QStringLiteral("ValidTgts"))) {
             const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
-            if (!ctx.targeted || spec.hasCards || !spec.isSupported()) {
+            if (!ctx.targeted) {
+                return {}; // TargetMin$ 0 with nothing chosen: it resolves doing nothing
+            }
+            if (spec.hasCards || !spec.isSupported()) {
                 return QStringLiteral(
                     "this effect needs a targeted player; target one, or put the counters on by hand");
             }
@@ -649,6 +662,7 @@ public:
                                   : bolster     ? QStringLiteral("Bolster")
                                                 : QStringLiteral("CounterNum");
         const bool fromSource = link.has(QStringLiteral("EachFromSource"));
+        const bool eachExisting = link.param(QStringLiteral("EachExistingCounter")).trimmed() == QLatin1String("True");
         int count = 0;
         if (!effectsupport::amountOf(link, amountKey, ctx, &count, QStringLiteral("1"))) {
             return QStringLiteral("this effect has no counter amount the server can read");
@@ -915,6 +929,19 @@ public:
         } else if (link.has(QStringLiteral("CounterTypes"))) {
             for (const QString &kind : link.param(QStringLiteral("CounterTypes")).split(QLatin1Char(','))) {
                 placed[kind.trimmed()] += count;
+            }
+        } else if (eachExisting) {
+            // COUNTERS-EXISTING: one counter of each kind already on the subject. Several subjects would need a
+            // different kind set each, which the shared placed map does not carry.
+            if (subjects.size() != 1) {
+                return QStringLiteral(
+                    "one permanent at a time is needed for each existing counter kind; do it by hand");
+            }
+            const Server_Card *subject = subjects.first().card;
+            for (auto it = subject->getCounters().cbegin(); it != subject->getCounters().cend(); ++it) {
+                if (it.value() > 0) {
+                    placed[subject->getCounterType(it.key())] += count;
+                }
             }
         } else {
             QString type = kPlusCounter;

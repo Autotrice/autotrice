@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_TURN_HISTORY_H
 #define COCKATRICE_RULES_TURN_HISTORY_H
 
@@ -180,6 +182,20 @@ struct TurnHistory
     /// Combat phases begun this turn (a beginning of combat step, or a jump into the combat steps), so a second combat
     /// can be told from the first (ActivationFirstCombat$).
     int combatsBegun = 0;
+    /// BLOCKED-THIS-TURN: the blockers of each combat this turn, keyed by `combatsBegun` and holding the blocker's
+    /// identity and zone-change count. A set only grows while its combat is locked (a blocker that leaves combat
+    /// still blocked this turn); it is dropped when the blocks are unconfirmed.
+    QHash<int, QSet<QPair<quintptr, int>>> blockersByCombat;
+    /// Whether @p key blocked in any combat this turn.
+    [[nodiscard]] bool blocked(QPair<quintptr, int> key) const
+    {
+        for (const QSet<QPair<quintptr, int>> &blockers : blockersByCombat) {
+            if (blockers.contains(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
     bool movesTruncated = false;
     bool movesTruncatedLastTurn = false;
     bool castsTruncated = false;
@@ -240,9 +256,13 @@ struct TurnHistory
     anyMove(const QString &to, const QString &from, const ValidSelector &selector, int viewerId) const;
     /// Spells cast by anyone this turn that match @p filter as seen by @p viewerId. @p sourceCard, the resolving
     /// source's identity, answers `CastSaSource` for each cast entry (its mana cost is read from the source's own
-    /// entry for the `$CardManaCost` form).
-    [[nodiscard]] std::optional<int>
-    countCasts(const SpellFilter &filter, int viewerId, std::optional<quintptr> sourceCard = std::nullopt) const;
+    /// entry for the `$CardManaCost` form). @p distinctTypes counts how many of those type words the matching spells
+    /// have between them instead of counting the spells (`Count$ThisTurnCast_...$CardTypes`); nullopt when a matching
+    /// spell's type line is not known.
+    [[nodiscard]] std::optional<int> countCasts(const SpellFilter &filter,
+                                                int viewerId,
+                                                std::optional<quintptr> sourceCard = std::nullopt,
+                                                const QStringList &distinctTypes = {}) const;
     /// True when no spell cast this turn could have been warped: every cast card's printed keywords are known and none
     /// is Warp, and no cast was dropped. False when one may have been (the server does not record the cost a spell was
     /// cast with).

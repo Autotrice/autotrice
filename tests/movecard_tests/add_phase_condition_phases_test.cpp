@@ -99,14 +99,16 @@ const char *kScripts[][2] = {
     {"Test Add Main", "Name:Test Add Main\nManaCost:1\nTypes:Sorcery\nA:SP$ AddPhase | ExtraPhase$ Combat | "
                       "ConditionPhases$ Main1,Main2 | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
     {"Test Add Bad", "Name:Test Add Bad\nManaCost:1\nTypes:Sorcery\nA:SP$ AddPhase | ExtraPhase$ Combat | "
-                     "ConditionPhases$ Main\n"},
+                     "ConditionPhases$ Main1,Bogus\n"},
+    {"Test Add Plain Main", "Name:Test Add Plain Main\nManaCost:1\nTypes:Sorcery\nA:SP$ AddPhase | "
+                            "ExtraPhase$ Combat | ConditionPhases$ Main\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Add Main", "Test Add Bad"}) {
+    for (const char *name : {"Test Add Main", "Test Add Bad", "Test Add Plain Main"}) {
         for (int copy = 0; copy < 4; ++copy) {
             deck.addCard(name, "main");
         }
@@ -244,9 +246,9 @@ TEST_F(ConditionPhasesTest, SupportCheck)
     const QStringList unknown =
         checkAbilityLink(ScriptAbility::parse("SP$ AddPhase | ExtraPhase$ Combat | ConditionPhases$ Main1,Bogus"));
     EXPECT_TRUE(unknown.contains("param:AddPhase.ConditionPhases"));
-    // Plain "Main" would have to mean both main phases: refused rather than read as Main1 only.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ AddPhase | ExtraPhase$ Combat | ConditionPhases$ Main"))
-                    .contains("param:AddPhase.ConditionPhases"));
+    // Plain "Main" means both main phases (automated by #1757).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddPhase | ExtraPhase$ Combat | ConditionPhases$ Main")),
+              QStringList{});
 }
 
 TEST_F(ConditionPhasesTest, AddsInMainOneAndRunsTheRestOfTheChain)
@@ -295,7 +297,7 @@ TEST_F(ConditionPhasesTest, UndoRemovesTheQueuedPhase)
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 
-TEST_F(ConditionPhasesTest, PlainMainStaysManual)
+TEST_F(ConditionPhasesTest, UnknownPhaseNameStaysManual)
 {
     startGame();
     Server_Player *caster = players[game->getActivePlayer()];
@@ -303,4 +305,15 @@ TEST_F(ConditionPhasesTest, PlainMainStaysManual)
     GameEventStorage ges;
     resolve(caster, put(caster, "Test Add Bad", ZoneNames::STACK), ges);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
+}
+
+// Plain "Main" holds in either main phase (automated by #1757).
+TEST_F(ConditionPhasesTest, PlainMainHoldsInBothMainPhases)
+{
+    startGame();
+    Server_Player *caster = players[game->getActivePlayer()];
+    game->setActivePhase(kMain2);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test Add Plain Main", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
 }

@@ -408,7 +408,10 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
     info->set_always_reveal_top_card(getAlwaysRevealTopCard());
     info->set_always_look_at_top_card(getAlwaysLookAtTopCard());
 
-    const bool selfPlayerAsking = recipient == player || omniscient;
+    // #2325: the admin controlling a test player sees its zones as that player would.
+    const bool selfPlayerAsking =
+        recipient == player || omniscient ||
+        (recipient && player && player->getGame()->controlsTestPlayer(recipient, player->getPlayerId()));
     const bool zonesSelfCanSee = type != ServerInfo_Zone::HiddenZone;
     const bool otherPlayerAsking = recipient != player;
     const bool zonesOthersCanSee = type == ServerInfo_Zone::PublicZone;

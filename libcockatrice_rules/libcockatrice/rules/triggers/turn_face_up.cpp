@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ TurnFaceUp: a face-down permanent on a battlefield was turned face up (the flip command). ValidCard$ is
 // judged against the permanent as it is face up. The trigger fires on any flip that turns the permanent face up. A
 // flip sent with pay_cost pays the card's turn-face-up cost first (server_morph.cpp); a plain flip pays nothing, so

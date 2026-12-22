@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ TapsForMana: a permanent was tapped for mana through the server's mana path. ValidCard$ is judged against the
 // tapped permanent, Activator$ (You, Opponent) against whoever tapped it (its controller), and Produced$ against the
 // mana letters the tap added.

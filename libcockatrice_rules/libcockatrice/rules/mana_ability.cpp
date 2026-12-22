@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "mana_ability.h"
 
 #include "animate_spec.h"
@@ -1143,6 +1145,8 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         }
         if (type == QLatin1String("AllBasicLandType")) {
             result.types += basics;
+        } else if (type == QLatin1String("AllNonBasicLandType")) {
+            result.allNonBasicLandTypes = true; // expanded by the server, which has the library's land types
         } else if (type == QLatin1String("ChosenType")) {
             result.chosenType = true;
         } else if (type.contains(QLatin1Char(' ')) || type.startsWith(QLatin1String("Chosen")) ||

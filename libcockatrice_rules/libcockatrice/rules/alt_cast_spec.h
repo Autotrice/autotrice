@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_ALT_CAST_SPEC_H
 #define COCKATRICE_RULES_ALT_CAST_SPEC_H
 
@@ -135,18 +137,20 @@ enum class GiftGate
 /// @p link without its `Condition$ Kicked`; the server reads the gate itself and runs or skips the link.
 [[nodiscard]] ScriptAbility withoutKickedCondition(const ScriptAbility &link);
 
-
 /**
  * ALT-COST: a spell's `S:Mode$ AlternativeCost` static ("you may cast this spell without paying its mana cost if you
- * control a commander", "exile a blue card from your hand rather than pay", "have an opponent gain 3 life"). Parser only.
+ * control a commander", "exile a blue card from your hand rather than pay", "have an opponent gain 3 life"). Parser
+ * only.
  *
- * Supported: `ValidSA$ Spell` or `Spell.Self` on the card itself (`ValidCard$ Card.Self`, `ValidPlayer$ You`), a `Cost$`
- * that is `0` or a cost the server can pay from the pool (mana, `PayLife<n>`), an `EffectZone$`, and a condition
- * (`IsPresent$` with `PresentCompare$`, `Condition$ PlayerTurn|NotPlayerTurn`, `CheckSVar$`) that StaticCondition reads.
- * ALT-COST-PICK: one `ExileFromHand<N/valid>`, `Sac<N/valid>`, `Return<N/valid>`, `Discard<N/valid>`, `tapXType<N/valid>`
- * or `GainLife<N/Player.Opponent>` part is read into `picks` (the payer is asked which cards or which opponent). Anything
- * else (two such parts, other cost parts such as `Reveal`, `ManaRestriction$`, `Secondary$`, an
- * unreadable condition) keeps the kind but is not supported: the reasons say why and the card stays manual.
+ * Supported: `ValidSA$ Spell` or `Spell.Self` on the card itself (`ValidCard$ Card.Self`, `ValidPlayer$ You`), a
+ * `Cost$` that is `0` or a cost the server can pay from the pool (mana, `PayLife<n>`), an `EffectZone$`, and a
+ * condition
+ * (`IsPresent$` with `PresentCompare$`, `Condition$ PlayerTurn|NotPlayerTurn`, `CheckSVar$`) that StaticCondition
+ * reads. ALT-COST-PICK: one `ExileFromHand<N/valid>`, `Sac<N/valid>`, `Return<N/valid>`, `Discard<N/valid>`,
+ * `tapXType<N/valid>` or `GainLife<N/Player.Opponent>` part is read into `picks` (the payer is asked which cards or
+ * which opponent). Anything else (two such parts, other cost parts such as `Reveal`, `ManaRestriction$`, `Secondary$`,
+ * an unreadable condition) keeps the kind but is not supported: the reasons say why and the card stays manual. A
+ * `GainLife<N/Player.Other>` part makes every other player gain the life instead of one chosen opponent.
  */
 /// ALT-COST-PICK: a part of an alternative cost that needs the payer's choice and moves cards or life when it is paid.
 struct AltCostPick
@@ -156,14 +160,17 @@ struct AltCostPick
         ExileFromHand,     ///< `ExileFromHand<N/valid>`: exile N matching cards from the payer's hand
         Sacrifice,         ///< `Sac<N/valid>`: sacrifice N matching permanents the payer controls
         ReturnToHand,      ///< `Return<N/valid>`: return N matching permanents the payer controls to its owner's hand
-        OpponentGainsLife, ///< `GainLife<N/Player.Opponent>`: an opponent of the payer's choice gains N life
-        Discard,        ///< `Discard<N/valid>`: discard N matching cards from the hand
+        OpponentGainsLife, ///< `GainLife<N/Player.Opponent>`: an opponent of the payer's choice gains N life;
+                           ///< `GainLife<N/Player.Other>` (eachOther): every other player gains it
+        Discard,           ///< `Discard<N/valid>`: discard N matching cards from the hand
         ExileFromGrave, ///< Escape: `ExileFromGrave<N/valid>`: exile N matching other cards from the payer's graveyard
         Tap ///< alternative costs only: `tapXType<N/valid>`: tap N matching untapped permanents the payer controls
     } kind = ExileFromHand;
     bool self = false;        ///< COST-PAID-LKI, ability costs only: `Sac<N/CARDNAME>`, the ability's own permanent
     /// R6a: ability costs only: `Sac<N/OriginalHost/...>` names the grantor, not the receiving permanent.
     bool originalHost = false;
+    /// `GainLife<N/Player.Other>`: every other player gains the life (not just one opponent of the payer's choice).
+    bool eachOther = false;
     int count = 1;
     ValidSelector selector;   ///< the cards that may be picked (card kinds), without the colour words
     QStringList colors;       ///< colour words the card must have (`Blue`): all of them

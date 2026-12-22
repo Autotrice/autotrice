@@ -38,9 +38,9 @@ TEST(T6DurationAtEot, CopyPermanentEndStepDutyNames)
     EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Creature | AtEOT$ SacrificeCombat"));
     EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Creature | AtEOT$ YourSacrificeUpkeep"));
     EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Creature | AtEOT$ YourSacrifice"));
-    // Nothing at the end step returns a permanent to hand.
-    EXPECT_FALSE(supported("CopyPermanent | ValidTgts$ Creature | AtEOT$ Hand"));
-    EXPECT_TRUE(reasons("CopyPermanent | ValidTgts$ Creature | AtEOT$ Hand").contains("param:CopyPermanent.AtEOT"));
+    // The end step returns a permanent to hand (and the shared reader names the upkeep sacrifice).
+    EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Creature | AtEOT$ Hand"));
+    EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Creature | AtEOT$ SacrificeUpkeep"));
 }
 
 TEST(T6DurationAtEot, ChangeZoneEndStepDuty)
@@ -51,11 +51,8 @@ TEST(T6DurationAtEot, ChangeZoneEndStepDuty)
                           "GainControl$ True | AtEOT$ YourSacrifice"));
     EXPECT_TRUE(supported("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
                           "AtEOT$ Exile"));
-    EXPECT_FALSE(supported("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ Remembered | "
-                           "AtEOT$ Hand"));
-    EXPECT_TRUE(reasons("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ Remembered | "
-                        "AtEOT$ Hand")
-                    .contains("param:ChangeZone.AtEOT"));
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ Remembered | "
+                          "AtEOT$ Hand"));
     // Only a card that arrives on the battlefield leaves a permanent behind.
     EXPECT_FALSE(supported("ChangeZone | Origin$ Battlefield | Destination$ Graveyard | Defined$ Remembered | "
                            "AtEOT$ Exile"));
@@ -91,6 +88,24 @@ TEST(T6DurationAtEot, ChangeZoneStaticEffect)
                           "Destination$ Battlefield | StaticEffect$ Animate",
                           "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Skeleton | "
                           "RemoveAllAbilities$ True\n"));
+    // #2268: the imprinted or remembered card from a graveyard gets it too (planCards on the server).
+    EXPECT_TRUE(supported("ChangeZone | Defined$ Imprinted | Origin$ Graveyard | Destination$ Battlefield | "
+                          "StaticEffect$ Animate",
+                          "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Zombie\n"));
+    // (A lone Remembered link has no producer of its own; only the StaticEffect$ reason matters here.)
+    EXPECT_FALSE(reasons("ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Battlefield | "
+                         "StaticEffect$ Animate",
+                         "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Zombie\n")
+                     .contains("param:ChangeZone.StaticEffect"));
+    // From the battlefield the server refuses those forms, so they stay manual.
+    for (const char *defined : {"Remembered", "Imprinted", "ChosenCard"}) {
+        const QByteArray ability = QByteArray("ChangeZone | Defined$ ") + defined +
+                                   " | Origin$ Battlefield | Destination$ Battlefield | StaticEffect$ Animate";
+        EXPECT_TRUE(reasons(ability.constData(),
+                            "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Zombie\n")
+                        .contains("param:ChangeZone.StaticEffect"))
+            << defined;
+    }
     // A granted static ability is not an animation the server applies.
     EXPECT_FALSE(supported("ChangeZone | ValidTgts$ Creature.YouOwn | Origin$ Graveyard | "
                            "Destination$ Battlefield | StaticEffect$ Animate",

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_TRIGGER_SPEC_H
 #define COCKATRICE_RULES_TRIGGER_SPEC_H
 
@@ -297,6 +299,9 @@ struct TriggerSpec
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     bool damagedBySource =
         false; ///< ChangesZone (dies): `DamagedBy` lifted out of `ValidCard$`; this turn's damage from the watcher
+    /// Destroyed: only a Dies event whose card was destroyed (a Destroy effect, lethal damage or deathtouch) offers it,
+    /// not a sacrifice, zero toughness or the legend rule (#2269, CR 701.8).
+    bool destroyedOnly = false;
     /// ChangesZone: `NotThisAbility$ True`, the card did not change zone because of this trigger's own ability
     /// (Kodama of the East Tree: the permanent its effect put onto the battlefield does not set it off again).
     bool notThisAbility = false;

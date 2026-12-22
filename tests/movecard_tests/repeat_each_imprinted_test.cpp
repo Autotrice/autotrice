@@ -94,6 +94,9 @@ const char *kScripts[][2] = {
     {"cards",
      "Name:Test Cards\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | "
      "RepeatSubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Imprinted | NumCards$ 1\n"},
+    {"copy",
+     "Name:Test Copy\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | UseImprinted$ True | "
+     "RepeatSubAbility$ DBCopy\nSVar:DBCopy:DB$ CopyPermanent | Defined$ Imprinted\n"},
 };
 
 std::string makeDeck()
@@ -102,7 +105,7 @@ std::string makeDeck()
     for (int i = 0; i < 26; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Hurt", "Test Cards"}) {
+    for (const char *name : {"Test Hurt", "Test Cards", "Test Copy"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -264,6 +267,20 @@ TEST_F(RepeatEachImprintedTest, ReadingTheIterationCardAsACardStaysManual)
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1) << "a refusal changes nothing";
+}
+
+TEST_F(RepeatEachImprintedTest, CopyPermanentOfTheIterationCardMakesATokenCopyAndUndoRemovesIt)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Copy", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2) << "the bear and its token copy";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
 }
 
 TEST_F(RepeatEachImprintedTest, AutomationOffAutomatesNothing)

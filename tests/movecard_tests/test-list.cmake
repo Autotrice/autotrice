@@ -139,6 +139,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_foretell_rest_test
   copy_spell_defined_test
   copypermanent_defined_test
+  count_expr_1909_test
   count_imprinted_exiled_test
   count_laststate_fallback_test
   counter_defined_target_test
@@ -185,10 +186,12 @@ set(MOVECARD_STANDARD_TESTS
   fix_1933_repeateach_frame_test
   fix_1940_tgt_constraints_enforcement_test
   fix_2106_archon_valor_cast_test
+  fix_2121_charm_targets_test
   gain_control_newcontroller_test
   game_state_snapshot_test
   grant_static_abilities_test
   graveyard_keyword_grant_test
+  hand_size_hold_test
   hiddenkeyword_test
   host_identity_test
   changezone_facedown_test
@@ -457,6 +460,7 @@ set(MOVECARD_STANDARD_TESTS
   may_play_live_limit_test
   minigames2_test
   morph_test
+  multi_target_slots_test
   multi_targets_test
   multiply_counter_test
   must_attack_bars_test
@@ -662,12 +666,16 @@ set(MOVECARD_STANDARD_TESTS
   t6_repeateach_remembered_values_a_test
   t6_repl_count_events_test
   t6_etb_modifiers_a_test
+  t6_sel_combat_refs_test
   t6u_bookkeeping_storesvar_test
   t6u_choice_apis_a_test
   t6u_animate_pump_effect_a_test
   t6u_mech_mutate_test
   t6u_param_other_a_test
   t6u_static_granted_c_test
+  t8_056_zone_moves_small_single_effect_pieces_option_test
+  t8_005_selector_terms_x_binding_combat_groups_shares_test
+  t8_060_effect_options_small_single_effect_pieces_4_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -775,12 +783,15 @@ set(MOVECARD_STANDARD_TESTS
   t6_repl_draw_bodies_test
   t6_tgt_constraints_b_test
   t6_tgt_validtgts_on_untargeted_apis_a_test
+  t6_tgt_validtgts_on_untargeted_apis_b_test
   train_t6u_spell_mana_turn_b_test
   t6u_counters_test
   t6u_library_hand_test
   t6_zone_origin_destination_b_test
   t6u_changezone_test
   t6u_choice_apis_b_test
+  t8_008_zone_move_options_smaller_keys_part_1_test
+  t8_279_static_abilities_small_single_effect_pieces_1_p1_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test
@@ -808,6 +819,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_source_counter_test
   turn_after_leave_test
   turn_autoadvance_test
+  history_entry_card_test
   turn_face_down_test
   turn_face_up_effect_test
   turned_face_up_test
@@ -820,6 +832,7 @@ set(MOVECARD_STANDARD_TESTS
   undo_rewind_vote_test
   undo_rewind_resync_test
   undo_snapshot_entries_test
+  undo_top_rewind_test
   undo_to_point_test
   unearth_timing_test
   unless_nonmana_test
@@ -837,6 +850,7 @@ set(MOVECARD_STANDARD_TESTS
   valid_selector_shares_server_test
   valid_shares_paired_test
   valid_stat_x_test
+  valid_targets_meta_test
   values_in_comparisons_test
   venture_rooms_test
   venture_test

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "pt_static.h"
 
 #include "combat_restriction.h"
@@ -14,7 +16,8 @@ namespace rules
 namespace
 {
 
-/// An integer, `X` or `-X`. Records why when it can't be used.
+/// An integer, a named SVar (`X`), inline `Count$...` text, or either negated (`-X`). Records why when it can't be
+/// used.
 bool parseAmount(const ScriptAbility &ability,
                  const QString &key,
                  const QMap<QString, QString> &svars,
@@ -33,8 +36,8 @@ bool parseAmount(const ScriptAbility &ability,
         return true;
     }
     const bool negate = text.startsWith(QLatin1Char('-'));
-    if (negate) {
-        text = text.mid(1);
+    if (negate || text.startsWith(QLatin1Char('+'))) {
+        text = text.mid(1).trimmed();
     }
     bool perAffected = false;
     if (text.startsWith(QLatin1String("Affected"))) {
@@ -64,11 +67,8 @@ bool parseAmount(const ScriptAbility &ability,
         }
         perAffected = true;
     }
-    if (!svars.contains(text)) {
-        reasons.append(QStringLiteral("svar-missing:") + text);
-        return false;
-    }
-    const CountExpr expr = CountExpr::parse(svars.value(text), svars);
+    // A named SVar, or inline Count$ text (which Forge also allows where an amount is expected).
+    const CountExpr expr = CountExpr::parseAmount(text, svars);
     if (!expr.isSupported()) {
         reasons.append(expr.unsupported);
         return false;

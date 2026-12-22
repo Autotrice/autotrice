@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_COPY_SPEC_H
 #define COCKATRICE_RULES_COPY_SPEC_H
 
@@ -181,8 +183,10 @@ struct CopySpec
     /// `ParentTarget`), the cards a selector names (`Valid <selector>`, `ValidExile` / `ValidHand` /
     /// `ValidLibrary`, `ValidGraveyard`), the trigger's event object (`Triggered*LKICopy`; `CloneTarget$` also
     /// reads the live forms) or the triggering spell's targets (`TriggeredSpellAbilityTargets`). `Exiled` is
-    /// Forge's other spelling of `ExiledWith`. CopySpec::parse and effects/copy_permanent.cpp's support check both
-    /// read it, so the two stay one list.
+    /// Forge's other spelling of `ExiledWith`. CopySpec::parse reads it for every copy API;
+    /// effects/copy_permanent.cpp's support check narrows it for CopyPermanent to the subjects that handler plans
+    /// (#2305) and keeps the whole list for Clone, so a form read here but not copied there stays manual with a defined
+    /// reason.
     static bool isSubjectForm(const QString &value);
 };
 

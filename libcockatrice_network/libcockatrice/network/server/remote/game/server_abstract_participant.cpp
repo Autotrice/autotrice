@@ -7,6 +7,7 @@
 #include "effect_handler.h"
 #include "effect_support.h"
 #include "game/server_abstract_player.h"
+#include "libcockatrice/protocol/pb/command_test_player.pb.h"
 #include "libcockatrice/protocol/pb/event_leave.pb.h"
 #include "libcockatrice/protocol/pb/game_commands.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h"
@@ -57,6 +58,7 @@
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand_size.pb.h>
 #include <libcockatrice/protocol/pb/command_kick_from_game.pb.h>
 #include <libcockatrice/protocol/pb/command_leave_game.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -149,6 +151,10 @@ void Server_AbstractParticipant::getProperties(ServerInfo_PlayerProperties &resu
     result.set_spectator(isSpectator());
     result.set_judge(isJudge());
     result.set_ping_seconds(pingTime);
+    if (isTestPlayer()) {
+        result.set_test_player(true);
+        result.set_test_player_controller_id(testPlayerControllerId);
+    }
     getPlayerProperties(result);
 }
 
@@ -391,6 +397,16 @@ Response::ResponseCode Server_AbstractParticipant::cmdRewindVote(const Command_R
     return rewindvote::vote(game, playerId, cmd.vote(), ges);
 }
 
+Response::ResponseCode Server_AbstractParticipant::cmdKeepHandSize(const Command_KeepHandSize & /*cmd*/,
+                                                                   ResponseContainer & /*rc*/,
+                                                                   GameEventStorage &ges)
+{
+    if (isSpectator() || !game->getGameStarted()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    return game->keepHandSize(playerId, ges) ? Response::RespOk : Response::RespContextError;
+}
+
 Response::ResponseCode Server_AbstractParticipant::cmdPromptResponse(const Command_PromptResponse & /*cmd*/,
                                                                      ResponseContainer & /*rc*/,
                                                                      GameEventStorage & /*ges*/)
@@ -530,6 +546,20 @@ Server_AbstractParticipant::cmdJudge(const Command_Judge &cmd, ResponseContainer
     return Response::RespOk;
 }
 
+Response::ResponseCode Server_AbstractParticipant::cmdAddTestPlayer(const Command_AddTestPlayer &cmd,
+                                                                    ResponseContainer &rc,
+                                                                    GameEventStorage &ges)
+{
+    return game->addTestPlayer(this, cmd, rc, ges);
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdRemoveTestPlayer(const Command_RemoveTestPlayer &cmd,
+                                                                       ResponseContainer & /*rc*/,
+                                                                       GameEventStorage &ges)
+{
+    return game->removeTestPlayer(this, cmd.player_id(), ges);
+}
+
 Response::ResponseCode Server_AbstractParticipant::cmdReadyStart(const Command_ReadyStart & /*cmd*/,
                                                                  ResponseContainer & /*rc*/,
                                                                  GameEventStorage & /*ges*/)
@@ -552,17 +582,31 @@ Server_AbstractParticipant::cmdGameSay(const Command_GameSay &cmd, ResponseConta
         }
     }
 
-    if (!userInterface->addSaidMessageSize(static_cast<int>(cmd.message().size()))) {
+    // A test player (#2325) has no session: its controlling admin speaks for it, on the admin's flood budget and
+    // under the admin's name in the chat log.
+    const Server_AbstractParticipant *speaker = this;
+    if (isTestPlayer()) {
+        speaker = game->getParticipants().value(testPlayerControllerId, nullptr);
+        if (speaker == nullptr) {
+            return Response::RespContextError;
+        }
+    }
+    Server_AbstractUserInterface *speakerInterface = speaker->getUserInterface();
+    if (speakerInterface && !speakerInterface->addSaidMessageSize(static_cast<int>(cmd.message().size()))) {
         return Response::RespChatFlood;
     }
     Event_GameSay event;
     event.set_message(cmd.message());
     ges.enqueueGameEvent(event, playerId);
 
+    const ServerInfo_User *speakerInfo = speaker->getUserInfo();
+    QString loggedName = QString::fromStdString(speakerInfo->name());
+    if (speaker != this) {
+        loggedName += QStringLiteral(" as ") + QString::fromStdString(userInfo->name());
+    }
     game->getRoom()->getServer()->getDatabaseInterface()->logMessage(
-        userInfo->id(), QString::fromStdString(userInfo->name()), QString::fromStdString(userInfo->address()),
-        textFromStdString(cmd.message()), Server_DatabaseInterface::MessageTargetGame, game->getGameId(),
-        game->getDescription());
+        speakerInfo->id(), loggedName, QString::fromStdString(speakerInfo->address()), textFromStdString(cmd.message()),
+        Server_DatabaseInterface::MessageTargetGame, game->getGameId(), game->getDescription());
 
     return Response::RespOk;
 }
@@ -705,7 +749,7 @@ Response::ResponseCode Server_AbstractParticipant::cmdNextTurn(const Command_Nex
         return Response::RespFunctionNotAllowed;
     }
 
-    game->passTurn();
+    game->passTurn(true); // a judge's pass is forced: it does not wait on a hand over its limit
     return Response::RespOk;
 }
 
@@ -966,7 +1010,8 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     const GameCommand &command = *effective;
     const auto type = (GameCommand::GameCommandType)getPbExtension(command);
     if (type == GameCommand::LEAVE_GAME || type == GameCommand::KICK_FROM_GAME ||
-        type == GameCommand::PROPOSE_SHORTCUT || type == GameCommand::STOP_SHORTCUT) {
+        type == GameCommand::PROPOSE_SHORTCUT || type == GameCommand::STOP_SHORTCUT ||
+        type == GameCommand::ADD_TEST_PLAYER || type == GameCommand::REMOVE_TEST_PLAYER) {
         return dispatchGameCommand(command, rc, ges); // a shortcut's repeats are processGameCommand calls of their own
     }
     QElapsedTimer totalTimer;
@@ -1012,8 +1057,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     std::optional<undoentries::Scope> undoScope;
     if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA) {
         bool labelHidden = false;
-        const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden);
-        undoScope.emplace(g, getPlayerId(), label, undoentries::ScopeKind::Command, labelHidden);
+        undoentries::CardIdentity card;
+        const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden, &card);
+        undoScope.emplace(g, getPlayerId(), label, undoentries::ScopeKind::Command, labelHidden, card);
     }
     const MovedPermanentSpell movedSpell = movedPermanentSpell(g, getPlayerId(), command);
     auto *drawingPlayer = qobject_cast<Server_Player *>(g->getPlayers().value(getPlayerId()));
@@ -1112,6 +1158,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
         g->applyAdvisorySbas(ges, isUndo);
     }
+    // HAND-SIZE-HOLD: a discard (or any change) that brings the held hand within its limit lets the turn go on.
+    bool handHoldReleased = false;
+    if (response == Response::RespOk && g->handSizeHeldPlayer() != -1 && type != GameCommand::NEXT_TURN &&
+        type != GameCommand::KEEP_HAND_SIZE) {
+        handHoldReleased = g->releaseHandSizeHoldIfMet(ges);
+    }
     const qint64 sbaNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     serverrules::flushPlayState(g, ges);
@@ -1130,7 +1182,8 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         Server_AbstractParticipant *const active = g->getParticipants().value(g->getActivePlayer(), nullptr);
         const bool drawHopPending = !handDraw && active && active->pendingDrawHopEpoch == g->getTurnHistoryEpoch() &&
                                     g->getActivePhase() == drawPhase;
-        const bool turnStart = g->takeTurnStart() && type == GameCommand::NEXT_TURN;
+        const bool turnStart = g->takeTurnStart() && (type == GameCommand::NEXT_TURN ||
+                                                      type == GameCommand::KEEP_HAND_SIZE || handHoldReleased);
         // A rewind holds the server's step advance until a player acts; an undo itself is not that action.
         if (type != GameCommand::UNDO_RESOLVE && type != GameCommand::UNDO_MANA) {
             undoentries::releaseAutoAdvanceHold(g);
@@ -1153,6 +1206,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         // A refused command is kept when it changed something anyway (finish pushes nothing for an empty delta): a
         // half-done command's changes must stay undoable.
         undoScope->finish(!justPaused && !g->getPendingResolve() && getManaActionsRecorded() == manaBefore);
+        // finish() may have pushed this command's entry after the flush above: publish it now, not with the next
+        // command.
+        g->flushRulesState(ges);
     }
     if (response == Response::RespOk && journaled.gated && g->getGameStarted()) {
         g->getJournal().record(g, getPlayerId(), command, journaled); // L1: after this command's own offers and prompts
@@ -1319,6 +1375,12 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
         case GameCommand::UNDO_RESOLVE:
             return cmdUndoResolve(command.GetExtension(Command_UndoResolve::ext), rc, ges);
             break;
+        case GameCommand::ADD_TEST_PLAYER:
+            return cmdAddTestPlayer(command.GetExtension(Command_AddTestPlayer::ext), rc, ges);
+        case GameCommand::REMOVE_TEST_PLAYER:
+            return cmdRemoveTestPlayer(command.GetExtension(Command_RemoveTestPlayer::ext), rc, ges);
+        case GameCommand::KEEP_HAND_SIZE:
+            return cmdKeepHandSize(command.GetExtension(Command_KeepHandSize::ext), rc, ges);
         case GameCommand::REWIND_VOTE:
             return cmdRewindVote(command.GetExtension(Command_RewindVote::ext), rc, ges);
         case GameCommand::PROMPT_RESPONSE:

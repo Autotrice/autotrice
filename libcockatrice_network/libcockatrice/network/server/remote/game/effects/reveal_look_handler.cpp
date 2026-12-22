@@ -637,16 +637,19 @@ private:
         if (remember) {
             ctx.remembered->produced = true; // even a reveal of nothing: Remembered$Amount is then 0
         }
+        // CR 118.3: an unless-cost payment link (PayerIsYou$) judges "you" in RevealValid$ against the payer.
+        const bool payerIsYou = link.param(QStringLiteral("PayerIsYou")).trimmed() == QLatin1String("True");
         for (Server_Player *p : players) {
             Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
             if (!hand) {
                 return QStringLiteral("%1's hand is unavailable").arg(p->getPlayerName());
             }
+            const bool yours = payerIsYou || p == ctx.caster;
             QList<Server_Card *> candidates;
             for (Server_Card *c : hand->getCards()) {
-                const rules::Match m = anyCard ? rules::Match::Yes
-                                               : selector.matches(serverrules::factsOf(*ctx.library, c, p == ctx.caster,
-                                                                                       c == ctx.sourcePermanent));
+                const rules::Match m =
+                    anyCard ? rules::Match::Yes
+                            : selector.matches(serverrules::factsOf(*ctx.library, c, yours, c == ctx.sourcePermanent));
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
                         .arg(p->getPlayerName(), link.param(QStringLiteral("RevealValid")));

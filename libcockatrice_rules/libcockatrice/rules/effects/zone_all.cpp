@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // ChangeZoneAll and SacrificeAll: the support side. The resolve side is game/effects/zone_all_handler.cpp in the
 // network library.
 
@@ -117,6 +119,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "RememberChanged",
                                           "LibraryPosition",
                                           "RandomOrder",
+                                          "Random",
                                           "UseAllOriginZones",
                                           "Tapped",
                                           "Defined",
@@ -128,7 +131,10 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "ForgetChanged",
                                           "RememberLKI",
                                           "Imprint",
-                                          "Hidden"};
+                                          "ExileFaceDown",
+                                          "Hidden",
+                                          "WithCountersType",
+                                          "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
     // nothing. Any other value would name them to the table.
@@ -164,6 +170,14 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         reasons.append(QStringLiteral("targets:ChangeZoneAll"));
     }
     const ZoneMoveSpec spec = ZoneMoveSpec::parse(ability);
+    // Random$ True: the moved cards are put in a random order. A move into a shuffled library already is
+    // (Mine, Mine, Mine!); anywhere else the server keeps the script order, so it stays manual.
+    if (ability.has(QStringLiteral("Random")) &&
+        (ability.param(QStringLiteral("Random")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True") || !spec.hasDestination ||
+         spec.destination != ZoneMoveSpec::Zone::Library)) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.Random"));
+    }
     // RememberChanged$ True: the cards the link moves are remembered for the later links of the resolve. Any other
     // value (or a leftover from another resolve) stays manual.
     if (ability.has(QStringLiteral("RememberChanged")) &&
@@ -206,6 +220,14 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
          spec.origins.first() == ZoneMoveSpec::Zone::Battlefield)) {
         reasons.append(QStringLiteral("param:ChangeZoneAll.Tapped"));
     }
+    // ZONE-MOVE-OPTIONS: `WithCountersType$` / `WithCountersAmount$` on a mass move onto the battlefield. The shared
+    // reader judges the counter names and the amount; the origin is any zone the batch moves out of (the origin shape
+    // itself is checked above).
+    reasons.append(
+        counterShapeReasons(ability,
+                            {QStringLiteral("Hand"), QStringLiteral("Graveyard"), QStringLiteral("Battlefield"),
+                             QStringLiteral("Exile"), QStringLiteral("Library")},
+                            QStringLiteral("Battlefield"), svars, QStringLiteral("ChangeZoneAll")));
     if (ability.has(QStringLiteral("GainControl"))) {
         const QString val = ability.param(QStringLiteral("GainControl")).trimmed();
         if ((val != QLatin1String("True") && val != QLatin1String("False")) ||
@@ -214,26 +236,22 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             reasons.append(QStringLiteral("param:ChangeZoneAll.GainControl"));
         }
     }
+    // ZONE-MOVE-OPTIONS: `ExileFaceDown$ True` exiles the moved cards face down. The spec judges the destination
+    // (a move that does not end in exile cannot be face down); only the value is left to check here.
+    if (ability.has(QStringLiteral("ExileFaceDown")) &&
+        ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.ExileFaceDown"));
+    }
     bool playerTargeted = false;
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-        // Several targets (TargetMin$ / TargetMax$ above 1): each target player's zone is acted on in turn. Only
-        // fixed bounds are read; a computed one (TargetMax$ X) stays manual.
-        // A bound that does not parse, or a minimum above the maximum, stays manual.
-        const auto fixedBound = [&](const char *key, int &value) {
-            if (!ability.has(QLatin1String(key))) {
-                return true;
-            }
-            bool ok = false;
-            value = ability.param(QLatin1String(key)).trimmed().toInt(&ok);
-            return ok;
-        };
-        int minTargets = 0;
-        int maxTargets = 1;
+        // Several targets (TargetMin$ / TargetMax$ above 1): each target player's zone is acted on in turn
+        // (zone_all_handler declares multipleTargets). The shared target planner judges the bounds: a plain
+        // integer, or an amount the server works out at resolve (TargetMax$ MaxTgt from an SVar). An amount it
+        // can't count, or a minimum above the maximum, stays manual.
+        const QMap<QString, QString> noSvars;
         playerTargeted = target.players != TargetSpec::None && !target.hasCards && target.isSupported() &&
-                         fixedBound("TargetMin", minTargets) && fixedBound("TargetMax", maxTargets) &&
-                         (!ability.has(QStringLiteral("TargetMin")) || !ability.has(QStringLiteral("TargetMax")) ||
-                          minTargets <= maxTargets);
+                         targetCountReasons(ability, svars ? *svars : noSvars).isEmpty();
     }
     // A missing ChangeType$ is every card, as the resolver reads it (zone_all_handler.cpp).
     for (const QString &alt :

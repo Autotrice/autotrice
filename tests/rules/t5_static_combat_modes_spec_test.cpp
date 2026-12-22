@@ -62,11 +62,11 @@ TEST(T5StaticCombatModes, CantAttackSelfIsAutomated)
     expectSupported(QStringLiteral("Mode$ CantAttack | ValidCard$ Card.Self"));
 }
 
-// Giant Turtle / Halls of Mist: "attacked during its controller's last turn" needs a per-card record of the previous
-// turn of that controller, which the turn history does not keep.
-TEST(T5StaticCombatModes, CantAttackAttackedLastTurnStaysManual)
+// Giant Turtle / Halls of Mist: "attacked during its controller's last turn" is read from the turn history's
+// per-controller record of last turn's attackers (TurnHistory::attackersLastTurnByController; automated by #2042).
+TEST(T5StaticCombatModes, CantAttackAttackedLastTurnIsRead)
 {
-    expectManual(QStringLiteral("Mode$ CantAttack | ValidCard$ Card.Self+attackedLastTurn"));
+    expectSupported(QStringLiteral("Mode$ CantAttack | ValidCard$ Card.Self+attackedLastTurn"));
 }
 
 // Medomai the Ageless: the board the condition is measured on has no "this turn is an extra turn" fact.

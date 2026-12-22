@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Scry, Surveil and Dig: the support side. The resolve side is game/effects/library_look_handler.cpp in the network
 // library. Each looks at the top N cards of a library and lets the looking player order or pick among them through the
 // prompt protocol. Only the plain shapes are automated: N is a number up to kMaxLook; Dig takes a number of cards
@@ -50,8 +52,19 @@ void checkOptionalForCaster(const ScriptAbility &ability, QStringList &reasons)
 
 QStringList checkScry(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ScryNum", "Defined"};
+    // T6-VALIDTGTS: `ValidTgts$ Player` names the player who scries: the handler looks at that player's library and
+    // asks them to order it. The arrow is the link's own (one player), and `Defined$` may not name another player.
+    QSet<QString> allowed = {"ScryNum", "Defined"};
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        allowed.unite({QStringLiteral("ValidTgts"), QStringLiteral("TargetMin"), QStringLiteral("TargetMax"),
+                       QStringLiteral("TgtPrompt")});
+    }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    reasons.append(playerOnlyTargetReasons(ability));
+    if (ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
+        ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+        reasons.append(QStringLiteral("param:Scry.Defined"));
+    }
     checkOptionalForCaster(ability, reasons);
     if (!ability.has(QStringLiteral("ScryNum"))) {
         // Without ScryNum$ it is scry 1, as in Forge.

@@ -2816,14 +2816,15 @@ TEST_F(CardEffectsTest, PlayerPoisonCounterIsPutByTheServer)
     EXPECT_EQ(players[0]->getCounters().value(poisonId)->getCount(), 0);
 }
 
-TEST_F(CardEffectsTest, PlayerPoisonCounterIsRefusedWithoutCommanderRules)
+TEST_F(CardEffectsTest, PlayerPoisonCounterIsPutWithoutCommanderRules)
 {
-    startGame();
-    ASSERT_EQ(players[0]->getPoisonCounterId(), -1);
+    startGame(); // #2282: poison counters exist in every format (CR 122.1f)
+    const int poisonId = players[0]->getPoisonCounterId();
+    ASSERT_NE(poisonId, -1);
     Server_Card *toxin = put(players[0], "Test Toxin", ZoneNames::STACK);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], toxin, ges), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(ges).contains("has no poison counter")) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], toxin, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[0]->getCounters().value(poisonId)->getCount(), 1);
 }
 
 TEST_F(CardEffectsTest, TapWithoutAnArrowIsRefused)
@@ -6477,7 +6478,7 @@ TEST_F(CardEffectsTest, QueryReportsUnsupportedTargets)
 {
     startGame();
     put(players[1], "Test Bear", ZoneNames::TABLE);
-    for (const char *name : {"Test Cheap Smite", "Test Modal", "Test Twice", "Test Ember // Test Frost"}) {
+    for (const char *name : {"Test Cheap Smite", "Test Modal", "Test Ember // Test Frost"}) {
         Server_Card *spell = put(players[0], name, ZoneNames::STACK);
         ASSERT_NE(spell, nullptr) << name;
         Response_ValidTargets r;

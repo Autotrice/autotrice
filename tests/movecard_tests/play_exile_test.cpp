@@ -573,8 +573,10 @@ TEST_F(PlayExileTest, DigDoesNotImprintOntoASourceThatLeftTheBattlefield)
         GameEventStorage ges;
         resolveCard(me, offer, ges);
     }
-    // Refused rather than silently dropping the imprint: nothing is exiled and nothing is imprinted.
-    EXPECT_EQ(me->getZones().value(ZoneNames::EXILE)->getCards().size(), exileBefore);
+    // The trigger still does what it can (CR 608.2): the two cards are exiled. The Digger in the graveyard is a new
+    // object (CR 400.7), so nothing is imprinted onto it; since #1953 the resolve keeps those cards in its own memory.
+    ASSERT_NE(offer, nullptr);
+    EXPECT_EQ(me->getZones().value(ZoneNames::EXILE)->getCards().size(), exileBefore + 2);
     EXPECT_TRUE(digger->getImprintedCards().isEmpty());
 }
 

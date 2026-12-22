@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_TRIGGER_MODE_H
 #define COCKATRICE_RULES_TRIGGER_MODE_H
 
@@ -116,6 +118,7 @@ struct TriggerContext
     bool damageCombat = false;      ///< combat damage
     int damageAmount = 0;           ///< how much was dealt (DamageAmount$)
     bool damagedBySource = false;   ///< Dies events: the watcher dealt damage to the dead card this turn
+    bool destroyed = false;         ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
     int counterTotal = 0;           ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
     QStringList activationKinds;  ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")

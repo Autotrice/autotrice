@@ -138,6 +138,20 @@ const char *kScripts[][2] = {
     {"counterfont", "Name:Test Counter Font\nManaCost:3\nTypes:Artifact\n"
                     "A:AB$ Draw | Cost$ 5 T | NumCards$ 1 | ReduceCost$ X\n"
                     "SVar:X:Count$YourCountersPoison\n"},
+    // #2296: "costs {2} less if you were the starting player" and "{1} less for each turn you've taken".
+    {"opener", "Name:Test Opener\nManaCost:4 R\nTypes:Sorcery\n"
+               "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
+               "SVar:X:Count$StartingPlayer.2.0\n"},
+    {"veteran", "Name:Test Veteran\nManaCost:4 R\nTypes:Sorcery\n"
+                "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
+                "SVar:X:Count$YourTurns\n"},
+    // #2296: "costs {1} less at night" and "{2} less during your main phase".
+    {"nocturne", "Name:Test Nocturne\nManaCost:4 R\nTypes:Sorcery\n"
+                 "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
+                 "SVar:X:Count$Night.1.0\n"},
+    {"zenith", "Name:Test Zenith\nManaCost:4 R\nTypes:Sorcery\n"
+               "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
+               "SVar:X:Count$InOwnMainPhase.2.0\n"},
     // `ValidTarget$Spell.Creature`: only a creature spell, not a creature permanent.
     {"dispute", "Name:Test Dispute\nManaCost:4 U\nTypes:Instant\n"
                 "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | ValidTarget$Spell.Creature | "
@@ -153,7 +167,8 @@ std::string makeDeck(bool withBanner)
     }
     for (const char *name : {"Test Charm", "Test Bear", "Test Font", "Test Unbound", "Test Husk", "Test Dismissal",
                              "Test Rock", "Test Oiled", "Test Fast Forward", "Test Boon", "Test Tax", "Test Sloth",
-                             "Test Counter Font", "Test Dispute"}) {
+                             "Test Counter Font", "Test Dispute", "Test Opener", "Test Veteran", "Test Nocturne",
+                             "Test Zenith"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -402,7 +417,54 @@ TEST(ReduceCostAmountParse, TalliesAndTheFormsThatStayManual)
     EXPECT_TRUE(parse("PlayerCountOpponents$CardsDrawn").isSupported());
     EXPECT_FALSE(parse("Count$ValidLibrary Dragon.YouOwn").isSupported());
     EXPECT_FALSE(parse("Count$ValidBattlefield,Hand Artifact").isSupported());
-    EXPECT_FALSE(parse("Count$StartingPlayer.0.1").isSupported());
+    // #2296: the cost board fills who started the game, so the reduction is applied (StartingPlayerIsReadAtPricing).
+    EXPECT_TRUE(parse("Count$StartingPlayer.0.1").isSupported());
+}
+
+TEST_F(ReduceCostAmountTest, StartingPlayerIsReadAtPricing)
+{
+    startGame();
+    const int starting = game->getStartingPlayer();
+    ASSERT_GE(starting, 0);
+    Server_Player *first = players[0]->getPlayerId() == starting ? players[0] : players[1];
+    Server_Player *second = first == players[0] ? players[1] : players[0];
+    EXPECT_EQ(priced(first, put(first, "Test Opener", ZoneNames::STACK)), "2 R");
+    EXPECT_EQ(priced(second, put(second, "Test Opener", ZoneNames::STACK)), "4 R");
+}
+
+TEST_F(ReduceCostAmountTest, YourTurnsIsReadAtPricing)
+{
+    startGame();
+    Server_Player *p = players[0];
+    const int taken = game->getTurnsTaken(p->getPlayerId());
+    ASSERT_LE(taken, 4);
+    EXPECT_EQ(priced(p, put(p, "Test Veteran", ZoneNames::STACK)),
+              taken == 4 ? std::string("R") : std::to_string(4 - taken) + " R");
+}
+
+TEST_F(ReduceCostAmountTest, NightIsReadAtPricing)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setDayTime(Server_Game::DayTime::Day);
+    EXPECT_EQ(priced(p, put(p, "Test Nocturne", ZoneNames::STACK)), "4 R");
+    game->setDayTime(Server_Game::DayTime::Night);
+    EXPECT_EQ(priced(p, put(p, "Test Nocturne", ZoneNames::STACK)), "3 R");
+}
+
+TEST_F(ReduceCostAmountTest, OwnMainPhaseIsReadAtPricing)
+{
+    startGame();
+    Server_Player *active = game->getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
+    Server_Player *other = active == players[0] ? players[1] : players[0];
+    for (const int phase : {3, 9}) { // both main phases
+        game->setActivePhase(phase);
+        EXPECT_EQ(priced(active, put(active, "Test Zenith", ZoneNames::STACK)), "2 R") << "phase " << phase;
+    }
+    game->setActivePhase(5); // declare attackers: not a main phase
+    EXPECT_EQ(priced(active, put(active, "Test Zenith", ZoneNames::STACK)), "4 R");
+    game->setActivePhase(3);
+    EXPECT_EQ(priced(other, put(other, "Test Zenith", ZoneNames::STACK)), "4 R"); // not their turn
 }
 
 TEST_F(ReduceCostAmountTest, TotalCommanderCastsReadTheTaxCounters)

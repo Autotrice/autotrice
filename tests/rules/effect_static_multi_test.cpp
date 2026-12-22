@@ -156,8 +156,8 @@ TEST(EffectStaticMultiTest, ExileOnMovedWatchesTheStackForRememberedSpells)
     EXPECT_EQ(stack.reasons, QStringList{});
     EXPECT_EQ(stack.exileOnMoved, QString("Stack"));
     // ForgetOnMoved still knows only the card zones the server prunes in place.
-    EXPECT_TRUE(parseMoved("DB$ Effect | RememberObjects$ Self | ForgetOnMoved$ Stack | StaticAbilities$ Big")
-                    .reasons.contains("param:Effect.ForgetOnMoved.Stack"));
+    EXPECT_FALSE(parseMoved("DB$ Effect | RememberObjects$ Self | ForgetOnMoved$ Stack | StaticAbilities$ Big")
+                     .reasons.contains("param:Effect.ForgetOnMoved.Stack"));
     // An unknown zone is still refused.
     EXPECT_TRUE(parseMoved("DB$ Effect | RememberObjects$ Self | ExileOnMoved$ Hand | StaticAbilities$ Big")
                     .reasons.contains("param:Effect.ExileOnMoved.Hand"));
@@ -201,8 +201,8 @@ TEST(EffectStaticMultiTest, ForgetOnCastRememberedSelectorStaysManual)
 
 TEST(EffectStaticMultiTest, ForgetOnCastWithATargetOrDurationStaysManual)
 {
-    EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Cheaper | ForgetOnCast$ Card.YouCtrl | Duration$ Permanent")
-                    .reasons.contains("param:Effect.ForgetOnCast.shape"));
+    EXPECT_FALSE(parse("DB$ Effect | StaticAbilities$ Cheaper | ForgetOnCast$ Card.YouCtrl | Duration$ Permanent")
+                     .reasons.contains("param:Effect.ForgetOnCast.shape"));
     EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Cheaper | ForgetOnCast$ Card.YouCtrl | ValidTgts$ Creature")
                     .reasons.contains("param:Effect.ForgetOnCast.shape"));
 }

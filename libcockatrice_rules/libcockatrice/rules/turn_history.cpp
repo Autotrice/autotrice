@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "turn_history.h"
 
 namespace rules
@@ -170,8 +172,10 @@ TurnHistory::anyMove(const QString &to, const QString &from, const ValidSelector
     return false;
 }
 
-std::optional<int>
-TurnHistory::countCasts(const SpellFilter &filter, int viewerId, std::optional<quintptr> sourceCard) const
+std::optional<int> TurnHistory::countCasts(const SpellFilter &filter,
+                                           int viewerId,
+                                           std::optional<quintptr> sourceCard,
+                                           const QStringList &distinctTypes) const
 {
     // Q1b: `CastSaSource` compares a cast entry with the resolving source. The source's mana cost is read from its
     // own cast entry (a resolving spell was cast this turn), so the `$CardManaCost` form needs no board.
@@ -187,6 +191,7 @@ TurnHistory::countCasts(const SpellFilter &filter, int viewerId, std::optional<q
         }
     }
     int total = 0;
+    QSet<QString> typesSeen;
     for (const TurnCast &cast : casts) {
         SpellFacts spell = cast.spell;
         spell.card.youControl = cast.casterId == viewerId;
@@ -204,12 +209,25 @@ TurnHistory::countCasts(const SpellFilter &filter, int viewerId, std::optional<q
         if (m == Match::Unknown) {
             return std::nullopt;
         }
-        total += m == Match::Yes ? 1 : 0;
+        if (m != Match::Yes) {
+            continue;
+        }
+        ++total;
+        if (!distinctTypes.isEmpty()) {
+            if (!spell.card.typesKnown || spell.card.typesMutable) {
+                return std::nullopt; // the type line can't be trusted, so the distinct count would be a guess
+            }
+            for (const QString &word : distinctTypes) {
+                if (spell.card.types.contains(word)) {
+                    typesSeen.insert(word);
+                }
+            }
+        }
     }
     if (castsTruncated) {
         return std::nullopt;
     }
-    return total;
+    return distinctTypes.isEmpty() ? std::optional<int>(total) : std::optional<int>(typesSeen.size());
 }
 
 bool TurnHistory::noWarpCast() const

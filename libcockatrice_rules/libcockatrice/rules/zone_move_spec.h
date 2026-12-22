@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_ZONE_MOVE_SPEC_H
 #define COCKATRICE_RULES_ZONE_MOVE_SPEC_H
 
@@ -45,7 +47,10 @@ struct ZoneMoveSpec
     /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: Forge's mark that the shuffle is conditional (an optional
     /// search's "if you do, shuffle"), not a player choice: a search that was declined doesn't shuffle.
     bool shuffleNonMandatory = false;
-    bool gainControl = false; ///< `GainControl$ True`: the caster controls it on the battlefield.
+    bool gainControl = false; ///< `GainControl$ True` / `You`: the caster controls it on the battlefield.
+    /// `GainControl$ <player>` as written (a player word such as `ChosenPlayer` or `DelayTriggerRemembered` too).
+    /// The shared gainControlReasons() judges which forms a shape's server path reads. Empty when not given.
+    QString gainControlWho;
     /// `AttachedTo$ <host>` (ChangeZone only): the Aura or Equipment enters the battlefield attached to this permanent;
     /// unparsed (`ParentTarget`, `TriggeredCardLKICopy`...). Empty when not given.
     QString attachedTo;
@@ -68,8 +73,8 @@ struct ZoneMoveSpec
     /// `FaceDownSetType$ Artifact & Creature & Cyberman`: the types of the face-down permanent. Always includes
     /// `Creature` (a non-creature face-down permanent is not represented).
     QStringList faceDownSetType;
-    /// `ExileFaceDown$ True` (ChangeZone only): the cards are exiled face down, known to their owner alone. Only a
-    /// move into exile reads it.
+    /// ZONE-MOVE-OPTIONS `ExileFaceDown$ True`: the cards are exiled face down, known to their owner alone. Shared by
+    /// every variant that can exile (ChangeZone, ChangeZoneAll, Dig); only a move into exile reads it.
     bool exileFaceDown = false;
     /// `DifferentNames$ True` (ChangeZone out of a library only): the cards taken must all have different names.
     bool differentNames = false;
@@ -168,6 +173,23 @@ struct ZoneMoveSpec
     /// Zone name as written in Forge scripts (`Battlefield`, ...). Returns false for unknown names.
     static bool zoneFromName(const QString &name, Zone &out);
 };
+
+/// ZONE-MOVE-OPTIONS `GainControl$`: the player forms a shape's server path reads.
+enum class GainControlForms
+{
+    TrueOnly,   ///< only `True`: the shape's resolver reads nobody else.
+    Caster,     ///< `True` / `You` (the caster).
+    Triggered,  ///< Caster plus the parent link's target and the triggered-player forms.
+    NamedTaker, ///< Triggered plus every single-player form the defined resolver reads.
+};
+
+/// ZONE-MOVE-OPTIONS `GainControl$`: who controls the moved card. Only a move onto the battlefield can change
+/// controllers, so any other destination is refused. Empty when the value is one @p forms reads; otherwise one
+/// `param:<api>.GainControl` reason. @p api names the effect (ChangeZone, ChangeZoneAll, DigUntil...).
+QStringList gainControlReasons(const ScriptAbility &ability,
+                               const QString &destination,
+                               const QString &api = QStringLiteral("ChangeZone"),
+                               GainControlForms forms = GainControlForms::Caster);
 
 /// T5A-REVEAL-VISIBILITY: why the visibility parameters of a `ChangeZone` / `ChangeZoneAll` can't be honoured, as
 /// `param:<api>.<key>` reasons. They change who is shown the moved cards, never which cards move:

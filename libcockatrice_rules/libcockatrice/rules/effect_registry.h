@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_EFFECT_REGISTRY_H
 #define COCKATRICE_RULES_EFFECT_REGISTRY_H
 
@@ -13,6 +15,8 @@
 
 namespace rules
 {
+
+struct TriggerScope;
 
 /**
  * The support side of one effect API (docs/forge-rules.md, "Effect handlers"). The resolve side lives in
@@ -31,6 +35,13 @@ struct EffectCheck
     /// instead of `check` wherever the face's SVars are at hand.
     std::function<QStringList(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)>
         checkWithSvars;
+    /// Like `checkWithSvars`, for a family whose check runs sub-chains of the link (Repeat) and must judge them in
+    /// the offered trigger's context. Used instead of `checkWithSvars` where that context is known.
+    std::function<QStringList(const ScriptAbility &ability,
+                              bool playerChosen,
+                              const QMap<QString, QString> *svars,
+                              const TriggerScope &triggerScope)>
+        checkWithScope;
     /// Running the link may change a player's hand or the battlefield, so a later Discard or Sacrifice pick
     /// in the same chain can't be asked up front (reported as `prompt:after-<api>`).
     bool changesHand = false;
@@ -91,6 +102,9 @@ bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger,
 /// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be
 /// run as written, with no trigger or target context. Empty when it can (GRANTED-ABILITIES S1).
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability);
+/// The same, judged in the offered trigger's context: a sub-chain a family runs (Repeat's pass) reads the trigger's
+/// objects as the main chain does.
+QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability, const TriggerScope &triggerScope);
 /// Why a static line can't be run on @p face (the reasons `checkStatic` gives for an `S:` line).
 QStringList checkStaticLine(const CardFace &face, const ScriptAbility &ability);
 /// The reasons an untargeted `ChangeZone` out of the caster's own library (a search) can't be automated
@@ -98,6 +112,16 @@ QStringList checkStaticLine(const CardFace &face, const ScriptAbility &ability);
 QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability,
                                        bool playerChosen,
                                        const QMap<QString, QString> *svars = nullptr);
+
+/// ZONE-MOVE-OPTIONS: why the `WithCountersType$` / `WithCountersAmount$` of a zone move can't be automated
+/// (effects/zone.cpp). @p origins are the origins the shape grants counters from, @p destination the single
+/// destination it grants them on, and @p api the effect the reason is reported under (ChangeZone by default;
+/// ChangeZoneAll shares this reader). Empty when the link has neither parameter or the shape is one the server runs.
+QStringList counterShapeReasons(const ScriptAbility &ability,
+                                const QSet<QString> &origins,
+                                const QString &destination,
+                                const QMap<QString, QString> *svars = nullptr,
+                                const QString &api = QStringLiteral("ChangeZone"));
 
 /// The reasons the `ChangeNum$` of a hidden-zone ChangeZone can't be read (ZONE-S3): an integer of at least 1, or an X
 /// / `Count$` amount the server works out when the effect resolves (needs the face's @p svars). Empty when it can.

@@ -536,6 +536,31 @@ TEST_F(ChangeTargetsTest, DeflectPicksANewTargetAndUndoRestoresIt)
     EXPECT_EQ(back.first()->getTargetItem(), players[1]);
 }
 
+// CR 115.7: a player changing a spell's target may leave it unchanged.
+TEST_F(ChangeTargetsTest, DeflectMayLeaveTheTargetUnchanged)
+{
+    startGame();
+    place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *deflect = place(players[0], "Test Deflect", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && deflect);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {deflect}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], deflect, players[0], bolt), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], deflect), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.min, 0) << "leaving the target unchanged is allowed";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(game->getPendingResolve()->promptId);
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, done), Response::RespOk) << "an empty answer is accepted";
+    const QList<Server_Arrow *> arrows = arrowsFrom(players[0], bolt);
+    ASSERT_EQ(arrows.size(), 1);
+    EXPECT_EQ(arrows.first()->getTargetItem(), players[1]) << "the target is unchanged";
+}
+
 TEST_F(ChangeTargetsTest, RandomTargetPicksWithoutAsking)
 {
     startGame();
@@ -976,6 +1001,33 @@ TEST_F(ChangeTargetsTest, FaceDownSpellChangesItsArrowWithoutReadingItsFace)
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[1]);
+}
+
+// A face-down spell's restrictions are hidden, so the pick offers every public card of the current target's kind,
+// not only those in the current target's zone.
+TEST_F(ChangeTargetsTest, FaceDownSpellOffersEveryPlayersPermanent)
+{
+    startGame();
+    Server_Card *mine = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *others = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *deflect = place(players[0], "Test Deflect", ZoneNames::HAND);
+    ASSERT_TRUE(mine && theirs && others && bolt && deflect);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], theirs), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {deflect}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], deflect, players[0], bolt), Response::RespOk);
+    bolt->setFaceDown(true);
+
+    ASSERT_EQ(resolveCmd(players[0], deflect), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const PromptSpec &spec = game->getPendingResolve()->spec;
+    bool offered = false;
+    for (const PromptOption &option : spec.options) {
+        offered = offered || (option.cardId == others->getId() && option.playerId == players[2]->getPlayerId());
+    }
+    EXPECT_TRUE(offered) << "a card on another player's battlefield is a public peer";
 }
 
 TEST_F(ChangeTargetsTest, DefinedTargetedChangesTheEarlierLinksSpell)

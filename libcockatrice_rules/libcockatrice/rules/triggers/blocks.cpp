@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ Blocks: a creature was declared as a blocker. ValidCard$ is judged against the blocker and ValidBlocked$
 // against the attacker it blocks (once per blocker and attacker; the trigger is offered once per blocker). Other
 // parameters (IsPresent$ and the like) keep the trigger manual.

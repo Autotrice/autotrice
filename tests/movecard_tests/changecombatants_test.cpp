@@ -357,6 +357,38 @@ TEST_F(ChangecombatantsTest, TargetedAttackerCanSwitchToAPlaneswalkerAndKeepsIts
     EXPECT_EQ(game->getCombat().getAttacks().first().defenderCardId, -1);
 }
 
+// CR 508.1b: the attacking creature's controller chooses its new defender, not the player who activated
+// ChangeCombatants.
+TEST_F(ChangecombatantsTest, TheAttackersControllerAnswersNotTheActivator)
+{
+    startGame();
+    game->setActivePhase(5);
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *signpost = put(players[1], "Test Signpost");
+    ASSERT_TRUE(bear && signpost);
+    Command_DeclareAttacker declare;
+    declare.set_card_id(bear->getId());
+    declare.set_defender_player_id(1);
+    declare.set_defender_card_id(-1);
+    ResponseContainer rc(0);
+    GameEventStorage declared;
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(declare, rc, declared), Response::RespOk);
+
+    Command_ActivateAbility activate;
+    activate.set_card_id(signpost->getId());
+    activate.set_ability_index(0);
+    GameEventStorage activated;
+    ASSERT_EQ(players[1]->cmdActivateAbility(activate, rc, activated), Response::RespOk);
+    Server_Card *ability = zone(players[1], ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(aim(players[1], ability, bear), Response::RespOk);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[1], ability, asked), Response::RespOk);
+    const Event_PromptRequest prompt = lastPrompt(asked);
+    ASSERT_TRUE(prompt.has_prompt());
+    EXPECT_EQ(prompt.prompt().responder_player_id(), players[0]->getPlayerId())
+        << "the attacker's controller, not the activator";
+}
+
 TEST_F(ChangecombatantsTest, OpponentOfFormOffersEveryOtherPlayerAndAPlaneswalker)
 {
     startGame();

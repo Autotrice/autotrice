@@ -10,6 +10,7 @@
 #include <libcockatrice/rules/cant_prevent_static.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/script_support.h>
 
 using rules::CantPreventStatic;
@@ -54,10 +55,16 @@ TEST(CantPreventStaticTest, AnythingElseIsManual)
 {
     for (const char *params :
          {" | IsCombat$ False", " | ValidSource$ Creature.YouCtrl", " | ValidSource$ Creature.OppCtrl | IsCombat$ True",
-          " | ValidSource$ Spell.Self | EffectZone$ Stack", " | Affected$ Creature.IsRemembered"}) {
+          " | ValidSource$ Spell.Self", " | ValidSource$ Spell.Self | EffectZone$ Graveyard",
+          " | Affected$ Creature.IsRemembered"}) {
         EXPECT_TRUE(parse(params).present) << params;
         EXPECT_FALSE(parse(params).supported()) << params;
     }
+    // automated by #1805: a spell's own line on the stack.
+    const auto stack = parse(" | ValidSource$ Spell.Self | EffectZone$ Stack");
+    EXPECT_TRUE(stack.supported());
+    EXPECT_TRUE(stack.stackOnly);
+    EXPECT_EQ(stack.source, CantPreventStatic::Self);
 }
 
 TEST(CantPreventStaticTest, EffectForm)
@@ -94,12 +101,15 @@ TEST(CantPreventStaticTest, PreventionStopper)
     face.svars = {{"ST", "Mode$ CantPreventDamage"}, {"Dmg", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3"}};
     face.abilities = {ScriptAbility::parse("SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg")};
     EXPECT_EQ(rules::preventionStopper(face), &face.abilities.first());
-    // A condition the server measures itself is left to the caller; one it doesn't know stops nothing.
+    // Every condition of the shared Condition* family is left to the caller (stopsPreventionItself), which measures
+    // it with the resolver's LinkGate. Since #1921 that includes any named Condition$ on a spell; one the gate
+    // can't read carries a reason, so the caller's check fails and the spell stops nothing.
     face.abilities = {ScriptAbility::parse(
         "SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg | ConditionPresent$ Creature.YouCtrl+powerGE4")};
     EXPECT_EQ(rules::preventionStopper(face), &face.abilities.first());
     face.abilities = {ScriptAbility::parse("SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg | Condition$ Odd")};
-    EXPECT_EQ(rules::preventionStopper(face), nullptr);
+    EXPECT_EQ(rules::preventionStopper(face), &face.abilities.first());
+    EXPECT_FALSE(rules::LinkGate::parse(face.abilities.first()).reasons.isEmpty());
     face.abilities = {ScriptAbility::parse("SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg")};
     face.svars["ST"] = "Mode$ CantPreventDamage | IsCombat$ True";
     EXPECT_EQ(rules::preventionStopper(face), nullptr);

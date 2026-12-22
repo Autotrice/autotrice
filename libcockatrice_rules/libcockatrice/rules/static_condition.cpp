@@ -1,8 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #include "static_condition.h"
 
 #include "gap_report.h"
 #include "script_support.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -586,7 +589,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         if (selector == QLatin1String("Card.StrictlySelf")) {
             selector = QStringLiteral("Card.Self");
         }
-        result.presentSelector = ValidSelector::parse(selector, /*allowX=*/false, /*allowY=*/false,
+        // The X of `counters_GEX_CHARGE` reads the face's own SVar, which measure() binds from svars.
+        result.presentSelector = ValidSelector::parse(selector, /*allowX=*/true, /*allowY=*/false,
                                                       /*allowCombatRefs=*/true);
         for (const QString &part : result.presentSelector.unsupported) {
             result.reasons.append(QStringLiteral("selector:") + part);
@@ -613,6 +617,21 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
             }
             if (!zones.isEmpty()) {
                 result.presentZone = zones.join(QLatin1Char(','));
+            }
+        }
+        // The server doesn't track who owns a card on the battlefield (only off it), so an owner property there
+        // can never be measured. A count that includes the battlefield (the default zone) stays manual (#2295).
+        const bool countsBattlefield =
+            !ability.has(QStringLiteral("PresentZone")) ||
+            zoneListContains(ability.param(QStringLiteral("PresentZone")), QStringLiteral("Battlefield"));
+        if (countsBattlefield) {
+            static const QRegularExpression separators(QStringLiteral("[,+.]"));
+            for (const QString &part : selector.split(separators, Qt::SkipEmptyParts)) {
+                const QString prop = part.trimmed();
+                if (prop == QLatin1String("YouOwn") || prop == QLatin1String("YouDontOwn") ||
+                    prop == QLatin1String("OppOwn")) {
+                    result.reasons.append(QStringLiteral("selector:") + prop);
+                }
             }
         }
         parsePresenceScope(ability, result);
@@ -665,6 +684,9 @@ QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars, b
             check(thirdSvarCompare.operandSVar);
         }
     }
+    if (hasPresence && presentSelector.usesX()) {
+        check(presentSelector.xVar); // `counters_GEX_CHARGE`: the value must be computable from svars
+    }
     if (hasPresence && !presentCompare.operandSVar.isEmpty()) {
         check(presentCompare.operandSVar);
     }
@@ -701,9 +723,17 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
     if (hasPresence) {
         int total = 0;
         bool known = true;
+        // `counters_GEX_CHARGE`: the selector's X is the face's SVar, evaluated on this board like CheckSVar$.
+        ValidSelector selector = presentSelector;
+        if (selector.usesX()) {
+            const std::optional<int> x = evalSVar(selector.xVar, board, svars);
+            if (x) {
+                selector.bindX(*x);
+            }
+        }
         const auto scan = [&](const QList<CardFacts> &cards) {
             for (const CardFacts &card : cards) {
-                const Match m = presentSelector.matches(card);
+                const Match m = selector.matches(card);
                 if (m == Match::Unknown) {
                     known = false;
                 } else if (m == Match::Yes) {

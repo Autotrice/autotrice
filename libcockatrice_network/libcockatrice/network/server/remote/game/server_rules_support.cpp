@@ -265,8 +265,8 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
         }
         faces.append(&lookup.script->faces[lookup.face]);
         // The script's address tells two libraries (or a reloaded one) apart, so a stale hit is impossible.
-        key += QString::number(quintptr(lookup.script.get()), 16) + QLatin1Char(':') +
-               QString::number(lookup.face) + QLatin1Char('|');
+        key += QString::number(quintptr(lookup.script.get()), 16) + QLatin1Char(':') + QString::number(lookup.face) +
+               QLatin1Char('|');
     }
     const int top = qBound(0, host->getMergedTop(), int(faces.size()) - 1);
     key += QString::number(top);
@@ -842,6 +842,17 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
                 }
             }
             QStringList types = grant.types;
+            if (grant.allNonBasicLandTypes) {
+                // AllNonBasicLandType: every land subtype but the five basics (the library knows them).
+                static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"),
+                                                   QStringLiteral("Swamp"), QStringLiteral("Mountain"),
+                                                   QStringLiteral("Forest")};
+                for (const QString &landType : library.landTypes()) {
+                    if (!basics.contains(landType) && !types.contains(landType)) {
+                        types.append(landType);
+                    }
+                }
+            }
             // CHOSEN-TYPE: only a subtype is added; a chosen card type would change what the card-type tests see.
             static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
                                                   "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
@@ -1489,13 +1500,33 @@ void fillCombatRelations(rules::CardFacts &facts,
         facts.blockedBySourceKnown = true;
         facts.blockedBySource = cardAttack && cardAttack->blockers.contains(keyOf(source));
     }
-    // Q1c: `blockedThisTurn` reads the current combat's blockers; the server keeps no block record past the combat, so
-    // outside one it stays unknown.
+    // Q1c: `blockedThisTurn` reads the turn history's block record (buildFacts) and, while the combat is live, its
+    // blockers. OR into the value: a record already made stays.
+    for (const CombatAttack &attack : combat.getAttacks()) {
+        if (attack.blockers.contains(keyOf(card))) {
+            facts.blockedThisTurnKnown = true;
+            facts.blockedThisTurn = true;
+        }
+    }
     const bool inCombat = !combat.getAttacks().isEmpty();
-    if (inCombat) {
-        facts.blockedThisTurnKnown = true;
+    // T6-SEL-COMBAT-REFS: `blockingCreatureYouCtrl` (the attacker the card blocks is controlled by the resolving
+    // player) and `blockingEnchanted` / `blockingEquipped` (the attacker is the card the source is attached to).
+    // Both stay unknown when there is no combat entry to read, never a guess.
+    if (youPlayer && inCombat) {
+        facts.combat.blockingYouCtrlKnown = true;
         for (const CombatAttack &attack : combat.getAttacks()) {
-            facts.blockedThisTurn = facts.blockedThisTurn || attack.blockers.contains(keyOf(card));
+            if (attack.blockers.contains(keyOf(card))) {
+                facts.combat.blockingYouCtrl =
+                    facts.combat.blockingYouCtrl || attack.attackerPlayerId == youPlayer->getPlayerId();
+            }
+        }
+    }
+    if (inCombat && onBattlefield(source)) {
+        if (const Server_Card *host = source->getParentCard(); onBattlefield(host)) {
+            if (const CombatAttack *hostAttack = combat.findAttack(keyOf(host).first, keyOf(host).second)) {
+                facts.combat.blockingAttachedSourceKnown = true;
+                facts.combat.blockingAttachedSource = hostAttack->blockers.contains(keyOf(card));
+            }
         }
     }
     // Q1c: the combat forms that name the cards an Effect remembered. A match is settled at once; a "no" needs every
@@ -1787,7 +1818,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             const Server_Card *source,
                             bool readHost,
                             const bool *knownTypesMutable = nullptr,
-                            bool needKeywords = true)
+                            bool needKeywords = true,
+                            bool youControlKnown = true)
 {
     rules::CardFacts facts;
     BoardEvalCache *noHostCache =
@@ -1821,6 +1853,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             baseHit = true;
         }
     }
+    // The control relation must be set before any selector this build evaluates (a type grant's Affected$, a
+    // colour static's) reads YouCtrl / OppCtrl on these facts: otherwise an unresolved "you" looks like a firm No.
+    facts.youControl = youControl;
+    facts.youControlKnown = youControlKnown;
     if (!baseHit) {
         facts.tapped = card->getTapped();
         facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
@@ -2040,6 +2076,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()))
                          .isEmpty();
             }
+            // BLOCKED-THIS-TURN: the blockers recorded when the blocks locked, kept past the combat. Unknown only
+            // when there is no history (automation off), never a guess.
+            facts.blockedThisTurnKnown = true;
+            facts.blockedThisTurn = history && history->blocked(qMakePair(quintptr(card), card->getZoneChanges()));
             // ATTACKED-LAST-TURN: it attacked during its controller's own last turn (kept when that turn ended).
             facts.attackedLastTurnKnown = false;
             if (history && !history->attackersLastTurnTruncated) {
@@ -3026,9 +3066,7 @@ rules::CardFacts relatedFacts(const rules::CardScriptLibrary &library,
 {
     bool youKnown = false;
     const bool you = controlledByPlayer(youId, card, youKnown);
-    rules::CardFacts facts = buildFacts(library, card, you, isSource, sourceAttachedTo, nullptr, false, nullptr, false);
-    facts.youControlKnown = youKnown;
-    return facts;
+    return buildFacts(library, card, you, isSource, sourceAttachedTo, nullptr, false, nullptr, false, youKnown);
 }
 
 /// Fills the nested attachment facts `AttachedTo <sel>` / `EnchantedBy <sel>` / ... and the source-relative ones
@@ -3055,11 +3093,15 @@ void attachNestedFacts(const rules::CardScriptLibrary &library,
         facts.attachedCardFacts.append(std::make_shared<rules::CardFacts>(
             relatedFacts(library, attached, youId, attached == source, source && source->getParentCard() == attached)));
     }
-    // A Curse is attached to a player, not a permanent.
-    if (const int hostPlayerId = card->getEnchantedPlayerId(); hostPlayerId >= 0) {
-        facts.attachedToPlayerKnown = true;
-        facts.attachedToPlayerId = hostPlayerId;
-        facts.attachedToPlayerIsYou = youId >= 0 && hostPlayerId == youId;
+    // A Curse is attached to a player, not a permanent. The absence is known too: an Aura on a creature or
+    // attached to nothing is not attached to a player (a firm No, not Unknown), and an unresolved "you" leaves
+    // the You / Opponent forms open.
+    const int hostPlayerId = card->getEnchantedPlayerId();
+    facts.attachedToPlayerKnown = true;
+    facts.attachedToPlayerId = hostPlayerId;
+    facts.attachedToPlayerIsYouKnown = youId >= 0;
+    facts.attachedToPlayerIsYou = youId >= 0 && hostPlayerId == youId;
+    if (hostPlayerId >= 0) {
         facts.attachedToPlayerEnchantedBySource = source && source->getEnchantedPlayerId() == hostPlayerId;
     }
     // The source's own facts, for the source-relative attachment properties. Only built when something on either

@@ -1,6 +1,7 @@
 /** @file t6u_choice_apis_b_test.cpp
  *  @brief Choice APIs, part B: TwoPiles' defaults (remembered cards, activator separator) and its remembered Zone$,
- *         and Vote's `VoteMessage$`, `EachVote$` and `VoteSubAbility$`. Made-up cards drive the mechanics.
+ *         and Vote's `VoteMessage$`, `EachVote$` and `VoteSubAbility$`. Made-up cards drive the mechanics; EachVote$
+ *         also runs on the real Expropriate (#2255).
  *  @ingroup Tests
  */
 
@@ -112,6 +113,21 @@ const char *kScripts[][2] = {
      "Name:Test Vote Each Bad\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ VGain,VLose | "
      "EachVote$ Maybe\nSVar:VGain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ Gain\nSVar:VLose:DB$ "
      "GainLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Lose\n"},
+    {"expropriate",
+     "Name:Expropriate\nManaCost:7 U U\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBTime,DBMoney | "
+     "EachVote$ True | SubAbility$ DBChange | SpellDescription$ Council's dilemma\nSVar:DBTime:DB$ AddTurn | "
+     "Defined$ You | NumTurns$ 1 | SpellDescription$ Time\nSVar:DBMoney:DB$ ChooseCard | Defined$ You | Choices$ "
+     "Permanent.RememberedPlayerOwn | Mandatory$ True | SubAbility$ DBControl | SpellDescription$ Money\n"
+     "SVar:DBControl:DB$ GainControl | Defined$ ChosenCard | NewController$ You\nSVar:DBChange:DB$ ChangeZone | "
+     "Origin$ Stack | Destination$ Exile | StackDescription$ None\n"},
+    // A made-up council's dilemma whose choices read the voter: `Defined$ Remembered` chooses / gains life, and
+    // `RememberedPlayerCtrl` names the voter's creatures.
+    {"vote_council",
+     "Name:Test Vote Council\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ DBTake,DBLife | "
+     "EachVote$ True\nSVar:DBTake:DB$ ChooseCard | Defined$ Remembered | Choices$ Creature.RememberedPlayerCtrl | "
+     "Mandatory$ True | SubAbility$ DBControl | SpellDescription$ Take\nSVar:DBControl:DB$ GainControl | Defined$ "
+     "ChosenCard | NewController$ You\nSVar:DBLife:DB$ GainLife | Defined$ Remembered | LifeAmount$ 1 | "
+     "SpellDescription$ Life\n"},
     {"vote_sub",
      "Name:Test Vote Sub\nManaCost:B\nTypes:Sorcery\nA:SP$ Vote | Defined$ Player | Choices$ VGain,VLose | "
      "VoteSubAbility$ DBAfter\nSVar:VGain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SpellDescription$ Gain\n"
@@ -135,7 +151,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Pile Default", "Test Pile Zone", "Test Vote Message", "Test Vote Each",
-                             "Test Vote Each Bad", "Test Vote Sub"}) {
+                             "Test Vote Each Bad", "Test Vote Sub", "Expropriate", "Test Vote Council"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -366,7 +382,7 @@ TEST_F(ChoiceApisBTest, VoteMessageIsThePromptText)
     EXPECT_EQ(players[0]->getLifeTotal(), 42) << "the most-voted choice ran once";
 }
 
-// EachVote$ runs every choice that got a vote, not only the most-voted one.
+// EachVote$ runs a choice once for each vote cast for it (#2255), not once per voted choice.
 TEST_F(ChoiceApisBTest, EachVoteRunsEveryVotedChoice)
 {
     startGame();
@@ -376,7 +392,67 @@ TEST_F(ChoiceApisBTest, EachVoteRunsEveryVotedChoice)
     ASSERT_EQ(answerPending({0}), Response::RespOk); // A: Gain
     ASSERT_EQ(answerPending({1}), Response::RespOk); // B: Lose
     ASSERT_EQ(answerPending({0}), Response::RespOk); // C: Gain
-    EXPECT_EQ(players[0]->getLifeTotal(), 43) << "Gain (1) and Lose (2) both ran";
+    EXPECT_EQ(players[0]->getLifeTotal(), 44) << "Gain ran twice (1 + 1) and Lose once (2)";
+}
+
+// Expropriate stays manual (#2255): its money vote takes "a permanent owned by the voter", and the server doesn't track
+// who owns a permanent, so nothing is asked and nothing happens.
+TEST_F(ChoiceApisBTest, ExpropriateStaysManual)
+{
+    startGame();
+    CAST(spell, "Expropriate", players[0]);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(requestOf(ges).has_prompt()) << "no vote is asked for a card that can't finish";
+    EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
+}
+
+// EachVote$ with a creature each voter controls: every take vote has its own voter choose one of their creatures, and
+// every life vote gains its voter (the remembered player) 1 life (#2255).
+TEST_F(ChoiceApisBTest, EachVoteRemembersTheVoterOfEachVote)
+{
+    startGame();
+    Server_Card *bBear = put(players[1], "Test Bear");
+    Server_Card *cBear = put(players[2], "Test Bear");
+    ASSERT_NE(bBear, nullptr);
+    ASSERT_NE(cBear, nullptr);
+    CAST(spell, "Test Vote Council", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(answerPending({1}), Response::RespOk); // A: life
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // B: take
+    ASSERT_EQ(answerPending({0}), Response::RespOk); // C: take
+    for (Server_Player *voter : {players[1], players[2]}) {
+        // Each take vote: its voter picks among their own creatures (one each here), if asked at all.
+        if (game->getPendingResolve()) { // a single candidate may be picked without asking
+            EXPECT_EQ(responder(), voter);
+            ASSERT_EQ(answerPending({0}), Response::RespOk);
+        }
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    const QList<Server_Card *> mine = zone(players[0], ZoneNames::TABLE)->getCards();
+    EXPECT_TRUE(mine.contains(bBear)) << "B's take vote: B chose B's bear";
+    EXPECT_TRUE(mine.contains(cBear)) << "C's take vote: C chose C's bear";
+    EXPECT_EQ(players[0]->getLifeTotal(), 41) << "A's life vote gained A 1 life";
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(players[2]->getLifeTotal(), 40);
+}
+
+// The same card with two life votes by B and one by A: each vote gains its own voter 1 life.
+TEST_F(ChoiceApisBTest, EachVoteRunsOncePerVoteForItsVoter)
+{
+    startGame();
+    CAST(spell, "Test Vote Council", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(answerPending({1}), Response::RespOk); // A: life
+    ASSERT_EQ(answerPending({1}), Response::RespOk); // B: life
+    ASSERT_EQ(answerPending({1}), Response::RespOk); // C: life
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (Server_Player *p : players) {
+        EXPECT_EQ(p->getLifeTotal(), 41) << "one life vote each, for the voter";
+    }
 }
 
 // EachVote$ is a True flag: any other value stays manual.

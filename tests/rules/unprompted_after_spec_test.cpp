@@ -61,8 +61,8 @@ TEST(UnpromptedAfter, OtherChosenPicksStayRefused)
                     .contains("prompt:after-changezone"));
     // A random discard with a restricted pool asks nobody: the pick handler runs it against the live hand.
     EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | DiscardValid$ Land").isEmpty());
-    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Hand | RememberDiscarded$ True"),
-              QStringList{"prompt:after-changezone"});
+    // Remembering an unprompted discard asks nothing (automated by #1719): the hand discard still runs on the live hand.
+    EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Hand | RememberDiscarded$ True").isEmpty());
 }
 
 TEST(UnpromptedAfter, SecondPickAfterAPickStaysRefused)

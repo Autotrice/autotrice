@@ -131,9 +131,8 @@ TEST(T6CountGameStateMisc, MostProminentCreatureTypeCountsTheLargestTribe)
 TEST(T6CountGameStateMisc, CastSaCountsReadTheCastSpell)
 {
     BoardView board;
-    EXPECT_EQ(eval("CastSA>Count$xPaid", board), std::nullopt);
-    board.xPaid = 3;
-    EXPECT_EQ(eval("CastSA>Count$xPaid", board), 3);
+    // #2307: no board fills the cast spell's X for a trigger gate, so the CastSA form is refused.
+    EXPECT_TRUE(reasons("CastSA>Count$xPaid").contains(QStringLiteral("count:CastSA>xPaid")));
     EXPECT_EQ(eval("CastSA>Count$OptionalGenericCostPaid.0.1", board), std::nullopt);
     board.optionalCostPaid = true;
     EXPECT_EQ(eval("CastSA>Count$OptionalGenericCostPaid.0.1", board), 0);

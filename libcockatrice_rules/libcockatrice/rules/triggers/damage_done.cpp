@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ DamageDone / DamageDoneOnce / DamageDealtOnce (damage_done.h): offered by the server for combat damage and the
 // Damage effect (TRIG-S7b). Shapes DamageDoneSpec does not parse stay manual with their reasons.
 
@@ -103,8 +105,9 @@ QStringList parseParty(const QString &text, DamageParty &out)
         const QString joined = cardTerms.join(QLatin1Char(','));
         out.selfOnly = joined == QLatin1String("Card.Self");
         // A damage source may be a spell on the stack (`Spell.Instant+YouCtrl`): the Spell base reads the stack flag
-        // the facts carry, and matches nothing off the stack.
-        out.card = ValidSelector::parse(joined, false, false, false, false, true);
+        // the facts carry, and matches nothing off the stack. COMBAT-REFS: the source is also a card in play, so
+        // its combat-reference forms (goaded, had-to-attack, blocking, ...) are read; an unanswerable one is Unknown.
+        out.card = ValidSelector::parse(joined, false, false, true, false, true);
         unreadable.append(out.card.unsupported);
     }
     return unreadable;

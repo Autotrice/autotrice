@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mode$ ChangesZone: a card entering the battlefield (Entered), leaving the battlefield (Dies: to a zone in
 // spec.destinationZones, or to any zone when empty), or moving between any other zones the server tracks (ZoneChanged).
 
@@ -205,7 +207,9 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = ValidSelector::parse(valid);
+    // COMBAT-REFS: a card that changes zone is judged with the combat-reference forms the facts can answer
+    // (goaded, blocked this turn, ...); one no fact fills matches Unknown and the trigger is not offered.
+    spec.validCard = ValidSelector::parse(valid, false, false, true);
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
     if (valid.isEmpty() || !spec.validCard.isSupported()) {
         eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
@@ -249,7 +253,8 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 /// Only a clear yes offers; an unknown type or a selector the facts can't answer does not.
 bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    if (spec.staticCleanup || (spec.damagedBySource && !context.damagedBySource)) {
+    if (spec.staticCleanup || (spec.damagedBySource && !context.damagedBySource) ||
+        (spec.destroyedOnly && !context.destroyed)) {
         return false;
     }
     if (spec.excludedDestinations.contains(context.destinationZone) ||

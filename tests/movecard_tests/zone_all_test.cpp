@@ -284,6 +284,10 @@ TEST_F(ZoneAllTest, SupportCheck)
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library",
              // A missing ChangeType$ is every card, as the resolver reads it.
              "SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Hand",
+             // SacrificeAll reads Defined$ Targeted with its own card target (#1983), and a delayed trigger's
+             // remembered cards (#1857), which the parser rewrites to Remembered.
+             "SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature",
+             "SP$ SacrificeAll | Defined$ DelayTriggerRememberedLKI",
          }) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(ok)), QStringList{}) << ok;
     }
@@ -291,8 +295,6 @@ TEST_F(ZoneAllTest, SupportCheck)
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Hand | Tapped$ True",
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Hand | ChangeNum$ 2",
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Graveyard",
-             "SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature",
-             "SP$ SacrificeAll | Defined$ DelayTriggerRememberedLKI",
              "SP$ SacrificeAll | Defined$ Self | ValidCards$ Creature",
              "SP$ SacrificeAll | ValidCards$ Creature | Controller$ TriggeredPlayer",
              "SP$ SacrificeAll",

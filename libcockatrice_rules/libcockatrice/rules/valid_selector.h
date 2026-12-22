@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef COCKATRICE_RULES_VALID_SELECTOR_H
 #define COCKATRICE_RULES_VALID_SELECTOR_H
 
@@ -262,6 +264,13 @@ struct CardFacts
         bool isTriggeredAttacker = false;
         bool attackedYouThisTurnKnown = false;
         bool attackedYouThisTurn = false;
+        /// T6-SEL-COMBAT-REFS: the card blocks an attacker controlled by the resolving player
+        /// (`blockingCreatureYouCtrl`), or an attacker the source is attached to (`blockingEnchanted` /
+        /// `blockingEquipped`; the facts carry one attachment relation, the call site's source).
+        bool blockingYouCtrlKnown = false;
+        bool blockingYouCtrl = false;
+        bool blockingAttachedSourceKnown = false;
+        bool blockingAttachedSource = false;
     };
     CombatRefs combat;
     bool tokenKnown = false; ///< isToken is meaningful
@@ -421,10 +430,14 @@ struct CardFacts
     /// The resolving source's facts, for the source-relative attachment properties (`CanEnchantSource`,
     /// `CanBeEnchantedBy`, `CanEnchantEquippedBy`). Null where the caller did not read the source.
     std::shared_ptr<const CardFacts> sourceFacts;
-    /// `AttachedTo You` / `AttachedTo Player...`: this card is attached to a player (a Curse). The server reads it
-    /// from the card's enchanted-player record.
+    /// `AttachedTo You` / `AttachedTo Player...`: whether this card is attached to a player (a Curse) is known. The
+    /// server reads it from the card's enchanted-player record; attachedToPlayerId is the host player, or -1 when
+    /// the card is attached to nothing / a permanent (then `AttachedTo Player` is a firm No).
     bool attachedToPlayerKnown = false;
     int attachedToPlayerId = -1;
+    /// The resolving player was resolvable when the host player was read: `AttachedTo You` / `Opponent` answer
+    /// Unknown otherwise, like `YouCtrl` / `OppCtrl`.
+    bool attachedToPlayerIsYouKnown = true;
     bool attachedToPlayerIsYou = false;             ///< the host player is the resolving player
     bool attachedToPlayerEnchantedBySource = false; ///< the source enchants that player (`Player.EnchantedBy`)
     /// False only on nested facts whose controller relation to the resolving player could not be read: `YouCtrl`
