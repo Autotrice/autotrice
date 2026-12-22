@@ -33,7 +33,8 @@ const char *kSpellCast = "Mode$ SpellCast | ValidCard$ Card | Execute$ Trig";
 const char *kLandPlayed = "Mode$ LandPlayed | ValidCard$ Land | Execute$ Trig";
 const char *kDrawn = "Mode$ Drawn | ValidCard$ Card | Execute$ Trig";
 const char *kEntered = "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card | Execute$ Trig";
-const char *kBlockedBy = "Mode$ AttackerBlockedByCreature | ValidCard$ Creature | ValidBlocker$ Card.Self | Execute$ Trig";
+const char *kBlockedBy =
+    "Mode$ AttackerBlockedByCreature | ValidCard$ Creature | ValidBlocker$ Card.Self | Execute$ Trig";
 const char *kAttacks = "Mode$ Attacks | ValidCard$ Card.Self | Execute$ Trig";
 
 } // namespace
@@ -48,8 +49,7 @@ TEST(TriggerEventScopeTableSmallerKeys, MutatesAndSaddleFillTheEventCard)
     EXPECT_TRUE(mutates.hasTriggeredCardFacts);
     EXPECT_TRUE(mutates.hasTriggeredCardController);
     // Saddled: the Mount is the subject (the saddling creature is judged by ValidCrew$).
-    for (const TriggerSpec::Event event :
-         {TriggerSpec::Event::Saddled, TriggerSpec::Event::BecomesSaddled}) {
+    for (const TriggerSpec::Event event : {TriggerSpec::Event::Saddled, TriggerSpec::Event::BecomesSaddled}) {
         const TriggerScope saddle = triggerScopeFor(event);
         EXPECT_TRUE(saddle.readsTriggeredCard());
         EXPECT_TRUE(saddle.hasTriggeredCardFacts);
@@ -61,9 +61,8 @@ TEST(TriggerEventScopeTableSmallerKeys, MutatesAndSaddleFillTheEventCard)
 TEST(TriggerEventScopeTableSmallerKeys, OwnerIsFilledWhereTheEventKnowsIt)
 {
     // The events whose offer record carries the card's owner.
-    for (const TriggerSpec::Event event :
-         {TriggerSpec::Event::SpellCast, TriggerSpec::Event::LandPlayed, TriggerSpec::Event::Drawn,
-          TriggerSpec::Event::Entered}) {
+    for (const TriggerSpec::Event event : {TriggerSpec::Event::SpellCast, TriggerSpec::Event::LandPlayed,
+                                           TriggerSpec::Event::Drawn, TriggerSpec::Event::Entered}) {
         EXPECT_TRUE(triggerScopeFor(event).hasTriggeredCardOwner);
     }
     // An attack trigger names no owner (the record has the attacker's controller, not its owner).
