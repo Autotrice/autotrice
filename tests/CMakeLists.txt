@@ -400,6 +400,17 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  email_parser_test
+  SOURCES
+  ${CMAKE_SOURCE_DIR}/servatrice/src/email_parser.cpp
+  email_parser_test.cpp
+  INCLUDE_DIRS
+  ${CMAKE_SOURCE_DIR}/servatrice/src
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   resend_activation_test
   SOURCES
   ${CMAKE_SOURCE_DIR}/servatrice/src/resend_activation.cpp
