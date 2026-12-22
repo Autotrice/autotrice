@@ -203,8 +203,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(index); // hidden zones address a card by position
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         return card;
@@ -271,8 +270,7 @@ protected:
     {
         ASSERT_NE(source, nullptr);
         ASSERT_EQ(activateCmd(players[0], source, 0), Response::RespOk);
-        ASSERT_EQ(resolveCmd(players[0], zone(players[0], ZoneNames::STACK)->getCards().last()),
-                  Response::RespOk);
+        ASSERT_EQ(resolveCmd(players[0], zone(players[0], ZoneNames::STACK)->getCards().last()), Response::RespOk);
     }
 
     ResponseContainer rc{0};
@@ -303,8 +301,7 @@ TEST_F(GameLongCounterTest, WithdrawingTheOfferGivesTheGameLongUseBack)
     ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
     ASSERT_EQ(triggerOffers(players[0]).size(), 1);
     GameEventStorage ges;
-    effectsupport::withdrawOffers(game, {{players[0]->getPlayerId(), triggerOffers(players[0]).first()->getId()}},
-                                 ges);
+    effectsupport::withdrawOffers(game, {{players[0]->getPlayerId(), triggerOffers(players[0]).first()->getId()}}, ges);
     ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
     EXPECT_EQ(triggerOffers(players[0]).size(), 1) << "the withdrawn offer gave the game-long use back";
 }

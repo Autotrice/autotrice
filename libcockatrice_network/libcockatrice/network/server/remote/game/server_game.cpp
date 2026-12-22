@@ -7661,7 +7661,7 @@ void Server_Game::markEffectStaticFired(int id, const QString &triggerSvar)
         // in the list so a pending offer keeps its ordinal.
         entry.spentTriggers.insert(triggerSvar);
         const bool anyLeft = std::any_of(entry.triggers.cbegin(), entry.triggers.cend(),
-                                        [&entry](const QString &name) { return !entry.spentTriggers.contains(name); });
+                                         [&entry](const QString &name) { return !entry.spentTriggers.contains(name); });
         if (!anyLeft) {
             entry.fired = true;
         }

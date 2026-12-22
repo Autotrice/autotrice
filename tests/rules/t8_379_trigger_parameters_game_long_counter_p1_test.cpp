@@ -51,11 +51,10 @@ TEST(T8379TriggerParameters, DrawnGameActivationLimitIsRead)
 // The value is a count, not only the 1 the current scripts use; a non-number stays manual like ActivationLimit$.
 TEST(T8379TriggerParameters, GameActivationLimitValues)
 {
-    EXPECT_EQ(parseTrigger("Mode$ Phase | Phase$ Upkeep | Execute$ TrigDraw | GameActivationLimit$ 2")
-                  .gameActivationLimit,
-              2);
-    const TriggerSpec bad =
-        parseTrigger("Mode$ Phase | Phase$ Upkeep | Execute$ TrigDraw | GameActivationLimit$ X");
+    EXPECT_EQ(
+        parseTrigger("Mode$ Phase | Phase$ Upkeep | Execute$ TrigDraw | GameActivationLimit$ 2").gameActivationLimit,
+        2);
+    const TriggerSpec bad = parseTrigger("Mode$ Phase | Phase$ Upkeep | Execute$ TrigDraw | GameActivationLimit$ X");
     EXPECT_EQ(bad.gameActivationLimit, 0);
     EXPECT_TRUE(bad.unsupported.contains(QStringLiteral("trigger-param:Phase.GameActivationLimit")))
         << joined(bad.unsupported).toStdString();
@@ -88,8 +87,7 @@ TEST(T8379TriggerParameters, SupportGateAcceptsAWholeNumberGameActivationLimit)
 // A game-long limit is not a per-turn one: ActivationLimit$ stays a separate count.
 TEST(T8379TriggerParameters, GameActivationLimitIsNotActivationLimit)
 {
-    const TriggerSpec spec =
-        parseTrigger("Mode$ Phase | Phase$ Upkeep | Execute$ TrigDraw | GameActivationLimit$ 1");
+    const TriggerSpec spec = parseTrigger("Mode$ Phase | Phase$ Upkeep | Execute$ TrigDraw | GameActivationLimit$ 1");
     EXPECT_EQ(spec.activationLimit, 0);
     EXPECT_EQ(spec.gameActivationLimit, 1);
 }
@@ -104,7 +102,8 @@ TEST(T8379TriggerParameters, OneOffIsPerTriggerOfAMultiTriggerEffect)
         {QStringLiteral("Act"), QStringLiteral("DB$ Draw | NumCards$ 1")}};
     const EffectStaticSpec spec =
         EffectStaticSpec::parse(ScriptAbility::parse(QStringLiteral("DB$ Effect | Triggers$ T1,T2")), svars);
-    EXPECT_FALSE(spec.reasons.contains(QStringLiteral("trigger-param:Phase.OneOff"))) << joined(spec.reasons).toStdString();
+    EXPECT_FALSE(spec.reasons.contains(QStringLiteral("trigger-param:Phase.OneOff")))
+        << joined(spec.reasons).toStdString();
     EXPECT_TRUE(spec.reasons.isEmpty()) << joined(spec.reasons).toStdString();
     EXPECT_EQ(spec.oneOffTriggers, QStringList{QStringLiteral("T1")});
     EXPECT_EQ(spec.triggers, (QStringList{QStringLiteral("T1"), QStringLiteral("T2")}));
