@@ -201,7 +201,9 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
         valid = aura.captured(1);
     }
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.attackers = ValidSelector::parse(valid);
+    // COMBAT-REFS: declared attackers are on the battlefield, so their combat-reference forms are read like any
+    // other attacker property.
+    spec.attackers = ValidSelector::parse(valid, false, false, true);
     if (valid.isEmpty() || !spec.attackers.isSupported()) {
         eventparams::appendSelectorReasons(spec.attackers, spec.unsupported);
     }

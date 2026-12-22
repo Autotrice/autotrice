@@ -58,6 +58,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makePhasesHandler());
     add(effecthandlers::makeExtraTurnHandler());
     add(effecthandlers::makeManaHandler());
+    add(effecthandlers::makeChangeXHandler());
     add(effecthandlers::makeProliferateHandler());
     add(effecthandlers::makeTimeTravelHandler());
     add(effecthandlers::makeDiceHandler());
@@ -78,6 +79,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeChooseCardHandler());
     add(effecthandlers::makeChooseSourceHandler());
     add(effecthandlers::makeChooseDirectionHandler());
+    add(effecthandlers::makeChooseEvenOddHandler());
     add(effecthandlers::makeLibraryLookHandler());
     add(effecthandlers::makeDigUntilHandler());
     add(effecthandlers::makeDiscoverHandler());
@@ -87,6 +89,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeMakeCardHandler());
     add(effecthandlers::makeCascadeHandler());
     add(effecthandlers::makeZoneAllHandler());
+    add(effecthandlers::makeBalanceHandler());
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeTokenAttachedHandler());
     add(effecthandlers::makeGainControlHandler());
@@ -111,6 +114,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeRevealLookHandler());
     add(effecthandlers::makeLifeEndHandler());
     add(effecthandlers::makeDebuffHandler());
+    add(effecthandlers::makeExchangePowerHandler());
     add(effecthandlers::makeFogHandler());
     add(effecthandlers::makeGoadHandler());
     add(effecthandlers::makeCharmMemoryHandler());

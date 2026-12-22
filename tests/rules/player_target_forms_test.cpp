@@ -56,9 +56,12 @@ TEST(PlayerTargetFormsTest, OpponentWhoseTurnItIs)
 
 TEST(PlayerTargetFormsTest, OtherPlayerQualifiersStayUnsupported)
 {
-    for (const char *form : {"Player.!CardOwner", "Player.LostLifeThisTurn", "Opponent.IsCorrupted"}) {
+    for (const char *form : {"Player.LostLifeThisTurn", "Opponent.IsCorrupted"}) {
         EXPECT_FALSE(TargetSpec::parse(form).isSupported()) << form;
     }
+    // `Player.!CardOwner` is a target restriction the picker enforces (Crown of Doom).
+    EXPECT_TRUE(TargetSpec::parse("Player.!CardOwner").isSupported());
+    EXPECT_TRUE(TargetSpec::parse("Player.!CardOwner").notCardOwner);
 }
 
 TEST(PlayerTargetFormsTest, ChoosePlayerAcceptsEverySpellingOfOpponents)
@@ -67,8 +70,8 @@ TEST(PlayerTargetFormsTest, ChoosePlayerAcceptsEverySpellingOfOpponents)
         const QByteArray text = QByteArray("DB$ ChoosePlayer | Defined$ You | Choices$ ") + choices;
         EXPECT_EQ(check(text.constData()), QStringList{}) << choices;
     }
-    EXPECT_EQ(check("DB$ ChoosePlayer | Defined$ You | Choices$ Player.Active"),
-              QStringList{"valid:ChoosePlayer.Choices.Player.Active"});
+    // `Player.Active` names the player whose turn it is, which the chooser already resolves.
+    EXPECT_EQ(check("DB$ ChoosePlayer | Defined$ You | Choices$ Player.Active"), QStringList{});
 }
 
 // S1a2: `TargetingPlayer$` names who picks the target; `TargetingPlayerControls$ True` limits the pick to what that
@@ -152,7 +155,12 @@ TEST(PlayerTargetFormsTest, PlayerTargetMassTakeStillRead)
 {
     EXPECT_EQ(check("DB$ GainControl | ValidTgts$ Player | AllValid$ Creature.TargetedPlayerCtrl | NewController$ You"),
               QStringList{});
+    // #2344 (fix for #2306) hands a mass take to the targeted player when NewController$ names it.
+    EXPECT_EQ(check("DB$ GainControl | ValidTgts$ Opponent | AllValid$ Permanent.StrictlyOther+YouCtrl | "
+                    "NewController$ TargetedPlayer"),
+              QStringList{});
+    // A new controller that names several players is still refused.
     EXPECT_FALSE(check("DB$ GainControl | ValidTgts$ Opponent | AllValid$ Permanent.StrictlyOther+YouCtrl | "
-                       "NewController$ TargetedPlayer")
+                       "NewController$ Player.Opponent")
                      .isEmpty());
 }

@@ -8,7 +8,9 @@
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
+#include "../server_cardzone.h"
 #include "../server_gap_recorder.h"
+#include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -78,14 +80,30 @@ public:
             }
         }
         out.counts = false; // it only chooses: a resolve with nothing else supported is still "not automated"
-        // `RememberObjects$` remembers this link's own card targets when it names `Targeted` or `ThisTargetedCard`.
+        // `RememberObjects$` remembers this link's own targets: `Targeted` / `ThisTargetedCard` (cards, and the
+        // players a player target made) and `TargetedController` (the player whose zone the target is in).
         const QString objects = link.param(QStringLiteral("RememberObjects")).trimmed();
+        const bool rememberCards = objects == QLatin1String("Targeted") || objects == QLatin1String("ThisTargetedCard");
+        const bool rememberController = objects == QLatin1String("TargetedController");
         const bool remember = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True") ||
-                              objects == QLatin1String("Targeted") || objects == QLatin1String("ThisTargetedCard");
+                              rememberCards || rememberController;
         if (remember && ctx.remembered) {
             for (const EffectTarget &each : named) {
-                if (each.card && !ctx.remembered->cards.contains(each.card)) {
+                if (rememberCards && each.card && !ctx.remembered->cards.contains(each.card)) {
                     ctx.remembered->cards.append(each.card);
+                }
+                Server_Player *who = nullptr;
+                if (rememberController) {
+                    who = each.player;
+                    if (!who && each.card && each.card->getZone()) {
+                        who = qobject_cast<Server_Player *>(each.card->getZone()->getPlayer());
+                    }
+                } else if (rememberCards && each.player && !each.card) {
+                    who = each.player;
+                }
+                if (who && !ctx.remembered->players.contains(who)) {
+                    ctx.remembered->players.append(who);
+                    ctx.remembered->playersProduced = true;
                 }
             }
             ctx.remembered->produced = true;

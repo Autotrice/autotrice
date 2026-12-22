@@ -648,8 +648,8 @@ TEST(SetPtAmount, CdaReadsAffectedCountForPowerAndToughness)
     EXPECT_TRUE(cda.toughness.perAffected);
 }
 
-/// A Command-zone line that also changes types stays manual: only the P/T reader hosts Command-zone sources, so the
-/// AddType$ half (Karn's vanguard) would never apply.
+/// A Command-zone line that also changes types (Karn's vanguard) is read: #2435 made the type-grant walk read
+/// command-zone hosts beside the P/T reader. A host zone neither reader walks (the hand) still stays manual.
 TEST(SetPtAmount, CommandZoneTypeLineStaysManual)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(
@@ -658,8 +658,14 @@ TEST(SetPtAmount, CommandZoneTypeLineStaysManual)
         "SetToughness$ AffectedX | AddType$ Creature\n"
         "SVar:AffectedX:Count$CardManaCost\n"));
     const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
-    EXPECT_TRUE(support.vetoReasons.contains(QStringLiteral("static-param:Continuous.AddType")))
+    EXPECT_FALSE(support.vetoReasons.contains(QStringLiteral("static-param:Continuous.AddType")))
         << support.vetoReasons.join(',').toStdString();
+    const rules::CardScript hand = rules::CardScript::parse(QString::fromUtf8(
+        "Name:Test Hand Setter\nManaCost:2\nTypes:Creature\nPT:1/1\n"
+        "S:Mode$ Continuous | EffectZone$ Hand | Affected$ Artifact.nonCreature+YouCtrl | AddType$ Creature\n"));
+    const rules::FaceSupport handSupport = rules::checkSupport(hand.faces[0]);
+    EXPECT_TRUE(handSupport.vetoReasons.contains(QStringLiteral("static-param:Continuous.EffectZone")))
+        << handSupport.vetoReasons.join(',').toStdString();
 }
 
 /// RemoveAllAbilities by timestamp: a grant that entered before the removal is gone, one after it survives.

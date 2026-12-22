@@ -27,21 +27,6 @@ QString leaveZone(const QString &forge)
 
 /// Removes `DamagedBy` from a one-alternative selector (`Creature.DamagedBy`, `Creature.DamagedBy+Other`); any other
 /// shape is returned unchanged, so ValidSelector refuses it.
-QString stripDamagedBy(const QString &valid, bool &found)
-{
-    found = false;
-    const qsizetype dot = valid.indexOf(QLatin1Char('.'));
-    if (dot < 0 || valid.contains(QLatin1Char(','))) {
-        return valid;
-    }
-    QStringList props = valid.mid(dot + 1).split(QLatin1Char('+'));
-    found = props.removeAll(QStringLiteral("DamagedBy")) > 0;
-    if (!found) {
-        return valid;
-    }
-    return props.isEmpty() ? valid.left(dot) : valid.left(dot + 1) + props.join(QLatin1Char('+'));
-}
-
 /// `Phase$` as Cockatrice phase numbers: a comma list of steps, each a name or an `A->B` range (first to last, in turn
 /// order). False when a name is unknown or a range runs backwards; @p out is then unspecified. Forge writes the
 /// steps "Declare Attackers", "Declare Blockers", "Combat Damage" and "End of Turn" with spaces.
@@ -176,13 +161,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         eventparams::parseZones(destination, QStringLiteral("Destination"), spec.destinationZones, spec);
     }
     const QString valid =
-        stripDamagedBy(TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState),
-                       spec.damagedBySource);
-    // Damage is only remembered for permanents, so DamagedBy is judged as a card leaves the battlefield.
-    if (spec.damagedBySource && spec.event != TriggerSpec::Event::Dies) {
-        spec.unsupported.append(QStringLiteral("trigger-valid:") +
-                                trigger.param(QStringLiteral("ValidCard")).trimmed());
-    }
+        TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState);
     // The mana spent is read off the permanent as it enters; a leaver no longer carries it.
     if (spec.movedManaSpentColor >= 0 && spec.event != TriggerSpec::Event::Entered) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaSpent"));
@@ -207,7 +186,9 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         }
     }
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = ValidSelector::parse(valid);
+    // COMBAT-REFS: a card that changes zone is judged with the combat-reference forms the facts can answer
+    // (goaded, blocked this turn, ...); one no fact fills matches Unknown and the trigger is not offered.
+    spec.validCard = ValidSelector::parse(valid, false, false, true);
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
     if (valid.isEmpty() || !spec.validCard.isSupported()) {
         eventparams::appendSelectorReasons(spec.validCard, spec.unsupported);
@@ -217,42 +198,33 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     if (!eventparams::watchZonesSupported(zones)) {
         spec.unsupported.append(QStringLiteral("trigger-zone:TriggerZones.") + zones);
     }
-    // OptionalDecider$ TriggeredCardController: the controller of the card that moved decides. That is the watcher's
-    // controller when the card is the watcher itself or one its controller owns the control of (`YouCtrl`).
-    // Every comma-separated alternative must be YouCtrl-constrained, or an opponent's card could match another one.
+    // OptionalDecider$ / TriggerController$: the shared readers take You and TriggeredCardController (the controller
+    // of the card that moved), any other word keeps its reason. The engine has no "may" prompt for a trigger, so the
+    // decider is recorded only; a TriggerController$ naming the moved card's controller moves the offer onto that
+    // player's stack (server_trigger_offers.cpp), since the trigger belongs to them.
+    if (!eventparams::readOptionalDecider(trigger, spec)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
+    }
+    if (!eventparams::readTriggerController(trigger, spec)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.TriggerController"));
+    }
+    // A `Static$ True` line runs in the causing command, so a trigger it belongs to the moved card's controller has
+    // its run queued for that player (spec.triggerControllerIsCard). Only when the moved card is not provably the
+    // watcher's controller's: a gate on such a line is judged as the wrong "you" (staticLineRuns).
     bool youCtrlOnly = !valid.isEmpty();
     for (const QString &alt : valid.split(QLatin1Char(','))) {
         const QStringList tokens = alt.trimmed().split(QRegularExpression(QStringLiteral("[.+]")));
         youCtrlOnly = youCtrlOnly && tokens.contains(QStringLiteral("YouCtrl"));
     }
-    const QString decider = trigger.param(QStringLiteral("OptionalDecider")).trimmed();
-    const bool controllerDecides =
-        decider == QLatin1String("TriggeredCardController") && (spec.selfOnly || youCtrlOnly);
-    if (trigger.has(QStringLiteral("OptionalDecider")) && decider != QLatin1String("You") && !controllerDecides) {
-        spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
-    }
-    // TriggerController$ TriggeredCardController: the ability is controlled by the controller of the card that moved.
-    // When that is the watcher itself or a card its controller controls (same cases as above), nothing changes. A
-    // `Static$ True` line runs in the causing command, so it can belong to the moved card's controller instead
-    // (spec.triggerControllerIsCard; the server queues the run for that player). An ordinary offer would be put on
-    // another player's stack, so it stays manual, as does any other value.
-    if (trigger.has(QStringLiteral("TriggerController"))) {
-        const bool cardController =
-            trigger.param(QStringLiteral("TriggerController")).trimmed() == QLatin1String("TriggeredCardController");
-        const bool sameController = spec.selfOnly || youCtrlOnly;
-        if (cardController && (sameController || spec.staticCleanup)) {
-            spec.triggerControllerIsCard = !sameController;
-        } else {
-            spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.TriggerController"));
-        }
+    if (spec.staticCleanup && spec.triggerController == TriggerSpec::TriggerPlayer::TriggeredCardController) {
+        spec.triggerControllerIsCard = !(spec.selfOnly || youCtrlOnly);
     }
 }
 
 /// Only a clear yes offers; an unknown type or a selector the facts can't answer does not.
 bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    if (spec.staticCleanup || (spec.damagedBySource && !context.damagedBySource) ||
-        (spec.destroyedOnly && !context.destroyed)) {
+    if (spec.staticCleanup || (spec.destroyedOnly && !context.destroyed)) {
         return false;
     }
     if (spec.excludedDestinations.contains(context.destinationZone) ||

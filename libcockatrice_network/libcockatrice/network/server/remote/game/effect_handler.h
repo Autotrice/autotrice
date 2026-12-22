@@ -92,6 +92,8 @@ struct RememberedCards
     QList<int> pendingTokenGroups;
     /// CHOOSE-DIRECTION: what a ChooseDirection link of this resolve picked (true: right); empty when none ran.
     std::optional<bool> chosenRight;
+    /// CHOOSE-EVEN-ODD: what a ChooseEvenOdd link of this resolve picked (true: even); empty when none ran.
+    std::optional<bool> chosenEvenOdd;
     /// W19-14: the number a ChooseNumber link of this resolve picked (`Count$ChosenNumber`); empty when none ran.
     std::optional<int> chosenNumber;
     /// CHOOSE-TYPE-SPELLS: the creature type a ChooseType link of this resolve chose for an instant or sorcery
@@ -113,6 +115,10 @@ struct RememberedCards
     /// carry them only exists once the plan runs.
     QHash<const Server_Card *, QStringList> plannedTypes;
     QHash<const Server_Card *, QStringList> plannedEnchant;
+    /// BALANCE: the cards an earlier Balance link of this chain plans to sacrifice or discard, so a later link
+    /// (creature after land) does not count a land creature twice. Card ids are only unique per player, so the card
+    /// object is the key (it stays the same across zone changes).
+    QSet<const Server_Card *> balanceLeaving;
 };
 
 struct EffectPlanContext
@@ -476,6 +482,8 @@ std::shared_ptr<const EffectHandler> makeChooseCardHandler();
 std::shared_ptr<const EffectHandler> makeChooseSourceHandler();
 /// CHOOSE-DIRECTION: ChooseDirection, picking left or right for a later link of the same resolve.
 std::shared_ptr<const EffectHandler> makeChooseDirectionHandler();
+/// CHOOSE-EVEN-ODD: ChooseEvenOdd, picking odd or even for a later link of the same resolve.
+std::shared_ptr<const EffectHandler> makeChooseEvenOddHandler();
 /// F3-3: how makeRememberEffect changes what a permanent remembers.
 enum class RememberMode
 {
@@ -516,6 +524,7 @@ std::shared_ptr<const EffectHandler> makeMultiplyCounterHandler();
 std::shared_ptr<const EffectHandler> makeZoneHandler();
 std::shared_ptr<const EffectHandler> makeAirbendHandler();
 std::shared_ptr<const EffectHandler> makeZoneAllHandler();
+std::shared_ptr<const EffectHandler> makeBalanceHandler();
 std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
 /// Explore (CR 701.44, effects/explore_handler.cpp).
 std::shared_ptr<const EffectHandler> makeExploreHandler();
@@ -531,6 +540,8 @@ std::shared_ptr<const EffectHandler> makeRegenerateHandler();
 std::shared_ptr<const EffectHandler> makePreventDamageHandler();
 /// API-SMALL-1: Debuff (effects/debuff_handler.cpp), Fog (effects/fog_handler.cpp), Goad (effects/goad_handler.cpp).
 std::shared_ptr<const EffectHandler> makeDebuffHandler();
+/// ExchangePower (effects/debuff_handler.cpp): the source permanent and a target permanent swap powers.
+std::shared_ptr<const EffectHandler> makeExchangePowerHandler();
 std::shared_ptr<const EffectHandler> makeFogHandler();
 std::shared_ptr<const EffectHandler> makeGoadHandler();
 /// CHARM-CHOICE-TAIL (effects/charm_memory_handler.cpp): a Charm's `ChoiceRestriction$` ("choose one that hasn't been
@@ -569,6 +580,8 @@ std::shared_ptr<const EffectHandler> makeChangeTargetsHandler();
 /// annotation.
 std::shared_ptr<const EffectHandler> makeChangeTextHandler();
 std::shared_ptr<const EffectHandler> makeManaHandler();
+/// ChangeX (effects/change_x_handler.cpp): rewrites the X of the spell a trigger is about.
+std::shared_ptr<const EffectHandler> makeChangeXHandler();
 std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler();
 /// OPT-ATTACK-COST (effects/attack_exert_handler.cpp): the synthetic AttackExert link of an OptionalAttackCost offer.
 std::shared_ptr<const EffectHandler> makeAttackExertHandler();

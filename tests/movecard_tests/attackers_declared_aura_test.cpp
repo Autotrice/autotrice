@@ -119,6 +119,13 @@ const char *kScripts[][2] = {
     {"mentor", "Name:Test Mentor\nManaCost:W B\nTypes:Creature Warlock\nPT:2/3\n"
                "T:Mode$ AttackersDeclared | ValidAttackers$ Creature.EnchantedBy Aura.YouCtrl | Execute$ TrigDraw | "
                "TriggerZones$ Battlefield\nSVar:TrigDraw:DB$ Draw\n"},
+    // #2284: a counted batch and the per-attacker mode judge the aura's YouCtrl against the watcher.
+    {"coach", "Name:Test Coach\nManaCost:W B\nTypes:Creature Warlock\nPT:2/3\n"
+              "T:Mode$ AttackersDeclared | ValidAttackers$ Creature.EnchantedBy Aura.YouCtrl | "
+              "ValidAttackersAmount$ GE2 | Execute$ TrigDraw | TriggerZones$ Battlefield\nSVar:TrigDraw:DB$ Draw\n"},
+    {"tutor", "Name:Test Tutor\nManaCost:W B\nTypes:Creature Warlock\nPT:2/3\n"
+              "T:Mode$ Attacks | ValidCard$ Creature.EnchantedBy Aura.YouCtrl | Execute$ TrigDraw | "
+              "TriggerZones$ Battlefield\nSVar:TrigDraw:DB$ Draw\n"},
     {"aura", "Name:Test Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"},
     {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -128,7 +135,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mentor", "Test Aura", "Test Aura", "Test Blade", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Mentor", "Test Coach", "Test Tutor", "Test Aura", "Test Aura", "Test Blade",
+                             "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -336,10 +344,14 @@ protected:
 
     /// Player 0 attacks with two Bears; @p enchanter's @p name goes on the first @p hosts of them. The Mentor belongs
     /// to player @p mentor. Returns how many triggers that player was offered.
-    int offered(int mentor, int enchanter, int hosts, const QString &name = QStringLiteral("Test Aura"))
+    int offered(int mentor,
+                int enchanter,
+                int hosts,
+                const QString &name = QStringLiteral("Test Aura"),
+                const QString &watcher = QStringLiteral("Test Mentor"))
     {
         startGame();
-        place(players[mentor], "Test Mentor", ZoneNames::TABLE);
+        place(players[mentor], watcher, ZoneNames::TABLE);
         game->setActivePhase(kDeclareAttackers);
         for (int i = 0; i < 2; ++i) {
             Server_Card *bear = attacker("Test Bear");
@@ -374,6 +386,38 @@ TEST_F(AuraAttackersTest, UnenchantedAttackersDoNot)
     EXPECT_EQ(offered(0, 0, 0), 0);
 }
 
+// #2284: another player attacks with two creatures wearing the watcher's Auras; the count reads the watcher's YouCtrl.
+TEST_F(AuraAttackersTest, CountedBatchCountsYourAurasOnAnotherPlayersAttackers)
+{
+    EXPECT_EQ(offered(2, 2, 2, QStringLiteral("Test Aura"), QStringLiteral("Test Coach")), 1);
+}
+
+TEST_F(AuraAttackersTest, CountedBatchNeedsEnoughOfYourAuras)
+{
+    EXPECT_EQ(offered(2, 2, 1, QStringLiteral("Test Aura"), QStringLiteral("Test Coach")), 0);
+}
+
+TEST_F(AuraAttackersTest, CountedBatchIgnoresTheAttackersOwnAuras)
+{
+    EXPECT_EQ(offered(2, 0, 2, QStringLiteral("Test Aura"), QStringLiteral("Test Coach")), 0);
+}
+
+TEST_F(AuraAttackersTest, CountedBatchCountsYourOwnAttackers)
+{
+    EXPECT_EQ(offered(0, 0, 2, QStringLiteral("Test Aura"), QStringLiteral("Test Coach")), 1);
+}
+
+// #2284: the per-attacker mode reads the watcher's YouCtrl on the attacker's Aura too.
+TEST_F(AuraAttackersTest, PerAttackerModeReadsYourAuraOnAnotherPlayersAttacker)
+{
+    EXPECT_EQ(offered(2, 2, 1, QStringLiteral("Test Aura"), QStringLiteral("Test Tutor")), 1);
+}
+
+TEST_F(AuraAttackersTest, PerAttackerModeIgnoresTheAttackersOwnAura)
+{
+    EXPECT_EQ(offered(2, 0, 2, QStringLiteral("Test Aura"), QStringLiteral("Test Tutor")), 0);
+}
+
 TEST_F(AuraAttackersTest, AnEquipmentIsNotAnAura)
 {
     EXPECT_EQ(offered(0, 0, 1, QStringLiteral("Test Blade")), 0);
@@ -386,8 +430,13 @@ TEST(AuraAttackersSpecTest, OnlyTheDeclaredBatchFormWithoutACountIsRead)
         return rules::AttacksSpec::parse(ability).unsupported;
     };
     EXPECT_TRUE(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature.EnchantedBy Aura.YouCtrl").isEmpty());
+    // #1937 reads `EnchantedBy <selector>` as a nested selector on the live attachments, so a counted batch and the
+    // per-attacker mode are read too; an SVar count still stays manual.
+    EXPECT_TRUE(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature.EnchantedBy Aura.YouCtrl | "
+                        "ValidAttackersAmount$ GE2")
+                    .isEmpty());
     EXPECT_FALSE(reasons("Mode$ AttackersDeclared | ValidAttackers$ Creature.EnchantedBy Aura.YouCtrl | "
-                         "ValidAttackersAmount$ GE2")
+                         "ValidAttackersAmount$ X")
                      .isEmpty());
-    EXPECT_FALSE(reasons("Mode$ Attacks | ValidCard$ Creature.EnchantedBy Aura.YouCtrl").isEmpty());
+    EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Creature.EnchantedBy Aura.YouCtrl").isEmpty());
 }

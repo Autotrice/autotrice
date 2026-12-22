@@ -385,12 +385,17 @@ TEST_F(ManifestTest, SupportChecks)
     // Defined$ Remembered is read by the chain check (an earlier link must have remembered), not by a lone link.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Defined$ Remembered")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Defined$ Self")).isEmpty());
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Defined$ Remembered | Shuffle$ True")).isEmpty());
+    // #2236 made Shuffle$ True on a remembered pile a no-op (supported); shuffling the library after taking its top
+    // card still stays manual.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Defined$ Remembered | Shuffle$ True")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Shuffle$ True")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | RememberManifested$ True")), QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | DefinedPlayer$ TargetedController")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Incubate | Amount$ 2 | Times$ 2")).isEmpty());
+    // #2148 made Incubate Times$ N supported (one Incubator per repeat); a negative repeat count stays manual.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Incubate | Amount$ 2 | Times$ 2")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Incubate | Amount$ 2 | Times$ -1")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Manifest")), nullptr);
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("ManifestDread")), nullptr);
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Incubate")), nullptr);
@@ -735,7 +740,9 @@ TEST_F(ManifestTest, CloakSupportChecks)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | RememberCloaked$ True")), QStringList{});
     // Forms the server does not resolve stay manual with a reason.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Choices$ Card.YouCtrl")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Tapped$ True")).isEmpty());
+    // #2148 made Cloak Tapped$ True supported (the cloaked card enters tapped); a non-flag value stays manual.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Tapped$ True")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Tapped$ Maybe")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Cloak | Defined$ Self")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Cloak")), nullptr);
 }

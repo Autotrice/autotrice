@@ -396,7 +396,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     }
     if (rules::linkfacts::conflicts(reads, writes) ||
         (gate.selector.usesX() && effectEarlier &&
-         !(ctx.svars && rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier)))) {
+         !(ctx.svars &&
+           rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier, writes)))) {
         return dependsOnEarlier();
     }
     // T5A: `Condition$ <named>` is the named condition a static ability reads (StaticCondition): measure it from the
@@ -409,6 +410,9 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         board.yourTurn = ctx.game && ctx.game->getActivePlayer() == controller->getPlayerId();
         if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();
+        }
+        if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
+            board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
         }
         const QMap<QString, QString> noSvars;
         const rules::Match holds = gate.named.evaluate(gate.named.measure(board, ctx.svars ? *ctx.svars : noSvars));

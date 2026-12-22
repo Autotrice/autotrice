@@ -454,13 +454,21 @@ TEST(TriggeredBlockerPlayersSupport, OnlyATriggerThatRecordsABlockerIsSupported)
     }
 }
 
-TEST(TriggeredBlockerPlayersSupport, TheReflexiveFormStaysRefused)
+TEST(TriggeredBlockerPlayersSupport, TheReflexiveFormReadsItsSpawnersScope)
 {
+    // #2166: a reflexive trigger inherits its spawner's trigger scope (the offer carries the spawner's record), so it
+    // reads the blocker's controller when the spawner recorded a blocker.
     const char *script = "Name:T\nManaCost:G\nTypes:Creature Wolf\nPT:2/2\n"
                          "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | Execute$ Imm\n"
                          "SVar:Imm:DB$ ImmediateTrigger | Execute$ Eff\n"
                          "SVar:Eff:DB$ LoseLife | Defined$ TriggeredBlockerController | LifeAmount$ 3\n";
-    EXPECT_FALSE(supported(script));
+    EXPECT_TRUE(supported(script));
+    // A spawner that records no blocker still leaves the reflexive read refused.
+    const char *noBlocker = "Name:T\nManaCost:G\nTypes:Creature Wolf\nPT:2/2\n"
+                            "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ Imm\n"
+                            "SVar:Imm:DB$ ImmediateTrigger | Execute$ Eff\n"
+                            "SVar:Eff:DB$ LoseLife | Defined$ TriggeredBlockerController | LifeAmount$ 3\n";
+    EXPECT_FALSE(supported(noBlocker));
 }
 
 TEST(TriggeredBlockerPlayersSupport, OtherTriggeredPlayerNamesAreUnchanged)

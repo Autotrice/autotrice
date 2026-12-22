@@ -20,3 +20,8 @@ docs-output/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Runner state files (never commit)
+.flash-pack.md
+.slice-pack.md
+.slice-active

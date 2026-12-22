@@ -113,7 +113,11 @@ const char *kScripts[][2] = {
                     "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ NoSuchPhaseAtAll | "
                     "Skip$ True\n"},
     {"begin_turn", "Name:Test Begin Turn\nManaCost:2 W\nTypes:Artifact\n"
-                   "R:Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True\n"},
+                   "R:Event$ BeginTurn | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.Self+tapped | "
+                   "Optional$ True | ReplaceWith$ DBUntap\n"
+                   "SVar:DBUntap:DB$ Untap | Defined$ Self\n"},
+    {"extra_turn_skip", "Name:Test Extra Turn Skip\nManaCost:2 W\nTypes:Artifact\n"
+                        "R:Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True\n"},
     {"game_loss", "Name:Test Game Loss\nManaCost:2 W\nTypes:Creature Angel\nPT:4/4\n"
                   "R:Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen\n"},
     {"game_win", "Name:Test Game Win\nManaCost:2 B\nTypes:Creature Demon\nPT:6/6\n"
@@ -128,6 +132,12 @@ const char *kScripts[][2] = {
                            "ReplaceWith$ RepCtr\n"
                            "SVar:RepCtr:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
                            "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"fx_counter_field", "Name:Test Fx Counter Field\nManaCost:2 G\nTypes:Sorcery\n"
+                         "A:SP$ Draw | NumCards$ 1\n"
+                         "SVar:PlusCtr:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl | "
+                         "ReplaceWith$ RepCtr\n"
+                         "SVar:RepCtr:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
+                         "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
     {"fx_draw_doubler", "Name:Test Fx Draw\nManaCost:2 U\nTypes:Sorcery\n"
                         "A:SP$ Draw | NumCards$ 1\n"
                         "SVar:TwiceDraw:Event$ Draw | ActiveZones$ Command | ValidPlayer$ You | ReplaceWith$ RepDraw\n"
@@ -427,8 +437,8 @@ TEST_F(ReplacementGateRetireTest, UnappliedEffectReplacementsBlockAndUndoRestore
     ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 
-    // An Effect carrying CounterAmountLine or DrawAmountLine is never applied from an Effect, so
-    // real automated PutCounter / Draw resolves must refuse and record a gap instead of silently ignoring it.
+    // An Effect carrying a counter-amount line outside the battlefield (ActiveZones$ Command) is not applied from an
+    // Effect, so a real automated PutCounter resolve must refuse and record a gap instead of silently ignoring it.
     Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
 
@@ -468,12 +478,18 @@ TEST_F(ReplacementGateRetireTest, UnappliedEffectReplacementsBlockAndUndoRestore
     drawEffect.replacements = {QStringLiteral("TwiceDraw")};
     const int drawEffectId = game->addEffectStatic(drawEffect);
 
+    // #2512: the draw gate reads an Effect-held Draw line's body from the Effect's own face, so the "draw two
+    // instead" line now applies: two cards, no gap, and undo puts them back.
     const int handBefore = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
     Server_Card *drawSpell = put(players[0], QStringLiteral("Test Draw One"), ZoneNames::STACK);
     GameEventStorage drawGes;
-    EXPECT_EQ(resolve(players[0], drawSpell, drawGes), Response::RespContextError);
+    ASSERT_EQ(resolve(players[0], drawSpell, drawGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore + 2);
+    EXPECT_EQ(game->gapRecorder().total(), before + 1);
+    GameEventStorage drawEffectUndoGes;
+    ASSERT_EQ(undo(players[0], drawEffectUndoGes), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore);
-    EXPECT_EQ(game->gapRecorder().total(), before + 2);
+    ASSERT_TRUE(players[0]->getZones().value(ZoneNames::STACK)->getCards().contains(drawSpell));
     game->removeEffectStaticById(drawEffectId);
 
     // Once removed, automated Draw resolves and undoes cleanly.
@@ -643,6 +659,49 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
     EXPECT_NE(game->getActivePlayer(), first) << "queued extra turn must not automate past BeginTurn replacer";
     EXPECT_EQ(game->getExtraTurnQueue().size(), 1);
     EXPECT_TRUE(hasReplacementGap(QStringLiteral("BeginTurn")));
+}
+
+TEST_F(ReplacementGateRetireTest, ExtraTurnSkipLineDropsTheExtraTurn)
+{
+    // BEGIN-TURN-SKIP: "if a player would begin an extra turn, that player skips that turn instead" is applied by
+    // nextTurn() instead of blocking the turn.
+    startGame();
+    put(players[0], QStringLiteral("Test Extra Turn Skip"), ZoneNames::TABLE);
+    const int first = game->getActivePlayer();
+    game->addExtraTurns(first, 1);
+    ASSERT_EQ(game->getExtraTurnQueue(), QList<int>{first});
+    game->nextTurn();
+    EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
+    EXPECT_NE(game->getActivePlayer(), first) << "the extra turn is skipped, not taken again";
+}
+
+TEST_F(ReplacementGateRetireTest, BattlefieldCounterAmountEffectAppliesAndUndoes)
+{
+    // A counter-amount line an Effect holds with ActiveZones$ Battlefield is applied by forEachCounterLine, and its
+    // use undoes as one unit.
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *source = put(players[0], QStringLiteral("Test Fx Counter Field"), ZoneNames::GRAVE);
+    EffectStatic effect;
+    effect.controllerId = players[0]->getPlayerId();
+    effect.sourcePlayerId = players[0]->getPlayerId();
+    effect.sourceCardId = source->getId();
+    effect.sourceCard = source;
+    effect.replacements = {QStringLiteral("PlusCtr")};
+    const int effectId = game->addEffectStatic(effect);
+
+    const int before = game->gapRecorder().total();
+    Server_Card *spell = put(players[0], QStringLiteral("Test Put Counter"), ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 2);
+    EXPECT_EQ(game->gapRecorder().total(), before);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 0);
+    game->removeEffectStaticById(effectId);
 }
 
 TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)

@@ -1,8 +1,9 @@
 // CopySpellAbility (COPY-SPELL): the resolve side. The support side is libcockatrice/rules/effects/copy_spell.cpp.
 //
 // Copies one spell or ability on a stack: the one a SpellCast trigger is about (Defined$ TriggeredSpellAbility) or the
-// one targeted (an arrow from the resolving card to a card on any stack; TargetType$ says whether a spell, an activated
-// or a triggered ability, and YouCtrl whose). Each copy is a token on the caster's stack named after the copied card,
+// one targeted (an arrow from the resolving card to a card on any stack; TargetType$ says which kinds - a spell of a
+// named card type, an activated or a triggered ability, one with a single target - and YouCtrl whose). Each copy is a
+// token on the caster's stack named after the copied card,
 // carrying the same ability or trigger mark and the trigger's event details, so it resolves like the original. The
 // original's arrows are drawn again from each copy (same targets); "you may choose new targets" is the existing target
 // path: the player redraws the copy's arrows before resolving it. Copies are made, not cast, so nothing that watches
@@ -50,25 +51,23 @@ QString stackKindOf(const Server_Card *card)
     return QStringLiteral("Spell");
 }
 
-/// Whether @p card on @p controller's stack is one of the kinds @p targetType allows (empty: a spell).
-bool targetTypeAllows(const QString &targetType,
+/// Whether @p card on @p controller's stack is admitted by @p type (empty: a spell), with @p targetCount arrows
+/// drawn from it. Card words are judged on a spell's facts.
+bool targetTypeAllows(const rules::StackTargetKinds &type,
                       const Server_Card *card,
                       const Server_Player *controller,
-                      const Server_Player *caster)
+                      const Server_Player *caster,
+                      const rules::CardScriptLibrary *library,
+                      int targetCount)
 {
-    const QString kind = stackKindOf(card);
-    const QString written = targetType.isEmpty() ? QStringLiteral("Spell") : targetType;
-    for (const QString &part : written.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QStringList pieces = part.trimmed().split(QLatin1Char('.'));
-        if (pieces.first() != kind) {
-            continue;
-        }
-        if (pieces.size() == 2 && controller != caster) {
-            continue; // YouCtrl
-        }
-        return true;
+    rules::StackTargetFacts facts;
+    facts.kind = stackKindOf(card);
+    facts.youControl = controller == caster;
+    facts.targetCount = targetCount;
+    if (facts.kind == QLatin1String("Spell") && library) {
+        facts.card = serverrules::factsOf(*library, card, facts.youControl);
     }
-    return false;
+    return rules::targetTypeMatches(type, facts);
 }
 
 /// Whether @p face is a permanent card (anything but an instant or sorcery), as the resolver's permanent-spell path
@@ -282,7 +281,16 @@ public:
                 return QStringLiteral(
                     "draw an arrow from this to the spell or ability on the stack to copy, then resolve");
             }
-            if (!targetTypeAllows(spec.targetType, ctx.targetCard, ctx.targetController, ctx.caster)) {
+            int targetCount = 0;
+            for (auto *player : ctx.game->getPlayers()) {
+                for (const Server_Arrow *arrow : player->getArrows()) {
+                    if (arrow->getStartCard() == ctx.targetCard) {
+                        ++targetCount;
+                    }
+                }
+            }
+            if (!targetTypeAllows(spec.targetTypeSpec, ctx.targetCard, ctx.targetController, ctx.caster, ctx.library,
+                                  targetCount)) {
                 return QStringLiteral("%1 is not a legal target (%2)")
                     .arg(nameOf(ctx.targetCard), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
             }

@@ -73,6 +73,74 @@ Match both(Match a, Match b)
     return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
 }
 
+/// DAMAGED-BY: `DamagedBy` and `DamagedBy <selector>` name the cards that damaged this card this turn. Forge also
+/// glues the selector on (`DamagedBySpider.YouCtrl`), and a bare `DamagedBy` means the resolving source itself.
+bool parseDamagedByProp(const QString &prop, QString &nested)
+{
+    if (!prop.startsWith(QLatin1String("DamagedBy"))) {
+        return false;
+    }
+    const QString rest = prop.mid(9);
+    if (rest.isEmpty()) {
+        nested = QStringLiteral("Self");
+        return true;
+    }
+    if (rest.startsWith(QLatin1Char(' '))) {
+        nested = rest.trimmed();
+    } else if (rest.at(0).isUpper()) {
+        nested = rest;
+    } else {
+        return false;
+    }
+    return !nested.isEmpty();
+}
+
+/// DAMAGED-BY: the nested selector of `DamagedBy <selector>` in the words ValidSelector reads. `Equipped` /
+/// `Enchanted` name the creature the resolving source is attached to (the source-relative `EquippedBy` /
+/// `EnchantedBy`), and `RememberedLKI` is the remembered set as last known (`Remembered`).
+QString damagedByNested(const QString &nested)
+{
+    if (nested == QLatin1String("Equipped")) {
+        return QStringLiteral("EquippedBy");
+    }
+    if (nested == QLatin1String("Enchanted")) {
+        return QStringLiteral("EnchantedBy");
+    }
+    if (nested == QLatin1String("RememberedLKI")) {
+        return QStringLiteral("Remembered");
+    }
+    if (nested.startsWith(QLatin1String("RememberedLKI."))) {
+        return QStringLiteral("Remembered") + nested.mid(13);
+    }
+    return nested;
+}
+
+/// DAMAGED-BY: Yes when one of the damage sources the facts carry matches @p nested; Unknown when the history was
+/// not read or a source can't be judged; No when every source is a firm no (or there is no source).
+Match matchDamagedBy(const QString &nested, const CardFacts &card)
+{
+    if (!card.damagedByKnown) {
+        return Match::Unknown;
+    }
+    const ValidSelector selector = ValidSelector::parse(damagedByNested(nested));
+    Match result = Match::No;
+    for (const std::shared_ptr<const CardFacts> &source : card.damagedBySources) {
+        if (!source) {
+            result = Match::Unknown;
+            continue;
+        }
+        const Match m = selector.matches(*source);
+        if (m == Match::Yes) {
+            return Match::Yes;
+        }
+        if (m == Match::Unknown) {
+            result = Match::Unknown;
+        }
+    }
+    return result;
+}
+
+
 /// The creature types (CR 205.3d): the words a changeling is and a creature filter may name as a subtype
 /// (`Permanent.Sliver`). T5A-SEL-SUBTYPE-TABLE: the long tail names many more than a hand-picked few, so the
 /// whole official list lives here.
@@ -737,6 +805,35 @@ bool parseNumeric(const QString &prop,
     return true;
 }
 
+/// `ControllerControls<selector>[_<op><n>]`: the card's controller controls that many permanents matching the
+/// selector (Sheltering Prayers' `ControllerControlsLand_LE3`). Without a count suffix the property means at least
+/// one (`ControllerControlsIsland`). @p selectorText is the selector as written, the key the facts count under.
+bool parseControllerControlsProp(const QString &prop, QString &selectorText, QString &op, int &amount)
+{
+    static const QString prefix = QStringLiteral("ControllerControls");
+    if (!prop.startsWith(prefix) || prop.size() == prefix.size()) {
+        return false;
+    }
+    QString rest = prop.mid(prefix.size());
+    op.clear();
+    amount = 1;
+    const int underscore = rest.lastIndexOf(QLatin1Char('_'));
+    if (underscore > 0) {
+        static const QRegularExpression cmp(QStringLiteral("^(GE|LE|EQ|LT|GT|NE)([0-9]+)$"));
+        const QRegularExpressionMatch m = cmp.match(rest.mid(underscore + 1));
+        if (m.hasMatch()) {
+            op = m.captured(1);
+            amount = m.captured(2).toInt();
+            rest = rest.left(underscore);
+        }
+    }
+    if (rest.isEmpty()) {
+        return false;
+    }
+    selectorText = rest;
+    return true;
+}
+
 /// `ManaSpent EQ0`: the mana spent to cast the card (the per-colour counts summed) compared with a number.
 bool parseManaSpentProp(const QString &prop, QString &op, int &value)
 {
@@ -833,6 +930,14 @@ bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
                                             "Lowest",  "Types", "Shared", "At"};
     if (!m.hasMatch() || std::any_of(notKeywords.cbegin(), notKeywords.cend(),
                                      [&m](const QString &prefix) { return m.captured(2).startsWith(prefix); })) {
+        // GRAVE-HIDDEN-KW: a hidden keyword is arbitrary text (`hasKeywordCARDNAME count as Flame Burst.`), which the
+        // shape above does not match. `hasKeyword` always names a keyword, so the rest is kept as written and matched
+        // against the card's keyword list.
+        if (prop.startsWith(QLatin1String("hasKeyword")) && prop.size() > 10) {
+            keyword = prop.mid(10);
+            negated = false;
+            return true;
+        }
         return false;
     }
     negated = !m.captured(1).isEmpty();
@@ -956,8 +1061,12 @@ const QSet<QString> &nameOnlyShareRefs()
     return refs;
 }
 
-bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
+bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
 {
+    // MEMORY-REFS: `Imprinted.ExiledWithSource` names the imprinted cards still in exile, the record `Imprinted`
+    // keeps (an imprint forget trigger drops a card that leaves exile). Read the suffix as the plain reference.
+    const QString prop =
+        QString(rawProp).replace(QLatin1String(" Imprinted.ExiledWithSource"), QLatin1String(" Imprinted"));
     kind = SharesKind::None;
     ref.clear();
     // SHARES-REFS: one shared reference set for every shares-with test; the name test also reads the zone sets.
@@ -1025,7 +1134,14 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
         const QString refText = prop.mid(15).trimmed();
         ref = refText.isEmpty() ? QStringLiteral("Self") : refText;
         // MostProminentColor is a colour reference (the most common colours among the battlefield's permanents).
-        if (!typeRefs.contains(ref) && ref != QLatin1String("MostProminentColor")) {
+        // #2288: only the references the facts carry colours for (colorRefFor); a card set such as `Remembered`
+        // would answer Unknown forever, so it stays manual.
+        static const QSet<QString> colorRefs = {QStringLiteral("Self"),          QStringLiteral("Enchanted"),
+                                                QStringLiteral("Equipped"),      QStringLiteral("ChosenCard"),
+                                                QStringLiteral("Imprinted"),     QStringLiteral("Targeted"),
+                                                QStringLiteral("TriggeredCard"), QStringLiteral("TriggeredCardLKICopy"),
+                                                QStringLiteral("MostProminentColor")};
+        if (!colorRefs.contains(ref)) {
             return false;
         }
         kind = SharesKind::SharesColor;
@@ -1828,6 +1944,9 @@ bool hasDroppedQualifier(const PlayerSpec &spec, bool spawnerOk)
 /// CONTROLLER-REFS: whether @p spec names players a `ControlledBy` property can resolve from the card facts.
 bool namesController(const PlayerSpec &spec)
 {
+    if (spec.kind == PlayerSpec::Kind::IsCorrupted) {
+        return true; // controllerMatch keeps the form's base, so `Opponent.IsCorrupted` is not dropped
+    }
     if (hasDroppedQualifier(spec, true)) {
         return false;
     }
@@ -1850,6 +1969,7 @@ bool namesController(const PlayerSpec &spec)
         case PlayerSpec::Kind::ActivePlayer:
         case PlayerSpec::Kind::EnchantedPlayer:
         case PlayerSpec::Kind::EnchantedController:
+        case PlayerSpec::Kind::IsCorrupted:
             return true;
         default:
             return spec.form == QLatin1String("ParentTarget");
@@ -2034,6 +2154,18 @@ Match controllerMatch(const PlayerSpec &spec, const CardFacts &facts)
                 return Match::Unknown;
             }
             return facts.sourceHostControllerId < 0 ? Match::No : byId(facts.sourceHostControllerId);
+        case PlayerSpec::Kind::IsCorrupted:
+            // The base is kept: `Opponent.IsCorrupted` excludes the resolving player's own permanents.
+            if (spec.base == PlayerSpec::Kind::Opponents && facts.youControl) {
+                return Match::No;
+            }
+            if (spec.base == PlayerSpec::Kind::You && !facts.youControl) {
+                return Match::No;
+            }
+            if (!facts.controllerIsCorruptedKnown) {
+                return Match::Unknown;
+            }
+            return facts.controllerIsCorrupted ? Match::Yes : Match::No;
         default:
             return spec.form == QLatin1String("ParentTarget")
                        ? known(facts.parentTargetKnown, facts.controlledByParentTarget)
@@ -2099,6 +2231,20 @@ Match enteredUnderMatch(const PlayerSpec &spec, const CardFacts &facts)
         default:
             return byId(singlePlayerId(spec, facts));
     }
+}
+
+/// COMBAT-REFS: `attackedThisCombat <op><n>`: the number of creatures declared as attackers in this combat compared
+/// with @p number. The operand must be a literal; an X/SVar operand does not match and stays refused.
+bool parseAttackedThisCombatCount(const QString &prop, QString &op, int &number)
+{
+    static const QRegularExpression re(QStringLiteral("^attackedThisCombat (GE|GT|EQ|NE|LE|LT)(\\d+)$"));
+    const QRegularExpressionMatch match = re.match(prop);
+    if (!match.hasMatch()) {
+        return false;
+    }
+    op = match.captured(1);
+    number = match.captured(2).toInt();
+    return true;
 }
 
 /// COMBAT-REFS: `attacking <player spec>` / `!attacking <player spec>`: the attacker is attacking a player the spec
@@ -2248,16 +2394,16 @@ ValidSelector ValidSelector::parse(const QString &text,
         "CanEnchantSource", "CanBeEnchantedBy", "CanEnchantEquippedBy", "EquippedByEnchanted", "!EquippedBy",
         "!EnchantedBy", "!AttachedBy", "YouOwn", "YouDontOwn", "OppOwn", "StrictlySelf", "attacking",
         "attackedThisCombat", "blockedThisCombat", "blocking", "unblocked", "blocked", "DefenderCtrl", "nonToken",
-        "!token", "token", "kicked", "evoked", "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou",
-        "!wasCastFromYourHand", "wasCastFromExile", "wasCastFromGraveyard", "wasCast", "wasCastByYou",
-        "wasCastFromYourGraveyard", "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou",
-        "wasCastFromTheirHand", "wasCastFromYourLibrary", "wasCastFromCommand", "hasXCost", "IsCommander",
-        "IsNotCommander", "ChosenType", "IsNotChosenType", "ChosenColor", "NamedCard", "Remembered", "IsRemembered",
-        "IsTriggerRemembered", "TriggeredCards", "!IsRemembered", "ChosenCard", "ChosenCardStrict", "!ChosenCard",
-        "nonChosenCard", "ChosenCtrl", "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget", "DrawnThisTurn",
-        "ThisTurnEnteredYourHand", "suspended", "AdventureCard", "CrewedThisTurn", "inZoneBattlefield", "inZoneHand",
-        "inZoneGraveyard", "inZoneExile", "inZoneLibrary", "IsImprinted", "!IsImprinted", "ExiledWithSource",
-        "!ExiledWithSource",
+        "copiedSpell", "blockedOrBeenBlockedSinceYourLastUpkeep", "!token", "token", "kicked", "evoked",
+        "wasCastFromHand", "wasCastFromYourHand", "wasCastFromYourHandByYou", "!wasCastFromYourHand",
+        "wasCastFromExile", "wasCastFromGraveyard", "wasCast", "wasCastByYou", "wasCastFromYourGraveyard",
+        "wasCastFromYourGraveyardByYou", "wasCastFromGraveyardByYou", "wasCastFromTheirHand", "wasCastFromYourLibrary",
+        "wasCastFromCommand", "hasXCost", "IsCommander", "IsNotCommander", "ChosenType", "IsNotChosenType",
+        "ChosenColor", "NamedCard", "Remembered", "IsRemembered", "IsTriggerRemembered", "TriggeredCards",
+        "!IsRemembered", "ChosenCard", "ChosenCardStrict", "!ChosenCard", "nonChosenCard", "ChosenCtrl",
+        "NotDefinedTriggeredCard", "NotDefinedTriggeredTarget", "DrawnThisTurn", "ThisTurnEnteredYourHand", "suspended",
+        "AdventureCard", "CrewedThisTurn", "inZoneBattlefield", "inZoneHand", "inZoneGraveyard", "inZoneExile",
+        "inZoneLibrary", "IsImprinted", "!IsImprinted", "ExiledWithSource", "!ExiledWithSource",
         // T6U-VALID-B: the LKI and effect-source spellings name the same exile record.
         "ExiledWithSourceLKI", "!ExiledWithSourceLKI", "ExiledWithEffectSource", "!ExiledWithEffectSource",
         "StrictlyOther", "inZoneStack", "hasABasicLandType", "hasANonBasicLandType", "Historic", "Outlaw", "nonOutlaw",
@@ -2270,11 +2416,11 @@ ValidSelector ValidSelector::parse(const QString &text,
         "Party", "IsSaddled", "DoubleFaced", "NoAbilities", "IsRenowned", "Transformed", "milledThisTurn",
         "firstTurnControlled", "CastSaSource", "CastSaSource$CardManaCost", "isDamaged", "!isDamaged", "IsRingbearer",
         "!IsRingbearer", "attackedThisTurn", "!attackedThisTurn", "attackedLastTurn", "!attackedLastTurn",
-        "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp", "!faceUp", "equipped", "Attached",
-        "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters", "!HasCounters", "SaddledThisTurn",
-        "IsSuspected", "harnessed", "FullyUnlocked", "foretold", "prepared", "IsPrepared", "TopLibrary", "TopGraveyard",
-        "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield",
-        "inRealZoneGraveyard",
+        "blockedThisTurn", "!blockedThisTurn", "attackingYou", "!attackingYou", "faceDown", "!faceDown", "faceUp",
+        "!faceUp", "equipped", "Attached", "!equipped", "!Attached", "enchanted", "!enchanted", "HasCounters",
+        "!HasCounters", "SaddledThisTurn", "IsSuspected", "harnessed", "FullyUnlocked", "foretold", "prepared",
+        "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary", "BottomGraveyard",
+        "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard",
         // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved"};
     ValidSelector selector;
@@ -2373,9 +2519,10 @@ ValidSelector ValidSelector::parse(const QString &text,
                 term.props = props;
             }
         }
-        // A bare `Remembered` base is the remembered cards of this resolve; with any other property the base is a
-        // reference the property would have to consume, which only the rewrites above read.
-        const bool memoryBase = term.base == QLatin1String("Remembered") && term.props.isEmpty();
+        // A `Remembered` base is the remembered cards of this resolve, narrowed by its properties
+        // (`ChangeType$ Remembered.Aura+White`, `ValidCards$ Remembered.Equipment+Attached`): matchTerm reads the
+        // base from the resolve memory and applies the properties to each remembered card.
+        const bool memoryBase = term.base == QLatin1String("Remembered");
         // PLAYER-BASE: a player word handed to the card selector (`Player.EnchantedBy`, `You`, `Opponent.IsCorrupted`)
         // is one form, read by PlayerSpec at the call sites that name a player. The selector names the whole form
         // once, so the reason says which property was meant and not only the base.
@@ -2411,14 +2558,23 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString attachNested;
             QString bottomZone;
             QString bottomType;
+            QString damagedNested;
+            QString controllerControlsSel;
+            QString controllerControlsOp;
+            int controllerControlsAmount = 0;
             int manaFromFact = 0;
             int manaFromAtLeast = 0;
             int kickCount = 0;
             return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
                    parseMostProminentCreatureTypeProp(p, mode) || stateProps.contains(p) ||
-                   parseBottomTypeProp(p, bottomZone, bottomType) || triggerObjectOf(p) != TriggerObject::None ||
-                   !attachedToWord(p).isEmpty() || negType || !altCostKindWord(p).isEmpty() ||
-                   parseKickedCountProp(p, kickCount) || parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
+                   parseBottomTypeProp(p, bottomZone, bottomType) ||
+                   parseControllerControlsProp(p, controllerControlsSel, controllerControlsOp,
+                                               controllerControlsAmount) ||
+                   triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
+                   !altCostKindWord(p).isEmpty() || parseKickedCountProp(p, kickCount) ||
+                   parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
+                   (parseDamagedByProp(p, damagedNested) &&
+                    ValidSelector::parse(damagedByNested(damagedNested), xOk).isSupported()) ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                 allowSpellBase)) ||
@@ -2426,7 +2582,8 @@ ValidSelector ValidSelector::parse(const QString &text,
                    parseControlledByProp(p, controlledWho, controlledNegated) ||
                    parseEnteredUnderProp(p, enteredUnderWho, enteredUnderNegated) || isColorProp(p) ||
                    typeProps().contains(p) || subtypeProps().contains(p) || p == QLatin1String("equalPT") ||
-                   parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) || parseManaSpentProp(p, o, n) ||
+                   parseCounterProp(p, o, n, ck, xOk && allowX, allowNamedVar) ||
+                   (allowCombatRefs && parseAttackedThisCombatCount(p, o, n)) || parseManaSpentProp(p, o, n) ||
                    isManaCostShapeProp(p) || parseManaCostProp(p, n) || parsePowerVsToughness(p, o) ||
                    parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
                    parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
@@ -2464,7 +2621,7 @@ ValidSelector ValidSelector::parse(const QString &text,
                     prop = (negated ? QStringLiteral("!") : QString()) + inner;
                 }
                 if (prop.contains(QLatin1Char('.')) && !prop.startsWith(QLatin1String("named")) &&
-                    !prop.contains(QLatin1Char(' '))) {
+                    !prop.startsWith(QLatin1String("DamagedBy")) && !prop.contains(QLatin1Char(' '))) {
                     const QStringList pieces = prop.split(QLatin1Char('.'));
                     const bool allKnown = std::all_of(pieces.cbegin(), pieces.cend(),
                                                       [&known](const QString &piece) { return known(piece, true); });
@@ -2511,7 +2668,6 @@ ValidSelector ValidSelector::parse(const QString &text,
                                                          "blockedBySource",
                                                          "blockedBySourceLKI",
                                                          "blockingTriggeredAttacker",
-                                                         "blockedThisTurn",
                                                          "blockingRemembered",
                                                          "blockedRemembered",
                                                          "blockedByRemembered",
@@ -3053,12 +3209,21 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         QString chosenMode;
         QString attackingWho;
         bool attackingNegated = false;
+        QString attackedCombatOp;
+        int attackedCombatCount = 0;
         QString controlledWho;
         bool controlledNegated = false;
+        QString controllerControlsSel;
+        QString controllerControlsOp;
+        int controllerControlsAmount = 0;
         QString enteredUnderWho;
         bool enteredUnderNegated = false;
+        QString damagedNested;
         // Games here have no teams: your team is you (Forge's `YourTeamCtrl`).
-        if (prop.startsWith(QLatin1String("greatestPower"))) {
+        if (parseDamagedByProp(prop, damagedNested)) {
+            // DAMAGED-BY: this turn's damage history, filled on the facts by the caller.
+            m = matchDamagedBy(damagedNested, card);
+        } else if (prop.startsWith(QLatin1String("greatestPower"))) {
             m = powerExtremeProp(prop, card, true);
         } else if (prop.startsWith(QLatin1String("leastPower"))) {
             m = powerExtremeProp(prop, card, false);
@@ -3132,6 +3297,24 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             // CONTROLLER-REFS: the controller is one of the players the spec names.
             const Match controlled = controllerMatch(controllerSpec(controlledWho), card);
             m = controlledNegated ? notType(controlled) : controlled;
+        } else if (parseControllerControlsProp(prop, controllerControlsSel, controllerControlsOp,
+                                               controllerControlsAmount)) {
+            // ControllerControls<sel>: how many permanents of that type the card's controller controls, counted by
+            // the board pass that built the facts. Without a count for the selector the answer is Unknown.
+            if (card.controllerId < 0 || !card.controllerPermanentCountsKnown) {
+                m = Match::Unknown;
+            } else {
+                // A type the controller has none of is simply absent from the counts.
+                const int n = card.controllerPermanentCounts.value(controllerControlsSel, 0);
+                const bool holds = controllerControlsOp == QLatin1String("GE")   ? n >= controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("LE") ? n <= controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("EQ") ? n == controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("LT") ? n < controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("GT") ? n > controllerControlsAmount
+                                   : controllerControlsOp == QLatin1String("NE") ? n != controllerControlsAmount
+                                                                                 : n >= 1;
+                m = holds ? Match::Yes : Match::No;
+            }
         } else if (parseEnteredUnderProp(prop, enteredUnderWho, enteredUnderNegated)) {
             // ENTERED-UNDER: the player it entered under is one of the players the spec names.
             const Match enteredUnder = enteredUnderMatch(PlayerSpec::parse(enteredUnderWho), card);
@@ -3321,6 +3504,13 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.defenderKnown ? Match::Unknown : card.defenderCtrl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("attacking")) {
             m = card.attacking ? Match::Yes : Match::No;
+        } else if (parseAttackedThisCombatCount(prop, attackedCombatOp, attackedCombatCount)) {
+            // ATTACKED-THIS-COMBAT: a card that is not attacking is not part of the combat; without the history the
+            // count is unknown, never zero.
+            m = !card.attacking                       ? Match::No
+                : card.combat.attackersThisCombat < 0 ? Match::Unknown
+                : compareNumbers(attackedCombatOp, card.combat.attackersThisCombat, attackedCombatCount) ? Match::Yes
+                                                                                                         : Match::No;
         } else if (prop == QLatin1String("attackedThisCombat")) {
             // The combat state still lists the attacker through the end of combat step (before it is reset).
             m = card.attacking ? Match::Yes : Match::No;
@@ -3338,6 +3528,10 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = !card.blockedBySourceKnown ? Match::Unknown : card.blockedBySource ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockedThisTurn")) {
             m = !card.blockedThisTurnKnown ? Match::Unknown : card.blockedThisTurn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockedOrBeenBlockedSinceYourLastUpkeep")) {
+            m = !card.blockedSinceUpkeepKnown          ? Match::Unknown
+                : card.blockedOrBeenBlockedSinceUpkeep ? Match::Yes
+                                                       : Match::No;
         } else if (prop == QLatin1String("blockingRemembered")) {
             m = !card.blockingRememberedKnown ? Match::Unknown : card.blockingRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockedRemembered")) {
@@ -3623,6 +3817,8 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
         m = card.zoneName.isEmpty() ? Match::Unknown : card.zoneName == QLatin1String("grave") ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("nonToken") || prop == QLatin1String("!token")) {
         m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
+    } else if (prop == QLatin1String("copiedSpell")) {
+        m = !card.copiedSpellKnown ? Match::Unknown : card.copiedSpell ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("kicked")) {
         m = !card.kickedKnown ? Match::Unknown : card.kicked ? Match::Yes : Match::No;
     } else if (int kickCount = 0; parseKickedCountProp(prop, kickCount)) {

@@ -1,7 +1,8 @@
 /** @file suspend_test.cpp
  *  @brief KW-SUSPEND (CR 702.62): K:Suspend:N:cost expands to a hand ability that exiles the card with N time counters
  *         and an upkeep trigger in exile that removes one; when the last is removed its owner may cast it for free,
- *         and a creature cast that way has haste. Real Forge cards: Rift Bolt, Ancestral Vision, Greater Gargadon.
+ *         and a creature cast that way has haste. Forge-syntax cards: Test Sorcery Alpha, Test Sorcery Bravo, Test
+ * Creature Charlie.
  *  @ingroup Tests
  */
 
@@ -121,36 +122,31 @@ public:
     }
 };
 
-// The real Forge scripts (forge-gui/res/cardsfolder), copied verbatim.
+// Forge-syntax scripts for invented cards.
 const char *kScripts[][2] = {
     {"rift_bolt",
-     "Name:Rift Bolt\nManaCost:2 R\nTypes:Sorcery\n"
+     "Name:Test Sorcery Alpha\nManaCost:2 R\nTypes:Sorcery\n"
      "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SpellDescription$ CARDNAME deals 3 damage to any target.\n"
      "K:Suspend:1:R\n"
-     "Oracle:Rift Bolt deals 3 damage to any target.\\nSuspend 1—{R} (Rather than cast this card from your hand, you may "
-     "pay {R} and exile it with a time counter on it. At the beginning of your upkeep, remove a time counter. When the "
-     "last is removed, you may cast it without paying its mana cost.)\n"},
+     "Oracle:\n"},
     {"ancestral_vision",
-     "Name:Ancestral Vision\nManaCost:no cost\nColors:blue\nTypes:Sorcery\nK:Suspend:4:U\n"
+     "Name:Test Sorcery Bravo\nManaCost:no cost\nColors:blue\nTypes:Sorcery\nK:Suspend:4:U\n"
      "A:SP$ Draw | NumCards$ 3 | ValidTgts$ Player | SpellDescription$ Target player draws three cards.\n"
-     "Oracle:Suspend 4—{U} (Rather than cast this card from your hand, pay {U} and exile it with four time counters on "
-     "it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without "
-     "paying its mana cost.)\\nTarget player draws three cards.\n"},
+     "Oracle:\n"},
     {"greater_gargadon",
-     "Name:Greater Gargadon\nManaCost:9 R\nTypes:Creature Beast\nPT:9/7\nK:Suspend:10:R\n"
+     "Name:Test Creature Charlie\nManaCost:9 R\nTypes:Creature Beast\nPT:9/7\nK:Suspend:10:R\n"
      "A:AB$ RemoveCounter | Cost$ Sac<1/Artifact;Creature;Land/artifact, creature or land> | CostDesc$ Sacrifice an "
      "artifact, creature, or land: | Defined$ Self | CounterType$ TIME | CounterNum$ 1 | ActivationZone$ Exile | "
      "IsPresent$ Card.Self+suspended | PresentZone$ Exile | SpellDescription$ Remove a time counter from CARDNAME. "
      "Activate only if CARDNAME is suspended.\n"
-     "Oracle:Suspend 10—{R}\\nSacrifice an artifact, creature, or land: Remove a time counter from Greater Gargadon. "
-     "Activate only if Greater Gargadon is suspended.\n"},
+     "Oracle:\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Rift Bolt", "Ancestral Vision", "Greater Gargadon"}) {
+    for (const char *name : {"Test Sorcery Alpha", "Test Sorcery Bravo", "Test Creature Charlie"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -581,12 +577,12 @@ TEST_F(SuspendTest, RiftBoltSuspendsThenIsCastWhenTheLastCounterIsRemoved)
 {
     startGame();
     ASSERT_EQ(phaseCmd(players[0], 3), Response::RespOk); // main phase: suspending is sorcery speed
-    Server_Card *bolt = place(players[0], "Rift Bolt", ZoneNames::HAND);
+    Server_Card *bolt = place(players[0], "Test Sorcery Alpha", ZoneNames::HAND);
     ASSERT_NE(bolt, nullptr);
     Server_Card *exiled = suspend(bolt, 'R');
     ASSERT_NE(exiled, nullptr);
     EXPECT_EQ(timeOf(exiled), 1);
-    EXPECT_EQ(find(players[0], ZoneNames::HAND, "Rift Bolt"), nullptr);
+    EXPECT_EQ(find(players[0], ZoneNames::HAND, "Test Sorcery Alpha"), nullptr);
     EXPECT_EQ(pool(players[0], 'R'), 0) << "{R} paid";
 
     toNextUpkeepOfPlayerZero();
@@ -595,8 +591,8 @@ TEST_F(SuspendTest, RiftBoltSuspendsThenIsCastWhenTheLastCounterIsRemoved)
     ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
     confirm(players[0], 0);
-    EXPECT_EQ(find(players[0], ZoneNames::EXILE, "Rift Bolt"), nullptr);
-    Server_Card *spell = find(players[0], ZoneNames::STACK, "Rift Bolt");
+    EXPECT_EQ(find(players[0], ZoneNames::EXILE, "Test Sorcery Alpha"), nullptr);
+    Server_Card *spell = find(players[0], ZoneNames::STACK, "Test Sorcery Alpha");
     ASSERT_NE(spell, nullptr) << "cast without paying its mana cost";
     EXPECT_FALSE(spell->isOfferedTrigger());
     EXPECT_EQ(spell->getSuspendCastBy(), players[0]->getPlayerId());
@@ -606,29 +602,29 @@ TEST_F(SuspendTest, UndoOfTheCastPutsTheCardBackWithItsCounter)
 {
     startGame();
     ASSERT_EQ(phaseCmd(players[0], 3), Response::RespOk); // main phase: suspending is sorcery speed
-    Server_Card *exiled = suspend(place(players[0], "Rift Bolt", ZoneNames::HAND), 'R');
+    Server_Card *exiled = suspend(place(players[0], "Test Sorcery Alpha", ZoneNames::HAND), 'R');
     ASSERT_NE(exiled, nullptr);
     toNextUpkeepOfPlayerZero();
     ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
     // The last counter coming off raises its own offer to cast (CR 702.62a), whatever removed it.
     ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
     confirm(players[0], 0);
-    ASSERT_NE(find(players[0], ZoneNames::STACK, "Rift Bolt"), nullptr);
+    ASSERT_NE(find(players[0], ZoneNames::STACK, "Test Sorcery Alpha"), nullptr);
 
     undoResolve(players[0]);
-    Server_Card *back = find(players[0], ZoneNames::EXILE, "Rift Bolt");
+    Server_Card *back = find(players[0], ZoneNames::EXILE, "Test Sorcery Alpha");
     ASSERT_NE(back, nullptr);
     EXPECT_EQ(timeOf(back), 0) << "undo reverses the cast only; the upkeep removal stands";
     EXPECT_EQ(back->getSuspendCastBy(), -1);
-    Server_Card *onStack = find(players[0], ZoneNames::STACK, "Rift Bolt");
+    Server_Card *onStack = find(players[0], ZoneNames::STACK, "Test Sorcery Alpha");
     ASSERT_NE(onStack, nullptr);
     EXPECT_TRUE(onStack->isOfferedTrigger()) << "only the offer is back on the stack";
 
     // The offer resolves again from the restored card.
     ASSERT_EQ(resolveCmd(players[0], onStack), Response::RespOk);
     confirm(players[0], 0);
-    EXPECT_EQ(find(players[0], ZoneNames::EXILE, "Rift Bolt"), nullptr);
-    Server_Card *spell = find(players[0], ZoneNames::STACK, "Rift Bolt");
+    EXPECT_EQ(find(players[0], ZoneNames::EXILE, "Test Sorcery Alpha"), nullptr);
+    Server_Card *spell = find(players[0], ZoneNames::STACK, "Test Sorcery Alpha");
     ASSERT_NE(spell, nullptr);
     EXPECT_FALSE(spell->isOfferedTrigger());
 }
@@ -637,17 +633,17 @@ TEST_F(SuspendTest, DecliningCastsNothingAndLeavesTheCardInExile)
 {
     startGame();
     ASSERT_EQ(phaseCmd(players[0], 3), Response::RespOk); // main phase: suspending is sorcery speed
-    Server_Card *exiled = suspend(place(players[0], "Rift Bolt", ZoneNames::HAND), 'R');
+    Server_Card *exiled = suspend(place(players[0], "Test Sorcery Alpha", ZoneNames::HAND), 'R');
     ASSERT_NE(exiled, nullptr);
     toNextUpkeepOfPlayerZero();
     ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
     // The last counter coming off raises its own offer to cast (CR 702.62a), whatever removed it.
     ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
     confirm(players[0], 1);
-    Server_Card *still = find(players[0], ZoneNames::EXILE, "Rift Bolt");
+    Server_Card *still = find(players[0], ZoneNames::EXILE, "Test Sorcery Alpha");
     ASSERT_NE(still, nullptr);
     EXPECT_EQ(timeOf(still), 0);
-    EXPECT_EQ(find(players[0], ZoneNames::STACK, "Rift Bolt"), nullptr);
+    EXPECT_EQ(find(players[0], ZoneNames::STACK, "Test Sorcery Alpha"), nullptr);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
 
     toNextUpkeepOfPlayerZero();
@@ -658,7 +654,7 @@ TEST_F(SuspendTest, AncestralVisionLosesOneCounterAnUpkeepWithoutAQuestion)
 {
     startGame();
     ASSERT_EQ(phaseCmd(players[0], 3), Response::RespOk); // main phase: suspending is sorcery speed
-    Server_Card *exiled = suspend(place(players[0], "Ancestral Vision", ZoneNames::HAND), 'U');
+    Server_Card *exiled = suspend(place(players[0], "Test Sorcery Bravo", ZoneNames::HAND), 'U');
     ASSERT_NE(exiled, nullptr);
     EXPECT_EQ(timeOf(exiled), 4);
     toNextUpkeepOfPlayerZero();
@@ -666,17 +662,17 @@ TEST_F(SuspendTest, AncestralVisionLosesOneCounterAnUpkeepWithoutAQuestion)
     ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "no cast offered while counters remain";
     EXPECT_EQ(timeOf(exiled), 3);
-    EXPECT_NE(find(players[0], ZoneNames::EXILE, "Ancestral Vision"), nullptr);
+    EXPECT_NE(find(players[0], ZoneNames::EXILE, "Test Sorcery Bravo"), nullptr);
 
     undoResolve(players[0]);
-    EXPECT_EQ(timeOf(find(players[0], ZoneNames::EXILE, "Ancestral Vision")), 4) << "undo restores the counter";
+    EXPECT_EQ(timeOf(find(players[0], ZoneNames::EXILE, "Test Sorcery Bravo")), 4) << "undo restores the counter";
 }
 
 TEST_F(SuspendTest, OnlyTheOwnersUpkeepTriggers)
 {
     startGame();
     ASSERT_EQ(phaseCmd(players[0], 3), Response::RespOk); // main phase: suspending is sorcery speed
-    Server_Card *exiled = suspend(place(players[0], "Ancestral Vision", ZoneNames::HAND), 'U');
+    Server_Card *exiled = suspend(place(players[0], "Test Sorcery Bravo", ZoneNames::HAND), 'U');
     ASSERT_NE(exiled, nullptr);
     ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
     ASSERT_EQ(phaseCmd(players[1], 1), Response::RespOk);
@@ -689,7 +685,7 @@ TEST_F(SuspendTest, GargadonCastWithSuspendHasHasteUntilItChangesZones)
 {
     startGame();
     ASSERT_EQ(phaseCmd(players[0], 3), Response::RespOk); // main phase: suspending is sorcery speed
-    Server_Card *exiled = suspend(place(players[0], "Greater Gargadon", ZoneNames::HAND), 'R');
+    Server_Card *exiled = suspend(place(players[0], "Test Creature Charlie", ZoneNames::HAND), 'R');
     ASSERT_NE(exiled, nullptr);
     EXPECT_EQ(timeOf(exiled), 10);
     exiled->setCounter(exiled->counterIdForType(QStringLiteral("TIME")), 1); // nine upkeeps later
@@ -698,16 +694,16 @@ TEST_F(SuspendTest, GargadonCastWithSuspendHasHasteUntilItChangesZones)
     // The last counter coming off raises its own offer to cast (CR 702.62a), whatever removed it.
     ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
     confirm(players[0], 0);
-    Server_Card *spell = find(players[0], ZoneNames::STACK, "Greater Gargadon");
+    Server_Card *spell = find(players[0], ZoneNames::STACK, "Test Creature Charlie");
     ASSERT_NE(spell, nullptr);
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
-    Server_Card *beast = find(players[0], ZoneNames::TABLE, "Greater Gargadon");
+    Server_Card *beast = find(players[0], ZoneNames::TABLE, "Test Creature Charlie");
     ASSERT_NE(beast, nullptr);
     EXPECT_EQ(beast->getSuspendCastBy(), players[0]->getPlayerId());
     EXPECT_TRUE(hasHaste(game, server.library, beast)) << "CR 702.62e";
 
     ASSERT_EQ(moveCmd(players[0], {beast}, ZoneNames::TABLE, ZoneNames::HAND), Response::RespOk);
-    Server_Card *inHand = find(players[0], ZoneNames::HAND, "Greater Gargadon");
+    Server_Card *inHand = find(players[0], ZoneNames::HAND, "Test Creature Charlie");
     ASSERT_NE(inHand, nullptr);
     EXPECT_EQ(inHand->getSuspendCastBy(), -1) << "a zone change ends it";
 }
@@ -716,7 +712,7 @@ TEST_F(SuspendTest, AHardCastGargadonHasNoHaste)
 {
     startGame();
     ASSERT_EQ(phaseCmd(players[0], 3), Response::RespOk); // main phase: suspending is sorcery speed
-    Server_Card *beast = place(players[0], "Greater Gargadon", ZoneNames::TABLE);
+    Server_Card *beast = place(players[0], "Test Creature Charlie", ZoneNames::TABLE);
     ASSERT_NE(beast, nullptr);
     EXPECT_EQ(beast->getSuspendCastBy(), -1);
     EXPECT_FALSE(hasHaste(game, server.library, beast));
@@ -726,12 +722,12 @@ TEST_F(SuspendTest, AutomationOffAutomatesNothing)
 {
     startGame(false);
     ASSERT_EQ(phaseCmd(players[0], 3), Response::RespOk);
-    Server_Card *exiled = place(players[0], "Rift Bolt", ZoneNames::EXILE);
+    Server_Card *exiled = place(players[0], "Test Sorcery Alpha", ZoneNames::EXILE);
     ASSERT_NE(exiled, nullptr);
     toNextUpkeepOfPlayerZero();
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_NE(find(players[0], ZoneNames::EXILE, "Rift Bolt"), nullptr);
+    EXPECT_NE(find(players[0], ZoneNames::EXILE, "Test Sorcery Alpha"), nullptr);
 }
 
 } // namespace

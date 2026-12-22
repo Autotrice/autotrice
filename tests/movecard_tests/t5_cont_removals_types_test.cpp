@@ -146,8 +146,11 @@ TEST(T5ContRemovalsTypesTest, ShapesWithoutAReaderStayManual)
                       "static-param:Continuous.SetName"));
     EXPECT_TRUE(names(reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveNonManaAbilities$ True"),
                       "static-param:Continuous.RemoveNonManaAbilities"));
-    // AddColor$ beside another layer: the server's colour walk refuses the combination.
-    EXPECT_TRUE(names(reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AddColor$ Red | AddKeyword$ Flying"),
+    // #2435 made AddColor$ beside another layer read (each layer applies on its own); beside a land-play change the
+    // colour reader still does not take the line.
+    EXPECT_FALSE(names(reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AddColor$ Red | AddKeyword$ Flying"),
+                       "static-param:Continuous.AddColor"));
+    EXPECT_TRUE(names(reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AddColor$ Red | AdjustLandPlays$ 1"),
                       "static-param:Continuous.AddColor"));
     // A type removal the Affected$ selector tests: the set would have to be locked in layer 4.
     EXPECT_TRUE(names(reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveCardTypes$ True | AddPower$ 1"),

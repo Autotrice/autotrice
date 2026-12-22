@@ -235,9 +235,6 @@ private:
     Server_Room *room;
     int nextPlayerId;
     std::atomic<qint64> nextArrowId = 1;
-    /// Offers the last single-card draw command made (see setLastDrawOffers), and who drew.
-    int lastDrawPlayerId = -1;
-    QList<QPair<int, int>> lastDrawOffers;
     int hostId;
     ServerInfo_User *creatorInfo;
     QMap<int, Server_AbstractParticipant *> participants;
@@ -660,6 +657,15 @@ public:
     /// attack against @p playerId (`Target$ Player.attackedBySourceThisTurn`), and tracks per-player distinct
     /// opponents attacked this turn when @p attackerPlayerId >= 0.
     void noteAttackedPlayer(QPair<quintptr, int> source, int playerId, bool attacked, int attackerPlayerId = -1);
+    /// BLOCKED-THIS-TURN: records the current combat's blockers in the turn history when @p locked, or drops them when
+    /// the blocks are unconfirmed. The record outlives the combat so `blockedThisTurn` stays readable in later phases.
+    void noteBlocksLocked(bool locked);
+    /// ATTACKED-THIS-COMBAT: the current combat's attackers were unconfirmed, so their declaration count starts over
+    /// (a re-confirm offers the Attacks events again).
+    void forgetDeclaredAttackers();
+    /// ATTACKED-THIS-COMBAT: sets the current combat's declared-attacker count from the confirmed combat state (a
+    /// re-confirm replaces it, it never adds).
+    void noteAttackersConfirmed(int count);
     int getTurnHistoryEpoch() const;
     /// L1: this turn's command journal and the state of a shortcut run (server_journal.h, server_shortcut.h).
     ServerJournal &getJournal()
@@ -968,7 +974,7 @@ public:
     /// DELAY-S1: whether the offer of delayed trigger @p effectId is still on some stack.
     bool delayedOfferPending(int effectId) const;
     /// DELAY-S1: the delayed trigger @p id made its offer; it offers nothing more.
-    void markEffectStaticFired(int id);
+    void markEffectStaticFired(int id, const QString &triggerSvar = QString());
     void removeEffectStaticById(int id);
     /// Total (power, toughness) the active buffs add to the card, and the keywords they grant it. The keyword list
     /// is what combat math should merge into the card's own keywords.
@@ -1047,15 +1053,17 @@ public:
     /// Bumped when each turn begins (PW-LOYALTY reads it for "once per turn").
     int getTurnEpoch() const;
     /// ActivationLimit$ of an Effect's trigger (no permanent to count on): offers made this turn under @p key.
-    int effectOfferCount(const QString &key) const;
-    void addEffectOffer(const QString &key);
+    int effectOfferCount(const QString &key, int epoch) const;
+    void addEffectOffer(const QString &key, int epoch);
     void removeEffectOffer(const QString &key, int epoch);
     int getActivePhase() const
     {
         return activePhase;
     }
     void setActivePlayer(int newPlayer);
-    void setActivePhase(int newPhase);
+    /// @p turnChange: the phase is being left as part of a turn change, so the phase that is ending belonged to
+    /// `turnChange.outgoingPlayer`, not to the player set as active first.
+    void setActivePhase(int newPhase, bool turnChange = false);
     /// Step auto-advance (not priority auto-pass): after a hand draw in the draw step, a confirm of the attackers or
     /// blockers, or combat damage, moves on to the next step when nothing waits on a player; unconfirming moves back.
     /// Only with automated card effects. @p handDraw is true right after the active player drew by hand;
@@ -1109,21 +1117,6 @@ public:
     /// Replaces a player's stops; bits above the last phase are dropped.
     void setPhaseStops(int playerId, quint32 mask);
     qint64 generateArrowId();
-    /// Offers the last single-card draw command made, so an undo draw can withdraw them (CR 603.2).
-    void setLastDrawOffers(int playerId, const QList<QPair<int, int>> &offers)
-    {
-        lastDrawPlayerId = playerId;
-        lastDrawOffers = offers;
-    }
-    /// The offers of @p playerId's last single-card draw (empty, and cleared, for anyone else's).
-    QList<QPair<int, int>> takeLastDrawOffers(int playerId)
-    {
-        const bool mine = lastDrawPlayerId == playerId;
-        lastDrawPlayerId = -1;
-        const QList<QPair<int, int>> offers = mine ? lastDrawOffers : QList<QPair<int, int>>();
-        lastDrawOffers.clear();
-        return offers;
-    }
     void removeArrows(int newPhase, bool force = false);
     /// A player's pass-turn: halts at the first skipped phase another player has a stop on, else nextTurn().
     /// Returns true when it halted.

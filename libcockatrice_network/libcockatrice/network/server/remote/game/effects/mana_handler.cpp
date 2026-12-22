@@ -205,6 +205,64 @@ private:
     std::function<std::optional<int>(const QString &)> deferredAmount; ///< counts for the colour read at execute
 };
 
+class DrainManaEffect : public PlannedEffect
+{
+public:
+    explicit DrainManaEffect(Server_Player *_player) : player(_player)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        // Every pool counter goes to zero, one event per counter; undo puts the exact amounts back.
+        QVariantList pool;
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            const int counterId = ManaTapper::counterIdFor(player, rules::ManaPool::letter(i));
+            Server_Counter *counter = player->getCounters().value(counterId, nullptr);
+            if (!counter || counter->getCount() <= 0) {
+                continue;
+            }
+            const int amount = counter->getCount();
+            addToPool(player, counterId, -amount, ges);
+            pool << counterId << -amount;
+        }
+        QVariantList lotList;
+        for (const rules::ManaLot &lot : player->restrictedMana().lots()) {
+            lotList << lotToVariant(lot);
+        }
+        player->restrictedMana().clear();
+        // Persistent mana records which part of the pool survives the step: none of it does after this drain, and
+        // undo restores the record together with the counters.
+        QVariantList persistent;
+        const rules::ManaPool keptPersistent = player->getPersistentMana();
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            if (keptPersistent.at(i) > 0) {
+                persistent << i << keptPersistent.at(i);
+            }
+        }
+        player->clearPersistentMana();
+        if (pool.isEmpty() && lotList.isEmpty() && persistent.isEmpty()) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = player->getPlayerId();
+        step.data.insert(QStringLiteral("drain"), true);
+        step.data.insert(QStringLiteral("pool"), pool);
+        if (!lotList.isEmpty()) {
+            step.data.insert(QStringLiteral("lots"), lotList);
+        }
+        if (!persistent.isEmpty()) {
+            step.data.insert(QStringLiteral("persistent"), persistent);
+        }
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Player *player;
+};
+
 class ManaHandler : public EffectHandler
 {
 public:
@@ -215,11 +273,23 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Mana")};
+        return {QStringLiteral("Mana"), QStringLiteral("DrainMana")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("DrainMana")) {
+            // DrainMana: the named players lose their whole pool, counters and restricted lots alike. Nobody gains
+            // it: `DrainMana$ True` (the caster gains it) is refused by the support check.
+            const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+            if (!ctx.definedPlayers) {
+                return QStringLiteral("who loses this mana can't be worked out here; resolve it by hand");
+            }
+            for (Server_Player *loser : ctx.definedPlayers(defined)) {
+                out.effects.append(std::make_shared<DrainManaEffect>(loser));
+            }
+            return {};
+        }
         if (ctx.targeted && (!ctx.targetPlayer || ctx.targets.size() > 1)) {
             return QStringLiteral("Mana needs exactly one target player; add the mana by hand");
         }
@@ -370,6 +440,17 @@ public:
         if (!player) {
             return QStringLiteral("the player is no longer in the game");
         }
+        if (step.data.value(QStringLiteral("drain"), false).toBool()) {
+            // The drained counters must still be empty: mana added since would make undo give back too much.
+            const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
+            for (int i = 0; i + 1 < flat.size(); i += 2) {
+                const Server_Counter *counter = player->getCounters().value(flat[i].toInt(), nullptr);
+                if (!counter || counter->getCount() != 0) {
+                    return QStringLiteral("the mana pool changed since; undo by hand");
+                }
+            }
+            return {};
+        }
         const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
         for (int i = 0; i + 1 < flat.size(); i += 2) {
             const Server_Counter *counter = player->getCounters().value(flat[i].toInt(), nullptr);
@@ -391,6 +472,20 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         Server_Player *player = findLivePlayer(game, step.playerId);
+        if (step.data.value(QStringLiteral("drain"), false).toBool()) {
+            const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
+            for (int i = 0; i + 1 < flat.size(); i += 2) {
+                addToPool(player, flat[i].toInt(), -flat[i + 1].toInt(), ges);
+            }
+            for (const rules::ManaLot &lot : lotsOf(step)) {
+                player->restrictedMana().add(lot); // after the counters are back, so the ledger fits under them
+            }
+            const QVariantList persistent = step.data.value(QStringLiteral("persistent")).toList();
+            for (int i = 0; i + 1 < persistent.size(); i += 2) {
+                player->addPersistentMana(persistent[i].toInt(), persistent[i + 1].toInt());
+            }
+            return;
+        }
         const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
         player->restrictedMana().remove(lotsOf(step)); // checked above; before the counters fall and clamp the ledger
         for (int i = 0; i + 1 < flat.size(); i += 2) {

@@ -85,20 +85,21 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     // s/sazhs_chocobo.txt: Landfall - put a +1/+1 counter on this creature.
-    {"sazh", "Name:Sazh's Chocobo\nManaCost:G\nTypes:Creature Bird\nPT:0/1\n"
-             "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | "
-             "TriggerZones$ Battlefield | Execute$ TrigPutCounter | "
-             "TriggerDescription$ Landfall - Whenever a land you control enters, put a +1/+1 counter on this creature.\n"
-             "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"sazh",
+     "Name:Test Creature Alpha\nManaCost:G\nTypes:Creature Bird\nPT:0/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | "
+     "TriggerZones$ Battlefield | Execute$ TrigPutCounter | "
+     "TriggerDescription$ Landfall - Whenever a land you control enters, put a +1/+1 counter on this creature.\n"
+     "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     // t/traveling_chocobo.txt (the Panharmonicon static): a land or Bird entering doubles a permanent's trigger.
-    {"traveling", "Name:Traveling Chocobo\nManaCost:2 G\nTypes:Creature Bird\nPT:3/2\n"
+    {"traveling", "Name:Test Creature Bravo\nManaCost:2 G\nTypes:Creature Bird\nPT:3/2\n"
                   "S:Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
                   "ValidCause$ Land.YouCtrl,Bird.YouCtrl | Destination$ Battlefield | "
                   "Description$ If a land or Bird you control entering the battlefield causes a triggered ability of "
                   "a permanent you control to trigger, that ability triggers an additional time.\n"},
     // r/roaming_throne.txt: the chosen type is set by the test instead of the enters prompt (as in
     // doubled_triggers_mutate_test).
-    {"throne", "Name:Roaming Throne\nManaCost:4\nTypes:Artifact Creature Golem\nPT:4/4\n"
+    {"throne", "Name:Test Creature Charlie\nManaCost:4\nTypes:Artifact Creature Golem\nPT:4/4\n"
                "S:Mode$ Continuous | AffectedDefined$ Self | AddType$ ChosenType | "
                "Description$ CARDNAME is the chosen type in addition to its other types.\n"
                "S:Mode$ Panharmonicon | ValidCard$ Creature.Other+YouCtrl+ChosenType | "
@@ -109,7 +110,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Sazh's Chocobo", "Sazh's Chocobo", "Traveling Chocobo", "Roaming Throne"}) {
+    for (const char *name :
+         {"Test Creature Alpha", "Test Creature Alpha", "Test Creature Bravo", "Test Creature Charlie"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -264,13 +266,13 @@ int offerCount(Server_Player *player)
 TEST_F(PanharmoniconLandfallTest, LandfallTriggerIsOfferedThreeTimesWithBothPanharmonicons)
 {
     startGame();
-    Server_Card *throne = put(players[0], QStringLiteral("Roaming Throne"));
+    Server_Card *throne = put(players[0], QStringLiteral("Test Creature Charlie"));
     ASSERT_NE(throne, nullptr);
     throne->setChosenType(QStringLiteral("Bird"));
-    ASSERT_NE(put(players[0], QStringLiteral("Traveling Chocobo")), nullptr);
-    ASSERT_NE(put(players[0], QStringLiteral("Sazh's Chocobo")), nullptr);
+    ASSERT_NE(put(players[0], QStringLiteral("Test Creature Bravo")), nullptr);
+    ASSERT_NE(put(players[0], QStringLiteral("Test Creature Alpha")), nullptr);
     ASSERT_NE(playLand(game, players[0]), nullptr);
-    EXPECT_EQ(offerCount(players[0]), 3) << "base landfall trigger + Traveling Chocobo + Roaming Throne";
+    EXPECT_EQ(offerCount(players[0]), 3) << "base landfall trigger + Test Creature Bravo + Test Creature Charlie";
 }
 
 /// The two identical Sazh's Chocobos group into one offer token, but it must stand for all six triggers, and
@@ -278,12 +280,12 @@ TEST_F(PanharmoniconLandfallTest, LandfallTriggerIsOfferedThreeTimesWithBothPanh
 TEST_F(PanharmoniconLandfallTest, GroupedOffersKeepThreeTriggersPerChocobo)
 {
     startGame();
-    Server_Card *throne = put(players[0], QStringLiteral("Roaming Throne"));
+    Server_Card *throne = put(players[0], QStringLiteral("Test Creature Charlie"));
     ASSERT_NE(throne, nullptr);
     throne->setChosenType(QStringLiteral("Bird"));
-    ASSERT_NE(put(players[0], QStringLiteral("Traveling Chocobo")), nullptr);
-    Server_Card *first = put(players[0], QStringLiteral("Sazh's Chocobo"));
-    Server_Card *second = put(players[0], QStringLiteral("Sazh's Chocobo"));
+    ASSERT_NE(put(players[0], QStringLiteral("Test Creature Bravo")), nullptr);
+    Server_Card *first = put(players[0], QStringLiteral("Test Creature Alpha"));
+    Server_Card *second = put(players[0], QStringLiteral("Test Creature Alpha"));
     ASSERT_TRUE(first && second);
     ASSERT_NE(playLand(game, players[0]), nullptr);
     ASSERT_EQ(offerCount(players[0]), 6) << "three triggers for each of the two Chocobos";
