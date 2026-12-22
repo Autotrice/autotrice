@@ -145,13 +145,20 @@ const char *kScripts[][2] = {
                  "A:SP$ DealDamage | Defined$ Targeted | NumDmg$ 2 | ValidTgts$ Creature | SubAbility$ DBMaybe\n"
                  "SVar:DBMaybe:DB$ DealDamage | Defined$ Targeted | NumDmg$ 1 | Optional$ True | "
                  "ConditionPresent$ Creature.powerGE4+YouCtrl | ConditionCompare$ GE1\n"},
+    // param:Amass.RememberAmass: the Army amass makes or grows is remembered, and the next link attaches to it.
+    {"platemail",
+     "Name:Test Plate Mail\nManaCost:1\nTypes:Artifact Equipment\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAmass | "
+     "TriggerDescription$ When this enters, amass Goblins 1, then attach this to that Army.\n"
+     "SVar:TrigAmass:DB$ Amass | Type$ Goblin | Num$ 1 | RememberAmass$ True | SubAbility$ DBAttach\n"
+     "SVar:DBAttach:DB$ Attach | Defined$ Remembered\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Impure", "Test Flames", "Test Flames Plain", "Test Marker", "Test Marker Negated",
-                             "Test Disintegration", "Test Denial", "Test Optional Damage"}) {
+                             "Test Disintegration", "Test Denial", "Test Optional Damage", "Test Plate Mail"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -181,6 +188,7 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
+        server.library.addTokenScript("b_0_0_army", "Name:Army Token\nManaCost:no cost\nTypes:Creature Army\nPT:0/0\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -308,6 +316,35 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    /// Enters a card from hand onto the battlefield by a move, as a client would, and returns it.
+    Server_Card *enter(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = put(player, name, ZoneNames::HAND);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        return player->getZones().value(ZoneNames::TABLE)->getCard(card->getId());
+    }
+
+    static Server_Card *offerOn(Server_Player *player)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
     }
 };
 
@@ -471,4 +508,61 @@ TEST_F(GuardsAfterDamageTest, GatedDealDamageAfterDestroySkipsWithoutAnArtifact)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
     EXPECT_EQ(life(players[1]), before) << "the gate fails: no damage";
+}
+
+// param:Amass.RememberAmass: the parser accepts the True form (and only it), so the Attach after the Amass is planned.
+TEST_F(GuardsAfterDamageTest, ParserAcceptsAmassThatRemembersTheArmy)
+{
+    EXPECT_TRUE(reasonsOf(server.library, "Test Plate Mail").isEmpty())
+        << reasonsOf(server.library, "Test Plate Mail").join(' ').toStdString();
+}
+
+// The Army is a token made while the plan runs: it is filed under the amass's token group, and the Attach that
+// follows finds it there.
+TEST_F(GuardsAfterDamageTest, AmassRemembersTheTokenItMakesForTheAttach)
+{
+    startGame();
+    Server_Card *equipment = enter(players[0], "Test Plate Mail");
+    ASSERT_NE(equipment, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    Server_Card *army = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Army Token")) {
+            army = card;
+        }
+    }
+    ASSERT_NE(army, nullptr) << "amass made the Army token";
+    EXPECT_EQ(equipment->getParentCard(), army);
+}
+
+// An Army already on the board is remembered as a card, and the Attach finds it there too.
+TEST_F(GuardsAfterDamageTest, AmassRemembersAnExistingArmyForTheAttach)
+{
+    startGame();
+    Server_Card *first = enter(players[0], "Test Plate Mail");
+    ASSERT_NE(first, nullptr);
+    Server_Card *firstOffer = offerOn(players[0]);
+    ASSERT_NE(firstOffer, nullptr);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], firstOffer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    }
+    Server_Card *second = enter(players[0], "Test Plate Mail");
+    ASSERT_NE(second, nullptr);
+    Server_Card *secondOffer = offerOn(players[0]);
+    ASSERT_NE(secondOffer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], secondOffer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    Server_Card *army = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Army Token")) {
+            army = card;
+        }
+    }
+    ASSERT_NE(army, nullptr);
+    EXPECT_EQ(first->getParentCard(), army);
+    EXPECT_EQ(second->getParentCard(), army) << "the second amass grew the same Army";
 }

@@ -77,6 +77,7 @@ public:
             army = caster->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row,
                                            look.annotation, true, ges, false, look.color, look.pt);
             created = true;
+            made = army;
             ResolveUndoStep tokenStep;
             tokenStep.kind = ResolveUndoStep::CreateTokens;
             tokenStep.playerId = caster->getPlayerId();
@@ -127,6 +128,13 @@ public:
         }
     }
 
+    /// Q5b: the Army token this effect made (none when it amassed an Army already on the board), so a
+    /// `RememberAmass$ True` link's later `Defined$ Remembered` finds it.
+    [[nodiscard]] QList<Server_Card *> madeTokens() const override
+    {
+        return made ? QList<Server_Card *>{made} : QList<Server_Card *>();
+    }
+
 private:
     Server_Game *game;
     Server_Player *caster;
@@ -137,6 +145,7 @@ private:
     QString addType;
     const rules::CardScriptLibrary *library;
     QList<Server_Player *> players;
+    Server_Card *made = nullptr;
 };
 
 /// Blight N: each listed player puts N -1/-1 counters on the creature chosen for them.
@@ -310,6 +319,7 @@ public:
         if (type.isEmpty()) {
             return QStringLiteral("this Amass names no creature type; amass by hand");
         }
+        const bool rememberAmass = link.param(QStringLiteral("RememberAmass")).trimmed() == QLatin1String("True");
         int amount = 1;
         if (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &amount, QStringLiteral("1")) || amount < 0) {
             return QStringLiteral("Amass with a computed amount is not resolved by the server yet");
@@ -380,8 +390,14 @@ public:
                 *ctx.tokensPlanned = tokenPlan.total;
             }
             const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(script)->faces[0]);
-            out.effects.append(std::make_shared<AmassEffect>(ctx.game, ctx.caster, -1, script, look, amount, addType,
-                                                             ctx.library, ctx.players));
+            auto effect = std::make_shared<AmassEffect>(ctx.game, ctx.caster, -1, script, look, amount, addType,
+                                                       ctx.library, ctx.players);
+            // REMEMBER-AMASS: the Army token is made when this effect runs, so a later link reads it by token group.
+            if (rememberAmass && ctx.remembered && ctx.nextTokenGroup) {
+                effect->tokenGroup = (*ctx.nextTokenGroup)++;
+                ctx.remembered->pendingTokenGroups.append(effect->tokenGroup);
+            }
+            out.effects.append(effect);
             return {};
         }
         Server_Card *army = armies.first();
@@ -415,6 +431,11 @@ public:
         out.effects.append(std::make_shared<AmassEffect>(ctx.game, ctx.caster, army->getId(), QString(),
                                                          rules::TokenAppearance(), amount, addType, ctx.library,
                                                          ctx.players));
+        // REMEMBER-AMASS: an Army already on the board is remembered by card; the Attach that follows finds it.
+        if (rememberAmass && ctx.remembered) {
+            ctx.remembered->cards.append(army);
+            ctx.remembered->produced = true;
+        }
         return {};
     }
 
