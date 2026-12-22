@@ -27,10 +27,11 @@ bool supported(const QString &assign, const QString &extra = QString())
 // Pir's Whim / Virtus's Maneuver shape: each choice acts on the group's players (DefinedPlayer$ Remembered).
 TEST(T8_429OneOffEffectTypesAndKeywords, AssignGroupSortsEveryPlayerIntoAFriendOrFoeGroup)
 {
-    EXPECT_TRUE(supported(QStringLiteral("AssignGroup | Defined$ Player | Choices$ Friend,Foe | AILogic$ FriendOrFoe"),
-                          QStringLiteral("SVar:Friend:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | "
-                                         "DefinedPlayer$ Remembered | ChangeType$ Land | ChangeNum$ 1 | Tapped$ True\n"
-                                         "SVar:Foe:DB$ Sacrifice | Defined$ Remembered | SacValid$ Artifact,Enchantment\n")));
+    EXPECT_TRUE(
+        supported(QStringLiteral("AssignGroup | Defined$ Player | Choices$ Friend,Foe | AILogic$ FriendOrFoe"),
+                  QStringLiteral("SVar:Friend:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | "
+                                 "DefinedPlayer$ Remembered | ChangeType$ Land | ChangeNum$ 1 | Tapped$ True\n"
+                                 "SVar:Foe:DB$ Sacrifice | Defined$ Remembered | SacValid$ Artifact,Enchantment\n")));
 }
 
 TEST(T8_429OneOffEffectTypesAndKeywords, AssignGroupReadsOnlyEveryPlayer)
@@ -74,12 +75,12 @@ TEST(T8_429OneOffEffectTypesAndKeywords, ANestedRepeatEachChoiceIsUnwrapped)
 // Any other outer key is not part of the per-player pass: the nested loop keeps its reason.
 TEST(T8_429OneOffEffectTypesAndKeywords, ANestedRepeatEachChoiceWithAnotherKeyStaysManual)
 {
-    const FaceSupport s = support(
-        QStringLiteral("AssignGroup | Defined$ Player | Choices$ Friend,Foe\n"
-                       "SVar:Friend:DB$ RepeatEach | RepeatPlayers$ Remembered | ChooseOrder$ True | "
-                       "RepeatSubAbility$ Sub\n"
-                       "SVar:Foe:DB$ Draw | NumCards$ 1 | Defined$ Player.IsRemembered\n"
-                       "SVar:Sub:DB$ Draw | NumCards$ 1 | Defined$ Player.IsRemembered\n"));
+    const FaceSupport s =
+        support(QStringLiteral("AssignGroup | Defined$ Player | Choices$ Friend,Foe\n"
+                               "SVar:Friend:DB$ RepeatEach | RepeatPlayers$ Remembered | ChooseOrder$ True | "
+                               "RepeatSubAbility$ Sub\n"
+                               "SVar:Foe:DB$ Draw | NumCards$ 1 | Defined$ Player.IsRemembered\n"
+                               "SVar:Sub:DB$ Draw | NumCards$ 1 | Defined$ Player.IsRemembered\n"));
     ASSERT_FALSE(s.abilities.isEmpty());
     EXPECT_FALSE(s.abilities[0].supported);
     EXPECT_TRUE(s.abilities[0].reasons.join(' ').contains(QStringLiteral("param:RepeatEach.nested")));

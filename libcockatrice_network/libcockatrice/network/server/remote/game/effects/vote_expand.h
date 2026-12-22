@@ -145,8 +145,7 @@ bool splice(const rules::ScriptAbility &link,
             PromptSpec spec;
             spec.kind = PromptSpec::PickMode;
             spec.responderId = caster->getPlayerId();
-            spec.text =
-                QStringLiteral("%1: friend or foe").arg(QString::fromStdString(player->getUserInfo()->name()));
+            spec.text = QStringLiteral("%1: friend or foe").arg(QString::fromStdString(player->getUserInfo()->name()));
             spec.options = options;
             if (!ask(spec, keys)) {
                 return true;

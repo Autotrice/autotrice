@@ -51,10 +51,13 @@ QString assignGroupPassLink(const ScriptAbility &choice)
     if (sub.isEmpty()) {
         return {};
     }
-    static const QStringList noOps = {
-        QStringLiteral("RepeatPlayers"),  QStringLiteral("RepeatSubAbility"), QStringLiteral("ClearRememberedBeforeLoop"),
-        QStringLiteral("DamageMap"),      QStringLiteral("ChangeZoneTable"),    QStringLiteral("StackDescription"),
-        QStringLiteral("SpellDescription")};
+    static const QStringList noOps = {QStringLiteral("RepeatPlayers"),
+                                      QStringLiteral("RepeatSubAbility"),
+                                      QStringLiteral("ClearRememberedBeforeLoop"),
+                                      QStringLiteral("DamageMap"),
+                                      QStringLiteral("ChangeZoneTable"),
+                                      QStringLiteral("StackDescription"),
+                                      QStringLiteral("SpellDescription")};
     for (const auto &param : choice.params) {
         if (!noOps.contains(param.first)) {
             return {};
