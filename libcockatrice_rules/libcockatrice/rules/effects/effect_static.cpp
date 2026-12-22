@@ -248,6 +248,35 @@ bool onlyIsRemembered(const QString &value, const QString &word = QStringLiteral
     return value.contains(prop) && !QString(value).remove(prop).contains(word);
 }
 
+/// T7-025: whether @p value names @p word only to leave it out (`Creature.!IsRemembered`): the set is judged so the
+/// subject can be excluded, not so it can be picked.
+bool excludesOnly(const QString &value, const QString &word)
+{
+    const QString prop = QStringLiteral("Is") + word;
+    if (!value.contains(QLatin1Char('!') + prop)) {
+        return false;
+    }
+    QString rest = value;
+    rest.remove(QLatin1Char('!') + prop);
+    return !rest.contains(prop);
+}
+
+/// Whether every param of @p trigger that names @p word is an exclusion (and at least one names it).
+bool onlyExcludes(const ScriptAbility &trigger, const QString &word)
+{
+    bool named = false;
+    for (const auto &pair : trigger.params) {
+        if (pair.first == QLatin1String("TriggerDescription") || !pair.second.contains(word)) {
+            continue;
+        }
+        named = true;
+        if (!excludesOnly(pair.second, word)) {
+            return false;
+        }
+    }
+    return named;
+}
+
 /// Whether anything the `Execute$` chain of @p trigger names mentions the remembered set.
 bool chainMentionsRemembered(const ScriptAbility &trigger,
                              const QMap<QString, QString> &svars,
@@ -277,11 +306,22 @@ bool chainMentionsRemembered(const ScriptAbility &trigger,
 /// EFFECT-REMEMBERED: the modes whose trigger line judges the event's card (or, for Phase, its player) against the
 /// remembered set, so the server can mark it as remembered. F3-10: SpellCast (the cast spell), LandPlayed (the land),
 /// the DamageDone family (`ValidSource$` / `ValidTarget$`) and Phase (`ValidPlayer$`, a remembered player).
+/// T7-025: AttackerBlockedByCreature judges the attacker, ChangesController the permanent whose controller changed.
 bool marksRememberedSubject(const QString &mode)
 {
-    static const QSet<QString> modes = {
-        "Attacks",    "AttackerBlocked", "AttackerUnblocked", "Blocks",          "ChangesZone", "SpellCast",
-        "LandPlayed", "DamageDone",      "DamageDoneOnce",    "DamageDealtOnce", "Phase"};
+    static const QSet<QString> modes = {"Attacks",
+                                        "AttackerBlocked",
+                                        "AttackerBlockedByCreature",
+                                        "AttackerUnblocked",
+                                        "Blocks",
+                                        "ChangesController",
+                                        "ChangesZone",
+                                        "SpellCast",
+                                        "LandPlayed",
+                                        "DamageDone",
+                                        "DamageDoneOnce",
+                                        "DamageDealtOnce",
+                                        "Phase"};
     return modes.contains(mode);
 }
 
@@ -1497,15 +1537,18 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     if (trigger.api == QLatin1String("ChangesZone")) {
                         // Only leaving the battlefield. A remembered source would take the effect with it, and a
                         // static or replacement would need the set pruned as the card leaves.
-                        refused =
-                            refused ||
-                            trigger.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
-                            spec.rememberObjects == QLatin1String("Self") ||
-                            spec.imprintObjects == QLatin1String("Self") ||
-                            ((link.has(QStringLiteral("ExileOnMoved")) || link.has(QStringLiteral("ForgetOnMoved"))) &&
-                             (link.has(QStringLiteral("StaticAbilities")) ||
-                              link.has(QStringLiteral("ReplacementEffects"))));
-                        spec.watchesLeaving = true;
+                        // T7-025: an exclusion (`Creature.!IsRemembered`) leaves the set out instead of watching it,
+                        // so the effect need not end with the remembered source.
+                        const bool excludesRemembered = onlyExcludes(trigger, QStringLiteral("Remembered"));
+                        refused = refused ||
+                                  trigger.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
+                                  (!excludesRemembered && (spec.rememberObjects == QLatin1String("Self") ||
+                                                           spec.imprintObjects == QLatin1String("Self") ||
+                                                           ((link.has(QStringLiteral("ExileOnMoved")) ||
+                                                             link.has(QStringLiteral("ForgetOnMoved"))) &&
+                                                            (link.has(QStringLiteral("StaticAbilities")) ||
+                                                             link.has(QStringLiteral("ReplacementEffects"))))));
+                        spec.watchesLeaving = spec.watchesLeaving || !excludesRemembered;
                     }
                 }
                 if (refused) {

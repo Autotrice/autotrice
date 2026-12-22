@@ -53,11 +53,19 @@ bool textReads(const QStringList &values)
     return false;
 }
 
+/// Whether @p link makes a new object (an Effect or a delayed trigger) that carries what its chain remembered: a
+/// read after it reads the carried set, not this chain's own.
+bool startsAnObject(const ScriptAbility &link)
+{
+    return link.api == QLatin1String("Effect") || link.api == QLatin1String("DelayedTrigger");
+}
+
 struct Root
 {
     QString source; ///< `A:0`, `T:1`, or empty for statics, replacements and chapters.
     bool remembers = false;
-    bool readsFirst = false; ///< reads Remembered before any link of its chain remembers.
+    bool readsFirst = false;   ///< reads Remembered before any link of its chain remembers.
+    bool readsCarried = false; ///< reads Remembered after an Effect / DelayedTrigger link made a new object.
 };
 
 Root classify(const CardFace &face, const ScriptAbility &line, const QString &source)
@@ -68,6 +76,7 @@ Root classify(const CardFace &face, const ScriptAbility &line, const QString &so
     QList<ScriptAbility> links;
     walk(face, line, seen, links);
     bool rememberedSoFar = false;
+    bool newObject = false;
     for (const ScriptAbility &link : links) {
         // The link's values, and the text of the plain SVars (a count, an amount) they name.
         QStringList own;
@@ -82,10 +91,15 @@ Root classify(const CardFace &face, const ScriptAbility &line, const QString &so
         }
         if (!rememberedSoFar && textReads(own)) {
             root.readsFirst = true;
+            root.readsCarried = root.readsCarried || newObject;
         }
         if (linkRemembers(link)) {
             rememberedSoFar = true;
             root.remembers = true;
+        } else if (startsAnObject(link)) {
+            // T7-025: the Effect / delayed trigger is a different object; the set it reads was carried into it.
+            rememberedSoFar = false;
+            newObject = true;
         }
     }
     return root;
@@ -128,7 +142,9 @@ MemoryUse compute(const CardFace &face)
             continue;
         }
         for (int reader = 0; reader < roots.size(); ++reader) {
-            if (reader != writer && roots[reader].readsFirst) {
+            // A different ability reads what this one remembered, or this very chain reads it after an Effect /
+            // DelayedTrigger link carried it into a new object (T7-025).
+            if (reader == writer ? roots[reader].readsCarried : roots[reader].readsFirst) {
                 use.persistsRemembered = true;
             }
         }
