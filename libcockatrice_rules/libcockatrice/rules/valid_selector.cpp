@@ -2426,10 +2426,11 @@ ValidSelector::unsupportedWithSVars(const QString &text, const QMap<QString, QSt
 }
 
 /// MEMORY-REFS: Forge fuses a card type onto a zone-edge word (`Card.BottomLibrary_Creature`, the bottom card of a
-/// library if it is a creature). True when @p prop is that shape and the suffix names a type or subtype.
-bool parseBottomTypeProp(const QString &prop, QString &zone, QString &type)
+/// library if it is a creature; `TopLibrary_Creature`, the top card). True when @p prop is that shape and the suffix
+/// names a type or subtype.
+bool parseEdgeTypeProp(const QString &prop, QString &zone, QString &type)
 {
-    for (const char *edge : {"BottomLibrary", "BottomGraveyard"}) {
+    for (const char *edge : {"TopLibrary", "TopGraveyard", "BottomLibrary", "BottomGraveyard"}) {
         const QString prefix = QLatin1String(edge) + QLatin1Char('_');
         if (prop.startsWith(prefix)) {
             zone = QLatin1String(edge);
@@ -2642,7 +2643,7 @@ ValidSelector ValidSelector::parse(const QString &text,
             QString isTargetingNested;
             return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
                    parseMostProminentCreatureTypeProp(p, mode) || stateProps.contains(p) ||
-                   parseBottomTypeProp(p, bottomZone, bottomType) ||
+                   parseEdgeTypeProp(p, bottomZone, bottomType) ||
                    parseControllerControlsProp(p, controllerControlsSel, controllerControlsOp,
                                                controllerControlsAmount) ||
                    triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
@@ -3833,16 +3834,19 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
             : !card.bottomOfZoneKnown ? Match::Unknown
             : card.isBottomOfZone     ? Match::Yes
                                       : Match::No;
-    } else if (QString bottomZone, bottomType; parseBottomTypeProp(prop, bottomZone, bottomType)) {
-        // `BottomLibrary_Creature`: the bottom card of the library, if it is a creature.
+    } else if (QString edgeZone, edgeType; parseEdgeTypeProp(prop, edgeZone, edgeType)) {
+        // `TopLibrary_Creature` / `BottomLibrary_Creature`: that card of the zone edge, if it is a creature.
         const QString want =
-            bottomZone == QLatin1String("BottomLibrary") ? QStringLiteral("deck") : QStringLiteral("grave");
-        const Match atBottom = card.zoneName.isEmpty()   ? Match::Unknown
-                               : card.zoneName != want   ? Match::No
-                               : !card.bottomOfZoneKnown ? Match::Unknown
-                               : card.isBottomOfZone     ? Match::Yes
-                                                         : Match::No;
-        m = both(atBottom, hasType(card, bottomType));
+            edgeZone.endsWith(QLatin1String("Library")) ? QStringLiteral("deck") : QStringLiteral("grave");
+        const bool atTop = edgeZone.startsWith(QLatin1String("Top"));
+        const bool known = atTop ? card.topOfZoneKnown : card.bottomOfZoneKnown;
+        const bool atEdge = atTop ? card.isTopOfZone : card.isBottomOfZone;
+        const Match onEdge = card.zoneName.isEmpty() ? Match::Unknown
+                             : card.zoneName != want ? Match::No
+                             : !known                ? Match::Unknown
+                             : atEdge                ? Match::Yes
+                                                     : Match::No;
+        m = both(onEdge, hasType(card, edgeType));
     } else if (prop == QLatin1String("inZoneHand") || prop == QLatin1String("inZoneGraveyard") ||
                prop == QLatin1String("inZoneExile") || prop == QLatin1String("inZoneLibrary")) {
         // Q1c: the zone the caller read for the card (`hand`, `grave`, `rfg`, `deck`); unknown where it was not read.
