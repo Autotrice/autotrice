@@ -2491,10 +2491,11 @@ ValidSelector ValidSelector::parse(const QString &text,
             return props.contains(p) || parseChosenModeProp(p, mode) || parseMostProminentColorProp(p, mode) ||
                    parseMostProminentCreatureTypeProp(p, mode) || stateProps.contains(p) ||
                    parseBottomTypeProp(p, bottomZone, bottomType) ||
-                   parseControllerControlsProp(p, controllerControlsSel, controllerControlsOp, controllerControlsAmount) ||
-                   triggerObjectOf(p) != TriggerObject::None ||
-                   !attachedToWord(p).isEmpty() || negType || !altCostKindWord(p).isEmpty() ||
-                   parseKickedCountProp(p, kickCount) || parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
+                   parseControllerControlsProp(p, controllerControlsSel, controllerControlsOp,
+                                               controllerControlsAmount) ||
+                   triggerObjectOf(p) != TriggerObject::None || !attachedToWord(p).isEmpty() || negType ||
+                   !altCostKindWord(p).isEmpty() || parseKickedCountProp(p, kickCount) ||
+                   parseManaFromProp(p, manaFromFact, manaFromAtLeast) ||
                    (parseAttachmentProp(p, attachKeyword, attachNested) &&
                     attachmentSelectorSupported(attachNested, allowX, allowY, allowCombatRefs, allowNamedVar,
                                                 allowSpellBase)) ||
@@ -3222,13 +3223,13 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
                 m = Match::Unknown;
             } else {
                 const int n = *count;
-                const bool holds = controllerControlsOp == QLatin1String("GE") ? n >= controllerControlsAmount
+                const bool holds = controllerControlsOp == QLatin1String("GE")   ? n >= controllerControlsAmount
                                    : controllerControlsOp == QLatin1String("LE") ? n <= controllerControlsAmount
                                    : controllerControlsOp == QLatin1String("EQ") ? n == controllerControlsAmount
                                    : controllerControlsOp == QLatin1String("LT") ? n < controllerControlsAmount
                                    : controllerControlsOp == QLatin1String("GT") ? n > controllerControlsAmount
                                    : controllerControlsOp == QLatin1String("NE") ? n != controllerControlsAmount
-                                                                                    : n >= 1;
+                                                                                 : n >= 1;
                 m = holds ? Match::Yes : Match::No;
             }
         } else if (parseEnteredUnderProp(prop, enteredUnderWho, enteredUnderNegated)) {

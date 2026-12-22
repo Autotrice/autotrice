@@ -150,7 +150,7 @@ TEST(T8_135PlayerProps, ControlledByCorruptedOpponentMatches)
 // The static line of Sheltering Prayers: the whole affected selector is read.
 TEST(T8_135PlayerProps, ShelteringPrayersStaticIsRead)
 {
-    const QStringList reasons = faceReasons(QStringLiteral(
-        "S:Mode$ Continuous | Affected$ Land.Basic+ControllerControlsLand_LE3 | AddKeyword$ Shroud"));
+    const QStringList reasons = faceReasons(
+        QStringLiteral("S:Mode$ Continuous | Affected$ Land.Basic+ControllerControlsLand_LE3 | AddKeyword$ Shroud"));
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
