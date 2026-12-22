@@ -708,11 +708,30 @@ public:
                                                                  : source->getChosenCards();
         const QList<int> beforePlayers = source->getRememberedPlayers();
         const bool beforeKnown = source->isRememberedKnown();
+        const bool removes = mode == effecthandlers::RememberMode::Remove;
         const bool keepsBefore =
-            kind == Imprinted || (kind == Remembered && mode == effecthandlers::RememberMode::Append);
+            !removes && (kind == Imprinted || (kind == Remembered && mode == effecthandlers::RememberMode::Append));
         QList<Server_Card *> after = keepsBefore ? before : QList<Server_Card *>();
+        QList<int> afterPlayers =
+            !removes && mode == effecthandlers::RememberMode::Append ? beforePlayers : QList<int>();
+        bool afterKnown = !removes && mode == effecthandlers::RememberMode::Append ? beforeKnown : true;
+        if (removes) {
+            // ForgetObjects$: the named objects leave the set; the rest stays as it was.
+            after = before;
+            afterPlayers = beforePlayers;
+            afterKnown = beforeKnown;
+            for (Server_Card *card : cards) {
+                after.removeAll(card);
+            }
+            for (int id : players) {
+                afterPlayers.removeAll(id);
+            }
+        }
         bool added = false;
         for (Server_Card *card : cards) {
+            if (removes) {
+                break;
+            }
             if (kind == Remembered && mode == effecthandlers::RememberMode::Clear) {
                 break;
             }
@@ -731,16 +750,14 @@ public:
         if (kind == Imprinted) {
             source->setImprintedCards(after);
         } else if (kind == Remembered) {
-            QList<int> afterPlayers = mode == effecthandlers::RememberMode::Append ? beforePlayers : QList<int>();
-            if (mode != effecthandlers::RememberMode::Clear) {
+            if (!removes) {
                 for (int id : players) {
                     if (!afterPlayers.contains(id)) {
                         afterPlayers.append(id);
                     }
                 }
             }
-            source->setRemembered(after, afterPlayers,
-                                  mode == effecthandlers::RememberMode::Append ? beforeKnown : true);
+            source->setRemembered(after, afterPlayers, afterKnown);
         } else {
             source->setChosenCards(after);
         }
@@ -763,7 +780,7 @@ public:
 
     void finish() override
     {
-        if (kind == Imprinted && source->getZone()) {
+        if (kind == Imprinted && mode != effecthandlers::RememberMode::Remove && source->getZone()) {
             source->rerecordImprintedCards(cards);
         }
     }
@@ -1485,9 +1502,18 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeChooseDirectionHandler(
 }
 
 std::shared_ptr<PlannedEffect>
-effecthandlers::makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards, bool skipUnmoved)
+effecthandlers::makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards, bool skipUnmoved,
+                                  RememberMode mode)
 {
-    return std::make_shared<CardStateEffect>(source, CardStateEffect::Imprinted, cards, skipUnmoved);
+    return std::make_shared<CardStateEffect>(source, CardStateEffect::Imprinted, cards, skipUnmoved, QList<int>(),
+                                             mode);
+}
+
+std::shared_ptr<PlannedEffect> effecthandlers::makeForgetChosenEffect(Server_Card *source,
+                                                                      const QList<Server_Card *> &cards)
+{
+    return std::make_shared<CardStateEffect>(source, CardStateEffect::Chosen, cards, false, QList<int>(),
+                                             RememberMode::Remove);
 }
 
 std::shared_ptr<PlannedEffect> effecthandlers::makeRememberEffect(Server_Card *source,
