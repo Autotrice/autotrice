@@ -25,6 +25,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -96,7 +97,7 @@ public:
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Gain Host", "Gain Host", "Trigger Bear"}) {
+    for (const char *name : {"Gain Host", "Gain Host", "Grave Gain Host", "Trigger Bear", "Combat Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -128,10 +129,21 @@ protected:
         server.library.addScript("gain_host", "Name:Gain Host\nManaCost:2\nTypes:Artifact\n"
                                               "S:Mode$ Continuous | AffectedDefined$ Self | "
                                               "GainsTriggerAbsOf$ Creature.Other\n");
+        // The same grant, reading the gained card out of a graveyard: its printed trigger is never scanned there.
+        server.library.addScript("grave_gain_host", "Name:Grave Gain Host\nManaCost:2\nTypes:Artifact\n"
+                                                    "S:Mode$ Continuous | AffectedDefined$ Self | "
+                                                    "GainsTriggerAbsOf$ Creature.Other | GainsAbilitiesOfZones$ "
+                                                    "Graveyard\n");
         server.library.addScript("trigger_bear",
                                  "Name:Trigger Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                                  "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ TrigGain | "
                                  "TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\n"
+                                 "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n");
+        // A phase the turn pass reaches mid-turn, so a stop at it is the mask's doing, not the turn's start.
+        server.library.addScript("combat_bear",
+                                 "Name:Combat Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                                 "T:Mode$ Phase | Phase$ EndCombat | ValidPlayer$ You | Execute$ TrigGain | "
+                                 "TriggerDescription$ At end of combat, you gain 2 life.\n"
                                  "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n");
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 3; ++i) {
@@ -225,6 +237,14 @@ protected:
         return player->processGameCommand(command, rc, ges);
     }
 
+    Response::ResponseCode nextTurn(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_NextTurn::ext);
+        GameEventStorage ges;
+        return player->processGameCommand(command, rc, ges);
+    }
+
     static QList<Server_Card *> offers(Server_Player *player)
     {
         QList<Server_Card *> result;
@@ -303,6 +323,25 @@ TEST_F(GainedTriggerTest, TheGainedTriggerIsGoneWhenTheStaticEnds)
     const QList<Server_Card *> tokens = offers(players[0]);
     ASSERT_EQ(tokens.size(), 1) << "only the Bear's printed trigger";
     EXPECT_EQ(tokens[0]->getOfferedTriggerSource()->getName(), QStringLiteral("Trigger Bear"));
+}
+
+TEST_F(GainedTriggerTest, AGainedPhaseTriggerFromGraveyardStopsTheTurnPass)
+{
+    startGame();
+    put(players[0], "Grave Gain Host");
+    Server_Card *bear = put(players[0], "Combat Bear");
+    ASSERT_NE(bear, nullptr);
+    // Off the battlefield: the printed Phase trigger is never scanned there, so only the gained copy can name the
+    // end of combat the turn pass must stop at.
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePhase(), 8) << "the end of combat named by the gained trigger is not skipped";
+    EXPECT_FALSE(offers(players[0]).isEmpty()) << "the gained trigger is offered";
 }
 
 TEST_F(GainedTriggerTest, AutomationOffChangesNothing)
