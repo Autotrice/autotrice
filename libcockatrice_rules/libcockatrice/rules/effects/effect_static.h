@@ -286,8 +286,9 @@ struct EffectStaticSpec
     /// its own read as Targeted): the cards the effect's statics and triggers read as `IsImprinted`. Empty when the
     /// link imprints nothing.
     QString imprintObjects;
-    /// `OneOff$ True` on the single trigger this link adds: the effect's trigger offers once, then is spent.
-    bool oneOff = false;
+    /// The `Triggers$` entries carrying `OneOff$ True`: each offers once, then is spent on its own (the Effect keeps
+    /// its other triggers and statics).
+    QStringList oneOffTriggers;
     /// `Boon$ True`: the single trigger this link adds is a one-shot boon. It offers once, and the effect is removed
     /// once that offer resolves (undo puts it back).
     bool boon = false;
