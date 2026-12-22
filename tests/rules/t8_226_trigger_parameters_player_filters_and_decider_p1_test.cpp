@@ -58,13 +58,22 @@ TEST(T8_226TriggerPlayers, TriggerControllerOtherWordsStayManual)
 
 // ---------------------------------------------------------------- OptionalDecider (Death Match, Fecundity, Lost
 // Auramancers, Pandemonium)
-// The decider is recorded (spec.optionalDecider) for the controller of the moved card. The may-prompt itself is not
-// implemented for any decider yet, You included (PR Still manual).
+// The decider is recorded (spec.optionalDecider) for the controller of the moved card only when that player is the
+// watcher's controller (Card.Self or an all-YouCtrl filter). For any other card the offer cannot go to the right
+// player yet, so it stays manual. The may-prompt itself is not implemented for any decider, You included.
 
-TEST(T8_226TriggerPlayers, OptionalDeciderReadsTheMovedCardsController)
+TEST(T8_226TriggerPlayers, OptionalDeciderOfAnyCardStaysManual)
 {
     const QString line = QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
                                         "ValidCard$ Creature | Execute$ TrigDraw | "
+                                        "OptionalDecider$ TriggeredCardController");
+    EXPECT_EQ(reasonsOf(line), QStringList{"trigger-param:ChangesZone.OptionalDecider"});
+}
+
+TEST(T8_226TriggerPlayers, OptionalDeciderReadsTheMovedCardsControllerForYourOwnCard)
+{
+    const QString line = QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                        "ValidCard$ Creature.YouCtrl | Execute$ TrigDraw | "
                                         "OptionalDecider$ TriggeredCardController");
     EXPECT_TRUE(supported(line)) << joined(reasonsOf(line));
     const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
