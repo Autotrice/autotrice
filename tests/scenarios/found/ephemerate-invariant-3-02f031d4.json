@@ -1,23 +1,76 @@
 {
     "cards": [
+        "Swamp",
         "Ephemerate",
-        "Grizzly Bears"
+        "Plains",
+        "Island",
+        "Forest",
+        "Grizzly Bears",
+        "Mountain"
     ],
     "name": "ephemerate-invariant-3-02f031d4",
     "origin": "found by sim_runner --probe-card \"Ephemerate\" --policy first --seed 1: invariant:3 (3 lifecycle hygiene: Ephemerate#0 in A's rfg keeps: counters)",
     "setup": {
         "A": {
             "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
                 "Grizzly Bears"
             ],
             "hand": [
                 "Ephemerate"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
             ]
         },
         "B": {
             "battlefield": [
             ],
             "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
             ]
         },
         "active": "A",
@@ -25,7 +78,7 @@
     },
     "shrunk_from": {
         "cards": 7,
-        "setup": 31,
+        "setup": 55,
         "steps": 7
     },
     "steps": [
@@ -43,6 +96,28 @@
                 "card": "Grizzly Bears",
                 "player": "A",
                 "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Ephemerate",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 1
             }
         },
         {

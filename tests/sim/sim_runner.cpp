@@ -39,6 +39,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -1371,17 +1372,40 @@ private:
         newPhase(MAIN1);
         resolveStack(); // what the step change offered (an upkeep trigger of the second copy): the probe's own cast needs an empty stack
         answerPrompts();
+        // The counterspell target is part of the scenario: the bolt starts in hand and its cast is a recorded step.
+        Server_Card *bolt = nullptr;
         if (needsSpell && !failed) {
-            if (Server_Card *bolt = bring(0, "Lightning Bolt", ZoneNames::HAND)) {
-                holdOnStack = true;
-                cast(0, bolt);
-                holdOnStack = false;
+            bolt = bring(0, "Lightning Bolt", ZoneNames::HAND);
+            if (!bolt) {
+                fail("setup", "no Lightning Bolt to precast as the target of " + card);
+                return;
             }
         }
-        const int setupEnd = int(commandLog.size());
-        probeCommandsFrom = setupEnd;
+        if (failed) {
+            return;
+        }
+        probeCommandsFrom = int(commandLog.size());
         result.probeStart = snapshotStart(card);
         recordSteps = true;
+        if (bolt) {
+            holdOnStack = true;
+            const bool boltCast = cast(0, bolt);
+            holdOnStack = false;
+            if (!boltCast || failed) {
+                if (!failed) {
+                    fail("setup", "the precast Lightning Bolt for " + card + " was not cast: " + castWhy);
+                }
+                return;
+            }
+            bool onStack = false;
+            for (const Server_Card *sc : zone(0, ZoneNames::STACK)->getCards()) {
+                onStack = onStack || sc->getName() == "Lightning Bolt";
+            }
+            if (!onStack) {
+                fail("setup", "the precast Lightning Bolt for " + card + " is not on the stack");
+                return;
+            }
+        }
         const int notesBefore = int(notes.size());
         resolveProbeBudget = 2;
         // Cast (or play) the copy in hand.
@@ -1497,6 +1521,20 @@ private:
                         }
                     }
                     loyaltyUsed = true;
+                    // A minus ability the printed loyalty cannot pay is not a server fault: give the walker the loyalty (a recorded step).
+                    static const QRegularExpression minus("SubCounter<(\\d+)/LOYALTY>");
+                    const QRegularExpressionMatch lm = minus.match(QString::fromStdString(ab.cost()));
+                    const int need = lm.hasMatch() ? lm.captured(1).toInt() : 0;
+                    Server_Card *walker = zone(0, ZoneNames::TABLE)->getCard(hostId);
+                    if (need > 0 && walker && walker->getCounters().value(walker->counterIdForType(QStringLiteral("loyalty")), 0) < need) {
+                        GameCommand give;
+                        auto *gc = give.MutableExtension(Command_SetCardCounter::ext);
+                        gc->set_zone(ZoneNames::TABLE);
+                        gc->set_card_id(hostId);
+                        gc->set_counter_type("loyalty");
+                        gc->set_counter_value(need);
+                        send(0, give, "give loyalty " + QString::number(need));
+                    }
                 }
                 // ActivationPhases$: the ability can only be activated in that step (Magus of the Mirror: your upkeep).
                 int actPhase = MAIN1;
@@ -1506,6 +1544,12 @@ private:
                                                               {"Main2", 9}, {"End of Turn", 10}};
                     actPhase = phases.value(ph, MAIN1);
                 }
+                // Every path out of this iteration (cannot afford, summoning-sick, refused, break) goes back to main 1.
+                const auto restorePhase = qScopeGuard([&]() {
+                    if (actPhase != MAIN1) {
+                        newPhase(MAIN1);
+                    }
+                });
                 if (actPhase != MAIN1) {
                     newPhase(actPhase);
                     resolveStack();
@@ -1576,9 +1620,6 @@ private:
                         undo.MutableExtension(Command_UndoMana::ext);
                         send(0, undo, "undo mana");
                     }
-                    if (actPhase != MAIN1) {
-                        newPhase(MAIN1);
-                    }
                     continue;
                 }
                 Server_Card *after = zone(0, ZoneNames::TABLE)->getCard(host->getId());
@@ -1592,9 +1633,6 @@ private:
                 activatedAny = true;
                 resolveStack();
                 answerPrompts();
-                if (actPhase != MAIN1) {
-                    newPhase(MAIN1);
-                }
             }
         }
         if (failed) {
@@ -1616,7 +1654,7 @@ private:
     static QString scenarioZone(const QString &z)
     {
         static const QMap<QString, QString> m = {{"table", "battlefield"}, {"grave", "graveyard"}, {"rfg", "exile"},
-                                                 {"hand", "hand"},         {"stack", "stack"},    {"command", "command"}};
+                                                 {"hand", "hand"},         {"stack", "stack"},    {"command", "command"}, {"deck", "library"}};
         return m.value(z);
     }
 
@@ -1681,6 +1719,18 @@ private:
                     mine[scenarioZone(zn)] = list;
                 }
             }
+            {
+                // the top of the library decides what a reveal-until effect finds (Spellshift): keep its order
+                const Server_CardZone *lib = players[i]->getZones().value(ZoneNames::DECK, nullptr);
+                QJsonArray top;
+                for (const Server_Card *c : lib ? lib->getCards().mid(0, 12) : QList<Server_Card *>()) {
+                    names.insert(c->getName());
+                    top << c->getName();
+                }
+                if (!top.isEmpty()) {
+                    mine["library_top"] = top;
+                }
+            }
             setup[seatName(i)] = mine;
         }
         QJsonArray cards;
@@ -1714,12 +1764,17 @@ private:
             const QString from = QString::fromStdString(m.start_zone());
             const QString to = QString::fromStdString(m.target_zone());
             const int mine = players[seat]->getPlayerId();
-            if (m.cards_to_move().card_size() != 1 || from == ZoneNames::DECK || scenarioZone(from).isEmpty() ||
-                scenarioZone(to).isEmpty() || m.target_player_id() != mine || m.start_player_id() != mine) {
+            if (m.cards_to_move().card_size() != 1 || scenarioZone(from).isEmpty() || scenarioZone(to).isEmpty() ||
+                m.target_player_id() != mine || m.start_player_id() != mine) {
                 return skip();
             }
             const auto &item = m.cards_to_move().card(0);
-            const QString ref = refOf(seat, from, item.card_id());
+            int fromId = item.card_id();
+            if (from == ZoneNames::DECK) { // a hidden library names its cards by position
+                const QList<Server_Card *> lib = zone(seat, ZoneNames::DECK)->getCards();
+                fromId = fromId >= 0 && fromId < lib.size() ? lib.at(fromId)->getId() : -1;
+            }
+            const QString ref = refOf(seat, from, fromId);
             if (ref.isEmpty()) {
                 return skip();
             }
@@ -3106,8 +3161,16 @@ bool shrinkScenario(QJsonObject &o, const QString &card, int cap, int *attempts)
                 for (int i = zones[zone].toArray().size() - 1; i >= 0 && *attempts < cap; --i) {
                     QJsonArray arr = zones[zone].toArray();
                     const QJsonValue v = arr[i];
+                    if (zone == "library_top") {
+                        continue; // the library order is what a reveal-until effect finds
+                    }
                     if (zone == "hand" && (v.isString() ? v.toString() : v.toObject()["name"].toString()) == card) {
                         continue; // the card under test
+                    }
+                    // Mana sources stay: without them a payment step "reproduces" a refusal that is only the missing lands.
+                    const QString entry = v.isString() ? v.toString() : v.toObject()["name"].toString();
+                    if (zone == "battlefield" && QStringList{"Plains", "Island", "Swamp", "Mountain", "Forest"}.contains(entry)) {
+                        continue;
                     }
                     arr.removeAt(i);
                     QJsonObject z2 = zones;
@@ -3129,6 +3192,10 @@ bool shrinkScenario(QJsonObject &o, const QString &card, int cap, int *attempts)
         // steps
         for (int i = o["steps"].toArray().size() - 1; i >= 0 && *attempts < cap; --i) {
             QJsonArray steps = o["steps"].toArray();
+            const QString verb = steps[i].toObject()["do"].toString();
+            if (verb == "tap_for_mana" || verb == "pay_cost" || verb == "set_counter" || verb == "create_arrow" || (verb == "undo" && steps[i].toObject()["what"].toString() == "mana")) {
+                continue; // the payment and the counters the probe set are part of the state, not noise
+            }
             steps.removeAt(i);
             QJsonObject cand = o;
             cand["steps"] = steps;
@@ -3262,6 +3329,14 @@ QString emitScenario(const Options &opt, const Result &r, const QString &policy,
     return path;
 }
 
+/// The repository root, taken from the ledger path (<repo>/tests/sim/issues.jsonl); scenario paths are stored relative to it.
+QString repoRelative(const QString &path)
+{
+    const QDir root(QFileInfo(g_ledger).absoluteDir().absoluteFilePath("../.."));
+    const QString rel = root.relativeFilePath(QFileInfo(path).absoluteFilePath());
+    return rel.startsWith("..") ? path : rel;
+}
+
 /// Merges one probe into the ledger (JSON lines, one entry per signature id).
 void updateLedger(const Options &opt, const Issue &is, const QString &policy, const QString &scenarioPath)
 {
@@ -3308,7 +3383,9 @@ void updateLedger(const Options &opt, const Issue &is, const QString &policy, co
                                  opt.probeLore ? QString(" --probe-lore %1").arg(opt.probeLore) : QString());
     }
     if (!scenarioPath.isEmpty() && (*e)["scenario"].toString().isEmpty()) {
-        (*e)["scenario"] = scenarioPath;
+        (*e)["scenario"] = repoRelative(scenarioPath);
+    } else if (QFileInfo((*e)["scenario"].toString()).isAbsolute()) {
+        (*e)["scenario"] = repoRelative((*e)["scenario"].toString());
     }
     QFile f(g_ledger);
     if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {

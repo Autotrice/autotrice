@@ -27,6 +27,21 @@ $ledger = Join-Path $Repo 'tests\sim\issues.jsonl'
 $found = Join-Path $Repo 'tests\scenarios\found'
 $env:FORGE_CARDSFOLDER = $Cards
 
+# Windows PowerShell 5.1 turns a native command's stderr into a terminating error under 'Stop' when it is redirected
+# with 2>&1: run native calls with 'Continue' and flatten the error records to plain text.
+function Invoke-Native([string]$exe, [string[]]$arguments) {
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $text = (& $exe @arguments 2>&1 | ForEach-Object { "$_" }) -join "`n"
+        [pscustomobject]@{ Output = $text; ExitCode = $LASTEXITCODE }
+    } catch {
+        [pscustomobject]@{ Output = "invoke error: $($_.Exception.Message)"; ExitCode = -1 }
+    } finally {
+        $ErrorActionPreference = $saved
+    }
+}
+
 function Read-Ledger {
     if (-not (Test-Path $ledger)) { return @() }
     @(Get-Content $ledger -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })
@@ -88,19 +103,36 @@ foreach ($w in $work) {
     }
 }
 
-# Run every emitted scenario; one that passes is not a bug: delete and log it.
+# Run every emitted scenario. Only a real pass (the runner says the xfail scenario passes) is not a bug: delete it and its
+# ledger link. A FAIL, runner error, crash or empty output keeps the scenario and is reported.
 $emitted = @()
 if (Test-Path $found) { $emitted = @(Get-ChildItem $found -Filter *.json | Where-Object { -not $foundBefore.ContainsKey($_.Name) }) }
-$kept = @(); $dropped = @()
+$kept = @(); $dropped = @(); $problems = @()
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('probe_sweep_' + $PID)
 foreach ($f in $emitted) {
     # scenario_runner takes a folder: play the file alone.
     Remove-Item $tmp -Recurse -ErrorAction SilentlyContinue
     New-Item -ItemType Directory $tmp | Out-Null
     Copy-Item $f.FullName $tmp
-    $log = & $scn --dir $tmp --cards $Cards 2>&1 | Out-String
+    $run = Invoke-Native $scn @('--dir', $tmp, '--cards', $Cards)
+    $log = [string]$run.Output
     if ($log -match '\[  XFAIL   \]') { $kept += $f.Name }
-    else { $dropped += $f.Name; Remove-Item $f.FullName }
+    elseif ($log -match 'but passes: remove "xfail"') {
+        $dropped += $f.Name
+        Remove-Item $f.FullName
+        $rel = "tests/scenarios/found/$($f.Name)"
+        # the ledger entry loses its scenario link (its signature stays until someone re-probes it)
+        $lines = @(Get-Content $ledger -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object {
+            $e = $_ | ConvertFrom-Json
+            if ($e.PSObject.Properties['scenario'] -and ([string]$e.scenario -replace '\\', '/').EndsWith($rel)) { $e.PSObject.Properties.Remove('scenario') }
+            $e | ConvertTo-Json -Compress -Depth 8
+        })
+        [IO.File]::WriteAllLines($ledger, [string[]]$lines, (New-Object Text.UTF8Encoding($false)))
+    } else {
+        $kept += $f.Name
+        $why = if (-not $log.Trim()) { "no output (exit $($run.ExitCode))" } else { ($log -split "`n" | Where-Object { $_ -match 'FAILED|error|Error' } | Select-Object -First 1) }
+        $problems += "$($f.Name): $why"
+    }
 }
 Remove-Item $tmp -Recurse -ErrorAction SilentlyContinue
 
@@ -118,8 +150,9 @@ foreach ($r in ($results | Where-Object { $_.Outcome -in 'crash', 'hang', 'stall
 [void]$sb.AppendLine("## New ledger signatures ($($new.Count))")
 foreach ($e in $new) { [void]$sb.AppendLine("- $($e.id) $($e.class) $($e.api): $($e.detail) (e.g. $($e.cards[0]))") }
 [void]$sb.AppendLine("## Scenarios")
-[void]$sb.AppendLine("Emitted $($emitted.Count), kept (XFAIL) $($kept.Count), dropped (passed) $($dropped.Count)")
+[void]$sb.AppendLine("Emitted $($emitted.Count), kept (XFAIL) $($kept.Count), dropped (passed) $($dropped.Count), kept with a problem $($problems.Count)")
 foreach ($d in $dropped) { [void]$sb.AppendLine("- dropped: $d") }
+foreach ($p in $problems) { [void]$sb.AppendLine("- kept, NOT xfail (failed, errored or no output): $p") }
 [void]$sb.AppendLine("## All probes")
 foreach ($r in $results) { [void]$sb.AppendLine("- $($r.Card) [$($r.Policy), $($r.Why)] $($r.Outcome) $($r.Detail)") }
 Set-Content -Path $Summary -Value $sb.ToString() -Encoding UTF8
