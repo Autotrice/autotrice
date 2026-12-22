@@ -252,19 +252,21 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    /// Activates ability @p index of @p source and resolves it.
-    static void activateAndResolve(Server_Player *player, Server_Card *source, int index)
+    /// Activates ability @p index of @p source and resolves it; returns the resolve's response.
+    static Response::ResponseCode activateAndResolve(Server_Player *player, Server_Card *source, int index)
     {
         Command_ActivateAbility cmd;
         cmd.set_card_id(source->getId());
         cmd.set_ability_index(index);
         ResponseContainer rc(0);
         GameEventStorage activation;
-        ASSERT_EQ(player->cmdActivateAbility(cmd, rc, activation), Response::RespOk);
+        EXPECT_EQ(player->cmdActivateAbility(cmd, rc, activation), Response::RespOk);
         Server_Card *ability = zone(player, ZoneNames::STACK)->getCards().last();
-        ASSERT_NE(ability, nullptr);
+        if (!ability) {
+            return Response::RespContextError;
+        }
         GameEventStorage resolution;
-        ASSERT_EQ(resolve(player, ability, resolution), Response::RespOk);
+        return resolve(player, ability, resolution);
     }
 
     /// Puts the top card of @p player's library into their hand.
@@ -380,8 +382,23 @@ TEST_F(T8_201ChoicesTest, MemoryStoredOnTheSourceAnswersIsRememberedInALaterReso
     Server_Card *memo = put(p, "Test Memory");
     ASSERT_NE(memo, nullptr);
     put(p, "Test Bear");
-    activateAndResolve(p, memo, 0); // RememberAll$ Creature, stored on the artifact
-    activateAndResolve(p, memo, 1); // a new resolve: DestroyAll | Creature.!IsRemembered
+    ASSERT_EQ(activateAndResolve(p, memo, 0), Response::RespOk); // RememberAll$ Creature, stored on the artifact
+    ASSERT_EQ(activateAndResolve(p, memo, 1), Response::RespOk); // a new resolve: DestroyAll | Creature.!IsRemembered
+    EXPECT_EQ(namesIn(p, ZoneNames::TABLE), (QStringList{"Test Bear", "Test Memory"}));
+    EXPECT_EQ(namesIn(p, ZoneNames::GRAVE), QStringList{});
+}
+
+// A memory that can't be known (a remembering chain resolved by hand) refuses the sweep: the artifact's visible set
+// is not trusted, so nothing is destroyed.
+TEST_F(T8_201ChoicesTest, AnUnknownStoredMemoryRefusesTheSweep)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *memo = put(p, "Test Memory");
+    ASSERT_NE(memo, nullptr);
+    put(p, "Test Bear");
+    memo->markRememberedMissed();
+    EXPECT_NE(activateAndResolve(p, memo, 1), Response::RespOk);
     EXPECT_EQ(namesIn(p, ZoneNames::TABLE), (QStringList{"Test Bear", "Test Memory"}));
     EXPECT_EQ(namesIn(p, ZoneNames::GRAVE), QStringList{});
 }

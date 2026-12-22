@@ -9407,7 +9407,9 @@ QString runResolveSegment(SegmentContext &seg,
                     if (remembered.produced || !remembered.pendingTokenGroups.isEmpty()) {
                         facts.rememberedKnown = true;
                         facts.isRemembered = remembered.cards.contains(permanent);
-                    } else if (sourcePermanent) {
+                    } else if (sourcePermanent && sourcePermanent->isRememberedKnown()) {
+                        // A fresh resolve: what an earlier one stored on the source is the memory. An unknown one
+                        // (a chain resolved by hand, a missed write) is left unknown so the sweep refuses.
                         facts.rememberedKnown = true;
                         facts.isRemembered = sourcePermanent->getRememberedCards().contains(permanent);
                     }
