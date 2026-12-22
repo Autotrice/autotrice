@@ -2397,11 +2397,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.controlledByActivePlayer = game->getActivePlayer() == zone->getPlayer()->getPlayerId();
                     facts.activePlayerId = game->getActivePlayer();
                     // IsCorrupted: the controller's poison counters (three or more make the player corrupted).
-                    Server_Player *controller = zone->getPlayer();
-                    facts.controllerIsCorruptedKnown = true;
-                    const Server_Counter *poison =
-                        controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
-                    facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
+                    if (auto *controller = qobject_cast<Server_Player *>(zone->getPlayer())) {
+                        facts.controllerIsCorruptedKnown = true;
+                        const Server_Counter *poison =
+                            controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
+                        facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
+                    }
                 }
                 if (!card->getEnteredCastFrom().isEmpty()) {
                     facts.keywords.append(rules::TriggerSelfState::castMarker());
