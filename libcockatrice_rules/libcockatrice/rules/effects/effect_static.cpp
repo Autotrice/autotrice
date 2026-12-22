@@ -1766,12 +1766,6 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             const bool rememberedPlayerStep = line.api == QLatin1String("Untap") &&
                                               line.param(QStringLiteral("ValidStepTurnToController")).trimmed() ==
                                                   QLatin1String("Player.IsRemembered");
-            // t8-341: a Draw line may replace the remembered player's draw (`ValidPlayer$ Player.IsRemembered`,
-            // Plagiarize); the draw gate checks it against the players the Effect remembered.
-            const bool rememberedPlayerDraw =
-                (line.api == QLatin1String("Draw") || line.api == QLatin1String("DrawCards")) &&
-                link.has(QStringLiteral("RememberObjects")) &&
-                line.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("Player.IsRemembered");
             const bool readsRemembered = read.sourceRemembered || read.targetRemembered || read.cardRemembered ||
                                          redirectsToRemembered || rememberedPlayerStep;
             const bool otherRemembered = std::any_of(line.params.cbegin(), line.params.cend(), [&](const auto &pair) {
@@ -1781,7 +1775,6 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 return pair.first != QLatin1String("Description") && !readCardKey &&
                        !(redirectsToRemembered && pair.first == QLatin1String("DamageTarget")) &&
                        !(rememberedPlayerStep && pair.first == QLatin1String("ValidStepTurnToController")) &&
-                       !(rememberedPlayerDraw && pair.first == QLatin1String("ValidPlayer")) &&
                        pair.second.contains(QLatin1String("Remembered"));
             });
             // CE5: a `Prevent$ True` line may read the imprinted cards as `IsImprinted` (stripped by
@@ -1821,11 +1814,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             const ReplacementSpec parsed = ReplacementSpec::parse(scratch, line);
-            // D3: a Draw body whose links the draw gate can run is kept: the gate plans the body (and, when the body
-            // ends in the self-exile tail, retires the Effect after it).
-            const bool drawBodyHeld =
-                (parsed.events & ReplacementSpec::DrawEvent) && parsed.runChain && parsed.bodySupported(scratch);
-            if (drawBodyHeld) {
+            // D3: a once-only Draw body (self-exile tail) whose links the draw gate can run is kept: the gate plans
+            // the body and retires the Effect after it.
+            const bool onceOnlyDrawBody = read.retiresEffect && parsed.runChain &&
+                                          (parsed.events & ReplacementSpec::DrawEvent) && parsed.bodySupported(scratch);
+            if (onceOnlyDrawBody) {
                 // kept below
             } else if (parsed.prevention.present) {
                 if (!parsed.prevention.supported()) {

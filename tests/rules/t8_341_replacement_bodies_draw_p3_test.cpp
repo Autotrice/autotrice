@@ -56,11 +56,12 @@ TEST(T8341ReplacementBodiesDrawP3, GrantedDrawTwoReplacementIsApplied)
         << checkSupport(card).vetoReasons.join(QLatin1Char(',')).toStdString();
 }
 
-TEST(T8341ReplacementBodiesDrawP3, RememberedPlayerDrawReplacementIsRead)
+TEST(T8341ReplacementBodiesDrawP3, RememberedPlayerDrawBodyIsReadButTheEffectStaysManual)
 {
     // Plagiarize, verbatim: "Until end of turn, if target player would draw a card, instead that player skips that draw
-    // and you draw a card." The body is a plain draw for the Effect's controller; the line's ValidPlayer names the
-    // player the Effect remembered.
+    // and you draw a card." The body is a plain draw for the Effect's controller, so the draw gate can run it; the
+    // Effect line itself stays manual because the remembered read is in `ValidPlayer$`, a place the Effect reader
+    // does not know yet (its file is another slice's).
     const CardFace card = face(QStringLiteral(
         "Name:Plagiarize\nManaCost:3 U\nTypes:Instant\n"
         "A:SP$ Effect | ReplacementEffects$ EventDraw | RememberObjects$ Targeted | ValidTgts$ Player | IsCurse$ True "
@@ -71,12 +72,14 @@ TEST(T8341ReplacementBodiesDrawP3, RememberedPlayerDrawReplacementIsRead)
         "SVar:ABDraw:DB$ Draw | Defined$ You | NumCards$ 1 | SpellDescription$ You draw a card.\n"));
     const ReplacementSpec spec = replacement(card, card.svars.value(QStringLiteral("EventDraw")));
     EXPECT_TRUE(spec.bodySupported(card)) << spec.reason().toStdString();
-    // The Effect holds the line and keeps the player it targeted: the remembered read is not a reason to refuse it.
     const EffectStaticSpec held = EffectStaticSpec::parse(card.abilities[0], card.svars);
-    EXPECT_TRUE(held.supported()) << held.reasons.join(QLatin1Char(',')).toStdString();
-    EXPECT_TRUE(held.replacements.contains(QStringLiteral("EventDraw")));
-    EXPECT_TRUE(checkSupport(card).vetoReasons.isEmpty())
-        << checkSupport(card).vetoReasons.join(QLatin1Char(',')).toStdString();
+    EXPECT_FALSE(held.supported());
+    EXPECT_TRUE(held.reasons.contains(QStringLiteral("replacement:remembered")))
+        << held.reasons.join(QLatin1Char(',')).toStdString();
+    const FaceSupport support = checkSupport(card);
+    ASSERT_FALSE(support.abilities.isEmpty());
+    EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("replacement:Draw.ABDraw")))
+        << support.abilities[0].reasons.join(QLatin1Char(',')).toStdString();
 }
 
 TEST(T8341ReplacementBodiesDrawP3, DigThenDrawStaysManual)
