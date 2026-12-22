@@ -924,7 +924,8 @@ public:
             // COUNTERS-EXISTING: one counter of each kind already on the subject. Several subjects would need a
             // different kind set each, which the shared placed map does not carry.
             if (subjects.size() != 1) {
-                return QStringLiteral("one permanent at a time is needed for each existing counter kind; do it by hand");
+                return QStringLiteral(
+                    "one permanent at a time is needed for each existing counter kind; do it by hand");
             }
             const Server_Card *subject = subjects.first().card;
             for (auto it = subject->getCounters().cbegin(); it != subject->getCounters().cend(); ++it) {

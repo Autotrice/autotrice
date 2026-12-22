@@ -276,8 +276,8 @@ TEST_F(T8060EffectOptionsSmallSingleEffectPieces4Test, EachExistingCounterSuppor
                       "EachExistingCounter$ True | CounterNum$ 1"),
               QStringList{});
     // A fixed kind or a pick gives the kinds, so the subject's own kinds are not the source.
-    EXPECT_FALSE(reasons("SP$ PutCounter | ValidTgts$ Permanent | CounterType$ P1P1 | EachExistingCounter$ True")
-                     .isEmpty());
+    EXPECT_FALSE(
+        reasons("SP$ PutCounter | ValidTgts$ Permanent | CounterType$ P1P1 | EachExistingCounter$ True").isEmpty());
     EXPECT_FALSE(reasons("SP$ PutCounter | ValidTgts$ Permanent | CounterType$ ExistingCounter | "
                          "EachExistingCounter$ False")
                      .isEmpty());
