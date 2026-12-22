@@ -94,6 +94,59 @@ TEST(T8_135PlayerProps, ChoosePlayerChoicesOpponentNotEnchantedByIsRead)
                     .isEmpty());
 }
 
+// Matching: `OwnedBy Player.Active` compares the owner with the player whose turn it is.
+TEST(T8_135PlayerProps, OwnedByActivePlayerMatches)
+{
+    const ValidSelector sel = ValidSelector::parse(QStringLiteral("Creature.OwnedBy Player.Active"));
+    ASSERT_TRUE(sel.isSupported()) << sel.unsupported.join(",").toStdString();
+    CardFacts card;
+    card.typesKnown = true;
+    card.types = {QStringLiteral("Creature")};
+    card.ownerKnown = true;
+    card.ownerId = 2;
+    card.activePlayerId = 2;
+    EXPECT_EQ(sel.matches(card), Match::Yes);
+    card.activePlayerId = 3;
+    EXPECT_EQ(sel.matches(card), Match::No);
+    card.activePlayerId = -1;
+    EXPECT_EQ(sel.matches(card), Match::Unknown);
+}
+
+// Matching: `ControllerControlsLand_LE3` reads the controller's land count, Unknown when no board was counted.
+TEST(T8_135PlayerProps, ControllerControlsLandCounts)
+{
+    const ValidSelector sel = ValidSelector::parse(QStringLiteral("Land.Basic+ControllerControlsLand_LE3"));
+    ASSERT_TRUE(sel.isSupported()) << sel.unsupported.join(",").toStdString();
+    CardFacts card;
+    card.typesKnown = true;
+    card.types = {QStringLiteral("Land"), QStringLiteral("Basic")};
+    card.controllerId = 1;
+    card.controllerPermanentCounts.insert(QStringLiteral("Land"), 3);
+    EXPECT_EQ(sel.matches(card), Match::Yes);
+    card.controllerPermanentCounts[QStringLiteral("Land")] = 4;
+    EXPECT_EQ(sel.matches(card), Match::No);
+    card.controllerPermanentCounts.clear();
+    EXPECT_EQ(sel.matches(card), Match::Unknown);
+}
+
+// Matching: `ControlledBy Opponent.IsCorrupted` reads the controller's poison counters.
+TEST(T8_135PlayerProps, ControlledByCorruptedOpponentMatches)
+{
+    const ValidSelector sel = ValidSelector::parse(QStringLiteral("Creature.ControlledBy Opponent.IsCorrupted"));
+    ASSERT_TRUE(sel.isSupported()) << sel.unsupported.join(",").toStdString();
+    CardFacts card;
+    card.typesKnown = true;
+    card.types = {QStringLiteral("Creature")};
+    card.controllerId = 1;
+    card.controllerIsCorruptedKnown = true;
+    card.controllerIsCorrupted = true;
+    EXPECT_EQ(sel.matches(card), Match::Yes);
+    card.controllerIsCorrupted = false;
+    EXPECT_EQ(sel.matches(card), Match::No);
+    card.controllerIsCorruptedKnown = false;
+    EXPECT_EQ(sel.matches(card), Match::Unknown);
+}
+
 // The static line of Sheltering Prayers: the whole affected selector is read.
 TEST(T8_135PlayerProps, ShelteringPrayersStaticIsRead)
 {
