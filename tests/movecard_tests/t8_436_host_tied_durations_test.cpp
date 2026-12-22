@@ -20,10 +20,10 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -92,14 +92,13 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // Intet, the Dreamer's shape: exile the top card, remember it, then let it be played while the host stays.
-    {"keeper",
-     "Name:Test Keeper\nManaCost:2\nTypes:Creature Wizard\nPT:1/1\n"
-     "A:AB$ ChangeZone | Cost$ 1 | Defined$ TopOfLibrary | Origin$ Library | Destination$ Exile | "
-     "RememberChanged$ True | SubAbility$ DBEffect\n"
-     "SVar:DBEffect:DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ STPlay | "
-     "Duration$ UntilHostLeavesPlay\n"
-     "SVar:STPlay:Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | MayPlay$ True | "
-     "MayPlayWithoutManaCost$ True\n"},
+    {"keeper", "Name:Test Keeper\nManaCost:2\nTypes:Creature Wizard\nPT:1/1\n"
+               "A:AB$ ChangeZone | Cost$ 1 | Defined$ TopOfLibrary | Origin$ Library | Destination$ Exile | "
+               "RememberChanged$ True | SubAbility$ DBEffect\n"
+               "SVar:DBEffect:DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ STPlay | "
+               "Duration$ UntilHostLeavesPlay\n"
+               "SVar:STPlay:Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | MayPlay$ True | "
+               "MayPlayWithoutManaCost$ True\n"},
 };
 
 std::string makeDeck()
@@ -275,8 +274,8 @@ TEST_F(T8436HostTiedDurationsTest, UntilHostLeavesPlayPermissionIsSupported)
     EXPECT_FALSE(parse("DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ Play,Dodge | "
                        "Duration$ UntilHostLeavesPlay")
                      .supported());
-    EXPECT_FALSE(parse("DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ Play | Duration$ UntilUntaps")
-                     .supported());
+    EXPECT_FALSE(
+        parse("DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ Play | Duration$ UntilUntaps").supported());
 }
 
 // The permission stays while the host is on the battlefield, under any controller, and ends when it leaves.

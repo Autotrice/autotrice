@@ -703,9 +703,9 @@ public:
                              : link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextEndStep")
                                  ? serverrules::PlayDuration::UntilYourNextEndStep
                              : spec.untilNextTurn || spec.untilNextUpkeep ? serverrules::PlayDuration::UntilYourNextTurn
-                             : spec.permanent || spec.whileControlled ||
-                                     spec.asLongAsInPlay ? serverrules::PlayDuration::WhileSource
-                                                         : serverrules::PlayDuration::ThisTurn;
+                             : spec.permanent || spec.whileControlled || spec.asLongAsInPlay
+                                 ? serverrules::PlayDuration::WhileSource
+                                 : serverrules::PlayDuration::ThisTurn;
             if (spec.asLongAsInPlay) {
                 // UntilHostLeavesPlay: the grant ends with its host, whatever controls it (no controller test).
                 grant.host = ctx.sourcePermanent;
