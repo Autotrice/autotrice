@@ -91,7 +91,7 @@ public:
 
 const char *kScripts[][2] = {
     {"mithril",
-     "Name:Mithril Coat\nManaCost:3\nTypes:Legendary Artifact Equipment\nK:Flash\nK:Indestructible\n"
+     "Name:Test Equipment Alpha\nManaCost:3\nTypes:Legendary Artifact Equipment\nK:Flash\nK:Indestructible\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAttach | "
      "TriggerDescription$ When CARDNAME enters, attach it to target legendary creature you control.\n"
      "SVar:TrigAttach:DB$ Attach | ValidTgts$ Creature.YouCtrl+Legendary | TgtPrompt$ Select target legendary "
@@ -99,7 +99,7 @@ const char *kScripts[][2] = {
      "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddKeyword$ Indestructible | "
      "Description$ Equipped creature has indestructible.\nK:Equip:3\n"},
     {"cloak",
-     "Name:Cloak and Dagger\nManaCost:2\nTypes:Kindred Artifact Rogue Equipment\nK:Equip:3\n"
+     "Name:Test Equipment Bravo\nManaCost:2\nTypes:Kindred Artifact Rogue Equipment\nK:Equip:3\n"
      "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 2 | AddKeyword$ Shroud | "
      "Description$ Equipped creature gets +2/+0 and has shroud.\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Rogue | TriggerZones$ "
@@ -107,34 +107,33 @@ const char *kScripts[][2] = {
      "enters, you may attach CARDNAME to it.\n"
      "SVar:TrigAttach:DB$ Attach | Defined$ TriggeredCardLKICopy\n"},
     {"battlemaster",
-     "Name:Vulshok Battlemaster\nManaCost:4 R\nTypes:Creature Human Warrior\nPT:2/2\nK:Haste\n"
+     "Name:Test Creature Charlie\nManaCost:4 R\nTypes:Creature Human Warrior\nPT:2/2\nK:Haste\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
      "TrigAttachAll | TriggerDescription$ When CARDNAME enters, attach all Equipment on the battlefield "
      "to it.\n"
      "SVar:TrigAttachAll:DB$ Attach | Object$ Valid Equipment | Defined$ Self\n"},
-    {"finesse", "Name:Aura Finesse\nManaCost:U\nTypes:Instant\n"
+    {"finesse", "Name:Test Instant Delta\nManaCost:U\nTypes:Instant\n"
                 "A:SP$ TargetOnly | ValidTgts$ Aura.YouCtrl | TgtPrompt$ Select target aura you control | SubAbility$ "
                 "FinesseAttach | StackDescription$ None | SpellDescription$ Attach target Aura you control to target "
                 "creature. Draw a card.\n"
                 "SVar:FinesseAttach:DB$ Attach | Object$ ParentTarget | ValidTgts$ Creature | SubAbility$ DBDraw\n"
                 "SVar:DBDraw:DB$ Draw\n"},
-    {"holy", "Name:Holy Strength\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+    {"holy", "Name:Test Aura Echo\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
              "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 1 | AddToughness$ 2 | "
              "Description$ Enchanted creature gets +1/+2.\n"},
-    {"bonesplitter", "Name:Bonesplitter\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"
+    {"bonesplitter", "Name:Test Equipment Foxtrot\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"
                      "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 2 | Description$ "
                      "Equipped creature gets +2/+0.\n"},
-    {"isamaru", "Name:Isamaru, Hound of Konda\nManaCost:W\nTypes:Legendary Creature Dog\nPT:2/2\n"},
-    {"cutthroat", "Name:Amphin Cutthroat\nManaCost:3 U\nTypes:Creature Salamander Rogue\nPT:2/4\n"},
-    {"wildgrowth", "Name:Wild Growth\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Land\n"
+    {"isamaru", "Name:Test Creature Golf\nManaCost:W\nTypes:Legendary Creature Dog\nPT:2/2\n"},
+    {"cutthroat", "Name:Test Creature Hotel\nManaCost:3 U\nTypes:Creature Salamander Rogue\nPT:2/4\n"},
+    {"wildgrowth", "Name:Test Aura India\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Land\n"
                    "T:Mode$ TapsForMana | ValidCard$ Card.AttachedBy | Execute$ TrigMana | TriggerZones$ Battlefield | "
                    "Static$ True | TriggerDescription$ Whenever enchanted land is tapped for mana, its controller adds "
                    "an additional {G}.\n"
                    "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | Produced$ G | Defined$ TriggeredActivator\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"consecrate",
-     "Name:Consecrate Land\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Land\n"
-     "SVar:AttachAILogic:Pump\n"
+     "Name:Test Aura Juliet\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Land\n"
      "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Land | AddKeyword$ Indestructible | "
      "Description$ Enchanted land has indestructible.\n"
      "S:Mode$ CantAttach | ValidCard$ Aura.Other | Target$ Land.EnchantedBy | Description$ Enchanted land "
@@ -175,12 +174,12 @@ const char *kScripts[][2] = {
      "TriggerDescription$ When CARDNAME enters, you may attach an Equipment you control to it.\n"
      "SVar:TrigAttach:DB$ Attach | Optional$ True | Choices$ Equipment.YouCtrl | ChoiceTitle$ Choose an Equipment | "
      "Defined$ Self | Move$ True\n"},
-    {"bears", "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"bears", "Name:Test Creature Kilo\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // A CantAttach static the server can't read: it may or may not stop an Equipment.
     {"fussy", "Name:Fussy Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
               "S:Mode$ CantAttach | ValidCard$ Card.Equipment+unreadableProp | Target$ Card.Self | Description$ "
               "CARDNAME can't be equipped by some Equipment.\n"},
-    {"brawler", "Name:Goblin Brawler\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
+    {"brawler", "Name:Test Creature Lima\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
                 "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't be "
                 "equipped.\n"},
     // ATTACH-PLAYER: a `DB$ Attach` that puts a Curse on the player its trigger targeted.
@@ -222,18 +221,18 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Mithril Coat",
-                             "Cloak and Dagger",
-                             "Vulshok Battlemaster",
-                             "Aura Finesse",
-                             "Holy Strength",
-                             "Bonesplitter",
-                             "Isamaru, Hound of Konda",
-                             "Amphin Cutthroat",
-                             "Wild Growth",
+    for (const char *name : {"Test Equipment Alpha",
+                             "Test Equipment Bravo",
+                             "Test Creature Charlie",
+                             "Test Instant Delta",
+                             "Test Aura Echo",
+                             "Test Equipment Foxtrot",
+                             "Test Creature Golf",
+                             "Test Creature Hotel",
+                             "Test Aura India",
                              "Forest",
-                             "Goblin Brawler",
-                             "Consecrate Land",
+                             "Test Creature Lima",
+                             "Test Aura Juliet",
                              "Test Land Aura",
                              "Optional Coat",
                              "Roving Armorer",
@@ -252,7 +251,7 @@ std::string makeDeck()
         }
     }
     for (int i = 0; i < 30; ++i) {
-        deck.addCard("Grizzly Bears", "main");
+        deck.addCard("Test Creature Kilo", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -535,7 +534,7 @@ TEST_F(AttachNonSpellTest, SupportCheck)
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(line)).isEmpty()) << line;
     }
     // A face whose only gap was the step is now fully automated.
-    const auto lookup = server.library.find(QStringLiteral("Vulshok Battlemaster"));
+    const auto lookup = server.library.find(QStringLiteral("Test Creature Charlie"));
     ASSERT_TRUE(lookup);
     for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[lookup.face]).abilities) {
         EXPECT_TRUE(ability.supported) << ability.reasons.join(',').toStdString();
@@ -545,8 +544,8 @@ TEST_F(AttachNonSpellTest, SupportCheck)
 TEST_F(AttachNonSpellTest, MithrilCoatAttachesToItsTargetAndUndoDetaches)
 {
     startGame();
-    Server_Card *isamaru = put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
-    Server_Card *coat = enter(players[0], "Mithril Coat");
+    Server_Card *isamaru = put(players[0], "Test Creature Golf", ZoneNames::TABLE);
+    Server_Card *coat = enter(players[0], "Test Equipment Alpha");
     ASSERT_NE(coat, nullptr);
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
@@ -560,7 +559,7 @@ TEST_F(AttachNonSpellTest, MithrilCoatAttachesToItsTargetAndUndoDetaches)
 TEST_F(AttachNonSpellTest, UpToOneTargetAttachesWhenChosenAndDoesNothingWhenNot)
 {
     startGame();
-    Server_Card *isamaru = put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
+    Server_Card *isamaru = put(players[0], "Test Creature Golf", ZoneNames::TABLE);
     Server_Card *coat = enter(players[0], "Optional Coat");
     ASSERT_NE(coat, nullptr);
     Server_Card *offer = offerOn(players[0]);
@@ -572,7 +571,7 @@ TEST_F(AttachNonSpellTest, UpToOneTargetAttachesWhenChosenAndDoesNothingWhenNot)
     EXPECT_EQ(coat->getParentCard(), nullptr);
 
     // No target chosen: "up to one" resolves to nothing, and the coat stays unattached.
-    put(players[1], "Isamaru, Hound of Konda", ZoneNames::TABLE);
+    put(players[1], "Test Creature Golf", ZoneNames::TABLE);
     Server_Card *second = enter(players[1], "Optional Coat");
     Server_Card *secondOffer = offerOn(players[1]);
     ASSERT_NE(secondOffer, nullptr);
@@ -583,7 +582,7 @@ TEST_F(AttachNonSpellTest, UpToOneTargetAttachesWhenChosenAndDoesNothingWhenNot)
 TEST_F(AttachNonSpellTest, ATargetedEquipmentIsAttachedToTheSource)
 {
     startGame();
-    Server_Card *sword = put(players[0], "Bonesplitter", ZoneNames::TABLE);
+    Server_Card *sword = put(players[0], "Test Equipment Foxtrot", ZoneNames::TABLE);
     Server_Card *armorer = enter(players[0], "Roving Armorer");
     ASSERT_NE(armorer, nullptr);
     Server_Card *offer = offerOn(players[0]);
@@ -595,7 +594,7 @@ TEST_F(AttachNonSpellTest, ATargetedEquipmentIsAttachedToTheSource)
     EXPECT_EQ(sword->getParentCard(), nullptr);
 
     // Nothing targeted: nothing happens.
-    Server_Card *otherSword = put(players[1], "Bonesplitter", ZoneNames::TABLE);
+    Server_Card *otherSword = put(players[1], "Test Equipment Foxtrot", ZoneNames::TABLE);
     Server_Card *second = enter(players[1], "Roving Armorer");
     Server_Card *secondOffer = offerOn(players[1]);
     ASSERT_NE(secondOffer, nullptr);
@@ -607,8 +606,8 @@ TEST_F(AttachNonSpellTest, ATargetedEquipmentIsAttachedToTheSource)
 TEST_F(AttachNonSpellTest, MithrilCoatRefusesATargetItsSelectorRules)
 {
     startGame();
-    Server_Card *bears = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *coat = enter(players[0], "Mithril Coat");
+    Server_Card *bears = put(players[0], "Test Creature Kilo", ZoneNames::TABLE);
+    Server_Card *coat = enter(players[0], "Test Equipment Alpha");
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     (void)arrow(players[0], offer, bears); // not legendary
@@ -620,9 +619,9 @@ TEST_F(AttachNonSpellTest, ACantAttachStaticThatDoesNotCoverTheAttachLetsItGoAhe
 {
     // CANTATTACH: Goblin Brawler only stops Equipment going on itself; Mithril Coat still goes on Isamaru.
     startGame();
-    Server_Card *brawler = put(players[0], "Goblin Brawler", ZoneNames::TABLE);
-    Server_Card *isamaru = put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
-    Server_Card *coat = enter(players[0], "Mithril Coat");
+    Server_Card *brawler = put(players[0], "Test Creature Lima", ZoneNames::TABLE);
+    Server_Card *isamaru = put(players[0], "Test Creature Golf", ZoneNames::TABLE);
+    Server_Card *coat = enter(players[0], "Test Equipment Alpha");
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     ASSERT_EQ(arrow(players[0], offer, isamaru), Response::RespOk);
@@ -640,7 +639,7 @@ TEST_F(AttachNonSpellTest, ConsecrateLandStopsAnotherAuraButNotOnADifferentLand)
     startGame();
     Server_Card *consecrated = put(players[0], "Forest", ZoneNames::TABLE);
     Server_Card *plain = put(players[0], "Forest", ZoneNames::TABLE);
-    Server_Card *consecrate = put(players[0], "Consecrate Land", ZoneNames::TABLE);
+    Server_Card *consecrate = put(players[0], "Test Aura Juliet", ZoneNames::TABLE);
     Command_AttachCard attach;
     attach.set_start_zone(ZoneNames::TABLE);
     attach.set_card_id(consecrate->getId());
@@ -678,8 +677,8 @@ TEST_F(AttachNonSpellTest, ConsecrateLandStopsAnotherAuraButNotOnADifferentLand)
 TEST_F(AttachNonSpellTest, CloakAndDaggerFollowsTheRogueThatEntered)
 {
     startGame();
-    Server_Card *cloak = put(players[0], "Cloak and Dagger", ZoneNames::TABLE);
-    Server_Card *rogue = enter(players[0], "Amphin Cutthroat");
+    Server_Card *cloak = put(players[0], "Test Equipment Bravo", ZoneNames::TABLE);
+    Server_Card *rogue = enter(players[0], "Test Creature Hotel");
     ASSERT_NE(rogue, nullptr);
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
@@ -692,9 +691,9 @@ TEST_F(AttachNonSpellTest, CloakAndDaggerFollowsTheRogueThatEntered)
 TEST_F(AttachNonSpellTest, VulshokBattlemasterTakesEveryEquipmentAndUndoPutsThemBack)
 {
     startGame();
-    Server_Card *bears = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *mine = put(players[0], "Bonesplitter", ZoneNames::TABLE);
-    Server_Card *theirs = put(players[1], "Bonesplitter", ZoneNames::TABLE);
+    Server_Card *bears = put(players[0], "Test Creature Kilo", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Equipment Foxtrot", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Equipment Foxtrot", ZoneNames::TABLE);
     Command_AttachCard attach;
     attach.set_start_zone(ZoneNames::TABLE);
     attach.set_card_id(mine->getId());
@@ -706,7 +705,7 @@ TEST_F(AttachNonSpellTest, VulshokBattlemasterTakesEveryEquipmentAndUndoPutsThem
     ASSERT_EQ(players[0]->cmdAttachCard(attach, rc, ges), Response::RespOk);
     ASSERT_EQ(mine->getParentCard(), bears);
 
-    Server_Card *master = enter(players[0], "Vulshok Battlemaster");
+    Server_Card *master = enter(players[0], "Test Creature Charlie");
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
@@ -721,9 +720,9 @@ TEST_F(AttachNonSpellTest, VulshokBattlemasterTakesEveryEquipmentAndUndoPutsThem
 TEST_F(AttachNonSpellTest, AuraFinesseMovesTheAuraToTheSecondTarget)
 {
     startGame();
-    Server_Card *bears = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *other = put(players[1], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *aura = put(players[0], "Holy Strength", ZoneNames::TABLE);
+    Server_Card *bears = put(players[0], "Test Creature Kilo", ZoneNames::TABLE);
+    Server_Card *other = put(players[1], "Test Creature Kilo", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura Echo", ZoneNames::TABLE);
     Command_AttachCard attach;
     attach.set_start_zone(ZoneNames::TABLE);
     attach.set_card_id(aura->getId());
@@ -735,7 +734,7 @@ TEST_F(AttachNonSpellTest, AuraFinesseMovesTheAuraToTheSecondTarget)
     ASSERT_EQ(players[0]->cmdAttachCard(attach, rc, ges), Response::RespOk);
 
     const int handBefore = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
-    Server_Card *spell = put(players[0], "Aura Finesse", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Delta", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, aura), Response::RespOk);
     ASSERT_EQ(arrow(players[0], spell, other), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
@@ -748,8 +747,8 @@ TEST_F(AttachNonSpellTest, AuraFinesseMovesTheAuraToTheSecondTarget)
 TEST_F(AttachNonSpellTest, CloakAndDaggerIsRefusedWhenTheRogueIsGone)
 {
     startGame();
-    Server_Card *cloak = put(players[0], "Cloak and Dagger", ZoneNames::TABLE);
-    Server_Card *rogue = enter(players[0], "Amphin Cutthroat");
+    Server_Card *cloak = put(players[0], "Test Equipment Bravo", ZoneNames::TABLE);
+    Server_Card *rogue = enter(players[0], "Test Creature Hotel");
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
@@ -767,8 +766,8 @@ TEST_F(AttachNonSpellTest, AuraFinesseRefusesAHostTheAurasEnchantRules)
 {
     startGame();
     Server_Card *forest = put(players[0], "Forest", ZoneNames::TABLE);
-    Server_Card *bears = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *aura = put(players[0], "Wild Growth", ZoneNames::TABLE);
+    Server_Card *bears = put(players[0], "Test Creature Kilo", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura India", ZoneNames::TABLE);
     Command_AttachCard attach;
     attach.set_start_zone(ZoneNames::TABLE);
     attach.set_card_id(aura->getId());
@@ -780,7 +779,7 @@ TEST_F(AttachNonSpellTest, AuraFinesseRefusesAHostTheAurasEnchantRules)
     ASSERT_EQ(players[0]->cmdAttachCard(attach, rc, ges), Response::RespOk);
 
     const int handBefore = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
-    Server_Card *spell = put(players[0], "Aura Finesse", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Instant Delta", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, aura), Response::RespOk);
     ASSERT_EQ(arrow(players[0], spell, bears), Response::RespOk);
     EXPECT_NE(resolve(players[0], spell), Response::RespOk); // Enchant land: a creature isn't a legal host
@@ -791,9 +790,9 @@ TEST_F(AttachNonSpellTest, AuraFinesseRefusesAHostTheAurasEnchantRules)
 TEST_F(AttachNonSpellTest, TheChosenHostGetsTheEquipmentAndUndoDetachesIt)
 {
     startGame();
-    Server_Card *isamaru = put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
-    Server_Card *bears = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
-    Server_Card *enemy = put(players[1], "Grizzly Bears", ZoneNames::TABLE);
+    Server_Card *isamaru = put(players[0], "Test Creature Golf", ZoneNames::TABLE);
+    Server_Card *bears = put(players[0], "Test Creature Kilo", ZoneNames::TABLE);
+    Server_Card *enemy = put(players[1], "Test Creature Kilo", ZoneNames::TABLE);
     Server_Card *coat = enter(players[0], "Gift Coat");
     ASSERT_NE(coat, nullptr);
     Server_Card *offer = offerOn(players[0]);
@@ -822,7 +821,7 @@ TEST_F(AttachNonSpellTest, TheChosenHostGetsTheEquipmentAndUndoDetachesIt)
 TEST_F(AttachNonSpellTest, AnOptionalChoiceCanBeDeclinedWithNo)
 {
     startGame();
-    put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
+    put(players[0], "Test Creature Golf", ZoneNames::TABLE);
     Server_Card *coat = enter(players[0], "Gift Coat");
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
@@ -839,7 +838,7 @@ TEST_F(AttachNonSpellTest, AnOptionalChoiceCanBeDeclinedWithNo)
 TEST_F(AttachNonSpellTest, AMandatoryChoiceWithOneLegalHostIsMadeWithoutAsking)
 {
     startGame();
-    Server_Card *isamaru = put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
+    Server_Card *isamaru = put(players[0], "Test Creature Golf", ZoneNames::TABLE);
     Server_Card *coat = enter(players[0], "Forced Coat");
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
@@ -854,7 +853,7 @@ TEST_F(AttachNonSpellTest, AMandatoryChoiceWithOneLegalHostIsMadeWithoutAsking)
 TEST_F(AttachNonSpellTest, AHostTheServerCantJudgeRefusesInsteadOfTakingTheOtherOne)
 {
     startGame();
-    put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
+    put(players[0], "Test Creature Golf", ZoneNames::TABLE);
     put(players[0], "Fussy Bear", ZoneNames::TABLE);
     Server_Card *coat = enter(players[0], "Forced Coat");
     Server_Card *offer = offerOn(players[0]);
@@ -879,10 +878,10 @@ TEST_F(AttachNonSpellTest, OnlyHostsTheServerCantJudgeRefuseInsteadOfDoingNothin
 TEST_F(AttachNonSpellTest, TheChosenEquipmentMovesToTheSourceAndUndoPutsItBack)
 {
     startGame();
-    Server_Card *isamaru = put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
-    Server_Card *sword = put(players[0], "Bonesplitter", ZoneNames::TABLE);
-    Server_Card *mithril = put(players[0], "Mithril Coat", ZoneNames::TABLE);
-    put(players[1], "Bonesplitter", ZoneNames::TABLE);
+    Server_Card *isamaru = put(players[0], "Test Creature Golf", ZoneNames::TABLE);
+    Server_Card *sword = put(players[0], "Test Equipment Foxtrot", ZoneNames::TABLE);
+    Server_Card *mithril = put(players[0], "Test Equipment Alpha", ZoneNames::TABLE);
+    put(players[1], "Test Equipment Foxtrot", ZoneNames::TABLE);
     Command_AttachCard attach;
     attach.set_start_zone(ZoneNames::TABLE);
     attach.set_card_id(sword->getId());
@@ -981,7 +980,7 @@ TEST_F(AttachNonSpellTest, TheChooserOfAnAttachChoiceIsAskedInsteadOfTheCaster)
     ASSERT_EQ(players[0]->cmdAttachCard(attach, rc, attached), Response::RespOk);
     ASSERT_EQ(aura->getParentCard(), hostA);
 
-    ASSERT_NE(enter(players[1], "Grizzly Bears"), nullptr);
+    ASSERT_NE(enter(players[1], "Test Creature Kilo"), nullptr);
     Server_Card *offer = offerOn(players[0]); // the Aura's controller controls the trigger
     ASSERT_NE(offer, nullptr);
     GameEventStorage asked;
@@ -1003,7 +1002,7 @@ TEST_F(AttachNonSpellTest, AnAuraIsAttachedToATargetedLand)
 {
     // ATTACH-NONCREATURE: an Aura on a non-creature permanent, judged by its Enchant restriction.
     startGame();
-    Server_Card *growth = put(players[0], "Wild Growth", ZoneNames::TABLE);
+    Server_Card *growth = put(players[0], "Test Aura India", ZoneNames::TABLE);
     Server_Card *forest = put(players[0], "Forest", ZoneNames::TABLE);
     ASSERT_NE(growth, nullptr);
     Server_Card *binder = enter(players[0], "Land Binder");
@@ -1020,7 +1019,7 @@ TEST_F(AttachNonSpellTest, AnAuraIsAttachedToATargetedLand)
 TEST_F(AttachNonSpellTest, AnEquipmentCantBeAttachedToAPlayer)
 {
     startGame();
-    Server_Card *sword = put(players[0], "Bonesplitter", ZoneNames::TABLE);
+    Server_Card *sword = put(players[0], "Test Equipment Foxtrot", ZoneNames::TABLE);
     ASSERT_NE(sword, nullptr);
     Server_Card *bearer = enter(players[0], "Sword Bearer");
     ASSERT_NE(bearer, nullptr);
@@ -1035,10 +1034,10 @@ TEST_F(AttachNonSpellTest, AnAuraMovedToTheBattlefieldChoosesAHostAndAttaches)
 {
     // AURA-HOST (CR 303.4f): an Aura entering without being cast chooses a legal Enchant host as it enters.
     startGame();
-    Server_Card *bears = put(players[0], "Grizzly Bears", ZoneNames::TABLE);
+    Server_Card *bears = put(players[0], "Test Creature Kilo", ZoneNames::TABLE);
     ASSERT_NE(bears, nullptr);
     ServerInfo_Prompt ask;
-    Server_Card *aura = enter(players[0], "Holy Strength", &ask);
+    Server_Card *aura = enter(players[0], "Test Aura Echo", &ask);
     ASSERT_NE(aura, nullptr);
     ASSERT_EQ(ask.kind(), ServerInfo_Prompt::PICK_CARDS);
     const int pick = optionFor(ask, bears);
@@ -1069,7 +1068,7 @@ TEST_F(AttachNonSpellTest, AnAuraWithNoLegalHostIsLeftUnattached)
 {
     startGame();
     ServerInfo_Prompt ask;
-    Server_Card *aura = enter(players[0], "Holy Strength", &ask);
+    Server_Card *aura = enter(players[0], "Test Aura Echo", &ask);
     ASSERT_NE(aura, nullptr);
     EXPECT_EQ(ask.options_size(), 0); // no creature to enchant: nothing to ask
     EXPECT_EQ(aura->getParentCard(), nullptr);
@@ -1078,8 +1077,8 @@ TEST_F(AttachNonSpellTest, AnAuraWithNoLegalHostIsLeftUnattached)
 TEST_F(AttachNonSpellTest, WithAutomationOffNothingIsOfferedAndAttachingByHandWorks)
 {
     startGame(false);
-    Server_Card *isamaru = put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
-    Server_Card *coat = enter(players[0], "Mithril Coat");
+    Server_Card *isamaru = put(players[0], "Test Creature Golf", ZoneNames::TABLE);
+    Server_Card *coat = enter(players[0], "Test Equipment Alpha");
     ASSERT_NE(coat, nullptr);
     EXPECT_EQ(offerOn(players[0]), nullptr);
     Command_AttachCard attach;

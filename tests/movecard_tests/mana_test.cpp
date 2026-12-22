@@ -462,7 +462,7 @@ TEST(ManaAbilityTest, ParsesTheForgeProducedForms)
     EXPECT_EQ(forest[0].fixed, "G");
     EXPECT_FALSE(forest[0].choose);
 
-    auto tundra = abilities("Name:Tundra\nTypes:Land Plains Island\n");
+    auto tundra = abilities("Name:Test Dual Land\nTypes:Land Plains Island\n");
     ASSERT_EQ(tundra.size(), 2);
     EXPECT_EQ(tundra[0].fixed, "W");
     EXPECT_EQ(tundra[1].fixed, "U");

@@ -792,6 +792,7 @@ set(MOVECARD_STANDARD_TESTS
   t6u_choice_apis_b_test
   t8_008_zone_move_options_smaller_keys_part_1_test
   t8_279_static_abilities_small_single_effect_pieces_1_p1_test
+  t8_185_balance_handler_test
   trigger_attacker_dig_test
   trigger_conditions_2_test
   trigger_cost_test

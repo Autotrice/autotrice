@@ -129,14 +129,14 @@ const char *kScripts[][2] = {
                "ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigCopy\n"
                "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True\n"},
     {"crackdown_construct",
-     "Name:Crackdown Construct\n"
+     "Name:Test Creature Alpha\n"
      "ManaCost:4\n"
      "Types:Artifact Creature Construct\n"
      "PT:2/2\n"
      "T:Mode$ AbilityCast | ValidCard$ Artifact.inZoneBattlefield,Creature.inZoneBattlefield | ValidSA$ "
      "SpellAbility.!ManaAbility | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigPump\n"
      "SVar:TrigPump:DB$ Pump | Defined$ Self | NumAtt$ +1 | NumDef$ +1\n"},
-    {"runic_armasaur", "Name:Runic Armasaur\n"
+    {"runic_armasaur", "Name:Test Creature Bravo\n"
                        "ManaCost:1 G G\n"
                        "Types:Creature Dinosaur\n"
                        "PT:2/5\n"
@@ -144,21 +144,21 @@ const char *kScripts[][2] = {
                        "Creature.inZoneBattlefield,Land.inZoneBattlefield | ValidSA$ SpellAbility.!ManaAbility | "
                        "TriggerZones$ Battlefield | OptionalDecider$ You | Execute$ TrigDraw\n"
                        "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
-    {"frenzied_raider", "Name:Frenzied Raider\n"
+    {"frenzied_raider", "Name:Test Creature Charlie\n"
                         "ManaCost:1 R\n"
                         "Types:Creature Demon Berserker\n"
                         "PT:2/2\n"
                         "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated.Boast | TriggerZones$ "
                         "Battlefield | Execute$ TrigPutCounter\n"
                         "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
-    {"keral_keep_disciples", "Name:Keral Keep Disciples\n"
+    {"keral_keep_disciples", "Name:Test Creature Delta\n"
                              "ManaCost:2 R R\n"
                              "Types:Creature Human Monk\n"
                              "PT:4/3\n"
                              "T:Mode$ AbilityCast | ValidCard$ Planeswalker.Chandra | ValidActivatingPlayer$ You | "
                              "ValidSA$ Activated.Loyalty | TriggerZones$ Battlefield | Execute$ TrigDealDamage\n"
                              "SVar:TrigDealDamage:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 1\n"},
-    {"marvel_boy_noh_varr", "Name:Marvel Boy, Noh-Varr\n"
+    {"marvel_boy_noh_varr", "Name:Test Creature Echo\n"
                             "ManaCost:1 RW\n"
                             "Types:Legendary Creature Kree Soldier Hero\n"
                             "PT:1/1\n"
@@ -168,7 +168,7 @@ const char *kScripts[][2] = {
                             "TriggerZones$ Battlefield | Execute$ TrigPutCounter | Secondary$ True\n"
                             "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"
                             "SVar:BuffedBy:Creature\n"},
-    {"knight_of_wundagore", "Name:Knight of Wundagore\n"
+    {"knight_of_wundagore", "Name:Test Creature Foxtrot\n"
                             "ManaCost:1 G\n"
                             "Types:Creature Cat Knight Villain\n"
                             "PT:2/1\n"
@@ -176,7 +176,7 @@ const char *kScripts[][2] = {
                             "T:Mode$ CounterAdded | ValidCard$ Creature.Other | ValidSource$ You | CounterType$ P1P1 | "
                             "TriggerZones$ Battlefield | Execute$ TrigPutCounter | ActivationLimit$ 1\n"
                             "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
-    {"mikey_leo_chaos_order", "Name:Mikey & Leo, Chaos & Order\n"
+    {"mikey_leo_chaos_order", "Name:Test Creature Golf\n"
                               "ManaCost:GW GW\n"
                               "Types:Legendary Creature Mutant Ninja Turtle\n"
                               "PT:2/2\n"
@@ -242,11 +242,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Crackdown Construct", "Test Copier", "Runic Armasaur", "Frenzied Raider", "Keral Keep Disciples",
-          "Marvel Boy, Noh-Varr", "Knight of Wundagore", "Mikey & Leo, Chaos & Order", "Test Cleric", "Test Martyr",
-          "Test Shrine", "Test Ghost", "Test Boaster", "Test Power", "Test Chandra", "Test Jace", "Test Grower",
-          "Test Hold", "Test Dune"}) {
+    for (const char *name : {"Test Creature Alpha", "Test Copier", "Test Creature Bravo", "Test Creature Charlie",
+                             "Test Creature Delta", "Test Creature Echo", "Test Creature Foxtrot", "Test Creature Golf",
+                             "Test Cleric", "Test Martyr", "Test Shrine", "Test Ghost", "Test Boaster", "Test Power",
+                             "Test Chandra", "Test Jace", "Test Grower", "Test Hold", "Test Dune"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -601,8 +600,8 @@ static int offerCount(Server_Player *player, const Server_Card *source)
 TEST_F(TriggerConditions2Test, AnAbilityOfAPermanentIsSeenByItsActivatorsWatcherOnly)
 {
     startGame();
-    Server_Card *construct = put(players[0], "Crackdown Construct");
-    Server_Card *theirs = put(players[2], "Crackdown Construct");
+    Server_Card *construct = put(players[0], "Test Creature Alpha");
+    Server_Card *theirs = put(players[2], "Test Creature Alpha");
     ASSERT_EQ(activateCmd(players[0], put(players[0], "Test Cleric")), Response::RespOk);
     EXPECT_EQ(offerCount(players[0], construct), 1);
     EXPECT_EQ(offerCount(players[2], theirs), 0) << "ValidActivatingPlayer$ You";
@@ -616,9 +615,9 @@ TEST_F(TriggerConditions2Test, AnAbilityOfAPermanentIsSeenByItsActivatorsWatcher
 TEST_F(TriggerConditions2Test, AnOpponentsActivationOffersToEveryOtherPlayer)
 {
     startGame();
-    Server_Card *first = put(players[0], "Runic Armasaur");
-    Server_Card *third = put(players[2], "Runic Armasaur");
-    Server_Card *own = put(players[1], "Runic Armasaur");
+    Server_Card *first = put(players[0], "Test Creature Bravo");
+    Server_Card *third = put(players[2], "Test Creature Bravo");
+    Server_Card *own = put(players[1], "Test Creature Bravo");
     Server_Card *martyr = put(players[1], "Test Martyr");
     ASSERT_EQ(activateCmd(players[1], martyr, true), Response::RespOk);
     EXPECT_FALSE(inZone(players[1], ZoneNames::TABLE, martyr)) << "sacrificed as the cost";
@@ -634,7 +633,7 @@ TEST_F(TriggerConditions2Test, AnOpponentsActivationOffersToEveryOtherPlayer)
 TEST_F(TriggerConditions2Test, ARefusedActivationOffersNothing)
 {
     startGame();
-    Server_Card *raider = put(players[0], "Frenzied Raider");
+    Server_Card *raider = put(players[0], "Test Creature Charlie");
     EXPECT_NE(activateCmd(players[0], put(players[0], "Test Boaster")), Response::RespOk) << "it has not attacked";
     EXPECT_EQ(offerCount(players[0], raider), 0);
 }
@@ -642,7 +641,7 @@ TEST_F(TriggerConditions2Test, ARefusedActivationOffersNothing)
 TEST_F(TriggerConditions2Test, ABoastAbilityAndTheTriggersUndo)
 {
     startGame();
-    Server_Card *raider = put(players[0], "Frenzied Raider");
+    Server_Card *raider = put(players[0], "Test Creature Charlie");
     Server_Card *boaster = put(players[0], "Test Boaster");
     ASSERT_EQ(activateCmd(players[0], put(players[0], "Test Cleric")), Response::RespOk);
     EXPECT_EQ(offerCount(players[0], raider), 0) << "not a boast ability";
@@ -666,7 +665,7 @@ TEST_F(TriggerConditions2Test, ABoastAbilityAndTheTriggersUndo)
 TEST_F(TriggerConditions2Test, APowerUpAbility)
 {
     startGame();
-    Server_Card *marvel = put(players[0], "Marvel Boy, Noh-Varr");
+    Server_Card *marvel = put(players[0], "Test Creature Echo");
     Server_Card *power = put(players[0], "Test Power");
     Server_Card *cleric = put(players[0], "Test Cleric");
     const int before = offerCount(players[0], marvel);
@@ -679,7 +678,7 @@ TEST_F(TriggerConditions2Test, APowerUpAbility)
 TEST_F(TriggerConditions2Test, ALoyaltyAbilityOfTheNamedPlaneswalker)
 {
     startGame();
-    Server_Card *monk = put(players[0], "Keral Keep Disciples");
+    Server_Card *monk = put(players[0], "Test Creature Delta");
     Server_Card *jace = put(players[0], "Test Jace");
     Server_Card *chandra = put(players[0], "Test Chandra");
     Server_Card *other = put(players[1], "Test Chandra");
@@ -702,8 +701,8 @@ TEST_F(TriggerConditions2Test, ALoyaltyAbilityOfTheNamedPlaneswalker)
 TEST_F(TriggerConditions2Test, CounterAddedValidSourceIsWhoPutTheCounter)
 {
     startGame();
-    Server_Card *knight = put(players[0], "Knight of Wundagore");
-    Server_Card *turtles = put(players[0], "Mikey & Leo, Chaos & Order");
+    Server_Card *knight = put(players[0], "Test Creature Foxtrot");
+    Server_Card *turtles = put(players[0], "Test Creature Golf");
     Server_Card *target = put(players[0], "Test Cleric");
     const auto grow = [&](Server_Player *who) {
         ASSERT_EQ(activateCmd(who, put(who, "Test Grower")), Response::RespOk);

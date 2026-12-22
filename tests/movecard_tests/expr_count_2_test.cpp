@@ -92,16 +92,16 @@ public:
         return &library;
     }
 };
-// Real Forge lines (Abzan Monument's ETB search trigger left out: it plays no part here).
+// Forge-syntax lines (Abzan Monument's ETB search trigger left out: it plays no part here).
 const char *kScripts[][2] = {
     {"abzan",
-     "Name:Abzan Monument\nManaCost:2\nTypes:Artifact\n"
+     "Name:Test Artifact Alpha\nManaCost:2\nTypes:Artifact\n"
      "A:AB$ Token | Cost$ 1 W B G T Sac<1/CARDNAME> | TokenPower$ X | TokenToughness$ X | TokenScript$ w_x_x_spirit | "
      "TokenOwner$ You | SorcerySpeed$ True | SpellDescription$ Create an X/X white Spirit creature token, where X is "
      "the "
      "greatest toughness among creatures you control. Activate only as a sorcery.\n"
      "SVar:X:Count$Valid Creature.YouCtrl$GreatestCardToughness\n"},
-    {"bulk", "Name:Bulk Up\nManaCost:1 R\nTypes:Instant\n"
+    {"bulk", "Name:Test Instant Bravo\nManaCost:1 R\nTypes:Instant\n"
              "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ Double | StackDescription$ REP target creature_{c:Targeted} | "
              "SpellDescription$ Double target creature's power until end of turn.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -136,9 +136,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Abzan Monument", "Bulk Up", "Test Wall", "Test Golem", "Test Search X", "Test Dig X", "Test Surveil X",
-          "Test Damage X", "Test Damage Stack", "Test Incubate X", "Test Store Calc", "Test Target Max"}) {
+    for (const char *name : {"Test Artifact Alpha", "Test Instant Bravo", "Test Wall", "Test Golem", "Test Search X",
+                             "Test Dig X", "Test Surveil X", "Test Damage X", "Test Damage Stack", "Test Incubate X",
+                             "Test Store Calc", "Test Target Max"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -390,7 +390,7 @@ protected:
         for (const QString &name : creatures) {
             put(players[0], name, ZoneNames::TABLE);
         }
-        Server_Card *artifact = put(players[0], QStringLiteral("Abzan Monument"), ZoneNames::TABLE);
+        Server_Card *artifact = put(players[0], QStringLiteral("Test Artifact Alpha"), ZoneNames::TABLE);
         if (activate(players[0], artifact, 0) != Response::RespOk) {
             return Response::RespContextError;
         }
@@ -433,7 +433,7 @@ TEST_F(ExprCount2Test, BulkUpDoublesTheTargetsPower)
 {
     startGame();
     Server_Card *golem = put(players[0], QStringLiteral("Test Golem"), ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], QStringLiteral("Bulk Up"), ZoneNames::STACK);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Instant Bravo"), ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(powerBonusOn(golem), 3); // 3 power doubled: +3/+0
@@ -445,7 +445,7 @@ TEST_F(ExprCount2Test, BulkUpOnAZeroPowerCreatureGivesNothing)
 {
     startGame();
     Server_Card *wall = put(players[0], QStringLiteral("Test Wall"), ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], QStringLiteral("Bulk Up"), ZoneNames::STACK);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Instant Bravo"), ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, wall), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(powerBonusOn(wall), 0);
@@ -456,7 +456,7 @@ TEST_F(ExprCount2Test, AutomationOffLeavesBothManual)
     automate = false;
     startGame();
     Server_Card *golem = put(players[0], QStringLiteral("Test Golem"), ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], QStringLiteral("Bulk Up"), ZoneNames::STACK);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Instant Bravo"), ZoneNames::STACK);
     arrow(players[0], spell, golem);
     resolve(players[0], spell);
     EXPECT_EQ(powerBonusOn(golem), 0);

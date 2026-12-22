@@ -100,7 +100,7 @@ TEST(DescendSpentGate, CastSaXPaidGateKeepsTheTriggerManual)
     const CardFace face =
         CardScript::parse(
             QStringLiteral(
-                "Name:Plumb the Forbidden\nManaCost:1 B\nTypes:Instant\n"
+                "Name:Test Instant Alpha\nManaCost:1 B\nTypes:Instant\n"
                 "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigCopy | CheckSVar$ CastSA>Count$xPaid | "
                 "TriggerDescription$ As an additional cost to cast this spell, you may sacrifice one or more "
                 "creatures. When you do, copy this spell for each creature sacrificed this way.\n"

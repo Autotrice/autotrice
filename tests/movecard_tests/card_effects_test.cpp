@@ -3583,7 +3583,8 @@ TEST_F(TokenEffectsTest, TargetedControllerGainsPowerLifeAndCreatesTokensWithUnd
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(players[1]->getLifeTotal(), p1LifeBefore);
 
-    // Test Offer: counters opponent's noncreature spell, gives opponent 2 rock tokens, undo restores spell & removes tokens.
+    // Test Offer: counters opponent's noncreature spell, gives opponent 2 rock tokens, undo restores spell & removes
+    // tokens.
     Server_Card *bolt = put(players[1], "Test Bolt", ZoneNames::STACK);
     Server_Card *offer = put(players[0], "Test Offer", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], offer, bolt), Response::RespOk);
@@ -6741,11 +6742,13 @@ TEST_F(NamedCountersTest, UndoKeepsDynamicCounterIdsStable)
     EXPECT_EQ(restored->getCounters().size(), 1);
 }
 
-/// VALAKUT-PROMPT: Valakut Awakening (sorcery-like front // land back), read from the real Forge script, cast from hand.
+/// VALAKUT-PROMPT: Valakut Awakening (sorcery-like front // land back), read from the Forge-syntax scripts, cast from
+/// hand.
 class ValakutTest : public PromptTest
 {
 protected:
-    /// Registers the real script under the name of a scriptless deck card ("Mystery Card"), so the deck stays unchanged.
+    /// Registers the real script under the name of a scriptless deck card ("Mystery Card"), so the deck stays
+    /// unchanged.
     bool loadValakut()
     {
         const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
@@ -6939,15 +6942,15 @@ TEST_F(CardEffectsTest, ManualTokenTypesResolveDisambiguatedCustomAndCollisionCa
     server.library.addTokenScript(
         "w_1_1_e_soldier",
         "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Enchantment Creature Soldier\nPT:1/1\n");
-    server.library.addTokenScript("c_a_blood_draw",
-                                  "Name:Blood Token\nManaCost:no cost\nTypes:Artifact Blood\n");
-    server.library.addScript("flesh_blood",
-                             "Name:Flesh\nManaCost:3 B G\nTypes:Sorcery\nAlternateMode:Split\n\nALTERNATE\n\n"
-                             "Name:Blood\nManaCost:R G\nTypes:Sorcery\n");
+    server.library.addTokenScript("c_a_blood_draw", "Name:Blood Token\nManaCost:no cost\nTypes:Artifact Blood\n");
+    server.library.addScript(
+        "flesh_blood", "Name:Test Sorcery Alpha\nManaCost:3 B G\nTypes:Sorcery\nAlternateMode:Split\n\nALTERNATE\n\n"
+                       "Name:Blood\nManaCost:R G\nTypes:Sorcery\n");
     server.library.addScript("llanowar_elves",
-                             "Name:Llanowar Elves\nManaCost:G\nTypes:Creature Elf Druid\nPT:1/1\n");
-    server.library.addTokenScript("g_1_1_elf_druid_llanowar",
-                                  "Name:Llanowar Elves\nManaCost:no cost\nColors:green\nTypes:Creature Elf Druid\nPT:1/1\n");
+                             "Name:Test Creature Bravo\nManaCost:G\nTypes:Creature Elf Druid\nPT:1/1\n");
+    server.library.addTokenScript(
+        "g_1_1_elf_druid_llanowar",
+        "Name:Test Creature Bravo\nManaCost:no cost\nColors:green\nTypes:Creature Elf Druid\nPT:1/1\n");
     startGame();
 
     auto createManual = [&](const QString &name, const QString &color, const QString &pt, const QString &types,
@@ -7004,7 +7007,7 @@ TEST_F(CardEffectsTest, ManualTokenTypesResolveDisambiguatedCustomAndCollisionCa
     EXPECT_EQ(bloodFacts.types, (QStringList{"Artifact", "Blood"}));
 
     // 4. Real permanent clone keeps cardsfolder face rather than overriding with token script
-    Server_Card *elfClone = createManual("Llanowar Elves", "g", "1/1", "");
+    Server_Card *elfClone = createManual("Test Creature Bravo", "g", "1/1", "");
     EXPECT_TRUE(elfClone->getTokenScript().isEmpty());
     EXPECT_TRUE(elfClone->getManualTypes().isEmpty());
     const rules::CardFacts elfFacts = serverrules::factsOf(server.library, elfClone, true);
