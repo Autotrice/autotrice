@@ -4,6 +4,7 @@
 #define COCKATRICE_RULES_CAST_RESTRICTION_H
 
 #include "card_script.h"
+#include "spell_ability_selector.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -46,6 +47,9 @@ struct CastRestrictionStatic
     ValidSelector card; ///< ValidCard$ (the spell, or the source of the ability)
     bool hasCard = false;
     SaKind sa = SaKind::Any;
+    /// The `ValidSA$` as the shared spell/ability selector, for the forms SaKind does not name
+    /// (`Spell.IsTargeting ...`, `Spell.XCostLE3`, ...). Empty when the line has none, or when the form is not read.
+    SpellAbilitySelector saSelector;
     ValidSelector::PlayerWord who = ValidSelector::PlayerWord::Player; ///< Caster$ or Activator$
     /// A `.Active` / `.!Active` suffix on Caster$ (`Player.Active`, `You.!Active`): the caster must (not) be the active player.
     enum class ActiveFilter

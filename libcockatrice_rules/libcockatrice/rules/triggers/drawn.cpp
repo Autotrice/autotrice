@@ -21,7 +21,8 @@ void parseDrawn(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(
         trigger, spec, QStringLiteral("Drawn"),
         {"ValidCard", "ValidPlayer", "Number", "Execute", "TriggerZones", "OptionalDecider", "FirstCardInDrawStep"});
-    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive)) {
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player, &spec.playerActive,
+                                   &spec.playerControls)) {
         spec.unsupported.append(QStringLiteral("trigger-param:Drawn.ValidPlayer"));
     }
     if (trigger.has(QStringLiteral("FirstCardInDrawStep"))) {
@@ -51,6 +52,11 @@ void parseDrawn(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.activator = Filter::You;
     } else if (card == QLatin1String("Card.OppOwn") || card == QLatin1String("Card.OppCtrl")) {
         spec.activator = Filter::Opponent;
+    } else if (card == QLatin1String("Card.OwnedBy Player.EnchantedBy") ||
+               card == QLatin1String("Card.OwnedBy EnchantedPlayer")) {
+        // A drawn card is owned by its drawer, so this is the player the watcher (an Aura) enchants.
+        spec.activator = Filter::Any;
+        spec.activatorEnchantedBy = true;
     } else {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidCard.") + card);
     }
@@ -70,9 +76,14 @@ bool drawnMatches(const TriggerSpec &spec, const TriggerContext &context)
         (spec.drawStep == TriggerSpec::DrawStepFilter::NotFirst && context.firstCardInDrawStep == 1)) {
         return false;
     }
-    return eventparams::playerAccepts(spec.player, spec.playerActive, context.subjectIsController,
-                                      context.subjectIsTurnPlayer) &&
+    eventparams::PlayerFacts facts;
+    facts.isController = context.subjectIsController;
+    facts.isTurnPlayer = context.subjectIsTurnPlayer;
+    facts.isEnchantedPlayer = context.subjectIsEnchantedPlayer;
+    facts.isRemembered = context.subjectIsRemembered;
+    return eventparams::playerFilterAccepts(spec, facts, context.subjectControlled) &&
            filterAccepts(spec.activator, context.subjectIsController) &&
+           (!spec.activatorEnchantedBy || context.subjectIsEnchantedPlayer) &&
            (spec.drawNumber == 0 || spec.drawNumber == context.drawNumber);
 }
 

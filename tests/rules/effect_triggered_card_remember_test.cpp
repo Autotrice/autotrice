@@ -59,7 +59,7 @@ TEST(EffectTriggeredCardRemember, ChainReadsTheOneOffTrigger)
     const CardFace face = CardScript::parse(QString::fromLatin1(kBoonCard)).faces[0];
     const EffectStaticSpec outer = parse(face.svars.value("DBEffectAddCounter"), face.svars);
     EXPECT_TRUE(outer.supported()) << outer.reasons.join(", ").toStdString();
-    EXPECT_TRUE(outer.oneOff);
+    EXPECT_EQ(outer.oneOffTriggers, QStringList{"SpellCast"});
     EXPECT_EQ(outer.triggers, QStringList{"SpellCast"});
 
     const EffectStaticSpec inner = parse(face.svars.value("ReplEff"), face.svars);
@@ -98,7 +98,7 @@ Oracle:x
         << reasons(s).toStdString();
 }
 
-TEST(EffectTriggeredCardRemember, OneOffWithSeveralTriggersIsRefused)
+TEST(EffectTriggeredCardRemember, OneOffWithSeveralTriggersSpendsOnlyThatTrigger)
 {
     const QMap<QString, QString> svars{
         {"A", "Mode$ SpellCast | ValidCard$ Creature | OneOff$ True | Execute$ X"},
@@ -106,6 +106,7 @@ TEST(EffectTriggeredCardRemember, OneOffWithSeveralTriggersIsRefused)
         {"X", "DB$ Draw"},
     };
     const EffectStaticSpec spec = parse(QStringLiteral("DB$ Effect | Triggers$ A,B"), svars);
-    EXPECT_FALSE(spec.supported());
-    EXPECT_TRUE(spec.reasons.contains(QStringLiteral("trigger-param:SpellCast.OneOff")));
+    EXPECT_TRUE(spec.supported()) << spec.reasons.join(", ").toStdString();
+    EXPECT_EQ(spec.oneOffTriggers, QStringList{"A"});
+    EXPECT_EQ(spec.triggers, (QStringList{"A", "B"}));
 }

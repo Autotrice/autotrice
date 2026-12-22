@@ -7,6 +7,7 @@
 #include <QList>
 #include <QMetaType>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <libcockatrice/rules/card_script.h>
@@ -102,7 +103,10 @@ struct EffectStatic
     bool armed =
         true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
     bool fired = false;  ///< its offer was made; it offers nothing more
-    bool oneOff = false; ///< `OneOff$ True` on its trigger: spent (fired) after the first offer, kept until it lapses
+    /// `OneOff$ True` on these triggers: each is spent after its one offer, the entry keeping its other triggers.
+    QStringList oneOffTriggers;
+    /// The one-off triggers already offered: skipped at their original ordinal, so a pending offer keeps its place.
+    QSet<QString> spentTriggers;
     /// S5-1: every entry has it: recordObjects fills it in from the ids when the maker didn't.
     const Server_Card *sourceCard = nullptr;
     QPointer<QObject> sourceObject = {}; ///< the same card, null once it is deleted (see RememberedObject::object)
@@ -247,6 +251,7 @@ struct EffectTriggerSource
     Server_Card *card = nullptr;           ///< the card whose script holds the trigger lines
     const rules::CardFace *face = nullptr; ///< its face
     QStringList triggers;                  ///< the trigger SVars, in `Triggers$` order
+    QSet<QString> spentTriggers;           ///< the one-off ones already offered, skipped at their ordinal
     bool permanent = false;
     bool delayed = false;
 };

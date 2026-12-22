@@ -27,6 +27,8 @@ namespace rules
  *    filters them.
  *  - `Enchanted`, `Equipped`, `AttachedTo`: the permanent the source is attached to. `AttachedTo <selector>`
  *    keeps it only when the host matches the selector.
+ *  - `AttachedBy <card>`: the permanent that card was attached to (Forge's spelling). Only the trigger-subject
+ *    forms are read: the offer's record keeps the host of the card that set the trigger off as it left.
  *  - `Remembered`, `RememberedCard`, `RememberedLKI`, `DelayTriggerRemembered` / `DelayTriggerRememberedLKI`,
  *    `Remembered.<selector>`: the cards an earlier link of the same resolve remembered (the selector filters them);
  *    the `LKI` spellings read the same set, a remembered object whose card has left the battlefield included.
@@ -79,6 +81,9 @@ struct DefinedSpec
         /// `AttachedTo` / `AttachedTo <selector>`: the permanent the source is attached to, kept only when the
         /// selector (if any) matches it.
         AttachedTo,
+        /// ATTACHED-BY-LKI: `AttachedBy <card>`: the permanent that card was attached to. The parts hold the one
+        /// card form; only the trigger-subject forms are read (an offer's record keeps the host of its card).
+        AttachedBy,
         Remembered,
         ValidCards,
         Triggered,  ///< TriggeredCard / TriggeredCardLKICopy: the permanent whose entering set the trigger off

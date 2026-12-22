@@ -167,7 +167,8 @@ TEST(ContinuousEffectZone, GraveyardActivatedGrantAndNameCopyStayManual)
                                        "SVar:ABDraw:AB$ Draw | Cost$ 3 ExileFromGrave<1/CARDNAME> | "
                                        "ActivationZone$ Graveyard | NumCards$ 1"))
                      .isEmpty());
-    EXPECT_FALSE(vetoOf(QStringLiteral("Mode$ Continuous | Affected$ Card.Self | EffectZone$ Graveyard | "
-                                       "AffectedZone$ Graveyard | AddHiddenKeyword$ CARDNAME count as Muscle Burst."))
-                     .isEmpty());
+    // #2506 reads a graveyard static's AddHiddenKeyword$ into the graveyard cards' facts (Muscle Burst counts).
+    EXPECT_TRUE(vetoOf(QStringLiteral("Mode$ Continuous | Affected$ Card.Self | EffectZone$ Graveyard | "
+                                      "AffectedZone$ Graveyard | AddHiddenKeyword$ CARDNAME count as Muscle Burst."))
+                    .isEmpty());
 }

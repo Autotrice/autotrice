@@ -73,7 +73,11 @@ TEST(T8_130RestOfZoneMovesSmallSupport, ChangeZoneAlternativeDestinationStaysMan
     // top/bottom alternative, so the pick stays manual.
     EXPECT_FALSE(supported("ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
                            "DestinationAlternative$ Hand"));
-    // A conditional alternative (DestAltSVar$, Caravan Vigil) is not worked out either.
+    // A conditional alternative (DestAltSVar$, Caravan Vigil) is read when its expression is.
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Library | Destination$ Hand | DestinationAlternative$ Battlefield | "
+                          "DestAltSVar$ X | ChangeType$ Land.Basic",
+                          "SVar:X:1\n"));
+    // An expression the face can't work out is not.
     EXPECT_TRUE(hasReason("ChangeZone | Origin$ Library | Destination$ Hand | DestinationAlternative$ Battlefield | "
                           "DestAltSVar$ X | ChangeType$ Land.Basic",
                           "param:ChangeZone.DestAltSVar"));

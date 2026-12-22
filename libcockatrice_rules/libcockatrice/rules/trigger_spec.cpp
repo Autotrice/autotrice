@@ -146,6 +146,20 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(reason);
         }
     }
+    // GameActivationLimit$ N: the same offer limit, but game-long ("This ability triggers only once"). The number
+    // before any reminder text is the limit, as for ActivationLimit$.
+    if (trigger.has(QStringLiteral("GameActivationLimit"))) {
+        bool ok = false;
+        const int limit =
+            trigger.param(QStringLiteral("GameActivationLimit")).trimmed().section(QLatin1Char(':'), 0, 0).toInt(&ok);
+        const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".GameActivationLimit");
+        if (ok && limit > 0) {
+            spec.gameActivationLimit = limit;
+            removeUnsupported(spec, {QStringLiteral("GameActivationLimit")});
+        } else if (!spec.unsupported.contains(reason)) {
+            spec.unsupported.append(reason);
+        }
+    }
     parseCentralLimits(trigger, spec);
 }
 
@@ -298,6 +312,33 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
                 dropReason(QStringLiteral("LifeTotal"));
                 dropReason(QStringLiteral("LifeAmount"));
             }
+        }
+    }
+    // `Adamant$ <colour|Any>` on an entering trigger: at least three mana of that colour (Any: of one colour) was
+    // spent to cast it. The entering permanent carries the mana spent, so it is the same count the etbCounter
+    // `Adamant$` condition reads (`Count$Adamant.<colour>.<if>.<if not>`).
+    if (spec.event == TriggerSpec::Event::Entered && trigger.has(QStringLiteral("Adamant")) &&
+        !copy.has(QStringLiteral("CheckSVar")) && !copy.has(QStringLiteral("SVarCompare"))) {
+        static const QSet<QString> colors = {QStringLiteral("White"), QStringLiteral("Blue"),  QStringLiteral("Black"),
+                                             QStringLiteral("Red"),   QStringLiteral("Green"), QStringLiteral("Any")};
+        const QString word = trigger.param(QStringLiteral("Adamant")).trimmed();
+        if (colors.contains(word)) {
+            copy.params.append({QStringLiteral("CheckSVar"), QStringLiteral("Count$Adamant.%1.1.0").arg(word)});
+            copy.params.append({QStringLiteral("SVarCompare"), QStringLiteral("EQ1")});
+            dropReason(QStringLiteral("Adamant"));
+        }
+    }
+    // `ConditionYouCastThisTurn$ <compare>`: how many spells you cast this turn, the turn-history count the board
+    // keeps for you (`PlayerCountPropertyYou$SpellsCastThisTurn`).
+    if (trigger.has(QStringLiteral("ConditionYouCastThisTurn")) && !copy.has(QStringLiteral("CheckSVar")) &&
+        !copy.has(QStringLiteral("SVarCompare"))) {
+        ConditionCompare compare;
+        const QString text = trigger.param(QStringLiteral("ConditionYouCastThisTurn")).trimmed();
+        if (ConditionCompare::parse(text, compare) && compare.operandSVar.isEmpty()) {
+            copy.params.append(
+                {QStringLiteral("CheckSVar"), QStringLiteral("PlayerCountPropertyYou$SpellsCastThisTurn")});
+            copy.params.append({QStringLiteral("SVarCompare"), text});
+            dropReason(QStringLiteral("ConditionYouCastThisTurn"));
         }
     }
     // `Revolt$ True`: a permanent its controller had lost this turn, judged where the offer is made. Every event kind
@@ -468,6 +509,10 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
                 // decides whether the line runs, as for the events above.
                 case TriggerSpec::Event::TurnFaceUp:
                 case TriggerSpec::Event::Shuffled:
+                // A creature blocked (the blocker remembers what it blocked) and a spell or ability countered
+                // (the trap cards remember the countered card): both are one-shot notes of a command.
+                case TriggerSpec::Event::Blocks:
+                case TriggerSpec::Event::Countered:
                     spec.staticRuns = true;
                     break;
                 default:

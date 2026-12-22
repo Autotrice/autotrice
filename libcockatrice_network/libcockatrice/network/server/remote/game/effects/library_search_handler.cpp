@@ -484,7 +484,33 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // later link does it.
     bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
     Zone destinationZone = spec.destination;
-    if (spec.hasAlternative && spec.alternativeGraveyard && spec.destination == Zone::Hand) {
+    if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
+        // T8-131: `DestAltSVar$ [MANDATORY] <expr>` picks between the two destinations when the search is planned.
+        // Without MANDATORY the searcher chooses; the answer is kept, so a re-plan asks nothing again.
+        int value = 0;
+        if (!effectsupport::evalAmount(spec.destAltSVar, ctx, &value)) {
+            return manual;
+        }
+        bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
+        if (useAlternative && !spec.destAltSVarMandatory) {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.responderId = searcher ? searcher->getPlayerId() : 0;
+            prompt.min = 1;
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Put the found card(s) into the alternative zone?");
+            prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                              {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the question is pending
+            }
+            useAlternative = keys.value(0) == QLatin1String("yes");
+        }
+        if (useAlternative) {
+            destinationZone = *spec.alternativeDestination;
+        }
+    } else if (spec.hasAlternative && spec.alternativeGraveyard && spec.destination == Zone::Hand) {
         // Q6c `DestinationAlternative$ Graveyard` ("put it into your hand or graveyard"): the searcher picks now.
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickMode;

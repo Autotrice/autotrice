@@ -1,6 +1,7 @@
 #include "server_cast_restrictions.h"
 
 #include "server_abilities.h"
+#include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
@@ -19,6 +20,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_restriction.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -279,6 +281,37 @@ bool spellCmcExceeds(Server_Game *game,
     return spellFacts.cmc > limit;
 }
 
+/// The shared `Spell.<prop>` facts of @p spell, which @p caster is casting: its card facts, the targets its arrows
+/// name (only on the stack) and the X announced for the cast (-1: not known yet).
+rules::SpellAbilityFacts spellSelectorFacts(const rules::CardScriptLibrary &library,
+                                            const Server_Player *caster,
+                                            const Server_Card *spell,
+                                            int xValue)
+{
+    rules::SpellAbilityFacts facts;
+    facts.isSpell = true;
+    const auto *zonePlayer = spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : nullptr;
+    facts.spell = factsOf(library, spell, zonePlayer && caster && zonePlayer == caster, true, false, spell);
+    if (caster && spell->getZone() && spell->getZone()->getName() == ZoneNames::STACK) {
+        for (const Server_Arrow *arrow : caster->getArrows()) {
+            if (!arrow || arrow->getStartCard() != spell) {
+                continue;
+            }
+            const auto *target = dynamic_cast<const Server_Card *>(arrow->getTargetItem());
+            if (!target) {
+                continue; // a player target: a card selector never matches it
+            }
+            const auto *owner =
+                target->getZone() ? qobject_cast<Server_Player *>(target->getZone()->getPlayer()) : nullptr;
+            facts.targetsKnown = true;
+            facts.targets.append(factsOf(library, target, owner && caster && owner == caster, false, false, spell));
+        }
+    }
+    facts.xKnown = xValue >= 0;
+    facts.x = qMax(0, xValue);
+    return facts;
+}
+
 } // namespace
 
 QString activationRefusal(Server_Game *game,
@@ -471,7 +504,8 @@ QString castTimingRefusal(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           int casterId,
                           const Server_Card *spell,
-                          bool payingAltCost)
+                          bool payingAltCost,
+                          int xValue)
 {
     if (!game->getAutomateCardEffects() || spell->getFaceDown()) {
         return {};
@@ -568,12 +602,31 @@ QString castTimingRefusal(Server_Game *game,
     if (granted.unknown || granted.keywords.contains(QLatin1String("Flash"))) {
         return {};
     }
+    // The shared `Spell.<prop>` facts: X announced by the cast (-1: unknown; a cost without X is X=0), and the
+    // targets the arrows from this spell name.
+    int x = xValue;
+    if (x < 0) {
+        const rules::ManaCost printed = rules::ManaCost::parse(face->manaCost);
+        if (printed.valid && printed.xCount() == 0) {
+            x = 0;
+        }
+    }
+    const Server_Player *caster = nullptr;
+    for (Server_Player *player : livePlayers(game)) {
+        if (player->getPlayerId() == casterId) {
+            caster = player;
+        }
+    }
+    const rules::SpellAbilityFacts spellFacts = spellSelectorFacts(library, caster, spell, x);
     const bool flash =
         eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, spell, [&](const Provider &p) {
             return (p.spec.sa == rules::CastRestrictionStatic::SaKind::Spell ||
                     p.spec.sa == rules::CastRestrictionStatic::SaKind::Any) &&
                    p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) &&
-                   cardMatches(library, p, spell, casterId) && conditionHolds(game, library, p);
+                   cardMatches(library, p, spell, casterId) && conditionHolds(game, library, p) &&
+                   // Spell.<prop>: a No never grants flash; Unknown fails open (a cast is not refused on a fact the
+                   // server could not read), like an unreadable Flash grant above.
+                   p.spec.saSelector.matches(spellFacts) != rules::Match::No;
         });
     if (flash || castFlashThroughPermission(game, casterId, spell)) {
         return {};
