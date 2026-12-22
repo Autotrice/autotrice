@@ -92,23 +92,24 @@ TEST(T8246TriggerParameters, CheckSVarOverTheLibraryIsMeasured)
 // Phase trigger).
 TEST(T8246TriggerParameters, UnmeasurableCheckSVarKeepsItsReason)
 {
-    const CardFace face = faceOf(
-        QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-                       "CheckSVar$ X | SVarCompare$ GE1 | Execute$ TrigDraw"),
-        {{QStringLiteral("X"), QStringLiteral("TriggeredPlayer$CardsInHand")},
-         {QStringLiteral("TrigDraw"), QStringLiteral("DB$ Draw | NumCards$ 1")}});
+    const CardFace face =
+        faceOf(QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                              "CheckSVar$ X | SVarCompare$ GE1 | Execute$ TrigDraw"),
+               {{QStringLiteral("X"), QStringLiteral("TriggeredPlayer$CardsInHand")},
+                {QStringLiteral("TrigDraw"), QStringLiteral("DB$ Draw | NumCards$ 1")}});
     ASSERT_EQ(face.triggers.size(), 1);
     const QStringList reasons = checkTriggerLine(face, face.triggers[0]);
-    EXPECT_TRUE(reasons.contains(QStringLiteral("trigger-param:ChangesZone.CheckSVar"))) << joined(reasons).toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("trigger-param:ChangesZone.CheckSVar")))
+        << joined(reasons).toStdString();
 }
 
 // Codespell Cleric: `ConditionYouCastThisTurn$ EQ2` is "the second spell you cast this turn", the turn-history count
 // of your casts.
 TEST(T8246TriggerParameters, ConditionYouCastThisTurnIsReadAsYourSpellCount)
 {
-    const TriggerSpec spec = parseTrigger(
-        "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-        "ConditionYouCastThisTurn$ EQ2 | Execute$ TrigCounter");
+    const TriggerSpec spec =
+        parseTrigger("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                     "ConditionYouCastThisTurn$ EQ2 | Execute$ TrigCounter");
     EXPECT_TRUE(spec.gate.hasSVarCheck);
     EXPECT_EQ(spec.gate.svarName, QStringLiteral("PlayerCountPropertyYou$SpellsCastThisTurn"));
     EXPECT_EQ(spec.gate.svarCompare.op, ConditionCompare::EQ);
@@ -121,9 +122,9 @@ TEST(T8246TriggerParameters, ConditionYouCastThisTurnIsReadAsYourSpellCount)
 // A compare the gate cannot read keeps the reason (and the trigger manual).
 TEST(T8246TriggerParameters, ConditionYouCastThisTurnBadCompareStaysManual)
 {
-    const TriggerSpec spec = parseTrigger(
-        "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-        "ConditionYouCastThisTurn$ Twice | Execute$ TrigCounter");
+    const TriggerSpec spec =
+        parseTrigger("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                     "ConditionYouCastThisTurn$ Twice | Execute$ TrigCounter");
     EXPECT_FALSE(spec.gate.hasSVarCheck);
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("ConditionYouCastThisTurn")))
         << joined(spec.unsupported).toStdString();
@@ -151,8 +152,8 @@ TEST(T8246TriggerParameters, BecomesTargetOnceRandomStaysManual)
 // keeps its reason.
 TEST(T8246TriggerParameters, CheckOnTriggeredCardStaysManual)
 {
-    const TriggerSpec spec = parseTrigger(
-        "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
-        "CheckOnTriggeredCard$ X GE4 | Execute$ X");
+    const TriggerSpec spec =
+        parseTrigger("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                     "CheckOnTriggeredCard$ X GE4 | Execute$ X");
     EXPECT_TRUE(hasModeReason(spec, QStringLiteral("CheckOnTriggeredCard"))) << joined(spec.unsupported).toStdString();
 }

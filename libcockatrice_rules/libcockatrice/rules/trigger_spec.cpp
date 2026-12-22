@@ -319,9 +319,8 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     // `Adamant$` condition reads (`Count$Adamant.<colour>.<if>.<if not>`).
     if (spec.event == TriggerSpec::Event::Entered && trigger.has(QStringLiteral("Adamant")) &&
         !copy.has(QStringLiteral("CheckSVar")) && !copy.has(QStringLiteral("SVarCompare"))) {
-        static const QSet<QString> colors = {QStringLiteral("White"), QStringLiteral("Blue"),
-                                             QStringLiteral("Black"), QStringLiteral("Red"),
-                                             QStringLiteral("Green"), QStringLiteral("Any")};
+        static const QSet<QString> colors = {QStringLiteral("White"), QStringLiteral("Blue"),  QStringLiteral("Black"),
+                                             QStringLiteral("Red"),   QStringLiteral("Green"), QStringLiteral("Any")};
         const QString word = trigger.param(QStringLiteral("Adamant")).trimmed();
         if (colors.contains(word)) {
             copy.params.append({QStringLiteral("CheckSVar"), QStringLiteral("Count$Adamant.%1.1.0").arg(word)});
@@ -336,8 +335,8 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
         ConditionCompare compare;
         const QString text = trigger.param(QStringLiteral("ConditionYouCastThisTurn")).trimmed();
         if (ConditionCompare::parse(text, compare) && compare.operandSVar.isEmpty()) {
-            copy.params.append({QStringLiteral("CheckSVar"),
-                                QStringLiteral("PlayerCountPropertyYou$SpellsCastThisTurn")});
+            copy.params.append(
+                {QStringLiteral("CheckSVar"), QStringLiteral("PlayerCountPropertyYou$SpellsCastThisTurn")});
             copy.params.append({QStringLiteral("SVarCompare"), text});
             dropReason(QStringLiteral("ConditionYouCastThisTurn"));
         }
