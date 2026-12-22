@@ -39,7 +39,8 @@ TEST(T8290SharedTargetKeysPart2P3, PutCounterReadsSelfBesideATargetedPlayer)
 }
 
 // Athreos, God of Passage / Pia's Revolution: the card returns from the graveyard unless target opponent pays. The
-// opponent is the unless-cost payer, not the card the move acts on.
+// opponent is the unless-cost payer, not the card the move acts on. (Both cards keep `DefinedPlayer$` as another
+// reason, so this covers the shared target shape, not the whole card.)
 TEST(T8290SharedTargetKeysPart2P3, ChangeZoneReadsTheTriggeredCardBesideAnOpponentTarget)
 {
     const QString athreos =
@@ -67,6 +68,28 @@ TEST(T8290SharedTargetKeysPart2P3, PumpReadsSelfCoveredByThisDefinedAndTgts)
     const QString bare = QStringLiteral("A:AB$ Pump | Defined$ Self | ValidTgts$ Creature | NumAtt$ +1");
     EXPECT_TRUE(reasonsOf(bare).contains(QStringLiteral("defined:Pump.with-ValidTgts")))
         << joined(reasonsOf(bare)).toStdString();
+}
+
+// Sting, Bilbo's Sword: a hone counter's rules meaning (each one grants +1/+0 to the equipped creature) is not
+// modelled, so an explicit HONE counter stays manual instead of reading as automated.
+TEST(T8290SharedTargetKeysPart2P3, HoneCountersStayManual)
+{
+    const QString hone = QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                        "ValidCard$ Card.Self | Execute$ TrigPutCounter\n"
+                                        "SVar:TrigPutCounter:DB$ PutCounter | ValidTgts$ Opponent | Defined$ Self | "
+                                        "CounterType$ HONE | CounterNum$ X\n"
+                                        "SVar:X:ThisTargetedPlayer$Valid Creature.YouCtrl");
+    EXPECT_TRUE(reasonsOf(hone).contains(QStringLiteral("counter:PutCounter.hone")))
+        << joined(reasonsOf(hone)).toStdString();
+
+    // A modelled counter kind on the same shape is not refused for this.
+    const QString plain = QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                         "ValidCard$ Card.Self | Execute$ TrigPutCounter\n"
+                                         "SVar:TrigPutCounter:DB$ PutCounter | ValidTgts$ Opponent | Defined$ Self | "
+                                         "CounterType$ P1P1 | CounterNum$ X\n"
+                                         "SVar:X:ThisTargetedPlayer$Valid Creature.YouCtrl");
+    EXPECT_FALSE(reasonsOf(plain).contains(QStringLiteral("counter:PutCounter.hone")))
+        << joined(reasonsOf(plain)).toStdString();
 }
 
 // U.S.S. Defiant, Mirror Migrant: "it and up to one target creature you control phase out". Phases reads the parts

@@ -2599,13 +2599,11 @@ public:
         // this link, then move exactly like targeted ones.
         QList<EffectTarget> named;
         // AUX-PLAYER-TARGET: a player named by ValidTgts$ may only feed a count or an unless-cost (UnlessPayer$
-        // Targeted, TargetedPlayer$...): Defined$ stays the moved subject, as the support check accepts it.
-        const bool definedSubject = !spec.defined.isEmpty() && !rules::DefinedSpec::parse(spec.defined).needsTarget();
+        // Targeted, TargetedPlayer$...): Defined$ stays the moved subject, as the shared reader accepts it.
         const bool auxiliaryPlayerTarget =
-            ctx.targeted && definedSubject && !ctx.targets.isEmpty() &&
+            ctx.targeted && rules::definedBesidePlayerTarget(link) && !ctx.targets.isEmpty() &&
             std::all_of(ctx.targets.cbegin(), ctx.targets.cend(),
-                        [](const EffectTarget &each) { return each.player && !each.card; }) &&
-            rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != rules::TargetSpec::None;
+                        [](const EffectTarget &each) { return each.player && !each.card; });
         const bool useDefined = (!ctx.targeted || auxiliaryPlayerTarget) && !spec.defined.isEmpty();
         if (useDefined) {
             const bool exileSelf = spec.defined == QLatin1String("Self") && origin == QLatin1String(ZoneNames::EXILE);

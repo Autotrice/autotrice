@@ -165,6 +165,12 @@ QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString,
 /// value that mentions Remembered/Imprinted there changes no rule.
 bool isIgnoredParam(const QString &key);
 
+/// AUX-PLAYER-TARGET: the link names its own cards with `Defined$` and names only players with `ValidTgts$`. The two
+/// do not name two subjects: the handler acts on Defined$ and reads the player for a count or a cost
+/// (`TargetedPlayer$...`, `UnlessPayer$ Targeted`, a chooser). The support check and the handlers share this so they
+/// stay in step.
+bool definedBesidePlayerTarget(const ScriptAbility &ability);
+
 /// COMBINED-STATIC: `IgnoreEffectCost$ <cost>` on a static is the affected player's optional payment to ignore it
 /// until end of turn. The server does not offer that payment (a player who pays it plays the action by hand), so a
 /// cost the cost reader names is accepted as a rider and only an empty or unnameable one is refused.
