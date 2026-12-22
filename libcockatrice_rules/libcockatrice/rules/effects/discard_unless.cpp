@@ -53,6 +53,7 @@ void registerDiscardUnlessChecks(EffectRegistry &registry)
         return checkDiscardUnless(ability, playerChosen, nullptr);
     };
     check.checkWithSvars = checkDiscardUnless;
+    check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("Discard"), check);
 }
 
