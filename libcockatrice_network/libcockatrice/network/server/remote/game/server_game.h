@@ -762,9 +762,6 @@ public:
     /// effect or a mana ability's cost. Call before the move, while it is still what it was. Nothing when automation is
     /// off.
     void noteSacrificed(QObject *card, int controllerId);
-    /// Fills the zones of the sacrifice's pending trigger event for @p card: the zone it left and the one it moved
-    /// to. Called by the move itself, which alone knows the destination (a replacement may change it).
-    void noteSacrificeMove(const QObject *card, const QString &origin, const QString &destination);
     /// #2269: while one is alive, a card moved from a battlefield is destroyed (a Destroy effect, or lethal damage or
     /// deathtouch, CR 701.8 and 704.5g-h), so its Dies event is marked for Mode$ Destroyed. Sacrifice, zero toughness
     /// and the legend rule move cards outside one.

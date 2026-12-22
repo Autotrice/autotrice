@@ -7013,23 +7013,6 @@ void Server_Game::noteTriggerEvent(const TriggerEvent &event)
     recordTurnHistory(event);
 }
 
-void Server_Game::noteSacrificeMove(const QObject *card, const QString &origin, const QString &destination)
-{
-    if (!automateCardEffects || !card) {
-        return;
-    }
-    // The sacrifice's trigger event was noted before the move; the move knows where the permanent went (a
-    // replacement may send it somewhere other than the graveyard). Origin$/Destination$ read these.
-    for (int i = pendingTriggerEvents.size() - 1; i >= 0; --i) {
-        TriggerEvent &event = pendingTriggerEvents[i];
-        if (event.kind == rules::TriggerSpec::Event::Sacrificed && event.subject.data() == card) {
-            event.originZone = origin;
-            event.destinationZone = destination;
-            return;
-        }
-    }
-}
-
 std::shared_ptr<const rules::TurnHistory> Server_Game::getTurnHistory() const
 {
     return rules->turnHistory;

@@ -440,8 +440,8 @@ struct TriggerSpec
     /// DamageDone / DamageDoneOnce triggers: the parsed shape (triggers/damage_done.h); the server offers it from the
     /// combat damage deal and the Damage effect.
     DamageDoneSpec damageDone;
-    /// ChangesZone (ZoneChanged) / ChangesZoneAll / Sacrificed triggers: `Origin$` and `Destination$` as zone names
-    /// ("table", "grave", ...); empty means any.
+    /// ChangesZone (ZoneChanged) / ChangesZoneAll triggers: `Origin$` and `Destination$` as zone names ("table",
+    /// "grave", ...); empty means any.
     QStringList originZones;
     QStringList destinationZones;
     /// ChangesZone: `ExcludedDestinations$` as zone names; a card that moves to one of these does not trigger it.

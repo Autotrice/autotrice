@@ -1500,11 +1500,6 @@ void offerTriggers(Server_Game *game,
                                       : watcher.card        ? (subject && watcher.card.data() == subject)
                                                             : watcher.leaverEvent == e;
                 context.destinationZone = event.destinationZone;
-                if (event.kind == rules::TriggerSpec::Event::Sacrificed) {
-                    // Origin$ / Destination$ on a sacrifice: where the permanent was and the zone it landed in,
-                    // recorded by the move (server_abstract_player.cpp).
-                    context.originZone = event.originZone;
-                }
                 context.destroyed = event.destroyed;
                 // TapsForMana `Produced$ Chosen`: the colour the trigger's own source chose.
                 context.sourceChosenKnown = watcher.card != nullptr;

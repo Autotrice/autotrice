@@ -1,6 +1,7 @@
-// t8-247: trigger parameters, smaller keys (part 2 of 5): the Phase mode reads Forge's own step names, and the
-// Sacrificed, RolledDie and LifeLost modes read the smaller keys their events already carry (Origin$, Destination$,
-// Number$ and LifeAmount$). Scripts are made-up cards in Forge syntax; no card names are branched on.
+// t8-247: trigger parameters, smaller keys (part 2 of 5): the Phase mode reads Forge's own step names, the
+// Sacrificed mode accepts Forge's inert Origin$/Destination$ boilerplate, and the RolledDie and LifeLost modes read
+// the smaller keys their events carry (Number$ and LifeAmount$). Scripts are made-up cards in Forge syntax; no card
+// names are branched on.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -60,56 +61,38 @@ TEST(T8247TriggerParameters, PhaseReadsForgeStepNames)
     EXPECT_FALSE(rule->matches(beginCombat, context));
 }
 
-// Sacrificed reads Origin$ and Destination$: a sacrificed permanent leaves the battlefield for the graveyard (or
-// wherever a replacement sends it).
-TEST(T8247TriggerParameters, SacrificedReadsOriginAndDestination)
+// Burdened Aerialist / Eloise, Nephalia Sleuth / The Sackville-Bagginses / Trail of Crumbs write
+// `Origin$ Any | Destination$ Battlefield`, which Forge ignores: its Sacrificed trigger takes only ValidPlayer$ and
+// ValidCard$. The keys are accepted and never filter the sacrifice.
+TEST(T8247TriggerParameters, SacrificedOriginAndDestinationAreInert)
 {
-    const TriggerSpec spec = parseTrigger("Mode$ Sacrificed | ValidCard$ Creature | Origin$ Battlefield | "
-                                          "Destination$ Graveyard | Execute$ X");
+    const TriggerSpec spec = parseTrigger("Mode$ Sacrificed | ValidCard$ Creature | Origin$ Any | "
+                                          "Destination$ Battlefield | Execute$ X");
     EXPECT_TRUE(spec.supported()) << joined(spec.unsupported).toStdString();
-    EXPECT_EQ(spec.originZones, QStringList{"table"});
-    EXPECT_EQ(spec.destinationZones, QStringList{"grave"});
+    EXPECT_TRUE(spec.originZones.isEmpty());
+    EXPECT_TRUE(spec.destinationZones.isEmpty());
 
     const TriggerEventRule *rule = ruleFor(TriggerSpec::Event::Sacrificed);
     ASSERT_NE(rule, nullptr);
     TriggerContext context;
     context.originZone = QStringLiteral("table");
-    context.destinationZone = QStringLiteral("grave");
+    context.destinationZone = QStringLiteral("grave"); // an ordinary sacrifice lands in the graveyard
     context.facts.typesKnown = true;
     context.facts.types = {QStringLiteral("Creature")};
     EXPECT_TRUE(rule->matches(spec, context));
-    // A replacement effect sending it to exile (or anywhere else) does not match a graveyard destination.
-    context.destinationZone = QStringLiteral("rfg");
-    EXPECT_FALSE(rule->matches(spec, context));
-    // Nor does a move that did not start on the battlefield.
-    context.destinationZone = QStringLiteral("grave");
-    context.originZone = QStringLiteral("hand");
-    EXPECT_FALSE(rule->matches(spec, context));
 
-    // Destination$ Exile is read the same way.
+    // A destination the card did not reach does not matter either: Destination$ Exile still matches this sacrifice.
     const TriggerSpec exile = parseTrigger("Mode$ Sacrificed | ValidCard$ Creature | Destination$ Exile | Execute$ X");
     EXPECT_TRUE(exile.supported()) << joined(exile.unsupported).toStdString();
-    EXPECT_EQ(exile.destinationZones, QStringList{"rfg"});
-    context.originZone = QStringLiteral("table");
-    context.destinationZone = QStringLiteral("rfg");
     EXPECT_TRUE(rule->matches(exile, context));
 
-    // Origin$ Any names every zone: nothing narrows.
-    const TriggerSpec any = parseTrigger("Mode$ Sacrificed | ValidCard$ Creature | Origin$ Any | Execute$ X");
-    EXPECT_TRUE(any.supported()) << joined(any.unsupported).toStdString();
-    EXPECT_TRUE(any.originZones.isEmpty());
-    context.originZone = QStringLiteral("table");
-    context.destinationZone = QStringLiteral("grave");
-    EXPECT_TRUE(rule->matches(any, context));
-}
+    // A zone the server cannot name is boilerplate too, not a reason.
+    const TriggerSpec ante = parseTrigger("Mode$ Sacrificed | ValidCard$ Creature | Origin$ Ante | Execute$ X");
+    EXPECT_TRUE(ante.supported()) << joined(ante.unsupported).toStdString();
 
-// A zone the server has no representation for keeps its reason instead of silently matching nothing.
-TEST(T8247TriggerParameters, SacrificedUnknownZoneKeepsItsReason)
-{
-    const TriggerSpec spec = parseTrigger("Mode$ Sacrificed | ValidCard$ Creature | Origin$ Ante | Execute$ X");
-    EXPECT_FALSE(spec.supported());
-    EXPECT_TRUE(spec.unsupported.contains(QStringLiteral("trigger-zone:Origin.Ante")))
-        << joined(spec.unsupported).toStdString();
+    // What the trigger does read still narrows: the card selector.
+    context.facts.types = {QStringLiteral("Land")};
+    EXPECT_FALSE(rule->matches(spec, context));
 }
 
 // Resolute Veggiesaur: `Number$ 3` is the third die this player rolled this turn, the ordinal the server counts.
