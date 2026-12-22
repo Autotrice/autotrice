@@ -336,9 +336,10 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.targetsWithSameCreatureType);
         } else if (key == QLatin1String("TargetsWithDifferentNames") && !spec.all) {
             isTrue(key, value, spec.targetsWithDifferentNames);
-        } else if (key == QLatin1String("WithCountersType") && !spec.all) {
+        } else if (key == QLatin1String("WithCountersType")) {
+            // ZONE-MOVE-OPTIONS: every variant reads the counters the moved cards land with (ChangeZoneAll too).
             spec.withCountersType = value.toUpper();
-        } else if (key == QLatin1String("WithCountersAmount") && !spec.all) {
+        } else if (key == QLatin1String("WithCountersAmount")) {
             bool ok = false;
             const int n = value.toInt(&ok);
             if (ok && n >= 1) {
