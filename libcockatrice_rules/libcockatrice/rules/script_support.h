@@ -150,6 +150,12 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
                              const TriggerScope &triggerScope = {},
                              bool hasTarget = false);
 
+/// ZONE-MOVE-OPTIONS `MaxTotalTargetCMC$` / `MaxTotalTargetPower$` (@p key) on a targeted card move (ChangeZone,
+/// Destroy): the targets' total value may not pass the limit. An integer, or an `X` / `Count$...` amount the server
+/// works out when it plans the move (needs the face's @p svars). A limit reading a target or a trigger value, or one
+/// that does not parse, stays manual. Empty when the key is absent or readable.
+QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars, const QString &key);
+
 /// True for a parameter whose value is prompt/title text or an advisory marker: the resolver never reads it, so a
 /// value that mentions Remembered/Imprinted there changes no rule.
 bool isIgnoredParam(const QString &key);

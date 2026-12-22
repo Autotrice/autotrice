@@ -13,10 +13,10 @@ using namespace rules;
 
 namespace
 {
-QStringList spellReasons(const char *ability)
+QStringList spellReasons(const char *ability, const char *extra = "")
 {
     const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
-                         QLatin1Char('\n');
+                         QLatin1Char('\n') + QString::fromLatin1(extra);
     const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
     QStringList out;
     for (const AbilitySupport &a : s.abilities) {
@@ -25,14 +25,14 @@ QStringList spellReasons(const char *ability)
     return out;
 }
 
-bool supported(const char *ability)
+bool supported(const char *ability, const char *extra = "")
 {
-    return spellReasons(ability).isEmpty();
+    return spellReasons(ability, extra).isEmpty();
 }
 
-bool hasReason(const char *ability, const char *reason)
+bool hasReason(const char *ability, const char *reason, const char *extra = "")
 {
-    return spellReasons(ability).contains(QString::fromLatin1(reason));
+    return spellReasons(ability, extra).contains(QString::fromLatin1(reason));
 }
 } // namespace
 
@@ -78,10 +78,16 @@ TEST(T8_130RestOfZoneMovesSmallSupport, ChangeZoneAlternativeDestinationStaysMan
                           "param:ChangeZone.DestAltSVar"));
 }
 
-TEST(T8_130RestOfZoneMovesSmallSupport, DestroyMaxTotalTargetCmcStaysManual)
+TEST(T8_130RestOfZoneMovesSmallSupport, DestroyMaxTotalTargetCmcIsRead)
 {
-    // The Destroy arm does not read MaxTotalTargetCMC, so the cap is not accepted.
-    EXPECT_TRUE(hasReason("Destroy | ValidTgts$ Artifact,Enchantment | TargetMin$ 0 | TargetMax$ Y | "
+    // The Destroy arm enforces the cap when it plans the targets; X is the amount paid for the spell
+    // (Rampaging Yao Guai).
+    EXPECT_TRUE(supported("Destroy | ValidTgts$ Artifact,Enchantment | TargetMin$ 0 | TargetMax$ 2 | "
                           "MaxTotalTargetCMC$ X",
-                          "param:Destroy.MaxTotalTargetCMC"));
+                          "SVar:X:Count$xPaid\n"));
+    EXPECT_TRUE(supported("Destroy | ValidTgts$ Artifact | MaxTotalTargetCMC$ 3"));
+    // A limit the server can't work out, or one without a targeted card move, stays manual.
+    EXPECT_TRUE(
+        hasReason("Destroy | ValidTgts$ Artifact | MaxTotalTargetCMC$ Missing", "param:Destroy.MaxTotalTargetCMC"));
+    EXPECT_TRUE(hasReason("Destroy | Defined$ Self | MaxTotalTargetCMC$ 3", "param:Destroy.MaxTotalTargetCMC"));
 }
