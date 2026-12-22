@@ -2043,7 +2043,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // that judge a printed static visit an Effect's lines too (serverrules::anyStatic), so a form they can read is
         // carried; a gate is judged when the action happens, from the table only.
         if (ability.api == QLatin1String("CantSacrifice") || ability.api == QLatin1String("CantPutCounter") ||
-            ability.api == QLatin1String("IgnoreLegendRule")) {
+            ability.api == QLatin1String("IgnoreLegendRule") || ability.api == QLatin1String("CantPhaseIn") ||
+            ability.api == QLatin1String("CantPhaseOut")) {
             QStringList unread;
             StaticCondition condition;
             if (ability.api == QLatin1String("CantSacrifice")) {
@@ -2052,6 +2053,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 condition = cant.condition;
             } else if (ability.api == QLatin1String("CantPutCounter")) {
                 const CantPutCounterStatic cant = CantPutCounterStatic::parse(ability);
+                unread = cant.reasons;
+                condition = cant.condition;
+            } else if (ability.api == QLatin1String("CantPhaseIn") || ability.api == QLatin1String("CantPhaseOut")) {
+                const CantPhaseStatic cant = CantPhaseStatic::parse(ability);
                 unread = cant.reasons;
                 condition = cant.condition;
             } else {

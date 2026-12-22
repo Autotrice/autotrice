@@ -188,7 +188,7 @@ public:
             // the board wrong, and the count itself already includes what can't be sacrificed.
             QList<Server_Card *> pickable;
             for (Server_Card *card : list) {
-                if (fromHand || serverrules::canSacrifice(card, false)) {
+                if (fromHand || serverrules::canSacrifice(card, false, ctx.caster)) {
                     pickable.append(card);
                 }
             }
