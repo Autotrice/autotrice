@@ -331,6 +331,9 @@ void registerCounterPickChecks(EffectRegistry &registry)
                (ability.api == QLatin1String("RemoveCounter") && ability.has(QStringLiteral("RememberAmount")) &&
                 ability.param(QStringLiteral("RememberAmount")).trimmed() != QLatin1String("False"));
     };
+    // #2283: the handler reads a card-valued Defined$ only (definedresolver::resolveCards); counters on a Defined$
+    // player stay manual.
+    check.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     registry.add(QStringLiteral("RemoveCounter"), check);
     registry.add(QStringLiteral("MoveCounter"), check);
     registry.add(QStringLiteral("AddOrRemoveCounter"), check);

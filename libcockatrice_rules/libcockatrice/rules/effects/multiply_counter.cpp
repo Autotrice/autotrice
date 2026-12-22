@@ -48,6 +48,8 @@ void registerMultiplyCounterChecks(EffectRegistry &registry)
     EffectCheck check;
     check.check = checkMultiplyCounter;
     check.changesBoard = true;
+    // #2283: the handler reads card-valued Defined$ forms only; counters on players stay manual.
+    check.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     registry.add(QStringLiteral("MultiplyCounter"), check);
 }
 

@@ -73,6 +73,11 @@ void registerFixedTokensChecks(EffectRegistry &registry)
     for (const FixedTokenMaker &maker : kMakers) {
         EffectCheck check;
         check.check = checkFixedTokens;
+        // #2283: the forms fixed_tokens_handler reads; any other names no single token maker it can find.
+        check.readsDefined = [](const ScriptAbility &, const QString &form) {
+            return form == QLatin1String("You") || form == QLatin1String("Targeted") ||
+                   form == QLatin1String("ParentTarget") || form == QLatin1String("TargetedController");
+        };
         check.changesBoard = true;
         registry.add(QString::fromLatin1(maker.api), check);
     }

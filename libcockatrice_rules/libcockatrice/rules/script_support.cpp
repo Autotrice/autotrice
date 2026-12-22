@@ -2799,6 +2799,7 @@ void checkParams(const ScriptAbility &ability,
 /// without the face's SVars (its plain `check`), the offered trigger or an earlier link's target, so a reason
 /// that only needed that context is re-judged here. One pass for every family, so none needs a per-API patch.
 static void settleRegisteredReasons(const ScriptAbility &ability,
+                                    const EffectCheck &family,
                                     QStringList &reasons,
                                     bool playerChosen,
                                     const QMap<QString, QString> *svars,
@@ -2846,20 +2847,28 @@ static void settleRegisteredReasons(const ScriptAbility &ability,
             // (TriggeredTarget: the damaged permanent, not the damaged player) is left to their own judgment.
             const DefinedSpec named = DefinedSpec::parse(what);
             // LKI-TRIGGERED: the family checked the link without the trigger; the offer's record supplies the
-            // object the form names (the LKICopy spelling reads it like the plain one).
-            const bool supplied = (named.kind == DefinedSpec::Triggered && triggerScope.readsTriggeredCard()) ||
-                                  (named.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
-                                  (named.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
-                                  (named.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
-                                  (named.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
-                                  (named.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource);
+            // object the form names (the LKICopy spelling reads it like the plain one). A family whose Defined$
+            // names players has no use for a card (#2283).
+            const bool supplied =
+                !family.definedNamesPlayers &&
+                ((named.kind == DefinedSpec::Triggered && triggerScope.readsTriggeredCard()) ||
+                 (named.kind == DefinedSpec::TriggeredNew && triggerScope.hasTriggeredNewCard) ||
+                 (named.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
+                 (named.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker) ||
+                 (named.kind == DefinedSpec::TriggeredTarget && triggerScope.hasTriggeredTargetCard) ||
+                 (named.kind == DefinedSpec::TriggeredSource && triggerScope.hasTriggeredSource));
             // A form the trigger's record supplies is settled whatever the API: the family judged the link with
             // no trigger. Otherwise a card-defined API keeps its own judgment of the form.
             const bool cardForm = named.isSupported() && takesDefinedCards(ability.api) && !supplied;
+            // #2283: only a form the family's handler reads; one it refuses at resolve keeps its reason. A
+            // card-defined API reads the supplied card through definedresolver::resolveCards whatever its player
+            // forms.
+            const bool read = !family.readsDefined || family.readsDefined(ability, what);
             if (!cardForm) {
-                settled = supplied || definedPlayerSupported(what, triggerScope) ||
-                          chainTargetPlayerSupported(ability, what, hasTarget) ||
-                          parentTargetPlayerSupported(what, hasTarget, ownTarget, loneParentTarget);
+                settled = (supplied && (read || takesDefinedCards(ability.api))) ||
+                          (read && (definedPlayerSupported(what, triggerScope) ||
+                                    chainTargetPlayerSupported(ability, what, hasTarget) ||
+                                    parentTargetPlayerSupported(what, hasTarget, ownTarget, loneParentTarget)));
             }
         } else if (kind == QLatin1String("param") &&
                    (what == QLatin1String("TargetMin") || what == QLatin1String("TargetMax")) &&
@@ -5439,7 +5448,7 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             // REG-CONTEXT: the family checked the link without the face's SVars (for `check`), the offered trigger
             // or an earlier link's target. One pass re-judges every family's reasons for those, so a family needs
             // no per-API patch of its own.
-            settleRegisteredReasons(ability, registeredReasons, playerChosen, svars, triggerScope, hasTarget,
+            settleRegisteredReasons(ability, *registered, registeredReasons, playerChosen, svars, triggerScope, hasTarget,
                                     loneParentTarget);
         }
         // F1: an Effect that remembers `Targeted` with no ValidTgts of its own keeps the parent link's target (the
