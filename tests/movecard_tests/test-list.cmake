@@ -460,6 +460,7 @@ set(MOVECARD_STANDARD_TESTS
   may_play_live_limit_test
   minigames2_test
   morph_test
+  multi_target_slots_test
   multi_targets_test
   multiply_counter_test
   must_attack_bars_test
