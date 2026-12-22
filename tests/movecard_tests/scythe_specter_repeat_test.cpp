@@ -119,10 +119,7 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"giant", "Name:Test Giant\nManaCost:3 R R\nTypes:Creature Giant\nPT:5/5\n"},
     {"titan", "Name:Test Titan\nManaCost:7\nTypes:Artifact Creature Titan\nPT:7/7\n"},
-    {"void",
-     "Name:Test Void\nManaCost:B\nTypes:Enchantment\n"
-     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Creature | Destination$ Graveyard | ReplaceWith$ Exiled\n"
-     "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"madman", "Name:Test Madman\nManaCost:3 B\nTypes:Creature Imp\nPT:2/2\nK:Madness:B\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     // "Test Mystery" has no script on purpose: its mana value is unknown to the server.
 };
@@ -130,7 +127,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Scythe Specter", "Test All", "Test Grave", "Test Void", "Test Mystery"}) {
+    for (const char *name : {"Scythe Specter", "Test All", "Test Grave", "Test Madman", "Test Mystery"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -455,18 +452,17 @@ TEST_F(ScytheSpecterRepeatTest, NobodyDiscardsNobodyLosesLife)
     EXPECT_EQ(players[2]->getLifeTotal(), 40);
 }
 
-TEST_F(ScytheSpecterRepeatTest, ADiscardExiledInsteadStillCounts)
+TEST_F(ScytheSpecterRepeatTest, ADiscardExiledForMadnessStillCounts)
 {
     startGame();
-    place(players[0], "Test Void", ZoneNames::TABLE);
     place(players[1], "Test Bear", ZoneNames::HAND);
-    place(players[2], "Test Giant", ZoneNames::HAND);
+    place(players[2], "Test Madman", ZoneNames::HAND);
     Server_Card *trigger = hit();
     ASSERT_NE(trigger, nullptr);
     ASSERT_EQ(resolve(players[0], trigger), Response::RespOk);
-    EXPECT_EQ(names(players[2], ZoneNames::EXILE), QStringList{"Test Giant"});
+    EXPECT_EQ(names(players[2], ZoneNames::EXILE), QStringList{"Test Madman"});
     EXPECT_EQ(players[1]->getLifeTotal(), 36);
-    EXPECT_EQ(players[2]->getLifeTotal(), 35);
+    EXPECT_EQ(players[2]->getLifeTotal(), 36);
 }
 
 TEST_F(ScytheSpecterRepeatTest, AnUnknownManaValueIsRefusedAndChangesNothing)
