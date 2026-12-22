@@ -9400,9 +9400,17 @@ QString runResolveSegment(SegmentContext &seg,
                     serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr, game->getCombat(),
                                                      caster, &remembered.cards);
                     // W16-REMEMBER-TOKENS: a token the plan will make is not on the battlefield yet, so it can't be
-                    // @p permanent; the remembered set answers IsRemembered for every card that is here now.
-                    facts.rememberedKnown = true;
-                    facts.isRemembered = remembered.cards.contains(permanent);
+                    // @p permanent; the local set answers for every card that is here now. IsRemembered is the
+                    // resolve's own memory when it planned one; a fresh resolve (a trigger reading what an earlier one
+                    // stored) falls back to the source permanent's memory. Neither: left unknown, so the sweep
+                    // refuses instead of destroying nothing.
+                    if (remembered.produced || !remembered.pendingTokenGroups.isEmpty()) {
+                        facts.rememberedKnown = true;
+                        facts.isRemembered = remembered.cards.contains(permanent);
+                    } else if (sourcePermanent) {
+                        facts.rememberedKnown = true;
+                        facts.isRemembered = sourcePermanent->getRememberedCards().contains(permanent);
+                    }
                     const rules::Match m = selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")

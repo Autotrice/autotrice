@@ -18,6 +18,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -104,6 +105,12 @@ const char *kScripts[][2] = {
      "Player.IsRemembered | Min$ 1 | Max$ 3 | SubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ "
      "Player.IsRemembered | NumCards$ X | Mode$ TgtChoose\nSVar:X:Count$ChosenNumber\nSVar:DBCleanup:DB$ Cleanup | "
      "ClearRemembered$ True\n"},
+    // Cross-resolve memory: the first activation stores creatures on the artifact, the second (a fresh resolve) reads
+    // them back for `IsRemembered`.
+    {"memo", "Name:Test Memory\nManaCost:B\nTypes:Artifact\n"
+             "A:AB$ Bookkeeping | Cost$ 0 | RememberAll$ Creature | SpellDescription$ Remember each creature.\n"
+             "A:AB$ DestroyAll | Cost$ 0 | ValidCards$ Creature.!IsRemembered | SpellDescription$ Destroy each "
+             "creature that is not remembered.\n"},
 };
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
@@ -121,7 +128,7 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Council", "Test Tally"}) {
+    for (const char *name : {"Test Council", "Test Tally", "Test Memory"}) {
         deck.addCard(name, "main");
     }
     for (const char *name : {"Test Bear", "Test Goblin"}) {
@@ -245,6 +252,21 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    /// Activates ability @p index of @p source and resolves it.
+    static void activateAndResolve(Server_Player *player, Server_Card *source, int index)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_ability_index(index);
+        ResponseContainer rc(0);
+        GameEventStorage activation;
+        ASSERT_EQ(player->cmdActivateAbility(cmd, rc, activation), Response::RespOk);
+        Server_Card *ability = zone(player, ZoneNames::STACK)->getCards().last();
+        ASSERT_NE(ability, nullptr);
+        GameEventStorage resolution;
+        ASSERT_EQ(resolve(player, ability, resolution), Response::RespOk);
+    }
+
     /// Puts the top card of @p player's library into their hand.
     static void drawToHand(Server_Player *player)
     {
@@ -346,4 +368,20 @@ TEST_F(T8_201ChoicesTest, TheIterationPlayerAnswersTheNumberChoice)
     GameEventStorage discardDone;
     ASSERT_EQ(answer(players[1], discard.prompt().prompt_id(), {0, 1}, discardDone), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), before - 2);
+}
+
+// IsRemembered reads what an earlier resolve stored on the source permanent: the second activation is a fresh
+// resolve whose own memory is empty, and the remembered creature must survive the sweep (not be destroyed as if
+// nothing had ever been remembered).
+TEST_F(T8_201ChoicesTest, MemoryStoredOnTheSourceAnswersIsRememberedInALaterResolve)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *memo = put(p, "Test Memory");
+    ASSERT_NE(memo, nullptr);
+    put(p, "Test Bear");
+    activateAndResolve(p, memo, 0); // RememberAll$ Creature, stored on the artifact
+    activateAndResolve(p, memo, 1); // a new resolve: DestroyAll | Creature.!IsRemembered
+    EXPECT_EQ(namesIn(p, ZoneNames::TABLE), (QStringList{"Test Bear", "Test Memory"}));
+    EXPECT_EQ(namesIn(p, ZoneNames::GRAVE), QStringList{});
 }
