@@ -57,11 +57,12 @@ TEST(T8_215ZoneWordsP1, TriggerCardLeavesExileIntoLibrary)
 TEST(T8_215ZoneWordsP1, TriggerNewCardLeavesGraveyardOrExile)
 {
     // Ashnod's Intervention: the card dies or is exiled from the battlefield, so it is in either zone.
-    const QString script = QStringLiteral(
-        "Name:Test Ashnod\nManaCost:1\nTypes:Instant\n"
-        "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Battlefield | Destination$ Graveyard | Execute$ TrigReturn\n"
-        "SVar:TrigReturn:DB$ ChangeZone | Defined$ TriggeredNewCardLKICopy | Origin$ Graveyard,Exile | "
-        "Destination$ Hand\n");
+    const QString script =
+        QStringLiteral("Name:Test Ashnod\nManaCost:1\nTypes:Instant\n"
+                       "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Battlefield | Destination$ Graveyard | "
+                       "Execute$ TrigReturn\n"
+                       "SVar:TrigReturn:DB$ ChangeZone | Defined$ TriggeredNewCardLKICopy | Origin$ Graveyard,Exile | "
+                       "Destination$ Hand\n");
     const QStringList reasons = faceReasons(script);
     EXPECT_TRUE(reasons.isEmpty()) << joined(reasons);
 }
@@ -134,8 +135,7 @@ TEST(T8_215ZoneWordsP1, CommandZoneExileStaysManual)
 {
     // An Effect's own end-of-life exile (`Advanced Floral Invocations` and 8 more). Missing: the ChangeZone handler
     // does not move a card out of the command zone to exile; only `Defined$ Self` onto the battlefield is read.
-    const QStringList reasons =
-        reasonsOf("DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile");
+    const QStringList reasons = reasonsOf("DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile");
     EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Command")) << joined(reasons);
 }
 

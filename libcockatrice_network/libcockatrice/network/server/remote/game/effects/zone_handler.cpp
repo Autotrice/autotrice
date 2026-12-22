@@ -2196,8 +2196,7 @@ public:
                 return zone == rules::ZoneMoveSpec::Zone::Graveyard || zone == rules::ZoneMoveSpec::Zone::Exile ||
                        zone == rules::ZoneMoveSpec::Zone::Hand;
             });
-        const bool definedAnywhere =
-            !spec.defined.isEmpty() && (spec.origins.isEmpty() || definedOriginList);
+        const bool definedAnywhere = !spec.defined.isEmpty() && (spec.origins.isEmpty() || definedOriginList);
         if (!unsupported.isEmpty() ||
             (spec.origins.size() != 1 && !definedAnywhere && !stackLink && !graveOrExile && !handOrGrave &&
              !threeZone && !ownTwoZone && !otherTwoZonePick) ||

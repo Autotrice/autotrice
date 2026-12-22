@@ -1612,15 +1612,14 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     for (const QString &part : ability.param(QStringLiteral("Origin")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         originParts.append(part.trimmed());
     }
-    const bool namedCard =
-        kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew || kind == DefinedSpec::ChosenCard ||
-        (kind == DefinedSpec::Remembered && definedSpec.selector.source.isEmpty() &&
-         definedSpec.selectorErrors.isEmpty());
+    const bool namedCard = kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew ||
+                           kind == DefinedSpec::ChosenCard ||
+                           (kind == DefinedSpec::Remembered && definedSpec.selector.source.isEmpty() &&
+                            definedSpec.selectorErrors.isEmpty());
     static const QSet<QString> namedOriginZones = {"Graveyard", "Exile", "Hand"};
-    const bool originFromList =
-        namedCard && !originParts.isEmpty() &&
-        std::all_of(originParts.cbegin(), originParts.cend(),
-                    [](const QString &part) { return namedOriginZones.contains(part); });
+    const bool originFromList = namedCard && !originParts.isEmpty() &&
+                                std::all_of(originParts.cbegin(), originParts.cend(),
+                                            [](const QString &part) { return namedOriginZones.contains(part); });
     const bool definedAnywhere = originFromDefined || originFromList;
     // P4b: `Defined$ ValidGraveyard <selector>` moves every matching graveyard card (the server's planCards path).
     // The plain move reads Tapped, GainControl, Attacking and WithCounters; the rest stays manual.
@@ -1755,9 +1754,9 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         // A listed origin moves the named card to any zone the server's planCards reads: the battlefield, a hand,
         // a graveyard, exile, or a library (shuffled in, or at a position).
         static const QSet<QString> namedDestinations = {"Battlefield", "Hand", "Graveyard", "Exile"};
-        const bool destinationOk = destination == QLatin1String("Battlefield") || toLibraryAt ||
-                                   (originFromList && (namedDestinations.contains(destination) ||
-                                                       destination == QLatin1String("Library")));
+        const bool destinationOk =
+            destination == QLatin1String("Battlefield") || toLibraryAt ||
+            (originFromList && (namedDestinations.contains(destination) || destination == QLatin1String("Library")));
         if (!destinationOk) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         } else if (toLibraryAt && hasPosition && !positionOk) {
