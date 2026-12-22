@@ -41,7 +41,10 @@ struct ZoneMoveSpec
     Zone destination = Zone::Battlefield;
     bool hasDestination = false;
     bool attacking = false; ///< KW-NINJUTSU `Attacking$ True`: enters attacking the defender the returned attacker had.
-    bool tapped = false;    ///< `Tapped$ True`: enters tapped.
+    /// `Blocking$ <attacker>` (ChangeZone only): the entered creature blocks this object. Only `TriggeredAttacker`
+    /// is read (the ChangeZone shape reader judges it); empty when not given.
+    QString blocking;
+    bool tapped = false; ///< `Tapped$ True`: enters tapped.
     bool reorder = false;   ///< `Reorder$ True`: the chooser orders the cards put into the library.
     bool shuffle = false;   ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
     /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: Forge's mark that the shuffle is conditional (an optional

@@ -23,6 +23,26 @@ namespace
 bool readPlayerTerm(const QString &part, TargetSpec &spec, bool &anyTurnPlayerTerm, bool &anyPlainPlayerTerm)
 {
     using K = PlayerSpec::Kind;
+    // `Player.!TriggeredActivator` / `Opponent.!TriggeredActivator`: every player (or every opponent of the caster),
+    // except the one who activated the trigger. The link must run in a trigger whose event names the activator
+    // (script_support), and the server drops that player when the target is picked.
+    if (part.startsWith(QLatin1String("Player.!")) || part.startsWith(QLatin1String("Opponent.!"))) {
+        const bool opponents = part.startsWith(QLatin1String("Opponent"));
+        const PlayerSpec inner = PlayerSpec::parse(part.mid(part.indexOf(QLatin1Char('!')) + 1));
+        if (inner.kind != K::TriggeredActivator) {
+            return false;
+        }
+        spec.notTriggeredActivator = true;
+        anyTurnPlayerTerm = anyPlainPlayerTerm = true;
+        if (opponents) {
+            if (spec.players == TargetSpec::None) {
+                spec.players = TargetSpec::OpponentsOnly;
+            }
+        } else {
+            spec.players = TargetSpec::Any;
+        }
+        return true;
+    }
     const PlayerSpec who = PlayerSpec::parse(part);
     switch (who.kind) {
         case K::Each:
