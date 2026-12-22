@@ -229,7 +229,7 @@ struct CardRulesState
         QStringList addKeywords;
         bool setsColor = false; ///< "except it's red": `colors` replaces the copied colours (empty = colourless)
         QStringList colors;
-        QStringList addColors;         ///< "in addition to its other colors": added to the copied colours
+        QStringList addColors;          ///< "in addition to its other colors": added to the copied colours
         bool removeCardTypes = false;   ///< "except it's no longer an X": the copied card types are dropped (CR 707.9b)
         bool removeSubTypes = false;    ///< the copied subtypes are dropped
         bool setsCreatureTypes = false; ///< `creatureTypes` replace the copied creature subtypes

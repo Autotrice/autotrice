@@ -875,16 +875,15 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     if (!copied->getTokenScript().isEmpty()) {
         const rules::TokenAppearance look = rules::tokenAppearance(*face);
         effect = std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), QString(), copied->getColor(),
-                                                   look.pt, numCopies, spec.tapped, look.row, copied->getTokenScript(),
-                                                   QString(), look.annotation);
+                                                    look.pt, numCopies, spec.tapped, look.row, copied->getTokenScript(),
+                                                    QString(), look.annotation);
     } else {
         int p = 0;
         int t = 0;
         const QString pt = rules::parsePT(face->pt, p, t) ? face->pt : QString();
-        effect = std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), copied->getProviderId(),
-                                                   copied->getColor(), pt, numCopies, spec.tapped,
-                                                   rules::tableGridRow(copyFacts.types), QString(), copied->getCopyOf(),
-                                                   QString(), mods);
+        effect = std::make_shared<CopyTokensEffect>(
+            ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies, spec.tapped,
+            rules::tableGridRow(copyFacts.types), QString(), copied->getCopyOf(), QString(), mods);
     }
     if (attackPlayer >= 0) {
         effect->armAttack(ctx.game, attackPlayer, attackCard);

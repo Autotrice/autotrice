@@ -97,9 +97,8 @@ const char *kScripts[][2] = {
      "TriggerDescription$ When this enters, copy it.\n"
      "SVar:TrigCopy:DB$ CopyPermanent | Defined$ Self | AddColors$ Red\n"},
     // A land that becomes a copy of a target land until end of turn, keeping the ability that made it.
-    {"stage",
-     "Name:Test Stage\nManaCost:\nTypes:Land\n"
-     "A:AB$ Clone | Cost$ 2 T | ValidTgts$ Land | Duration$ UntilEndOfTurn | GainThisAbility$ True\n"},
+    {"stage", "Name:Test Stage\nManaCost:\nTypes:Land\n"
+              "A:AB$ Clone | Cost$ 2 T | ValidTgts$ Land | Duration$ UntilEndOfTurn | GainThisAbility$ True\n"},
     {"forest", "Name:Test Forest\nManaCost:\nTypes:Land Forest\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
 };
 
@@ -202,8 +201,7 @@ public:
                 CardToMove move;
                 move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 ges.sendToGame(game);
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (!before.contains(moved)) {
@@ -308,8 +306,8 @@ TEST_F(T8094CopiesTest, TemporaryGainThisAbilityKeepsTheAbilityAndRevertsAtEndOf
     ctx.targetZone = ZoneNames::TABLE;
     ctx.targetController = players[1];
     EffectPlan plan;
-    const QString line = QStringLiteral(
-        "AB$ Clone | Cost$ 2 T | ValidTgts$ Land | Duration$ UntilEndOfTurn | GainThisAbility$ True");
+    const QString line =
+        QStringLiteral("AB$ Clone | Cost$ 2 T | ValidTgts$ Land | Duration$ UntilEndOfTurn | GainThisAbility$ True");
     ASSERT_EQ(handler->plan(rules::ScriptAbility::parse(line), ctx, plan).toStdString(), std::string());
     ASSERT_EQ(plan.effects.size(), 1);
     GameEventStorage ges;
@@ -357,13 +355,13 @@ TEST(T8094CopySupport, TemporaryCloneGainThisAbilityIsRead)
     const auto reasons = [](const char *line) {
         return rules::checkAbilityLink(ScriptAbility::parse(line), false, nullptr);
     };
-    EXPECT_TRUE(reasons("AB$ Clone | ValidTgts$ Creature | Duration$ UntilEndOfTurn | GainThisAbility$ True").isEmpty());
-    EXPECT_TRUE(reasons("AB$ Clone | ValidTgts$ Creature | Duration$ UntilYourNextTurn | GainThisAbility$ True")
-                    .isEmpty());
+    EXPECT_TRUE(
+        reasons("AB$ Clone | ValidTgts$ Creature | Duration$ UntilEndOfTurn | GainThisAbility$ True").isEmpty());
+    EXPECT_TRUE(
+        reasons("AB$ Clone | ValidTgts$ Creature | Duration$ UntilYourNextTurn | GainThisAbility$ True").isEmpty());
     // A permanent Clone still reads it, and AddSVars$ on an activated line stays manual.
     EXPECT_TRUE(reasons("AB$ Clone | ValidTgts$ Creature | GainThisAbility$ True").isEmpty());
-    EXPECT_FALSE(
-        reasons("AB$ Clone | ValidTgts$ Creature | GainThisAbility$ True | AddSVars$ Note").isEmpty());
+    EXPECT_FALSE(reasons("AB$ Clone | ValidTgts$ Creature | GainThisAbility$ True | AddSVars$ Note").isEmpty());
 }
 
 } // namespace
