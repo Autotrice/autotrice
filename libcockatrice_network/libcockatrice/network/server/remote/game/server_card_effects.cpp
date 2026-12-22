@@ -8264,6 +8264,8 @@ QString runResolveSegment(SegmentContext &seg,
                 drawers.prepend(caster); // "you and target opponent each draw"
             }
             const bool drawUpto = link.param(QStringLiteral("Upto")).trimmed() == QLatin1String("True");
+            // DRAW-REVEAL: the drawn cards are shown to everyone (the support check reads only True/All).
+            const bool revealDrawn = link.has(QStringLiteral("Reveal"));
             // S4c2: OptionalDecider$ True / Opponent: each drawer answers its own "may draw", one answer per player.
             const QString mayDrawDecider = link.param(QStringLiteral("OptionalDecider")).trimmed();
             for (Server_Player *p : drawers) {
@@ -8343,7 +8345,9 @@ QString runResolveSegment(SegmentContext &seg,
                         plannedDrawn[who].append(whoDeck->getCards().at(already + i));
                     }
                     milledSoFar[who] = already + taken;
-                    steps.append({Step::Draw, {who}, amount});
+                    Step drawStep{Step::Draw, {who}, amount};
+                    drawStep.reveal = revealDrawn;
+                    steps.append(drawStep);
                 };
                 const auto planDraw = [&](int amount) { planDrawBy(p, amount); };
                 // C1-5: a replaced draw is a list of outcomes in order: cards drawn, or a permanent's body run once.
@@ -10581,6 +10585,9 @@ QString runResolveSegment(SegmentContext &seg,
                         // The same Drawn events a hand-made draw raises (offered after the resolve, withdrawn by its
                         // undo).
                         p->noteDrawEvents(undoStep.drawnCardIds.size());
+                        if (step.reveal) {
+                            effectsupport::noteRevealedDraw(ges, p, undoStep.drawnCardIds);
+                        }
                     }
                 }
                 break;
