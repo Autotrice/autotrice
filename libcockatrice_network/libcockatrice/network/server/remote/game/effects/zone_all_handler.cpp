@@ -676,6 +676,7 @@ public:
         QString counterType;   ///< ZONE-MOVE-OPTIONS `WithCountersType$`: counters each moved card enters with.
         int counterAmount = 0; ///< `WithCountersAmount$` (1 when only the type is given).
         QString destination = ZoneNames::GRAVE;
+        rules::ZoneMoveSpec zoneSpec; ///< the ChangeZoneAll's parsed options (unset for SacrificeAll)
         if (link.api == QLatin1String("SacrificeAll")) {
             valid = link.param(QStringLiteral("ValidCards"));
             // Controller$ You: only the caster's own permanents (SACRIFICE-PARAMS; the checker admits no other form).
@@ -696,7 +697,8 @@ public:
                 useDefined = true;
             }
         } else {
-            const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
+            zoneSpec = rules::ZoneMoveSpec::parse(link);
+            const rules::ZoneMoveSpec &spec = zoneSpec;
             destination = zoneNamed(spec.destination);
             // ZONE-MOVE-OPTIONS: `ExileFaceDown$ True`, already checked to end in exile.
             exileFaceDown = spec.exileFaceDown;
@@ -1216,6 +1218,18 @@ public:
                                                            omitted, auras, ctx.game, ctx.library, ctx.caster,
                                                            ctx.spell ? ctx.spell->getName() : QString(), tapped,
                                                            libraryX, atEot, exileFaceDown, counterType, counterAmount));
+        // CHANGEZONE-STATIC: after the move, the cards that reached the battlefield get the permanent animation a
+        // `StaticEffect$` SVar names. The buff effect sits after the move, so one undo takes back both.
+        if (!zoneSpec.staticEffect.isEmpty()) {
+            QList<Server_Card *> movedCards;
+            for (const Move &m : moves) {
+                movedCards.append(m.card);
+            }
+            if (const QString reason = effecthandlers::planStaticEffectBuff(zoneSpec, ctx, movedCards, out);
+                !reason.isEmpty()) {
+                return reason;
+            }
+        }
         if (untilHost) {
             for (const Move &m : moves) {
                 if (m.card != host) {

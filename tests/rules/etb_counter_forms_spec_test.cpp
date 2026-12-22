@@ -58,7 +58,9 @@ TEST(EtbCounterFormsSpecTest, UnsupportedStaysRefused)
     EXPECT_FALSE(bad.isValid());
     EXPECT_EQ(bad.unsupported, QStringList{QStringLiteral("keyword:etbCounter.condition")});
     EXPECT_FALSE(parse("etbCounter:EACH P1P1,Flying:1:no Condition:t").isValid());
-    EXPECT_FALSE(parse("etbCounter:P1P1:2:CheckSVar$ Count$YouScryThisTurn:t").isValid());
+    EXPECT_FALSE(parse("etbCounter:P1P1:2:CheckSVar$ Count$YouRollThisTurn:t").isValid());
+    // The scry tally is a count the rules read now.
+    EXPECT_TRUE(parse("etbCounter:P1P1:2:CheckSVar$ Count$YouScryThisTurn:t").isValid());
 }
 
 TEST(EtbCounterFormsSpecTest, FaceSupportAcceptsReminderTextLine)
