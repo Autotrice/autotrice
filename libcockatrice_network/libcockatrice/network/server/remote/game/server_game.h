@@ -310,6 +310,8 @@ private:
     void offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerId);
     /// Offers the TurnBegin triggers of the turn that just began (Mode$ TurnBegin), statics included.
     void offerTurnBeginTriggers();
+    /// Offers the start-of-game triggers once the game has started (Mode$ NewGame), statics included.
+    void offerNewGameTriggers();
     /// Sends a PHASE_STOP notice for every stopped phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not
     /// sent yet this turn (backward reaches only @p toPhase), to each stopper and the active player. Nothing waits.
     void notifyPhaseStops(int fromPhase, int toPhase);
