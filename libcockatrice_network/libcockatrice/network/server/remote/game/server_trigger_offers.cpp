@@ -1374,8 +1374,8 @@ void offerTriggers(Server_Game *game,
             } else if (rule->subjectIsPlayer) {
                 // A player drew or gained life: no card is named, only whose it happened to.
                 context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();
-                context.subjectIsEnchantedPlayer =
-                    watcher.card && event.controllerId >= 0 && watcher.card->getEnchantedPlayerId() == event.controllerId;
+                context.subjectIsEnchantedPlayer = watcher.card && event.controllerId >= 0 &&
+                                                   watcher.card->getEnchantedPlayerId() == event.controllerId;
                 // `Player.Active` / `+Active` / `+!Active`: the player it happened to is (not) the turn player.
                 context.subjectIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
@@ -1559,8 +1559,7 @@ void offerTriggers(Server_Game *game,
                         for (const EffectStatic &entry : game->getEffectStatics()) {
                             if (entry.id == watcher.effectId) {
                                 context.damageTargetIsRemembered =
-                                    entry.remembersPlayer &&
-                                    entry.rememberedPlayers.contains(event.damagedPlayerId);
+                                    entry.remembersPlayer && entry.rememberedPlayers.contains(event.damagedPlayerId);
                                 break;
                             }
                         }
@@ -1579,8 +1578,8 @@ void offerTriggers(Server_Game *game,
                     context.damageTargetCountersKnown = damagedPlayer != nullptr;
                     context.damageTargetCounters.clear();
                     if (damagedPlayer) {
-                        for (auto it = damagedPlayer->getCounters().cbegin();
-                             it != damagedPlayer->getCounters().cend(); ++it) {
+                        for (auto it = damagedPlayer->getCounters().cbegin(); it != damagedPlayer->getCounters().cend();
+                             ++it) {
                             const Server_Counter *counter = it.value();
                             if (counter && damagedPlayer->isGameCounter(it.key())) {
                                 context.damageTargetCounters.insert(counter->getName(), counter->getCount());

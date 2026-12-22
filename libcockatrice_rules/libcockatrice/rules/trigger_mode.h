@@ -62,7 +62,8 @@ struct TriggerContext
     bool activatorIsSourceController = false;
     bool subjectIsController =
         false;           ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
-    /// Drawn events: the player it happened to is the one the watcher (an Aura) enchants (`Card.OwnedBy Player.EnchantedBy`).
+    /// Drawn events: the player it happened to is the one the watcher (an Aura) enchants (`Card.OwnedBy
+    /// Player.EnchantedBy`).
     bool subjectIsEnchantedPlayer = false;
     int drawNumber = -1; ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown
     /// Drawn events: 1 for the first card its drawer drew in the current draw step, 0 for another card of that step,

@@ -16,13 +16,13 @@ namespace rules
 /// What the server can say about the player a damage event hit, for the player properties `ValidTarget$` may name.
 struct DamagePlayerFacts
 {
-    bool controlledByYou = false;      ///< the damaged player is the trigger's controller
-    bool isDefendingPlayer = false;     ///< the damaged player is the defending player (combat damage)
-    bool attackedYouLastTurn = false;   ///< it attacked the controller during its own last turn
-    bool enchantedByWatcher = false;    ///< the watcher (an Aura) enchants it (`Player.EnchantedBy`)
-    bool isRemembered = false;         ///< the watcher or its Effect remembered it (`Player.IsRemembered`)
-    bool moreLandsThanYou = false;     ///< it controls more lands than the trigger's controller
-    bool counterCountKnown = false;    ///< the count of the asked counter kind is known
+    bool controlledByYou = false;     ///< the damaged player is the trigger's controller
+    bool isDefendingPlayer = false;   ///< the damaged player is the defending player (combat damage)
+    bool attackedYouLastTurn = false; ///< it attacked the controller during its own last turn
+    bool enchantedByWatcher = false;  ///< the watcher (an Aura) enchants it (`Player.EnchantedBy`)
+    bool isRemembered = false;        ///< the watcher or its Effect remembered it (`Player.IsRemembered`)
+    bool moreLandsThanYou = false;    ///< it controls more lands than the trigger's controller
+    bool counterCountKnown = false;   ///< the count of the asked counter kind is known
     int counterCount = 0;             ///< counters of the asked kind on it
 };
 
