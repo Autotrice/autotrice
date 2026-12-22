@@ -293,8 +293,14 @@ TEST(T8_219ConditionGates, RemainingInScopeShapesStayManualForTheirReason)
     EXPECT_TRUE(has(reasonsFor(card("Kamahl's Sledge")), QStringLiteral("condition:after-dealdamage")));
     EXPECT_TRUE(has(reasonsFor(card("Prophesied End")), QStringLiteral("condition:after-destroy")));
     EXPECT_TRUE(has(reasonsFor(card("Faller's Faithful")), QStringLiteral("condition:after-destroy")));
-    EXPECT_TRUE(has(reasonsFor(card("Convert to Slime")), QStringLiteral("condition:after-destroy")));
     EXPECT_TRUE(has(reasonsFor(card("Calming Verse")), QStringLiteral("condition:after-destroyall")));
     EXPECT_TRUE(has(reasonsFor(card("Stubborn Denial")), QStringLiteral("condition:after-counter")));
     EXPECT_TRUE(has(reasonsFor(card("Timesifter")), QStringLiteral("condition:after-dig")));
+}
+
+// t8-220 (part 2): a Remembered amount on a guarded link is readable when an earlier link plans the set.
+TEST(T8_219ConditionGates, APlannedRememberedSetMakesItsAmountReadable)
+{
+    EXPECT_FALSE(afterReason(reasonsFor(card("Convert to Slime"))))
+        << reasonsFor(card("Convert to Slime")).join(' ').toStdString();
 }

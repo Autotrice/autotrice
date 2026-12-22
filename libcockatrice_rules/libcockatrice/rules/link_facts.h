@@ -394,12 +394,13 @@ inline bool selectorSurvivesMove(const QString &selector)
 }
 
 /// P6a: a count fixed when the spell was cast (or the ability activated): the paid X, an optional additional cost's
-/// answer, an alternative cost, and how often it was kicked or foretold. No link of the resolve can change it.
+/// answer, an alternative cost, how often it was kicked or foretold, how much mana of a colour was spent on it
+/// (Adamant), and where it was cast from. No link of the resolve can change it.
 inline bool castFixedCount(const QString &text)
 {
     static const QRegularExpression castFixed(
         QStringLiteral("^Count\\$(xPaid|OptionalGenericCostPaid|AltCost|Kicked|TimesKicked|Foretold|"
-                       "wasCastFromExile)(\\b|[.])"));
+                       "wasCastFromExile|Adamant)(\\b|[.])"));
     return castFixed.match(text.trimmed()).hasMatch();
 }
 
