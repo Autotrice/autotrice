@@ -131,8 +131,10 @@ TEST(T5CostUnless, PutCardToLibraryFromHand)
                QStringLiteral("DB$ Discard | Defined$ TargetedController | UnlessPayer$ TargetedController"));
     ASSERT_TRUE(targeted.isSupported()) << targeted.unsupported.join(",").toStdString();
     EXPECT_EQ(targeted.paymentLink().param(QStringLiteral("DefinedPlayer")), QStringLiteral("TargetedController"));
-    // PutCardToLibFromSameGrave sends each card to its owner's library, which one payer's link cannot do.
-    EXPECT_FALSE(specOf(QStringLiteral("PutCardToLibFromSameGrave<2/-1/Card>")).isSupported());
+    // PutCardToLibFromSameGrave picks one graveyard (any player's) and puts its cards into that player's library.
+    const UnlessSpec sameGrave = specOf(QStringLiteral("PutCardToLibFromSameGrave<2/-1/Card>"));
+    ASSERT_TRUE(sameGrave.isSupported()) << sameGrave.unsupported.join(",").toStdString();
+    EXPECT_EQ(sameGrave.part.kind, QStringLiteral("PutCardToLibFromSameGrave"));
 }
 
 TEST(T5CostUnless, SVarAmountsArePaidWhenCountExprReadsThem)
@@ -167,12 +169,6 @@ TEST(T5CostUnless, ShapesThatNeedAnotherSeamStayManual)
         {QStringLiteral("Waterbend<2>"), QStringLiteral("unless:cost:Waterbend<2>")},
         {QStringLiteral("ExileFromTop<1/Card>"), QStringLiteral("unless:cost:ExileFromTop<1/Card>")},
         {QStringLiteral("FlipCoin<1>"), QStringLiteral("unless:cost:FlipCoin<1>")},
-        {QStringLiteral("LifeTotalHalfUp"), QStringLiteral("unless:cost:LifeTotalHalfUp")},
-        {QStringLiteral("GainLife<1/Player.Opponent>"), QStringLiteral("unless:cost:GainLife<1/Player.Opponent>")},
-        {QStringLiteral("RemoveAnyCounter<1/Any/Permanent>"),
-         QStringLiteral("unless:cost:RemoveAnyCounter<1/Any/Permanent>")},
-        {QStringLiteral("Mandatory ExileFromGrave<2/Card>"),
-         QStringLiteral("unless:cost:Mandatory ExileFromGrave<2/Card>")},
     };
     for (const auto &each : refused) {
         const UnlessSpec spec = specOf(each.first);

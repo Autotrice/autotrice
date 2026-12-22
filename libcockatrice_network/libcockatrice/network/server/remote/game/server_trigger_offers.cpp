@@ -208,6 +208,10 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         record.damageSourceController =
             event.kind == rules::TriggerSpec::Event::BecomesTarget ? event.sourceControllerId : event.controllerId;
     }
+    if (scope.hasTriggeredCauseController) {
+        // The controller of the spell or ability that caused the event (noteDiscard records it for ValidCause$).
+        record.causeController = event.sourceControllerId;
+    }
     if (event.kind == rules::TriggerSpec::Event::BecomesTarget && scope.hasTriggeredTargetCard &&
         !event.playerSubject) {
         // The targeted permanent: Defined$ TriggeredTarget names it (the record's damagedCard doubles as "the thing
@@ -1453,7 +1457,8 @@ void offerTriggers(Server_Game *game,
                     0) { // DELAYED-TRIGGER: "when that creature dies": the cards the trigger carries
                     serverrules::markTriggerRemembered(
                         context.facts, game, watcher.effectId, subject,
-                        event.kind == rules::TriggerSpec::Event::Dies ? QString(ZoneNames::TABLE) : event.originZone);
+                        event.kind == rules::TriggerSpec::Event::Dies ? QString(ZoneNames::TABLE) : event.originZone,
+                        event.destinationZone);
                 }
                 context.facts.sourceAttachedTo = attachedToWatcher(subjectFacts);
                 if (event.kind == rules::TriggerSpec::Event::Attached ||

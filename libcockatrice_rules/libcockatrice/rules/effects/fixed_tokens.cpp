@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Investigate and other fixed-token APIs: the support side. The resolve side is
 // game/effects/fixed_tokens_handler.cpp in the network library, which runs them through the Token planner.
 

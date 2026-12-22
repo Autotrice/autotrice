@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // BecomesBlocked, Block and SwitchBlock: the support side. The resolve side is
 // game/effects/combat_block_handler.cpp in the network library.
 //

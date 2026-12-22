@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 #ifndef RULES_EFFECTS_ALTER_ATTRIBUTE_H
 #define RULES_EFFECTS_ALTER_ATTRIBUTE_H
 

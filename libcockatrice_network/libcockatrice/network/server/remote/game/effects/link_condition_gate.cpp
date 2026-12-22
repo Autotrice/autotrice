@@ -141,6 +141,10 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             }
             return {};
         }
+        case Kind::StackObject:
+            // STACK-OBJECTS: the spell a SpellCast trigger is about, or the source spell ability of the event.
+            return one(gate.defined.stackRef == rules::DefinedSpec::StackRef::TriggeredSourceSA ? ctx.triggeredSourceSa
+                                                                                                : ctx.triggeredSpell);
         case Kind::Remembered:
             if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) {
                 return manual;

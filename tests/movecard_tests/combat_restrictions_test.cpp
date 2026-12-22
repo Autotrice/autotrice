@@ -337,6 +337,9 @@ protected:
                               Response::RespOk);
                     for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
+                            // A permanent a test puts onto the battlefield counts as having been there since the
+                            // turn began (CR 302.6); the summoning-sickness issue has its own test.
+                            moved->setSummoningSick(false);
                             return moved;
                         }
                     }
@@ -741,7 +744,7 @@ TEST_F(RestrictionTest, HandSizeUnlimitedSuppressesCleanupNotice)
     ASSERT_EQ(game->getActivePlayer(), p1->getPlayerId());
     p1->drawCards(ges, 9);
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 1);
 
     // Affected$ Player | SetMaxHandSize$ Unlimited suppresses notice for everyone.
@@ -765,7 +768,7 @@ TEST_F(RestrictionTest, HandSizeFixedAndRaiseAdjustCleanupThreshold)
     GameEventStorage ges;
     p0->drawCards(ges, 3); // 3 > 2 -> exceeds effective max hand size of 2
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 1);
 
     // P1 is not affected by either static -> 6 cards (<= 7) is fine.

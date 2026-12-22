@@ -64,6 +64,7 @@ class Command_UndoResolve;
 class Command_ActivateAbility;
 class Command_TapForMana;
 class Command_UndoMana;
+class Command_KeepHandSize;
 class Command_RewindVote;
 class Command_SetPhaseStops;
 class Command_SetFreeformBattlefield;
@@ -94,7 +95,8 @@ protected:
     int testPlayerDeckOwnerId = -1;
     virtual void getPlayerProperties(ServerInfo_PlayerProperties &result);
     /// Routes @p command to its cmdX handler; processGameCommand wraps this.
-    Response::ResponseCode dispatchGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges);
+    Response::ResponseCode
+    dispatchGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges);
     mutable QMutex playerMutex;
 
 public:
@@ -117,7 +119,8 @@ public:
     void disconnectClient(Server_AbstractUserInterface *expectedUi = nullptr);
 
     /// Step auto-advance memory: the turn draw was made by hand in the draw step (in the turn whose history epoch this
-    /// is) but a trigger, stack item or prompt held the hop to main 1 back. Resolving or declining what waits finishes it.
+    /// is) but a trigger, stack item or prompt held the hop to main 1 back. Resolving or declining what waits finishes
+    /// it.
     int pendingDrawHopEpoch = -1;
 
     int getPlayerId() const
@@ -207,9 +210,8 @@ public:
     cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdSetPhaseStops(const Command_SetPhaseStops &cmd, ResponseContainer &rc, GameEventStorage &ges);
-    virtual Response::ResponseCode cmdSetFreeformBattlefield(const Command_SetFreeformBattlefield &cmd,
-                                                             ResponseContainer &rc,
-                                                             GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdSetFreeformBattlefield(const Command_SetFreeformBattlefield &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdSetCardPrinting(const Command_SetCardPrinting &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
@@ -221,6 +223,8 @@ public:
     cmdRemoveTestPlayer(const Command_RemoveTestPlayer &cmd, ResponseContainer &rc, GameEventStorage &ges);
     /// UNDO-S4: an answer to (or the withdrawal of) the pending rewind request.
     Response::ResponseCode cmdRewindVote(const Command_RewindVote &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    Response::ResponseCode
+    cmdKeepHandSize(const Command_KeepHandSize &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual int getManaActionsRecorded() const
     {
         return 0;
@@ -228,8 +232,7 @@ public:
     virtual void addOffersToLastMana(const QList<QPair<int, int>> & /*offers*/)
     {
     }
-    virtual Response::ResponseCode
-    cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode
     cmdDealCombatDamage(const Command_DealCombatDamage &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual Response::ResponseCode

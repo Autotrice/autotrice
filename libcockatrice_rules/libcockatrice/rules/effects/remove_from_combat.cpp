@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // RemoveFromCombat and ChangeCombatants: the support side. The resolve side is
 // game/effects/remove_from_combat_handler.cpp in the network library.
 //

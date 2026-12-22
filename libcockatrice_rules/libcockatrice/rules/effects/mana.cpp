@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Mana (SP$ Mana / DB$ Mana): the support side. The resolve side is game/effects/mana_handler.cpp in the network
 // library. The spell's or trigger's controller adds fixed mana to their pool, or mana of one chosen colour
 // (`Produced$ Any`, picked through a prompt, amount computed as for any other effect). `RestrictValid$` mana is added

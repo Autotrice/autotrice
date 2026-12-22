@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Play: the support side. The resolve side is game/effects/play_handler.cpp in the network library.
 // Casts (or copies and casts) remembered card(s) without paying their mana costs by putting them (or token copies)
 // onto the controller's stack for normal resolution.

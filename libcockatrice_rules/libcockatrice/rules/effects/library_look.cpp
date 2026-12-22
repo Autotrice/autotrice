@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Scry, Surveil and Dig: the support side. The resolve side is game/effects/library_look_handler.cpp in the network
 // library. Each looks at the top N cards of a library and lets the looking player order or pick among them through the
 // prompt protocol. Only the plain shapes are automated: N is a number up to kMaxLook; Dig takes a number of cards

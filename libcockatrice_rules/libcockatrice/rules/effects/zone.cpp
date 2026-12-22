@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // ChangeZone: the support side. The resolve side is game/effects/zone_handler.cpp in the network library.
 // One targeted card moves out of the battlefield (to the graveyard, exile, hand or library: what the resolver
 // always did) or out of a graveyard (to exile, hand, library or the battlefield: ZONE-S2). Hand, library and exile
@@ -12,6 +14,7 @@
 #include "../link_condition.h"
 #include "../player_spec.h"
 #include "../repeat_each.h"
+#include "../script_support.h"
 #include "../static_condition.h"
 #include "../target_spec.h"
 #include "../token_effect.h"
@@ -588,37 +591,8 @@ QStringList targetsControllerReasons(const ScriptAbility &ability)
     return {};
 }
 
-/// `MaxTotalTargetCMC$` / `MaxTotalTargetPower$` on a targeted card move: the targets' total mana value (power) may
-/// not exceed an integer, or an amount the server works out when it plans the move (`X`, `Count$...`). A limit reading
-/// a target or a trigger's values, or one that does not parse, stays manual (the server refuses a limit it can't work
-/// out; it never counts as 0 or none).
-QStringList maxTotalReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars, const QString &key)
-{
-    if (!ability.has(key)) {
-        return {};
-    }
-    if (!ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
-        targetsPlayersOnly(ability)) {
-        return {QStringLiteral("param:ChangeZone.") + key}; // only a targeted card move reads it
-    }
-    const QString text = ability.param(key).trimmed();
-    bool ok = false;
-    const int amount = text.toInt(&ok);
-    if (ok && amount >= 0) {
-        return {};
-    }
-    if (!ok && svars && !text.isEmpty()) {
-        const CountExpr expr = CountExpr::parseAmount(text, *svars);
-        if (expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget() && !expr.usesTriggeredCard() &&
-            !expr.usesTriggeredAttacker() && !expr.usesTriggeredSpell() && !expr.usesTriggeredDefendingPlayer() &&
-            !expr.usesTriggeredPlayer() && !expr.usesTriggerRememberedCmc() && !expr.usesTriggerLifeAmount() &&
-            !expr.usesTriggerDamageAmount() && !expr.usesTriggerAmount() && !expr.usesTriggerStormCount() &&
-            !expr.usesTriggerAttackerCount()) {
-            return {};
-        }
-    }
-    return {QStringLiteral("param:ChangeZone.") + key};
-}
+/// `MaxTotalTargetCMC$` / `MaxTotalTargetPower$` on a targeted card move is read by the shared targetLimitReasons()
+/// (script_support.cpp), also for Destroy.
 
 /// `TargetsWithDifferentCMC$ True` / `TargetsWithSameCreatureType$ True` / `TargetsWithDifferentNames$ True` on a
 /// targeted card move: the targets are compared with each other, so each needs several arrows and cards.
@@ -2208,8 +2182,8 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     }
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(targetsControllerReasons(ability));   // CHANGEZONE-V6
-    reasons.append(maxTotalReasons(ability, svars, QStringLiteral("MaxTotalTargetCMC")));
-    reasons.append(maxTotalReasons(ability, svars, QStringLiteral("MaxTotalTargetPower")));
+    reasons.append(targetLimitReasons(ability, svars, QStringLiteral("MaxTotalTargetCMC")));
+    reasons.append(targetLimitReasons(ability, svars, QStringLiteral("MaxTotalTargetPower")));
     reasons.append(targetsComparedReasons(ability, QStringLiteral("TargetsWithDifferentCMC")));
     reasons.append(targetsComparedReasons(ability, QStringLiteral("TargetsWithSameCreatureType")));
     reasons.append(targetsComparedReasons(ability, QStringLiteral("TargetsWithDifferentNames")));

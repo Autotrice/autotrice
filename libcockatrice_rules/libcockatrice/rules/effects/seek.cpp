@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Autotrice contributors
 // Seek: the support side. The resolve side is game/effects/seek_handler.cpp in the network library.
 // The caster puts Num (default 1) random cards from their own library that match `Type$` into their hand. Only the
 // shape is automated: an integer (or X) amount, one selector the server can read (`Type$`), or a `Types$` list that
